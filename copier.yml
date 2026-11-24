@@ -544,6 +544,15 @@ _migrations:
   # left to check_H. A list, so no shell. Before the restamp, which stays LAST.
   - command: ["{{ _copier_python }}", "scripts/jobs/declare_no_app.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
+  # Stamp the format version into every governed document that has none: the
+  # project's own documents, which the template's render does not carry, and an
+  # edited document copier put back (keep_edited_retired, above). After the `rm`
+  # entries and declare_no_app so it sees the tree they leave, and before the
+  # resolver and the restamp so the restamp, which stays LAST, dates the stamped
+  # documents. A document that holds a conflict hunk is named and left for the
+  # merge. A list, so no shell.
+  - command: ["{{ _copier_python }}", "scripts/jobs/stamp_docs.py", "--quiet", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' }}"
   # Resolve each conflict whose only hunk is a document's frontmatter `updated:`
   # line to the later date; every other conflict keeps copier's markers and is
   # named on stderr. An `after` migration because copier writes the markers in

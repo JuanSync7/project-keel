@@ -1,0 +1,1 @@
+| `scripts/jobs/stamp_docs.py --finish-with` | string | `None` | any | `scripts/jobs/stamp_docs.py` | Run as a copier update migration: a refusal names the command that finishes the update under this interpreter. | a stamp's check: check_A in `scripts/check_structure.py` | always |

@@ -22,17 +22,33 @@ else:
 
 __all__ = [
     "CORPUS_PATH",
+    "DOC_FORMAT_FAMILY",
+    "DOC_FORMAT_KEY",
+    "DOC_FORMAT_VERSIONS",
     "NotACheckout",
     "UNREADABLE_README",
     "UNREADABLE_VISIBILITY",
     "checkout",
+    "doc_stamp",
     "docstring_meta",
+    "frontmatter_keys",
+    "is_governed",
     "read_readme",
     "readme_chain",
     "readmes_upward",
     "split_frontmatter",
     "stated_now",
 ]
+
+# File names this module compares a path's basename with and never opens at a
+# fixed place: the copier jobs that import it (scripts/jobs/stamp_docs.py) must
+# not be refused over a root README.md that holds a conflict hunk on their
+# behalf, since they open it only if the walk finds it.
+PROJECT_PATHS_NOT_READ = (
+    ("AGENT.md", "a label-file basename the governed-document rule compares"),
+    ("CLAUDE.md", "a label-file basename the governed-document rule compares"),
+    ("README.md", "a label-file basename the governed-document rule compares"),
+)
 
 # The ways a file on disk can fail to be read: ValueError covers
 # UnicodeDecodeError. scripts/check_structure.py UNREADABLE is the same set.
@@ -130,6 +146,21 @@ def checkout(
     return root, corpus
 
 
+# The frontmatter stamp that names the version of the document format a file is
+# written in (CONVENTIONS section 1): one value, `family/n`. A version number moves
+# only when the format's fields change, and a file moves to a new version when it
+# is next edited, so a gate holds the SET of versions it knows, the newest last,
+# and the writer of the stamp (scripts/jobs/stamp_docs.py) puts the newest.
+DOC_FORMAT_KEY = "schema"
+DOC_FORMAT_FAMILY = "keel-doc"
+DOC_FORMAT_VERSIONS = (1,)
+
+
+def doc_stamp() -> str:
+    """The stamp a document written to the newest known format carries."""
+    return "%s/%d" % (DOC_FORMAT_FAMILY, max(DOC_FORMAT_VERSIONS))
+
+
 # The module-docstring keys the corpus reads; any other `key:` line is prose.
 _DOCSTRING_KEYS = ("title", "summary", "layer", "public_api", "owner", "visibility")
 
@@ -155,6 +186,45 @@ def split_frontmatter(text: str) -> Tuple[Optional[Dict[str, str]], str]:
             k, _, v = line.partition(":")
             data[k.strip()] = v.strip()
     return data, "\n".join(lines[body_start:])
+
+
+def frontmatter_keys(text: str) -> Optional[Dict[str, str]]:
+    """The top-level `key: value` pairs of *text*'s closed frontmatter block, or
+    None when it does not open with `---` or the block never closes. check_A's
+    parse (scripts/check_structure.py parse_frontmatter reads a file through
+    it), which differs from `split_frontmatter` on a block that never closes:
+    that one keeps what it read, this one refuses the document. Pure."""
+    if not text.startswith("---"):
+        return None
+    data = {}  # type: Dict[str, str]
+    for line in text.splitlines()[1:]:
+        if line.strip() == "---":
+            return data
+        if line[:1] in (" ", "\t"):
+            continue  # a nested key (cdm: sub-keys), not a top-level one
+        if ":" in line:
+            k, _, v = line.partition(":")
+            data[k.strip()] = v.strip()
+    return None
+
+
+def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
+    """True when check_A judges the file *name* under the top-level directory
+    *top* ("" at the root; the first segment of its relative path otherwise):
+    a README.md, AGENT.md or CLAUDE.md anywhere, any `.md` under docs/ or
+    test-docs/, an `agents/` tool spec, and any other `.md` or `.md.jinja`
+    whose frontmatter *fm* (None when it has no closed block) says `kind: doc`
+    or carries a `form` key. The one place the rule is written: check_A and the
+    stamp writer both ask it. Pure."""
+    if name in ("README.md", "AGENT.md", "CLAUDE.md"):
+        return True
+    if top in ("docs", "test-docs") and name.endswith(".md"):
+        return True
+    if top == "agents" and name.endswith(".tool.md"):
+        return True
+    if not name.endswith((".md", ".md.jinja")):
+        return False
+    return bool(fm) and (fm.get("kind") == "doc" or "form" in fm)
 
 
 def docstring_meta(doc: str) -> Tuple[Dict[str, str], str]:

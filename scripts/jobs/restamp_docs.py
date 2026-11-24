@@ -189,12 +189,14 @@ def _inside_work_tree(root):
     return out is not None and out.strip() == "true"
 
 
-def _walk(root):
+def walk_markdown(root, suffixes=(".md",)):
+    """Root-relative paths of the files under *root* that end in one of
+    *suffixes*, outside WALK_SKIP_DIRS; a link to a file is listed as a file."""
     found = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in WALK_SKIP_DIRS)
         for name in filenames:
-            if name.endswith(".md"):
+            if name.endswith(suffixes):
                 rel = os.path.relpath(os.path.join(dirpath, name), root)
                 found.append(rel.replace(os.sep, "/"))
     return found
@@ -283,7 +285,7 @@ def worklist(root, today, skipped=None):
     is what makes the judge's remedy ("run `make restamp-docs`") true. The
     target is never earlier than the author date of the file's last commit (`target_date`)."""
     if not _inside_work_tree(root):
-        rows = [(rel, today) for rel in sorted(set(_walk(root)))]
+        rows = [(rel, today) for rel in sorted(set(walk_markdown(root)))]
         return _drop_conflicted(root, rows, skipped)
     paths = set(
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))
@@ -304,7 +306,7 @@ def worklist(root, today, skipped=None):
     return _drop_conflicted(root, rows, skipped)
 
 
-def _write_atomic(path, data):
+def write_atomic(path, data):
     """Replace *path* with *data* in one rename, keeping its mode, so a reader
     or a crash never sees half a document."""
     fd, tmp = tempfile.mkstemp(
@@ -401,7 +403,7 @@ def _restamp_file(full, today, check):
     if new is None:
         return False, None
     if not check:
-        _write_atomic(full, new.encode("utf-8"))
+        write_atomic(full, new.encode("utf-8"))
     return True, None
 
 

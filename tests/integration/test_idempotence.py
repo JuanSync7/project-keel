@@ -268,6 +268,29 @@ def test_restamp_docs_is_a_fixed_point(tmp_path):
     assert stamped, "the first run restamped nothing -- the case proves nothing"
 
 
+def test_stamp_docs_is_a_fixed_point(tmp_path):
+    """@covers scripts/jobs/stamp_docs.py
+
+    Over a copy of this repo's real documents, with no git. The copy's stamp lines
+    are removed first, so the first run has stamps to write whether or not the
+    repo's own documents carry them yet; the second run must find none.
+    """
+    _require("scripts/jobs/stamp_docs.py")
+    out = tmp_path / "project"
+    shutil.copytree(str(_ROOT / "docs"), str(out / "docs"), symlinks=True)
+    line = "schema: keel-doc/1\n"
+    for page in (out / "docs").rglob("*.md"):
+        if page.is_symlink():
+            continue
+        text = page.read_text(encoding="utf-8")
+        page.write_text(text.replace("---\n" + line, "---\n", 1), encoding="utf-8")
+    _assert_second_run_changes_nothing(
+        out, lambda: _run("scripts/jobs/stamp_docs.py", "--root", str(out), "--quiet")
+    )
+    stamped = [p for p in (out / "docs").rglob("*.md") if line in p.read_text("utf-8")]
+    assert stamped, "the first run stamped nothing -- the case proves nothing"
+
+
 def test_apply_refactor_leaves_the_tree_alone_on_a_second_apply(tmp_path, monkeypatch):
     """@covers scripts/apply_refactor.py
 

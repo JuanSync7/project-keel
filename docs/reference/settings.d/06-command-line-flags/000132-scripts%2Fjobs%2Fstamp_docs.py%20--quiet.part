@@ -1,0 +1,1 @@
+| `scripts/jobs/stamp_docs.py --quiet` | switch | — | `true` when given | `scripts/jobs/stamp_docs.py` | Do not list the files written. | a stamp's check: check_A in `scripts/check_structure.py` | always |

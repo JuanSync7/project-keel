@@ -1,0 +1,175 @@
+"""
+title: Integration — a document stamped by the template updates into a project that edited it
+kind: tests
+layer: n/a
+summary: The placement claim behind the frontmatter `schema:` stamp, measured against the REAL template. A toy is generated from a clone of keel whose root AGENT.md carries no stamp (the clone is stripped first, so the test keeps measuring the transition from an unstamped template after the template itself is stamped), the project edits that document's body and commits it on a later day than it was generated, and the template then adds `schema: keel-doc/1` as the first frontmatter key and moves `updated:`. A real `copier update --trust --defaults --vcs-ref HEAD` must exit 0, leave nothing unmerged and no conflict marker, keep the project's body edit, and put the stamp on line 2. The document is the shipped one whose `updated:` sits nearest the top of its frontmatter (key order is not fixed), because a stamp inserted near that line is the case most likely to merge its hunk with the stamp-line hunk and leave the file conflicted for scripts/jobs/resolve_stamp_conflicts.py, which resolves only a one-line hunk. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import doc_stamps
+import hermetic_git
+import optional_deps
+
+copier = optional_deps.importorskip("copier", extra="template")
+optional_deps.importorskip("copier.errors", extra="template")
+# copier runs `_tasks` and `_migrations` through plumbum, whose `local.env` is a
+# snapshot taken at import (test_copier_update.py says why).
+plumbum = optional_deps.importorskip("plumbum", extra="template")
+
+_ROOT = Path(__file__).resolve().parents[2]
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not (_ROOT / ".git").exists(),
+        reason="update needs a git checkout of the template, not a tarball",
+    ),
+    pytest.mark.skipif(
+        not (_ROOT / "copier.yml").is_file(),
+        reason="not a copier template — this is a generated project",
+    ),
+]
+
+_STAMP = "schema: keel-doc/1"
+# Spelled as repetitions so this file holds no marker text: the leftover-marker
+# tree scans read it too.
+_OPEN = "<" * 7
+# The shipped document whose `updated:` is nearest the top of its frontmatter
+# (line 10 of 187 documents measured), so the inserted line and the moved stamp
+# sit as close together as any shipped document puts them.
+_DOC = "AGENT.md"
+
+
+def _git(cwd, *argv):
+    r = subprocess.run(("git",) + argv, cwd=str(cwd), capture_output=True, text=True)
+    assert r.returncode == 0, "git %s failed:\n%s%s" % (
+        " ".join(argv),
+        r.stdout,
+        r.stderr,
+    )
+    return r.stdout
+
+
+def _updated_line(text):
+    return next(ln for ln in text.splitlines() if ln.startswith("updated:"))
+
+
+def _set_updated(text, day):
+    return text.replace(_updated_line(text), "updated: %s" % day, 1)
+
+
+def _first_line_after_fence(text):
+    return text.splitlines()[1]
+
+
+def _stamp_first(lines):
+    lines.insert(1, _STAMP + "\n")
+
+
+def _stamp_beside_updated(lines):
+    at = next(i for i, ln in enumerate(lines) if ln.startswith("updated:"))
+    lines.insert(at + 1, _STAMP + "\n")
+
+
+def _update_a_stamped_template(tmp_path, monkeypatch, project_day_offset, insert):
+    """(update's CompletedProcess, the project's copy of the document) after a
+    template that adds the stamp with *insert* meets a project that edited it."""
+    work = tmp_path / "work"
+    work.mkdir()
+    for var, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(var, value)
+    monkeypatch.setenv("COPIER_CACHE_DIR", str(work / "copier-cache"))
+    template = hermetic_git.clone_including_worktree(_ROOT, work / "template", work)
+
+    # The old template: this document carries no stamp.
+    path = template / _DOC
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        "".join(ln for ln in text.splitlines(keepends=True) if ln.strip() != _STAMP),
+        encoding="utf-8",
+    )
+    _git(template, "commit", "--quiet", "--allow-empty", "-am", "an unstamped template")
+
+    newest = doc_stamps.newest_stamp(template)
+    day = lambda n: newest + __import__("datetime").timedelta(days=n)  # noqa: E731
+    generated_epoch = doc_stamps.epoch_of(day(1))
+    project_epoch = doc_stamps.epoch_of(day(1 + project_day_offset))
+    update_epoch = doc_stamps.epoch_of(day(3))
+
+    project = work / "toy"
+    with doc_stamps.pinned_day(generated_epoch):
+        copier.run_copy(
+            str(template),
+            str(project),
+            data={"project_name": "toy", "frontend_stack": "none"},
+            defaults=True,
+            vcs_ref="HEAD",
+            unsafe=True,
+            quiet=True,
+        )
+        _git(project, "init", "--quiet", "-b", "main")
+        _git(project, "add", "-A")
+        _git(project, "commit", "--quiet", "-m", "generated")
+
+    # The project edits the document and restamps it on its own day.
+    mine = project / _DOC
+    body = mine.read_text(encoding="utf-8")
+    assert _STAMP not in body
+    edited = _set_updated(body, day(1 + project_day_offset)) + "\nA project rule.\n"
+    mine.write_text(edited, encoding="utf-8")
+    with doc_stamps.pinned_day(project_epoch):
+        _git(project, "commit", "--quiet", "-am", "the project edits %s" % _DOC)
+
+    # The template stamps the document and moves its stamp, as the stamp commit does.
+    with doc_stamps.pinned_day(update_epoch):
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        insert(lines)
+        stamped = _set_updated("".join(lines), day(3))
+        path.write_text(stamped, encoding="utf-8")
+        _git(template, "commit", "--quiet", "-am", "the template stamps %s" % _DOC)
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "copier", "update", "--trust", "--defaults"]
+        + ["--vcs-ref", "HEAD", "--quiet"],
+        cwd=str(project),
+        capture_output=True,
+        text=True,
+        env=dict(os.environ, **doc_stamps.day_env(update_epoch)),
+    )
+
+    return proc, project
+
+
+@pytest.mark.parametrize("project_day_offset", [0, 1], ids=["same-day", "later-day"])
+def test_stamped_template_updates_into_an_edited_document(
+    tmp_path, monkeypatch, project_day_offset
+):
+    proc, project = _update_a_stamped_template(
+        tmp_path, monkeypatch, project_day_offset, _stamp_first
+    )
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _git(project, "ls-files", "-u") == "", proc.stderr
+    result = (project / _DOC).read_text(encoding="utf-8")
+    assert _OPEN not in result
+    assert _first_line_after_fence(result) == _STAMP
+    assert result.endswith("A project rule.\n")
+
+
+def test_a_stamp_beside_updated_is_the_conflict_the_first_key_avoids(
+    tmp_path, monkeypatch
+):
+    """The control that shows the test above can fail: put the line next to
+    `updated:` and the two moves are one hunk, which no job resolves."""
+    proc, project = _update_a_stamped_template(
+        tmp_path, monkeypatch, 1, _stamp_beside_updated
+    )
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _OPEN in (project / _DOC).read_text(encoding="utf-8")

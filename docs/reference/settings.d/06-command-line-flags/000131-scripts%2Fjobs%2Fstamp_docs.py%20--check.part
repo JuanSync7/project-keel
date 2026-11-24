@@ -1,0 +1,1 @@
+| `scripts/jobs/stamp_docs.py --check` | switch | — | `true` when given | `scripts/jobs/stamp_docs.py` | List what would be stamped, write nothing, exit 1 if anything would be. | a stamp's check: check_A in `scripts/check_structure.py` | always |

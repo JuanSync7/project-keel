@@ -1,0 +1,1 @@
+| `scripts/jobs/stamp_docs.py --root` | string | this checkout | any | `scripts/jobs/stamp_docs.py` | Repository root (default: this checkout). | a stamp's check: check_A in `scripts/check_structure.py` | always |

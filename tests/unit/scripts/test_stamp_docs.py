@@ -1,0 +1,275 @@
+"""
+title: Unit — stamp_docs (the writer of the frontmatter format stamp)
+kind: tests
+layer: n/a
+summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-doc/1` as the first frontmatter key, in the document's own line ending and after a BOM, changes no other byte, leaves a document that already carries it alone, refuses one that carries another value (reported, never overwritten), and writes nothing into a text with no frontmatter or one whose block never closes. A run stamps the documents check_A governs, selected by scripts/corpus_level.py `is_governed` (the parity test sets the run beside check_A's own judged set on one tree), and a governed document's `.md.jinja` twin with it; leaves an ungoverned Markdown file byte for byte; stamps a link and its target once and keeps the link a link; skips a document that holds a conflict hunk; exits 1 and names the file when a stamp holds another value while the rest are still stamped; a second run changes no byte; `--check` lists and writes nothing; a link that leaves the root exits 2 before any write; and a root with no governed document fails.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+sys.path.insert(0, str(_ROOT / "scripts"))
+
+import check_structure as cs  # noqa: E402
+import corpus_level  # noqa: E402
+import stamp_docs  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
+
+pytestmark = pytest.mark.unit
+
+STAMP = corpus_level.doc_stamp()
+LINE = "%s: %s" % (corpus_level.DOC_FORMAT_KEY, STAMP)
+_FM = "---\ntitle: T\nkind: rules\nupdated: 2026-01-01\n---\n# T\n"
+# Spelled as repetitions so this file holds no marker text: the leftover-marker
+# tree scans read it too.
+_OPEN = "<" * 7
+_MID = "=" * 7
+_CLOSE = ">" * 7
+_BOM = chr(0xFEFF)
+
+
+def _write(root, rel, text):
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _tree(root):
+    """Every file under *root* with its bytes, links by target."""
+    out = {}
+    for dirpath, _dirs, names in os.walk(str(root)):
+        for name in names:
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, str(root))
+            out[rel] = (
+                os.readlink(full) if os.path.islink(full) else Path(full).read_bytes()
+            )
+    return out
+
+
+def _run(root, *flags):
+    return stamp_docs.main(["--root", str(root), *flags])
+
+
+def _second_line(path):
+    return path.read_text(encoding="utf-8").splitlines()[1]
+
+
+def test_the_stamp_is_the_first_key_and_no_other_byte_moves():
+    assert stamp_docs.stamp_text(_FM, STAMP) == "---\n%s\n%s" % (LINE, _FM[4:])
+
+
+def test_the_stamp_keeps_the_documents_line_ending_and_its_bom():
+    crlf = _FM.replace("\n", "\r\n")
+    assert stamp_docs.stamp_text(crlf, STAMP) == "---\r\n%s\r\n%s" % (LINE, crlf[5:])
+    assert stamp_docs.stamp_text(_BOM + _FM, STAMP) == _BOM + "---\n%s\n%s" % (
+        LINE,
+        _FM[4:],
+    )
+
+
+def test_a_document_that_already_carries_the_stamp_is_left_alone():
+    done = stamp_docs.stamp_text(_FM, STAMP)
+    assert stamp_docs.stamp_text(done, STAMP) is None
+
+
+@pytest.mark.parametrize("other", ["keel-doc/2", "other/1", "1", "'keel-doc/1'"])
+def test_a_document_with_another_value_is_refused_not_overwritten(other):
+    text = _FM.replace("kind: rules", "kind: rules\nschema: %s" % other)
+    with pytest.raises(stamp_docs.ForeignStamp) as caught:
+        stamp_docs.stamp_text(text, STAMP)
+    assert other in str(caught.value)
+
+
+def test_an_indented_or_body_schema_line_is_not_the_key():
+    nested = _FM.replace("kind: rules", "kind: rules\ncdm:\n  schema: x")
+    assert stamp_docs.stamp_text(nested, STAMP) is not None
+    body = _FM + "schema: in prose\n"
+    assert stamp_docs.stamp_text(body, STAMP) is not None
+
+
+@pytest.mark.parametrize(
+    "text", ["# Title\n", "---\ntitle: T\nkind: rules\n", "", "--- x\ntitle: T\n---\n"]
+)
+def test_no_frontmatter_or_an_unclosed_block_is_not_stampable(text):
+    with pytest.raises(stamp_docs.NotStampable):
+        stamp_docs.stamp_text(text, STAMP)
+
+
+def test_a_governed_document_gets_the_stamp_and_an_ungoverned_one_does_not(tmp_path):
+    _write(tmp_path, "README.md", _FM)
+    _write(tmp_path, "docs/guide.md", _FM)
+    _write(tmp_path, "agents/t/x.tool.md", _FM)
+    _write(tmp_path, "src/page.md", _FM.replace("rules", "doc"))
+    ungoverned = _write(tmp_path, "src/notes.md", _FM)
+    prose = _write(tmp_path, "CHANGELOG.md", "# Changes\n")
+    before = {p: p.read_bytes() for p in (ungoverned, prose)}
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    for rel in ("README.md", "docs/guide.md", "agents/t/x.tool.md", "src/page.md"):
+        assert _second_line(tmp_path / rel) == LINE, rel
+    assert {p: p.read_bytes() for p in before} == before
+
+
+def test_the_twin_of_a_governed_document_is_stamped_with_it(tmp_path):
+    _write(tmp_path, "README.md", _FM)
+    twin = _write(tmp_path, "README.md.jinja", _FM + "{{ project_name }}\n")
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert _second_line(twin) == LINE
+
+
+def test_a_link_and_its_target_are_one_document_and_the_link_stays_a_link(tmp_path):
+    target = _write(tmp_path, "AGENT.md", _FM)
+    os.symlink("AGENT.md", str(tmp_path / "CLAUDE.md"))
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert os.readlink(str(tmp_path / "CLAUDE.md")) == "AGENT.md"
+    assert target.read_text(encoding="utf-8").count(LINE) == 1
+
+
+def test_a_document_with_another_schema_value_fails_the_run_and_is_not_written(
+    tmp_path, capsys
+):
+    odd = _write(
+        tmp_path,
+        "docs/odd.md",
+        _FM.replace("kind: rules", "kind: rules\nschema: keel-doc/9"),
+    )
+    fine = _write(tmp_path, "docs/fine.md", _FM)
+    odd_before = odd.read_bytes()
+
+    assert _run(tmp_path) == ExitCode.FAILURE
+
+    err = capsys.readouterr().err
+    assert "docs/odd.md" in err and "keel-doc/9" in err, err
+    assert odd.read_bytes() == odd_before
+    assert _second_line(fine) == LINE
+
+
+def test_a_second_run_changes_no_byte(tmp_path):
+    _write(tmp_path, "README.md", _FM)
+    _write(tmp_path, "README.md.jinja", _FM)
+    _write(tmp_path, "docs/a.md", _FM)
+    os.symlink("README.md", str(tmp_path / "CLAUDE.md"))
+    assert _run(tmp_path) == ExitCode.SUCCESS
+    once = _tree(tmp_path)
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert _tree(tmp_path) == once
+
+
+def test_a_document_without_frontmatter_or_with_an_unclosed_block_is_not_written(
+    tmp_path, capsys
+):
+    bare = _write(tmp_path, "docs/bare.md", "# No block\n")
+    unclosed = _write(tmp_path, "docs/open.md", "---\ntitle: T\n# never closed\n")
+    _write(tmp_path, "docs/fine.md", _FM)
+    before = (bare.read_bytes(), unclosed.read_bytes())
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert (bare.read_bytes(), unclosed.read_bytes()) == before
+    err = capsys.readouterr().err
+    assert "docs/bare.md" in err and "docs/open.md" in err, err
+
+
+def test_a_document_that_holds_a_conflict_hunk_is_left_for_the_merge(tmp_path, capsys):
+    text = _FM.replace(
+        "updated: 2026-01-01",
+        "%s mine\nupdated: 2026-01-01\n%s\nupdated: 2026-02-02\n%s theirs"
+        % (_OPEN, _MID, _CLOSE),
+    )
+    held = _write(tmp_path, "docs/held.md", text)
+    _write(tmp_path, "docs/fine.md", _FM)
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert held.read_text(encoding="utf-8") == text
+    assert "docs/held.md" in capsys.readouterr().err
+
+
+def test_check_lists_what_a_run_would_stamp_and_writes_nothing(tmp_path, capsys):
+    _write(tmp_path, "docs/a.md", _FM)
+    before = _tree(tmp_path)
+
+    assert _run(tmp_path, "--check") == ExitCode.FAILURE
+
+    assert _tree(tmp_path) == before
+    assert "docs/a.md" in capsys.readouterr().out
+    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path, "--check") == ExitCode.SUCCESS
+
+
+def test_a_link_that_leaves_the_root_is_refused_before_any_write(tmp_path):
+    outside = _write(tmp_path / "outside", "target.md", _FM)
+    root = tmp_path / "root"
+    _write(root, "docs/a.md", _FM)
+    os.symlink(str(outside), str(root / "docs" / "leak.md"))
+    before = (_tree(root), outside.read_bytes())
+
+    assert _run(root) == ExitCode.USAGE
+
+    assert (_tree(root), outside.read_bytes()) == before
+
+
+def test_a_root_with_no_governed_document_fails(tmp_path):
+    _write(tmp_path, "src/notes.md", _FM)
+
+    assert _run(tmp_path) == ExitCode.FAILURE
+
+
+def test_the_walk_skips_the_directories_restamp_docs_skips(tmp_path):
+    _write(tmp_path, "README.md", _FM)
+    skipped = _write(tmp_path, "node_modules/docs/a.md", _FM)
+    before = skipped.read_bytes()
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert skipped.read_bytes() == before
+
+
+def test_the_run_stamps_exactly_the_documents_check_a_judges(tmp_path, monkeypatch):
+    """The selection is one rule: the files check_A validates on a tree are the
+    files a run stamps, links resolved to the file they name."""
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(cs, "errors", [])
+    monkeypatch.setattr(cs, "warnings", [])
+    monkeypatch.setattr(cs, "GOVERNED", [])
+    for rel in (
+        "README.md",
+        "AGENT.md",
+        "docs/a.md",
+        "docs/sub/b.md",
+        "test-docs/c.md",
+        "agents/t/x.tool.md",
+        "agents/t/prompt.md",
+        "src/notes.md",
+        "CHANGELOG.md",
+    ):
+        _write(tmp_path, rel, _FM)
+    _write(tmp_path, "src/page.md", _FM.replace("kind: rules", "kind: doc"))
+    _write(tmp_path, "src/form.md", _FM.replace("kind: rules", "form: guide"))
+    os.symlink("AGENT.md", str(tmp_path / "CLAUDE.md"))
+
+    cs.check_A()
+    judged = {os.path.realpath(str(tmp_path / rel)) for rel, _k, _o in cs.GOVERNED}
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+    stamped = {
+        os.path.realpath(str(p))
+        for p in tmp_path.rglob("*.md")
+        if LINE in p.read_text(encoding="utf-8")
+    }
+    assert stamped == judged
+    assert len(judged) >= 8

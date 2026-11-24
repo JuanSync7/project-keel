@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""
+title: stamp_docs — the writer that gives every governed document its format stamp
+kind: script
+layer: n/a
+summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/jobs/restamp_docs.py `walk_markdown` lists; a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value is named on stderr and not overwritten (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+effect: writes
+rerun: fixed-point
+rerun_proof: test:tests/integration/test_idempotence.py
+"""
+
+# 3.6-safe and stdlib-only on purpose: copier runs this under its own
+# interpreter in a project that may have no virtualenv yet, and the host
+# python3 here is 3.6.
+import argparse
+import os
+import sys
+
+_JOBS = os.path.dirname(os.path.abspath(__file__))
+_SCRIPTS = os.path.dirname(_JOBS)
+for _dir in (_JOBS, _SCRIPTS):
+    if _dir not in sys.path:
+        sys.path.insert(0, _dir)
+# copier runs this inside a project mid-update; importing the siblings below
+# would otherwise leave scripts/__pycache__/*.pyc in it (the reason
+# restamp_docs.py sets the same flag). Only when run as a script.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
+import conflict_guard  # noqa: E402
+
+# Before every import below: copier runs this in a project mid-update, where a
+# module it imports may hold conflict markers, and that import would die on a
+# SyntaxError traceback naming neither the file nor the remedy.
+if __name__ == "__main__":
+    conflict_guard.exit_if_conflicted(
+        __file__,
+        os.path.dirname(_SCRIPTS),
+        "stamp_docs",
+        conflict_guard.job_rerun(
+            __file__,
+            os.path.dirname(_SCRIPTS),
+            sys.argv[1:],
+            conflict_guard.finish_with_arg(sys.argv[1:]),
+        ),
+        search_path=(_JOBS, _SCRIPTS),
+    )
+
+import corpus_level  # noqa: E402
+import restamp_docs  # noqa: E402
+from exit_codes import ExitCode, finish, report  # noqa: E402
+from git_tree import PathEscape, confined_path  # noqa: E402
+
+ROOT = os.path.dirname(_SCRIPTS)
+# Spelled as a code point: a literal BOM in source is invisible in review.
+_BOM = chr(0xFEFF)
+_TWIN = restamp_docs.TWIN_SUFFIX
+_TWIN_MD = ".md" + _TWIN
+
+
+class NotStampable(Exception):
+    """The text has no frontmatter block, or one that never closes."""
+
+
+class ForeignStamp(Exception):
+    """The block already has a `schema:` key whose value is not the stamp.
+    The message is that value, so the report names what it found."""
+
+
+def stamp_text(text, stamp):
+    """*text* with `schema: *stamp*` as its first frontmatter key, or None when the
+    block already carries exactly that stamp. Raises NotStampable for no block
+    or an unclosed one, ForeignStamp for another `schema:` value. Only the one
+    line is added: the document's line ending and BOM are kept. A key is
+    top-level when its line is not indented, as check_A reads it."""
+    bom = _BOM if text.startswith(_BOM) else ""
+    lines = text[len(bom) :].splitlines(keepends=True)
+    if not lines or lines[0].rstrip("\r\n") != "---":
+        raise NotStampable("no frontmatter block")
+    eol = lines[0][len("---") :]
+    key = corpus_level.DOC_FORMAT_KEY
+    for line in lines[1:]:
+        if line.strip() == "---":
+            lines.insert(1, "%s: %s%s" % (key, stamp, eol))
+            return bom + "".join(lines)
+        if line[:1] in (" ", "\t") or ":" not in line:
+            continue
+        name, _, value = line.partition(":")
+        if name.strip() != key:
+            continue
+        if value.strip() == stamp:
+            return None
+        raise ForeignStamp(value.strip())
+    raise NotStampable("the frontmatter block never closes")
+
+
+def _selected(root):
+    """Root-relative paths of the governed documents and their twins, links
+    included, in walk order: check_A's rule over restamp_docs's walk."""
+    found = []
+    for rel in sorted(restamp_docs.walk_markdown(root, (".md", _TWIN_MD))):
+        full = os.path.join(root, rel)
+        try:
+            with open(full, "rb") as fh:
+                fm = corpus_level.frontmatter_keys(fh.read().decode("utf-8"))
+        except (OSError, ValueError):  # noqa: DROP001 -- an unreadable file is named by the read that follows, in the plan
+            fm = None
+        top = rel.split("/")[0] if "/" in rel else ""
+        if corpus_level.is_governed(top, os.path.basename(rel), fm):
+            found.append(rel)
+    return found
+
+
+def _plan(root, check):
+    """(rows, notes, failed) where rows is [(root-relative name, confined real
+    path, new text)] for each file to write; notes are stderr lines; failed is
+    True when a document cannot be stamped as it stands. Raises PathEscape
+    before anything is written."""
+    stamp = corpus_level.doc_stamp()
+    notes, rows, seen = [], [], set()
+    failed = False
+    names = []
+    for rel in _selected(root):
+        names.append(rel)
+        if rel.endswith(".md") and os.path.lexists(os.path.join(root, rel + _TWIN)):
+            names.append(rel + _TWIN)
+    for rel in sorted(set(names)):
+        full = os.path.join(root, rel)
+        # A link is stamped through the file it names, once.
+        real = confined_path(root, full)
+        if real in seen:
+            continue
+        seen.add(real)
+        try:
+            with open(real, "rb") as fh:
+                text = fh.read().decode("utf-8")
+        except (OSError, ValueError) as exc:  # noqa: DROP001 -- reported below as the failure it is
+            notes.append("%s: cannot be read: %s" % (rel, exc))
+            failed = True
+            continue
+        if conflict_guard.has_conflict(text):
+            notes.append("%s: holds a conflict hunk; left for the merge" % rel)
+            continue
+        try:
+            new = stamp_text(text, stamp)
+        except NotStampable as exc:
+            notes.append("%s: not stamped, %s (check_A reports it)" % (rel, exc))
+            continue
+        except ForeignStamp as exc:
+            notes.append(
+                "%s: has `%s:` %s, not `%s`; left as it is"
+                % (rel, corpus_level.DOC_FORMAT_KEY, exc, stamp)
+            )
+            failed = True
+            continue
+        if new is not None:
+            rows.append((rel, real, new))
+    return rows, notes, failed, bool(seen)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        description="Insert the format stamp as the first frontmatter key of "
+        "each governed document that has none; change nothing else."
+    )
+    ap.add_argument(
+        "--root", default=ROOT, help="repository root (default: this checkout)"
+    )
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="list what would be stamped, write nothing, exit 1 if anything would be",
+    )
+    ap.add_argument(
+        "--quiet", action="store_true", help="do not list the files written"
+    )
+    ap.add_argument(
+        conflict_guard.FINISH_FLAG,
+        dest="finish_with",
+        metavar="PYTHON",
+        default=None,
+        help="run as a copier update migration: a refusal names the command "
+        "that finishes the update under this interpreter",
+    )
+    args = ap.parse_args(argv)
+    root = os.path.abspath(args.root)
+    if not os.path.isdir(root):
+        return report(
+            ExitCode.USAGE,
+            "stamp_docs: refused",
+            "--root %s is not a directory" % root,
+            "name the project's directory",
+        )
+    try:
+        rows, notes, failed, any_governed = _plan(root, args.check)
+    except PathEscape as exc:
+        return report(
+            ExitCode.USAGE,
+            "stamp_docs: refused",
+            str(exc),
+            "a governed document links outside the root; point it inside or remove it",
+        )
+    for note in notes:
+        print("stamp_docs: %s" % note, file=sys.stderr)
+    if not args.check:
+        for _rel, real, new in rows:
+            restamp_docs.write_atomic(real, new.encode("utf-8"))
+    if args.check or not args.quiet:
+        for rel, _real, _new in rows:
+            print(rel)
+    if not any_governed:
+        return report(
+            ExitCode.FAILURE,
+            "stamp_docs: no governed document under the root",
+            root,
+            "run it at the project root, or pass --root",
+        )
+    if failed:
+        return report(
+            ExitCode.FAILURE,
+            "stamp_docs: a document could not be stamped",
+            "each is named above",
+            "correct its `%s:` line or make it readable, then run the job again"
+            % corpus_level.DOC_FORMAT_KEY,
+        )
+    if args.check and rows:
+        return report(
+            ExitCode.FAILURE,
+            "stamp_docs: a governed document has no format stamp",
+            "%d listed above" % len(rows),
+            "run `python3 scripts/jobs/stamp_docs.py`",
+        )
+    return ExitCode.SUCCESS
+
+
+if __name__ == "__main__":
+    finish(main())

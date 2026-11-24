@@ -211,6 +211,8 @@ import shell_gate  # noqa: E402
 from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's readers
     UNREADABLE_README,
     UNREADABLE_VISIBILITY,
+    frontmatter_keys,
+    is_governed,
     read_readme,
     readme_chain,
     readmes_upward,
@@ -658,18 +660,7 @@ def parse_frontmatter(path):
     except UNREADABLE as e:
         err("%s: cannot read (%s)" % (rel(path), e))
         return {}
-    if not text.startswith("---"):
-        return None
-    data = {}
-    for line in text.splitlines()[1:]:
-        if line.strip() == "---":
-            return data
-        if line[:1] in (" ", "\t"):
-            continue  # nested key (e.g. cdmon's cdm: sub-keys) - not top-level
-        if ":" in line:
-            k, _, v = line.partition(":")
-            data[k.strip()] = v.strip()
-    return None  # block never closed
+    return frontmatter_keys(text)
 
 
 def check_frontmatter(path, seen_ids):
@@ -857,22 +848,15 @@ def check_A():
     stated = {}  # the served path -> the visibility its frontmatter states
     for dirpath, _, filenames in sorted_walk(ROOT):
         top = rel(dirpath).split(os.sep)[0]
-        in_docs = top in ("docs", "test-docs")
         for f in filenames:
-            is_tool = f.endswith(".tool.md") and top == "agents"
-            governed = (
-                f in ("README.md", "AGENT.md", "CLAUDE.md")
-                or (in_docs and f.endswith(".md"))
-                or is_tool
-            )
-            if not governed and not f.endswith((".md", ".md.jinja")):
+            if not f.endswith((".md", ".md.jinja")):
                 continue
             full = os.path.join(dirpath, f)
             real = os.path.realpath(full)
             if real in seen_real:
                 continue
             fm = parse_frontmatter(full)
-            if not governed and not (fm and (fm.get("kind") == "doc" or "form" in fm)):
+            if not is_governed(top, f, fm):
                 continue
             seen_real.add(real)
             if fm and fm.get("kind") == "doc":

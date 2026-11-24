@@ -291,3 +291,51 @@ def test_checkout_requires_the_naming_rule():
     and print a host path in a refusal."""
     with pytest.raises(TypeError, match="name"):
         corpus_level.checkout(None, None, "/x")
+
+
+# --- the governed-document selection and the format stamp -------------------
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("---\ntitle: T\nkind: doc\n---\nbody\n", {"title": "T", "kind": "doc"}),
+        ("---\ntitle: T\n  nested: x\n---\n", {"title": "T"}),
+        ("no block\n", None),
+        ("---\ntitle: T\n", None),
+        ("---\n---\n", {}),
+    ],
+    ids=["keys", "nested-skipped", "no-block", "unclosed", "empty-block"],
+)
+def test_frontmatter_keys_is_none_without_a_closed_block(text, expected):
+    assert corpus_level.frontmatter_keys(text) == expected
+
+
+@pytest.mark.parametrize(
+    "top, name, fm, governed",
+    [
+        ("", "README.md", None, True),
+        ("src", "AGENT.md", None, True),
+        ("a/b", "CLAUDE.md", None, True),
+        ("docs", "any.md", None, True),
+        ("test-docs", "any.md", {}, True),
+        ("docs", "any.md.jinja", {"kind": "rules"}, False),
+        ("agents", "x.tool.md", None, True),
+        ("src", "x.tool.md", None, False),
+        ("src", "notes.md", None, False),
+        ("src", "notes.md", {"kind": "rules"}, False),
+        ("src", "notes.md", {"kind": "doc"}, True),
+        ("src", "notes.md", {"form": "guide"}, True),
+        ("src", "notes.md.jinja", {"kind": "doc"}, True),
+        ("docs", "image.png", {"kind": "doc"}, False),
+        ("src", "mod.py", {"kind": "doc"}, False),
+    ],
+)
+def test_is_governed_is_check_as_selection(top, name, fm, governed):
+    assert corpus_level.is_governed(top, name, fm) is governed
+
+
+def test_the_stamp_names_one_family_and_its_known_versions():
+    assert corpus_level.DOC_FORMAT_FAMILY == "keel-doc"
+    assert corpus_level.DOC_FORMAT_VERSIONS == (1,)
+    assert corpus_level.doc_stamp() == "keel-doc/1"

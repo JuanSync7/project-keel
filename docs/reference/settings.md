@@ -8,7 +8,7 @@ owner: TBD
 summary: Every setting keel reads, with its type, default, valid values, reader, effect, what it is not for, and which projects receive it. The rows are derived-equal to the code by tests/integration/test_reference_drift.py.
 id: docs-reference-settings
 created: 2026-10-09
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---
@@ -545,6 +545,10 @@ source of a literal default; `—` means the flag has no default.
 | `scripts/assemble_fragments.py --release` | version | — | explicit release input | `scripts/assemble_fragments.py` | Rotates entry text to a dated X.Y.Z heading. Opens empty Unreleased. Deletes consumed sources. Never tags. Refuses complete entry line runs already in the newest dated section, naming the files and version. Delete those already released entries before assembling again. | ordinary assembly: omit both release flags | always |
 | `scripts/assemble_fragments.py --date` | date | — | explicit release input | `scripts/assemble_fragments.py` | Explicit YYYY-MM-DD release date; required with --release, refused with --check. | ordinary assembly: omit both release flags | always |
 | `scripts/commit_subject.py --message-file` | path | — | readable UTF-8 message file | `scripts/commit_subject.py` | Judges the first line after leading blank and `#` comment lines. | history ranges; the history gate reads those | always |
+| `scripts/jobs/stamp_docs.py --root` | string | this checkout | any | `scripts/jobs/stamp_docs.py` | Repository root (default: this checkout). | a stamp's check: check_A in `scripts/check_structure.py` | always |
+| `scripts/jobs/stamp_docs.py --check` | switch | — | `true` when given | `scripts/jobs/stamp_docs.py` | List what would be stamped, write nothing, exit 1 if anything would be. | a stamp's check: check_A in `scripts/check_structure.py` | always |
+| `scripts/jobs/stamp_docs.py --quiet` | switch | — | `true` when given | `scripts/jobs/stamp_docs.py` | Do not list the files written. | a stamp's check: check_A in `scripts/check_structure.py` | always |
+| `scripts/jobs/stamp_docs.py --finish-with` | string | `None` | any | `scripts/jobs/stamp_docs.py` | Run as a copier update migration: a refusal names the command that finishes the update under this interpreter. | a stamp's check: check_A in `scripts/check_structure.py` | always |
 
 ## Illustrative examples
 

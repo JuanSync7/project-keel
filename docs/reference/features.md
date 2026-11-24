@@ -8,7 +8,7 @@ owner: TBD
 summary: Every feature keel ships, with what it does and why, how to run it, the settings it reads, where it stops and what it is not for, the guide that explains it, and which projects receive it. The rows of the shapes the tree declares are derived-equal to the tree by tests/integration/test_reference_drift.py.
 id: docs-reference-features
 created: 2026-10-09
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---
@@ -166,6 +166,7 @@ holds a conflict hunk.
 | `scripts/jobs/restamp_docs.py` | Sets a stale `updated:` to today, so a fresh render passes the freshness rule. | runs under `copier copy` and `copier update`; `make restamp-docs` | [`scripts/jobs/restamp_docs.py --today`](settings.md#command-line-flags) | Changes no byte but the stamp. Escaping writes exit 2; mutations use the confined resolved path. | [idempotency.md](../guides/idempotency.md) | always |
 | `scripts/jobs/finish_update.py` | Replays the migrations copier never reached after a refusal, which is the command each refusal names. | `python3 scripts/jobs/finish_update.py` | [`scripts/jobs/finish_update.py --dry-run`](settings.md#command-line-flags) | Not a copier job copier runs itself; you run it after fixing the conflict. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
 | `copier copy` and `copier update` | Generates a project from the template and later merges the template's changes into it. | `copier copy --trust <template> <dest>` | [`project_name`](settings.md#copier-questions), [`showcase`](settings.md#copier-questions) | Needs `--trust` because the template runs migrations. An update can conflict with your edits to template files. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
+| `scripts/jobs/stamp_docs.py` | Gives every governed document the `schema:` format stamp as its first frontmatter key, so check_A can name a document whose format version it does not know. | runs under `copier update`; by hand, `python3 scripts/jobs/stamp_docs.py` | [`scripts/jobs/stamp_docs.py --check`](settings.md#command-line-flags) | Stamps only what check_A governs and changes no other byte; a foreign `schema:` value is named and kept, never overwritten. Escaping writes exit 2; mutations use the confined resolved path. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
 
 ## Gate tests
 
