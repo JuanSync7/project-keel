@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -423,12 +424,12 @@ def test_sync_refuses_lock_with_invalid_json(example):
     example.refused("copies.lock.json", "JSON")
 
 
-def test_sync_refuses_path_owned_by_another_playbook(example):
+def test_sync_refuses_its_copy_paths_recorded_under_another_playbook(example):
     example.sync()
     example.edit_lock(
         lambda lock: lock["playbooks"].update({"beta": lock["playbooks"].pop("alpha")})
     )
-    example.refused("first.bin", "beta", "recorded")
+    example.refused("first.bin", "'beta'", "outside its copy folder")
 
 
 def test_sync_removes_only_previously_recorded_unpinned_files(example):
@@ -983,25 +984,71 @@ def test_sync_refuses_recorded_copies_after_the_copies_directory_moved(example):
     ]
 
 
-_TOO_DEEP = b"[" * 200_000
+# A file with a second name is one set of bytes under two paths, and the other
+# path can be anywhere on the file system, so a write into it is a write there.
+@pytest.mark.parametrize("other", ["tree/README.md", "elsewhere.txt"])
+def test_sync_refuses_a_copy_that_has_another_name(example, tmp_path, other):
+    example.sync()
+    twin = tmp_path / other
+    twin.write_bytes(b"never a copy\n")
+    copy = example.destination / "first.bin"
+    copy.unlink()
+    os.link(twin, copy)
+    example.refused("alpha", "artifacts/copies/alpha/first.bin", "another name")
+    assert twin.read_bytes() == b"never a copy\n"
+
+
+def test_sync_refuses_a_copy_with_another_name_even_when_its_bytes_match(
+    example, tmp_path
+):
+    example.sync()
+    os.link(example.destination / "first.bin", tmp_path / "twin.bin")
+    example.refused("alpha", "artifacts/copies/alpha/first.bin", "another name")
+
+
+def test_sync_refuses_a_lock_temp_file_that_has_another_name(example):
+    readme = example.root / "README.md"
+    readme.write_bytes(b"never a copy\n")
+    example.lock.parent.mkdir(parents=True)
+    os.link(readme, example.root / (example.lock_path + ".tmp"))
+    example.refused("copies.lock.json.tmp", "another name")
+    assert readme.read_bytes() == b"never a copy\n"
+
+
+def test_sync_removes_only_the_copy_name_of_a_stale_file_with_another_name(
+    example, tmp_path
+):
+    example.sync()
+    twin = tmp_path / "twin.txt"
+    os.link(example.destination / "nested" / "second.txt", twin)
+    example.card["reveal"] = ["first.bin"]
+    example.save_card()
+    example.sync(pinned_files=["first.bin"])
+    assert not (example.destination / "nested" / "second.txt").exists()
+    assert twin.read_bytes() == example.payloads["nested/second.txt"]
+
+
+# Balanced, so the nesting is the only thing wrong with it: a decoder that could
+# read this depth would return a list, and these cases would then fail.
+_TOO_DEEP = b"[" * 200_000 + b"]" * 200_000
 
 
 @pytest.mark.parametrize("name", ["card.json", "playbook.json"])
 def test_sync_refuses_vault_json_nested_too_deep_to_read(example, name):
     (example.folder / name).write_bytes(_TOO_DEEP)
-    example.refused(name, "JSON")
+    example.refused(name, "nests too deep")
 
 
 def test_sync_refuses_lock_nested_too_deep_to_read(example):
     example.lock.parent.mkdir(parents=True)
     example.lock.write_bytes(_TOO_DEEP)
-    example.refused("copies.lock.json", "JSON")
+    example.refused("copies.lock.json", "nests too deep")
 
 
 def test_check_reports_lock_nested_too_deep_to_read(example):
     example.sync()
     example.lock.write_bytes(_TOO_DEEP)
-    finding(example.check(), "copies.lock.json", "JSON")
+    finding(example.check(), "copies.lock.json", "nests too deep")
 
 
 def test_cli_check_reports_pins_nested_too_deep_with_usage_exit(
@@ -1024,7 +1071,7 @@ def test_cli_check_reports_pins_nested_too_deep_with_usage_exit(
         ]
     )
     assert code is ExitCode.USAGE
-    assert "JSON" in capsys.readouterr().err
+    assert "nests too deep" in capsys.readouterr().err
 
 
 def test_cli_help_word_where_a_value_belongs_is_a_usage_error(
@@ -1069,7 +1116,7 @@ def test_cli_help_word_given_as_a_value_is_checked_as_that_value(
         ]
     )
     assert code is ExitCode.FAILURE
-    assert "missing" in capsys.readouterr().err
+    assert "path '-h': file is missing or unreadable" in capsys.readouterr().err
 
 
 def test_cli_help_after_complete_arguments_prints_help_and_syncs_nothing(

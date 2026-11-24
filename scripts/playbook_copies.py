@@ -139,6 +139,19 @@ def _path(root: Path, relative: str, playbook: str, *, kind: str = "file") -> Pa
     return current
 
 
+def _single_name(path: Path, playbook: str, relative: str) -> None:
+    """Refuse a file a sync writes into when it has a second name (a hard link)."""
+    # Two names are one set of bytes, and the other name can be anywhere on the
+    # file system: writing the copy would change a file that was never a copy.
+    if path.exists() and path.stat().st_nlink > 1:
+        _refuse(
+            playbook,
+            relative,
+            "file has another name (a hard link), so writing it would change"
+            " that file too; remove this path and sync again",
+        )
+
+
 def _read(path: Path, playbook: str, shown: str) -> bytes:
     try:
         return path.read_bytes()
@@ -423,6 +436,10 @@ def _sync(
                     playbook, name, f"copy and lock or temp path {reserved!r} overlap"
                 )
         _path(boundary, name, playbook)
+    for name in sorted(destinations):
+        _single_name(boundary / name, playbook, name)
+    # The lock itself is replaced by rename, which never writes into the old file.
+    _single_name(temp, playbook, temp_name)
     for reserved in (lock_name, temp_name):
         if reserved.startswith(directory + "/"):
             suffix = reserved[len(directory) + 1 :]
