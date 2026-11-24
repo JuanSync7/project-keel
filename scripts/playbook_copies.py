@@ -32,6 +32,7 @@ __all__ = ["CopyRefused", "CheckResult", "sync", "check", "main"]
 _LOCK_SCHEMA = "keel-playbook-copies/1"
 _PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _HEX = re.compile(r"[0-9a-fA-F]{64}")
+_HELP_WORDS = ("--help", "-h")
 
 
 class CopyRefused(ValueError):
@@ -151,9 +152,15 @@ def _json(path: Path, playbook: str, shown: str) -> Any:
     data = _read(path, playbook, shown)
     try:
         return json.loads(data.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeError) as exc:
+    # RecursionError: the decoder recurses once per nesting level, so a file of
+    # nothing but opening brackets would otherwise end the run in a traceback.
+    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
         raise CopyRefused(
-            _message(playbook, shown, "file is not valid UTF-8 JSON")
+            _message(
+                playbook,
+                shown,
+                "file is not valid UTF-8 JSON, or nests too deep to read",
+            )
         ) from exc
 
 
@@ -388,6 +395,20 @@ def _sync(
         entries, problems = _entries(_json(lock, playbook, lock_name), lock_name)
         if problems:
             raise CopyRefused(" ".join(problems))
+    # The lock is what a sync deletes by, and it arrives through review like any
+    # other file: a recorded path outside its playbook's own folder would make
+    # this sync remove a file that was never a copy. Holding every entry to its
+    # folder also means two playbooks cannot record overlapping paths.
+    for recorded_by, entry in sorted(entries.items()):
+        folder = f"{directory}/{recorded_by}/"
+        for name in sorted(entry.files):
+            if not name.startswith(folder):
+                _refuse(
+                    recorded_by,
+                    name,
+                    f"lock path is recorded by playbook {recorded_by!r} outside its"
+                    f" copy folder {folder!r}",
+                )
 
     destinations = {
         f"{directory}/{playbook}/{name}": data for name, data in payloads.items()
@@ -402,15 +423,6 @@ def _sync(
                     playbook, name, f"copy and lock or temp path {reserved!r} overlap"
                 )
         _path(boundary, name, playbook)
-        for other, entry in entries.items():
-            if other != playbook:
-                for owned in entry.files:
-                    if _overlaps(name, owned):
-                        _refuse(
-                            playbook,
-                            name,
-                            f"path overlaps {owned!r} recorded by playbook {other!r}",
-                        )
     for reserved in (lock_name, temp_name):
         if reserved.startswith(directory + "/"):
             suffix = reserved[len(directory) + 1 :]
@@ -685,17 +697,28 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
         import sys
 
         arguments = sys.argv[1:]
-    if "--help" in arguments or "-h" in arguments:
-        selected = arguments[0] if arguments else ""
-        if selected in commands.choices:
-            commands.choices[selected].print_help()
-        else:
-            parser.print_help()
+    # Help is read by position, never by searching the list: "-h" is a legal
+    # file name, and a help word found among the values would end a check with
+    # success having compared nothing. The first two words can only be the
+    # command and an option, so help there needs no other argument.
+    if arguments[:1] and arguments[0] in _HELP_WORDS:
+        parser.print_help()
+        return ExitCode.SUCCESS
+    if (
+        arguments[:1]
+        and arguments[0] in commands.choices
+        and arguments[1:2]
+        and arguments[1] in _HELP_WORDS
+    ):
+        commands.choices[arguments[0]].print_help()
         return ExitCode.SUCCESS
     try:
         opts = parser.parse_args(arguments)
         if opts.command is None:
             parser.error("a sync or check subcommand is required")
+        if opts.help:
+            commands.choices[opts.command].print_help()
+            return ExitCode.SUCCESS
         if opts.command == "sync":
             sync(
                 vault=opts.vault,

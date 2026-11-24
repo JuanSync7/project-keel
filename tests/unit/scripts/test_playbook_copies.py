@@ -455,7 +455,8 @@ def test_sync_refuses_symlink_at_stale_recorded_file(example, tmp_path):
 
 def test_sync_keeps_other_playbook_entries(example):
     example.sync()
-    other = {"digest": "a" * 64, "files": {"elsewhere/file.txt": "b" * 64}}
+    recorded = f"{example.copies_dir}/beta/file.txt"
+    other = {"digest": "a" * 64, "files": {recorded: "b" * 64}}
     example.edit_lock(lambda lock: lock["playbooks"].update({"beta": other}))
     example.sync()
     assert json.loads(example.lock.read_bytes())["playbooks"]["beta"] == other
@@ -940,3 +941,167 @@ def test_sync_refuses_lock_inside_a_copy_folder(example, playbook):
         "copy folder",
         lock_path=f"{example.copies_dir}/{playbook}/lock.json",
     )
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [
+        "README.md",
+        "src/mod.py",
+        "artifacts/copies/beta/first.bin",
+        "artifacts/copies/alphabet/first.bin",
+    ],
+)
+def test_sync_refuses_a_lock_path_outside_its_playbooks_copy_folder(example, recorded):
+    example.sync()
+    victim = example.root / recorded
+    victim.parent.mkdir(parents=True, exist_ok=True)
+    victim.write_bytes(b"not a copy")
+    example.edit_lock(
+        lambda lock: lock["playbooks"]["alpha"]["files"].update(
+            {recorded: sha(b"not a copy")}
+        )
+    )
+    example.refused(recorded, "alpha", "copy folder", pinned_files=["first.bin"])
+    assert victim.read_bytes() == b"not a copy"
+
+
+def test_sync_refuses_another_playbooks_lock_path_outside_its_copy_folder(example):
+    example.sync()
+    other = {"digest": "a" * 64, "files": {"elsewhere/file.txt": "b" * 64}}
+    example.edit_lock(lambda lock: lock["playbooks"].update({"beta": other}))
+    example.refused("beta", "elsewhere/file.txt", "copy folder")
+
+
+def test_sync_refuses_recorded_copies_after_the_copies_directory_moved(example):
+    example.sync()
+    example.refused(
+        "alpha", "artifacts/copies/alpha/first.bin", "copy folder", copies_dir="moved"
+    )
+    assert (example.destination / "first.bin").read_bytes() == example.payloads[
+        "first.bin"
+    ]
+
+
+_TOO_DEEP = b"[" * 200_000
+
+
+@pytest.mark.parametrize("name", ["card.json", "playbook.json"])
+def test_sync_refuses_vault_json_nested_too_deep_to_read(example, name):
+    (example.folder / name).write_bytes(_TOO_DEEP)
+    example.refused(name, "JSON")
+
+
+def test_sync_refuses_lock_nested_too_deep_to_read(example):
+    example.lock.parent.mkdir(parents=True)
+    example.lock.write_bytes(_TOO_DEEP)
+    example.refused("copies.lock.json", "JSON")
+
+
+def test_check_reports_lock_nested_too_deep_to_read(example):
+    example.sync()
+    example.lock.write_bytes(_TOO_DEEP)
+    finding(example.check(), "copies.lock.json", "JSON")
+
+
+def test_cli_check_reports_pins_nested_too_deep_with_usage_exit(
+    example, tmp_path, capsys
+):
+    example.sync()
+    pins = tmp_path / "pins.json"
+    pins.write_bytes(_TOO_DEEP)
+    code = copies.main(
+        [
+            "check",
+            "--pins",
+            str(pins),
+            "--root",
+            str(example.root),
+            "--copies-dir",
+            example.copies_dir,
+            "--lock",
+            example.lock_path,
+        ]
+    )
+    assert code is ExitCode.USAGE
+    assert "JSON" in capsys.readouterr().err
+
+
+def test_cli_help_word_where_a_value_belongs_is_a_usage_error(
+    example, tmp_path, capsys
+):
+    example.sync()
+    pins = tmp_path / "pins.json"
+    dump(pins, example.pins)
+    code = copies.main(
+        [
+            "check",
+            "--root",
+            str(example.root),
+            "--copies-dir",
+            example.copies_dir,
+            "--lock",
+            "-h",
+            "--pins",
+            str(pins),
+        ]
+    )
+    assert code is ExitCode.USAGE
+    assert "--lock" in capsys.readouterr().err
+
+
+def test_cli_help_word_given_as_a_value_is_checked_as_that_value(
+    example, tmp_path, capsys
+):
+    example.sync()
+    pins = tmp_path / "pins.json"
+    dump(pins, example.pins)
+    code = copies.main(
+        [
+            "check",
+            "--root",
+            str(example.root),
+            "--copies-dir",
+            example.copies_dir,
+            "--lock=-h",
+            "--pins",
+            str(pins),
+        ]
+    )
+    assert code is ExitCode.FAILURE
+    assert "missing" in capsys.readouterr().err
+
+
+def test_cli_help_after_complete_arguments_prints_help_and_syncs_nothing(
+    example, capsys
+):
+    before = snapshot(example.root)
+    code = copies.main(
+        [
+            "sync",
+            "--vault",
+            str(example.vault),
+            "--id",
+            "alpha",
+            "--digest",
+            example.pin,
+            "--file",
+            "first.bin",
+            "--root",
+            str(example.root),
+            "--copies-dir",
+            example.copies_dir,
+            "--lock",
+            example.lock_path,
+            "--help",
+        ]
+    )
+    assert code is ExitCode.SUCCESS
+    assert "--copies-dir" in capsys.readouterr().out
+    assert snapshot(example.root) == before
+
+
+@pytest.mark.parametrize("command", ["sync", "check"])
+def test_cli_subcommand_help_needs_no_other_argument(command, capsys):
+    assert copies.main([command, "-h"]) is ExitCode.SUCCESS
+    assert "--copies-dir" in capsys.readouterr().out
