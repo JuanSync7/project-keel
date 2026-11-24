@@ -1,0 +1,734 @@
+"""
+title: Copy published playbook files and verify their locked bytes
+kind: script
+layer: n/a
+summary: Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault.
+effect: writes
+rerun: fixed-point
+rerun_proof: test:tests/unit/scripts/test_playbook_copies.py
+
+Paths are checked at call time, like confined_path; concurrent path replacement
+is outside this interface's guarantee. Preflight refusals write nothing; an I/O
+failure during application can leave a partial sync and is reported loudly.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NoReturn
+
+from exit_codes import ExitCode, finish, report
+
+__all__ = ["CopyRefused", "CheckResult", "sync", "check", "main"]
+
+_LOCK_SCHEMA = "keel-playbook-copies/1"
+_PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
+_HEX = re.compile(r"[0-9a-fA-F]{64}")
+
+
+class CopyRefused(ValueError):
+    """A sync or input was refused, with the affected playbook, path and reason."""
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """Every finding and the number of existing plain copies actually compared."""
+
+    problems: tuple[str, ...]
+    files_compared: int
+    playbooks_compared: int
+
+    @property
+    def summary(self) -> str:
+        """Describe how many files and playbooks the check compared."""
+        return f"Compared {self.files_compared} files of {self.playbooks_compared} playbooks."
+
+
+@dataclass
+class _Entry:
+    digest: str
+    files: dict[str, str | None]
+
+
+def _message(playbook: object, path: object, reason: str) -> str:
+    return f"Playbook {playbook!r}, path {path!r}: {reason}."
+
+
+def _refuse(playbook: object, path: object, reason: str) -> NoReturn:
+    raise CopyRefused(_message(playbook, path, reason))
+
+
+def _relative(
+    value: object, playbook: object, *, plain: bool = False, label: str = "path"
+) -> str:
+    reason = f"{label} must be a plain relative path inside root"
+    if not isinstance(value, str) or not value or "\\" in value:
+        _refuse(playbook, value, reason)
+    parts = value.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        _refuse(playbook, value, reason)
+    if plain and any(_PART.fullmatch(part) is None for part in parts):
+        _refuse(playbook, value, reason)
+    if "\x00" in value:
+        _refuse(playbook, value, "expected a relative path inside root without NUL")
+    return value
+
+
+def _identifier(value: object) -> str:
+    name = _relative(value, "<id>", plain=True)
+    if "/" in name:
+        _refuse("<id>", value, "expected a single relative path part for the id")
+    return name
+
+
+def _hash(value: object) -> bool:
+    return isinstance(value, str) and _HEX.fullmatch(value) is not None
+
+
+def _boundary(root: Path, playbook: str, *, allow_link: bool = False) -> Path:
+    if not allow_link and root.is_symlink():
+        _refuse(playbook, str(root), "root is a symlink")
+    if not root.is_dir():
+        _refuse(playbook, str(root), "root is not a real directory")
+    try:
+        return root.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise CopyRefused(
+            _message(playbook, str(root), f"root cannot be resolved ({exc})")
+        ) from exc
+
+
+def _path(root: Path, relative: str, playbook: str, *, kind: str = "file") -> Path:
+    """Refuse all links below root, including links whose targets stay inside it."""
+    _relative(relative, playbook)
+    current = root
+    parts = relative.split("/")
+    for index, part in enumerate(parts):
+        current = current / part
+        try:
+            mode = current.lstat().st_mode
+        except FileNotFoundError:  # noqa: DROP001 -- an absent suffix is allowed during preflight; readers require existence separately
+            return root / relative
+        except OSError as exc:
+            raise CopyRefused(
+                _message(
+                    playbook, relative, f"path cannot be inspected ({exc.strerror})"
+                )
+            ) from exc
+        if stat.S_ISLNK(mode):
+            _refuse(
+                playbook,
+                relative,
+                f"symlink at {current.relative_to(root).as_posix()!r} is refused",
+            )
+        is_last = index == len(parts) - 1
+        if not is_last or kind == "directory":
+            if not stat.S_ISDIR(mode):
+                _refuse(playbook, relative, f"{part!r} is not a real directory")
+        elif not stat.S_ISREG(mode):
+            _refuse(playbook, relative, "expected a plain file or an absent file")
+    return current
+
+
+def _read(path: Path, playbook: str, shown: str) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise CopyRefused(
+            _message(playbook, shown, f"file is missing or unreadable ({exc.strerror})")
+        ) from exc
+
+
+def _json(path: Path, playbook: str, shown: str) -> Any:
+    data = _read(path, playbook, shown)
+    try:
+        return json.loads(data.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeError) as exc:
+        raise CopyRefused(
+            _message(playbook, shown, "file is not valid UTF-8 JSON")
+        ) from exc
+
+
+def _pin(playbook: str, digest: object, files: object) -> tuple[str, list[str]]:
+    if not _hash(digest):
+        _refuse(playbook, "<pin>", "pin digest must be a 64-hex sha256")
+    if not isinstance(files, (list, tuple)) or not files:
+        _refuse(
+            playbook,
+            "<pin>",
+            "pin files must be a non-empty list; an empty sync is refused",
+        )
+    names = [_relative(name, playbook, plain=True, label="pin file") for name in files]
+    assert isinstance(digest, str)
+    return digest, sorted(set(names))
+
+
+def _vault_files(
+    vault: Path, playbook: str, pin: str, names: list[str]
+) -> dict[str, bytes]:
+    boundary = _boundary(vault, playbook, allow_link=True)
+    relative = f"Playbooks/{playbook}"
+    folder = _path(boundary, relative, playbook, kind="directory")
+    if not folder.is_dir():
+        _refuse(playbook, relative, "playbook folder is not a real directory")
+    card_path = _path(boundary, f"{relative}/card.json", playbook)
+    card = _json(card_path, playbook, "card.json")
+    if (
+        not isinstance(card, dict)
+        or card.get("status") != "published"
+        or not isinstance(card.get("reveal"), list)
+    ):
+        _refuse(
+            playbook, "card.json", "expected a published card object with a reveal list"
+        )
+    for name in names:
+        if name not in card["reveal"]:
+            _refuse(playbook, name, "pinned file is not in card.json reveal")
+
+    manifest_path = _path(boundary, f"{relative}/playbook.json", playbook)
+    manifest = _json(manifest_path, playbook, "playbook.json")
+    if not isinstance(manifest, dict):
+        _refuse(playbook, "playbook.json", "manifest shape must be an object")
+    required = {"schema", "id", "commit", "files", "digest", "rules"}
+    if not required.issubset(manifest):
+        _refuse(playbook, "playbook.json", "manifest shape lacks required fields")
+    for key, valid in (
+        ("schema", manifest["schema"] == "playbook/1"),
+        ("id", manifest["id"] == playbook),
+        ("commit", isinstance(manifest["commit"], str)),
+        ("files", isinstance(manifest["files"], dict)),
+        ("digest", _hash(manifest["digest"])),
+        ("rules", isinstance(manifest["rules"], dict)),
+    ):
+        if not valid:
+            _refuse(
+                playbook,
+                "playbook.json",
+                f"manifest {key} has the wrong shape or value",
+            )
+    table = manifest["files"]
+    for name, row in table.items():
+        try:
+            _relative(name, playbook)
+        except CopyRefused as exc:
+            raise CopyRefused(
+                _message(
+                    playbook,
+                    "playbook.json",
+                    f"files table contains invalid path {name!r}",
+                )
+            ) from exc
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"mode", "sha256"}
+            or not isinstance(row["mode"], str)
+            or not _hash(row["sha256"])
+        ):
+            _refuse(
+                playbook,
+                "playbook.json",
+                f"files table entry {name!r} needs a mode string and 64-hex sha256",
+            )
+    if manifest["digest"] != pin:
+        _refuse(playbook, "playbook.json", "manifest digest differs from the pin")
+    text = "".join(
+        f"{name}\t{row['mode']}\t{row['sha256']}\n"
+        for name, row in sorted(table.items())
+    )
+    try:
+        table_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    except UnicodeError as exc:
+        raise CopyRefused(
+            _message(
+                playbook, "playbook.json", "files table cannot be encoded as UTF-8"
+            )
+        ) from exc
+    if table_digest != manifest["digest"]:
+        _refuse(
+            playbook,
+            "playbook.json",
+            "manifest digest differs from its files table digest",
+        )
+    payloads = {}
+    for name in names:
+        if name not in table:
+            _refuse(
+                playbook, "playbook.json", f"files table lacks pinned file {name!r}"
+            )
+        source = _path(boundary, f"{relative}/{name}", playbook)
+        data = _read(source, playbook, name)
+        if hashlib.sha256(data).hexdigest() != table[name]["sha256"]:
+            _refuse(playbook, name, "file sha256 differs from playbook.json")
+        payloads[name] = data
+    return payloads
+
+
+def _entries(value: object, lock: str) -> tuple[dict[str, _Entry], list[str]]:
+    """Keep readable entries so a damaged row does not hide independent findings."""
+    problems: list[str] = []
+    entries: dict[str, _Entry] = {}
+    if not isinstance(value, dict):
+        return {}, [_message("<lock>", lock, "lock is not the expected shape")]
+    if (
+        set(value) != {"schema", "playbooks"}
+        or value.get("schema") != _LOCK_SCHEMA
+        or not isinstance(value.get("playbooks"), dict)
+    ):
+        problems.append(_message("<lock>", lock, "lock is not the expected shape"))
+    rows = value.get("playbooks")
+    if not isinstance(rows, dict):
+        return entries, problems
+    for playbook, row in sorted(rows.items()):
+        try:
+            _identifier(playbook)
+        except CopyRefused as exc:
+            problems.append(
+                _message(playbook, lock, f"lock id is not the expected shape ({exc})")
+            )
+        if not isinstance(row, dict):
+            problems.append(
+                _message(
+                    playbook,
+                    lock,
+                    "lock playbook is not the expected shape: digest and files are required",
+                )
+            )
+            continue
+        if (
+            set(row) != {"digest", "files"}
+            or not _hash(row.get("digest"))
+            or not isinstance(row.get("files"), dict)
+        ):
+            problems.append(
+                _message(
+                    playbook,
+                    lock,
+                    "lock playbook is not the expected shape: digest and files are required",
+                )
+            )
+        rows_files = row.get("files")
+        if not isinstance(rows_files, dict):
+            rows_files = {}
+        files = {}
+        for name, expected_hash in sorted(rows_files.items()):
+            try:
+                _relative(name, playbook)
+            except CopyRefused:
+                problems.append(
+                    _message(
+                        playbook,
+                        name,
+                        f"lock {lock!r} is not the expected shape: entry must be a path inside root",
+                    )
+                )
+                continue
+            if not _hash(expected_hash):
+                problems.append(
+                    _message(
+                        playbook,
+                        name,
+                        f"lock {lock!r} is not the expected shape: entry needs a 64-hex hash",
+                    )
+                )
+                expected_hash = None
+            files[name] = expected_hash
+        digest = row.get("digest")
+        entries[playbook] = _Entry(digest if isinstance(digest, str) else "", files)
+    owners: dict[str, str] = {}
+    for playbook, entry in entries.items():
+        for name in entry.files:
+            if name in owners:
+                problems.append(
+                    _message(
+                        playbook,
+                        name,
+                        f"path is recorded by two playbooks: {owners[name]!r} and {playbook!r}",
+                    )
+                )
+            owners[name] = playbook
+    return entries, problems
+
+
+def _overlaps(first: str, second: str) -> bool:
+    return (
+        first == second
+        or first.startswith(second + "/")
+        or second.startswith(first + "/")
+    )
+
+
+def _sync(
+    vault: Path,
+    playbook_id: str,
+    pinned_digest: str,
+    pinned_files: Sequence[str],
+    root: Path,
+    copies_dir: str,
+    lock_path: str,
+) -> None:
+    playbook = _identifier(playbook_id)
+    pin, names = _pin(playbook, pinned_digest, pinned_files)
+    boundary = _boundary(root, playbook)
+    directory = _relative(copies_dir, playbook)
+    lock_name = _relative(lock_path, playbook)
+    temp_name = lock_name + ".tmp"
+    lock = _path(boundary, lock_name, playbook)
+    temp = _path(boundary, temp_name, playbook)
+    payloads = _vault_files(vault, playbook, pin, names)
+    entries: dict[str, _Entry] = {}
+    if lock.exists():
+        entries, problems = _entries(_json(lock, playbook, lock_name), lock_name)
+        if problems:
+            raise CopyRefused(" ".join(problems))
+
+    destinations = {
+        f"{directory}/{playbook}/{name}": data for name, data in payloads.items()
+    }
+    previous = entries.get(playbook, _Entry(pin, {})).files
+    stale = set(previous) - set(destinations)
+    affected = set(destinations) | stale
+    for name in sorted(affected):
+        for reserved in (lock_name, temp_name):
+            if _overlaps(name, reserved):
+                _refuse(
+                    playbook, name, f"copy and lock or temp path {reserved!r} overlap"
+                )
+        _path(boundary, name, playbook)
+        for other, entry in entries.items():
+            if other != playbook:
+                for owned in entry.files:
+                    if _overlaps(name, owned):
+                        _refuse(
+                            playbook,
+                            name,
+                            f"path overlaps {owned!r} recorded by playbook {other!r}",
+                        )
+    for reserved in (lock_name, temp_name):
+        if reserved.startswith(directory + "/"):
+            suffix = reserved[len(directory) + 1 :]
+            if "/" in suffix:
+                _refuse(
+                    playbook,
+                    reserved,
+                    "lock and temp must stay outside every copy folder, which holds copies only",
+                )
+    # A lock nested under another playbook's copy would overwrite an owned path.
+    for other, entry in entries.items():
+        for name in entry.files:
+            if _overlaps(name, lock_name) or _overlaps(name, temp_name):
+                _refuse(
+                    playbook,
+                    name,
+                    f"lock or temp path overlaps a path recorded by {other!r}",
+                )
+    entries[playbook] = _Entry(
+        pin,
+        {name: hashlib.sha256(data).hexdigest() for name, data in destinations.items()},
+    )
+    value = {
+        "schema": _LOCK_SCHEMA,
+        "playbooks": {
+            name: {"digest": entry.digest, "files": entry.files}
+            for name, entry in entries.items()
+        },
+    }
+    encoded = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+    writes = []
+    for name, data in sorted(destinations.items()):
+        target = boundary / name
+        if not target.exists() or _read(target, playbook, name) != data:
+            writes.append((target, data))
+    lock_changed = not lock.exists() or _read(lock, playbook, lock_name) != encoded
+
+    # All validation and reads precede mkdir/unlink/write, including stale paths.
+    for target, data in writes:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    for name in sorted(stale):
+        target = boundary / name
+        if target.exists():
+            target.unlink()
+    if lock_changed:
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        temp.write_bytes(encoded)
+        os.replace(temp, lock)
+
+
+def sync(
+    *,
+    vault: Path,
+    playbook_id: str,
+    pinned_digest: str,
+    pinned_files: Sequence[str],
+    root: Path,
+    copies_dir: str,
+    lock_path: str,
+) -> None:
+    """Preflight all inputs, copy pinned bytes, remove stale owned files and lock.
+
+    A validation refusal leaves every tree byte unchanged. Filesystem faults
+    during writes are reported as CopyRefused; this is not a rollback journal.
+    """
+    try:
+        _sync(
+            vault, playbook_id, pinned_digest, pinned_files, root, copies_dir, lock_path
+        )
+    except OSError as exc:
+        raise CopyRefused(
+            _message(
+                playbook_id,
+                exc.filename,
+                f"filesystem operation refused ({exc.strerror})",
+            )
+        ) from exc
+
+
+def _unrecorded(
+    root: Path, folder: str, playbook: str, recorded: set[str]
+) -> list[str]:
+    problems = []
+    try:
+        path = _path(root, folder, playbook, kind="directory")
+        if not path.exists():
+            return []
+        pending = [path]
+        while pending:
+            current = pending.pop()
+            for child in sorted(current.iterdir()):
+                name = child.relative_to(root).as_posix()
+                if child.is_symlink():
+                    if name not in recorded:
+                        problems.append(
+                            _message(
+                                playbook, name, "symlink is not recorded in the lock"
+                            )
+                        )
+                elif child.is_dir():
+                    pending.append(child)
+                elif name not in recorded:
+                    problems.append(
+                        _message(playbook, name, "file is not recorded in the lock")
+                    )
+    except (CopyRefused, OSError) as exc:
+        problems.append(
+            _message(playbook, folder, f"copy folder could not be inspected ({exc})")
+        )
+    return problems
+
+
+def _check_pin(
+    playbook: str, pin: object, problems: list[str]
+) -> tuple[str, list[str]] | None:
+    try:
+        _identifier(playbook)
+        if not isinstance(pin, dict) or set(pin) != {"digest", "files"}:
+            _refuse(playbook, "<pin>", "pin must contain digest and files")
+        return _pin(playbook, pin["digest"], pin["files"])
+    except CopyRefused as exc:
+        problems.append(str(exc))
+        return None
+
+
+def _compare_copy(
+    root: Path, playbook: str, name: str, expected_hash: str | None, problems: list[str]
+) -> int:
+    try:
+        target = _path(root, name, playbook)
+        data = _read(target, playbook, name)
+    except CopyRefused as exc:
+        problems.append(str(exc))
+        return 0
+    if expected_hash is None:
+        return 0
+    if hashlib.sha256(data).hexdigest() != expected_hash:
+        problems.append(
+            _message(playbook, name, "copy bytes changed from locked sha256")
+        )
+    return 1
+
+
+def check(
+    *,
+    root: Path,
+    copies_dir: str,
+    lock_path: str,
+    pins: Mapping[str, object],
+) -> CheckResult:
+    """Compare all pins, locked files and copy-folder contents without a vault.
+
+    Findings are sentences naming a playbook and path. Invalid input is a
+    finding, so it does not suppress other safely discoverable problems.
+    """
+    problems: list[str] = []
+    valid_pins: dict[str, tuple[str, list[str]]] = {}
+    if not pins:
+        problems.append(_message("<pins>", "<pins>", "no pin given"))
+    if not isinstance(pins, Mapping):
+        problems.append(_message("<pins>", "<pins>", "pins must be a mapping"))
+        pins = {}
+    for playbook, pin in pins.items():
+        parsed = _check_pin(playbook, pin, problems)
+        if parsed is not None:
+            valid_pins[playbook] = parsed
+    try:
+        boundary = _boundary(root, "<root>")
+        directory = _relative(copies_dir, "<copies>")
+    except CopyRefused as exc:
+        return CheckResult((*problems, str(exc)), 0, 0)
+    entries: dict[str, _Entry] = {}
+    try:
+        lock_name = _relative(lock_path, "<lock>")
+        lock = _path(boundary, lock_name, "<lock>")
+        value = _json(lock, "<lock>", lock_name)
+        entries, lock_problems = _entries(value, lock_name)
+        problems.extend(lock_problems)
+        if isinstance(value, dict) and value.get("playbooks") == {}:
+            problems.append(_message("<lock>", lock_name, "lock records no playbook"))
+    except CopyRefused as exc:
+        problems.append(str(exc))
+    files_compared = 0
+    compared_playbooks: set[str] = set()
+    for playbook in sorted(set(valid_pins) | set(entries)):
+        entry = entries.get(playbook)
+        pin = valid_pins.get(playbook)
+        if entry is None:
+            problems.append(
+                _message(playbook, lock_path, "pinned playbook is missing from lock")
+            )
+        if playbook not in pins:
+            problems.append(
+                _message(playbook, lock_path, "recorded playbook has no pin")
+            )
+        recorded = {} if entry is None else entry.files
+        if pin is not None and entry is not None:
+            expected_digest, names = pin
+            if entry.digest != expected_digest:
+                problems.append(
+                    _message(playbook, lock_path, "lock digest differs from pin")
+                )
+            expected = {f"{directory}/{playbook}/{name}" for name in names}
+            problems.extend(
+                _message(
+                    playbook, name, "recorded file set differs from pinned file set"
+                )
+                for name in sorted(expected ^ set(recorded))
+            )
+        for name, expected_hash in sorted(recorded.items()):
+            compared = _compare_copy(boundary, playbook, name, expected_hash, problems)
+            files_compared += compared
+            if compared:
+                compared_playbooks.add(playbook)
+
+    folders = set(valid_pins) | set(entries)
+    try:
+        copies_path = _path(boundary, directory, "<copies>", kind="directory")
+        if copies_path.exists():
+            for child in sorted(copies_path.iterdir()):
+                if child.is_symlink() or child.is_dir():
+                    folders.add(child.name)
+    except (CopyRefused, OSError) as exc:
+        problems.append(
+            _message(
+                "<copies>", directory, f"copy folders could not be inspected ({exc})"
+            )
+        )
+    recorded_names = {name for entry in entries.values() for name in entry.files}
+    for playbook in sorted(folders):
+        problems.extend(
+            _unrecorded(boundary, f"{directory}/{playbook}", playbook, recorded_names)
+        )
+    return CheckResult(tuple(problems), files_compared, len(compared_playbooks))
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise CopyRefused(_message("<arguments>", "<command>", message))
+
+
+def main(argv: Sequence[str] | None = None) -> ExitCode:
+    """Run sync or check using only explicitly supplied paths and pins."""
+    parser = _Parser(
+        description="Copy pinned playbooks or check locked copies", add_help=False
+    )
+    parser.add_argument("--help", "-h", action="store_true")
+    commands = parser.add_subparsers(dest="command")
+    for command in ("sync", "check"):
+        subparser = commands.add_parser(command, add_help=False)
+        subparser.add_argument("--help", "-h", action="store_true")
+        subparser.add_argument("--root", type=Path, required=True)
+        subparser.add_argument("--copies-dir", required=True)
+        subparser.add_argument("--lock", required=True)
+        if command == "sync":
+            subparser.add_argument("--vault", type=Path, required=True)
+            subparser.add_argument("--id", required=True)
+            subparser.add_argument("--digest", required=True)
+            subparser.add_argument("--file", action="append", required=True)
+        else:
+            subparser.add_argument(
+                "--pins",
+                type=Path,
+                required=True,
+                help="JSON mapping ids to digest and files",
+            )
+    # argparse's built-in help ends the process; only the entry block may do so.
+    arguments = list(argv) if argv is not None else None
+    if arguments is None:
+        import sys
+
+        arguments = sys.argv[1:]
+    if "--help" in arguments or "-h" in arguments:
+        selected = arguments[0] if arguments else ""
+        if selected in commands.choices:
+            commands.choices[selected].print_help()
+        else:
+            parser.print_help()
+        return ExitCode.SUCCESS
+    try:
+        opts = parser.parse_args(arguments)
+        if opts.command is None:
+            parser.error("a sync or check subcommand is required")
+        if opts.command == "sync":
+            sync(
+                vault=opts.vault,
+                playbook_id=opts.id,
+                pinned_digest=opts.digest,
+                pinned_files=opts.file,
+                root=opts.root,
+                copies_dir=opts.copies_dir,
+                lock_path=opts.lock,
+            )
+            print(f"Synced {len(set(opts.file))} files of playbook {opts.id!r}.")
+            return ExitCode.SUCCESS
+        pins = _json(opts.pins, "<pins>", str(opts.pins))
+        result = check(
+            root=opts.root, copies_dir=opts.copies_dir, lock_path=opts.lock, pins=pins
+        )
+        if result.problems:
+            return report(
+                ExitCode.FAILURE,
+                "playbook copies check failed",
+                " ".join(result.problems),
+                "correct the pins or restore the locked copies, then check again",
+            )
+        print(result.summary)
+        return ExitCode.SUCCESS
+    except CopyRefused as exc:
+        return report(
+            ExitCode.USAGE,
+            "playbook operation refused",
+            str(exc),
+            "correct the named input and run again",
+        )
+
+
+if __name__ == "__main__":
+    finish(main())
