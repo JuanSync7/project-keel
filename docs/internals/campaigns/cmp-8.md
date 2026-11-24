@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-8 — a rule a tool can decide is held by a check
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-8.
 id: docs-internals-campaigns-cmp-8
 created: 2026-11-03
-updated: 2026-11-16
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

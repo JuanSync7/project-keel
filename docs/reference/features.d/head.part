@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Feature catalogue
 kind: doc
 form: reference

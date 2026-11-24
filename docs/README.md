@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Docs
 kind: doc
 form: index
@@ -10,7 +11,7 @@ tags: []
 summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

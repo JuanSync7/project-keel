@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Generate and upgrade
 kind: doc
 form: guide

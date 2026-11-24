@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: API transports
 kind: doc
 form: explanation
@@ -9,7 +10,7 @@ tags: [api, transport, architecture]
 summary: How clients reach the domain: the edge + transport layers in api/.
 id: docs-architecture-transports
 created: 2026-06-17
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

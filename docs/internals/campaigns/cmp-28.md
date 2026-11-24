@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-28 — the pushed main's CI goes green again
 kind: design
 layer: n/a

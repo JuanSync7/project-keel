@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Settings reference
 kind: doc
 form: reference

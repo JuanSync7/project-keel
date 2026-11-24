@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-20 — blank-line HTML blocks cannot manufacture fences
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-20.
 id: docs-internals-campaigns-cmp-20
 created: 2026-10-06
-updated: 2026-11-16
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

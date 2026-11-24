@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-27 — the test suite keeps its workers busy
 kind: design
 layer: n/a

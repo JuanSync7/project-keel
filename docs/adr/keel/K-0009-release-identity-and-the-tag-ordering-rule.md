@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0009: Release identity — a tag names a commit no descendant is ahead of"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, release, versioning, copier, upgrade, tags, changelog]
 summary: "keel's first release is the current main tip, not the 2026-08-04 commit its CHANGELOG named in anticipation. A version heading may only exist for a tag that exists, and a tag may only name a commit that no already-generated descendant is ahead of — because copier resolves an untagged template to a `.postN.devM` version that compares GREATER than the tag, and refuses to update downwards. Tagging the older commit would have broken `copier update` for every project generated from main."
 id: docs-adr-0009-release-identity-and-the-tag-ordering-rule
 created: 2026-09-02
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

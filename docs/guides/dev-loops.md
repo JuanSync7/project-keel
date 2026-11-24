@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Development loops (TDD, bounded convergence, end-to-end coverage)
 kind: doc
 form: guide
@@ -9,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

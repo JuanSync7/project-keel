@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Hooks
 kind: script
 layer: n/a
@@ -9,7 +10,7 @@ tags: [hooks, automation, triggers]
 summary: Event-triggered doers — the scripts a hook fires. The trigger lives elsewhere.
 id: scripts-hooks-readme
 created: 2026-06-17
-updated: 2026-10-29
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

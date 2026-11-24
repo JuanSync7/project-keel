@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-5 — the coding rules move from text an agent reads into code the gate runs
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-5.
 id: docs-internals-campaigns-cmp-5
 created: 2026-10-12
-updated: 2026-11-16
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

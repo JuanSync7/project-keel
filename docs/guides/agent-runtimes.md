@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Agent runtimes (Plan + Runtime; LangGraph as one engine)
 kind: doc
 form: guide
@@ -9,7 +10,7 @@ tags: [agents, runtime, control-flow, langgraph, determinism, guide]
 summary: How to declare an agent's control flow as a neutral Plan, run it on the default engine, and opt into LangGraph as one adapter.
 id: docs-guides-agent-runtimes
 created: 2026-06-22
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

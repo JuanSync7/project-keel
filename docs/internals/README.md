@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Keel internal records
 kind: doc
 form: index
@@ -9,7 +10,7 @@ tags: [keel, plans, records]
 summary: Maintainer plans and run records in the cabinet Copier excludes from generated projects.
 id: docs-internals-readme
 created: 2026-11-07
-updated: 2026-11-16
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

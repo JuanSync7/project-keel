@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-12 — a fence inside a list or a quote is read as a renderer reads it
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-12.
 id: docs-internals-campaigns-cmp-12
 created: 2026-10-06
-updated: 2026-11-16
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

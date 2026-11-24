@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: The showcase site (product demo, synced front-to-back)
 kind: doc
 form: explanation
@@ -9,7 +10,7 @@ tags: [showcase, demo, frontend, astro, fastapi, wiki, guide]
 summary: How the docs/wiki frontend presents the template as a product and stays in sync with the backend.
 id: docs-guides-showcase-site
 created: 2026-06-19
-updated: 2026-11-08
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

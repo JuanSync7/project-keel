@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Deterministic checks (the template linter)
 kind: doc
 form: reference
@@ -9,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

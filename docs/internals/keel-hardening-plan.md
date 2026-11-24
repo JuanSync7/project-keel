@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Keel hardening — bounded convergence plan
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, copier, upgrade, gate, environment, convergence]
 summary: The bounded-convergence record for keel's template-as-product hardening: eight numbered passes plus four unnumbered units, all merged to main as 956b7da, with the still-open release blockers for v0.1.0 and every deferral's measurement and trigger. The status table and the release-readiness section are authoritative; the per-pass narratives below them are historical and carry inline corrections where they went stale.
 id: docs-design-keel-hardening-plan
 created: 2026-08-04
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Scripts
 kind: script
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: Dev and CI automation, one-shots, and the deterministic checks.
 id: scripts-readme
 created: 2026-06-17
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

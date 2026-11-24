@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Tests
 kind: tests
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: Unit tests mirror src/. Integration, e2e and smoke tests go by scenario. Nested sessions inherit a scratch directory for each test-running process.
 id: tests-readme
 created: 2026-06-17
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

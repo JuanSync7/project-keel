@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: tests — agent rules
 kind: rules
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside tests/.
 id: tests-agent
 created: 2026-06-17
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

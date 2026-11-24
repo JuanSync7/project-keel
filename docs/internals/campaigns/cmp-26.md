@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-26 — changelog headings and commit subjects follow a declared grammar
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-26.
 id: docs-internals-campaigns-cmp-26
 created: 2026-11-18
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

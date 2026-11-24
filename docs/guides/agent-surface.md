@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Exposing a service as an agent (the agent surface)
 kind: doc
 form: guide
@@ -9,7 +10,7 @@ tags: [agent, surface, aad, discovery, guide]
 summary: When and how to make a service discoverable as an agent — the neutral surface + a wire adapter (AAD).
 id: docs-guides-agent-surface
 created: 2026-06-18
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

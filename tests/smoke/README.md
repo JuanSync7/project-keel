@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Smoke tests
 kind: tests
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: Fast post-deploy liveness checks.
 id: tests-smoke-readme
 created: 2026-06-17
-updated: 2026-10-08
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

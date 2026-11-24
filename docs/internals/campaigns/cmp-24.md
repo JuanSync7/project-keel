@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-24 — a shipped document that reports a change fails the prose gate
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-24.
 id: docs-internals-campaigns-cmp-24
 created: 2026-10-06
-updated: 2026-11-16
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

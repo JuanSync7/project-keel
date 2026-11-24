@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-23 — a generated project learns what the template fixed, and its test loop is quick without standing in for the gate
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-23.
 id: docs-internals-campaigns-cmp-23
 created: 2026-10-06
-updated: 2026-11-16
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

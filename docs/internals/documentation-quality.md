@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Documentation quality — the gated half, the judgment half, and the agent
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, documentation, checks, corpus, rosters, citations, convergence]
 summary: The bounded-convergence record for keel's documentation-quality system: which documentation rules are decidable by a machine and are now gated (checks P–S, the tool-spec body, supersession), which are judgment and belong to a guide and an agent, what each pass measured and decided, and what remains. The status table is authoritative; the per-pass notes below it are historical.
 id: docs-design-documentation-quality
 created: 2026-09-02
-updated: 2026-11-10
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

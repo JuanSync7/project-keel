@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Guides
 kind: doc
 form: index
@@ -8,7 +9,7 @@ owner: TBD
 summary: User guides, engineering guides, runnable how-tos.
 id: docs-guides-readme
 created: 2026-06-17
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Reference
 kind: doc
 form: index
@@ -8,7 +9,7 @@ owner: TBD
 summary: Per-module reference, the settings reference and the feature catalogue. The only docs that may thinly mirror src/.
 id: docs-reference-readme
 created: 2026-06-17
-updated: 2026-11-17
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

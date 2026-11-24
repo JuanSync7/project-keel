@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Python style (how code is written here)
 kind: doc
 form: guide
@@ -9,7 +10,7 @@ tags: [practices, style, readability, robustness, docstrings, comments, agents, 
 summary: The canonical statement of how Python is written in this project — readability and loud failure modes outrank speed; the machine-readable module header; comment and docstring discipline; and how a code agent works here. The provable floor is gated (check_O/E, ruff, mypy); this guide is the judgment above it.
 id: docs-guides-python-style
 created: 2026-08-18
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

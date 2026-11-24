@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-29 — what the vault issues reaches keel by a pinned sync
 kind: design
 layer: n/a

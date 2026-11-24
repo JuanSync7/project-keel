@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Documentation style — how prose is written here
 kind: doc
 form: guide
@@ -9,7 +10,7 @@ tags: [documentation, style, rosters, citations, freshness, guide]
 summary: The canonical statement of how documentation is written in this repo — the judgment half above the gated floor. What a document is for, one claim per sentence, the discriminator between siblings (rosters and NOT lines), the citation grammar, freshness as a fact, the plain imperative over BCP 14, idempotency stated and proven, and what the gate checks versus what a reviewer must judge. The twin of python-style.md.
 id: docs-guides-doc-style
 created: 2026-09-02
-updated: 2026-11-12
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

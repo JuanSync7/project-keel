@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Jobs
 kind: script
 layer: n/a

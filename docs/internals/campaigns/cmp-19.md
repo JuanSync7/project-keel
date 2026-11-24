@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: CMP-19 — every structure check has an id and a failing twin
 kind: design
 layer: n/a
@@ -8,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-19.
 id: docs-internals-campaigns-cmp-19
 created: 2026-10-06
-updated: 2026-11-16
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

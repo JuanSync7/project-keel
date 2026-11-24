@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Downstream feedback — what the first generated project found wrong with keel
 kind: design
 layer: n/a

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Architecture
 kind: doc
 form: index
@@ -8,7 +9,7 @@ owner: TBD
 summary: System-level shape: components, boundaries, data flow, tech choices.
 id: docs-architecture-readme
 created: 2026-06-17
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

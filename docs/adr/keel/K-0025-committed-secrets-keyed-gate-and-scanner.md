@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0025: a committed secret meets a keyed gate and a scanner, and a missing scanner fails closed"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, secrets, security, scanner, pre-commit, ci]
 summary: "keel's own rule against a committed credential is a gate test with no outside tool: tests/integration/test_committed_secrets_gate.py fails a file a commit could carry that gives a name a secret config_loader KEYS row declares a value. A scanner covers the shapes no name declares, as a thin adapter, scripts/scan_secrets.py, behind config/project.json secrets.scanner, an adapter for gitleaks, installed from the release archive config pins by sha256 for each platform, with no build. The scanner runs on the staged diff at commit and on every commit in make verify and CI. A scanner that is missing or not the recorded build is exit 11, and a scan over zero files is exit 13, never a skip or a pass."
 id: docs-adr-0025-committed-secrets-keyed-gate-and-scanner
 created: 2026-10-20
-updated: 2026-10-23
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

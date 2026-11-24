@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: "ADR-K-0023: the release canary gates a release, not a commit"
 kind: adr
 layer: n/a
@@ -8,7 +9,7 @@ tags: [adr, release, canary, copier, update, gate]
 summary: "No gate ran a generated project's own make verify, fresh or after copier update, so a frontend app without a lockfile kept CI red for five days. scripts/canary.py (make canary) renders each config/project.json canary.answer_sets set fresh and as an update from the previous release tag and runs that project's make verify. It costs one whole project verify per set and path, so it runs before a release push, weekly and on demand, and never inside make verify; a red canary blocks the push in CONTRIBUTING.md's Release steps and nothing else."
 id: docs-adr-0023-canary-gates-a-release-not-a-commit
 created: 2026-10-17
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---
