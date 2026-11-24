@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: app — agent rules
 kind: rules
 layer: app
@@ -7,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside src/app/.
 id: src-app-agent
 created: 2026-06-17
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

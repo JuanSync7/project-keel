@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: agents/practice_refactor — agent rules
 kind: rules
 layer: backend
@@ -7,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/practice_refactor/.
 id: agents-practice-refactor-agent
 created: 2026-07-07
-updated: 2026-11-09
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

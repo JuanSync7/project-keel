@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Agent tools
 kind: doc
 form: index
@@ -10,7 +11,7 @@ tags: [tools, agents, adapters]
 summary: Shared, thin TOOL.md tool-use specs — how an agent invokes a scripts/ doer.
 id: agents-tools-readme
 created: 2026-06-17
-updated: 2026-11-10
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

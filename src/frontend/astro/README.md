@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Frontend — Astro (showcase site)
 kind: package
 layer: frontend
@@ -9,7 +10,7 @@ tags: [showcase, wiki, docs, frontend]
 summary: Type-strict Astro 5 + Tailwind v4 docs/wiki site that renders the template live from the backend.
 id: src-frontend-astro-readme
 created: 2026-06-17
-updated: 2026-10-15
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

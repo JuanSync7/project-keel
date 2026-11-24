@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Unreleased changelog entries
 kind: doc
 form: reference
@@ -8,7 +9,7 @@ owner: TBD
 summary: Keel-only bullet sources for Unreleased, with enforced independent names and explicit release rotation; dated history stays in the assembled changelog.
 id: changelog-d-readme
 created: 2026-11-17
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

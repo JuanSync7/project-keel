@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Config
 kind: config
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: Committed configuration defaults and examples (no secrets).
 id: config-readme
 created: 2026-06-17
-updated: 2026-10-13
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

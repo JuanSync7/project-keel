@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: agents — agent rules
 kind: rules
 layer: backend
@@ -7,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/.
 id: agents-agent
 created: 2026-06-17
-updated: 2026-09-02
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

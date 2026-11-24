@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: agents/tools — agent rules
 kind: rules
 layer: cross-cutting
@@ -7,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/tools/.
 id: agents-tools-agent
 created: 2026-06-17
-updated: 2026-09-02
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

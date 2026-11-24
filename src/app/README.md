@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: App (composition root) — OPTIONAL
 kind: package
 layer: app
@@ -9,7 +10,7 @@ tags: []
 summary: OPTIONAL single-process composition root. Deletion needs config/project.json edits and docs/README.md row removal.
 id: src-app-readme
 created: 2026-06-17
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: .claude
 kind: config
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: Team-shared Claude Code config (settings, skills, commands).
 id: claude-readme
 created: 2026-06-17
-updated: 2026-09-02
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

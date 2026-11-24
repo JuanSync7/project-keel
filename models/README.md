@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Models
 kind: model
 layer: backend
@@ -9,7 +10,7 @@ tags: []
 summary: Model backends the app/agents run on — adapters + registry behind one contract.
 id: models-readme
 created: 2026-06-17
-updated: 2026-11-15
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

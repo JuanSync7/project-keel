@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Run make target
 kind: tool
 layer: cross-cutting
@@ -9,7 +10,7 @@ tags: [tool, gate, make, verify]
 summary: Run one make target a gate may run (by its effect label) and report a structured pass/fail that also fails a run which changed the tree — the refactor loop's gate.
 id: tool-run-make-target
 created: 2026-07-07
-updated: 2026-11-06
+updated: 2026-11-24
 visibility: internal
 canonical: true
 tool_command: python3 scripts/run_make_target.py verify --json

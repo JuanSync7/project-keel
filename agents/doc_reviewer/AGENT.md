@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: agents/doc_reviewer — agent rules
 kind: rules
 layer: backend
@@ -7,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/doc_reviewer/.
 id: agents-doc-reviewer-agent
 created: 2026-09-02
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

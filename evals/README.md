@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Evals
 kind: eval
 layer: n/a
@@ -9,7 +10,7 @@ tags: []
 summary: The eval harness — typed JSONL cases, deterministic scorers, replay of recorded responses as a verify gate, and a live run capped by config.
 id: evals-readme
 created: 2026-06-17
-updated: 2026-10-23
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

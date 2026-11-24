@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Index enforcer
 kind: agent
 layer: backend
@@ -9,7 +10,7 @@ tags: [agent, enforcer, index, corpus]
 summary: Enforces conventions and builds/maintains the accountable wiki corpus.
 id: agents-index-enforcer-readme
 created: 2026-06-17
-updated: 2026-11-14
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

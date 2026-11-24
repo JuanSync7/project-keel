@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Frontend — React + Vite
 kind: package
 layer: frontend
@@ -9,7 +10,7 @@ tags: []
 summary: Type-strict Vite + React 19 + Tailwind v4 + ESLint SPA.
 id: src-frontend-react-vite-readme
 created: 2026-06-17
-updated: 2026-10-15
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

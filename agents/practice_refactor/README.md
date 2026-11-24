@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Practice refactor
 kind: agent
 layer: backend
@@ -9,7 +10,7 @@ tags: [agent, refactor, practices, corpus, gate]
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 id: agents-practice-refactor-readme
 created: 2026-07-07
-updated: 2026-11-11
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

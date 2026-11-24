@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Agents
 kind: agent
 layer: backend
@@ -9,7 +10,7 @@ tags: []
 summary: Autonomous / LLM agents (the 'brains') — reasoning, policy, prompts.
 id: agents-readme
 created: 2026-06-17
-updated: 2026-11-07
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Contributing
 kind: doc
 form: guide
@@ -8,7 +9,7 @@ owner: TBD
 summary: How to add code/tests/docs without breaking the structure.
 id: contributing
 created: 2026-06-17
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Root agent rules
 kind: rules
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-11-09
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

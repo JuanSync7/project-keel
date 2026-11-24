@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Api
 kind: api
 layer: backend
@@ -9,7 +10,7 @@ tags: []
 summary: API transports over the domain — REST/OpenAPI (FastAPI), gRPC, and the nginx edge. All thin over src/.
 id: api-readme
 created: 2026-06-17
-updated: 2026-10-09
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

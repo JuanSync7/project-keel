@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Wiki navigator
 kind: agent
 layer: backend
@@ -9,7 +10,7 @@ tags: [agent, wiki, retrieval, qa]
 summary: Answers questions from the wiki corpus with citations and provenance.
 id: agents-wiki-navigator-readme
 created: 2026-06-17
-updated: 2026-11-11
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

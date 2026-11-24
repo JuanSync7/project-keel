@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: frontend/react-vite — agent rules
 kind: rules
 layer: frontend
@@ -7,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside src/frontend/react-vite/.
 id: src-frontend-react-vite-agent
 created: 2026-06-17
-updated: 2026-09-02
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

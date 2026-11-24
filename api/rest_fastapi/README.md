@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: API — REST (FastAPI)
 kind: api
 layer: backend
@@ -9,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-10-23
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---

@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Project Keel
 kind: readme
 layer: n/a
@@ -8,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-11-18
+updated: 2026-11-24
 visibility: internal
 canonical: true
 ---
