@@ -567,7 +567,7 @@ def test_generated_project_does_not_ship_keels_own_hardening_plan(tmp_path, gene
 
 
 _PLAN_FRONTMATTER = (
-    "---\ntitle: Roadmap\nkind: design\nlayer: n/a\nstatus: draft\nowner: TBD\n"
+    "---\nschema: keel-doc/1\ntitle: Roadmap\nkind: design\nlayer: n/a\nstatus: draft\nowner: TBD\n"
     "summary: The project's own campaigns.\nid: docs-design-roadmap\n"
     "created: 2026-01-01\nupdated: 2026-01-01\nvisibility: internal\n"
     "canonical: true\n---\n\n# Roadmap\n\n"
@@ -1310,6 +1310,7 @@ def _label_dir(path, slug):
     for name, kind in (("README.md", "readme"), ("AGENT.md", "rules")):
         (path / name).write_text(
             "---\n"
+            "schema: keel-doc/1\n"
             "title: %s %s\n"
             "kind: %s\n"
             "layer: n/a\n"

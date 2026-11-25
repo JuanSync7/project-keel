@@ -1257,6 +1257,7 @@ def _own_adr(number, slug, title):
     """A project ADR as a project writes one, in its own number space."""
     return (
         "---\n"
+        "schema: keel-doc/1\n"
         'title: "ADR-%s: %s"\n'
         "kind: adr\nlayer: n/a\nstatus: accepted\nowner: us\ntags: [adr]\n"
         'summary: "%s."\n'
@@ -1349,7 +1350,9 @@ def test_an_update_keeps_and_reports_a_template_adr_the_project_edited(adr_updat
     """copier deletes the retired 0002 though the project edited it; the guard
     migration puts the project's bytes back and says so. The restamp migration
     then moves its `updated:` value, because the project's committed edit left
-    the stamp stale; every other byte is the project's. What the gate then
+    the stamp stale, and the stamp migration, which runs after the guard, adds
+    the document-format `schema:` line the restored copy lacks, so check_A has
+    no stamp to owe; every other byte is the project's. What the gate then
     owes is exactly check_A's duplicate id: the kept copy and K-0002 share it,
     and the project chooses (docs/adr/README.md)."""
     dest, upd, err, _env = adr_update
@@ -1357,9 +1360,12 @@ def test_an_update_keeps_and_reports_a_template_adr_the_project_edited(adr_updat
 
     def unstamped(path):
         lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-        return [ln for ln in lines if not ln.startswith("updated: ")]
+        return [ln for ln in lines if not ln.startswith(("updated: ", "schema: "))]
 
     assert unstamped(upd / rel) == unstamped(dest / rel)
+    assert (upd / rel).read_text(encoding="utf-8").splitlines()[
+        1
+    ] == "schema: keel-doc/1"
     assert "\nowner: us\n" in (upd / rel).read_text(encoding="utf-8")
     assert (
         "kept %s: the project edited it and the template retired it "

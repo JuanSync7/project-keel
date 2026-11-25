@@ -229,7 +229,7 @@ def test_a_root_with_no_governed_document_fails(tmp_path):
     assert _run(tmp_path) == ExitCode.FAILURE
 
 
-def test_the_walk_skips_the_directories_restamp_docs_skips(tmp_path):
+def test_the_walk_skips_the_directories_no_writer_descends_into(tmp_path):
     _write(tmp_path, "README.md", _FM)
     skipped = _write(tmp_path, "node_modules/docs/a.md", _FM)
     before = skipped.read_bytes()

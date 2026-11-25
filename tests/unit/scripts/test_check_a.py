@@ -29,9 +29,10 @@ def repo(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _doc(path, status, superseded_by=None):
+def _doc(path, status, superseded_by=None, schema="keel-doc/1"):
     lines = [
         "---",
+        *(["schema: %s" % schema] if schema is not None else []),
         "title: T",
         "kind: adr",
         "layer: n/a",
@@ -98,14 +99,14 @@ def _assert_form_error(relative, line):
 def test_a_doc_without_form_errors(repo, relative):
     _form_doc(repo, relative, "doc", None)
     cs.check_A()
-    _assert_form_error(relative, 3)
+    _assert_form_error(relative, 4)
 
 
 @pytest.mark.parametrize("form", ["essay", "", "Guide"])
 def test_a_doc_with_invalid_form_errors(repo, form):
     _form_doc(repo, "docs/body.md", "doc", form)
     cs.check_A()
-    _assert_form_error("docs/body.md", 4)
+    _assert_form_error("docs/body.md", 5)
 
 
 @pytest.mark.parametrize("relative", ["docs/body.md", "other.md", "other.md.jinja"])
@@ -113,7 +114,7 @@ def test_a_non_doc_with_form_errors(repo, relative):
     _form_doc(repo, "docs/control.md", "doc", "guide")
     _form_doc(repo, relative, "adr", "guide")
     cs.check_A()
-    _assert_form_error(relative, 4)
+    _assert_form_error(relative, 5)
 
 
 def test_a_walk_over_zero_files_has_no_document_finding(repo, monkeypatch):
@@ -670,3 +671,41 @@ def test_check_a_names_a_skipped_readme_on_the_chain_of_a_doc_that_states_no_lev
     found = [e for e in cs.errors if e.startswith("build/x/README.md: " + verdict)]
     assert len(found) == 1, cs.errors
     assert served_at == ("docs/plan.md", served)
+
+
+def _schema_errors():
+    return [e for e in cs.errors if "schema" in e]
+
+
+def test_a_document_with_no_format_stamp_errors(repo):
+    cs.check_frontmatter(str(_doc(repo / "a.md", "stable", schema=None)), {})
+    errs = _schema_errors()
+    assert len(errs) == 1 and "missing required key 'schema'" in errs[0], cs.errors
+
+
+def test_a_document_with_the_known_stamp_passes(repo):
+    cs.check_frontmatter(str(_doc(repo / "a.md", "stable")), {})
+    assert _schema_errors() == [], cs.errors
+
+
+def test_an_unknown_format_family_is_named(repo):
+    cs.check_frontmatter(str(_doc(repo / "a.md", "stable", schema="other-doc/1")), {})
+    errs = _schema_errors()
+    assert len(errs) == 1 and "unknown document format family 'other-doc'" in errs[0], (
+        cs.errors
+    )
+
+
+@pytest.mark.parametrize(
+    "value", ["keel-doc/2", "keel-doc/0", "keel-doc/01", "keel-doc/x", "keel-doc/"]
+)
+def test_an_unknown_format_version_is_named(repo, value):
+    cs.check_frontmatter(str(_doc(repo / "a.md", "stable", schema=value)), {})
+    errs = _schema_errors()
+    assert len(errs) == 1 and "unknown version" in errs[0], cs.errors
+
+
+def test_a_stamp_with_no_slash_is_not_a_family_and_version(repo):
+    cs.check_frontmatter(str(_doc(repo / "a.md", "stable", schema="keel-doc")), {})
+    errs = _schema_errors()
+    assert len(errs) == 1 and "family/n" in errs[0], cs.errors

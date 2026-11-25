@@ -3,7 +3,7 @@
 title: stamp_docs — the writer that gives every governed document its format stamp
 kind: script
 layer: n/a
-summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/jobs/restamp_docs.py `walk_markdown` lists; a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value is named on stderr and not overwritten (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists; a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value is named on stderr and not overwritten (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -14,7 +14,9 @@ rerun_proof: test:tests/integration/test_idempotence.py
 # python3 here is 3.6.
 import argparse
 import os
+import shutil
 import sys
+import tempfile
 
 _JOBS = os.path.dirname(os.path.abspath(__file__))
 _SCRIPTS = os.path.dirname(_JOBS)
@@ -47,14 +49,15 @@ if __name__ == "__main__":
     )
 
 import corpus_level  # noqa: E402
-import restamp_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 # Spelled as a code point: a literal BOM in source is invisible in review.
 _BOM = chr(0xFEFF)
-_TWIN = restamp_docs.TWIN_SUFFIX
+# check_A's twin suffix (check_N's `_TWIN_SUFFIX`), restated: importing
+# restamp_docs for one constant would make this job a reader of the manifest.
+_TWIN = ".jinja"
 _TWIN_MD = ".md" + _TWIN
 
 
@@ -65,6 +68,28 @@ class NotStampable(Exception):
 class ForeignStamp(Exception):
     """The block already has a `schema:` key whose value is not the stamp.
     The message is that value, so the report names what it found."""
+
+
+def _write_atomic(path, data):
+    """Replace *path* with *data* in one rename, keeping its mode, so a reader
+    or a crash never sees half a document. The temporary is named `.<doc>.<x>.tmp`,
+    the shape scripts/jobs/restamp_docs.py and the open-trace test allow beside
+    the document; restated so this job does not import restamp_docs, which
+    reads the manifest."""
+    fd, tmp = tempfile.mkstemp(
+        dir=os.path.dirname(path),
+        prefix="." + os.path.basename(path) + ".",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def stamp_text(text, stamp):
@@ -96,9 +121,9 @@ def stamp_text(text, stamp):
 
 def _selected(root):
     """Root-relative paths of the governed documents and their twins, links
-    included, in walk order: check_A's rule over restamp_docs's walk."""
+    included, in walk order: check_A's rule over corpus_level's walk."""
     found = []
-    for rel in sorted(restamp_docs.walk_markdown(root, (".md", _TWIN_MD))):
+    for rel in sorted(corpus_level.walk_markdown(root, (".md", _TWIN_MD))):
         full = os.path.join(root, rel)
         try:
             with open(full, "rb") as fh:
@@ -204,7 +229,7 @@ def main(argv=None):
         print("stamp_docs: %s" % note, file=sys.stderr)
     if not args.check:
         for _rel, real, new in rows:
-            restamp_docs.write_atomic(real, new.encode("utf-8"))
+            _write_atomic(real, new.encode("utf-8"))
     if args.check or not args.quiet:
         for rel, _real, _new in rows:
             print(rel)

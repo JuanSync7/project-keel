@@ -203,6 +203,7 @@ import changed_cache  # noqa: E402
 import child_env  # noqa: E402
 import child_exec  # noqa: E402
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
 import exit_codes  # noqa: E402
 import git_tree  # noqa: E402
 import markdown_html_data  # noqa: E402
@@ -319,6 +320,7 @@ strictest_visibility = config_loader.strictest_visibility
 
 
 REQUIRED_KEYS = (
+    corpus_level.DOC_FORMAT_KEY,
     "title",
     "kind",
     "layer",
@@ -330,6 +332,11 @@ REQUIRED_KEYS = (
     "visibility",
     "canonical",
 )
+
+# A set, not one number: a version moves only when the format's fields change,
+# and a file moves to the new one when it is next edited, so two are known at
+# once during a migration.
+KNOWN_DOC_VERSIONS = corpus_level.DOC_FORMAT_VERSIONS
 
 TAXONOMY = [
     "src",
@@ -663,6 +670,46 @@ def parse_frontmatter(path):
     return frontmatter_keys(text)
 
 
+def _check_doc_stamp(path, fm):
+    """Name a document-format stamp that is not `family/n` of a known family and version."""
+    stamp = fm.get(corpus_level.DOC_FORMAT_KEY)
+    if not stamp:
+        return  # the REQUIRED_KEYS loop already said it is missing
+    family, slash, version = stamp.partition("/")
+    if not slash:
+        err(
+            "%s: %s '%s' is not of the form family/n (for example '%s')"
+            % (rel(path), corpus_level.DOC_FORMAT_KEY, stamp, corpus_level.doc_stamp())
+        )
+    elif family != corpus_level.DOC_FORMAT_FAMILY:
+        err(
+            "%s: unknown document format family '%s' in %s '%s' (known: %s)"
+            % (
+                rel(path),
+                family,
+                corpus_level.DOC_FORMAT_KEY,
+                stamp,
+                corpus_level.DOC_FORMAT_FAMILY,
+            )
+        )
+    elif not (
+        version.isdigit()
+        and str(int(version)) == version
+        and int(version) in KNOWN_DOC_VERSIONS
+    ):
+        err(
+            "%s: unknown version '%s' of %s in %s '%s' (known: %s)"
+            % (
+                rel(path),
+                version,
+                family,
+                corpus_level.DOC_FORMAT_KEY,
+                stamp,
+                ", ".join(str(v) for v in KNOWN_DOC_VERSIONS),
+            )
+        )
+
+
 def check_frontmatter(path, seen_ids):
     fm = parse_frontmatter(path)
     if fm is None:
@@ -671,6 +718,7 @@ def check_frontmatter(path, seen_ids):
     for k in REQUIRED_KEYS:
         if not fm.get(k):
             err("%s: frontmatter missing required key '%s'" % (rel(path), k))
+    _check_doc_stamp(path, fm)
     if fm.get("kind") and fm["kind"] not in KINDS:
         err("%s: invalid kind '%s'" % (rel(path), fm["kind"]))
     _check_form(path, fm)

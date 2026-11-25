@@ -21,7 +21,7 @@ import check_structure as cs  # noqa: E402
 pytestmark = pytest.mark.unit
 
 _FM = (
-    "---\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\nsummary: s\nid: %s\n"
+    "---\nschema: keel-doc/1\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\nsummary: s\nid: %s\n"
     "created: 2026-01-01\nupdated: 2026-01-01\nvisibility: internal\n"
     "canonical: true\nowner: me\n---\n\n# t\n"
 )

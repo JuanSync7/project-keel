@@ -10,7 +10,7 @@ tags: [documentation, style, rosters, citations, freshness, guide]
 summary: The canonical statement of how documentation is written in this repo — the judgment half above the gated floor. What a document is for, one claim per sentence, the discriminator between siblings (rosters and NOT lines), the citation grammar, freshness as a fact, the plain imperative over BCP 14, idempotency stated and proven, and what the gate checks versus what a reviewer must judge. The twin of python-style.md.
 id: docs-guides-doc-style
 created: 2026-09-02
-updated: 2026-11-24
+updated: 2026-11-25
 visibility: internal
 canonical: true
 ---
@@ -238,7 +238,7 @@ edit that leaves the decision untouched, and that edit restamps `updated:`.
 
 | Property | Enforced by | Tier |
 |---|---|---|
-| Frontmatter present, vocabularies valid, `superseded_by` when replaced | `check_A` | gate |
+| Frontmatter present, `schema` stamp of a known family and version, vocabularies valid, `superseded_by` when replaced | `check_A` | gate |
 | Every `##`-annotated make target is in `make help` | `check_P` | gate |
 | Every link and `§N` resolves | `check_Q` | gate |
 | Every shipped Markdown document is reachable from the root README through Markdown links in READMEs and `form: index` documents; twins count once, conditional absence is allowed, and zero documents, indexes or edges fail | `tests/integration/test_doc_index.py` | gate |

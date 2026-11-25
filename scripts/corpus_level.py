@@ -28,6 +28,7 @@ __all__ = [
     "NotACheckout",
     "UNREADABLE_README",
     "UNREADABLE_VISIBILITY",
+    "WALK_SKIP_DIRS",
     "checkout",
     "doc_stamp",
     "docstring_meta",
@@ -38,6 +39,7 @@ __all__ = [
     "readmes_upward",
     "split_frontmatter",
     "stated_now",
+    "walk_markdown",
 ]
 
 # File names this module compares a path's basename with and never opens at a
@@ -49,6 +51,31 @@ PROJECT_PATHS_NOT_READ = (
     ("CLAUDE.md", "a label-file basename the governed-document rule compares"),
     ("README.md", "a label-file basename the governed-document rule compares"),
 )
+
+# The directories no walk descends into: check_structure's IGNORE_DIRS, so a
+# writer's notion of "the tree" and the gate's agree;
+# tests/unit/scripts/test_restamp_docs.py pins the two equal. Not review_docs'
+# list: that one also drops `wiki/` and every dot-dir, and governed documents
+# live there. A copy, not an import: conflict_guard refuses a job over every
+# file a module it imports reads, and importing check_structure for two
+# constants made a conflicted Makefile stop the restamp (measured).
+WALK_SKIP_DIRS = {
+    ".git",
+    "__pycache__",
+    "node_modules",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".astro",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    ".nox",
+    ".eggs",
+    "htmlcov",
+}
 
 # The ways a file on disk can fail to be read: ValueError covers
 # UnicodeDecodeError. scripts/check_structure.py UNREADABLE is the same set.
@@ -154,6 +181,19 @@ def checkout(
 DOC_FORMAT_KEY = "schema"
 DOC_FORMAT_FAMILY = "keel-doc"
 DOC_FORMAT_VERSIONS = (1,)
+
+
+def walk_markdown(root: str, suffixes: Tuple[str, ...] = (".md",)) -> List[str]:
+    """Root-relative paths of the files under *root* that end in one of
+    *suffixes*, outside WALK_SKIP_DIRS; a link to a file is listed as a file."""
+    found = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in WALK_SKIP_DIRS)
+        for name in filenames:
+            if name.endswith(suffixes):
+                rel = os.path.relpath(os.path.join(dirpath, name), root)
+                found.append(rel.replace(os.sep, "/"))
+    return found
 
 
 def doc_stamp() -> str:

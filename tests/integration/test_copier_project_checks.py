@@ -44,7 +44,7 @@ _CS = "scripts/check_structure.py"
 # tree scans read it too.
 _OPEN = "<" * 7
 _FM = (
-    "---\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\nsummary: %s\nid: %s\n"
+    "---\nschema: keel-doc/1\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\nsummary: %s\nid: %s\n"
     "created: 2026-01-01\nupdated: 2026-01-01\nvisibility: internal\n"
     "canonical: true\nowner: TBD\n---\n\n# %s\n\n%s\n"
 )

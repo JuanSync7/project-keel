@@ -61,6 +61,13 @@ _EXCUSED = {
     "scripts/jobs/build_llms_txt.py": "showcase's legacy JSON reader is KEEL-JSONDUP-2, outside this loader slice",
 }
 
+# Jobs the guard opens the manifest for, as a module they import declares the
+# read, but that use no value from it and start no child: a hunk still stops
+# them (exit 2), and a duplicate key is not theirs to refuse.
+_GUARD_ONLY = {
+    "scripts/jobs/stamp_docs.py": "imports git_tree (child_env declares the manifest read) for its path confinement; spawns no child and reads no manifest value",
+}
+
 _WRAP = r"""
 import os, runpy, sys
 manifest, mark, script = sys.argv[1:4]
@@ -172,11 +179,15 @@ def _assert_refusal(tmp_path, payload, expected):
             )
         if mark.exists():
             readers.append(rel)
-            if rel not in _EXCUSED and not (
-                result.returncode == expected
-                and len(result.stderr.splitlines()) == 1
-                and _MANIFEST in result.stderr
-                and "Traceback" not in result.stdout + result.stderr
+            if (
+                rel not in _EXCUSED
+                and not (expected == 14 and rel in _GUARD_ONLY)
+                and not (
+                    result.returncode == expected
+                    and len(result.stderr.splitlines()) == 1
+                    and _MANIFEST in result.stderr
+                    and "Traceback" not in result.stdout + result.stderr
+                )
             ):
                 failures.append(
                     "%s: rc %s (wanted %s), stderr=%r"

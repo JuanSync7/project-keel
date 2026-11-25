@@ -61,6 +61,7 @@ if __name__ == "__main__":
 
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
@@ -69,30 +70,10 @@ ROOT = os.path.dirname(_SCRIPTS)
 # The fixed project file this job reads itself (to name its hunk), declared
 # for conflict_guard; child_env declares it too, for the git it starts.
 PROJECT_READS = ("config/project.json",)
-# The directories no walk descends into: check_structure's IGNORE_DIRS, so
-# the writer's notion of "the tree" and the gate's agree;
-# tests/unit/scripts/test_restamp_docs.py pins the two equal. Not review_docs'
-# list: that one also drops `wiki/` and every dot-dir, and governed documents
-# live there. A copy, not an import: conflict_guard refuses a job over every
-# file a module it imports reads, and importing check_structure for two
-# constants made a conflicted Makefile stop the restamp (measured).
-WALK_SKIP_DIRS = {
-    ".git",
-    "__pycache__",
-    "node_modules",
-    ".venv",
-    "venv",
-    "dist",
-    "build",
-    ".astro",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".tox",
-    ".nox",
-    ".eggs",
-    "htmlcov",
-}
+# The directories no walk descends into live in corpus_level, beside the walk
+# both writers share; tests/unit/scripts/test_restamp_docs.py pins them equal
+# to check_structure's IGNORE_DIRS.
+WALK_SKIP_DIRS = corpus_level.WALK_SKIP_DIRS
 # A document's template twin is `<doc>` plus this suffix: check_N's own
 # `_TWIN_SUFFIX` (pinned equal by the same test), so the writer moves exactly
 # the twins the parity gate compares.
@@ -189,19 +170,6 @@ def _inside_work_tree(root):
     return out is not None and out.strip() == "true"
 
 
-def walk_markdown(root, suffixes=(".md",)):
-    """Root-relative paths of the files under *root* that end in one of
-    *suffixes*, outside WALK_SKIP_DIRS; a link to a file is listed as a file."""
-    found = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in WALK_SKIP_DIRS)
-        for name in filenames:
-            if name.endswith(suffixes):
-                rel = os.path.relpath(os.path.join(dirpath, name), root)
-                found.append(rel.replace(os.sep, "/"))
-    return found
-
-
 # Why a document is left out of the run; the remedy is the job's own target.
 CONFLICTED = "conflicted; left for the merge, run `make restamp-docs` after resolving"
 TWIN_OF_CONFLICTED = "its twin is conflicted; left with it for the merge"
@@ -285,7 +253,7 @@ def worklist(root, today, skipped=None):
     is what makes the judge's remedy ("run `make restamp-docs`") true. The
     target is never earlier than the author date of the file's last commit (`target_date`)."""
     if not _inside_work_tree(root):
-        rows = [(rel, today) for rel in sorted(set(walk_markdown(root)))]
+        rows = [(rel, today) for rel in sorted(set(corpus_level.walk_markdown(root)))]
         return _drop_conflicted(root, rows, skipped)
     paths = set(
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))
@@ -306,7 +274,7 @@ def worklist(root, today, skipped=None):
     return _drop_conflicted(root, rows, skipped)
 
 
-def write_atomic(path, data):
+def _write_atomic(path, data):
     """Replace *path* with *data* in one rename, keeping its mode, so a reader
     or a crash never sees half a document."""
     fd, tmp = tempfile.mkstemp(
@@ -403,7 +371,7 @@ def _restamp_file(full, today, check):
     if new is None:
         return False, None
     if not check:
-        write_atomic(full, new.encode("utf-8"))
+        _write_atomic(full, new.encode("utf-8"))
     return True, None
 
 

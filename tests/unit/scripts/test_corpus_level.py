@@ -339,3 +339,24 @@ def test_the_stamp_names_one_family_and_its_known_versions():
     assert corpus_level.DOC_FORMAT_FAMILY == "keel-doc"
     assert corpus_level.DOC_FORMAT_VERSIONS == (1,)
     assert corpus_level.doc_stamp() == "keel-doc/1"
+
+
+def test_walk_markdown_lists_the_suffixes_it_is_given_outside_the_skipped_dirs(
+    tmp_path,
+):
+    for rel in ("a.md", "d/b.md", "d/c.md.jinja", "d/e.txt", "node_modules/x.md"):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x", encoding="utf-8")
+
+    assert sorted(corpus_level.walk_markdown(str(tmp_path))) == ["a.md", "d/b.md"]
+    assert sorted(corpus_level.walk_markdown(str(tmp_path), (".md.jinja",))) == [
+        "d/c.md.jinja"
+    ]
+
+
+def test_walk_markdown_lists_a_link_to_a_file_as_a_file(tmp_path):
+    (tmp_path / "real.md").write_text("x", encoding="utf-8")
+    (tmp_path / "link.md").symlink_to(tmp_path / "real.md")
+
+    assert sorted(corpus_level.walk_markdown(str(tmp_path))) == ["link.md", "real.md"]

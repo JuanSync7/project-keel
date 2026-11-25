@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-11-25
 visibility: internal
 canonical: true
 ---
@@ -28,6 +28,7 @@ humans sort and route files without reading the body.
 
 ```yaml
 ---
+schema: keel-doc/1                   # which version of this format the file is written in; the FIRST key
 # --- human core (for humans sorting/routing files) ---
 title: Backend                       # human title
 kind: package                        # see KINDS below
@@ -51,6 +52,8 @@ canonical: true                      # true = authoritative; or a path/id to the
 `demo` `model` `eval` `container` `ops` `tool`.
 
 `form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` beside `KINDS` in `scripts/check_structure.py`, enforced by `check_A`.
+
+`schema` names the version of this frontmatter format the document is written in, as one value `family/n`: the family is `keel-doc` and `n` is a plain integer without leading zeros. It is required on every document `check_A` governs and is written first, so a project's own edit of `updated:` merges beside it without a conflict. `check_A` gives three separate errors: the key is missing, the family is not `keel-doc`, or the version is not in `KNOWN_DOC_VERSIONS` beside `REQUIRED_KEYS` in `scripts/check_structure.py`. The number moves only when the format's fields change, and a file moves to the new one when it is next edited, so `check_A` holds a set of known versions. `scripts/jobs/stamp_docs.py` is the one writer of the stamp. It is not for Python docstring headers, tool specs or JSON records, which keep their own labels.
 
 **LAYERS:** `frontend` `backend` `shared` `app` `cross-cutting` `n/a`.
 
