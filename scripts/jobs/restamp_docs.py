@@ -249,7 +249,7 @@ def recorded_copies(root):
     recorded; a lock that cannot be trusted is a RestampError, never a guess."""
     try:
         return set(playbook_lock.recorded_paths(root))
-    except config_loader.ConfigAbsent:
+    except config_loader.ConfigAbsent:  # noqa: DROP001 -- a root with no manifest configures no playbook copies
         return set()
     except (playbook_lock.LockUnreadable, config_loader.ConfigError) as exc:
         raise RestampError(
@@ -491,7 +491,8 @@ def main(argv=None):
     root = os.path.abspath(args.root)
     if not os.path.isdir(root):
         return _refused(
-            "--root %s is not a directory" % root, "name the project's directory"
+            "--root %s is not a directory" % config_loader.checkout_name(root),
+            "name the project's directory",
         )
     # A skip is named, never a failure: an ordinary content conflict in a
     # governed document must not fail the `copier update` that left it.

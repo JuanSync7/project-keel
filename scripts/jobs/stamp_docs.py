@@ -126,7 +126,7 @@ def _recorded_copies(root):
     no copies. A lock that cannot be read raises, so no write follows a guess."""
     try:
         return playbook_lock.recorded_paths(root)
-    except config_loader.ConfigAbsent:
+    except config_loader.ConfigAbsent:  # noqa: DROP001 -- a root with no manifest configures no playbook copies
         return frozenset()
 
 
@@ -227,7 +227,7 @@ def main(argv=None):
         return report(
             ExitCode.USAGE,
             "stamp_docs: refused",
-            "--root %s is not a directory" % root,
+            "--root %s is not a directory" % config_loader.checkout_name(root),
             "name the project's directory",
         )
     try:

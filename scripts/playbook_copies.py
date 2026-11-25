@@ -825,6 +825,13 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
         if opts.help:
             commands.choices[opts.command].print_help()
             return ExitCode.SUCCESS
+        if not opts.root.is_dir():
+            return report(
+                ExitCode.USAGE,
+                "playbook copies: --root is not a directory",
+                config_loader.checkout_name(str(opts.root)),
+                "name the project's directory",
+            )
         try:
             settings = _settings(opts)
         except config_loader.ConfigError as exc:
