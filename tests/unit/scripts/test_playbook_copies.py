@@ -290,6 +290,26 @@ def test_sync_refuses_hidden_file(example):
     refused(example, "hidden.txt", "reveal", pinned_files=["hidden.txt"])
 
 
+@pytest.mark.parametrize("folder", ["build", "dist", "node_modules"])
+# A dot folder such as .venv never reaches this check: a pin names only plain
+# paths, so it is refused earlier.
+def test_sync_refuses_a_destination_under_a_folder_the_walks_leave_out(example, folder):
+    name = f"{folder}/run.py"
+    (example.folder / folder).mkdir()
+    (example.folder / name).write_bytes(b"x = 1\n")
+    example.manifest["files"][name] = {"mode": "100644", "sha256": sha(b"x = 1\n")}
+    example.save_manifest()
+    example.card["reveal"] = [*example.files, name]
+    example.save_card()
+    refused(
+        example,
+        name,
+        "leave out",
+        pinned_digest=example.manifest["digest"],
+        pinned_files=[*example.files, name],
+    )
+
+
 def test_sync_refuses_missing_pinned_file(example):
     (example.folder / "nested/second.txt").unlink()
     refused(example, "nested/second.txt", "missing")

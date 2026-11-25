@@ -25,16 +25,29 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+import check_structure
 import config_loader
 import playbook_lock
 from exit_codes import ExitCode, finish, report
 
-__all__ = ["CopyRefused", "CheckResult", "sync", "check", "main"]
+__all__ = [
+    "CopyRefused",
+    "CheckResult",
+    "Inventory",
+    "sync",
+    "check",
+    "inventory",
+    "main",
+]
 
 _LOCK_SCHEMA = playbook_lock.LOCK_SCHEMA
 _PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _HEX = re.compile(r"[0-9a-fA-F]{64}")
 _HELP_WORDS = ("--help", "-h")
+# The copies directory's own files besides the lock and the CLAUDE.md link
+# (_is_label_link): check_B requires a README.md and an AGENT.md in a directory.
+# A fixed fact of the template, not a project choice, so it is no config key.
+_LABEL_FILES = ("README.md", "AGENT.md")
 
 
 class CopyRefused(ValueError):
@@ -53,6 +66,15 @@ class CheckResult:
     def summary(self) -> str:
         """Describe how many files and playbooks the check compared."""
         return f"Compared {self.files_compared} files of {self.playbooks_compared} playbooks."
+
+
+@dataclass(frozen=True)
+class Inventory:
+    """Every finding of the copies directory's inventory and the number of
+    entries it inspected, so a pass over zero entries can be told from a pass."""
+
+    problems: tuple[str, ...]
+    inspected: int
 
 
 @dataclass
@@ -422,6 +444,10 @@ def _sync(
     destinations = {
         f"{directory}/{playbook}/{name}": data for name, data in payloads.items()
     }
+    for name in sorted(destinations):
+        left_out = _left_out_folder(name)
+        if left_out is not None:
+            _refuse(playbook, name, _left_out_reason(left_out))
     previous = entries.get(playbook, _Entry(pin, {})).files
     stale = set(previous) - set(destinations)
     affected = set(destinations) | stale
@@ -517,18 +543,40 @@ def sync(
         ) from exc
 
 
+def _left_out_folder(name: str) -> str | None:
+    """The first folder on *name*'s path that the whole-tree walks never enter
+    (check_structure.IGNORE_DIRS), or None. A file recorded there would be
+    skipped by the lock and also unjudged by every whole-tree gate."""
+    return next(
+        (part for part in name.split("/")[:-1] if part in check_structure.IGNORE_DIRS),
+        None,
+    )
+
+
+def _left_out_reason(folder: str) -> str:
+    return (
+        f"path lies under the folder {folder!r}, which the whole-tree walks leave out"
+        " (check_structure.IGNORE_DIRS), so no gate would judge the copy"
+    )
+
+
 def _unrecorded(
     root: Path, folder: str, playbook: str, recorded: set[str]
-) -> list[str]:
+) -> tuple[list[str], int]:
+    """The findings under one playbook folder and the entries looked at. The
+    walk enters every folder, including the ones the whole-tree walks leave out,
+    so a stray file cannot hide in one."""
     problems = []
+    inspected = 0
     try:
         path = _path(root, folder, playbook, kind="directory")
         if not path.exists():
-            return []
+            return [], 0
         pending = [path]
         while pending:
             current = pending.pop()
             for child in sorted(current.iterdir()):
+                inspected += 1
                 name = child.relative_to(root).as_posix()
                 if child.is_symlink():
                     if name not in recorded:
@@ -544,10 +592,99 @@ def _unrecorded(
                         _message(playbook, name, "file is not recorded in the lock")
                     )
     except (CopyRefused, OSError) as exc:
+        # strerror, not the exception: an OSError's text names the checkout.
+        reason = exc.strerror if isinstance(exc, OSError) else str(exc)
         problems.append(
-            _message(playbook, folder, f"copy folder could not be inspected ({exc})")
+            _message(playbook, folder, f"copy folder could not be inspected ({reason})")
         )
-    return problems
+    return problems, inspected
+
+
+def _walk_copies(
+    boundary: Path, directory: str, lock_name: str, recorded: set[str]
+) -> tuple[list[str], int]:
+    """The one walk of the copies directory: every direct entry is the lock, a
+    label file, the CLAUDE.md link or a playbook folder whose files the lock
+    records, and a recorded path under a left-out folder is a finding."""
+    problems: list[str] = []
+    inspected = 0
+    for name in sorted(recorded):
+        left_out = _left_out_folder(name)
+        if left_out is not None:
+            problems.append(
+                _message(_owner(name, directory), name, _left_out_reason(left_out))
+            )
+    try:
+        copies_path = _path(boundary, directory, "<copies>", kind="directory")
+        if not copies_path.exists():
+            return problems, inspected
+        children = sorted(copies_path.iterdir())
+    except (CopyRefused, OSError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) else str(exc)
+        problems.append(
+            _message(
+                "<copies>", directory, f"copy folders could not be inspected ({reason})"
+            )
+        )
+        return problems, inspected
+    for child in children:
+        inspected += 1
+        name = child.relative_to(boundary).as_posix()
+        if _is_label_link(child):
+            continue
+        mode = child.lstat().st_mode
+        if stat.S_ISLNK(mode) or stat.S_ISDIR(mode):
+            found, seen = _unrecorded(boundary, name, child.name, recorded)
+            problems.extend(found)
+            inspected += seen
+        elif stat.S_ISREG(mode) and (name == lock_name or child.name in _LABEL_FILES):
+            continue
+        else:
+            problems.append(
+                _message(
+                    "<copies>",
+                    name,
+                    "entry is not a playbook folder, the lock, a label file or the"
+                    " CLAUDE.md link, and the lock records it nowhere",
+                )
+            )
+    return problems, inspected
+
+
+def _owner(name: str, directory: str) -> str:
+    rest = name[len(directory) + 1 :] if name.startswith(directory + "/") else ""
+    return rest.split("/")[0] or "<lock>"
+
+
+def inventory(*, root: Path, copies_dir: str, lock_path: str) -> Inventory:
+    """Hold every entry under *copies_dir* to the lock, with no pin needed.
+
+    An entry is a finding unless the lock records it, it is the lock, it is a
+    README.md or AGENT.md, or it is the CLAUDE.md label link; any name or suffix
+    is judged the same. A recorded path under a folder the whole-tree walks
+    leave out is a finding, and so is a lock that cannot be read. A tree with
+    no lock records nothing, so only its own files pass.
+    """
+    try:
+        boundary = _boundary(root, "<root>")
+        directory = _relative(copies_dir, "<copies>")
+        lock_name = _relative(lock_path, "<lock>")
+    except CopyRefused as exc:
+        return Inventory((str(exc),), 0)
+    problems: list[str] = []
+    recorded: set[str] = set()
+    try:
+        lock = _path(boundary, lock_name, "<lock>")
+        if os.path.lexists(lock):
+            entries, lock_problems = _entries(
+                _json(lock, "<lock>", lock_name), lock_name
+            )
+            problems.extend(lock_problems)
+            recorded = {name for entry in entries.values() for name in entry.files}
+    except CopyRefused as exc:
+        problems.append(str(exc))
+    found, inspected = _walk_copies(boundary, directory, lock_name, recorded)
+    return Inventory((*problems, *found), inspected)
 
 
 def _check_pin(
@@ -621,6 +758,7 @@ def check(
     except CopyRefused as exc:
         return CheckResult((*problems, str(exc)), 0, 0)
     entries: dict[str, _Entry] = {}
+    lock_name = lock_path
     try:
         lock_name = _relative(lock_path, "<lock>")
         lock = _path(boundary, lock_name, "<lock>")
@@ -664,26 +802,9 @@ def check(
             if compared:
                 compared_playbooks.add(playbook)
 
-    folders = set(valid_pins) | set(entries)
-    try:
-        copies_path = _path(boundary, directory, "<copies>", kind="directory")
-        if copies_path.exists():
-            for child in sorted(copies_path.iterdir()):
-                if _is_label_link(child):
-                    continue
-                if child.is_symlink() or child.is_dir():
-                    folders.add(child.name)
-    except (CopyRefused, OSError) as exc:
-        problems.append(
-            _message(
-                "<copies>", directory, f"copy folders could not be inspected ({exc})"
-            )
-        )
     recorded_names = {name for entry in entries.values() for name in entry.files}
-    for playbook in sorted(folders):
-        problems.extend(
-            _unrecorded(boundary, f"{directory}/{playbook}", playbook, recorded_names)
-        )
+    found, _inspected = _walk_copies(boundary, directory, lock_name, recorded_names)
+    problems.extend(found)
     return CheckResult(tuple(problems), files_compared, len(compared_playbooks))
 
 

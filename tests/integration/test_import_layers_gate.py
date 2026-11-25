@@ -521,10 +521,11 @@ def test_a_file_outside_the_copies_is_still_judged_beside_a_recorded_copy(tmp_pa
     assert any(f.startswith("src/shared/x.py:3") for f in findings), findings
 
 
-# What keeps a Python file dropped by hand into playbooks/ from hiding there:
-# the code-root gates never read that folder, so the layer gate is the one that
-# judges it, and no layer holds it (K-0029). A recorded copy is the only file
-# that gate skips, by the lock's record.
+# The layer gate's walk reaches an unrecorded *.py under playbooks/ and reports
+# it, and skips only a copy the lock records. That is a property of this walk and
+# not the reason a stray file cannot hide there: the inventory is
+# (playbook_copies.inventory, tests/integration/test_playbook_inventory_gate.py),
+# for any name or suffix (K-0029).
 @pytest.mark.parametrize(
     "stray",
     ["playbooks/stray.py", "playbooks/unpinned/x.py", "playbooks/demo/extra.py"],
