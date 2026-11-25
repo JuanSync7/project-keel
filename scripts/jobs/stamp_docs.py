@@ -3,7 +3,7 @@
 title: stamp_docs — the writer that gives every governed document its format stamp
 kind: script
 layer: n/a
-summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists; a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value is named on stderr and not overwritten (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists; a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value is named on stderr and not overwritten (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write. A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -48,7 +48,9 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
+import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
+import playbook_lock  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
@@ -119,11 +121,23 @@ def stamp_text(text, stamp):
     raise NotStampable("the frontmatter block never closes")
 
 
+def _recorded_copies(root):
+    """The paths the playbook lock records; a root with no manifest configures
+    no copies. A lock that cannot be read raises, so no write follows a guess."""
+    try:
+        return playbook_lock.recorded_paths(root)
+    except config_loader.ConfigAbsent:
+        return frozenset()
+
+
 def _selected(root):
     """Root-relative paths of the governed documents and their twins, links
     included, in walk order: check_A's rule over corpus_level's walk."""
     found = []
+    held = _recorded_copies(root)
     for rel in sorted(corpus_level.walk_markdown(root, (".md", _TWIN_MD))):
+        if rel in held:
+            continue
         full = os.path.join(root, rel)
         try:
             with open(full, "rb") as fh:
@@ -218,6 +232,13 @@ def main(argv=None):
         )
     try:
         rows, notes, failed, any_governed = _plan(root, args.check)
+    except (playbook_lock.LockUnreadable, config_loader.ConfigError) as exc:
+        return report(
+            ExitCode.USAGE,
+            "stamp_docs: refused",
+            "the playbook lock cannot be trusted: %s" % exc,
+            "repair it with the playbook sync, or restore it from git",
+        )
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,

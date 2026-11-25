@@ -376,7 +376,7 @@ def helper_findings(root):
     """Every finding of the first gate over the tree at *root*, with the count
     of files walked and of entry blocks judged. Raises st.SourceTreeError when there
     is nothing to walk."""
-    files = st.python_files(root)
+    files = st.judged_python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     members = et.read_members(str(root))
@@ -427,15 +427,19 @@ def library_findings(root):
     `import_layers.may_end_the_process` names a module that may, with its
     reason; an entry that names no shared module calling the helper is
     stale and a finding."""
-    files = st.python_files(root)
+    files = st.judged_python_files(root)
     if not files:
         raise st.SourceTreeError("%s: no Python file to judge -- zero items" % root)
     policy = st.import_layers(root)
     exempt = policy["may_end_the_process"]
     importers = {}
+    copies = set(st.recorded_copies(root))
     for importer, _lineno, imported in st.import_edges(
         root, files, policy["search_roots"]
     ):
+        # A recorded copy is outside the judged set whoever imports it.
+        if imported in copies:
+            continue
         if not importer.startswith(_TESTS) and imported != et.HELPER:
             importers.setdefault(imported, importer)
     findings, enders = [], set()
@@ -1687,6 +1691,56 @@ def _tree(tmp_path, tool=_GOOD, extra=None):
 
 def _generate(root):
     assert et.main([], root=str(root)) == 0
+
+
+# A copy's own exits are the vault's authoring pattern, not this project's.
+_BARE_EXIT = "import sys\n\nsys.exit(1)\n"
+_COPY = "playbooks/demo/run_all.py"
+
+
+def _with_copy(tmp_path, *, recorded):
+    """The good tree plus one file at *_COPY* that exits bare, recorded in the
+    playbook lock or not, and the same file under scripts/ outside the copies
+    directory."""
+    root = _tree(tmp_path, extra={_COPY: _BARE_EXIT, "scripts/other.py": _BARE_EXIT})
+    if recorded:
+        st.record_copies(root, [_COPY])
+    return root
+
+
+def test_a_recorded_copy_is_not_judged_by_the_exit_gate(tmp_path):
+    root = _with_copy(tmp_path, recorded=True)
+    findings = helper_findings(root)["findings"]
+    assert [f for f in findings if f.startswith(_COPY)] == [], findings
+    assert st.recorded_copies(root) == [_COPY]
+
+
+def test_a_copy_the_lock_does_not_record_is_judged_by_the_exit_gate(tmp_path):
+    root = _with_copy(tmp_path, recorded=False)
+    findings = helper_findings(root)["findings"]
+    assert any(f.startswith(_COPY) for f in findings), findings
+
+
+def test_a_file_outside_the_copies_is_judged_though_the_lock_records_a_copy(tmp_path):
+    root = _with_copy(tmp_path, recorded=True)
+    findings = helper_findings(root)["findings"]
+    assert any(f.startswith("scripts/other.py") for f in findings), findings
+
+
+def test_a_recorded_copy_is_not_judged_as_a_shared_module(tmp_path):
+    root = _shared(tmp_path, _FAIL_IN_A_FUNCTION)
+    copy = root / "playbooks" / "demo" / "lib.py"
+    copy.parent.mkdir(parents=True)
+    copy.write_text(_FAIL_IN_A_FUNCTION, encoding="utf-8")
+    (root / "scripts" / "user.py").write_text(
+        "import lib\nimport playbooks.demo.lib\n", encoding="utf-8"
+    )
+    before = library_findings(root)["findings"]
+    assert any("playbooks/demo/lib.py" in f for f in before), before
+    st.record_copies(root, ["playbooks/demo/lib.py"])
+    after = library_findings(root)["findings"]
+    assert not any("playbooks/demo/lib.py" in f for f in after), after
+    assert any("scripts/lib.py" in f for f in after), after
 
 
 def test_a_tree_that_ends_through_the_helper_has_no_finding(tmp_path):

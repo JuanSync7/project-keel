@@ -2,11 +2,13 @@
 title: Test helper — the one reader of the Python tree the gate tests judge
 kind: tests
 layer: n/a
-summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
+summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `recorded_copies` lists the ones the playbook lock records and `judged_python_files` is `python_files` less those, which the exit-code and import-layer gates walk (a copy is the vault's authoring pattern, skipped by the lock's record and never by a folder name); `record_copies` writes a lock for a test tree; `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
 """
 
 import ast
+import hashlib
 import io
+import json
 import os
 import sys
 import tokenize
@@ -19,6 +21,7 @@ if _SCRIPTS not in sys.path:
 
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
+import playbook_lock  # noqa: E402
 
 _PY = ".py"
 _INIT = "__init__.py"
@@ -44,6 +47,55 @@ def python_files(root):
                 full = os.path.join(dirpath, name)
                 found.append(os.path.relpath(full, str(root)).replace(os.sep, "/"))
     return sorted(found)
+
+
+def recorded_copies(root):
+    """The Python files under *root* the playbook lock records, as sorted
+    relative posix paths. A gate that judges the project's own authoring
+    pattern skips exactly these: the key is the lock's record, never a folder
+    name, so the same file left out of the lock is judged. Raises
+    config_loader.ConfigError or playbook_lock.LockUnreadable for a manifest or
+    lock it cannot trust, rather than judging a tree it cannot place."""
+    return sorted(
+        path
+        for path in playbook_lock.recorded_paths(str(root))
+        if path.endswith(_PY)
+    )
+
+
+def judged_python_files(root):
+    """`python_files` less `recorded_copies`: the files the authoring-pattern
+    gates judge. An empty walk is returned empty, before the lock is read, so a
+    caller can still refuse a tree with no Python file."""
+    files = python_files(root)
+    if not files:
+        return files
+    skipped = set(recorded_copies(root))
+    return [path for path in files if path not in skipped]
+
+
+def record_copies(root, relpaths, playbook="demo"):
+    """Write the playbook lock at its default path under *root* recording
+    *relpaths* (root-relative, inside the default copies directory), each at the
+    sha256 of the file when it exists. A fixture for the tests of what a lock
+    makes a gate skip; the real lock is written only by
+    scripts/playbook_copies.py."""
+    files = {}
+    for relpath in relpaths:
+        path = os.path.join(str(root), relpath)
+        data = open(path, "rb").read() if os.path.isfile(path) else b""
+        files[relpath] = hashlib.sha256(data).hexdigest()
+    lock = os.path.join(str(root), "playbooks", "playbooks.lock.json")
+    os.makedirs(os.path.dirname(lock), exist_ok=True)
+    text = json.dumps(
+        {
+            "schema": "keel-playbook-copies/1",
+            "playbooks": {playbook: {"digest": "a" * 64, "files": files}},
+        },
+        sort_keys=True,
+    )
+    with open(lock, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
 def read(root, relpath):

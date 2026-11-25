@@ -584,6 +584,20 @@ def test_check_x_scans_writer_roots_and_skips_tests(repo):
     ), cs.errors
 
 
+def test_check_x_still_reports_a_copy_the_playbook_lock_records(repo):
+    """The lock excuses a copy from the exit and layer gates, never from the
+    child-environment rule: a copy that starts a child bare is still red."""
+    sys.path.insert(0, str(_ROOT / "tests"))
+    import source_tree
+
+    _manifest(repo, _GOOD_MANIFEST)
+    bare = "import subprocess\nsubprocess.run(['true'])\n"
+    _module(repo, "playbooks/demo/run.py", bare)
+    source_tree.record_copies(repo, ["playbooks/demo/run.py"])
+    cs.check_X()
+    assert [e.split(":")[0] for e in cs.errors] == ["playbooks/demo/run.py"], cs.errors
+
+
 def test_check_x_scans_every_top_level_code_home_and_skips_tests(repo):
     """evals/ (the model and agent harness), ops/, a declared extra top-level
     directory and a root-level module are code that can start a child too."""
