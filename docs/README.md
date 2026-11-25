@@ -88,6 +88,7 @@ through index links as well as the descriptive rosters.
 | `models/` | [AGENT.md](../models/AGENT.md) · [CLAUDE.md](../models/CLAUDE.md) · [README.md](../models/README.md) |
 | `ops/` | [AGENT.md](../ops/AGENT.md) · [CLAUDE.md](../ops/CLAUDE.md) · [README.md](../ops/README.md) |
 | `ops/scheduled/` | [AGENT.md](../ops/scheduled/AGENT.md) · [CLAUDE.md](../ops/scheduled/CLAUDE.md) · [README.md](../ops/scheduled/README.md) |
+| `playbooks/` | [AGENT.md](../playbooks/AGENT.md) · [CLAUDE.md](../playbooks/CLAUDE.md) · [README.md](../playbooks/README.md) |
 | `runtimes/` | [AGENT.md](../runtimes/AGENT.md) · [CLAUDE.md](../runtimes/CLAUDE.md) · [README.md](../runtimes/README.md) |
 | `scripts/` | [AGENT.md](../scripts/AGENT.md) · [CLAUDE.md](../scripts/CLAUDE.md) · [README.md](../scripts/README.md) |
 | `scripts/hooks/` | [AGENT.md](../scripts/hooks/AGENT.md) · [CLAUDE.md](../scripts/hooks/CLAUDE.md) · [README.md](../scripts/hooks/README.md) |
