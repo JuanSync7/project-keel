@@ -1,7 +1,7 @@
 """
 title: Integration — every reader of the playbook lock ends a malformed lock in its own refusal
 kind: tests
-summary: One invented lock file on tmp_path, damaged in each way a person or a merge can damage it, is handed to the six readers of the lock (the lock reader, the stamp job, the restamp job, the exit-code gate, the import-layers gate and the playbook copy check). Each ends in its own stated refusal, writes nothing and names no absolute path; none ends in another exception type, a hang or an answer of "no copies". A clean tree is the control that makes a refusal mean something.
+summary: One invented lock file on tmp_path, damaged in each way a person or a merge can damage it, is handed to the six readers of the lock (the lock reader, the stamp job, the restamp job, the exit-code gate, the import-layers gate and the playbook copy check). Each ends in its own stated refusal, writes nothing and adds no absolute path of its own (it may quote the lock's own text); none ends in another exception type, a hang or an answer of "no copies". A clean tree is the control that makes a refusal mean something.
 """
 
 import hashlib
@@ -321,7 +321,7 @@ def test_a_damaged_lock_ends_each_entry_point_in_its_own_refusal(
     with _deadline():
         message = _ENTRY_POINTS[entry](root, capsys)
     assert _snapshot(root) == before, "an entry point wrote into the tree"
-    assert str(root) not in message, "a refusal names an absolute path"
+    assert str(root) not in message, "a refusal adds an absolute path"
 
 
 def _reader_refuses(root):
@@ -363,8 +363,7 @@ def test_a_folder_that_cannot_be_searched_ends_every_reader_in_a_finding(
 ):
     """A mode-0400 folder lists but cannot be searched, so every file system
     call beneath it fails: the reader refuses, the inventory and the check
-    report it and the command line fails, none with a traceback or the checkout's
-    absolute path."""
+    report it and the command line fails, none with a traceback or an absolute path the code added (a refusal may quote the lock's own text)."""
     if os.geteuid() == 0:
         pytest.skip("root searches any folder, so no mode makes one unsearchable")
     root = tmp_path / "proj"

@@ -6,7 +6,7 @@ layer: n/a
 status: proposed
 owner: TBD
 tags: [adr, gate, template, vault, playbooks]
-summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. The other whole-tree gates still judge a copy, and the code-root gates never read playbooks/, so the copy inventory is what finds an unrecorded file there. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
+summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. The gates whose file selection was read still judge a copy their walk reaches, and the code-root gates never read playbooks/, so the copy inventory is what finds an unrecorded file there. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
 id: docs-adr-0029-playbook-copies-are-skipped-by-lock-record-not-by-path
 created: 2026-11-25
 updated: 2026-11-25
@@ -48,22 +48,42 @@ by hand escape every gate.
   - `scripts/jobs/stamp_docs.py`, which would add the format stamp.
   Each is pinned from both sides: the recorded file is skipped and an unrecorded
   neighbour in the same folder is judged.
-- **Other gates are listed by how they select files.**
+- **Other gates are listed by how they select files.** Each rule below was read
+  in code; a gate not listed here has not been read, and nothing says it judges
+  a copy.
   - Whole-tree walks judge the copies folder. Two of them skip a recorded copy
-    (above). The others stay on it: the child-environment gate (check_X), the
-    swallowed-error and committed-secret gates, and the `check_structure`
-    walks. A copy that fails one of them is a finding for the vault, and the
-    sync does not hide it. A walk judges a copy unless a folder on its path is
-    one the walk leaves out (`check_structure.IGNORE_DIRS`, for example `build`
-    or `.venv`), so the sync and the inventory refuse a recorded path under such
-    a folder, and `_left_out_folder` in `scripts/playbook_copies.py` is the one
-    place that names the rule.
+    (above). Three others still judge a copy that their selection reaches, and a
+    finding is for the vault: the sync does not hide it.
+    - The child-environment gate (check_X) reads a file only when it ends in
+      `.py` (`scripts/check_structure.py` lines 8009 and 8014) and its top-level
+      folder is one `_spawn_roots` lists and `walk()` (lines 416 to 431) enters.
+      `spawn_left_out_folder` (lines 7953 to 7969) is the one pure predicate of
+      that folder rule: a top-level folder that starts with `.` or is named
+      `tests`, or any folder on the path named in `IGNORE_DIRS` (for example
+      `build` or `.venv`). The sync refuses a recorded path under such a
+      folder, and the inventory and the check report it. The predicate does not
+      model the loop cache a manifest declares, which `walk()` also leaves out.
+    - The swallowed-error gate reads `st.python_files`
+      (`tests/integration/test_swallowed_error_gate.py` line 384), which is the
+      `walk()` rule and the `.py` suffix (`tests/source_tree.py` lines 40 to
+      49). It enters a hidden or `tests` top-level folder, which check_X does
+      not, so there it judges a copy that check_X does not.
+    - The committed-secret gate reads what git says a commit could carry,
+      tracked, staged or untracked and not ignored, or the `walk()` rule with no
+      repository (`tests/integration/test_committed_secrets_gate.py` lines 166
+      to 178). It judges a file by its base name, so a copy is judged only when
+      its name matches a secret pattern, and a copy git ignores is not judged.
+  - A file with another suffix, or none, is read by no Python gate: a copied
+    `run.pyw` or `runner` is judged by none of the three. The sync does not
+    refuse it. Where a walk leaves out something the predicate does not (the loop
+    cache, an ignored file), a copy there is not judged by that gate.
   - Code-root gates never read `playbooks/`: the CODE_ROOTS checks in
     `scripts/check_structure.py`, `config_reads.roots`, the ruff roots
     (`PY_ROOTS`) in the Makefile and the mypy file list in `pyproject.toml`.
     What keeps an unrecorded file from hiding under `playbooks/` is the
-    inventory, `playbook_copies.inventory`, which reports any entry of the
-    copies directory that the lock does not record, whatever its name or suffix;
+    inventory, `playbook_copies.inventory`, which reports every file and link under
+    the copies directory that the lock does not record, whatever its name or
+    suffix, and not an empty directory, which git cannot carry;
     `tests/integration/test_playbook_inventory_gate.py` runs it on the real tree.
     The import-layer gate also reports an unrecorded `*.py` its walk reaches
     (`test_a_clean_file_the_lock_does_not_record_is_judged_by_the_layer_gate` in
@@ -117,8 +137,10 @@ whether a copied script is exempt from section 9, ships only in the template
 repository, or is refused at the sync. Until the owner rules, the sync copies
 only the files a published card reveals, and the exception is not recorded.
 
-A second question: check_X stays on the copies. Each of the two first
+A second question: check_X stays on the copies it reaches. Each of the two first
 playbooks carries a `checks/run_all.py` that starts a child process with no
 `env=`, so check_X is red on those two files. The owner chooses (a) the vault
 runner stops starting a child, which is recommended, (b) the two files are left
-off the vault card, or (c) keel records an exception.
+off the vault card, or (c) keel records an exception. The same question holds for
+a script no gate reads: check_X judges only `.py`, so a copied `run.pyw` or
+`runner` is a foreign script like `checks/run_all.py`, and the owner rules on both together.

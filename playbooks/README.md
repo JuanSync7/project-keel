@@ -26,10 +26,11 @@ place is a finding of `make check-playbook-copies`, not a local variant.
 
 The lock is also what lets two gates leave a copy alone: the exit-code gate and
 the import-layer gate skip a path the lock records, never a path under this
-folder's name. Whole-tree gates other than those two hold a copy to the same
-rules as any other file unless a folder on its path is one those walks leave out
-(`check_structure.IGNORE_DIRS`), which the sync refuses. The code-root gates never
-read this folder, so what finds an unrecorded file here, whatever its name or
+folder's name. The child-environment, swallowed-error and committed-secret gates
+judge a copy their file selection reaches, and the child-environment gate reads
+only `.py` files and leaves out the folders `check_structure.spawn_left_out_folder`
+names, which the sync refuses. The code-root gates never
+read this folder, so what finds an unrecorded file or link here, whatever its name or
 suffix, is `playbook_copies.inventory`, run by
 `tests/integration/test_playbook_inventory_gate.py`. [ADR-K-0029](../docs/adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)
 records the list.

@@ -2,7 +2,7 @@
 title: Copy published playbook files and verify their locked bytes
 kind: script
 layer: n/a
-summary: Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no entry, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files.
+summary: Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no file or link, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files; an empty directory is not reported, because git cannot carry one.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_playbook_copies.py
@@ -568,7 +568,7 @@ def _unrecorded(
     root: Path, folder: str, playbook: str, recorded: set[str]
 ) -> tuple[list[str], int]:
     """The findings under one playbook folder and the entries looked at. The
-    walk enters every folder, including the ones the whole-tree walks leave out,
+    walk enters every folder, including the ones check_X's walk leaves out,
     so a stray file cannot hide in one."""
     problems = []
     inspected = 0
@@ -683,9 +683,9 @@ def _owner(name: str, directory: str) -> str:
 
 
 def inventory(*, root: Path, copies_dir: str, lock_path: str) -> Inventory:
-    """Hold every entry under *copies_dir* to the lock, with no pin needed.
+    """Hold every file and link under *copies_dir* to the lock, with no pin needed.
 
-    An entry is a finding unless the lock records it, it is the lock, it is a
+    A file or link is a finding unless the lock records it, it is the lock, it is a
     README.md or AGENT.md, or it is the CLAUDE.md label link; any name or suffix
     is judged the same. A recorded path under a folder check_X's walk leaves
     out (check_structure.spawn_left_out_folder) is a finding, and so is a lock that cannot be read. A tree with

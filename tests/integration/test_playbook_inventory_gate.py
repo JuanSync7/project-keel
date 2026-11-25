@@ -1,7 +1,7 @@
 """
-title: Integration — every entry under the playbook copies directory is recorded or the folder's own
+title: Integration — every file and link under the playbook copies directory is recorded or the folder's own
 kind: tests
-summary: The playbook inventory holds the copies directory to one rule whatever a name or suffix is - an entry is recorded in the lock, is the lock, is one of the folder's label files, or is a finding that names it - and refuses a recorded path under a folder the whole-tree walks leave out. The real tree is clean and inspected, a planted stray of each kind on tmp_path is named, and a clean tree with one recorded copy is the control.
+summary: The playbook inventory holds the copies directory to one rule whatever a name or suffix is - an entry is recorded in the lock, is the lock, is one of the folder's label files, or is a finding that names it - and refuses a recorded path under a folder the check_X's walk leaves out. The real tree is clean and inspected, a planted stray of each kind on tmp_path is named, and a clean tree with one recorded copy is the control.
 """
 
 import hashlib

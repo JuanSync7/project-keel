@@ -2,7 +2,7 @@
 title: Read the paths a playbook lock records
 kind: script
 layer: n/a
-summary: The one reader of the playbook lock file for every gate and job that must leave a recorded copy alone, and of the `playbook_copies` block of config/project.json. It also holds the strict JSON decode and the plain-relative-path predicate that scripts/playbook_copies.py shares, so the two cannot judge a lock differently. It reads no vault and ends no process; stdlib-only and 3.6-safe because copier runs the document jobs under its own interpreter in a generated project, which scripts/playbook_copies.py cannot do.
+summary: The one reader of the playbook lock file for every gate and job that must leave a recorded copy alone, and of the `playbook_copies` block of config/project.json. It also holds the strict JSON decode and the plain-relative-path predicate that scripts/playbook_copies.py shares, so the two cannot judge a lock differently. `read_lock` is the one on-disk rule for the lock and each path it records: every part is judged by lstat, only a path that does not exist is quiet, and a link, a non-directory parent, a non-regular leaf or a folder that cannot be searched is a refusal. It reads no vault and ends no process; stdlib-only and 3.6-safe because copier runs the document jobs under its own interpreter in a generated project, which scripts/playbook_copies.py cannot do.
 effect: read-only
 """
 
