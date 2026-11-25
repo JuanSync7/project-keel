@@ -21,8 +21,8 @@ canonical: true
 Byte-exact copies of the playbook files a project pins from a vault checkout.
 One folder holds the copies of one playbook, and `playbooks.lock.json` records
 every copied file with its sha256. Nothing here is written by hand: the sync
-(`make sync-playbooks VAULT=<path>`) is the only writer, and a copy edited in
-place is a finding of `make check-playbooks`, not a local variant.
+(`make sync-playbook-copies VAULT=<path>`) is the only writer, and a copy edited in
+place is a finding of `make check-playbook-copies`, not a local variant.
 
 The lock is also what lets two gates leave a copy alone: the exit-code gate and
 the import-layer gate skip a path the lock records, never a path under this

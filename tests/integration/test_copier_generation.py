@@ -448,7 +448,7 @@ def test_generated_project_ships_the_playbooks_directory_and_its_config(
     tmp_path, generate
 ):
     """A project carries `playbooks/` with its labels and the `playbook_copies`
-    block that `make check-playbooks` reads, and no lock: the lock is the
+    block that `make check-playbook-copies` reads, and no lock: the lock is the
     sync's output, so a project that never synced has none."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")

@@ -19,7 +19,7 @@ These rules are **local and authoritative** for this directory. They inherit fro
 
 ## Rules
 
-- Never edit a copied file or `playbooks.lock.json` by hand: `make sync-playbooks VAULT=<path>` writes both, and `make check-playbooks` fails a file that differs from the lock.
+- Never edit a copied file or `playbooks.lock.json` by hand: `make sync-playbook-copies VAULT=<path>` writes both, and `make check-playbook-copies` fails a file that differs from the lock.
 - To take a new playbook version, move the pin in `config/project.json` `playbook_copies.pins`, then sync; never move the pin to match a hand edit.
 - A pin and its copies come from the vault the owner names; never put a vault path in config or in this directory.
 - Code does not live here: the copier and the lock reader are `scripts/playbook_copies.py` and `scripts/playbook_lock.py`.
