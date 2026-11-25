@@ -11,6 +11,8 @@ effect: read-only
 # own interpreter, where the host python3 may be 3.6.
 import json
 import os
+import re
+import stat
 from typing import Any, Dict, FrozenSet, Tuple
 
 import config_loader
@@ -21,6 +23,10 @@ __all__ = ["LOCK_SCHEMA", "LockUnreadable", "configured", "recorded_paths"]
 # files: {root-relative path: sha256}}}}.
 LOCK_SCHEMA = "keel-playbook-copies/1"
 _BLOCK = "playbook_copies"
+# The same three patterns scripts/playbook_copies.py holds a lock to; it is not
+# imported here because that module needs a newer interpreter than copier's.
+_HEX = re.compile(r"[0-9a-fA-F]{64}\Z")
+_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*\Z")
 _KEYS = (
     (_BLOCK, "copies_dir"),
     (_BLOCK, "lock"),
@@ -55,12 +61,41 @@ def _inside(path: object, copies_dir: str) -> bool:
     return path.startswith(copies_dir.rstrip("/") + "/")
 
 
+def _no_link(root: str, relpath: str, lock: str) -> None:
+    """Raise LockUnreadable when *relpath* or a folder above it is a link.
+
+    A gate skips what the lock records, so a recorded link would take its
+    target, which may sit anywhere in the tree, out of the gate's reach. A path
+    that does not exist is the copy check's finding, not this reader's."""
+    current = root
+    for part in relpath.split("/"):
+        current = os.path.join(current, part)
+        try:
+            mode = os.lstat(current).st_mode
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            raise LockUnreadable(
+                "%s: %r cannot be inspected (%s)"
+                % (lock, relpath, exc.strerror or type(exc).__name__)
+            ) from exc
+        if stat.S_ISLNK(mode):
+            raise LockUnreadable(
+                "%s records %r, which is or lies under a link" % (lock, relpath)
+            )
+
+
+def _hash(value: object) -> bool:
+    return isinstance(value, str) and _HEX.match(value) is not None
+
+
 def recorded_paths(root: str) -> FrozenSet[str]:
     """The root-relative paths the configured lock records, as a set; empty
     when the lock file does not exist. Raises LockUnreadable for a lock that is
-    a link, is not a file, cannot be parsed, has another schema or shape, or
-    records a path outside the configured copies directory, and
-    config_loader.ConfigError for a config it refuses."""
+    a link, is not a file, cannot be parsed, is not the shape
+    scripts/playbook_copies.py writes, records a path outside its playbook's
+    folder of the copies directory, or records a path that is or lies under a
+    link, and config_loader.ConfigError for a config it refuses."""
     copies_dir, lock, _pins = configured(root)
     full = os.path.join(root, lock)
     if os.path.islink(full):
@@ -70,23 +105,46 @@ def recorded_paths(root: str) -> FrozenSet[str]:
     try:
         with open(full, "rb") as fh:
             value = json.loads(fh.read().decode("utf-8"))
-    except (OSError, ValueError) as exc:
+    # strerror and not the exception text: an OSError's text carries the
+    # absolute path of the checkout.
+    except OSError as exc:
+        raise LockUnreadable(
+            "%s cannot be read (%s)" % (lock, exc.strerror or type(exc).__name__)
+        ) from exc
+    except ValueError as exc:
         raise LockUnreadable("%s cannot be read as JSON (%s)" % (lock, exc)) from exc
-    rows = value.get("playbooks") if isinstance(value, dict) else None
     if not isinstance(value, dict) or value.get("schema") != LOCK_SCHEMA:
         raise LockUnreadable("%s is not a %s lock" % (lock, LOCK_SCHEMA))
-    if not isinstance(rows, dict):
+    rows = value.get("playbooks")
+    if set(value) != {"schema", "playbooks"} or not isinstance(rows, dict):
         raise LockUnreadable("%s has no playbooks table" % lock)
     found = set()
     for name, row in rows.items():
+        if not isinstance(name, str) or _ID.match(name) is None:
+            raise LockUnreadable(
+                "%s: playbook id %r is not a plain name" % (lock, name)
+            )
         files = row.get("files") if isinstance(row, dict) else None
-        if not isinstance(files, dict):
-            raise LockUnreadable("%s: playbook %r has no files table" % (lock, name))
-        for path in files:
-            if not _inside(path, copies_dir):
+        if (
+            set(row if isinstance(row, dict) else ()) != {"digest", "files"}
+            or not _hash(row["digest"])
+            or not isinstance(files, dict)
+        ):
+            raise LockUnreadable(
+                "%s: playbook %r needs a sha256 digest and a files table" % (lock, name)
+            )
+        folder = copies_dir.rstrip("/") + "/" + name + "/"
+        for path, digest in files.items():
+            if not _inside(path, copies_dir) or not path.startswith(folder):
                 raise LockUnreadable(
-                    "%s records %r, which is outside the copies directory %s"
-                    % (lock, path, copies_dir)
+                    "%s records %r, which is outside the folder %s of playbook %r"
+                    % (lock, path, folder, name)
+                )
+            if not _hash(digest):
+                raise LockUnreadable(
+                    "%s: %r needs a sha256 hex string as its hash" % (lock, path)
                 )
             found.add(path)
+    for path in sorted(found):
+        _no_link(root, path, lock)
     return frozenset(found)

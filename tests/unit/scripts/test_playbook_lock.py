@@ -158,3 +158,86 @@ def test_a_file_table_that_is_not_a_table_raises(root):
     write_lock(root, value)
     with pytest.raises(playbook_lock.LockUnreadable):
         playbook_lock.recorded_paths(str(root))
+
+
+def _lock_with_row(row, path="playbooks/alpha/a.md"):
+    return {"schema": "keel-playbook-copies/1", "playbooks": {"alpha": row}}
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        {"files": {"playbooks/alpha/a.md": HASH}},
+        {"digest": None, "files": {"playbooks/alpha/a.md": HASH}},
+        {"digest": "z" * 64, "files": {"playbooks/alpha/a.md": HASH}},
+        {"digest": HASH, "files": {"playbooks/alpha/a.md": None}},
+        {"digest": HASH, "files": {"playbooks/alpha/a.md": "abc"}},
+        {"digest": HASH, "files": {"playbooks/alpha/a.md": 7}},
+        {"digest": HASH, "files": {"playbooks/alpha/a.md": HASH}, "extra": 1},
+    ],
+    ids=str,
+)
+def test_a_row_the_sync_would_not_write_is_refused(root, row):
+    write_lock(root, _lock_with_row(row))
+    with pytest.raises(playbook_lock.LockUnreadable):
+        playbook_lock.recorded_paths(str(root))
+
+
+def test_a_lock_with_a_key_the_sync_does_not_write_is_refused(root):
+    value = lock_of(alpha=["playbooks/alpha/a.md"])
+    value["extra"] = {}
+    write_lock(root, value)
+    with pytest.raises(playbook_lock.LockUnreadable):
+        playbook_lock.recorded_paths(str(root))
+
+
+@pytest.mark.parametrize("name", ["", "a/b", "..", "a b", ".hidden", "a\\b"], ids=str)
+def test_a_playbook_id_the_sync_would_not_write_is_refused(root, name):
+    value = lock_of(alpha=["playbooks/alpha/a.md"])
+    value["playbooks"][name] = value["playbooks"].pop("alpha")
+    write_lock(root, value)
+    with pytest.raises(playbook_lock.LockUnreadable):
+        playbook_lock.recorded_paths(str(root))
+
+
+def test_a_path_outside_its_own_playbook_folder_is_refused(root):
+    write_lock(root, lock_of(alpha=["playbooks/beta/a.md"]))
+    with pytest.raises(playbook_lock.LockUnreadable):
+        playbook_lock.recorded_paths(str(root))
+
+
+def test_a_recorded_path_that_is_a_link_is_refused(root):
+    outside = root / "scripts" / "outside.py"
+    outside.parent.mkdir()
+    outside.write_text("x = 1\n", encoding="utf-8")
+    link = root / "playbooks" / "alpha" / "link.py"
+    link.parent.mkdir(parents=True)
+    link.symlink_to("../../scripts/outside.py")
+    write_lock(root, lock_of(alpha=["playbooks/alpha/link.py"]))
+    with pytest.raises(playbook_lock.LockUnreadable) as caught:
+        playbook_lock.recorded_paths(str(root))
+    assert "playbooks/alpha/link.py" in str(caught.value)
+
+
+def test_a_recorded_path_under_a_linked_folder_is_refused(root):
+    (root / "scripts").mkdir()
+    (root / "scripts" / "outside.py").write_text("x = 1\n", encoding="utf-8")
+    (root / "playbooks").mkdir()
+    (root / "playbooks" / "alpha").symlink_to("../scripts")
+    write_lock(root, lock_of(alpha=["playbooks/alpha/outside.py"]))
+    with pytest.raises(playbook_lock.LockUnreadable):
+        playbook_lock.recorded_paths(str(root))
+
+
+def test_a_recorded_path_that_does_not_exist_is_not_the_readers_refusal(root):
+    write_lock(root, lock_of(alpha=["playbooks/alpha/missing.md"]))
+    assert playbook_lock.recorded_paths(str(root)) == {"playbooks/alpha/missing.md"}
+
+
+def test_the_refusal_of_a_lock_that_cannot_be_opened_names_no_absolute_path(root):
+    (root / "playbooks" / "playbooks.lock.json").mkdir(parents=True)
+    with pytest.raises(playbook_lock.LockUnreadable) as caught:
+        playbook_lock.recorded_paths(str(root))
+    message = str(caught.value)
+    assert str(root) not in message
+    assert "playbooks/playbooks.lock.json" in message

@@ -30,6 +30,7 @@ import config_loader  # noqa: E402
 import exit_code_table as et  # noqa: E402
 import expiring_tier  # noqa: E402
 import git_tree  # noqa: E402
+import playbook_lock as pl  # noqa: E402
 import shell_gate  # noqa: E402
 
 import hermetic_git  # noqa: E402
@@ -1741,6 +1742,16 @@ def test_a_recorded_copy_is_not_judged_as_a_shared_module(tmp_path):
     after = library_findings(root)["findings"]
     assert not any("playbooks/demo/lib.py" in f for f in after), after
     assert any("scripts/lib.py" in f for f in after), after
+
+
+def test_a_recorded_link_does_not_take_its_target_out_of_the_exit_gate(tmp_path):
+    root = _tree(tmp_path, extra={"scripts/outside.py": _BARE_EXIT})
+    link = root / "playbooks" / "demo" / "link.py"
+    link.parent.mkdir(parents=True)
+    link.symlink_to("../../scripts/outside.py")
+    st.record_copies(root, ["playbooks/demo/link.py"])
+    with pytest.raises(pl.LockUnreadable):
+        helper_findings(root)
 
 
 def test_a_tree_that_ends_through_the_helper_has_no_finding(tmp_path):
