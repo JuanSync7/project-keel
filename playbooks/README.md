@@ -27,7 +27,8 @@ place is a finding of `make check-playbook-copies`, not a local variant.
 The lock is also what lets two gates leave a copy alone: the exit-code gate and
 the import-layer gate skip a path the lock records, never a path under this
 folder's name. Every other gate holds a copy to the same rules as any other
-file.
+file. [ADR-K-0029](../docs/adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)
+records the list.
 
 ## What ships here
 

@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-29.
 id: docs-internals-campaigns-cmp-29
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2026-11-25
 visibility: internal
 canonical: true
 ---
@@ -28,7 +28,7 @@ Will not do in CMP-29: build the `keel` agent or move an existing agent under it
 
 | Slice | Gap | Status |
 |-------|-----|--------|
-| CMP-29.S1 | Keel cannot take a file from the vault and later prove its copy is unchanged. One playbook goes end to end: a pin in `config/project.json`, a sync that copies only the files the pin names and records each file's hash in a lock file, a gate that fails a copy that differs from the lock file, and a generated project that receives the copy and the gate. | planned — the mechanism is built on invented files; the first real sync waits for the owner's card edit (see "What waits for the owner") |
+| CMP-29.S1 | Keel cannot take a file from the vault and later prove its copy is unchanged. One playbook goes end to end: a pin in `config/project.json`, a sync that copies only the files the pin names and records each file's hash in a lock file, a gate that fails a copy that differs from the lock file, and a generated project that receives the copy and the gate. | built, not landed — the wiring is on its branch with the sync, the check and four skips keyed to the lock; ADR-K-0029 is proposed; the first real sync waits for the owner's card edit (see "What waits for the owner"), and `check-playbook-copies` joins `check-all` in the last commit, so a tree with no pin is red until then |
 | CMP-29.S2 | A governed document does not say which version of its format it is written in, so a change to the format's fields cannot be told from an old file. Frontmatter carries a `schema:` stamp, check_A refuses a version it does not know, and a proposed ADR records one way to name a format version across keel and the vault. | planned |
 | CMP-29.S3 | Issue #39 names the eval and gate schemas as the formats whose definition has one owner file. Each other format keel writes gets one definition file, and the S1 sync pins the vault's version of it. | planned |
 | CMP-29.S4 | Keel tracks no copy of the vault's rule package. The S1 sync pins and copies it, and the S1 gate holds the copy. | planned |
@@ -53,7 +53,7 @@ The owner then handed the three decisions that were open to the run, and the las
 - The proposed version name is `family/n`, such as `keel-doc/1`, and not a `schema` path with a separate `schema_version`: one value names the format and its version, and issue #39 gives it as the vault's style. It stays a proposal until the owner accepts the ADR that S2 writes.
 - S1 syncs the `review` playbook and the `agent` playbook first. The `review` playbook opens a file of the `agent` playbook, so one without the other holds a dead path. The vault's rule package is not the first source: it has no card and no manifest of the shape the sync reads, so taking it is S4's own work.
 - The copies live in a top-level `playbooks/` directory, one folder for each playbook, declared as a CONVENTIONS §2 row. A `structure.extra_toplevel` entry declares a directory only keel has, and this one ships to every generated project. A directory under `agents/` would settle a layout that issue #40 owns.
-- A gate that enforces how keel's own files are written skips `playbooks/` by path, and a gate that stops harm stays on it. A copy cannot be edited here to satisfy a keel rule, so the first kind can only fail; a copy that fails the second kind is refused at the sync. S1 fixes the list of skipped gates by running each gate over the two playbooks' files, and records the list in an ADR that stays proposed until the owner accepts it.
+- A gate that enforces how keel's own files are written skips a path the lock file records, never the `playbooks/` prefix, and a gate that stops harm stays on it. A copy cannot be edited here to satisfy a keel rule, so the first kind can only fail; a copy that fails the second kind is refused at the sync. S1 fixes the list of skipped gates by running each gate over the two playbooks' files, and records the list in ADR-K-0029, which stays proposed until the owner accepts it.
 
 ### S1 as planned
 
@@ -71,5 +71,8 @@ The owner then handed the three decisions that were open to the run, and the las
 ### What the measurements found
 
 - The sync and the check ran against the vault's real manifests before any wiring, in a scratch tree that was never committed. Eight playbooks whose cards already reveal files gave 72 copies; every sync and the check passed, and a second sync left the lock file byte for byte the same.
-- `scripts/jobs/restamp_docs.py` rewrites `updated:` in any Markdown file that carries one, and `copier.yml` runs it on every render, so a copied document with that key would stop matching the lock file in a generated project. Neither of the two playbooks holds such a file today, and the stamper is on the list of gates that skip `playbooks/`.
+- `scripts/jobs/restamp_docs.py` rewrites `updated:` in any Markdown file that carries one, and `copier.yml` runs it on every render, so a copied document with that key would stop matching the lock file in a generated project. Neither of the two playbooks holds such a file today, and the stamper skips a path the lock records.
 - `scripts/check_structure.py` `IGNORE_DIRS` cannot carry the skip. It holds names and not paths, check_B refuses a declared top-level directory with such a name, and the exit, banned-API, swallowed-error, child-environment and committed-secrets gates read the tree through the same walk and would stop seeing the copied scripts.
+- The wiring found that two jobs rewrite governed Markdown: `restamp_docs` and the S2 `stamp_docs`. Both now skip a path the lock records, and both stop with a usage failure on a lock they cannot read, writing nothing. Each skip is pinned from both sides on a temporary tree: the recorded file keeps its bytes and an unrecorded neighbour in the same folder is rewritten.
+- A tree with no pin is red by design in `check-playbook-copies`, so the effect-proof sweep excuses that one target by name, and `make check-all` is red in such a tree until the first real sync.
+- The exit gate's shell walk is not skipped, because no shell copy is known. The roster in `playbooks/README.md` is empty in the template and goes red after the first sync, when the lock and the copy folders become members.
