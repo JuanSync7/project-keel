@@ -92,7 +92,10 @@ def _cli_module_tree(tmp_path):
                 "import config_loader", "if False:\n    import config_loader"
             ).replace(
                 "args = parser.parse_args()",
-                "import sys\nsys.argv = sys.argv[:3]\nargs = parser.parse_args()",
+                # keep only --root and its value: a case may put a subcommand first
+                "import sys\nat = sys.argv.index('--root')\n"
+                "sys.argv = sys.argv[:1] + sys.argv[at : at + 2]\n"
+                "args = parser.parse_args()",
             )
             + (
                 "if False:\n    config_loader.read(args.root)\n"
