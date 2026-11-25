@@ -25,7 +25,7 @@ _COMMAND = re.compile(r"`make ([a-z][a-z0-9_-]*)([^`]*)`")
 
 def _targets():
     text = (_ROOT / "Makefile").read_text(encoding="utf-8")
-    return set(re.findall(r"^([A-Za-z0-9][A-Za-z0-9_.-]*):", text, re.M))
+    return set(re.findall(r"^([A-Za-z0-9][A-Za-z0-9_.-]*):", text, re.MULTILINE))
 
 
 def _commands(doc):
