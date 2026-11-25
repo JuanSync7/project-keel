@@ -6,7 +6,7 @@ layer: n/a
 status: proposed
 owner: TBD
 tags: [adr, docs, frontmatter, copier, upgrade]
-summary: "Every document check_A governs carries `schema: keel-doc/1` as the first frontmatter key: one value, family and version in the form family/n. check_A refuses it missing, with a family it does not know, or with a version outside KNOWN_DOC_VERSIONS, in three separate messages. A version moves only when the format's fields change, and a file moves to the new version when it is next edited, so the known versions are a set. scripts/jobs/stamp_docs.py is the one writer, run as a copier migration after the retired-file guard and before the stamp resolver. keel's JSON records keep their two keys until CMP-29.S3 rules on them."
+summary: "Every document check_A governs carries `schema: keel-doc/1` as the first frontmatter key: one value, family and version in the form family/n. check_A refuses it missing, with a family it does not know, or with a version outside KNOWN_DOC_VERSIONS, in three separate messages. A version moves only when the format's fields change, and a file moves to the new version when it is next edited, so the known versions are a set. scripts/jobs/stamp_docs.py is the one writer, run as a copier migration after the retired-file guard and before the stamp resolver. keel's JSON records keep their two keys until a later decision rules on them."
 id: docs-adr-0028-one-way-to-name-a-document-format-version
 created: 2026-11-25
 updated: 2026-11-25
@@ -82,6 +82,6 @@ no way to say which files it left behind.
 - Python docstring headers, tool specs, the agent surface, config keys and the
   `playbooks/` folder are not stamped by this slice.
 - keel's JSON records keep their own two keys (a path and a version) until
-  CMP-29.S3 rules on them.
+  a later decision rules on them.
 - Nothing checks that `schema` is the first key; `stamp_docs.py` writes it
   there and review holds the placement.
