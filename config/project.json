@@ -747,6 +747,7 @@
       "tests/integration/test_changelog_fragments.py",
       "tests/integration/test_copier_audit.py",
       "tests/integration/test_copier_config_update.py",
+      "tests/integration/test_copier_doc_stamp.py",
       "tests/integration/test_copier_finish_update.py",
       "tests/integration/test_copier_generation.py",
       "tests/integration/test_copier_job_conflict_refusal.py",
