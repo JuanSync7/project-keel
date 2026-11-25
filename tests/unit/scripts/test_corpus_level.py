@@ -6,6 +6,7 @@ summary: scripts/corpus_level.py `stated_now` reads a Markdown file's frontmatte
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -360,3 +361,24 @@ def test_walk_markdown_lists_a_link_to_a_file_as_a_file(tmp_path):
     (tmp_path / "link.md").symlink_to(tmp_path / "real.md")
 
     assert sorted(corpus_level.walk_markdown(str(tmp_path))) == ["link.md", "real.md"]
+
+
+def test_walk_markdown_leaves_out_the_one_directory_it_is_told_to(tmp_path):
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "a.md").write_text("x")
+    (tmp_path / "pkg" / "cache").mkdir(parents=True)
+    (tmp_path / "pkg" / "cache" / "b.md").write_text("x")
+    (tmp_path / "c.md").write_text("x")
+    leave_out = os.path.realpath(str(tmp_path / "cache"))
+
+    walked = sorted(corpus_level.walk_markdown(str(tmp_path), (".md",), leave_out))
+
+    assert walked == ["c.md", "pkg/cache/b.md"]
+    assert corpus_level.walk_markdown(str(tmp_path), (".md",), None) != walked
+
+
+def test_walk_markdown_of_the_left_out_directory_itself_lists_nothing(tmp_path):
+    (tmp_path / "a.md").write_text("x")
+    leave_out = os.path.realpath(str(tmp_path))
+
+    assert corpus_level.walk_markdown(str(tmp_path), (".md",), leave_out) == []

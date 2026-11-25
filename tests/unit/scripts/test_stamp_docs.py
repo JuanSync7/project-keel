@@ -305,3 +305,35 @@ def test_a_block_with_two_schema_keys_is_refused_and_not_written(
         assert other.read_text(encoding="utf-8") == _FM
     else:
         assert LINE in other.read_text(encoding="utf-8")
+
+
+def _declare_cache(root, folder):
+    _write(root, "config/project.json", '{"tests": {"cache_dir": "%s"}}\n' % folder)
+
+
+def test_the_loop_cache_the_gate_leaves_out_is_not_stamped(tmp_path):
+    """check_structure's walk never enters the declared cache, so the writer
+    must not rewrite what the gate does not judge; a folder of the same name
+    elsewhere is still walked, since the gate matches the real path."""
+    _declare_cache(tmp_path, "loop-cache")
+    _write(tmp_path, "README.md", _FM)
+    cached = _write(tmp_path, "loop-cache/README.md", _FM)
+    elsewhere = _write(tmp_path, "pkg/loop-cache/README.md", _FM)
+    before = cached.read_bytes()
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert cached.read_bytes() == before
+    assert LINE in elsewhere.read_text(encoding="utf-8")
+    assert LINE in (tmp_path / "README.md").read_text(encoding="utf-8")
+
+
+def test_a_cache_the_manifest_does_not_declare_is_walked(tmp_path):
+    """The default names no folder to leave out: only a declared cache is
+    skipped, as in the gate."""
+    _write(tmp_path, "README.md", _FM)
+    default = _write(tmp_path, "loop-cache/README.md", _FM)
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert LINE in default.read_text(encoding="utf-8")

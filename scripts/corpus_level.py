@@ -184,12 +184,32 @@ DOC_FORMAT_FAMILY = "keel-doc"
 DOC_FORMAT_VERSIONS = (1,)
 
 
-def walk_markdown(root: str, suffixes: Tuple[str, ...] = (".md",)) -> List[str]:
+def walk_markdown(
+    root: str,
+    suffixes: Tuple[str, ...] = (".md",),
+    leave_out: Optional[str] = None,
+) -> List[str]:
     """Root-relative paths of the files under *root* that end in one of
-    *suffixes*, outside WALK_SKIP_DIRS; a link to a file is listed as a file."""
+    *suffixes*, outside WALK_SKIP_DIRS; a link to a file is listed as a file.
+    *leave_out* is the real path of one more directory the walk never enters,
+    the loop cache check_structure's walk leaves out (scripts/changed_cache.py
+    `walk_leave_out` names it): a writer that walked it would rewrite what the
+    gate never judges. The directory is matched by its real path, not its name,
+    so another folder of the same name is still walked."""
+    if leave_out is not None and os.path.realpath(root) == leave_out:
+        return []
     found = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in WALK_SKIP_DIRS)
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in WALK_SKIP_DIRS
+            and not (
+                leave_out is not None
+                and d == os.path.basename(leave_out)
+                and os.path.realpath(os.path.join(dirpath, d)) == leave_out
+            )
+        )
         for name in filenames:
             if name.endswith(suffixes):
                 rel = os.path.relpath(os.path.join(dirpath, name), root)

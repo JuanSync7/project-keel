@@ -3,7 +3,7 @@
 title: stamp_docs — the writer that gives every governed document its format stamp
 kind: script
 layer: n/a
-summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists; a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value, or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write, as does a manifest it cannot use (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists, which leaves out the declared `tests.cache_dir` the gate's walk leaves out (scripts/changed_cache.py `walk_leave_out`); a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value, or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write, as does a manifest it cannot use (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -48,6 +48,7 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
+import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 import playbook_lock  # noqa: E402
@@ -141,7 +142,8 @@ def _selected(root):
     included, in walk order: check_A's rule over corpus_level's walk."""
     found = []
     held = _recorded_copies(root)
-    for rel in sorted(corpus_level.walk_markdown(root, (".md", _TWIN_MD))):
+    leave_out = changed_cache.walk_leave_out(root)
+    for rel in sorted(corpus_level.walk_markdown(root, (".md", _TWIN_MD), leave_out)):
         if rel in held:
             continue
         full = os.path.join(root, rel)

@@ -183,6 +183,26 @@ def test_the_no_git_walk_includes_wiki_and_dot_dirs_and_skips_ignore_dirs(
     assert link.is_symlink(), "the writer replaced a symlink with a regular file"
 
 
+def test_the_no_git_walk_leaves_out_the_declared_loop_cache(tmp_path, monkeypatch):
+    """check_structure's walk never enters tests.cache_dir, so the writer must
+    not restamp a document in it."""
+    monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        '{"tests": {"cache_dir": "loop-cache"}}\n', encoding="utf-8"
+    )
+    cached = tmp_path / "loop-cache" / "README.md"
+    cached.parent.mkdir()
+    cached.write_text(_doc("2026-01-01"), encoding="utf-8")
+    kept = tmp_path / "README.md"
+    kept.write_text(_doc("2026-01-01"), encoding="utf-8")
+
+    assert restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"]) == 0
+
+    assert "2026-01-01" in cached.read_text(encoding="utf-8")
+    assert "2026-09-02" in kept.read_text(encoding="utf-8")
+
+
 def test_the_writer_and_the_judge_read_the_same_bytes():
     """One grammar: the span the writer rewrites is the value the judge reads."""
     text = "\ufeff" + _doc("2026-01-01", newline="\r\n", tail="  # c")
