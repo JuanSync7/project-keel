@@ -6,7 +6,7 @@ layer: n/a
 status: proposed
 owner: TBD
 tags: [adr, docs, frontmatter, copier, upgrade]
-summary: "Every document check_A governs carries `schema: keel-doc/1` as the first frontmatter key: one value, family and version in the form family/n. check_A refuses it missing, with a family it does not know, or with a version outside KNOWN_DOC_VERSIONS, in three separate messages. A version moves only when the format's fields change, and a file moves to the new version when it is next edited, so the known versions are a set. scripts/jobs/stamp_docs.py is the one writer, run as a copier migration after the retired-file guard and before the stamp resolver. keel's JSON records keep their two keys until a later decision rules on them."
+summary: "Every document check_A governs carries `schema: keel-doc/1` as the first frontmatter key: one value, family and version in the form family/n. check_A refuses it missing, with a family it does not know, or with a version outside KNOWN_DOC_VERSIONS, in four separate messages (the fourth: a quoted `"schema":` key). A version moves only when the format's fields change, and a file moves to the new version when it is next edited, so the known versions are a set. scripts/jobs/stamp_docs.py is the one writer, run as a copier migration after the retired-file guard and before the stamp resolver. keel's JSON records keep their two keys until a later decision rules on them."
 id: docs-adr-0028-one-way-to-name-a-document-format-version
 created: 2026-11-25
 updated: 2026-11-25
@@ -36,11 +36,19 @@ no way to say which files it left behind.
   plain integer with no leading zero.
 - **The stamp is required and is the first key.** Every document `check_A`
   governs carries it. It is first so that a template's stamp and a project's
-  own edit of `updated:` never share a hunk when copier merges them
+  own edit of `updated:` do not share a hunk when copier merges them
   (`tests/integration/test_copier_doc_stamp.py` runs a real update both ways).
-- **Three messages.** `check_A` says the stamp is missing, the family is not
-  `keel-doc`, or the version is not one it knows. A value with no `/` is named
-  as not of the form `family/n`.
+  A project that edited its first key (`title:`) does share one: the stamp
+  sits directly above that line, and `resolve_stamp_conflicts.py` resolves that
+  one-hunk conflict from the project's blob. It does not resolve a conflict of
+  two hunks (the stamp and a distant `updated:`) or a `.md.jinja` twin; those
+  stay with the operator, with a reason named.
+- **Four messages.** `check_A` says the stamp is missing, the family is not
+  `keel-doc`, the version is not one it knows, or the key is written quoted
+  (`"schema":`), which YAML reads as the key but the stamp writer's and the
+  resolver's line readers do not. A value with no `/` is named as not of the
+  form `family/n`. `stamp_docs.py` and the resolver refuse a quoted key rather
+  than add a second `schema:`; other keys' quoted spellings are not checked.
 - **The known versions are a set, in one constant.** `KNOWN_DOC_VERSIONS` sits
   beside `REQUIRED_KEYS` in `scripts/check_structure.py`. It adds no config key:
   the set changes only with the code that reads the new fields.
