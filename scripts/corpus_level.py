@@ -34,6 +34,7 @@ __all__ = [
     "docstring_meta",
     "frontmatter_keys",
     "is_governed",
+    "quoted_top_level_keys",
     "read_readme",
     "readme_chain",
     "readmes_upward",
@@ -289,6 +290,33 @@ def top_level_values(text: str, key: str) -> Optional[List[str]]:
             if k.strip() == key:
                 found.append(v.strip())
     return None
+
+
+def quoted_top_level_keys(text: str, key: str) -> List[str]:
+    """Each top-level key of *text*'s closed frontmatter block whose name is
+    *key* once one pair of matching quotes (`"` or `'`) is taken off, as it is
+    written, in order; empty when the block is not closed or no key is.
+    CONVENTIONS section 1 calls the block YAML, where `"schema":` and `schema:`
+    are one key, but `top_level_values` and `frontmatter_keys` read a line up to
+    its first colon and see two. A writer or a gate that must not guess which
+    reading is meant refuses the quoted spelling with this. A line is read as
+    `top_level_values` reads it: an indented line, a line inside a block scalar
+    or a list, a quote that has no partner, two pairs of quotes and a value that
+    holds the word are not reported. Pure."""
+    if not text.startswith("---"):
+        return []
+    found = []  # type: List[str]
+    for line in text.splitlines()[1:]:
+        if line.strip() == "---":
+            return found
+        if line[:1] in (" ", "\t"):
+            continue
+        if ":" in line:
+            name = line.partition(":")[0].strip()
+            quoted = len(name) > 2 and name[0] == name[-1] and name[0] in "\"'"
+            if quoted and name[1:-1] == key:
+                found.append(name)
+    return []
 
 
 def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:

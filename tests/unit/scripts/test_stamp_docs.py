@@ -307,6 +307,49 @@ def test_a_block_with_two_schema_keys_is_refused_and_not_written(
         assert LINE in other.read_text(encoding="utf-8")
 
 
+_QUOTED_BLOCKS = {
+    "double-alone": '"schema": keel-doc/1\n',
+    "single-alone": "'schema': keel-doc/1\n",
+    "bare-then-quoted": 'schema: keel-doc/1\n"schema": keel-doc/1\n',
+    "quoted-then-bare": "'schema': keel-doc/1\nschema: keel-doc/1\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(_QUOTED_BLOCKS))
+def test_stamp_text_refuses_a_quoted_stamp_key(name):
+    text = "---\n" + _QUOTED_BLOCKS[name] + "title: T\nupdated: 2026-01-01\n---\n# T\n"
+    with pytest.raises(stamp_docs.QuotedStamp):
+        stamp_docs.stamp_text(text, STAMP)
+
+
+@pytest.mark.parametrize("suffix", [".md", ".md.jinja"])
+@pytest.mark.parametrize("name", sorted(_QUOTED_BLOCKS))
+@pytest.mark.parametrize("flags", [(), ("--check",)], ids=["write", "check"])
+def test_a_quoted_stamp_key_fails_the_run_names_the_file_and_writes_no_byte(
+    tmp_path, capsys, suffix, name, flags
+):
+    """YAML reads `"schema":` as the stamp key and the line readers do not, so
+    inserting a bare key would make a second one: the document is named and
+    left, and the other documents are still stamped."""
+    quoted = (
+        "---\n"
+        + _QUOTED_BLOCKS[name]
+        + "title: T\nkind: doc\nupdated: 2026-01-01\n---\n# T\n"
+    )
+    refused = _write(tmp_path, "docs/a" + suffix, quoted)
+    other = _write(tmp_path, "docs/b.md", _FM)
+
+    assert _run(tmp_path, *flags) == ExitCode.FAILURE
+
+    assert refused.read_text(encoding="utf-8") == quoted
+    err = capsys.readouterr().err
+    assert "docs/a" + suffix in err and "quoted" in err, err
+    if flags:
+        assert other.read_text(encoding="utf-8") == _FM
+    else:
+        assert LINE in other.read_text(encoding="utf-8")
+
+
 def _declare_cache(root, folder):
     _write(root, "config/project.json", '{"tests": {"cache_dir": "%s"}}\n' % folder)
 

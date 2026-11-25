@@ -728,12 +728,40 @@ def _check_one_stamp_key(path):
         )
 
 
+def _check_quoted_stamp_key(path):
+    """True, and one error naming the spellings, when the block writes the stamp
+    key in quotes. A YAML reader reads `"schema":` as the key and this gate's
+    line reader does not, so the spelling is refused whole: the stamp is neither
+    reported missing nor judged from the one key the line reader sees."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            quoted = corpus_level.quoted_top_level_keys(
+                fh.read(), corpus_level.DOC_FORMAT_KEY
+            )
+    except UNREADABLE:  # noqa: DROP001 -- parse_frontmatter reported the unreadable file
+        return False
+    if quoted:
+        err(
+            "%s: the stamp key is written quoted (%s); write it bare, as '%s: %s'"
+            % (
+                rel(path),
+                ", ".join(quoted),
+                corpus_level.DOC_FORMAT_KEY,
+                corpus_level.doc_stamp(),
+            )
+        )
+    return bool(quoted)
+
+
 def check_frontmatter(path, seen_ids):
     fm = parse_frontmatter(path)
     if fm is None:
         err("%s: missing or unterminated frontmatter block" % rel(path))
         return
+    quoted_stamp = _check_quoted_stamp_key(path)
     for k in REQUIRED_KEYS:
+        if k == corpus_level.DOC_FORMAT_KEY and quoted_stamp:
+            continue  # named above as the quoted spelling it is
         if not fm.get(k):
             err("%s: frontmatter missing required key '%s'" % (rel(path), k))
     _check_doc_stamp(path, fm)
@@ -934,7 +962,8 @@ def check_A():
                 _check_form(full, fm)
                 # The stamp is the one required key a twin states in plain
                 # text; the rest of its block may hold template expressions.
-                if not fm.get(corpus_level.DOC_FORMAT_KEY):
+                quoted_stamp = _check_quoted_stamp_key(full)
+                if not fm.get(corpus_level.DOC_FORMAT_KEY) and not quoted_stamp:
                     err(
                         "%s: frontmatter missing required key '%s'"
                         % (rel(full), corpus_level.DOC_FORMAT_KEY)

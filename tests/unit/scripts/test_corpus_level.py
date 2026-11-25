@@ -336,6 +336,66 @@ def test_is_governed_is_check_as_selection(top, name, fm, governed):
     assert corpus_level.is_governed(top, name, fm) is governed
 
 
+def _block(*lines):
+    return "---\n" + "".join(line + "\n" for line in lines) + "---\nbody\n"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (_block('"schema": keel-doc/1'), ['"schema"']),
+        (_block("'schema': keel-doc/1"), ["'schema'"]),
+        (_block('"schema" : keel-doc/1'), ['"schema"']),
+        (_block("schema: keel-doc/1", '"schema": keel-doc/1'), ['"schema"']),
+        (_block('"schema": keel-doc/1', "schema: keel-doc/1"), ['"schema"']),
+        (_block('"schema": a', "'schema': b"), ['"schema"', "'schema'"]),
+        (_block("schema: keel-doc/1"), []),
+        (_block('  "schema": nested'), []),
+        (_block("tags:", '  - "schema": x'), []),
+        (_block("summary: |", '  "schema": in a block scalar'), []),
+        (_block("\"schema': mismatched"), []),
+        (_block('"schema: unterminated'), []),
+        (_block('""schema"": twice'), []),
+        (_block('"schemas": other'), []),
+        (_block('title: the "schema": word'), []),
+        ("no block\n", []),
+        ('---\n"schema": keel-doc/1\n', []),
+    ],
+    ids=[
+        "double",
+        "single",
+        "space-before-colon",
+        "bare-then-quoted",
+        "quoted-then-bare",
+        "both-spellings",
+        "bare-only",
+        "indented",
+        "list-item",
+        "block-scalar-line",
+        "mismatched-pair",
+        "no-closing-quote",
+        "two-pairs",
+        "other-key",
+        "value-holds-the-word",
+        "no-block",
+        "unclosed-block",
+    ],
+)
+def test_quoted_top_level_keys_reports_the_keys_a_yaml_reader_reads_as_the_wanted_one(
+    text, expected
+):
+    """The spelling a line-based reader does not see as the key but a YAML
+    reader does: one pair of matching quotes removed, the line read as
+    top_level_values reads it. The wanted key written bare is not reported."""
+    assert corpus_level.quoted_top_level_keys(text, "schema") == expected
+
+
+def test_quoted_top_level_keys_asks_for_the_key_it_is_given():
+    text = _block('"title": T', "'schema': keel-doc/1")
+    assert corpus_level.quoted_top_level_keys(text, "title") == ['"title"']
+    assert corpus_level.quoted_top_level_keys(text, "schema") == ["'schema'"]
+
+
 def test_the_stamp_names_one_family_and_its_known_versions():
     assert corpus_level.DOC_FORMAT_FAMILY == "keel-doc"
     assert corpus_level.DOC_FORMAT_VERSIONS == (1,)

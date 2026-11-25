@@ -766,6 +766,71 @@ def test_a_block_with_two_schema_keys_is_refused_whatever_their_order(
     assert any("more than one" in e and "schema" in e for e in cs.errors), cs.errors
 
 
+_QUOTED_SPELLINGS = {
+    "double": ['"schema": keel-doc/1'],
+    "single": ["'schema': keel-doc/1"],
+    "bare-then-quoted": ["schema: keel-doc/1", '"schema": keel-doc/1'],
+    "quoted-then-bare": ["'schema': keel-doc/1", "schema: keel-doc/1"],
+    "both-quoted": ['"schema": keel-doc/1', "'schema': keel-doc/1"],
+}
+
+
+def _quoted_errors():
+    return [e for e in cs.errors if "quoted" in e]
+
+
+@pytest.mark.parametrize("name", sorted(_QUOTED_SPELLINGS))
+def test_a_quoted_stamp_key_is_one_distinct_error_naming_its_spelling(repo, name):
+    """A YAML reader reads `"schema":` as the key, a line-based one does not, so
+    the gate refuses the spelling instead of reporting the stamp missing or
+    judging one of two keys."""
+    lines = _QUOTED_SPELLINGS[name]
+    path = _doc(repo / "a.md", "stable", schema=None)
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(
+            "---\n", "---\n" + "\n".join(lines) + "\n", 1
+        ),
+        encoding="utf-8",
+    )
+    cs.check_frontmatter(str(path), {})
+    errs = _schema_errors()
+    assert len(errs) == 1, cs.errors
+    assert "a.md" in errs[0] and "bare" in errs[0], errs
+    assert all(
+        spelling in errs[0]
+        for spelling in (ln.partition(":")[0] for ln in lines if ln[0] in "\"'")
+    ), errs
+    assert not any("missing required key 'schema'" in e for e in cs.errors), cs.errors
+    assert not any("more than one" in e for e in cs.errors), cs.errors
+
+
+@pytest.mark.parametrize("name", sorted(_QUOTED_SPELLINGS))
+def test_a_quoted_stamp_key_in_a_governed_twin_is_the_same_one_error(repo, name):
+    _twin(repo, "\n".join(_QUOTED_SPELLINGS[name]))
+    cs.check_A()
+    errs = _schema_errors()
+    assert len(errs) == 1, cs.errors
+    assert "page.md.jinja" in errs[0] and "bare" in errs[0], errs
+    assert not any("missing required key 'schema'" in e for e in cs.errors), cs.errors
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '  "schema": nested',
+        "\"schema': mismatched",
+        '"schema: unterminated',
+        'title: the "schema": word',
+    ],
+)
+def test_a_line_that_is_not_a_quoted_top_level_stamp_key_is_not_refused(repo, line):
+    path = _doc(repo / "a.md", "stable")
+    text = path.read_text(encoding="utf-8").replace("kind: adr", "kind: adr\n" + line)
+    path.write_text(text, encoding="utf-8")
+    cs.check_frontmatter(str(path), {})
+    assert _quoted_errors() == [], cs.errors
+
+
 def _twin(repo, schema_line):
     body = ["---", "kind: doc", "form: guide", "title: T", "updated: 2026-01-01"]
     if schema_line is not None:
