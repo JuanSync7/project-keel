@@ -523,9 +523,9 @@ def test_a_file_outside_the_copies_is_still_judged_beside_a_recorded_copy(tmp_pa
 
 # The layer gate's walk reaches an unrecorded *.py under playbooks/ and reports
 # it, and skips only a copy the lock records. That is a property of this walk and
-# not the reason a stray file cannot hide there: the inventory is
-# (playbook_copies.inventory, tests/integration/test_playbook_inventory_gate.py),
-# for any name or suffix (K-0029).
+# not the reason a stray file cannot hide there: the inventory is, for any name
+# or suffix, and tests/integration/test_playbook_inventory_gate.py runs it
+# (K-0029).
 @pytest.mark.parametrize(
     "stray",
     ["playbooks/stray.py", "playbooks/unpinned/x.py", "playbooks/demo/extra.py"],

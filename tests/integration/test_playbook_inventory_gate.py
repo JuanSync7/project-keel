@@ -15,7 +15,7 @@ import pytest
 pytestmark = pytest.mark.integration
 
 _ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(_ROOT / "scripts")]
+sys.path.insert(0, str(_ROOT / "scripts"))
 
 import playbook_copies as pc  # noqa: E402
 import playbook_lock as pl  # noqa: E402

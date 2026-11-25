@@ -18,12 +18,11 @@ import pytest
 pytestmark = pytest.mark.integration
 
 _ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [
-    str(_ROOT / "scripts"),
-    str(_ROOT / "scripts" / "jobs"),
-    str(_ROOT / "tests"),
-    str(_ROOT / "tests" / "integration"),
-]
+# Inserted last-first so that scripts/ ends up first on the path.
+sys.path.insert(0, str(_ROOT / "tests" / "integration"))
+sys.path.insert(0, str(_ROOT / "tests"))
+sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+sys.path.insert(0, str(_ROOT / "scripts"))
 
 import playbook_copies as pc  # noqa: E402
 import playbook_lock as pl  # noqa: E402
