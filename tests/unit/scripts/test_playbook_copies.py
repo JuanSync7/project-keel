@@ -132,18 +132,22 @@ class Example:
         assert snapshot(self.root) == before
         return result
 
-    def refused(self, *words, **changes):
-        before = snapshot(self.root)
-        with pytest.raises(copies.CopyRefused) as caught:
-            self.sync(**changes)
-        assert snapshot(self.root) == before
-        for word in words:
-            assert word in str(caught.value), str(caught.value)
-
     def edit_lock(self, edit):
         value = json.loads(self.lock.read_text(encoding="utf-8"))
         edit(value)
         dump(self.lock, value)
+
+
+def refused(example, *words, **changes):
+    """Assert the sync is refused with every word in the message and the tree
+    untouched. A module function, not a method, so the assertion-quality gate
+    follows a test's call into it."""
+    before = snapshot(example.root)
+    with pytest.raises(copies.CopyRefused) as caught:
+        example.sync(**changes)
+    assert snapshot(example.root) == before
+    for word in words:
+        assert word in str(caught.value), str(caught.value)
 
 
 def finding(result, *words):
@@ -187,7 +191,7 @@ def test_sync_refuses_symlink_in_vault_ancestors(example, name):
     moved = source.with_name(source.name + "-real")
     source.rename(moved)
     source.symlink_to(moved, target_is_directory=True)
-    example.refused(name.split("/")[-1], "symlink")
+    refused(example, name.split("/")[-1], "symlink")
 
 
 @pytest.mark.parametrize("name", ["card.json", "playbook.json", "first.bin"])
@@ -196,7 +200,7 @@ def test_sync_refuses_symlink_vault_file(example, name):
     moved = source.with_name(name + ".real")
     source.rename(moved)
     source.symlink_to(moved)
-    example.refused(name, "symlink")
+    refused(example, name, "symlink")
 
 
 @pytest.mark.parametrize("name", ["card.json", "playbook.json", "first.bin"])
@@ -204,12 +208,12 @@ def test_sync_refuses_non_file_vault_input(example, name):
     source = example.folder / name
     source.unlink()
     source.mkdir()
-    example.refused(name, "plain file")
+    refused(example, name, "plain file")
 
 
 def test_sync_refuses_missing_playbook_folder(example):
     shutil.rmtree(example.folder)
-    example.refused("alpha", "directory")
+    refused(example, "alpha", "directory")
 
 
 @pytest.mark.parametrize(
@@ -222,19 +226,19 @@ def test_sync_refuses_missing_playbook_folder(example):
 )
 def test_sync_refuses_unpublished_or_malformed_card(example, card):
     dump(example.folder / "card.json", card)
-    example.refused("card.json", "published", "reveal")
+    refused(example, "card.json", "published", "reveal")
 
 
 @pytest.mark.parametrize("name", ["card.json", "playbook.json"])
 def test_sync_refuses_invalid_json(example, name):
     (example.folder / name).write_bytes(b"not JSON")
-    example.refused(name, "JSON")
+    refused(example, name, "JSON")
 
 
 @pytest.mark.parametrize("name", ["card.json", "playbook.json"])
 def test_sync_refuses_missing_metadata(example, name):
     (example.folder / name).unlink()
-    example.refused(name, "missing")
+    refused(example, name, "missing")
 
 
 @pytest.mark.parametrize(
@@ -261,7 +265,7 @@ def test_sync_refuses_missing_metadata(example, name):
     ],
 )
 def test_sync_refuses_non_plain_pinned_name(example, name):
-    example.refused(repr(name), "relative path", pinned_files=[name])
+    refused(example, repr(name), "relative path", pinned_files=[name])
 
 
 @pytest.mark.parametrize("name", ["a", "_a", "-a", "A0/a.b-c_d"])
@@ -278,37 +282,37 @@ def test_sync_accepts_plain_name_grammar(example, name):
 
 
 def test_sync_refuses_empty_pin(example):
-    example.refused("alpha", "empty", pinned_files=[])
+    refused(example, "alpha", "empty", pinned_files=[])
 
 
 def test_sync_refuses_hidden_file(example):
-    example.refused("hidden.txt", "reveal", pinned_files=["hidden.txt"])
+    refused(example, "hidden.txt", "reveal", pinned_files=["hidden.txt"])
 
 
 def test_sync_refuses_missing_pinned_file(example):
     (example.folder / "nested/second.txt").unlink()
-    example.refused("nested/second.txt", "missing")
+    refused(example, "nested/second.txt", "missing")
 
 
 def test_sync_preflights_last_file_before_writing_first(example):
     (example.folder / "nested/second.txt").write_bytes(b"changed")
-    example.refused("nested/second.txt", "sha256")
+    refused(example, "nested/second.txt", "sha256")
 
 
 def test_sync_refuses_manifest_digest_other_than_pin(example):
-    example.refused("playbook.json", "pin", pinned_digest="a" * 64)
+    refused(example, "playbook.json", "pin", pinned_digest="a" * 64)
 
 
 def test_sync_refuses_manifest_digest_other_than_own_table(example):
     example.manifest["files"]["hidden.txt"]["mode"] = "100755"
     dump(example.folder / "playbook.json", example.manifest)
-    example.refused("playbook.json", "digest", "table")
+    refused(example, "playbook.json", "digest", "table")
 
 
 def test_sync_refuses_manifest_that_lies_about_file_hash(example):
     example.manifest["files"]["first.bin"]["sha256"] = "0" * 64
     example.save_manifest()
-    example.refused("first.bin", "sha256", pinned_digest=example.manifest["digest"])
+    refused(example, "first.bin", "sha256", pinned_digest=example.manifest["digest"])
 
 
 @pytest.mark.parametrize(
@@ -325,7 +329,7 @@ def test_sync_refuses_manifest_that_lies_about_file_hash(example):
 def test_sync_refuses_wrong_manifest_shape(example, key, value):
     example.manifest[key] = value
     dump(example.folder / "playbook.json", example.manifest)
-    example.refused("playbook.json", key)
+    refused(example, "playbook.json", key)
 
 
 @pytest.mark.parametrize(
@@ -342,7 +346,7 @@ def test_sync_refuses_invalid_manifest_file_table(example, change):
     else:
         del table["first.bin"]
     example.save_manifest()
-    example.refused("playbook.json", "files", pinned_digest=example.manifest["digest"])
+    refused(example, "playbook.json", "files", pinned_digest=example.manifest["digest"])
 
 
 @pytest.mark.parametrize("argument", ["copies_dir", "lock_path"])
@@ -350,12 +354,12 @@ def test_sync_refuses_invalid_manifest_file_table(example, change):
     "path", ["../outside", "/outside", "a/../outside", "a\\b", "."]
 )
 def test_sync_refuses_tree_path_escape(example, argument, path):
-    example.refused(repr(path), "relative path", **{argument: path})
+    refused(example, repr(path), "relative path", **{argument: path})
 
 
 @pytest.mark.parametrize("playbook_id", ["../escape", "a/b", ".hidden", "", 4])
 def test_sync_refuses_unsafe_playbook_id(example, playbook_id):
-    example.refused("id", "relative path", playbook_id=playbook_id)
+    refused(example, "id", "relative path", playbook_id=playbook_id)
 
 
 @pytest.mark.parametrize(
@@ -377,7 +381,7 @@ def test_sync_refuses_symlink_on_tree_side(example, tmp_path, name):
     (outside / "sentinel").write_bytes(b"untouched")
     target.symlink_to(outside, target_is_directory=True)
     before = snapshot(outside)
-    example.refused(name, "symlink")
+    refused(example, name, "symlink")
     assert snapshot(outside) == before
 
 
@@ -391,12 +395,12 @@ def test_sync_refuses_symlink_on_tree_side(example, tmp_path, name):
 )
 def test_sync_refuses_directory_as_output_file(example, name):
     (example.root / name).mkdir(parents=True)
-    example.refused(name, "plain file")
+    refused(example, name, "plain file")
 
 
 def test_sync_refuses_parent_that_is_a_file(example):
     (example.root / "artifacts").write_bytes(b"blocked")
-    example.refused("artifacts", "directory")
+    refused(example, "artifacts", "directory")
 
 
 @pytest.mark.parametrize(
@@ -415,13 +419,13 @@ def test_sync_refuses_parent_that_is_a_file(example):
 def test_sync_refuses_malformed_existing_lock(example, value):
     example.lock.parent.mkdir(parents=True)
     dump(example.lock, value)
-    example.refused("copies.lock.json", "shape")
+    refused(example, "copies.lock.json", "shape")
 
 
 def test_sync_refuses_lock_with_invalid_json(example):
     example.lock.parent.mkdir(parents=True)
     example.lock.write_bytes(b"invalid")
-    example.refused("copies.lock.json", "JSON")
+    refused(example, "copies.lock.json", "JSON")
 
 
 def test_sync_refuses_its_copy_paths_recorded_under_another_playbook(example):
@@ -429,7 +433,7 @@ def test_sync_refuses_its_copy_paths_recorded_under_another_playbook(example):
     example.edit_lock(
         lambda lock: lock["playbooks"].update({"beta": lock["playbooks"].pop("alpha")})
     )
-    example.refused("first.bin", "'beta'", "outside its copy folder")
+    refused(example, "first.bin", "'beta'", "outside its copy folder")
 
 
 def test_sync_removes_only_previously_recorded_unpinned_files(example):
@@ -451,7 +455,7 @@ def test_sync_refuses_symlink_at_stale_recorded_file(example, tmp_path):
     stale = example.destination / "nested/second.txt"
     stale.unlink()
     stale.symlink_to(tmp_path / "absent")
-    example.refused("nested/second.txt", "symlink", pinned_files=["first.bin"])
+    refused(example, "nested/second.txt", "symlink", pinned_files=["first.bin"])
 
 
 def test_sync_keeps_other_playbook_entries(example):
@@ -494,8 +498,11 @@ def test_lock_is_canonical_json_with_only_relative_paths_and_hashes(example):
 
 
 def test_sync_refuses_lock_overlapping_copy(example):
-    example.refused(
-        "first.bin", "overlap", lock_path=f"{example.copies_dir}/alpha/first.bin"
+    refused(
+        example,
+        "first.bin",
+        "overlap",
+        lock_path=f"{example.copies_dir}/alpha/first.bin",
     )
 
 
@@ -507,7 +514,8 @@ def test_sync_refuses_lock_temp_overlapping_copy(example):
     example.save_card()
     example.manifest["files"][name] = {"mode": "100644", "sha256": sha(data)}
     example.save_manifest()
-    example.refused(
+    refused(
+        example,
         name,
         "overlap",
         lock_path=f"{example.copies_dir}/alpha/first.bin",
@@ -869,14 +877,14 @@ def test_sync_manifest_can_cover_unpinnable_hidden_file_name(example):
 def test_sync_refuses_manifest_table_that_cannot_be_encoded_as_utf8(example):
     example.manifest["files"]["hidden.txt"]["mode"] = "\ud800"
     dump(example.folder / "playbook.json", example.manifest)
-    example.refused("playbook.json", "UTF-8")
+    refused(example, "playbook.json", "UTF-8")
 
 
 @pytest.mark.parametrize("field", ["card.json", "playbook.json"])
 def test_sync_refuses_json_encoded_other_than_utf8(example, field):
     path = example.folder / field
     path.write_bytes(path.read_text(encoding="utf-8").encode("utf-16"))
-    example.refused(field, "UTF-8")
+    refused(example, field, "UTF-8")
 
 
 @pytest.mark.parametrize(
@@ -888,7 +896,7 @@ def test_sync_refuses_invalid_existing_lock_file_entry(example, name, value):
     example.edit_lock(
         lambda lock: lock["playbooks"]["alpha"]["files"].update({name: value})
     )
-    example.refused(repr(name), "shape")
+    refused(example, repr(name), "shape")
 
 
 def test_sync_refuses_existing_lock_with_duplicate_ownership(example):
@@ -896,7 +904,7 @@ def test_sync_refuses_existing_lock_with_duplicate_ownership(example):
     example.edit_lock(
         lambda lock: lock["playbooks"].update(beta=lock["playbooks"]["alpha"].copy())
     )
-    example.refused("first.bin", "alpha", "beta", "two playbooks")
+    refused(example, "first.bin", "alpha", "beta", "two playbooks")
 
 
 def test_sync_accepts_already_missing_stale_recorded_file(example):
@@ -911,7 +919,7 @@ def test_sync_accepts_already_missing_stale_recorded_file(example):
 def test_sync_refuses_symlink_tree_root(example, tmp_path):
     alias = tmp_path / "alias"
     alias.symlink_to(example.root, target_is_directory=True)
-    example.refused("root", "symlink", root=alias)
+    refused(example, "root", "symlink", root=alias)
 
 
 def test_check_reports_symlink_tree_root(example, tmp_path):
@@ -937,7 +945,8 @@ def test_check_reports_bad_pins_container(example):
 
 @pytest.mark.parametrize("playbook", ["alpha", "beta"])
 def test_sync_refuses_lock_inside_a_copy_folder(example, playbook):
-    example.refused(
+    refused(
+        example,
         "lock.json",
         "copy folder",
         lock_path=f"{example.copies_dir}/{playbook}/lock.json",
@@ -963,7 +972,7 @@ def test_sync_refuses_a_lock_path_outside_its_playbooks_copy_folder(example, rec
             {recorded: sha(b"not a copy")}
         )
     )
-    example.refused(recorded, "alpha", "copy folder", pinned_files=["first.bin"])
+    refused(example, recorded, "alpha", "copy folder", pinned_files=["first.bin"])
     assert victim.read_bytes() == b"not a copy"
 
 
@@ -971,13 +980,17 @@ def test_sync_refuses_another_playbooks_lock_path_outside_its_copy_folder(exampl
     example.sync()
     other = {"digest": "a" * 64, "files": {"elsewhere/file.txt": "b" * 64}}
     example.edit_lock(lambda lock: lock["playbooks"].update({"beta": other}))
-    example.refused("beta", "elsewhere/file.txt", "copy folder")
+    refused(example, "beta", "elsewhere/file.txt", "copy folder")
 
 
 def test_sync_refuses_recorded_copies_after_the_copies_directory_moved(example):
     example.sync()
-    example.refused(
-        "alpha", "artifacts/copies/alpha/first.bin", "copy folder", copies_dir="moved"
+    refused(
+        example,
+        "alpha",
+        "artifacts/copies/alpha/first.bin",
+        "copy folder",
+        copies_dir="moved",
     )
     assert (example.destination / "first.bin").read_bytes() == example.payloads[
         "first.bin"
@@ -994,7 +1007,7 @@ def test_sync_refuses_a_copy_that_has_another_name(example, tmp_path, other):
     copy = example.destination / "first.bin"
     copy.unlink()
     os.link(twin, copy)
-    example.refused("alpha", "artifacts/copies/alpha/first.bin", "another name")
+    refused(example, "alpha", "artifacts/copies/alpha/first.bin", "another name")
     assert twin.read_bytes() == b"never a copy\n"
 
 
@@ -1003,7 +1016,7 @@ def test_sync_refuses_a_copy_with_another_name_even_when_its_bytes_match(
 ):
     example.sync()
     os.link(example.destination / "first.bin", tmp_path / "twin.bin")
-    example.refused("alpha", "artifacts/copies/alpha/first.bin", "another name")
+    refused(example, "alpha", "artifacts/copies/alpha/first.bin", "another name")
 
 
 def test_sync_refuses_a_lock_temp_file_that_has_another_name(example):
@@ -1011,7 +1024,7 @@ def test_sync_refuses_a_lock_temp_file_that_has_another_name(example):
     readme.write_bytes(b"never a copy\n")
     example.lock.parent.mkdir(parents=True)
     os.link(readme, example.root / (example.lock_path + ".tmp"))
-    example.refused("copies.lock.json.tmp", "another name")
+    refused(example, "copies.lock.json.tmp", "another name")
     assert readme.read_bytes() == b"never a copy\n"
 
 
@@ -1036,13 +1049,13 @@ _TOO_DEEP = b"[" * 200_000 + b"]" * 200_000
 @pytest.mark.parametrize("name", ["card.json", "playbook.json"])
 def test_sync_refuses_vault_json_nested_too_deep_to_read(example, name):
     (example.folder / name).write_bytes(_TOO_DEEP)
-    example.refused(name, "nests too deep")
+    refused(example, name, "nests too deep")
 
 
 def test_sync_refuses_lock_nested_too_deep_to_read(example):
     example.lock.parent.mkdir(parents=True)
     example.lock.write_bytes(_TOO_DEEP)
-    example.refused("copies.lock.json", "nests too deep")
+    refused(example, "copies.lock.json", "nests too deep")
 
 
 def test_check_reports_lock_nested_too_deep_to_read(example):
