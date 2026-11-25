@@ -617,6 +617,7 @@ version rather than a bare commit:
 
 - The manual `pre-commit install` step installs the commit-msg subject hook alongside the pre-commit checks. The hook refuses subjects outside the declared grammar, exempts git merges and autosquash messages, and leaves Revert subjects subject to the policy.
 - Playbook copies: `playbooks/` holds byte-exact copies of pinned vault playbooks, `make sync-playbook-copies` writes them and the lock, and `make check-playbook-copies` reads no vault and fails a changed byte or a missing pin. The exit-code and import-layer gates and the two document rewriters skip a file the lock records; every other gate still judges it.
+- Every governed document carries `schema: keel-doc/1` as its first frontmatter key. `check_A` refuses a missing stamp, an unknown family and an unknown version with three distinct messages, and `scripts/jobs/stamp_docs.py` writes the stamp, as a copier migration and with a `--check` mode. A project that edited the first frontmatter key of a shipped document gets an ordinary conflict at the stamp line on its next update: the update names the file, and you resolve it by keeping both lines with the stamp first.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

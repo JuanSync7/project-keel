@@ -39,15 +39,14 @@ no way to say which files it left behind.
   own edit of `updated:` do not share a hunk when copier merges them
   (`tests/integration/test_copier_doc_stamp.py` runs a real update both ways).
   A project that edited its first key (`title:`) does share one: the stamp
-  sits directly above that line, and `resolve_stamp_conflicts.py` resolves that
-  one-hunk conflict from the project's blob: the template is the base plus the
-  stamp line, its `updated:` value may or may not differ from the base's, and
-  the result is stage 2 plus the stamp plus the later `updated:` date, written
-  as the token itself. It reads a date only from a text with exactly one
-  top-level `updated:` key and refuses a work tree whose `updated:` value is
-  neither stage 2's nor stage 3's. It does not resolve a conflict of
-  two hunks (the stamp and a distant `updated:`) or a `.md.jinja` twin; those
-  stay with the operator, with a reason named.
+  sits directly above that line, so its next update leaves an ordinary conflict
+  at the stamp line. The update names the file on stderr, and the project
+  resolves it by keeping both lines, the stamp first. `resolve_stamp_conflicts.py`
+  does not take it: its only rule is a conflict whose one hunk is the
+  `updated:` line, so it leaves this conflict with the file's bytes and the
+  index stages unchanged (`tests/integration/test_stamp_conflicts.py` pins
+  both, and `tests/integration/test_copier_doc_stamp.py` pins the update's
+  report).
 - **Each fault is named on its own.** `check_A` refuses a stamp that is missing
   (`frontmatter missing required key 'schema'`), a value with no `/` (not of the
   form `family/n`), a family that is not `keel-doc`, a version outside
@@ -77,6 +76,9 @@ no way to say which files it left behind.
 
 - A project's own governed documents gain the line on its next `copier update`,
   and `check_A` is red on one that does not have it.
+- A project that edited the first frontmatter key of a shipped document gets an
+  ordinary conflict at the stamp line on its next update. The update names the
+  file, and the project resolves it by keeping both lines, the stamp first.
 - Every document the template ships was stamped in one mechanical commit, which
   moved each `updated:` to that day.
 - The template-ADR rosters (`adr.template_adrs` in `config/project.json` and its
@@ -102,3 +104,5 @@ no way to say which files it left behind.
   a later decision rules on them.
 - Nothing checks that `schema` is the first key; `stamp_docs.py` writes it
   there and review holds the placement.
+- No job resolves the conflict a project's edit of its first key leaves at the
+  stamp line; the project resolves it by hand.

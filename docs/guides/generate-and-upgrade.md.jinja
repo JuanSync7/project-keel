@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with checklist rows for public tasks and migrations an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-11-24
+updated: 2026-11-25
 visibility: internal
 canonical: true
 ---
@@ -246,6 +246,16 @@ file both sides changed, and the migrations refuse to run over a conflicted
 file they import or a fixed project file they read, such as
 `config/project.json`. `--conflict rej` writes `.rej` files instead, and the
 migrations then run over edits that are still waiting there.
+
+A project that edited the first frontmatter key of a shipped document (usually
+`title:`) meets the template's `schema:` stamp line in the same hunk, so its next
+update leaves an ordinary conflict at the stamp line. The update names the
+file: `scripts/jobs/resolve_stamp_conflicts.py` writes `left <path>` on stderr,
+`scripts/jobs/stamp_docs.py` and `scripts/jobs/restamp_docs.py` each name it as
+conflicted, and the update still exits 0. Resolve it by keeping both lines with
+the stamp first, `git add` the file, then run `make restamp-docs`. The resolver's
+only rule is a conflict whose one hunk is the `updated:` date, which it resolves
+to the later date; it resolves no other conflict.
 
 `.copier-answers.yml` is tracked. Never edit it by hand; change an answer by
 re-answering it in `copier update`.
