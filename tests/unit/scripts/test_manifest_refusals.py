@@ -528,6 +528,16 @@ _READERS = (
         ),
     ),
     (
+        "scripts/jobs/stamp_docs.py",
+        "config",
+        ("--root", "."),
+        (
+            1,
+            "",
+            "stamp_docs: no governed document under the root: <root>; run it at the project root, or pass --root\n",
+        ),
+    ),
+    (
         "scripts/jobs/review_docs.py",
         "date",
         (),
