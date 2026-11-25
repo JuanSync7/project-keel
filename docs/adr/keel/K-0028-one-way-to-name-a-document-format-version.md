@@ -51,9 +51,9 @@ no way to say which files it left behind.
   (`frontmatter missing required key 'schema'`), a value with no `/` (not of the
   form `family/n`), a family that is not `keel-doc`, a version outside
   `KNOWN_DOC_VERSIONS`, a key written quoted (`"schema":`), which YAML reads as
-  the key but the stamp writer's and the resolver's line readers do not, and a
+  the key but the stamp writer's line reader does not, and a
   second top-level `schema` key (`more than one top-level 'schema' key`).
-  `stamp_docs.py` and the resolver refuse a quoted key rather than add a second
+  `stamp_docs.py` refuses a quoted key rather than add a second
   `schema:`; other keys' quoted spellings are not checked.
 - **The known versions are a set, in one constant.** `KNOWN_DOC_VERSIONS` sits
   beside `REQUIRED_KEYS` in `scripts/check_structure.py`. It adds no config key:
