@@ -143,5 +143,5 @@ playbooks carries a `checks/run_all.py` that starts a child process with no
 `env=`, so check_X is red on those two files. The owner chooses (a) the vault
 runner stops starting a child, which is recommended, (b) the two files are left
 off the vault card, or (c) keel records an exception. The same question holds for
-a script no gate reads: check_X judges only `.py`, so a copied `run.pyw` or
+a script check_X does not read: check_X judges only `.py`, so a copied `run.pyw` or
 `runner` is a foreign script like `checks/run_all.py`, and the owner rules on both together.
