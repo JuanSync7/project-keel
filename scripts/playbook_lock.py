@@ -17,7 +17,13 @@ from typing import Any, Dict, FrozenSet, Tuple
 
 import config_loader
 
-__all__ = ["LOCK_SCHEMA", "LockUnreadable", "configured", "recorded_paths"]
+__all__ = [
+    "LOCK_SCHEMA",
+    "LockUnreadable",
+    "configured",
+    "real_paths",
+    "recorded_paths",
+]
 
 # The shape scripts/playbook_copies.py writes: {schema, playbooks: {id: {digest,
 # files: {root-relative path: sha256}}}}.
@@ -148,3 +154,11 @@ def recorded_paths(root: str) -> FrozenSet[str]:
     for path in sorted(found):
         _no_link(root, path, lock)
     return frozenset(found)
+
+
+def real_paths(root: str, recorded: FrozenSet[str]) -> FrozenSet[str]:
+    """The real path of each of *recorded*, for a writer to compare with the
+    real path of a file it is about to write. A name is no proof of what a
+    write reaches: an unrecorded link, or the plain name of a recorded template
+    twin, can lead to a recorded copy."""
+    return frozenset(os.path.realpath(os.path.join(root, path)) for path in recorded)

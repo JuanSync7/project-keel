@@ -359,8 +359,11 @@ def pending(root, today, errors=None, skipped=None):
     rows = []
     work = worklist(root, today, skipped)
     targets = _confined_targets(root, work)
+    held = playbook_lock.real_paths(root, frozenset(recorded_copies(root)))
     for rel, target_day in work:
         for target in (rel, rel + TWIN_SUFFIX):
+            if os.path.realpath(targets[target]) in held:
+                continue
             try:
                 read = _read_stamp(targets[target])
             except UnreadableError as exc:
@@ -532,6 +535,7 @@ def main(argv=None):
     try:
         work = worklist(root, today, skipped)
         targets = _confined_targets(root, work)
+        held = playbook_lock.real_paths(root, frozenset(recorded_copies(root)))
     except (RestampError, PathEscape) as exc:
         refusal = _unusable_manifest(exc)
         if refusal is not None:
@@ -550,6 +554,10 @@ def main(argv=None):
         # (it is not `*.md`), and check_N fails a parity twin whose stamp line
         # the plain file no longer carries.
         for target in (rel, rel + TWIN_SUFFIX):
+            # The real path, because the twin's name is built here from the
+            # plain name and worklist filtered only the plain one.
+            if os.path.realpath(targets[target]) in held:
+                continue
             rewritten, error = _restamp_file(targets[target], target_day, args.check)
             if error is not None:
                 print("restamp_docs: %s: %s" % (target, error), file=sys.stderr)

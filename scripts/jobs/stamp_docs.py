@@ -164,6 +164,7 @@ def _plan(root, check):
     True when a document cannot be stamped as it stands. Raises PathEscape
     before anything is written."""
     stamp = corpus_level.doc_stamp()
+    held = playbook_lock.real_paths(root, _recorded_copies(root))
     notes, rows, seen = [], [], set()
     failed = False
     names = []
@@ -175,7 +176,9 @@ def _plan(root, check):
         full = os.path.join(root, rel)
         # A link is stamped through the file it names, once.
         real = confined_path(root, full)
-        if real in seen:
+        # Checked on the real path: a link, or a plain name's template twin,
+        # can lead to a recorded copy that _selected never saw by name.
+        if real in held or real in seen:
             continue
         seen.add(real)
         try:
