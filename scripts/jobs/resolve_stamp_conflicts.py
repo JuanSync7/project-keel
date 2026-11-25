@@ -71,6 +71,7 @@ NO_FIELD = "no updated: field"
 NOT_THE_STAMP_LINE = "the hunk is not the updated: line"
 DIFFERS_OUTSIDE_STAMP = "differs outside the stamp"
 UNPARSABLE_DATE = "unparsable date"
+DUPLICATE_UPDATED = "more than one updated: key"
 # Refusals of the stamp-insert rule, which also reads the template and the base.
 NOT_THE_STAMP_INSERT = "the template differs from the base beyond the stamp"
 ALREADY_STAMPED = "the project side already has a schema: key"
@@ -88,6 +89,7 @@ REFUSALS = (
     NOT_THE_STAMP_LINE,
     DIFFERS_OUTSIDE_STAMP,
     UNPARSABLE_DATE,
+    DUPLICATE_UPDATED,
     NOT_THE_STAMP_INSERT,
     ALREADY_STAMPED,
     QUOTED_SCHEMA_KEY,
@@ -119,6 +121,12 @@ _SPLIT = conflict_guard.SPLIT
 _CLOSE = conflict_guard.CLOSE
 _MD = ".md"
 _DATE_FORMAT = "%Y-%m-%d"
+# Every top-level `updated:` key of a block, with or without a value:
+# review_docs' `updated_span` reads the first one that has a value, so a
+# second key makes "the" date unknowable.
+_UPDATED_KEY = re.compile(r"^updated:", re.MULTILINE)
+_ISO_TOKEN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_BOM = "\ufeff"
 _NULL_SHA = "0" * 40
 # The line the template inserts as the first frontmatter key. Read from the
 # template's own bytes and not from scripts/corpus_level.py, which this job
@@ -188,14 +196,34 @@ def _hunks(text):
     return "".join(out_lines[:at]), (ours, theirs), "".join(out_lines[at:])
 
 
-def _date(value):
-    """*value* as a date, or None when it is not an ISO calendar date."""
-    if not review_docs.ISO_DATE.match(value):
-        return None
+def _is_date(token):
+    """Whether *token* is four digits, a dash, two digits, a dash, two digits and
+    a real calendar date. The check only validates: a date written back is
+    always the token itself, so a year below 1000 keeps its zero padding."""
+    if not _ISO_TOKEN.fullmatch(token):
+        return False
     try:
-        return datetime.datetime.strptime(value, _DATE_FORMAT).date()
-    except ValueError:  # noqa: DROP001 -- None when it is not an ISO calendar date, as documented
-        return None
+        datetime.datetime.strptime(token, _DATE_FORMAT)
+    except ValueError:  # noqa: DROP001 -- False when it is not a calendar date, as documented
+        return False
+    return True
+
+
+def _read_updated(text):
+    """(span, token, None) for the one top-level `updated:` key in *text*'s
+    closed frontmatter block, where span is review_docs' `updated_span` for it
+    and token the value text there; (None, None, reason) otherwise, the reason
+    NO_FIELD when there is none and DUPLICATE_UPDATED when the block has more
+    than one. The one place this module reads a document's date."""
+    span = review_docs.updated_span(text)
+    if span is None:
+        return None, None, NO_FIELD
+    offset = len(_BOM) if text.startswith(_BOM) else 0
+    # updated_span found a closing line, so the find cannot fail here.
+    end = text.find("\n---", offset + 3)
+    if len(_UPDATED_KEY.findall(text, offset, end)) > 1:
+        return None, None, DUPLICATE_UPDATED
+    return span, text[span[0] : span[1]], None
 
 
 def resolve_stamp_conflict(data):
@@ -218,33 +246,32 @@ def resolve_stamp_conflict(data):
     sides = []
     for line in (ours[0], theirs[0]):
         whole = prefix + line + suffix
-        span = review_docs.updated_span(whole)
-        if span is None:
-            return None, NO_FIELD
+        span, token, why = _read_updated(whole)
+        if why is not None:
+            return None, why
         if not (len(prefix) <= span[0] and span[1] <= len(prefix) + len(line)):
             return None, NOT_THE_STAMP_LINE
-        sides.append((whole, span))
-    (o_text, o_span), (t_text, t_span) = sides
+        sides.append((whole, span, token))
+    (o_text, o_span, o_token), (t_text, t_span, t_token) = sides
     if o_text[: o_span[0]] + o_text[o_span[1] :] != (
         t_text[: t_span[0]] + t_text[t_span[1] :]
     ):
         return None, DIFFERS_OUTSIDE_STAMP
-    o_date = _date(o_text[o_span[0] : o_span[1]])
-    t_date = _date(t_text[t_span[0] : t_span[1]])
-    if o_date is None or t_date is None:
+    if not (_is_date(o_token) and _is_date(t_token)):
         return None, UNPARSABLE_DATE
-    later = max(o_date, t_date).strftime(_DATE_FORMAT)
+    # The later token as written: fixed-width ISO dates order as text.
+    later = max(o_token, t_token)
     out = o_text[: o_span[0]] + later + o_text[o_span[1] :]
     return out.encode("utf-8"), RESOLVED
 
 
 def _without_updated(text):
-    """*text* with its frontmatter `updated:` value cut out, or None when it
-    has none."""
-    span = review_docs.updated_span(text)
-    if span is None:
-        return None
-    return text[: span[0]] + text[span[1] :]
+    """(text with its frontmatter `updated:` value cut out, None), or (None,
+    reason) as `_read_updated` refuses it."""
+    span, _, why = _read_updated(text)
+    if why is not None:
+        return None, why
+    return text[: span[0]] + text[span[1] :], None
 
 
 def _block(text):
@@ -321,12 +348,16 @@ def resolve_stamp_insert_conflict(data, base, template, project):
         return None, NOT_THE_STAMP_INSERT
     cut = "".join(lines[:1] + lines[2:])
     if cut != base_text:
-        a, b = _without_updated(cut), _without_updated(base_text)
+        (a, why_a), (b, why_b) = _without_updated(cut), _without_updated(base_text)
+        if DUPLICATE_UPDATED in (why_a, why_b):
+            return None, DUPLICATE_UPDATED
         if a is None or a != b:
             return None, NOT_THE_STAMP_INSERT
     base_block = _block(base_text)
     if base_block is None or _schema_spellings(base_block) != (0, 0):
         return None, NOT_THE_STAMP_INSERT
+    if _read_updated(base_text)[2] == DUPLICATE_UPDATED:
+        return None, DUPLICATE_UPDATED
     # The hunk's project side is the index's apart from the `updated:` value: a
     # hand edit of the work tree since copier wrote it would otherwise be
     # dropped without a word. The value is cut out of both because git merges
@@ -335,7 +366,9 @@ def resolve_stamp_insert_conflict(data, base, template, project):
     # the project's; the result takes the later of the two dates anyway.
     worktree = prefix + "".join(ours) + suffix
     if worktree != mine:
-        a, b = _without_updated(worktree), _without_updated(mine)
+        (a, why_a), (b, why_b) = _without_updated(worktree), _without_updated(mine)
+        if DUPLICATE_UPDATED in (why_a, why_b):
+            return None, DUPLICATE_UPDATED
         if a is None or b is None:
             return None, NO_FIELD
         if a != b:
@@ -348,15 +381,16 @@ def resolve_stamp_insert_conflict(data, base, template, project):
         return None, ALREADY_STAMPED
     if quoted:
         return None, QUOTED_SCHEMA_KEY
-    m_span = review_docs.updated_span(mine)
-    t_span = review_docs.updated_span(theirs)
-    if m_span is None or t_span is None:
-        return None, NO_FIELD
-    m_date = _date(mine[m_span[0] : m_span[1]])
-    t_date = _date(theirs[t_span[0] : t_span[1]])
-    if m_date is None or t_date is None:
+    m_span, m_token, why = _read_updated(mine)
+    if why is not None:
+        return None, why
+    _, t_token, why = _read_updated(theirs)
+    if why is not None:
+        return None, why
+    if not (_is_date(m_token) and _is_date(t_token)):
         return None, UNPARSABLE_DATE
-    later = max(m_date, t_date).strftime(_DATE_FORMAT)
+    # The later token as written: fixed-width ISO dates order as text.
+    later = max(m_token, t_token)
     out = (mine[: m_span[0]] + later + mine[m_span[1] :]).splitlines(keepends=True)
     out.insert(1, stamp + _eol(out[0]))
     return "".join(out).encode("utf-8"), RESOLVED

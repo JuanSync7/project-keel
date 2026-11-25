@@ -519,3 +519,131 @@ def test_a_hand_edit_of_the_work_tree_beside_an_unchanged_updated_is_still_left(
     ), r.stderr
     assert path.read_bytes() == edited
     assert _stages(project, env, "docs/w.md") == stages
+
+
+def _assert_left(project, env, rel, reason):
+    """The job names *rel* with *reason* and changes no byte of the file or of
+    the index stages; a second run says the same and changes nothing either."""
+    path = project / rel
+    index = project / ".git" / "index"
+
+    def snapshot():
+        return (path.read_bytes(), index.read_bytes(), _stages(project, env, rel))
+
+    before = snapshot()
+    assert any(line.startswith(_MARKERS) for line in before[0].splitlines())
+    first = _job(project, env)
+    assert first.returncode == 0, first.stderr
+    assert "left %s: %s\n" % (rel, reason) in first.stderr, first.stderr
+    assert snapshot() == before, "a refusal changed the file or the index"
+    again = _job(project, env)
+    assert again.stderr == first.stderr
+    assert snapshot() == before, "a second run changed the file or the index"
+    assert rel in _unmerged(project, env)
+
+
+_TWO_UPDATED = "more than one updated: key"
+_DUP = "updated: 2020-01-01\n"
+
+
+@pytest.mark.parametrize("where", ["before", "after"])
+def test_a_stamp_only_conflict_with_a_second_updated_key_is_left_and_named(
+    tmp_path, where
+):
+    """A second top-level updated: key outside the hunk is on both sides; which
+    one is the document's date cannot be known, so the first rule refuses."""
+
+    def with_dup(text):
+        if where == "before":
+            return text.replace("owner: TBD\n", _DUP + "owner: TBD\n")
+        return text.replace("\n---\n\n# t", "\nreviewed: x\n" + _DUP + "---\n\n# t")
+
+    sides = tuple(
+        with_dup(text)
+        for text in (_doc("2026-01-01"), _doc("2026-02-02"), _doc("2026-03-03"))
+    )
+    assert all(_DUP in text for text in sides)
+    project, env = _repo(tmp_path, {"docs/a.md": sides})
+    _assert_left(project, env, "docs/a.md", _TWO_UPDATED)
+
+
+@pytest.mark.parametrize("side", ["project", "template", "both"])
+def test_a_stamp_insert_with_a_second_updated_key_in_any_text_is_left_and_named(
+    tmp_path, side
+):
+    base, ours, theirs = _insert_case("title: mine\n")["docs/i.md"]
+    close = "\n---\n"
+    second = "\n" + _DUP + "---\n"
+    if side in ("template", "both"):
+        base = base.replace(close, second, 1)
+        theirs = theirs.replace(close, second, 1)
+    if side in ("project", "both"):
+        ours = ours.replace(close, second, 1)
+    project, env = _repo(tmp_path, {"docs/i.md": (base, ours, theirs)})
+    _assert_left(project, env, "docs/i.md", _TWO_UPDATED)
+
+
+def test_a_work_tree_with_a_second_updated_key_is_left_and_named(tmp_path):
+    """A hand edit that adds an updated: key to the work tree only: stage 2, the
+    base and the template each have one, the work tree two."""
+    project, env = _repo(tmp_path, _wide_case(_retitle))
+    path = project / "docs/w.md"
+    path.write_bytes(
+        path.read_bytes().replace(b"owner: me\n", b"owner: me\nupdated: 2020-01-01\n")
+    )
+    _assert_left(project, env, "docs/w.md", _TWO_UPDATED)
+
+
+def test_an_early_iso_year_keeps_its_zero_padding_in_a_stamp_only_conflict(tmp_path):
+    sides = (_doc("0001-01-01"), _doc("0002-02-02"), _doc("0003-03-03"))
+    project, env = _repo(tmp_path, {"docs/a.md": sides})
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert _unmerged(project, env) == []
+    assert (project / "docs/a.md").read_bytes() == _doc("0003-03-03").encode()
+
+
+def test_an_early_iso_year_keeps_its_zero_padding_in_a_stamp_insert(tmp_path):
+    base, ours, theirs = _insert_case("title: mine\n")["docs/i.md"]
+    sides = tuple(
+        text.replace("2026-01-01", "0001-01-01")
+        .replace("2026-02-02", "0002-02-02")
+        .replace("2026-03-03", "0003-03-03")
+        for text in (base, ours, theirs)
+    )
+    project, env = _repo(tmp_path, {"docs/i.md": sides})
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert (project / "docs/i.md").read_bytes() == _ins(
+        "title: mine\n", "0003-03-03", stamp=True
+    ).encode()
+
+
+@pytest.mark.parametrize("bad", ["2026-3-3", "2026-02-30", "0000-01-01"])
+@pytest.mark.parametrize("side", ["project", "template"])
+def test_a_value_that_is_not_a_four_two_two_calendar_date_is_left_in_both_rules(
+    tmp_path, bad, side
+):
+    only = ("docs/a.md", "unparsable date")
+    insert = ("docs/i.md", "unparsable date")
+
+    def swap(text, good):
+        return text.replace(good, bad)
+
+    base, ours, theirs = (_doc("2026-01-01"), _doc("2026-02-02"), _doc("2026-03-03"))
+    if side == "project":
+        ours = swap(ours, "2026-02-02")
+    else:
+        theirs = swap(theirs, "2026-03-03")
+    (tmp_path / "one").mkdir()
+    project, env = _repo(tmp_path / "one", {only[0]: (base, ours, theirs)})
+    _assert_left(project, env, *only)
+
+    base, ours, theirs = _insert_case("title: mine\n")["docs/i.md"]
+    if side == "project":
+        ours = swap(ours, "2026-02-02")
+    else:
+        theirs = swap(theirs, "2026-03-03")
+    (tmp_path / "two").mkdir()
+    project, env = _repo(tmp_path / "two", {insert[0]: (base, ours, theirs)})
+    _assert_left(project, env, *insert)

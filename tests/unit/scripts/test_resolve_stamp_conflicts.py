@@ -210,6 +210,11 @@ _NOT_STAMP_ONLY = [
         rsc.NOT_THE_STAMP_LINE,
     ),
     (
+        "second_updated_key_after_the_hunk",
+        _HEAD + _STAMP + "reviewed: x\nupdated: 2020-01-01\n" + _TAIL,
+        rsc.DUPLICATE_UPDATED,
+    ),
+    (
         "stamp_spacing",
         _HEAD + _hunk(["updated:   2026-02-02\n"], ["updated: 2026-03-03\n"]) + _TAIL,
         rsc.DIFFERS_OUTSIDE_STAMP,
@@ -453,6 +458,13 @@ _NOT_STAMP_INSERT = [
         *_insert_sides(),
         _project(_MINE, updated="TBD"),
         rsc.UNPARSABLE_DATE,
+    ),
+    _case(
+        "project_has_a_second_updated_key",
+        _insert()[0].replace(b"---\n\n# t", b"updated: 2020-01-01\n---\n\n# t"),
+        *_insert_sides(),
+        _project(_MINE).replace(b"---\n\n# t", b"updated: 2020-01-01\n---\n\n# t"),
+        rsc.DUPLICATE_UPDATED,
     ),
     _case(
         "two_hunks",
