@@ -1,0 +1,1 @@
+| `VAULT` | path | unset | a vault checkout | `make sync-playbook-copies` | Names the vault checkout the pinned playbook is copied from; it has no default, so a sync never reads a vault nobody named. | none: the target refuses with usage | always |

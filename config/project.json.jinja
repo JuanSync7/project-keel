@@ -228,6 +228,7 @@
     "write_shapes": [],
     "area_dir": null,
     "effect_proof_skip": {
+      "check-playbook-copies": "red by design in a tree that has pinned no playbook (the no-pin refusal is its contract); tests/unit/scripts/test_playbook_copies.py proves a check leaves the tree byte for byte as it found it, and tests/integration/test_playbook_copies_rung.py proves the pinned run",
       "test-changed": "reruns a cached selection or the whole suite on a cold cache, which holds this sweep; tests/integration/test_changed_tests_loop.py proves the recipe on two synthetic tests",
       "preflight": "a fresh clone has no recorded scanner or frontend dependencies, which is red by design; tests/integration/test_preflight.py proves refusal and a silent installed pass",
       "new": "generates a project outside the tree and needs DEST and a clean checkout",

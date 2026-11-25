@@ -57,9 +57,7 @@ def recorded_copies(root):
     config_loader.ConfigError or playbook_lock.LockUnreadable for a manifest or
     lock it cannot trust, rather than judging a tree it cannot place."""
     return sorted(
-        path
-        for path in playbook_lock.recorded_paths(str(root))
-        if path.endswith(_PY)
+        path for path in playbook_lock.recorded_paths(str(root)) if path.endswith(_PY)
     )
 
 
@@ -83,7 +81,10 @@ def record_copies(root, relpaths, playbook="demo"):
     files = {}
     for relpath in relpaths:
         path = os.path.join(str(root), relpath)
-        data = open(path, "rb").read() if os.path.isfile(path) else b""
+        data = b""
+        if os.path.isfile(path):
+            with open(path, "rb") as fh:
+                data = fh.read()
         files[relpath] = hashlib.sha256(data).hexdigest()
     lock = os.path.join(str(root), "playbooks", "playbooks.lock.json")
     os.makedirs(os.path.dirname(lock), exist_ok=True)

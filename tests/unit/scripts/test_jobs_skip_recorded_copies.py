@@ -17,9 +17,10 @@ sys.path.insert(0, str(_ROOT / "tests"))
 
 import corpus_level  # noqa: E402
 import restamp_docs  # noqa: E402
-import source_tree  # noqa: E402
 import stamp_docs  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
+
+import source_tree  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -48,7 +49,9 @@ def test_restamp_docs_does_not_rewrite_a_recorded_copy(tmp_path, monkeypatch):
     assert "updated: 2026-09-02" in (tmp_path / _OTHER).read_text(encoding="utf-8")
 
 
-def test_restamp_docs_check_does_not_list_a_recorded_copy(tmp_path, monkeypatch, capsys):
+def test_restamp_docs_check_does_not_list_a_recorded_copy(
+    tmp_path, monkeypatch, capsys
+):
     monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
     _tree(tmp_path)
     restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02", "--check"])

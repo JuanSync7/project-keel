@@ -1,0 +1,1 @@
+| `PLAYBOOK` | string | unset | a playbook id pinned in `playbook_copies.pins` | `make sync-playbook-copies` | Names which pinned playbook the sync copies; it has no default, so one run never syncs every pin. | none: the target refuses with usage | always |
