@@ -13,11 +13,11 @@ import pytest
 pytestmark = pytest.mark.integration
 
 _ROOT = Path(__file__).resolve().parents[2]
-_DOCS = (
-    "scripts/README.md",
-    "scripts/README.md.jinja",
-    "playbooks/AGENT.md",
-    "playbooks/README.md",
+_ALWAYS = ("scripts/README.md", "playbooks/AGENT.md", "playbooks/README.md")
+# The template twin exists only in a template checkout; a generated project
+# carries the rendered README.md alone.
+_DOCS = _ALWAYS + tuple(
+    twin for twin in ("scripts/README.md.jinja",) if (_ROOT / twin).is_file()
 )
 _SYNC = "sync-playbook-copies"
 _COMMAND = re.compile(r"`make ([a-z][a-z0-9_-]*)([^`]*)`")
@@ -48,6 +48,11 @@ def test_every_make_target_a_playbook_document_names_exists(doc):
         doc,
         missing,
     )
+
+
+def test_the_documents_under_test_are_present():
+    for doc in _ALWAYS:
+        assert (_ROOT / doc).is_file(), doc
 
 
 @pytest.mark.parametrize("doc", _DOCS)
