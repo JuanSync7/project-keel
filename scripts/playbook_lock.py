@@ -78,7 +78,7 @@ def _no_link(root: str, relpath: str, lock: str) -> None:
         current = os.path.join(current, part)
         try:
             mode = os.lstat(current).st_mode
-        except FileNotFoundError:
+        except FileNotFoundError:  # noqa: DROP001 -- a path not on disk is the copy check's finding and not a link, so the walk ends
             return
         except OSError as exc:
             raise LockUnreadable(
