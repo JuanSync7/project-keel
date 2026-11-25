@@ -423,3 +423,99 @@ def test_known_limit_a_template_twin_is_left(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "left docs/i.md.jinja: not a Markdown document\n" in r.stderr, r.stderr
     assert (project / "docs/i.md.jinja").read_bytes() == before
+
+
+# A project that edits the first key and leaves `updated:` alone: git leaves one
+# hunk at the first key, and the template's later `updated:` merges clean far
+# below it, so the work tree's project side carries the template's date while
+# stage 2 carries the project's.
+_WIDE_TAIL = "kind: adr\nowner: me\nsummary: S\nupdated: %s\nvisibility: x\n---\n# T\n"
+
+
+def _wide(first, updated, *, stamp=False):
+    head = "---\n" + ("schema: keel-doc/1\n" if stamp else "")
+    return head + first + _WIDE_TAIL % updated
+
+
+def _wide_case(edit, *, eol="\n", final_newline=True):
+    """*edit* turns the project's committed text from the base's into its own."""
+    base = _wide("title: T\n", "2026-01-01")
+    sides = (
+        base,
+        edit(base),
+        _wide("title: T\n", "2026-03-03", stamp=True),
+    )
+    out = []
+    for text in sides:
+        text = text.replace("\n", eol)
+        out.append(text if final_newline else text[: -len(eol)])
+    return {"docs/w.md": tuple(out)}
+
+
+def _retitle(text):
+    return text.replace("title: T", "title: mine")
+
+
+def _drop_title(text):
+    return text.replace("title: T\n", "")
+
+
+def _move_title(text):
+    return text.replace("title: T\n", "").replace(
+        "owner: me\n", "owner: me\ntitle: mine\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("edit", "eol", "final_newline"),
+    [
+        pytest.param(_retitle, "\n", True, id="title"),
+        pytest.param(_drop_title, "\n", True, id="deleted-title"),
+        pytest.param(_move_title, "\n", True, id="reordered"),
+        pytest.param(_retitle, "\r\n", True, id="crlf"),
+        pytest.param(_retitle, "\n", False, id="no-final-newline"),
+    ],
+)
+def test_an_unchanged_updated_beside_an_edited_first_key_still_ends_as_stage_two_plus_the_stamp(
+    tmp_path, edit, eol, final_newline
+):
+    project, env = _repo(
+        tmp_path, _wide_case(edit, eol=eol, final_newline=final_newline)
+    )
+    path = project / "docs/w.md"
+    assert any(line.startswith(_MARKERS) for line in path.read_bytes().splitlines())
+    stage_two = _git(project, env, "show", ":2:docs/w.md")
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert _unmerged(project, env) == [], r.stderr
+    fence = ("---" + eol).encode()
+    expected = stage_two.replace(b"updated: 2026-01-01", b"updated: 2026-03-03")
+    expected = expected.replace(fence, fence + ("schema: keel-doc/1" + eol).encode(), 1)
+    assert path.read_bytes() == expected
+    assert path.read_bytes().endswith(b"\n") == final_newline
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(b"# T\n", b"# by hand\n", id="body"),
+        pytest.param(b"owner: me", b"owner: by hand", id="other-key"),
+        pytest.param(b"title: mine", b"title: by hand", id="first-key"),
+    ],
+)
+def test_a_hand_edit_of_the_work_tree_beside_an_unchanged_updated_is_still_left(
+    tmp_path, old, new
+):
+    project, env = _repo(tmp_path, _wide_case(_retitle))
+    path = project / "docs/w.md"
+    edited = path.read_bytes().replace(old, new, 1)
+    assert edited != path.read_bytes()
+    path.write_bytes(edited)
+    stages = _stages(project, env, "docs/w.md")
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert "left docs/w.md: the work tree's project side is not the index's\n" in (
+        r.stderr
+    ), r.stderr
+    assert path.read_bytes() == edited
+    assert _stages(project, env, "docs/w.md") == stages
