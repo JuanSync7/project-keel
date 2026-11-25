@@ -693,13 +693,10 @@ def _check_doc_stamp(path, fm):
                 corpus_level.DOC_FORMAT_FAMILY,
             )
         )
-    elif not (
-        # Not str.isdigit(): it is true of digits int() refuses, a superscript two.
-        version != ""
-        and all(c in "0123456789" for c in version)
-        and str(int(version)) == version
-        and int(version) in KNOWN_DOC_VERSIONS
-    ):
+    elif version not in [str(v) for v in KNOWN_DOC_VERSIONS]:
+        # Text against the known versions written out: equality is the whole
+        # test (no sign, space, other digit script or leading zero equals one),
+        # and no conversion of a document's text can fail on its length.
         err(
             "%s: unknown version '%s' of %s in %s '%s' (known: %s)"
             % (

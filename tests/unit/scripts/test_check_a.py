@@ -719,6 +719,26 @@ def test_a_version_of_a_superscript_digit_is_an_unknown_version_not_a_crash(repo
     assert len(errs) == 1 and "unknown version" in errs[0], cs.errors
 
 
+@pytest.mark.parametrize(
+    "digits", [4300, 4301, 100000], ids=["at-limit", "past-limit", "huge"]
+)
+def test_a_version_of_any_length_is_an_unknown_version_not_a_crash(repo, digits):
+    """int() refuses more than 4300 digits; the version is compared as text
+    with the known versions, so its length never reaches a conversion."""
+    cs._check_doc_stamp("README.md", {"schema": "keel-doc/" + "9" * digits})
+    errs = _schema_errors()
+    assert len(errs) == 1 and "unknown version" in errs[0], cs.errors
+
+
+@pytest.mark.parametrize(
+    "version", ["", "-1", "+1", " 1", "1 ", "01", "001", chr(0x660), chr(0xB9)]
+)
+def test_a_version_that_is_not_a_known_version_written_out_is_unknown(repo, version):
+    cs._check_doc_stamp("README.md", {"schema": "keel-doc/" + version})
+    errs = _schema_errors()
+    assert len(errs) == 1 and "unknown version" in errs[0], cs.errors
+
+
 def _with_schema_lines(path, first, second):
     text = _doc(path, "stable", schema=first).read_text(encoding="utf-8")
     path.write_text(
