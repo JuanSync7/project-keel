@@ -77,9 +77,15 @@ def _stamp_beside_updated(lines):
     lines.insert(at + 1, _STAMP + "\n")
 
 
-def _update_a_stamped_template(tmp_path, monkeypatch, project_day_offset, insert):
+_PROJECT_TITLE = "title: My project rules"
+
+
+def _update_a_stamped_template(
+    tmp_path, monkeypatch, project_day_offset, insert, *, edit_title=False
+):
     """(update's CompletedProcess, the project's copy of the document) after a
-    template that adds the stamp with *insert* meets a project that edited it."""
+    template that adds the stamp with *insert* meets a project that edited it,
+    its first key (`title:`) too when *edit_title*."""
     work = tmp_path / "work"
     work.mkdir()
     for var, value in hermetic_git.git_env_vars(work).items():
@@ -122,6 +128,9 @@ def _update_a_stamped_template(tmp_path, monkeypatch, project_day_offset, insert
     body = mine.read_text(encoding="utf-8")
     assert _STAMP not in body
     edited = _set_updated(body, day(1 + project_day_offset)) + "\nA project rule.\n"
+    if edit_title:
+        old = next(ln for ln in edited.splitlines() if ln.startswith("title:"))
+        edited = edited.replace(old, _PROJECT_TITLE, 1)
     mine.write_text(edited, encoding="utf-8")
     with doc_stamps.pinned_day(project_epoch):
         _git(project, "commit", "--quiet", "-am", "the project edits %s" % _DOC)
@@ -159,6 +168,28 @@ def test_stamped_template_updates_into_an_edited_document(
     result = (project / _DOC).read_text(encoding="utf-8")
     assert _OPEN not in result
     assert _first_line_after_fence(result) == _STAMP
+    assert result.endswith("A project rule.\n")
+
+
+@pytest.mark.parametrize("project_day_offset", [0, 1], ids=["same-day", "later-day"])
+def test_a_project_that_edited_the_first_key_updates_without_a_conflict(
+    tmp_path, monkeypatch, project_day_offset
+):
+    """The template inserts the stamp directly above the line the project
+    edited, so the two moves are one hunk: the update must still end with no
+    marker, one stamp as the first key, and the project's own title, `updated:`
+    (no earlier than the project's) and body."""
+    proc, project = _update_a_stamped_template(
+        tmp_path, monkeypatch, project_day_offset, _stamp_first, edit_title=True
+    )
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _git(project, "ls-files", "-u") == "", proc.stderr
+    result = (project / _DOC).read_text(encoding="utf-8")
+    lines = result.splitlines()
+    assert _OPEN not in result
+    assert lines[1] == _STAMP and lines[2] == _PROJECT_TITLE
+    assert sum(1 for ln in lines if ln.startswith("schema:")) == 1
     assert result.endswith("A project rule.\n")
 
 

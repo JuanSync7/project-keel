@@ -293,13 +293,120 @@ def test_the_field_is_read_through_review_docs(monkeypatch):
     assert reason == rsc.NO_FIELD
 
 
+_STAMP_INSERT = "schema: keel-doc/1\n"
+
+
+def _insert_sides(title="title: t\n", updated="2026-01-01", base_title="title: t\n"):
+    """(base, template) bytes: the template is the base plus the stamp line as
+    the first key and a later `updated:`."""
+    base = "---\n" + base_title + "updated: " + updated + "\n" + _TAIL
+    template = "---\n" + _STAMP_INSERT + base_title + "updated: 2026-03-03\n" + _TAIL
+    return _b(base), _b(template)
+
+
+def _insert_conflict(ours_lines, theirs_lines, updated="2026-02-02"):
+    return _b(
+        "---\n" + _hunk(ours_lines, theirs_lines) + "updated: " + updated + "\n" + _TAIL
+    )
+
+
+def test_a_template_stamp_beside_an_edited_first_key_resolves_to_the_projects_text():
+    base, template = _insert_sides()
+    data = _insert_conflict(["title: mine\n"], [_STAMP_INSERT, "title: t\n"])
+    out, reason = rsc.resolve_stamp_insert_conflict(data, base, template)
+    assert reason == rsc.RESOLVED
+    assert out.decode().startswith(
+        "---\n" + _STAMP_INSERT + "title: mine\nupdated: 2026-03-03\n"
+    )
+    assert _OURS.encode()[:7] not in out
+
+
+def test_the_project_keeps_a_later_updated_than_the_templates():
+    base, template = _insert_sides()
+    data = _insert_conflict(
+        ["title: mine\n"], [_STAMP_INSERT, "title: t\n"], updated="2026-05-05"
+    )
+    out, _ = rsc.resolve_stamp_insert_conflict(data, base, template)
+    assert b"updated: 2026-05-05\n" in out
+
+
+def test_crlf_in_the_project_gives_the_stamp_a_crlf():
+    base, template = _insert_sides()
+    data = _insert_conflict(["title: mine\n"], [_STAMP_INSERT, "title: t\n"])
+    out, _ = rsc.resolve_stamp_insert_conflict(
+        data.replace(b"\n", b"\r\n"), base, template
+    )
+    assert out.startswith(b"---\r\n" + _b(_STAMP_INSERT).rstrip() + b"\r\n")
+
+
+_NOT_STAMP_INSERT = [
+    (
+        "template_changed_a_line_too",
+        _insert_conflict(["title: mine\n"], [_STAMP_INSERT, "title: new\n"]),
+        _insert_sides()[0],
+        _insert_sides(base_title="title: t\n")[1].replace(b"title: t", b"title: new"),
+        rsc.NOT_THE_STAMP_INSERT,
+    ),
+    (
+        "template_inserted_another_key",
+        _insert_conflict(["title: mine\n"], [_STAMP_INSERT, "title: t\n"]),
+        _insert_sides()[0],
+        _insert_sides()[1].replace(b"title: t", b"owner: x\ntitle: t"),
+        rsc.NOT_THE_STAMP_INSERT,
+    ),
+    (
+        "template_adds_no_stamp",
+        _insert_conflict(["title: mine\n"], ["title: new\n"]),
+        _insert_sides()[0],
+        _insert_sides()[0].replace(b"title: t", b"title: new"),
+        rsc.NOT_THE_STAMP_INSERT,
+    ),
+    (
+        "project_already_has_a_schema_key",
+        _insert_conflict(["schema: other/9\n", "title: mine\n"], [_STAMP_INSERT]),
+        *_insert_sides(),
+        rsc.ALREADY_STAMPED,
+    ),
+    (
+        "two_hunks",
+        _insert_conflict(["title: mine\n"], [_STAMP_INSERT, "title: t\n"]).replace(
+            b"more body", _b(_hunk(["a\n"], ["b\n"]))
+        ),
+        *_insert_sides(),
+        rsc.MORE_THAN_ONE_HUNK,
+    ),
+    (
+        "non_utf8_template",
+        _insert_conflict(["title: mine\n"], [_STAMP_INSERT, "title: t\n"]),
+        _insert_sides()[0],
+        _insert_sides()[1] + b"\xff",
+        rsc.NOT_UTF8,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "data, base, template, reason",
+    [(d, b, t, r) for _, d, b, t, r in _NOT_STAMP_INSERT],
+    ids=[i for i, _, _, _, _ in _NOT_STAMP_INSERT],
+)
+def test_a_conflict_that_is_not_the_stamp_insert_is_left(data, base, template, reason):
+    out, got = rsc.resolve_stamp_insert_conflict(data, base, template)
+    assert out is None
+    assert got == reason
+
+
 def test_the_reasons_are_a_closed_vocabulary():
     """Every reason the job can print is a member of REASONS, once."""
     assert isinstance(rsc.REASONS, tuple)
     assert len(set(rsc.REASONS)) == len(rsc.REASONS)
     assert rsc.RESOLVED in rsc.REASONS
     assert set(rsc.REFUSALS) | set(rsc.SKIPS) | {rsc.RESOLVED} == set(rsc.REASONS)
-    used = {r for _, _, r in _NOT_STAMP_ONLY} | {rsc.UNPARSABLE_DATE}
+    used = (
+        {r for _, _, r in _NOT_STAMP_ONLY}
+        | {rsc.UNPARSABLE_DATE}
+        | {r for _, _, _, _, r in _NOT_STAMP_INSERT}
+    )
     assert used == set(rsc.REFUSALS), "a refusal no test reaches"
 
 
