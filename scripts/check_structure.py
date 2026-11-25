@@ -713,6 +713,24 @@ def _check_doc_stamp(path, fm):
         )
 
 
+def _check_one_stamp_key(path):
+    """Name a block that writes the stamp key more than once: the dict
+    parse_frontmatter returns keeps the last, so _check_doc_stamp alone judges
+    only one of them and which one depends on their order."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            values = corpus_level.top_level_values(
+                fh.read(), corpus_level.DOC_FORMAT_KEY
+            )
+    except UNREADABLE:  # noqa: DROP001 -- parse_frontmatter reported the unreadable file
+        return
+    if values is not None and len(values) > 1:
+        err(
+            "%s: more than one top-level '%s' key (%d); keep one"
+            % (rel(path), corpus_level.DOC_FORMAT_KEY, len(values))
+        )
+
+
 def check_frontmatter(path, seen_ids):
     fm = parse_frontmatter(path)
     if fm is None:
@@ -722,6 +740,7 @@ def check_frontmatter(path, seen_ids):
         if not fm.get(k):
             err("%s: frontmatter missing required key '%s'" % (rel(path), k))
     _check_doc_stamp(path, fm)
+    _check_one_stamp_key(path)
     if fm.get("kind") and fm["kind"] not in KINDS:
         err("%s: invalid kind '%s'" % (rel(path), fm["kind"]))
     _check_form(path, fm)

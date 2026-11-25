@@ -717,3 +717,30 @@ def test_a_version_of_a_superscript_digit_is_an_unknown_version_not_a_crash(repo
     cs._check_doc_stamp("README.md", {"schema": "keel-doc/" + chr(0xB2)})
     errs = _schema_errors()
     assert len(errs) == 1 and "unknown version" in errs[0], cs.errors
+
+
+def _with_schema_lines(path, first, second):
+    text = _doc(path, "stable", schema=first).read_text(encoding="utf-8")
+    path.write_text(
+        text.replace(
+            "schema: %s\n" % first, "schema: %s\nschema: %s\n" % (first, second)
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        ("keel-doc/1", "alien/99"),
+        ("alien/99", "keel-doc/1"),
+        ("keel-doc/1", "keel-doc/1"),
+    ],
+    ids=["known-then-alien", "alien-then-known", "same-twice"],
+)
+def test_a_block_with_two_schema_keys_is_refused_whatever_their_order(
+    repo, first, second
+):
+    cs.check_frontmatter(str(_with_schema_lines(repo / "a.md", first, second)), {})
+    assert any("more than one" in e and "schema" in e for e in cs.errors), cs.errors

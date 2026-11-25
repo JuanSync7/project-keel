@@ -3,7 +3,7 @@
 title: stamp_docs — the writer that gives every governed document its format stamp
 kind: script
 layer: n/a
-summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists; a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value is named on stderr and not overwritten (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write, as does a manifest it cannot use (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists; a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key so a project's own edit to `updated:` and the template's stamp never share a hunk when copier merges them. A document that already carries the stamp is left alone; one that carries `schema:` with another value, or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write, as does a manifest it cannot use (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -67,6 +67,12 @@ class NotStampable(Exception):
     """The text has no frontmatter block, or one that never closes."""
 
 
+class DuplicateStamp(Exception):
+    """The block has more than one top-level `schema:` key. The gate's reader
+    keeps the last and a first-match reader the first, so neither speaks for
+    the block; the message is how many it holds."""
+
+
 class ForeignStamp(Exception):
     """The block already has a `schema:` key whose value is not the stamp.
     The message is that value, so the report names what it found."""
@@ -97,28 +103,28 @@ def _write_atomic(path, data):
 def stamp_text(text, stamp):
     """*text* with `schema: *stamp*` as its first frontmatter key, or None when the
     block already carries exactly that stamp. Raises NotStampable for no block
-    or an unclosed one, ForeignStamp for another `schema:` value. Only the one
-    line is added: the document's line ending and BOM are kept. A key is
-    top-level when its line is not indented, as check_A reads it."""
+    or an unclosed one, ForeignStamp for another `schema:` value, DuplicateStamp
+    for more than one `schema:` key. Only the one line is added: the document's
+    line ending and BOM are kept. A key is top-level when its line is not
+    indented, as check_A reads it."""
     bom = _BOM if text.startswith(_BOM) else ""
     lines = text[len(bom) :].splitlines(keepends=True)
     if not lines or lines[0].rstrip("\r\n") != "---":
         raise NotStampable("no frontmatter block")
     eol = lines[0][len("---") :]
     key = corpus_level.DOC_FORMAT_KEY
-    for line in lines[1:]:
-        if line.strip() == "---":
-            lines.insert(1, "%s: %s%s" % (key, stamp, eol))
-            return bom + "".join(lines)
-        if line[:1] in (" ", "\t") or ":" not in line:
-            continue
-        name, _, value = line.partition(":")
-        if name.strip() != key:
-            continue
-        if value.strip() == stamp:
+    # The gate's own reading of the block, so the two agree on what it holds.
+    values = corpus_level.top_level_values(text[len(bom) :], key)
+    if values is None:
+        raise NotStampable("the frontmatter block never closes")
+    if len(values) > 1:
+        raise DuplicateStamp(len(values))
+    if values:
+        if values[0] == stamp:
             return None
-        raise ForeignStamp(value.strip())
-    raise NotStampable("the frontmatter block never closes")
+        raise ForeignStamp(values[0])
+    lines.insert(1, "%s: %s%s" % (key, stamp, eol))
+    return bom + "".join(lines)
 
 
 def _recorded_copies(root):
@@ -184,6 +190,13 @@ def _plan(root, check):
             new = stamp_text(text, stamp)
         except NotStampable as exc:
             notes.append("%s: not stamped, %s (check_A reports it)" % (rel, exc))
+            continue
+        except DuplicateStamp as exc:
+            notes.append(
+                "%s: has %s `%s:` keys, one allowed; left as it is"
+                % (rel, exc, corpus_level.DOC_FORMAT_KEY)
+            )
+            failed = True
             continue
         except ForeignStamp as exc:
             notes.append(
@@ -276,7 +289,7 @@ def main(argv=None):
             ExitCode.FAILURE,
             "stamp_docs: a document could not be stamped",
             "each is named above",
-            "correct its `%s:` line or make it readable, then run the job again"
+            "keep one `%s:` line or make it readable, then run the job again"
             % corpus_level.DOC_FORMAT_KEY,
         )
     if args.check and rows:

@@ -39,6 +39,7 @@ __all__ = [
     "readmes_upward",
     "split_frontmatter",
     "stated_now",
+    "top_level_values",
     "walk_markdown",
 ]
 
@@ -245,6 +246,28 @@ def frontmatter_keys(text: str) -> Optional[Dict[str, str]]:
         if ":" in line:
             k, _, v = line.partition(":")
             data[k.strip()] = v.strip()
+    return None
+
+
+def top_level_values(text: str, key: str) -> Optional[List[str]]:
+    """The value of every top-level `key:` line in *text*'s closed frontmatter
+    block, in order, or None when it does not open with `---` or never closes.
+    `frontmatter_keys` keeps one value per key, the last, so a block that writes
+    a key twice reads as one there; this is how a reader that must refuse the
+    block sees both. A key is top-level and its line is read as
+    `frontmatter_keys` reads it. Pure."""
+    if not text.startswith("---"):
+        return None
+    found = []  # type: List[str]
+    for line in text.splitlines()[1:]:
+        if line.strip() == "---":
+            return found
+        if line[:1] in (" ", "\t"):
+            continue
+        if ":" in line:
+            k, _, v = line.partition(":")
+            if k.strip() == key:
+                found.append(v.strip())
     return None
 
 

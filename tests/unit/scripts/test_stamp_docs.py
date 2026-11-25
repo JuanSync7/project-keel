@@ -273,3 +273,35 @@ def test_the_run_stamps_exactly_the_documents_check_a_judges(tmp_path, monkeypat
     }
     assert stamped == judged
     assert len(judged) >= 8
+
+
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        ("keel-doc/1", "alien/99"),
+        ("alien/99", "keel-doc/1"),
+        ("keel-doc/1", "keel-doc/1"),
+    ],
+    ids=["known-then-alien", "alien-then-known", "same-twice"],
+)
+@pytest.mark.parametrize("flags", [(), ("--check",)], ids=["write", "check"])
+def test_a_block_with_two_schema_keys_is_refused_and_not_written(
+    tmp_path, capsys, first, second, flags
+):
+    """The gate keeps the last of two keys and a first-match reader keeps the
+    first, so a block holding two is judged by neither: both refuse it."""
+    text = "---\nschema: %s\nschema: %s\ntitle: T\nupdated: 2026-01-01\n---\n# T\n" % (
+        first,
+        second,
+    )
+    doubled = _write(tmp_path, "README.md", text)
+    other = _write(tmp_path, "docs/a.md", _FM)
+
+    assert _run(tmp_path, *flags) == ExitCode.FAILURE
+
+    assert doubled.read_text(encoding="utf-8") == text
+    assert "README.md" in capsys.readouterr().err
+    if flags:
+        assert other.read_text(encoding="utf-8") == _FM
+    else:
+        assert LINE in other.read_text(encoding="utf-8")
