@@ -1,0 +1,1 @@
+- Playbook copies: `playbooks/` holds byte-exact copies of pinned vault playbooks, `make sync-playbook-copies` writes them and the lock, and `make check-playbook-copies` reads no vault and fails a changed byte or a missing pin. The exit-code and import-layer gates and the two document rewriters skip a file the lock records; every other gate still judges it.

@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-11-24
+updated: 2026-11-25
 visibility: internal
 canonical: true
 ---
@@ -1666,6 +1666,36 @@ reports through `--report NAME=FILE` and never runs npm.
 **Run.** `make fe-audit` · `python3 scripts/audit_dependencies.py src/frontend/astro --report astro=audit.json` · `pytest tests/unit/scripts/test_audit_dependencies.py`
 
 ---
+
+## Playbook copies
+
+`playbooks/` holds byte-exact copies of vault playbooks. Nothing in the project
+edits them: `scripts/playbook_copies.py sync` writes them and the lock
+`playbooks/playbooks.lock.json`, and `check` compares them with it.
+
+- **Pin.** A project pins a playbook in `config/project.json`
+  `playbook_copies.pins`, by id, with the vault digest and the file names to
+  copy. `copies_dir` and `lock` name where copies and lock live.
+- **Sync.** `make sync-playbook-copies VAULT=<vault checkout> PLAYBOOK=<id>` is
+  a `[write]` target with no default for either variable. It copies only the
+  pinned files, refuses a vault file that is not the pinned bytes before it
+  writes any, and a second run with the copies right changes no byte.
+- **Check.** `make check-playbook-copies` is `[local]`, reads no vault and
+  fails when a recorded file differs, is missing or is not pinned, and when no
+  pin is configured at all. It joins `make check-all`, so a project that has
+  not pinned a playbook is red until it does; a project that keeps no copies
+  removes the target from its own `check-all`.
+- **What a recorded copy is excused from.** The skip is keyed to the lock's
+  records, never to the `playbooks/` prefix. The exit-code gate, the
+  import-layer gate, `restamp_docs` and `stamp_docs` leave a recorded file
+  alone, because rewriting it would break the byte-exact contract. Every other
+  gate still reads it, `check_X` (a child process gets an allowlisted
+  environment) included, and a file under `playbooks/` the lock does not record
+  is judged like any other file. A lock that cannot be read refuses the
+  rewriters and the two gates rather than skipping nothing.
+- **The roster.** `playbooks/README.md` lists its members for check_S. After
+  the first sync the lock and each copy folder are members, so the README gains
+  a row for each in the same change.
 
 ## How the hooks are wired
 

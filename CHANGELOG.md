@@ -616,6 +616,7 @@ version rather than a bare commit:
   quoting a refusal `plan_edits` raises.
 
 - The manual `pre-commit install` step installs the commit-msg subject hook alongside the pre-commit checks. The hook refuses subjects outside the declared grammar, exempts git merges and autosquash messages, and leaves Revert subjects subject to the policy.
+- Playbook copies: `playbooks/` holds byte-exact copies of pinned vault playbooks, `make sync-playbook-copies` writes them and the lock, and `make check-playbook-copies` reads no vault and fails a changed byte or a missing pin. The exit-code and import-layer gates and the two document rewriters skip a file the lock records; every other gate still judges it.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

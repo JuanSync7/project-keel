@@ -54,7 +54,7 @@ WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '
 .PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
         lint lint-py lint-fe fmt fmt-check typecheck typecheck-py typecheck-fe \
         test-fe test-fe-unit test-fe-e2e lint-sh fmt-sh fmt-check-sh test-sh \
-        fe-install fe-browsers fe-audit secrets-install secret-scan run run-api run-web site-data site-static demo openapi agent-surface-schema check-docs restamp-docs doc-review doc-review-apply
+        fe-install fe-browsers fe-audit secrets-install secret-scan run run-api run-web site-data site-static demo openapi agent-surface-schema check-docs restamp-docs check-playbook-copies sync-playbook-copies doc-review doc-review-apply
 
 # `make help EFFECT=tree` lists only what rewrites the tree; `AREA=` filters by a
 # `##@` area header once config/project.json make_targets.area_dir names one.
@@ -160,6 +160,18 @@ check-docs: check check-fragments ## [local] The structure gate + strict doc fre
 
 restamp-docs: ## [tree] Set a stale `updated:` to today on every changed, new or committed-stale doc (the fix check-docs names)
 	$(PY) scripts/jobs/restamp_docs.py
+
+# Reads the playbook_copies block of config/project.json and the lock, and
+# writes nothing: with no pin configured for a recorded playbook it fails, so a
+# lock nobody pinned cannot pass (docs/guides/deterministic-checks.md).
+check-playbook-copies: check-python ## [local] A playbook copy the lock records is the byte-exact file its pin names; fails with no pin
+	$(PY) scripts/playbook_copies.py check --root . --config
+# [write]: it replaces the copies and the lock. VAULT and PLAYBOOK have no
+# default, since a default would name one vault for every project.
+sync-playbook-copies: check-python ## [write] Copy the pinned playbook PLAYBOOK from the vault checkout VAULT into playbooks/ and rewrite the lock (VAULT= and PLAYBOOK= required)
+	$(WRITE_GUARD)
+	@test -n "$(VAULT)" && test -n "$(PLAYBOOK)" || { echo "usage: make sync-playbook-copies VAULT=<vault checkout> PLAYBOOK=<pinned id>" >&2; exit 2; }
+	$(PY) scripts/playbook_copies.py sync --root . --config --vault "$(VAULT)" --id "$(PLAYBOOK)"
 
 doc-review: check-python ## [local] Review the docs (dry-run: findings, rules, baseline; no model, writes nothing)
 	$(PY) scripts/doc_review.py
