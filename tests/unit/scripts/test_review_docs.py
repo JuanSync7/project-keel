@@ -19,6 +19,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
+import config_loader  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -804,6 +805,49 @@ def test_modified_paths_below_the_repository_top_are_root_relative(repo):
     assert review_docs.modified_paths(str(repo)) == {"sub/docs/a.md", "outside.md"}
     records = review_docs.collect(str(sub))
     assert {r[0] for r in records if r[3]} == {"docs/a.md"}
+
+
+def _commit_cache_docs(top, *, declare=True):
+    """A tracked document in a folder named loop-cache at the top and one in
+    another folder of the same name; the manifest declares the top one."""
+    if declare:
+        manifest = top / "config" / "project.json"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(
+            '{"tests": {"cache_dir": "loop-cache"}}\n', encoding="utf-8"
+        )
+    for rel in ("loop-cache/README.md", "pkg/loop-cache/README.md"):
+        path = top / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(_DOC % (rel, rel), encoding="utf-8")
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "cache docs")
+
+
+def test_collect_leaves_out_the_declared_loop_cache_by_its_real_path(repo):
+    """check_structure's walk never enters tests.cache_dir, so the judge must not
+    hold a document in it to a stamp the gate never reads; another folder of the
+    same name is still judged."""
+    _commit_cache_docs(repo)
+    paths = {r[0] for r in review_docs.collect(str(repo))}
+    assert "loop-cache/README.md" not in paths
+    assert "pkg/loop-cache/README.md" in paths
+
+
+def test_collect_judges_a_cache_folder_the_manifest_does_not_declare(repo):
+    _commit_cache_docs(repo, declare=False)
+    paths = {r[0] for r in review_docs.collect(str(repo))}
+    assert {"loop-cache/README.md", "pkg/loop-cache/README.md"} <= paths
+
+
+def test_collect_raises_the_manifests_refusal_for_its_callers_to_report(repo):
+    """Callers of collect: review_docs' and audit_project's main wrappers report
+    a ConfigError as the manifest refusal, and restamp_docs.main does the same."""
+    manifest = repo / "config" / "project.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("{not json", encoding="utf-8")
+    with pytest.raises(config_loader.ConfigError):
+        review_docs.collect(str(repo))
 
 
 def test_modified_paths_is_none_outside_a_repository(tmp_path):

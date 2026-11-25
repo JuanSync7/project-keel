@@ -34,6 +34,8 @@ __all__ = [
     "docstring_meta",
     "frontmatter_keys",
     "is_governed",
+    "is_leave_out_dir",
+    "is_left_out",
     "quoted_top_level_keys",
     "read_readme",
     "readme_chain",
@@ -185,6 +187,35 @@ DOC_FORMAT_FAMILY = "keel-doc"
 DOC_FORMAT_VERSIONS = (1,)
 
 
+def is_leave_out_dir(path: str, leave_out: Optional[str]) -> bool:
+    """True when the directory at *path* is *leave_out*, the real path of the
+    one directory a walk never enters: the name matches first, so a walk does
+    not resolve every directory it meets, and then the real path, so another
+    folder of the same name is still walked. Pure but for the path lookup."""
+    return (
+        leave_out is not None
+        and os.path.basename(path) == os.path.basename(leave_out)
+        and os.path.realpath(path) == leave_out
+    )
+
+
+def is_left_out(root: str, rel: str, leave_out: Optional[str]) -> bool:
+    """True when the file *rel* (a path below *root*, as git lists it) is one
+    `walk_markdown` would not list because *leave_out* is *root* or one of
+    its directories on the way to the file. A caller that learns its paths from
+    git, which lists a cache that is not ignored, applies this to the same
+    set the gate's walk leaves out."""
+    if leave_out is None:
+        return False
+    if os.path.realpath(root) == leave_out:
+        return True
+    parts = rel.split("/")[:-1]
+    return any(
+        is_leave_out_dir(os.path.join(root, *parts[: at + 1]), leave_out)
+        for at in range(len(parts))
+    )
+
+
 def walk_markdown(
     root: str,
     suffixes: Tuple[str, ...] = (".md",),
@@ -205,11 +236,7 @@ def walk_markdown(
             d
             for d in dirnames
             if d not in WALK_SKIP_DIRS
-            and not (
-                leave_out is not None
-                and d == os.path.basename(leave_out)
-                and os.path.realpath(os.path.join(dirpath, d)) == leave_out
-            )
+            and not is_leave_out_dir(os.path.join(dirpath, d), leave_out)
         )
         for name in filenames:
             if name.endswith(suffixes):

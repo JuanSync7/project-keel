@@ -442,3 +442,44 @@ def test_walk_markdown_of_the_left_out_directory_itself_lists_nothing(tmp_path):
     leave_out = os.path.realpath(str(tmp_path))
 
     assert corpus_level.walk_markdown(str(tmp_path), (".md",), leave_out) == []
+
+
+def _cache_tree(tmp_path):
+    for rel in ("loop-cache/a.md", "pkg/loop-cache/a.md", "docs/a.md"):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x\n", encoding="utf-8")
+    return os.path.realpath(str(tmp_path / "loop-cache"))
+
+
+def test_is_left_out_agrees_with_what_walk_markdown_lists(tmp_path):
+    """One rule for the walk and for a path git names: every file the walk
+    lists is kept, and every file it does not list but the tree holds is out."""
+    leave_out = _cache_tree(tmp_path)
+    root = str(tmp_path)
+    listed = set(corpus_level.walk_markdown(root, (".md",), leave_out))
+    held = {"loop-cache/a.md", "pkg/loop-cache/a.md", "docs/a.md"}
+    for rel in sorted(held):
+        assert corpus_level.is_left_out(root, rel, leave_out) is (rel not in listed), (
+            rel
+        )
+    assert listed == {"pkg/loop-cache/a.md", "docs/a.md"}
+
+
+def test_is_left_out_is_false_with_nothing_declared(tmp_path):
+    _cache_tree(tmp_path)
+    assert corpus_level.is_left_out(str(tmp_path), "loop-cache/a.md", None) is False
+
+
+def test_is_left_out_follows_a_link_to_the_cache_by_real_path(tmp_path):
+    leave_out = _cache_tree(tmp_path)
+    (tmp_path / "alias").symlink_to(tmp_path / "loop-cache")
+    # A link under another name is not the cache by name, and the walk does not
+    # enter a link, so a path through it is a path git never lists as a file.
+    assert corpus_level.is_leave_out_dir(str(tmp_path / "alias"), leave_out) is False
+    assert corpus_level.is_leave_out_dir(str(tmp_path / "loop-cache"), leave_out)
+
+
+def test_is_left_out_is_true_for_everything_when_the_root_is_the_cache(tmp_path):
+    leave_out = _cache_tree(tmp_path)
+    assert corpus_level.is_left_out(leave_out, "a.md", leave_out) is True

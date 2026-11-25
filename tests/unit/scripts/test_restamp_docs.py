@@ -769,3 +769,65 @@ def test_internal_parent_link(tmp_path, monkeypatch):
         == ExitCode.SUCCESS
     )
     assert b"updated: 2026-11-07" in doc.read_bytes()
+
+
+def _cache_repo(
+    tmp_path, monkeypatch, manifest='{"tests": {"cache_dir": "loop-cache"}}\n'
+):
+    """A committed repository whose manifest declares loop-cache, which is not
+    git-ignored here, so git lists what is in it."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    (repo / "config" / "project.json").write_text(manifest, encoding="utf-8")
+    (repo / "README.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    return repo
+
+
+def test_the_git_worklist_leaves_out_an_untracked_document_in_the_declared_cache(
+    tmp_path, monkeypatch
+):
+    """The no-git walk leaves tests.cache_dir out; the git branch listed its
+    untracked files, so the writer rewrote what the gate never judges."""
+    repo = _cache_repo(tmp_path, monkeypatch)
+    for rel in ("loop-cache/README.md", "pkg/loop-cache/README.md"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(_doc("2026-01-01"), encoding="utf-8")
+
+    paths = [rel for rel, _day in restamp_docs.worklist(str(repo), TODAY)]
+
+    assert paths == ["pkg/loop-cache/README.md"]
+
+
+def test_the_git_worklist_leaves_out_a_tracked_changed_document_in_the_cache(
+    tmp_path, monkeypatch
+):
+    repo = _cache_repo(tmp_path, monkeypatch)
+    cached = repo / "loop-cache" / "README.md"
+    cached.parent.mkdir()
+    cached.write_text(_doc("2025-01-01"), encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "cache doc")
+    # Committed stale (stamped before its commit) and changed since: both the
+    # judge's finding and the changed-path source name it.
+    cached.write_text(_doc("2025-01-01", tail="  # edited"), encoding="utf-8")
+
+    assert restamp_docs.worklist(str(repo), TODAY) == []
+
+
+def test_a_refused_manifest_ends_the_git_worklist_as_a_config_fault_not_a_traceback(
+    tmp_path, monkeypatch, capsys
+):
+    repo = _cache_repo(tmp_path, monkeypatch, manifest="{not json")
+    for extra in ([], ["--check"]):
+        code = restamp_docs.main(
+            ["--root", str(repo), "--today", TODAY.isoformat()] + extra
+        )
+        assert code == ExitCode.CONFIG, extra
+        assert "the manifest cannot be used" in capsys.readouterr().err
