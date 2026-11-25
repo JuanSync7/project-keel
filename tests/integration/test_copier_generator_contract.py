@@ -866,7 +866,9 @@ def test_a_reordered_stamp_migration_is_named_not_passed():
     late = good[:2] + good[3:] + [stamp]
     assert "after resolve_stamp_conflicts" in _stamp_order_fault(late)
     assert "appears 0" in _stamp_order_fault(good[:2] + good[3:])
-    assert "not an after-stage" in _stamp_order_fault(good[:2] + [(stamp[0], "x")] + good[3:])
+    assert "not an after-stage" in _stamp_order_fault(
+        good[:2] + [(stamp[0], "x")] + good[3:]
+    )
 
 
 def test_declared_copier_floor_covers_every_feature_the_template_uses():
