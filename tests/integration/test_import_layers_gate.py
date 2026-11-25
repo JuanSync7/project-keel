@@ -521,6 +521,25 @@ def test_a_file_outside_the_copies_is_still_judged_beside_a_recorded_copy(tmp_pa
     assert any(f.startswith("src/shared/x.py:3") for f in findings), findings
 
 
+# What keeps a Python file dropped by hand into playbooks/ from hiding there:
+# the code-root gates never read that folder, so the layer gate is the one that
+# judges it, and no layer holds it (K-0029). A recorded copy is the only file
+# that gate skips, by the lock's record.
+@pytest.mark.parametrize(
+    "stray",
+    ["playbooks/stray.py", "playbooks/unpinned/x.py", "playbooks/demo/extra.py"],
+    ids=["beside-the-lock", "in-an-unpinned-folder", "beside-a-recorded-copy"],
+)
+def test_a_clean_file_the_lock_does_not_record_is_judged_by_the_layer_gate(
+    tmp_path, stray
+):
+    root = _project(tmp_path, dict(_COPIES, **{stray: "VALUE = 1\n"}))
+    st.record_copies(root, [_COPY])
+    findings = layer_findings(root)["findings"]
+    assert any(f.startswith(stray + ":1: no prefix") for f in findings), findings
+    assert not any(f.startswith(_COPY) for f in findings), findings
+
+
 def test_a_downward_or_level_import_is_no_finding(tmp_path):
     files = {
         "src/shared/__init__.py": "",
