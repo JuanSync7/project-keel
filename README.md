@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-11-25
 visibility: internal
 canonical: true
 ---
@@ -159,6 +159,7 @@ In a checkout of keel, the install step takes `.[dev,template]`, as above.
 ├── ops/            # deploy, IaC, runbooks, observability
 ├── models/         # model backends the agents/app run on (adapters + registry)
 ├── runtimes/       # agent control flow: a neutral Plan, engines as adapters
+├── playbooks/      # byte-exact copies of vault playbooks, written only by the sync
 ├── .github/        # CI definitions (workflows)
 ├── .claude/        # agent config shared with the team (settings, skills)
 ├── pyproject.toml  # Python src-layout packaging + tool config

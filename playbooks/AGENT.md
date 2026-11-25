@@ -1,0 +1,25 @@
+---
+schema: keel-doc/1
+title: playbooks — agent rules
+kind: rules
+layer: n/a
+status: template
+owner: TBD
+summary: Local agent rules inside playbooks/.
+id: playbooks-agent
+created: 2026-11-25
+updated: 2026-11-25
+visibility: internal
+canonical: true
+---
+
+# Agent rules — `playbooks/`
+
+These rules are **local and authoritative** for this directory. They inherit from the root `AGENT.md` and `CONVENTIONS.md`; where they conflict, the more specific (this) file wins.
+
+## Rules
+
+- Never edit a copied file or `playbooks.lock.json` by hand: `make sync-playbooks VAULT=<path>` writes both, and `make check-playbooks` fails a file that differs from the lock.
+- To take a new playbook version, move the pin in `config/project.json` `playbook_copies.pins`, then sync; never move the pin to match a hand edit.
+- A pin and its copies come from the vault the owner names; never put a vault path in config or in this directory.
+- Code does not live here: the copier and the lock reader are `scripts/playbook_copies.py` and `scripts/playbook_lock.py`.

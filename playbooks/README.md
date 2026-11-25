@@ -1,0 +1,38 @@
+---
+schema: keel-doc/1
+title: Playbooks
+kind: doc
+form: reference
+layer: n/a
+status: template
+owner: TBD
+public_api: none
+tags: []
+summary: Byte-exact copies of vault playbooks, written only by the sync and held to a lock.
+id: playbooks-readme
+created: 2026-11-25
+updated: 2026-11-25
+visibility: internal
+canonical: true
+---
+
+# Playbooks
+
+Byte-exact copies of the playbook files a project pins from a vault checkout.
+One folder holds the copies of one playbook, and `playbooks.lock.json` records
+every copied file with its sha256. Nothing here is written by hand: the sync
+(`make sync-playbooks VAULT=<path>`) is the only writer, and a copy edited in
+place is a finding of `make check-playbooks`, not a local variant.
+
+The lock is also what lets two gates leave a copy alone: the exit-code gate and
+the import-layer gate skip a path the lock records, never a path under this
+folder's name. Every other gate holds a copy to the same rules as any other
+file.
+
+## What ships here
+
+| Member | Purpose | Not for |
+|--------|---------|---------|
+
+No member ships in the template: the lock and the copied folders appear in a
+project after its first sync, and the project then lists them above.

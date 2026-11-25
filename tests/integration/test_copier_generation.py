@@ -444,6 +444,29 @@ def test_generated_project_starts_its_own_changelog(tmp_path, generate):
     assert "project-keel" in text  # ...that records where it came from
 
 
+def test_generated_project_ships_the_playbooks_directory_and_its_config(
+    tmp_path, generate
+):
+    """A project carries `playbooks/` with its labels and the `playbook_copies`
+    block that `make check-playbooks` reads, and no lock: the lock is the
+    sync's output, so a project that never synced has none."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="demo_proj")
+
+    folder = dest / "playbooks"
+    assert (folder / "README.md").is_file()
+    assert (folder / "AGENT.md").is_file()
+    assert (folder / "CLAUDE.md").is_symlink()
+    assert os.readlink(str(folder / "CLAUDE.md")) == "AGENT.md"
+    assert not (folder / "playbooks.lock.json").exists()
+    block = json.loads((dest / "config" / "project.json").read_text())[
+        "playbook_copies"
+    ]
+    assert block["copies_dir"] == "playbooks"
+    assert block["lock"] == "playbooks/playbooks.lock.json"
+    assert block["pins"] == {}
+
+
 def test_generated_project_does_not_ship_keels_template_meta_tests(tmp_path, generate):
     """These copier tests are META-tests: they generate FROM this repo and assert on
     `copier.yml` and the `.jinja` twins, neither of which exists in a project
