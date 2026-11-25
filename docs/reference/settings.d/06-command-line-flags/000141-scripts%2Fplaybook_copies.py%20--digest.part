@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --digest` | string | — | a 64-hex sha256 | `scripts/playbook_copies.py` | `sync` only: the vault manifest digest the playbook is pinned to; the sync refuses a vault whose manifest carries another. Required unless `--config` is given. | `--config`, which reads it from the pin | always |

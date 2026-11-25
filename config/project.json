@@ -973,5 +973,11 @@
       "security"
     ],
     "unsectioned": "general"
+  },
+  "playbook_copies": {
+    "_comment": "Byte-exact copies of vault playbooks, each folder pinned to a vault manifest digest and held to a lock file by scripts/playbook_copies.py. copies_dir holds one folder per playbook id, lock is written only by the sync, and pins maps each playbook id to {digest, files}. Empty pins fail make check-playbooks, because a check of nothing is not a pass. Read through scripts/config_loader.py (scripts/playbook_lock.py).",
+    "copies_dir": "playbooks",
+    "lock": "playbooks/playbooks.lock.json",
+    "pins": {}
   }
 }

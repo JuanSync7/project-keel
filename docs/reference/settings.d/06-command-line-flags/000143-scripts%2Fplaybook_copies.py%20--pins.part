@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --pins` | string | — | a JSON file mapping ids to digest and files | `scripts/playbook_copies.py` | `check` only: the pins to hold the lock to. Required unless `--config` is given. | `--config`, which reads the pins from `playbook_copies.pins` | always |

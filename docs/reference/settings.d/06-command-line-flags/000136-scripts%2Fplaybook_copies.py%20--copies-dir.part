@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --copies-dir` | string | — | a plain relative path, as the `playbook_copies.copies_dir` setting | `scripts/playbook_copies.py` | The directory that holds one folder of copies for each playbook. Required unless `--config` is given. | `--config`, which reads it from `playbook_copies.copies_dir` | always |

@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --help` | switch | — | `true` when given | `scripts/playbook_copies.py` | Prints the usage of the command, or of the script when no command is given, and does nothing else. | running either command: pass `sync` or `check` | always |

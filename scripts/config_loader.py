@@ -999,6 +999,24 @@ KEYS = tuple(
                 "folder for bullets above the first category; null when assembly is disabled",
             ),
             _row(
+                ("playbook_copies", "copies_dir"),
+                "repo_path",
+                "playbooks",
+                "the directory that holds one folder of byte-exact playbook copies for each pinned playbook",
+            ),
+            _row(
+                ("playbook_copies", "lock"),
+                "repo_path",
+                "playbooks/playbooks.lock.json",
+                "the file the playbook sync writes and the playbook check reads: each copied file and its sha256",
+            ),
+            _row(
+                ("playbook_copies", "pins"),
+                "object",
+                {},
+                "each playbook id mapped to {digest, files}: the vault manifest digest it is pinned to and the files the sync copies; empty pins nothing, which the check fails",
+            ),
+            _row(
                 ("reference_fragments",),
                 "object",
                 NONE,

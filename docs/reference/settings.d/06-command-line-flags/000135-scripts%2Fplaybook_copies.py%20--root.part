@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --root` | string | — | a project root directory | `scripts/playbook_copies.py` | The project root every other path is relative to; the copies directory, the lock and, under `--config`, `config/project.json` are read below it. | a path outside the project: a root that is a link is refused | always |

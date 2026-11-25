@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --id` | string | — | a playbook id: one plain name | `scripts/playbook_copies.py` | `sync` only: the playbook to copy. | copying every pin: one run copies one playbook | always |

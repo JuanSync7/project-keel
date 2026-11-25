@@ -1152,3 +1152,122 @@ def test_cli_help_after_complete_arguments_prints_help_and_syncs_nothing(
 def test_cli_subcommand_help_needs_no_other_argument(command, capsys):
     assert copies.main([command, "-h"]) is ExitCode.SUCCESS
     assert "--copies-dir" in capsys.readouterr().out
+
+
+def label_files(example, target="AGENT.md"):
+    folder = example.root / example.copies_dir
+    (folder / "README.md").write_text("labels\n", encoding="utf-8")
+    (folder / "AGENT.md").write_text("rules\n", encoding="utf-8")
+    (folder / "CLAUDE.md").symlink_to(target)
+    return folder
+
+
+def test_check_accepts_the_label_files_beside_a_synced_playbook(example):
+    example.sync()
+    label_files(example)
+    result = example.check()
+    assert result.problems == ()
+    assert result.files_compared == 2
+
+
+@pytest.mark.parametrize("target", ["README.md", "../elsewhere.md", "alpha/first.bin"])
+def test_check_reports_a_claude_link_that_does_not_point_at_agent_md(example, target):
+    example.sync()
+    label_files(example, target)
+    finding(example.check(), "CLAUDE.md")
+
+
+def test_check_reports_any_other_symlink_in_the_copies_directory(example):
+    example.sync()
+    folder = label_files(example)
+    (folder / "NOTES.md").symlink_to("AGENT.md")
+    result = example.check()
+    finding(result, "NOTES.md")
+    assert not any("'CLAUDE.md'" in item for item in result.problems)
+
+
+def test_check_reports_a_claude_directory_in_the_copies_directory(example):
+    example.sync()
+    label_files(example)
+    (example.root / example.copies_dir / "CLAUDE.md").unlink()
+    (example.root / example.copies_dir / "CLAUDE.md").mkdir()
+    (example.root / example.copies_dir / "CLAUDE.md" / "x.txt").write_text("x")
+    finding(example.check(), "CLAUDE.md")
+
+
+def write_config(example, *, pins=True):
+    block = {"copies_dir": example.copies_dir, "lock": example.lock_path}
+    block["pins"] = example.pins if pins else {}
+    (example.root / "config").mkdir(exist_ok=True)
+    dump(example.root / "config" / "project.json", {"playbook_copies": block})
+
+
+def test_cli_sync_and_check_read_paths_and_pins_from_config(example, capsys):
+    write_config(example)
+    sync = ["sync", "--root", str(example.root), "--config", "--id", "alpha"]
+    assert copies.main([*sync, "--vault", str(example.vault)]) is ExitCode.SUCCESS
+    assert "2 files" in capsys.readouterr().out
+    shutil.rmtree(example.vault)
+    assert copies.main(["check", "--root", str(example.root), "--config"]) is (
+        ExitCode.SUCCESS
+    )
+    assert "Compared 2 files of 1 playbooks." in capsys.readouterr().out
+
+
+def test_cli_check_from_config_with_no_pin_fails(example, capsys):
+    write_config(example, pins=False)
+    code = copies.main(["check", "--root", str(example.root), "--config"])
+    assert code is ExitCode.FAILURE
+    assert "no pin given" in capsys.readouterr().err
+
+
+def test_cli_config_sync_of_an_id_with_no_pin_is_a_usage_error(example, capsys):
+    write_config(example)
+    before = snapshot(example.root)
+    code = copies.main(
+        ["sync", "--root", str(example.root), "--config", "--id", "beta"]
+        + ["--vault", str(example.vault)]
+    )
+    assert code is ExitCode.USAGE
+    assert snapshot(example.root) == before
+    assert "beta" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [["--lock", "x.json"], ["--copies-dir", "x"], ["--pins", "p.json"]],
+    ids=str,
+)
+def test_cli_config_refuses_an_explicit_path_beside_it(example, extra, capsys):
+    write_config(example)
+    code = copies.main(["check", "--root", str(example.root), "--config", *extra])
+    assert code is ExitCode.USAGE
+    assert "--config" in capsys.readouterr().err
+
+
+def test_cli_config_refuses_a_sync_that_names_a_pin_beside_it(example, capsys):
+    write_config(example)
+    code = copies.main(
+        ["sync", "--root", str(example.root), "--config", "--id", "alpha"]
+        + ["--vault", str(example.vault), "--digest", example.pin]
+    )
+    assert code is ExitCode.USAGE
+    assert "--config" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["check", "sync"])
+def test_cli_without_config_still_requires_every_explicit_argument(
+    example, command, capsys
+):
+    extra = ["--vault", str(example.vault), "--id", "alpha"] * (command == "sync")
+    code = copies.main([command, "--root", str(example.root), *extra])
+    assert code is ExitCode.USAGE
+    assert "required" in capsys.readouterr().err
+
+
+def test_cli_config_the_loader_refuses_is_a_config_exit(example, capsys):
+    (example.root / "config").mkdir()
+    (example.root / "config" / "project.json").write_text("{not json")
+    code = copies.main(["check", "--root", str(example.root), "--config"])
+    assert code is ExitCode.CONFIG
+    assert "project.json" in capsys.readouterr().err

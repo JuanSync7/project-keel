@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --vault` | string | — | a vault checkout directory | `scripts/playbook_copies.py` | `sync` only: the vault checkout to copy from; always an argument and never a configured value, so no host path enters the tree. | the check: `check` never reads the vault | always |

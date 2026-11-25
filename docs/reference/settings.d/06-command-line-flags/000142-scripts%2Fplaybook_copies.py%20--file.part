@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --file` | string, repeatable | — | plain relative file names of the playbook folder | `scripts/playbook_copies.py` | `sync` only: a file to copy, repeatable; the sync copies a file only when the vault card reveals it. Required unless `--config` is given. | `--config`, which reads the list from the pin | always |

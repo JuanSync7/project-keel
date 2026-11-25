@@ -1,0 +1,1 @@
+| `scripts/playbook_copies.py --lock` | string | — | a plain relative path, as the `playbook_copies.lock` setting | `scripts/playbook_copies.py` | The lock file the sync writes and the check reads. Required unless `--config` is given. | `--config`, which reads it from `playbook_copies.lock` | always |

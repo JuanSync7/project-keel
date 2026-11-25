@@ -25,11 +25,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
+import config_loader
+import playbook_lock
 from exit_codes import ExitCode, finish, report
 
 __all__ = ["CopyRefused", "CheckResult", "sync", "check", "main"]
 
-_LOCK_SCHEMA = "keel-playbook-copies/1"
+_LOCK_SCHEMA = playbook_lock.LOCK_SCHEMA
 _PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _HEX = re.compile(r"[0-9a-fA-F]{64}")
 _HELP_WORDS = ("--help", "-h")
@@ -567,6 +569,17 @@ def _check_pin(
         return None
 
 
+def _is_label_link(child: Path) -> bool:
+    """The one link the copies directory may hold: its CLAUDE.md label, which
+    check_B and check_I require to be a symlink to the sibling AGENT.md. Any
+    other target, and any other link, is a playbook folder to the check."""
+    return (
+        child.name == "CLAUDE.md"
+        and child.is_symlink()
+        and os.readlink(child) == "AGENT.md"
+    )
+
+
 def _compare_copy(
     root: Path, playbook: str, name: str, expected_hash: str | None, problems: list[str]
 ) -> int:
@@ -662,6 +675,8 @@ def check(
         copies_path = _path(boundary, directory, "<copies>", kind="directory")
         if copies_path.exists():
             for child in sorted(copies_path.iterdir()):
+                if _is_label_link(child):
+                    continue
                 if child.is_symlink() or child.is_dir():
                     folders.add(child.name)
     except (CopyRefused, OSError) as exc:
@@ -683,6 +698,75 @@ class _Parser(argparse.ArgumentParser):
         raise CopyRefused(_message("<arguments>", "<command>", message))
 
 
+@dataclass(frozen=True)
+class _Settings:
+    copies_dir: str
+    lock: str
+    pins: Mapping[str, object]
+    digest: str = ""
+    files: Sequence[str] = ()
+
+
+_EXPLICIT = {
+    "sync": ("copies_dir", "lock", "digest", "file"),
+    "check": ("copies_dir", "lock", "pins"),
+}
+
+
+def _flag(name: str) -> str:
+    return "--" + name.replace("_", "-")
+
+
+def _settings(opts: argparse.Namespace) -> _Settings:
+    """The paths, the pins and, for a sync, its one pin: from --config's block,
+    or from the explicit flags, never from both."""
+    names = _EXPLICIT[opts.command]
+    given = [name for name in names if getattr(opts, name) is not None]
+    if not opts.config:
+        missing = [_flag(name) for name in names if name not in given]
+        if missing:
+            raise CopyRefused(
+                _message(
+                    "<arguments>",
+                    "<command>",
+                    f"the following arguments are required: {', '.join(missing)}"
+                    " (or --config, which reads them from config/project.json)",
+                )
+            )
+        pins = (
+            _json(opts.pins, "<pins>", str(opts.pins))
+            if opts.command == "check"
+            else {}
+        )
+        return _Settings(
+            opts.copies_dir,
+            opts.lock,
+            pins,
+            getattr(opts, "digest", None) or "",
+            getattr(opts, "file", None) or (),
+        )
+    if given:
+        raise CopyRefused(
+            _message(
+                "<arguments>",
+                "<command>",
+                f"{', '.join(_flag(name) for name in given)} cannot be given"
+                " with --config, which reads them from config/project.json",
+            )
+        )
+    copies_dir, lock, pins = playbook_lock.configured(str(opts.root))
+    if opts.command == "check":
+        return _Settings(copies_dir, lock, pins)
+    pin = pins.get(opts.id)
+    if not isinstance(pin, dict) or set(pin) != {"digest", "files"}:
+        _refuse(
+            opts.id,
+            "<pin>",
+            "config/project.json playbook_copies.pins has no pin with digest and files for this id",
+        )
+    return _Settings(copies_dir, lock, pins, pin["digest"], pin["files"])
+
+
 def main(argv: Sequence[str] | None = None) -> ExitCode:
     """Run sync or check using only explicitly supplied paths and pins."""
     parser = _Parser(
@@ -694,19 +778,24 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
         subparser = commands.add_parser(command, add_help=False)
         subparser.add_argument("--help", "-h", action="store_true")
         subparser.add_argument("--root", type=Path, required=True)
-        subparser.add_argument("--copies-dir", required=True)
-        subparser.add_argument("--lock", required=True)
+        # These are required unless --config reads them; main() says which,
+        # because argparse cannot make a requirement depend on another flag.
+        subparser.add_argument("--copies-dir")
+        subparser.add_argument("--lock")
+        subparser.add_argument(
+            "--config",
+            action="store_true",
+            help="read the copies directory, the lock and the pins from the "
+            "playbook_copies block of config/project.json under --root",
+        )
         if command == "sync":
             subparser.add_argument("--vault", type=Path, required=True)
             subparser.add_argument("--id", required=True)
-            subparser.add_argument("--digest", required=True)
-            subparser.add_argument("--file", action="append", required=True)
+            subparser.add_argument("--digest")
+            subparser.add_argument("--file", action="append")
         else:
             subparser.add_argument(
-                "--pins",
-                type=Path,
-                required=True,
-                help="JSON mapping ids to digest and files",
+                "--pins", type=Path, help="JSON mapping ids to digest and files"
             )
     # argparse's built-in help ends the process; only the entry block may do so.
     arguments = list(argv) if argv is not None else None
@@ -736,21 +825,32 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
         if opts.help:
             commands.choices[opts.command].print_help()
             return ExitCode.SUCCESS
+        try:
+            settings = _settings(opts)
+        except config_loader.ConfigError as exc:
+            return report(
+                ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+                "playbook copies: the manifest cannot be used",
+                "; ".join(exc.lines),
+                "repair config/project.json, resolving any hunk, then rerun",
+            )
         if opts.command == "sync":
             sync(
                 vault=opts.vault,
                 playbook_id=opts.id,
-                pinned_digest=opts.digest,
-                pinned_files=opts.file,
+                pinned_digest=settings.digest,
+                pinned_files=settings.files,
                 root=opts.root,
-                copies_dir=opts.copies_dir,
-                lock_path=opts.lock,
+                copies_dir=settings.copies_dir,
+                lock_path=settings.lock,
             )
-            print(f"Synced {len(set(opts.file))} files of playbook {opts.id!r}.")
+            print(f"Synced {len(set(settings.files))} files of playbook {opts.id!r}.")
             return ExitCode.SUCCESS
-        pins = _json(opts.pins, "<pins>", str(opts.pins))
         result = check(
-            root=opts.root, copies_dir=opts.copies_dir, lock_path=opts.lock, pins=pins
+            root=opts.root,
+            copies_dir=settings.copies_dir,
+            lock_path=settings.lock,
+            pins=settings.pins,
         )
         if result.problems:
             return report(
