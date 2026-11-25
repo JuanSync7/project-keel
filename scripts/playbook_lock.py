@@ -23,6 +23,7 @@ __all__ = [
     "configured",
     "decode",
     "plain_relative",
+    "read_lock",
     "real_paths",
     "recorded_paths",
 ]
@@ -109,15 +110,21 @@ def decode(data: bytes, shown: str) -> Any:
         ) from exc
 
 
-def _on_disk(root: str, relpath: str, lock: str) -> None:
+def _chain(root: str, relpath: str, subject: str, leaf: str) -> bool:
     """Raise LockUnreadable unless each existing folder from *root* to
-    *relpath* is a real directory and an existing leaf is a regular file.
+    *relpath* is a real directory and an existing leaf is a regular file; False
+    when the path does not exist, True when it is sound.
 
-    A gate skips what the lock records, so a recorded link would take its
-    target, which may sit anywhere in the tree, out of the gate's reach, and a
-    recorded directory would take a whole tree. Everything is judged by lstat
-    and nothing is opened: opening a fifo blocks. A path that does not exist is
-    the copy check's finding, not this reader's."""
+    One rule for the lock and for each path it records, because a gate skips
+    what the lock records: a recorded link would take its target, which may sit
+    anywhere in the tree, out of the gate's reach, a recorded directory would
+    take a whole tree, and a lock under a linked folder is a lock the copy tool
+    refuses. Everything is judged by lstat and nothing is opened: opening a fifo
+    blocks. A path that does not exist is the copy check's finding, not this
+    reader's, so only "does not exist" ends the walk quietly; any other error
+    (a folder that cannot be searched) is a refusal, never "no lock".
+    *subject* names what is judged in a refusal; *leaf* says what the last
+    part must be."""
     current = root
     parts = relpath.split("/")
     for index, part in enumerate(parts):
@@ -125,55 +132,48 @@ def _on_disk(root: str, relpath: str, lock: str) -> None:
         try:
             mode = os.lstat(current).st_mode
         except FileNotFoundError:  # noqa: DROP001 -- a path not on disk is the copy check's finding and not a link, so the walk ends
-            return
+            return False
         except OSError as exc:
             raise LockUnreadable(
-                "%s: %r cannot be inspected (%s)"
-                % (lock, relpath, exc.strerror or type(exc).__name__)
+                "%s cannot be inspected (%s)"
+                % (subject, exc.strerror or type(exc).__name__)
             ) from exc
         if stat.S_ISLNK(mode):
-            raise LockUnreadable(
-                "%s records %r, which is or lies under a link" % (lock, relpath)
-            )
+            raise LockUnreadable("%s is or lies under a symlink" % subject)
         if index < len(parts) - 1 and not stat.S_ISDIR(mode):
             raise LockUnreadable(
-                "%s records %r, which lies under something that is not a directory"
-                % (lock, relpath)
+                "%s lies under something that is not a directory" % subject
             )
         if index == len(parts) - 1 and not stat.S_ISREG(mode):
-            raise LockUnreadable(
-                "%s records %r, which is not a regular file" % (lock, relpath)
-            )
+            raise LockUnreadable("%s is not a regular %s" % (subject, leaf))
+    return True
 
 
 def _hash(value: object) -> bool:
     return isinstance(value, str) and _HEX.match(value) is not None
 
 
-def recorded_paths(root: str) -> FrozenSet[str]:
-    """The root-relative paths the configured lock records, as a set; empty
-    when the lock file does not exist. Raises LockUnreadable for a lock that is
-    a link, is not a file, cannot be parsed, is not the shape
+def read_lock(root: str, copies_dir: str, lock: str) -> FrozenSet[str]:
+    """The root-relative paths the lock at *lock* records, as a set; empty when
+    the lock does not exist. The whole reading of a lock as one function of its
+    three inputs, so that no other reader can judge it differently.
+
+    Raises LockUnreadable for a lock that is not under real directories, is a
+    link or is not a file, cannot be inspected, read or parsed, is not the shape
     scripts/playbook_copies.py writes, records a path outside its playbook's
-    folder of the copies directory, or records a path that is or lies under a
-    link, and config_loader.ConfigError for a config it refuses."""
-    copies_dir, lock, _pins = configured(root)
-    full = os.path.join(root, lock)
-    # lstat before open: opening a fifo would hang, and a link is refused.
-    try:
-        mode = os.lstat(full).st_mode
-    except FileNotFoundError:  # noqa: DROP001 -- a project that has no lock records no copy
+    folder of *copies_dir*, or records a path that is or lies under a link or is
+    not a regular file."""
+    for path in (copies_dir, lock):
+        if not plain_relative(path):
+            raise LockUnreadable(
+                "the configured path %r is not a plain relative path" % (path,)
+            )
+    # A lock at an unsearchable place cannot be told from no lock by its
+    # absence, so the walk refuses it; lstat before open also keeps a fifo shut.
+    if not _chain(root, lock, "%s" % lock, "file"):
         return frozenset()
-    except OSError as exc:
-        raise LockUnreadable(
-            "%s cannot be inspected (%s)" % (lock, exc.strerror or type(exc).__name__)
-        ) from exc
-    if stat.S_ISLNK(mode):
-        raise LockUnreadable("%s is a link; the lock must be a plain file" % lock)
-    if not stat.S_ISREG(mode):
-        raise LockUnreadable("%s is not a regular file" % lock)
     try:
-        with open(full, "rb") as fh:
+        with open(os.path.join(root, lock), "rb") as fh:
             data = fh.read()
     # strerror and not the exception text: an OSError's text carries the
     # absolute path of the checkout.
@@ -215,8 +215,15 @@ def recorded_paths(root: str) -> FrozenSet[str]:
                 )
             found.add(path)
     for path in sorted(found):
-        _on_disk(root, path, lock)
+        _chain(root, path, "%s records %r, which" % (lock, path), "file")
     return frozenset(found)
+
+
+def recorded_paths(root: str) -> FrozenSet[str]:
+    """The paths the configured lock of *root* records (see read_lock); raises
+    config_loader.ConfigError for a config it refuses."""
+    copies_dir, lock, _pins = configured(root)
+    return read_lock(root, copies_dir, lock)
 
 
 def real_paths(root: str, recorded: FrozenSet[str]) -> FrozenSet[str]:

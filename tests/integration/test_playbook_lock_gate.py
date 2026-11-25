@@ -160,6 +160,45 @@ def _directory_lock(root):
     (root / _LOCK).mkdir()
 
 
+def _socket_leaf(root):
+    # A socket is bound by name from inside its folder: the path of a bind is
+    # short, and the sandbox may refuse it, which skips this one case only.
+    import socket
+
+    sock = socket.socket(socket.AF_UNIX)
+    previous = os.getcwd()
+    try:
+        os.chdir(str(root / _PATH).rsplit("/", 1)[0])
+        sock.bind("rules.md")
+    except PermissionError:
+        pytest.skip("the sandbox refuses to bind a Unix socket")
+    finally:
+        os.chdir(previous)
+        sock.close()
+
+
+def _move_lock(root, parent):
+    """Put the lock at state/lock.json, with *parent* making state what it is,
+    and declare that path in the manifest."""
+    config = root / "config" / "project.json"
+    value = json.loads(config.read_text(encoding="utf-8"))
+    value["playbook_copies"]["lock"] = "state/lock.json"
+    config.write_text(json.dumps(value), encoding="utf-8")
+    text = (root / _LOCK).read_text(encoding="utf-8")
+    (root / _LOCK).unlink()
+    parent(root, text)
+
+
+def _linked_folder_lock(root, text):
+    (root / "real-state").mkdir()
+    (root / "real-state" / "lock.json").write_text(text, encoding="utf-8")
+    (root / "state").symlink_to("real-state", target_is_directory=True)
+
+
+def _file_parent_lock(root, _text):
+    (root / "state").write_text("not a folder\n", encoding="utf-8")
+
+
 def _row_with_extra_key():
     row = json.loads(_row())
     row["unknown"] = 1
@@ -198,6 +237,16 @@ _CASES = {
     "path in another playbook's folder": (_text("playbooks/other/a.md"), None),
     "path with a dot-dot segment": (_text("playbooks/demo/../a.md"), None),
     "absolute path": (_text("/playbooks/demo/a.md"), None),
+    "recorded socket": (None, _swap_for(_socket_leaf)),
+    "row outside the copies directory": (
+        _text("scripts/main.py"),
+        _swap_for(lambda r: None),
+    ),
+    "lock under a linked folder": (None, lambda r: _move_lock(r, _linked_folder_lock)),
+    "lock whose parent is a plain file": (
+        None,
+        lambda r: _move_lock(r, _file_parent_lock),
+    ),
     "lock that is a list": ("[]", None),
     "extra row key": (_row_with_extra_key(), None),
 }
@@ -240,8 +289,9 @@ def _layer_gate(root, _out):
 
 
 def _copy_check(root, out):
+    copies_dir, lock, _ = pl.configured(str(root))
     found = pc.check(
-        root=root, copies_dir="playbooks", lock_path=_LOCK, pins=_PINS
+        root=root, copies_dir=copies_dir, lock_path=lock, pins=_PINS
     ).problems
     # The honest tree gives no finding (the control test), so one here is the
     # damage's.
@@ -274,6 +324,69 @@ def test_a_damaged_lock_ends_each_entry_point_in_its_own_refusal(
     assert str(root) not in message, "a refusal names an absolute path"
 
 
+def _reader_refuses(root):
+    try:
+        pl.recorded_paths(str(root))
+    except pl.LockUnreadable:  # noqa: DROP001 -- the refusal is the answer this helper returns
+        return True
+    return False
+
+
+def _inventory(root):
+    copies_dir, lock, _ = pl.configured(str(root))
+    return pc.inventory(root=root, copies_dir=copies_dir, lock_path=lock)
+
+
+@pytest.mark.parametrize("case", sorted(_CASES))
+def test_the_reader_refuses_a_lock_exactly_when_the_inventory_reports_a_problem(
+    tmp_path, case
+):
+    """The two read one lock by one rule on disk, so a lock the copy tool would
+    write is the one the reader accepts. A path that does not exist is the one
+    place they rightly differ: it is the copy check's finding, never the
+    reader's (no case here is about that)."""
+    root = _build(tmp_path, case)
+    with _deadline():
+        refused = _reader_refuses(root)
+        found = _inventory(root).problems
+    assert refused, "the reader accepted a damaged lock"
+    assert bool(found) == refused, found
+
+
+def _restore(path, mode):
+    path.chmod(mode)
+
+
+@pytest.mark.parametrize("folder", ["playbooks", "playbooks/demo"])
+def test_a_folder_that_cannot_be_searched_ends_every_reader_in_a_finding(
+    tmp_path, capsys, folder
+):
+    """A mode-0400 folder lists but cannot be searched, so every file system
+    call beneath it fails: the reader refuses, the inventory and the check
+    report it and the command line fails, none with a traceback or the checkout's
+    absolute path."""
+    if os.geteuid() == 0:
+        pytest.skip("root searches any folder, so no mode makes one unsearchable")
+    root = tmp_path / "proj"
+    root.mkdir()
+    _tree(root)
+    target = root / folder
+    target.chmod(0o400)
+    try:
+        with _deadline():
+            refused = _reader_refuses(root)
+            found = _inventory(root).problems
+            checked = pc.check(
+                root=root, copies_dir="playbooks", lock_path=_LOCK, pins=_PINS
+            ).problems
+            code = pc.main(["check", "--root", str(root), "--config"])
+    finally:
+        target.chmod(0o700)
+    text = " ".join(found + checked) + capsys.readouterr().err
+    assert refused and found and checked and code == ExitCode.FAILURE
+    assert str(root) not in text
+
+
 def test_the_control_tree_is_read_by_every_entry_point_without_a_refusal(
     tmp_path, monkeypatch
 ):
@@ -282,6 +395,7 @@ def test_the_control_tree_is_read_by_every_entry_point_without_a_refusal(
     root.mkdir()
     _tree(root)
     assert pl.recorded_paths(str(root)) == {_PATH}
+    assert _inventory(root).problems == ()
     assert layers.layer_findings(root)["files"] == 1
     result = pc.check(root=root, copies_dir="playbooks", lock_path=_LOCK, pins=_PINS)
     assert result.problems == () and result.files_compared == 1

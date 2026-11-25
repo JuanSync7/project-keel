@@ -77,6 +77,29 @@ def test_the_reader_follows_the_configured_directory_and_lock(tmp_path):
     assert playbook_lock.recorded_paths(str(tmp_path)) == {"vendor/pb/alpha/a.md"}
 
 
+def test_read_lock_is_the_reader_recorded_paths_is_built_on(root):
+    write_lock(root, lock_of(alpha=["playbooks/alpha/a.md"]))
+    assert playbook_lock.read_lock(
+        str(root), "playbooks", "playbooks/playbooks.lock.json"
+    ) == playbook_lock.recorded_paths(str(root))
+
+
+@pytest.mark.parametrize("copies_dir, lock", [("../x", "l.json"), ("p", "a//l.json")])
+def test_read_lock_refuses_a_path_that_is_not_plain_before_any_call(
+    root, copies_dir, lock
+):
+    with pytest.raises(playbook_lock.LockUnreadable):
+        playbook_lock.read_lock(str(root), copies_dir, lock)
+
+
+def test_a_lock_under_a_linked_folder_is_refused_while_an_absent_one_is_no_lock(root):
+    (root / "real").mkdir()
+    (root / "state").symlink_to("real", target_is_directory=True)
+    with pytest.raises(playbook_lock.LockUnreadable, match="state/l.json"):
+        playbook_lock.read_lock(str(root), "playbooks", "state/l.json")
+    assert playbook_lock.read_lock(str(root), "playbooks", "none/l.json") == frozenset()
+
+
 def test_the_configured_values_are_the_block_and_its_defaults(tmp_path):
     write_config(tmp_path, {})
     copies_dir, lock, pins = playbook_lock.configured(str(tmp_path))

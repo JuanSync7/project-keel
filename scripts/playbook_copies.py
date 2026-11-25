@@ -118,10 +118,16 @@ def _hash(value: object) -> bool:
 
 
 def _boundary(root: Path, playbook: str, *, allow_link: bool = False) -> Path:
-    if not allow_link and root.is_symlink():
-        _refuse(playbook, str(root), "root is a symlink")
-    if not root.is_dir():
-        _refuse(playbook, str(root), "root is not a real directory")
+    try:
+        if not allow_link and root.is_symlink():
+            _refuse(playbook, str(root), "root is a symlink")
+        if not root.is_dir():
+            _refuse(playbook, str(root), "root is not a real directory")
+    except OSError as exc:
+        # strerror: an OSError's own text would carry the path a second time.
+        raise CopyRefused(
+            _message(playbook, str(root), f"root cannot be inspected ({exc.strerror})")
+        ) from exc
     try:
         return root.resolve()
     except (OSError, RuntimeError) as exc:
@@ -628,25 +634,47 @@ def _walk_copies(
     for child in children:
         inspected += 1
         name = child.relative_to(boundary).as_posix()
-        if _is_label_link(child):
-            continue
-        mode = child.lstat().st_mode
-        if stat.S_ISLNK(mode) or stat.S_ISDIR(mode):
-            found, seen = _unrecorded(boundary, name, child.name, recorded)
-            problems.extend(found)
-            inspected += seen
-        elif stat.S_ISREG(mode) and (name == lock_name or child.name in _LABEL_FILES):
-            continue
-        else:
-            problems.append(
-                _message(
-                    "<copies>",
-                    name,
-                    "entry is not a playbook folder, the lock, a label file or the"
-                    " CLAUDE.md link, and the lock records it nowhere",
-                )
+        try:
+            found, seen = _classify(boundary, child, name, lock_name, recorded)
+        except OSError as exc:
+            # The root-relative name and strerror, never the exception's own
+            # text, which names the checkout.
+            found, seen = (
+                [
+                    _message(
+                        "<copies>",
+                        name,
+                        f"entry could not be inspected ({exc.strerror})",
+                    )
+                ],
+                0,
             )
+        problems.extend(found)
+        inspected += seen
     return problems, inspected
+
+
+def _classify(
+    boundary: Path, child: Path, name: str, lock_name: str, recorded: set[str]
+) -> tuple[list[str], int]:
+    """The findings for one direct entry of the copies directory and the
+    entries looked at below it. Raises OSError for a file system call that
+    fails, which the caller turns into a finding."""
+    if _is_label_link(child):
+        return [], 0
+    mode = child.lstat().st_mode
+    if stat.S_ISLNK(mode) or stat.S_ISDIR(mode):
+        return _unrecorded(boundary, name, child.name, recorded)
+    if stat.S_ISREG(mode) and (name == lock_name or child.name in _LABEL_FILES):
+        return [], 0
+    return [
+        _message(
+            "<copies>",
+            name,
+            "entry is not a playbook folder, the lock, a label file or the"
+            " CLAUDE.md link, and the lock records it nowhere",
+        )
+    ], 0
 
 
 def _owner(name: str, directory: str) -> str:
@@ -671,18 +699,51 @@ def inventory(*, root: Path, copies_dir: str, lock_path: str) -> Inventory:
         return Inventory((str(exc),), 0)
     problems: list[str] = []
     recorded: set[str] = set()
+    unreadable = _unreadable(boundary, directory, lock_name)
     try:
         lock = _path(boundary, lock_name, "<lock>")
-        if os.path.lexists(lock):
+        if _present(lock, lock_name):
             entries, lock_problems = _entries(
                 _json(lock, "<lock>", lock_name), lock_name
             )
             problems.extend(lock_problems)
             recorded = {name for entry in entries.values() for name in entry.files}
     except CopyRefused as exc:
-        problems.append(str(exc))
+        # The reader's finding is the same fact told once, in its own words.
+        if unreadable is None:
+            problems.append(str(exc))
+    if unreadable is not None:
+        problems.insert(0, unreadable)
     found, inspected = _walk_copies(boundary, directory, lock_name, recorded)
     return Inventory((*problems, *found), inspected)
+
+
+def _unreadable(boundary: Path, directory: str, lock_name: str) -> str | None:
+    """The finding for a lock the one reader (playbook_lock.read_lock) refuses,
+    or None. The reader judges the lock and every path it records by one rule on
+    disk, so this tool and the gates that skip a recorded copy cannot disagree
+    on what a lock is; what the reader does not return, the hashes, is read
+    here."""
+    try:
+        playbook_lock.read_lock(str(boundary), directory, lock_name)
+    except playbook_lock.LockUnreadable as exc:
+        return _message("<lock>", lock_name, str(exc))
+    return None
+
+
+def _present(path: Path, shown: str) -> bool:
+    """True when *path* exists. Only "does not exist" is False: any other
+    error, such as a folder that cannot be searched, is a refusal and never
+    "no lock"."""
+    try:
+        path.lstat()
+    except FileNotFoundError:  # noqa: DROP001 -- an absent lock records nothing; every other error is raised below
+        return False
+    except OSError as exc:
+        raise CopyRefused(
+            _message("<lock>", shown, f"cannot be inspected ({exc.strerror})")
+        ) from exc
+    return True
 
 
 def _check_pin(
@@ -757,8 +818,10 @@ def check(
         return CheckResult((*problems, str(exc)), 0, 0)
     entries: dict[str, _Entry] = {}
     lock_name = lock_path
+    unreadable: str | None = None
     try:
         lock_name = _relative(lock_path, "<lock>")
+        unreadable = _unreadable(boundary, directory, lock_name)
         lock = _path(boundary, lock_name, "<lock>")
         value = _json(lock, "<lock>", lock_name)
         entries, lock_problems = _entries(value, lock_name)
@@ -766,7 +829,11 @@ def check(
         if isinstance(value, dict) and value.get("playbooks") == {}:
             problems.append(_message("<lock>", lock_name, "lock records no playbook"))
     except CopyRefused as exc:
-        problems.append(str(exc))
+        # The reader's finding is the same fact told once, in its own words.
+        if unreadable is None:
+            problems.append(str(exc))
+    if unreadable is not None:
+        problems.append(unreadable)
     files_compared = 0
     compared_playbooks: set[str] = set()
     for playbook in sorted(set(valid_pins) | set(entries)):
@@ -987,6 +1054,15 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
             "playbook operation refused",
             str(exc),
             "correct the named input and run again",
+        )
+    except OSError as exc:
+        # A call outside every finding above, such as the root's own parent:
+        # strerror only, because the exception's text names the checkout.
+        return report(
+            ExitCode.USAGE,
+            "playbook operation refused",
+            f"a file system call failed ({exc.strerror})",
+            "give --root a directory this account can search, then run again",
         )
 
 
