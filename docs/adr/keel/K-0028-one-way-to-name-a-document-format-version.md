@@ -79,8 +79,10 @@ no way to say which files it left behind.
 
 ## Scope cuts
 
-- Python docstring headers, tool specs, the agent surface, config keys and the
-  `playbooks/` folder are not stamped by this slice.
+- Python docstring headers, config keys and the `playbooks/` folder are not
+  stamped by this slice. A tool spec (`agents/tools/*.tool.md`) and the agent
+  surface (`AGENT.md`) keep their own body formats unchanged, and their document
+  frontmatter carries the stamp like any governed document.
 - keel's JSON records keep their own two keys (a path and a version) until
   a later decision rules on them.
 - Nothing checks that `schema` is the first key; `stamp_docs.py` writes it
