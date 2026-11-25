@@ -63,6 +63,14 @@ The owner then handed the three decisions that were open to the run, and the las
 - The vault's path is an argument of the sync and never a configured value, so no host path enters the tree.
 - The gate fails when no playbook is pinned or the lock file records no copy, because a check of nothing is not a pass. S1's branch therefore lands with the first real sync and not before it.
 
+### What each landing leaves out
+
+- CMP-29.S2 lands without the automatic stamp-line rule. A project that edited a document's first frontmatter key gets a conflict at the stamp line on update and resolves it by hand, as ADR K-0028 says. The rule is queued as row 212; the cases that pin today's behaviour are in `tests/integration/test_stamp_conflicts.py` and `tests/integration/test_copier_doc_stamp.py`.
+- The limits of the date rule, the notes of the S2 review, the quoted spelling of other keys and the byte-order mark are queued as rows 213, 214, 218 and 219.
+- CMP-29.S1 lands without `check-playbook-copies` in `check-all`. The wiring waits on the branch `keel-cmp29-full2` until the first playbook pin exists, because `check-all` is red with no pin. The wiring touches `Makefile`, `docs/guides/deterministic-checks.md`, `docs/guides/limits-and-troubleshooting.md`, the fragment `docs/reference/features.d/02-checker-scripts/000014-scripts%2Fplaybook_copies.py.part`, `docs/reference/features.md` and `src/backend/showcase/_data.py`.
+- The S1 wording gap, the end-to-end case for a generated project, the copied runner scripts that no gate reads and a copies directory inside `tests.cache_dir` are queued as rows 215, 216, 217 and 220.
+- ADRs K-0028 and K-0029 are proposed, not accepted. Each stays proposed until the owner accepts it.
+
 ### What waits for the owner
 
 - **The card edit in the vault.** The cards of the `review` and `agent` playbooks reveal no file today, and a sync copies only a revealed file. Only the vault's owner adds a file to a card. The proposed lists are every file of each playbook except its card: 11 files of `review` and 9 files of `agent`. S1 copies no vault file before the owner edits the two cards and confirms the lists by name and count.
