@@ -105,9 +105,10 @@ by hand escape every gate.
 
 ## Consequences
 
-- A project that pins no playbook has a red `make check-all` by design. The
-  effect-proof sweep excuses the target by name through
-  `make_targets.effect_proof_skip`, with that reason.
+- Once `check-playbook-copies` joins `check-all`, a project that pins no
+  playbook has a red `make check-all` by design; until then only the target
+  itself is red with no pin. The effect-proof sweep excuses the target by name
+  through `make_targets.effect_proof_skip`, with that reason.
 - `playbooks/README.md` lists its members in a roster that is empty in the
   template. After the first sync the lock and the copy folders are members, and
   the project adds their rows.

@@ -1682,9 +1682,10 @@ edits them: `scripts/playbook_copies.py sync` writes them and the lock
   writes any, and a second run with the copies right changes no byte.
 - **Check.** `make check-playbook-copies` is `[local]`, reads no vault and
   fails when a recorded file differs, is missing or is not pinned, and when no
-  pin is configured at all. It joins `make check-all`, so a project that has
-  not pinned a playbook is red until it does; a project that keeps no copies
-  removes the target from its own `check-all`.
+  pin is configured at all. `make check-all` does not run it yet: the target
+  joins `check-all` with the first pinned playbook, because a project that has
+  not pinned one is red under it; a project that keeps no copies then removes
+  the target from its own `check-all`.
 - **What a recorded copy is excused from.** The skip is keyed to the lock's
   records, never to the `playbooks/` prefix. The exit-code gate, the
   import-layer gate, `restamp_docs` and `stamp_docs` leave a recorded file
