@@ -6,7 +6,7 @@ layer: n/a
 status: proposed
 owner: TBD
 tags: [adr, gate, template, vault, playbooks]
-summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. The other whole-tree gates still judge a copy, and the code-root gates never read playbooks/. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
+summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. The other whole-tree gates still judge a copy, and the code-root gates never read playbooks/, so the copy inventory is what finds an unrecorded file there. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
 id: docs-adr-0029-playbook-copies-are-skipped-by-lock-record-not-by-path
 created: 2026-11-25
 updated: 2026-11-25
@@ -53,14 +53,23 @@ by hand escape every gate.
     (above). The others stay on it: the child-environment gate (check_X), the
     swallowed-error and committed-secret gates, and the `check_structure`
     walks. A copy that fails one of them is a finding for the vault, and the
-    sync does not hide it.
+    sync does not hide it. A walk judges a copy unless a folder on its path is
+    one the walk leaves out (`check_structure.IGNORE_DIRS`, for example `build`
+    or `.venv`), so the sync and the inventory refuse a recorded path under such
+    a folder, and `_left_out_folder` in `scripts/playbook_copies.py` is the one
+    place that names the rule.
   - Code-root gates never read `playbooks/`: the CODE_ROOTS checks in
     `scripts/check_structure.py`, `config_reads.roots`, the ruff roots
     (`PY_ROOTS`) in the Makefile and the mypy file list in `pyproject.toml`.
-    This is safe because the import-layer gate has no layer for `playbooks/`: a
-    file there that the lock does not record is reported as having no prefix.
-    `test_a_clean_file_the_lock_does_not_record_is_judged_by_the_layer_gate` in
-    `tests/integration/test_import_layers_gate.py` pins it.
+    What keeps an unrecorded file from hiding under `playbooks/` is the
+    inventory, `playbook_copies.inventory`, which reports any entry of the
+    copies directory that the lock does not record, whatever its name or suffix;
+    `tests/integration/test_playbook_inventory_gate.py` runs it on the real tree.
+    The import-layer gate also reports an unrecorded `*.py` its walk reaches
+    (`test_a_clean_file_the_lock_does_not_record_is_judged_by_the_layer_gate` in
+    `tests/integration/test_import_layers_gate.py` pins that), but it is not the
+    reason. Until `check-playbook-copies` joins `check-all`, the inventory gate
+    test is what runs in the suite.
   - Limitation: a copy that carries governed document frontmatter is still
     judged by check_A and `scripts/jobs/review_docs.py` and is not rewritten by
     the jobs, so it would be red. None of the first files does; the fix belongs

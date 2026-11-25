@@ -2,7 +2,7 @@
 title: Copy published playbook files and verify their locked bytes
 kind: script
 layer: n/a
-summary: Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault.
+summary: Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no entry, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_playbook_copies.py
