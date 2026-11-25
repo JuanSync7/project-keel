@@ -21,13 +21,13 @@ canonical: true
 Byte-exact copies of the playbook files a project pins from a vault checkout.
 One folder holds the copies of one playbook, and `playbooks.lock.json` records
 every copied file with its sha256. Nothing here is written by hand: the sync
-(`make sync-playbook-copies VAULT=<path>`) is the only writer, and a copy edited in
+(`make sync-playbook-copies VAULT=<path> PLAYBOOK=<id>`) is the only writer, and a copy edited in
 place is a finding of `make check-playbook-copies`, not a local variant.
 
 The lock is also what lets two gates leave a copy alone: the exit-code gate and
 the import-layer gate skip a path the lock records, never a path under this
-folder's name. Every other gate holds a copy to the same rules as any other
-file. [ADR-K-0029](../docs/adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)
+folder's name. Whole-tree gates other than those two hold a copy to the same
+rules as any other file, and the code-root gates never read this folder. [ADR-K-0029](../docs/adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)
 records the list.
 
 ## What ships here

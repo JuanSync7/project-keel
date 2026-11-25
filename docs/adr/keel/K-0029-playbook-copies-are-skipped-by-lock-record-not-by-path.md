@@ -6,7 +6,7 @@ layer: n/a
 status: proposed
 owner: TBD
 tags: [adr, gate, template, vault, playbooks]
-summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. Every other gate still judges a copy. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
+summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. The other whole-tree gates still judge a copy, and the code-root gates never read playbooks/. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
 id: docs-adr-0029-playbook-copies-are-skipped-by-lock-record-not-by-path
 created: 2026-11-25
 updated: 2026-11-25
@@ -48,10 +48,23 @@ by hand escape every gate.
   - `scripts/jobs/stamp_docs.py`, which would add the format stamp.
   Each is pinned from both sides: the recorded file is skipped and an unrecorded
   neighbour in the same folder is judged.
-- **No other gate is skipped.** The child-environment gate (check_X), the
-  swallowed-error, banned-API and committed-secret gates, `is_governed` and
-  `check_structure` see a copy as they see any file. A copy that fails one of
-  them is a finding for the vault, and the sync does not hide it.
+- **Other gates are listed by how they select files.**
+  - Whole-tree walks judge the copies folder. Two of them skip a recorded copy
+    (above). The others stay on it: the child-environment gate (check_X), the
+    swallowed-error and committed-secret gates, and the `check_structure`
+    walks. A copy that fails one of them is a finding for the vault, and the
+    sync does not hide it.
+  - Code-root gates never read `playbooks/`: the CODE_ROOTS checks in
+    `scripts/check_structure.py`, `config_reads.roots`, the ruff roots
+    (`PY_ROOTS`) in the Makefile and the mypy file list in `pyproject.toml`.
+    This is safe because the import-layer gate has no layer for `playbooks/`: a
+    file there that the lock does not record is reported as having no prefix.
+    `test_a_clean_file_the_lock_does_not_record_is_judged_by_the_layer_gate` in
+    `tests/integration/test_import_layers_gate.py` pins it.
+  - Limitation: a copy that carries governed document frontmatter is still
+    judged by check_A and `scripts/jobs/review_docs.py` and is not rewritten by
+    the jobs, so it would be red. None of the first files does; the fix belongs
+    to a later slice.
 - **An unreadable lock fails closed in the rewriters.** A lock that is not valid
   JSON or names another schema stops both rewriters with a usage failure and
   writes nothing. No manifest at all means no copies, which is the template's
@@ -85,7 +98,7 @@ by hand escape every gate.
 - No lock file is committed by this change; the first sync writes it.
 - Only one playbook at a time is synced (`PLAYBOOK=`); a sync of every pin in
   one run is not built.
-- A gate beyond the four above stays on the copies until the owner rules.
+- A whole-tree gate beyond the two above stays on the copies until the owner rules.
 
 ## Open question for the owner
 
@@ -94,3 +107,9 @@ check script, and keel ships its tree to every generated project. Decide
 whether a copied script is exempt from section 9, ships only in the template
 repository, or is refused at the sync. Until the owner rules, the sync copies
 only the files a published card reveals, and the exception is not recorded.
+
+A second question: check_X stays on the copies. Each of the two first
+playbooks carries a `checks/run_all.py` that starts a child process with no
+`env=`, so check_X is red on those two files. The owner chooses (a) the vault
+runner stops starting a child, which is recommended, (b) the two files are left
+off the vault card, or (c) keel records an exception.
