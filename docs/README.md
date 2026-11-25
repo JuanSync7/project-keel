@@ -11,7 +11,7 @@ tags: []
 summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-11-25
 visibility: internal
 canonical: true
 ---
@@ -155,6 +155,7 @@ through index links as well as the descriptive rosters.
 - [ADR-K-0025: a committed secret meets a keyed gate and a scanner, and a missing scanner fails closed](adr/keel/K-0025-committed-secrets-keyed-gate-and-scanner.md)
 - [ADR-K-0026: an agent edit cannot reach the code that judges it](adr/keel/K-0026-agent-edits-cannot-reach-the-judge.md)
 - [ADR-K-0027: a generated project's own code warns until a hard date, from a record that only shrinks](adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md)
+- [ADR-K-0028: a governed document names its format version as one family/n value, and check_A holds the set of versions it knows](adr/keel/K-0028-one-way-to-name-a-document-format-version.md)
 - [Template ADRs](adr/keel/README.md)
 
 ## Template maintainer records

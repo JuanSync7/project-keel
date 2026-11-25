@@ -816,6 +816,59 @@ def test_the_stamp_resolver_runs_after_the_merge_and_just_before_the_restamp():
     assert sum("resolve_stamp_conflicts.py" in c for c, _ in entries) == 1
 
 
+def _stamp_order_fault(entries):
+    """Name what is wrong with the order of the document-stamp migrations, or
+    return None. The stamp must follow every migration that changes which
+    documents exist (the `rm` entries, keep_edited_retired, declare_no_app) and
+    precede the resolver and the restamp: before the resolver so a stamp-only
+    conflict is not made one, before the restamp so the stamped documents are
+    dated."""
+    names = [c for c, _ in entries]
+    hits = [i for i, c in enumerate(names) if "scripts/jobs/stamp_docs.py" in c]
+    if len(hits) != 1:
+        return "stamp_docs.py appears %d times, want 1" % len(hits)
+    at = hits[0]
+    if entries[at][1] != "\"{{ _stage == 'after' }}\"":
+        return "stamp_docs.py is not an after-stage migration: %s" % entries[at][1]
+    for earlier in ("keep_edited_retired.py", "declare_no_app.py"):
+        idx = [i for i, c in enumerate(names) if earlier in c]
+        if not idx or max(idx) > at:
+            return "stamp_docs.py runs before %s" % earlier
+    for later in ("resolve_stamp_conflicts.py", "restamp_docs.py"):
+        idx = [i for i, c in enumerate(names) if later in c]
+        if not idx or min(idx) < at:
+            return "stamp_docs.py runs after %s" % later
+    return None
+
+
+def test_the_document_stamp_runs_after_the_retirements_and_before_the_resolver():
+    """An edited retired document copier put back must be stamped, and a stamp
+    written before keep_edited_retired restores it would be lost with the file."""
+    entries = _migrations(_yaml_keys_and_values((_ROOT / "copier.yml").read_text()))
+    assert _stamp_order_fault(entries) is None, _stamp_order_fault(entries)
+
+
+def test_a_reordered_stamp_migration_is_named_not_passed():
+    """The order check can fail: each constructed reordering is refused with
+    its own reason, so a green pin is not a pass over nothing."""
+    when = "\"{{ _stage == 'after' }}\""
+    good = [
+        ("scripts/jobs/keep_edited_retired.py", when),
+        ("scripts/jobs/declare_no_app.py", when),
+        ("scripts/jobs/stamp_docs.py", when),
+        ("scripts/jobs/resolve_stamp_conflicts.py", when),
+        ("scripts/jobs/restamp_docs.py", when),
+    ]
+    assert _stamp_order_fault(good) is None
+    stamp = good[2]
+    first = [stamp] + good[:2] + good[3:]
+    assert "before keep_edited_retired" in _stamp_order_fault(first)
+    late = good[:2] + good[3:] + [stamp]
+    assert "after resolve_stamp_conflicts" in _stamp_order_fault(late)
+    assert "appears 0" in _stamp_order_fault(good[:2] + good[3:])
+    assert "not an after-stage" in _stamp_order_fault(good[:2] + [(stamp[0], "x")] + good[3:])
+
+
 def test_declared_copier_floor_covers_every_feature_the_template_uses():
     """`_min_copier_version` must be >= the newest copier feature copier.yml relies
     on. A floor that admits a copier which then crashes is worse than no floor: the
