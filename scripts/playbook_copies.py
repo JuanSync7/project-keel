@@ -73,15 +73,14 @@ def _relative(
     value: object, playbook: object, *, plain: bool = False, label: str = "path"
 ) -> str:
     reason = f"{label} must be a plain relative path inside root"
-    if not isinstance(value, str) or not value or "\\" in value:
+    # The one predicate the lock reader also applies, so the two cannot drift.
+    if not playbook_lock.plain_relative(value):
+        if isinstance(value, str) and "\x00" in value:
+            _refuse(playbook, value, "expected a relative path inside root without NUL")
         _refuse(playbook, value, reason)
-    parts = value.split("/")
-    if any(part in ("", ".", "..") for part in parts):
+    assert isinstance(value, str)
+    if plain and any(_PART.fullmatch(part) is None for part in value.split("/")):
         _refuse(playbook, value, reason)
-    if plain and any(_PART.fullmatch(part) is None for part in parts):
-        _refuse(playbook, value, reason)
-    if "\x00" in value:
-        _refuse(playbook, value, "expected a relative path inside root without NUL")
     return value
 
 
@@ -156,6 +155,10 @@ def _single_name(path: Path, playbook: str, relative: str) -> None:
 
 def _read(path: Path, playbook: str, shown: str) -> bytes:
     try:
+        # Judged before it is opened: opening a fifo blocks, so the run would
+        # hang instead of refusing.
+        if not stat.S_ISREG(path.stat().st_mode):
+            _refuse(playbook, shown, "expected a regular file")
         return path.read_bytes()
     except OSError as exc:
         raise CopyRefused(
@@ -164,19 +167,10 @@ def _read(path: Path, playbook: str, shown: str) -> bytes:
 
 
 def _json(path: Path, playbook: str, shown: str) -> Any:
-    data = _read(path, playbook, shown)
     try:
-        return json.loads(data.decode("utf-8"))
-    # RecursionError: the decoder recurses once per nesting level, so a file of
-    # nothing but opening brackets would otherwise end the run in a traceback.
-    except (json.JSONDecodeError, UnicodeError, RecursionError) as exc:
-        raise CopyRefused(
-            _message(
-                playbook,
-                shown,
-                "file is not valid UTF-8 JSON, or nests too deep to read",
-            )
-        ) from exc
+        return playbook_lock.decode(_read(path, playbook, shown), shown)
+    except playbook_lock.LockUnreadable as exc:
+        raise CopyRefused(_message(playbook, shown, str(exc))) from exc
 
 
 def _pin(playbook: str, digest: object, files: object) -> tuple[str, list[str]]:

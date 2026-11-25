@@ -241,3 +241,45 @@ def test_the_refusal_of_a_lock_that_cannot_be_opened_names_no_absolute_path(root
     message = str(caught.value)
     assert str(root) not in message
     assert "playbooks/playbooks.lock.json" in message
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "playbooks/a" + chr(0) + ".md",
+        "playbooks/a" + chr(0xD800) + ".md",
+        "playbooks/a" + chr(0xDC80) + ".md",
+        "playbooks/a\\b.md",
+        "playbooks//a.md",
+        "playbooks/./a.md",
+        "playbooks/../a.md",
+        "",
+        7,
+        None,
+    ],
+    ids=repr,
+)
+def test_the_path_predicate_refuses_before_any_file_system_call(path):
+    assert playbook_lock.plain_relative(path) is False
+
+
+def test_the_path_predicate_accepts_a_plain_relative_path():
+    assert playbook_lock.plain_relative("playbooks/demo/a.md") is True
+    assert playbook_lock.plain_relative("playbooks/demo/caf" + chr(0xE9) + ".md")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"\xff", b'{"a": 1, "a": 2}', b'[{"a": 1, "a": 2}]', b"[" * 2000 + b"]" * 2000],
+    ids=["not UTF-8", "twice", "twice, nested", "too deep"],
+)
+def test_the_strict_decode_refuses_with_the_readers_own_exception(data):
+    with pytest.raises(playbook_lock.LockUnreadable) as caught:
+        playbook_lock.decode(data, "the.lock")
+    assert "the.lock" in str(caught.value)
+
+
+def test_the_strict_decode_returns_the_value_of_valid_json():
+    assert playbook_lock.decode(b'{"a": [1, {"b": null}]}', "x") == {
+        "a": [1, {"b": None}]
+    }

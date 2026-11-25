@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import sys
 from pathlib import Path
 
@@ -779,6 +780,55 @@ def test_cli_check_reports_findings_with_failure_exit(example, tmp_path, capsys)
     )
     assert code is ExitCode.FAILURE
     assert "missing" in capsys.readouterr().err
+
+
+def test_cli_check_refuses_a_pins_file_that_is_a_fifo_without_opening_it(
+    example, tmp_path, capsys
+):
+    pins = tmp_path / "pins.json"
+    os.mkfifo(str(pins))
+    # An alarm turns a blocking open into a failure instead of a stuck run.
+    signal.signal(signal.SIGALRM, lambda *_: pytest.fail("the pins file was opened"))
+    signal.alarm(10)
+    try:
+        code = copies.main(
+            [
+                "check",
+                "--pins",
+                str(pins),
+                "--root",
+                str(example.root),
+                "--copies-dir",
+                example.copies_dir,
+                "--lock",
+                example.lock_path,
+            ]
+        )
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+    assert code is ExitCode.USAGE
+    assert "regular file" in capsys.readouterr().err
+
+
+def test_cli_check_refuses_a_pins_file_that_repeats_a_member(example, tmp_path, capsys):
+    pins = tmp_path / "pins.json"
+    pins.write_text('{"alpha": {}, "alpha": {}}', encoding="utf-8")
+    code = copies.main(
+        [
+            "check",
+            "--pins",
+            str(pins),
+            "--root",
+            str(example.root),
+            "--copies-dir",
+            example.copies_dir,
+            "--lock",
+            example.lock_path,
+        ]
+    )
+    assert code is ExitCode.USAGE
+    assert "twice" in capsys.readouterr().err
 
 
 def test_cli_sync_reports_refusal_with_usage_exit(example, capsys):

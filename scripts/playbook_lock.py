@@ -2,7 +2,7 @@
 title: Read the paths a playbook lock records
 kind: script
 layer: n/a
-summary: The one reader of the playbook lock file for every gate and job that must leave a recorded copy alone, and of the `playbook_copies` block of config/project.json. It reads no vault and ends no process; stdlib-only and 3.6-safe because copier runs the document jobs under its own interpreter in a generated project, which scripts/playbook_copies.py cannot do.
+summary: The one reader of the playbook lock file for every gate and job that must leave a recorded copy alone, and of the `playbook_copies` block of config/project.json. It also holds the strict JSON decode and the plain-relative-path predicate that scripts/playbook_copies.py shares, so the two cannot judge a lock differently. It reads no vault and ends no process; stdlib-only and 3.6-safe because copier runs the document jobs under its own interpreter in a generated project, which scripts/playbook_copies.py cannot do.
 effect: read-only
 """
 
@@ -13,7 +13,7 @@ import json
 import os
 import re
 import stat
-from typing import Any, Dict, FrozenSet, Tuple
+from typing import Any, Dict, FrozenSet, List, Tuple
 
 import config_loader
 
@@ -21,6 +21,8 @@ __all__ = [
     "LOCK_SCHEMA",
     "LockUnreadable",
     "configured",
+    "decode",
+    "plain_relative",
     "real_paths",
     "recorded_paths",
 ]
@@ -56,25 +58,69 @@ def configured(root: str) -> Tuple[str, str, Dict[str, Any]]:
     return values[_KEYS[0]], values[_KEYS[1]], values[_KEYS[2]]
 
 
+def plain_relative(path: object) -> bool:
+    """True for a str that is a plain relative path and nothing else: no NUL,
+    strictly encodable as UTF-8, no backslash, no empty, "." or ".." segment.
+
+    This runs before any file system call, in the lock reader and in
+    scripts/playbook_copies.py alike. The strict encoding is the point for a
+    lone surrogate: U+D800 makes a call raise, but U+DC80 to U+DCFF is what the
+    interpreter hands back for an undecodable byte and a call accepts it, so
+    catching the error at the call would let the second range through."""
+    if not isinstance(path, str) or not path or "\\" in path or "\x00" in path:
+        return False
+    try:
+        path.encode("utf-8")
+    except UnicodeEncodeError:  # noqa: DROP001 -- a path that cannot be encoded is the refusal this predicate returns
+        return False
+    return not any(part in ("", ".", "..") for part in path.split("/"))
+
+
 def _inside(path: object, copies_dir: str) -> bool:
     # The prefix is the whole rule: a recorded path is skipped by a gate, so a
     # stray entry must never name a file outside the copies directory.
-    if not isinstance(path, str) or "\\" in path:
-        return False
-    parts = path.split("/")
-    if any(part in ("", ".", "..") for part in parts):
-        return False
-    return path.startswith(copies_dir.rstrip("/") + "/")
+    return plain_relative(path) and str(path).startswith(copies_dir.rstrip("/") + "/")
 
 
-def _no_link(root: str, relpath: str, lock: str) -> None:
-    """Raise LockUnreadable when *relpath* or a folder above it is a link.
+def _no_duplicate(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
+    # json keeps the last of two equal member names, so the first would vanish
+    # from a file a reviewer read.
+    found = {}  # type: Dict[str, Any]
+    for key, value in pairs:
+        if key in found:
+            raise ValueError("a member name appears twice")
+        found[key] = value
+    return found
+
+
+def decode(data: bytes, shown: str) -> Any:
+    """The JSON value of *data*, read strictly: UTF-8 only, a member name that
+    appears twice at any depth refused, and nesting past the decoder's limit
+    refused. Raises LockUnreadable naming *shown*, never another exception."""
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=_no_duplicate)
+    # RecursionError: the decoder recurses once per nesting level, so a file of
+    # nothing but opening brackets would otherwise end the run in a traceback.
+    except RecursionError as exc:
+        raise LockUnreadable("%s nests too deep to read" % shown) from exc
+    except ValueError as exc:  # JSONDecodeError and UnicodeError are ValueErrors
+        raise LockUnreadable(
+            "%s cannot be read as UTF-8 JSON (%s)" % (shown, exc)
+        ) from exc
+
+
+def _on_disk(root: str, relpath: str, lock: str) -> None:
+    """Raise LockUnreadable unless each existing folder from *root* to
+    *relpath* is a real directory and an existing leaf is a regular file.
 
     A gate skips what the lock records, so a recorded link would take its
-    target, which may sit anywhere in the tree, out of the gate's reach. A path
-    that does not exist is the copy check's finding, not this reader's."""
+    target, which may sit anywhere in the tree, out of the gate's reach, and a
+    recorded directory would take a whole tree. Everything is judged by lstat
+    and nothing is opened: opening a fifo blocks. A path that does not exist is
+    the copy check's finding, not this reader's."""
     current = root
-    for part in relpath.split("/"):
+    parts = relpath.split("/")
+    for index, part in enumerate(parts):
         current = os.path.join(current, part)
         try:
             mode = os.lstat(current).st_mode
@@ -88,6 +134,15 @@ def _no_link(root: str, relpath: str, lock: str) -> None:
         if stat.S_ISLNK(mode):
             raise LockUnreadable(
                 "%s records %r, which is or lies under a link" % (lock, relpath)
+            )
+        if index < len(parts) - 1 and not stat.S_ISDIR(mode):
+            raise LockUnreadable(
+                "%s records %r, which lies under something that is not a directory"
+                % (lock, relpath)
+            )
+        if index == len(parts) - 1 and not stat.S_ISREG(mode):
+            raise LockUnreadable(
+                "%s records %r, which is not a regular file" % (lock, relpath)
             )
 
 
@@ -104,21 +159,29 @@ def recorded_paths(root: str) -> FrozenSet[str]:
     link, and config_loader.ConfigError for a config it refuses."""
     copies_dir, lock, _pins = configured(root)
     full = os.path.join(root, lock)
-    if os.path.islink(full):
-        raise LockUnreadable("%s is a link; the lock must be a plain file" % lock)
-    if not os.path.lexists(full):
+    # lstat before open: opening a fifo would hang, and a link is refused.
+    try:
+        mode = os.lstat(full).st_mode
+    except FileNotFoundError:  # noqa: DROP001 -- a project that has no lock records no copy
         return frozenset()
+    except OSError as exc:
+        raise LockUnreadable(
+            "%s cannot be inspected (%s)" % (lock, exc.strerror or type(exc).__name__)
+        ) from exc
+    if stat.S_ISLNK(mode):
+        raise LockUnreadable("%s is a link; the lock must be a plain file" % lock)
+    if not stat.S_ISREG(mode):
+        raise LockUnreadable("%s is not a regular file" % lock)
     try:
         with open(full, "rb") as fh:
-            value = json.loads(fh.read().decode("utf-8"))
+            data = fh.read()
     # strerror and not the exception text: an OSError's text carries the
     # absolute path of the checkout.
     except OSError as exc:
         raise LockUnreadable(
             "%s cannot be read (%s)" % (lock, exc.strerror or type(exc).__name__)
         ) from exc
-    except ValueError as exc:
-        raise LockUnreadable("%s cannot be read as JSON (%s)" % (lock, exc)) from exc
+    value = decode(data, lock)
     if not isinstance(value, dict) or value.get("schema") != LOCK_SCHEMA:
         raise LockUnreadable("%s is not a %s lock" % (lock, LOCK_SCHEMA))
     rows = value.get("playbooks")
@@ -152,7 +215,7 @@ def recorded_paths(root: str) -> FrozenSet[str]:
                 )
             found.add(path)
     for path in sorted(found):
-        _no_link(root, path, lock)
+        _on_disk(root, path, lock)
     return frozenset(found)
 
 
