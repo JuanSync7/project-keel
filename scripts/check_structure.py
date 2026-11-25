@@ -694,7 +694,9 @@ def _check_doc_stamp(path, fm):
             )
         )
     elif not (
-        version.isdigit()
+        # Not str.isdigit(): it is true of digits int() refuses, a superscript two.
+        version != ""
+        and all(c in "0123456789" for c in version)
         and str(int(version)) == version
         and int(version) in KNOWN_DOC_VERSIONS
     ):

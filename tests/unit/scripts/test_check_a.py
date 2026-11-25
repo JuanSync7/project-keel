@@ -709,3 +709,11 @@ def test_a_stamp_with_no_slash_is_not_a_family_and_version(repo):
     cs.check_frontmatter(str(_doc(repo / "a.md", "stable", schema="keel-doc")), {})
     errs = _schema_errors()
     assert len(errs) == 1 and "family/n" in errs[0], cs.errors
+
+
+def test_a_version_of_a_superscript_digit_is_an_unknown_version_not_a_crash(repo):
+    """str.isdigit() is true of a superscript digit that int() refuses; the
+    check judges the version text, whatever characters it holds."""
+    cs._check_doc_stamp("README.md", {"schema": "keel-doc/" + chr(0xB2)})
+    errs = _schema_errors()
+    assert len(errs) == 1 and "unknown version" in errs[0], cs.errors
