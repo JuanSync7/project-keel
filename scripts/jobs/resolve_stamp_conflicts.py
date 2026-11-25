@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-title: resolve_stamp_conflicts — resolves a copier conflict whose only hunk is a document's updated: stamp
+title: resolve_stamp_conflicts — resolves a copier conflict that is only a document's updated: stamp or the template's stamp insert beside an edited first key
 kind: script
 layer: n/a
-summary: Copier's `after` migration on update, run after every other migration but before the restamp, which stays last. copier's inline update leaves a document conflicted when the project and the template both moved its frontmatter `updated:` value since the project's `_commit` (projects generated before every render was fresh on arrival, and renders that straddled midnight with no SOURCE_DATE_EPOCH: 95 of bedrock-platform's 111 conflicts, measured). `updated:` means touched and both sides touched it, so such a conflict has one right answer: the later date. This job reads `git ls-files -u` (through review_docs' `git_argv`) and, for each unmerged `*.md` path that is a regular file with a project stage (2) and a template stage (3), hands its bytes to `resolve_stamp_conflict`. That resolves only when copier's markers (read with any label) make exactly one hunk, each side of it is one line, that line is the frontmatter `updated:` value on both sides as review_docs' `updated_span` reads it, the two sides differ in nothing else, and both values are real calendar dates; the diff3 base section is ignored. A second rule resolves the conflict a project that edited its first frontmatter key (`title:`) meets, where the template's stamp insert sits directly above the edited line and the two are one hunk: the unmerged path also has a common base (stage 1), and when the template (stage 3) is that base plus exactly one `schema: <family>/<n>` line as the first key (and, as above, a different `updated:` value) and the hunk is the only one, the result is the project's side of the hunk with that stamp line as the first key and the later `updated:`; any other difference between the template and the base, or a `schema:` key already on the project's side, leaves the conflict. The file is then written atomically (mode kept) as the project's text with the later date, and one `git update-index --index-info` puts its index entry back to stage 0 at stage 2's mode and sha, so it shows as a cleanly merged ` M` file. Every other unmerged path keeps its bytes and its stages and is named on stderr with a reason from the closed vocabulary `REASONS`; a file that is not unmerged is never opened. Exit 0 when every unmerged path was resolved or left with a reason, 2 on a git or write failure. It does not import check_structure, whose copy in a project mid-update may itself be conflicted, and before importing review_docs it asks scripts/jobs/conflict_guard.py whether a module it imports, or a fixed project file those modules declare reading (child_env's config/project.json), holds a hunk: if one does, it names the files and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Copier's `after` migration on update, run after every other migration but before the restamp, which stays last. copier's inline update leaves a document conflicted when the project and the template both moved its frontmatter `updated:` value since the project's `_commit` (projects generated before every render was fresh on arrival, and renders that straddled midnight with no SOURCE_DATE_EPOCH: 95 of bedrock-platform's 111 conflicts, measured). `updated:` means touched and both sides touched it, so such a conflict has one right answer: the later date. This job reads `git ls-files -u` (through review_docs' `git_argv`) and, for each unmerged `*.md` path that is a regular file with a project stage (2) and a template stage (3), hands its bytes to `resolve_stamp_conflict`. That resolves only when copier's markers (read with any label) make exactly one hunk, each side of it is one line, that line is the frontmatter `updated:` value on both sides as review_docs' `updated_span` reads it, the two sides differ in nothing else, and both values are real calendar dates; the diff3 base section is ignored. A second rule resolves the conflict a project that edited its first frontmatter key (`title:`) meets, where the template's stamp insert sits directly above the edited line and the two are one hunk. It reads the base (stage 1), the template (stage 3) and the project (stage 2), and resolves only when the markers make exactly one hunk, the template is the base plus exactly one `schema: <family>/<n>` line as the first key and a changed `updated:` and nothing else, the work tree's project side is stage 2's text, and stage 2 has a closed frontmatter block with no `schema:` key, bare or quoted, and a real `updated:` date. The result is stage 2 with the stamp line as its first key and the later `updated:` and no other change, built from stage 2 and not from the markers. Anything else is refused with a reason and the bytes and the index untouched. Known limits, both left with a reason: a conflict of two hunks (the stamp and a distant `updated:`) and a `.md.jinja` twin. When both rules refuse, the second rule's reason is the one named, unless that rule did not apply (the template is not a stamp insert), in which case the first rule's is. The file is then written atomically (mode kept) as the project's text with the later date, and one `git update-index --index-info` puts its index entry back to stage 0 at stage 2's mode and sha, so it shows as a cleanly merged ` M` file. Every other unmerged path keeps its bytes and its stages and is named on stderr with a reason from the closed vocabulary `REASONS`; a file that is not unmerged is never opened. Exit 0 when every unmerged path was resolved or left with a reason, 2 on a git or write failure. It does not import check_structure, whose copy in a project mid-update may itself be conflicted, and before importing review_docs it asks scripts/jobs/conflict_guard.py whether a module it imports, or a fixed project file those modules declare reading (child_env's config/project.json), holds a hunk: if one does, it names the files and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_stamp_conflicts.py
@@ -74,6 +74,9 @@ UNPARSABLE_DATE = "unparsable date"
 # Refusals of the stamp-insert rule, which also reads the template and the base.
 NOT_THE_STAMP_INSERT = "the template differs from the base beyond the stamp"
 ALREADY_STAMPED = "the project side already has a schema: key"
+QUOTED_SCHEMA_KEY = "the project side has a quoted schema: key"
+PROJECT_SIDE_DIFFERS = "the work tree's project side is not the index's"
+NO_FRONTMATTER = "the project side has no closed frontmatter block"
 REFUSALS = (
     NOT_UTF8,
     UNBALANCED,
@@ -87,6 +90,9 @@ REFUSALS = (
     UNPARSABLE_DATE,
     NOT_THE_STAMP_INSERT,
     ALREADY_STAMPED,
+    QUOTED_SCHEMA_KEY,
+    PROJECT_SIDE_DIFFERS,
+    NO_FRONTMATTER,
 )
 # Skips of a path whose bytes are never read.
 NOT_MARKDOWN = "not a Markdown document"
@@ -117,7 +123,7 @@ _NULL_SHA = "0" * 40
 # The line the template inserts as the first frontmatter key. Read from the
 # template's own bytes and not from scripts/corpus_level.py, which this job
 # does not import: it may hold a hunk in a project mid-update.
-_STAMP_LINE = re.compile(r"schema: [A-Za-z0-9._-]+/[0-9]+$")
+_STAMP_LINE = re.compile(r"schema: [A-Za-z0-9._-]+/[0-9]+")
 
 
 class JobError(Exception):
@@ -241,37 +247,63 @@ def _without_updated(text):
     return text[: span[0]] + text[span[1] :]
 
 
-def _later_updated(text, other):
-    """*text* with its `updated:` value replaced by *other*'s when *other* is a
-    later real date; *text* itself when either value is not a date."""
-    o_span = review_docs.updated_span(text)
-    t_span = review_docs.updated_span(other)
-    if o_span is None or t_span is None:
-        return text
-    mine = _date(text[o_span[0] : o_span[1]])
-    theirs = _date(other[t_span[0] : t_span[1]])
-    if mine is None or theirs is None or theirs <= mine:
-        return text
-    return text[: o_span[0]] + other[t_span[0] : t_span[1]] + text[o_span[1] :]
+def _block(text):
+    """The lines of *text*'s frontmatter block, between its two `---` lines, or
+    None when it has no block or one that never closes."""
+    lines = text.splitlines()
+    if not lines or lines[0] != "---":
+        return None
+    for at in range(1, len(lines)):
+        if lines[at] == "---":
+            return lines[1:at]
+    return None
 
 
-def resolve_stamp_insert_conflict(data, base, template):
-    """(bytes, RESOLVED) when *data*, a file copier left conflicted, has one
-    hunk and the template (*template*, stage 3) differs from the common base
-    (*base*, stage 1) by exactly the stamp line inserted as the first
-    frontmatter key and, as in resolve_stamp_conflict, the `updated:` value:
-    the project's side of the hunk, the stamp as the first key, the later
-    `updated:`. (None, reason) otherwise, the reason one of REFUSALS; any other
-    difference stays a conflict for the project. Pure: no I/O.
+def _schema_spellings(block):
+    """(bare, quoted): how many top-level lines of *block* name the key
+    `schema` plainly, and how many with one pair of matching quotes round it.
+    A line is top-level when it is not indented; its name is what stands before
+    the first colon, as scripts/corpus_level.py reads it, restated here because
+    this job does not import it."""
+    bare = quoted = 0
+    for line in block:
+        if line[:1] in (" ", "\t") or ":" not in line:
+            continue
+        name = line.partition(":")[0].strip()
+        if name == "schema":
+            bare += 1
+        elif (
+            len(name) > 2
+            and name[0] == name[-1]
+            and name[0] in "\"'"
+            and name[1:-1] == "schema"
+        ):
+            quoted += 1
+    return bare, quoted
 
-    The template's side of the hunk is not read: a hunk is only where git put
-    the template's stamp beside a line the project edited, and the base against
-    the template says what the template changed."""
+
+def resolve_stamp_insert_conflict(data, base, template, project):
+    """(bytes, RESOLVED) when *data*, a file copier left conflicted, is the
+    stamp insert meeting an edited first key: one hunk, the template
+    (*template*, stage 3) is the common base (*base*, stage 1) plus the stamp
+    line as its first frontmatter key and a changed `updated:` and nothing
+    else, and *project* (stage 2) has a closed block with no `schema:` key,
+    bare or quoted, and a real `updated:` date. The result is exactly *project*
+    with the stamp line as its first key and the later of the two `updated:`
+    dates, built from stage 2 and not from the work tree, so no byte of the
+    project's text is chosen by the markers. (None, reason) otherwise, the
+    reason one of REFUSALS; NOT_THE_STAMP_INSERT means this rule does not apply
+    and the caller keeps the other rule's reason. Pure: no I/O.
+
+    Known limits, both left with a reason: a conflict of two hunks (the stamp
+    and a distant `updated:`), and a `.md.jinja` twin, which run() skips as not
+    Markdown."""
     try:
-        text, base_text, theirs = (
+        text, base_text, theirs, mine = (
             data.decode("utf-8"),
             base.decode("utf-8"),
             template.decode("utf-8"),
+            project.decode("utf-8"),
         )
     except UnicodeDecodeError:  # noqa: DROP001 -- NOT_UTF8 is a refusal the caller reports while leaving the conflict untouched
         return None, NOT_UTF8
@@ -282,24 +314,41 @@ def resolve_stamp_insert_conflict(data, base, template):
     lines = theirs.splitlines(keepends=True)
     if len(lines) < 2 or lines[0].rstrip("\r\n") != "---":
         return None, NOT_THE_STAMP_INSERT
-    if not _STAMP_LINE.match(lines[1].rstrip("\r\n")):
-        return None, NOT_THE_STAMP_INSERT
     stamp = lines[1].rstrip("\r\n")
+    if not _STAMP_LINE.fullmatch(stamp):
+        return None, NOT_THE_STAMP_INSERT
     cut = "".join(lines[:1] + lines[2:])
     if cut != base_text:
         a, b = _without_updated(cut), _without_updated(base_text)
         if a is None or a != b:
             return None, NOT_THE_STAMP_INSERT
-    merged = (prefix + "".join(ours) + suffix).splitlines(keepends=True)
-    if not merged or merged[0].rstrip("\r\n") != "---":
+    base_block = _block(base_text)
+    if base_block is None or _schema_spellings(base_block) != (0, 0):
         return None, NOT_THE_STAMP_INSERT
-    for line in merged[1:]:
-        if line.rstrip("\r\n") == "---":
-            break
-        if line.startswith("schema:"):
-            return None, ALREADY_STAMPED
-    merged.insert(1, stamp + _eol(merged[0]))
-    return _later_updated("".join(merged), theirs).encode("utf-8"), RESOLVED
+    # The hunk's project side is the index's: a hand edit of the work tree
+    # since copier wrote it would otherwise be dropped without a word.
+    if prefix + "".join(ours) + suffix != mine:
+        return None, PROJECT_SIDE_DIFFERS
+    block = _block(mine)
+    if block is None:
+        return None, NO_FRONTMATTER
+    bare, quoted = _schema_spellings(block)
+    if bare:
+        return None, ALREADY_STAMPED
+    if quoted:
+        return None, QUOTED_SCHEMA_KEY
+    m_span = review_docs.updated_span(mine)
+    t_span = review_docs.updated_span(theirs)
+    if m_span is None or t_span is None:
+        return None, NO_FIELD
+    m_date = _date(mine[m_span[0] : m_span[1]])
+    t_date = _date(theirs[t_span[0] : t_span[1]])
+    if m_date is None or t_date is None:
+        return None, UNPARSABLE_DATE
+    later = max(m_date, t_date).strftime(_DATE_FORMAT)
+    out = (mine[: m_span[0]] + later + mine[m_span[1] :]).splitlines(keepends=True)
+    out.insert(1, stamp + _eol(out[0]))
+    return "".join(out).encode("utf-8"), RESOLVED
 
 
 def _git(root, args, stdin=None):
@@ -416,12 +465,20 @@ def run(root):
         out, reason = resolve_stamp_conflict(data)
         if out is None and "1" in stages:
             try:
-                out, _ = resolve_stamp_insert_conflict(
-                    data, _blob(root, stages["1"]), _blob(root, stages["3"])
+                out, second = resolve_stamp_insert_conflict(
+                    data,
+                    _blob(root, stages["1"]),
+                    _blob(root, stages["3"]),
+                    _blob(root, stages["2"]),
                 )
             except JobError as e:
                 failed.append("%s: %s" % (rel, e))
                 continue
+            # The second rule's reason is the one that says why a conflict it
+            # applies to was left; when it does not apply, the first rule's
+            # reason is the true one.
+            if out is None and second != NOT_THE_STAMP_INSERT:
+                reason = second
         if out is None:
             left.append((rel, reason))
             continue

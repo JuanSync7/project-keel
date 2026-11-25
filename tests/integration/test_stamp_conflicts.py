@@ -321,3 +321,105 @@ def test_a_git_failure_exits_2(tmp_path):
     assert r.returncode == 2, r.stdout + r.stderr
     assert r.stderr.startswith("resolve_stamp_conflicts: "), r.stderr
     assert _state(nowhere) == tree
+
+
+# The stamp-insert rule: the template inserts `schema:` as the first key and the
+# project edited that key, so git puts the two in one hunk.
+_INS_TAIL = "---\n\n# t\n\nbody line\n"
+
+
+def _ins(first, updated, *, stamp=False, between=""):
+    """A document whose first key is *first*; *between* sits between it and
+    `updated:`; the template's copy carries the stamp as its first key."""
+    head = "---\n" + ("schema: keel-doc/1\n" if stamp else "")
+    return head + first + between + "updated: " + updated + "\n" + _INS_TAIL
+
+
+def _insert_case(project_first, between="", project_updated="2026-02-02"):
+    return {
+        "docs/i.md": (
+            _ins("title: t\n", "2026-01-01", between=between),
+            _ins(project_first, project_updated, between=between),
+            _ins("title: t\n", "2026-03-03", stamp=True, between=between),
+        )
+    }
+
+
+def test_a_stamp_insert_beside_an_edited_first_key_ends_as_stage_two_plus_the_stamp(
+    tmp_path,
+):
+    project, env = _repo(tmp_path, _insert_case("title: mine\n"))
+    assert "docs/i.md" in _unmerged(project, env)
+    r = _job(project, env, "--quiet")
+    assert r.returncode == 0, r.stderr
+    assert _unmerged(project, env) == []
+    assert (project / "docs/i.md").read_text(encoding="utf-8") == _ins(
+        "title: mine\n", "2026-03-03", stamp=True
+    )
+
+
+@pytest.mark.parametrize("spelling", ['"schema"', "'schema'"])
+def test_a_quoted_schema_key_on_the_project_side_is_left_and_named(tmp_path, spelling):
+    """YAML reads the quoted key as the stamp, so adding a bare one makes two."""
+    project, env = _repo(tmp_path, _insert_case(spelling + ": keel-doc/1\ntitle: t\n"))
+    before = (project / "docs/i.md").read_bytes()
+    stages = _stages(project, env, "docs/i.md")
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert "left docs/i.md: the project side has a quoted schema: key\n" in r.stderr, (
+        r.stderr
+    )
+    assert (project / "docs/i.md").read_bytes() == before
+    assert _stages(project, env, "docs/i.md") == stages
+
+
+def test_a_work_tree_edited_since_copier_wrote_it_is_left_and_named(tmp_path):
+    """The index's project side is what the resolver would write; a hand edit
+    of the markers' project side would be dropped silently."""
+    project, env = _repo(tmp_path, _insert_case("title: mine\n"))
+    path = project / "docs/i.md"
+    edited = path.read_bytes().replace(b"title: mine", b"title: by hand")
+    assert edited != path.read_bytes()
+    path.write_bytes(edited)
+    stages = _stages(project, env, "docs/i.md")
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert "left docs/i.md: the work tree's project side is not the index's\n" in (
+        r.stderr
+    ), r.stderr
+    assert path.read_bytes() == edited
+    assert _stages(project, env, "docs/i.md") == stages
+
+
+def test_a_project_with_no_updated_field_is_left_and_named(tmp_path):
+    case = _insert_case("title: mine\n")
+    base, ours, theirs = case["docs/i.md"]
+    ours = ours.replace("updated: 2026-02-02\n", "")
+    project, env = _repo(tmp_path, {"docs/i.md": (base, ours, theirs)})
+    before = (project / "docs/i.md").read_bytes()
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert "left docs/i.md: no updated: field\n" in r.stderr, r.stderr
+    assert (project / "docs/i.md").read_bytes() == before
+
+
+def test_known_limit_two_hunks_are_left(tmp_path):
+    """The stamp hunk and a far-away `updated:` hunk are two hunks; the
+    resolver does not take them, and says so."""
+    between = "".join("k%d: v\n" % n for n in range(6))
+    project, env = _repo(tmp_path, _insert_case("title: mine\n", between=between))
+    before = (project / "docs/i.md").read_bytes()
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert "left docs/i.md: more than one hunk\n" in r.stderr, r.stderr
+    assert (project / "docs/i.md").read_bytes() == before
+
+
+def test_known_limit_a_template_twin_is_left(tmp_path):
+    case = _insert_case("title: mine\n")
+    project, env = _repo(tmp_path, {"docs/i.md.jinja": case["docs/i.md"]})
+    before = (project / "docs/i.md.jinja").read_bytes()
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert "left docs/i.md.jinja: not a Markdown document\n" in r.stderr, r.stderr
+    assert (project / "docs/i.md.jinja").read_bytes() == before
