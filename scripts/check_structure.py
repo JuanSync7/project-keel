@@ -935,6 +935,15 @@ def check_A():
                 # A twin shares its source's id; judge its facet without
                 # adding a second corpus identity or visibility chain.
                 _check_form(full, fm)
+                # The stamp is the one required key a twin states in plain
+                # text; the rest of its block may hold template expressions.
+                if not fm.get(corpus_level.DOC_FORMAT_KEY):
+                    err(
+                        "%s: frontmatter missing required key '%s'"
+                        % (rel(full), corpus_level.DOC_FORMAT_KEY)
+                    )
+                _check_doc_stamp(full, fm)
+                _check_one_stamp_key(full)
             else:
                 judged.append(served(full))
                 check_frontmatter(full, seen_ids)

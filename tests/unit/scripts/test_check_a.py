@@ -744,3 +744,52 @@ def test_a_block_with_two_schema_keys_is_refused_whatever_their_order(
 ):
     cs.check_frontmatter(str(_with_schema_lines(repo / "a.md", first, second)), {})
     assert any("more than one" in e and "schema" in e for e in cs.errors), cs.errors
+
+
+def _twin(repo, schema_line):
+    body = ["---", "kind: doc", "form: guide", "title: T", "updated: 2026-01-01"]
+    if schema_line is not None:
+        body.append(schema_line)
+    body += ["---", "# T"]
+    path = repo / "docs" / "page.md.jinja"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(body) + "\n", encoding="utf-8")
+    return path
+
+
+def test_a_governed_twin_with_no_stamp_errors(repo):
+    _twin(repo, None)
+    cs.check_A()
+    errs = _schema_errors()
+    assert len(errs) == 1 and "missing required key 'schema'" in errs[0], cs.errors
+    assert "page.md.jinja" in errs[0]
+
+
+@pytest.mark.parametrize(
+    "line,needle",
+    [
+        ("schema: other/9", "unknown document format family 'other'"),
+        ("schema: keel-doc/9", "unknown version '9'"),
+        ("schema: keel-doc", "family/n"),
+    ],
+)
+def test_a_governed_twin_with_an_unknown_stamp_errors(repo, line, needle):
+    _twin(repo, line)
+    cs.check_A()
+    errs = _schema_errors()
+    assert len(errs) == 1 and needle in errs[0], cs.errors
+
+
+def test_a_governed_twin_with_the_known_stamp_passes_and_is_no_second_identity(repo):
+    _twin(repo, "schema: keel-doc/1")
+    cs.check_A()
+    assert _schema_errors() == [], cs.errors
+    assert cs.GOVERNED == []
+
+
+def test_a_governed_twin_with_two_schema_keys_is_refused(repo):
+    _twin(repo, "schema: keel-doc/1\nschema: alien/99")
+    cs.check_A()
+    assert any("more than one" in e and "page.md.jinja" in e for e in cs.errors), (
+        cs.errors
+    )
