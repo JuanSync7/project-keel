@@ -61,7 +61,7 @@ The owner then handed the three decisions that were open to the run, and the las
 - A copy is the vault's file byte for byte. The site's sync rewrites paths inside one file; keel keeps the playbooks in sibling folders as the vault does, so the paths a playbook names resolve without a rewrite, and a copy's hash is the one the vault's manifest gives.
 - The vault's digest covers every file of a playbook, revealed or not, so a gate that sees only the copies cannot recompute it. The sync checks the digest against the vault and records it in the lock file; the gate holds the pin to the lock file and the lock file to the copies.
 - The vault's path is an argument of the sync and never a configured value, so no host path enters the tree.
-- The gate fails when no playbook is pinned or the lock file records no copy, because a check of nothing is not a pass. S1's branch therefore lands with the first real sync and not before it.
+- The gate fails when no playbook is pinned or the lock file records no copy, because a check of nothing is not a pass. S1 was planned to land with the first real sync for that reason. It landed before one, with the check kept out of `check-all` (see "What each landing leaves out").
 
 ### What each landing leaves out
 
@@ -74,7 +74,7 @@ The owner then handed the three decisions that were open to the run, and the las
 ### What waits for the owner
 
 - **The card edit in the vault.** The cards of the `review` and `agent` playbooks reveal no file today, and a sync copies only a revealed file. Only the vault's owner adds a file to a card. The proposed lists are every file of each playbook except its card: 11 files of `review` and 9 files of `agent`. S1 copies no vault file before the owner edits the two cards and confirms the lists by name and count.
-- **The ADR for the skipped gates.** CONVENTIONS §9 rules out vendoring a tool, and the copies include check scripts that ship to every generated project. The ADR records the exception and the list of skipped gates, and S1 lands after the owner accepts it.
+- **The ADR for the skipped gates.** CONVENTIONS §9 rules out vendoring a tool, and the copies include check scripts that ship to every generated project. ADR K-0029 is proposed: it records the list of skipped jobs and leaves the section 9 exception as an open question for the owner. S1's sync and check are on main ahead of the ADR's acceptance, with no copy in the tree, and the first real sync waits for the owner to accept the ADR and answer its open questions.
 
 ### What the measurements found
 
