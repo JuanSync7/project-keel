@@ -629,6 +629,56 @@ def test_check_x_does_not_read_through_a_symlinked_top_level_dir(
     assert cs.errors == [], cs.errors
 
 
+# One case per condition that keeps a file out of check_X's walk
+# (scripts/check_structure.py _spawn_roots and walk), plus the paths it reaches.
+_REACH = [
+    "run.py",
+    "playbooks/alpha/run.py",
+    "ops/copies/alpha/run.py",
+    "playbooks/alpha/.hidden/run.py",
+    "playbooks/.hidden/alpha/run.py",
+    ".copies/alpha/run.py",
+    ".hidden/run.py",
+    "tests/copies/alpha/run.py",
+    "tests/run.py",
+    "build/copies/alpha/run.py",
+    "dist/run.py",
+    "node_modules/alpha/run.py",
+    "__pycache__/run.py",
+    "playbooks/alpha/dist/run.py",
+    "playbooks/build/alpha/run.py",
+    "playbooks/alpha/node_modules/run.py",
+    "playbooks/alpha/.venv/run.py",
+    "playbooks/alpha/venv/run.py",
+    "playbooks/alpha/htmlcov/run.py",
+    "playbooks/alpha/.git/run.py",
+    "playbooks/alpha/Build/run.py",
+    "playbooks/alpha/tests/run.py",
+]
+
+
+@pytest.mark.parametrize("relpath", _REACH)
+def test_the_left_out_predicate_agrees_with_what_check_x_reports(repo, relpath):
+    """The predicate scripts/playbook_copies.py refuses a recorded path by is
+    judged against the gate itself: it names a folder exactly when check_X, run
+    on a tree holding a bare spawn at that path, does not report the file."""
+    _manifest(repo, _GOOD_MANIFEST)
+    _module(repo, relpath, "import subprocess\nsubprocess.run(['true'])\n")
+    cs.check_X()
+    reported = any(e.startswith(relpath + ":") for e in cs.errors)
+    assert (cs.spawn_left_out_folder(relpath) is None) == reported, (
+        relpath,
+        cs.spawn_left_out_folder(relpath),
+        cs.errors,
+    )
+
+
+def test_the_agreement_cases_include_a_reported_and_an_unreported_file(repo):
+    """A pass over cases that all agree on one answer proves nothing."""
+    answers = {cs.spawn_left_out_folder(p) is None for p in _REACH}
+    assert answers == {True, False}
+
+
 def test_the_literal_reader_handles_the_old_and_new_string_node():
     """The gate runs under 3.6 (ast.Str) and 3.8+ (ast.Constant); check_X reads
     import names through ast nodes that are not literals, but a check that reads

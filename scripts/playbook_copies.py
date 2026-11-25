@@ -544,19 +544,17 @@ def sync(
 
 
 def _left_out_folder(name: str) -> str | None:
-    """The first folder on *name*'s path that the whole-tree walks never enter
-    (check_structure.IGNORE_DIRS), or None. A file recorded there would be
-    skipped by the lock and also unjudged by every whole-tree gate."""
-    return next(
-        (part for part in name.split("/")[:-1] if part in check_structure.IGNORE_DIRS),
-        None,
-    )
+    """The folder on *name*'s path (the copies directory included) that keeps
+    check_X's walk from reaching the file, or None. A file recorded there would
+    be skipped by the lock and also unjudged by the child-environment gate."""
+    return check_structure.spawn_left_out_folder(name)
 
 
 def _left_out_reason(folder: str) -> str:
     return (
-        f"path lies under the folder {folder!r}, which the whole-tree walks leave out"
-        " (check_structure.IGNORE_DIRS), so no gate would judge the copy"
+        f"path lies under the folder {folder!r}, which check_X's walk leaves out"
+        " (check_structure.spawn_left_out_folder), so the child-environment gate"
+        " would never judge the copy"
     )
 
 
@@ -661,8 +659,8 @@ def inventory(*, root: Path, copies_dir: str, lock_path: str) -> Inventory:
 
     An entry is a finding unless the lock records it, it is the lock, it is a
     README.md or AGENT.md, or it is the CLAUDE.md label link; any name or suffix
-    is judged the same. A recorded path under a folder the whole-tree walks
-    leave out is a finding, and so is a lock that cannot be read. A tree with
+    is judged the same. A recorded path under a folder check_X's walk leaves
+    out (check_structure.spawn_left_out_folder) is a finding, and so is a lock that cannot be read. A tree with
     no lock records nothing, so only its own files pass.
     """
     try:

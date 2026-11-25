@@ -304,10 +304,31 @@ def test_sync_refuses_a_destination_under_a_folder_the_walks_leave_out(example, 
     refused(
         example,
         name,
-        "leave out",
+        "leaves out",
         pinned_digest=example.manifest["digest"],
         pinned_files=[*example.files, name],
     )
+
+
+# check_X's walk leaves out a hidden or ignored top-level folder, tests/ and an
+# ignored folder at any depth (check_structure.spawn_left_out_folder), so a copy
+# in any of these is judged by no child-environment rule.
+@pytest.mark.parametrize("directory", [".copies", "tests/copies", "build/copies"])
+def test_a_copies_directory_check_x_does_not_walk_is_refused_and_found(
+    example, directory
+):
+    refused(example, "alpha", "leaves out", copies_dir=directory)
+    folder = example.root / directory / "alpha"
+    folder.mkdir(parents=True)
+    (folder / "run.py").write_bytes(b"x = 1\n")
+    row = {"digest": "a" * 64, "files": {f"{directory}/alpha/run.py": sha(b"x = 1\n")}}
+    example.lock.parent.mkdir(parents=True)
+    dump(example.lock, {"schema": copies._LOCK_SCHEMA, "playbooks": {"alpha": row}})
+    listed = copies.inventory(
+        root=example.root, copies_dir=directory, lock_path=example.lock_path
+    )
+    assert any("leaves out" in item for item in listed.problems), listed.problems
+    finding(example.check(copies_dir=directory), "alpha", "leaves out")
 
 
 def test_sync_refuses_missing_pinned_file(example):

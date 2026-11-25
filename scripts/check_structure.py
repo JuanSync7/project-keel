@@ -7950,6 +7950,25 @@ def reexec_findings(text, relpath):
     ]
 
 
+def spawn_left_out_folder(relpath):
+    """The folder on *relpath* (a root-relative path with "/" separators) that
+    keeps check_X's walk from reaching the file, or None when the walk does.
+
+    check_X (check_X below) reads a file only when _spawn_roots lists its
+    top-level folder and walk() enters every folder under it, so two rules decide:
+    the top-level folder must not start with ".", be named in IGNORE_DIRS or be
+    "tests", and no deeper folder may be named in IGNORE_DIRS (a hidden folder
+    below the top level is entered). Pure: it neither looks at the disk, which
+    is where _spawn_roots also refuses a link or a non-directory, nor at the
+    loop cache walk() leaves out, which the manifest declares."""
+    for index, part in enumerate(relpath.split("/")[:-1]):
+        if part in IGNORE_DIRS or (
+            index == 0 and (part.startswith(".") or part == "tests")
+        ):
+            return part
+    return None
+
+
 def _spawn_roots():
     """check_X's scope: every top-level directory but tests/ -- the taxonomy's
     code homes, evals/ (the model and agent harness) and ops/ among them, a
@@ -7960,7 +7979,9 @@ def _spawn_roots():
     roots = []
     for name in sorted(os.listdir(ROOT)):
         full = os.path.join(ROOT, name)
-        if name.startswith(".") or name in IGNORE_DIRS or name == "tests":
+        # A file name under it stands for the folder, so the top-level rule is the
+        # predicate's, not a second copy of it.
+        if spawn_left_out_folder(name + "/-") is not None:
             continue
         if os.path.isdir(full) and not os.path.islink(full):
             roots.append(name)
