@@ -307,7 +307,9 @@ def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
         return True
     if not name.endswith((".md", ".md.jinja")):
         return False
-    return bool(fm) and (fm.get("kind") == "doc" or "form" in fm)
+    if not fm:
+        return False  # no closed block, or one with no keys
+    return fm.get("kind") == "doc" or "form" in fm
 
 
 def docstring_meta(doc: str) -> Tuple[Dict[str, str], str]:
