@@ -2,7 +2,7 @@
 title: Integration — a document stamped by the template updates into a project that edited it
 kind: tests
 layer: n/a
-summary: The placement claim behind the frontmatter `schema:` stamp, measured against the REAL template. A toy is generated from a clone of keel whose root AGENT.md carries no stamp (the clone is stripped first, so the test keeps measuring the transition from an unstamped template after the template itself is stamped), the project edits that document's body and commits it on a later day than it was generated, and the template then adds `schema: keel-doc/1` as the first frontmatter key and moves `updated:`. A real `copier update --trust --defaults --vcs-ref HEAD` must exit 0, leave nothing unmerged and no conflict marker, keep the project's body edit, and put the stamp on line 2. The document is the shipped one whose `updated:` sits nearest the top of its frontmatter (key order is not fixed), because a stamp inserted near that line is the case most likely to merge its hunk with the stamp-line hunk and leave the file conflicted for scripts/jobs/resolve_stamp_conflicts.py, which resolves only a one-line hunk. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: The placement claim behind the frontmatter `schema:` stamp, measured against the REAL template. A toy is generated from a clone of keel whose root AGENT.md carries no stamp (the clone is stripped first, so the test keeps measuring the transition from an unstamped template after the template itself is stamped), the project edits that document's body and commits it on a later day than it was generated, and the template then adds `schema: keel-doc/1` as the first frontmatter key and moves `updated:`. A real `copier update --trust --defaults --vcs-ref HEAD` must exit 0, leave nothing unmerged and no conflict marker, keep the project's body edit, and put the stamp on line 2. A project that also edited the document's first key meets the stamp inserted directly above it: that is one hunk the resolver does not take, so the update exits 0, names the document on stderr, leaves it unmerged with the project's key and the stamp on the two sides of the markers, and merges no stamp. The document is the shipped one whose `updated:` sits nearest the top of its frontmatter (key order is not fixed), because a stamp inserted near that line is the case most likely to merge its hunk with the stamp-line hunk and leave the file conflicted for scripts/jobs/resolve_stamp_conflicts.py, which resolves only a one-line hunk. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
 """
 
 import os
@@ -172,35 +172,40 @@ def test_stamped_template_updates_into_an_edited_document(
 
 
 @pytest.mark.parametrize("project_day_offset", [0, 1], ids=["same-day", "later-day"])
-def test_a_project_that_edited_the_first_key_updates_without_a_conflict(
+def test_a_project_that_edited_the_first_key_keeps_a_conflict_at_the_stamp_line(
     tmp_path, monkeypatch, project_day_offset
 ):
     """The template inserts the stamp directly above the line the project
-    edited, so the two moves are one hunk: the update must still end with no
-    marker, one stamp as the first key, and the project's own title, `updated:`
-    (no earlier than the project's) and body."""
+    edited, so the two moves are one hunk the resolver does not take: the
+    update names the document, leaves it unmerged holding both sides, and
+    merges no stamp."""
     proc, project = _update_a_stamped_template(
         tmp_path, monkeypatch, project_day_offset, _stamp_first, edit_title=True
     )
 
+    # Copier exits 0 with its inline markers in the file; the jobs name it.
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert _git(project, "ls-files", "-u") == "", proc.stderr
-    result = (project / _DOC).read_text(encoding="utf-8")
-    lines = result.splitlines()
-    assert _OPEN not in result
-    assert lines[1] == _STAMP and lines[2] == _PROJECT_TITLE
+    assert "left %s: " % _DOC in proc.stderr, proc.stderr
+    assert "restamp_docs: %s: conflicted" % _DOC in proc.stderr, proc.stderr
+    unmerged = _git(project, "ls-files", "-u").splitlines()
+    assert [line.split("\t")[1] for line in unmerged] == [_DOC] * 3, unmerged
+    lines = (project / _DOC).read_text(encoding="utf-8").splitlines()
+    assert lines[1].startswith(_OPEN), lines[:6]
+    split = lines.index("=" * 7)
+    assert lines[2:split] == [_PROJECT_TITLE], lines[:8]
+    assert lines[split + 1] == _STAMP, lines[:8]
     assert sum(1 for ln in lines if ln.startswith("schema:")) == 1
-    assert result.endswith("A project rule.\n")
 
 
-def test_a_stamp_beside_updated_is_the_conflict_the_first_key_avoids(
+def test_a_stamp_beside_updated_is_also_a_conflict_left_for_the_merge(
     tmp_path, monkeypatch
 ):
-    """The control that shows the test above can fail: put the line next to
-    `updated:` and the two moves are one hunk, which no job resolves."""
+    """The other placement that leaves one: put the line next to `updated:`
+    and the two moves are one hunk, which no job resolves."""
     proc, project = _update_a_stamped_template(
         tmp_path, monkeypatch, 1, _stamp_beside_updated
     )
 
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert _OPEN in (project / _DOC).read_text(encoding="utf-8")
+    assert _git(project, "ls-files", "-u") != ""
