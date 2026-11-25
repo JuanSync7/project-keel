@@ -647,3 +647,85 @@ def test_a_value_that_is_not_a_four_two_two_calendar_date_is_left_in_both_rules(
     (tmp_path / "two").mkdir()
     project, env = _repo(tmp_path / "two", {insert[0]: (base, ours, theirs)})
     _assert_left(project, env, *insert)
+
+
+@pytest.mark.parametrize(
+    "value", ["2028-04-04", "2025-12-12", "TBD", '"2026-03-03"', "2026-3-3"]
+)
+def test_a_hand_edited_updated_value_in_the_work_tree_is_left_and_named(
+    tmp_path, value
+):
+    """Git leaves stage 2's token or stage 3's token on that line; any other
+    value is the operator's edit, which the result would drop."""
+    project, env = _repo(tmp_path, _wide_case(_retitle))
+    path = project / "docs/w.md"
+    edited = path.read_bytes().replace(
+        b"updated: 2026-03-03", ("updated: " + value).encode()
+    )
+    assert edited != path.read_bytes()
+    path.write_bytes(edited)
+    _assert_left(
+        project, env, "docs/w.md", "the work tree's project side is not the index's"
+    )
+
+
+@pytest.mark.parametrize("token", ["2026-01-01", "2026-03-03"])
+def test_either_token_git_can_leave_in_the_work_tree_resolves(tmp_path, token):
+    project, env = _repo(tmp_path, _wide_case(_retitle))
+    path = project / "docs/w.md"
+    path.write_bytes(
+        path.read_bytes().replace(
+            b"updated: 2026-03-03", ("updated: " + token).encode()
+        )
+    )
+    stage_two = _git(project, env, "show", ":2:docs/w.md")
+    r = _job(project, env)
+    assert r.returncode == 0, r.stderr
+    assert _unmerged(project, env) == []
+    expected = stage_two.replace(b"updated: 2026-01-01", b"updated: 2026-03-03")
+    expected = expected.replace(b"---\n", b"---\nschema: keel-doc/1\n", 1)
+    assert path.read_bytes() == expected
+
+
+def _no_opening(text):
+    return text.replace("---\n", "", 1).replace("title: T", "title: mine")
+
+
+def test_a_project_with_no_closed_block_names_that_not_the_missing_field(tmp_path):
+    project, env = _repo(tmp_path, _wide_case(_no_opening))
+    _assert_left(
+        project, env, "docs/w.md", "the project side has no closed frontmatter block"
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "reason"),
+    [
+        pytest.param(
+            "schema: other/9\ntitle: mine\n",
+            "the project side already has a schema: key",
+            id="bare",
+        ),
+        pytest.param(
+            '"schema": keel-doc/1\ntitle: mine\n',
+            "the project side has a quoted schema: key",
+            id="quoted",
+        ),
+    ],
+)
+def test_a_stage_two_that_is_wrong_is_named_before_the_work_tree_is_compared_with_it(
+    tmp_path, first, reason
+):
+    project, env = _repo(tmp_path, _insert_case(first))
+    path = project / "docs/i.md"
+    path.write_bytes(path.read_bytes().replace(b"body line", b"by hand"))
+    _assert_left(project, env, "docs/i.md", reason)
+
+
+def test_a_stage_two_with_no_closed_block_is_named_before_a_hand_edit(tmp_path):
+    project, env = _repo(tmp_path, _wide_case(_no_opening))
+    path = project / "docs/w.md"
+    path.write_bytes(path.read_bytes().replace(b"# T\n", b"# by hand\n"))
+    _assert_left(
+        project, env, "docs/w.md", "the project side has no closed frontmatter block"
+    )

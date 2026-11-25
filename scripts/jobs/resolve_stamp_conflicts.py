@@ -319,10 +319,13 @@ def resolve_stamp_insert_conflict(data, base, template, project):
     with the stamp line as its first key and the later of the two `updated:`
     dates, built from stage 2 and not from the work tree, so no byte of the
     project's text is chosen by the markers. (None, reason) otherwise, the
-    reason one of REFUSALS; the work tree's text must equal *project* apart from
-    the `updated:` value, which git leaves at the template's date when the
-    project did not touch it; NOT_THE_STAMP_INSERT means this rule does not apply
-    and the caller keeps the other rule's reason. Pure: no I/O.
+    reason one of REFUSALS. Stage 2 is judged on its own (a closed block, no
+    `schema:` key, one real `updated:` date) before the work tree is compared
+    with it, so the reason named is the one true of stage 2. The work tree's
+    text must then equal *project*, except that its `updated:` token may be
+    stage 2's or stage 3's, the only two git leaves there; any other value is a
+    hand edit and PROJECT_SIDE_DIFFERS. NOT_THE_STAMP_INSERT means this rule
+    does not apply and the caller keeps the other rule's reason. Pure: no I/O.
 
     Known limits, both left with a reason: a conflict of two hunks (the stamp
     and a distant `updated:`), and a `.md.jinja` twin, which run() skips as not
@@ -358,21 +361,8 @@ def resolve_stamp_insert_conflict(data, base, template, project):
         return None, NOT_THE_STAMP_INSERT
     if _read_updated(base_text)[2] == DUPLICATE_UPDATED:
         return None, DUPLICATE_UPDATED
-    # The hunk's project side is the index's apart from the `updated:` value: a
-    # hand edit of the work tree since copier wrote it would otherwise be
-    # dropped without a word. The value is cut out of both because git merges
-    # the template's later date clean outside the hunk when the project left
-    # its own alone, so the work tree carries the template's date and stage 2
-    # the project's; the result takes the later of the two dates anyway.
-    worktree = prefix + "".join(ours) + suffix
-    if worktree != mine:
-        (a, why_a), (b, why_b) = _without_updated(worktree), _without_updated(mine)
-        if DUPLICATE_UPDATED in (why_a, why_b):
-            return None, DUPLICATE_UPDATED
-        if a is None or b is None:
-            return None, NO_FIELD
-        if a != b:
-            return None, PROJECT_SIDE_DIFFERS
+    # Stage 2 is judged on its own before the work tree is compared with it, so
+    # the reason named is the one that is true of stage 2.
     block = _block(mine)
     if block is None:
         return None, NO_FRONTMATTER
@@ -389,6 +379,23 @@ def resolve_stamp_insert_conflict(data, base, template, project):
         return None, why
     if not (_is_date(m_token) and _is_date(t_token)):
         return None, UNPARSABLE_DATE
+    # The hunk's project side is the index's apart from the `updated:` value: a
+    # hand edit of the work tree since copier wrote it would otherwise be
+    # dropped without a word. Git merges the template's later date clean
+    # outside the hunk when the project left its own alone, so the work tree
+    # carries stage 3's token while stage 2 carries the project's; it can leave
+    # no other token there, so any other value is an edit and is refused.
+    worktree = prefix + "".join(ours) + suffix
+    if worktree != mine:
+        w_span, w_token, why = _read_updated(worktree)
+        if why == DUPLICATE_UPDATED:
+            return None, why
+        if why is not None or w_token not in (m_token, t_token):
+            return None, PROJECT_SIDE_DIFFERS
+        if worktree[: w_span[0]] + worktree[w_span[1] :] != (
+            mine[: m_span[0]] + mine[m_span[1] :]
+        ):
+            return None, PROJECT_SIDE_DIFFERS
     # The later token as written: fixed-width ISO dates order as text.
     later = max(m_token, t_token)
     out = (mine[: m_span[0]] + later + mine[m_span[1] :]).splitlines(keepends=True)
