@@ -2,7 +2,7 @@
 title: Integration — resolve_stamp_conflicts settles a stamp-only conflict and leaves the rest
 kind: tests
 layer: n/a
-summary: scripts/jobs/resolve_stamp_conflicts.py run as copier's `after` migration runs it (cwd the project, its own interpreter), over a git repository left exactly as copier 9.x's inline update leaves a conflict -- `git merge-file -L "before updating" -L "last update" -L "after updating"` writes the markers (default and diff3 styles), and `update-index --index-info` records stage 2 as the project's blob and stages 1 and 3 as the base and template blobs. A document whose one hunk is the frontmatter `updated:` line ends merged: no marker, the later date, stage 0 at stage 2's sha, ` M` in status. A document with a content hunk too, a non-Markdown file, a stamp that is not a date, a path deleted on one side, a symlink and an absent path keep their bytes and their stages and are named on stderr with a reason; an unconflicted file keeps its bytes and mtime. A second run changes no byte of the tree or .git/index (the fixed point check_V's rerun_proof names), a clean repository is a silent exit 0, and a directory git refuses is exit 2 with nothing written. Needs no copier, so it ships into every generated project.
+summary: scripts/jobs/resolve_stamp_conflicts.py run as copier's `after` migration runs it (cwd the project, its own interpreter), over a git repository left exactly as copier 9.x's inline update leaves a conflict -- `git merge-file -L "before updating" -L "last update" -L "after updating"` writes the markers (default and diff3 styles), and `update-index --index-info` records stage 2 as the project's blob and stages 1 and 3 as the base and template blobs. A document whose one hunk is the frontmatter `updated:` line ends merged: no marker, the later date, stage 0 at stage 2's sha, ` M` in status. A document with a content hunk too, a non-Markdown file, a stamp that is not a date, a path deleted on one side, a symlink and an absent path keep their bytes and their stages and are named on stderr with a reason; an unconflicted file keeps its bytes and mtime. A conflict with two top-level `updated:` keys in any text the resolver reads a date from, a date that is not four digits, two and two and a real calendar date, a work tree whose `updated:` value is neither stage 2's nor stage 3's, and a stage 2 with no closed block or a `schema:` key are each left with their own reason, the file and the index untouched; a year below 1000 keeps its zero padding, and a template that left `updated:` alone still resolves. A second run changes no byte of the tree or .git/index (the fixed point check_V's rerun_proof names), a clean repository is a silent exit 0, and a directory git refuses is exit 2 with nothing written. Needs no copier, so it ships into every generated project.
 """
 
 import os
@@ -647,6 +647,22 @@ def test_a_value_that_is_not_a_four_two_two_calendar_date_is_left_in_both_rules(
     (tmp_path / "two").mkdir()
     project, env = _repo(tmp_path / "two", {insert[0]: (base, ours, theirs)})
     _assert_left(project, env, *insert)
+
+
+def test_a_template_that_left_updated_alone_still_resolves_to_stage_two_plus_the_stamp(
+    tmp_path,
+):
+    """The template is the base plus the stamp line; its updated: value may or
+    may not differ from the base's, and the result is the same shape."""
+    base, ours, theirs = _insert_case("title: mine\n")["docs/i.md"]
+    theirs = theirs.replace("2026-03-03", "2026-01-01")
+    project, env = _repo(tmp_path, {"docs/i.md": (base, ours, theirs)})
+    r = _job(project, env, "--quiet")
+    assert r.returncode == 0, r.stderr
+    assert _unmerged(project, env) == []
+    assert (project / "docs/i.md").read_bytes() == _ins(
+        "title: mine\n", "2026-02-02", stamp=True
+    ).encode()
 
 
 @pytest.mark.parametrize(
