@@ -2,7 +2,7 @@
 title: Unit — check_structure check_F (tool spec body contract and owner roll-up)
 kind: tests
 layer: n/a
-summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it. The tool spec owner file: `tool_spec.schema` names config/tool_spec/tool-spec.schema.json, whose `required`, `kind` const and `tool_effect` enum are the only owners of the spec contract; a spec is judged against it, a word it adds or drops moves the verdict, and an absent, unreadable or malformed file is one error naming the key, once for many specs, with no built-in list behind it.
+summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it. The tool spec owner file: `tool_spec.schema` names config/tool_spec/tool-spec.schema.json, whose `required`, `kind` const and `tool_effect` enum are the only owners of the spec contract; a spec is judged against it, a word it adds or drops moves the verdict, and an absent, unreadable or malformed file, or one whose `required` list drops `kind`, `public_api`, `tool_command` or `tool_effect`, is one error naming the key, once for many specs, with no built-in list behind it.
 """
 
 import sys
@@ -542,16 +542,33 @@ def test_a_required_key_the_owner_file_adds_is_demanded(_spec_tree):
     assert _spec_tree("writes", schema=schema, extra="tool_note: x\n") == []
 
 
-def test_a_required_key_the_owner_file_drops_is_not_demanded(_spec_tree):
-    schema = _owner_schema(required=["kind", "public_api", "tool_effect"])
-    text = _spec_text("writes").replace("tool_command: python3 scripts/x.py\n", "")
+def test_a_key_the_owner_file_never_required_is_not_demanded(_spec_tree):
+    schema = _owner_schema()
+    schema["properties"]["tool_note"] = {"type": "string"}
     assert _spec_tree("writes", schema=schema) == []
-    spec_path = cs.ROOT + "/agents/tools/x.tool.md"
-    with open(spec_path, "w") as fh:
-        fh.write(text)
-    cs.errors[:] = []
-    cs.check_F()
-    assert cs.errors == [], cs.errors
+
+
+@pytest.mark.parametrize("key", ["kind", "public_api", "tool_command", "tool_effect"])
+def test_an_owner_file_that_drops_a_key_the_check_always_refused_is_refused(
+    _spec_tree, key
+):
+    """Before the owner file existed check_F refused a spec with no kind, no
+    public_api, no tool_command (it must invoke public_api) or no tool_effect,
+    whatever any list said; an owner file that stops requiring one must not
+    reopen that."""
+    schema = _owner_schema(required=[k for k in _SPEC_REQUIRED if k != key])
+    errs = _spec_tree("writes", schema=schema)
+    assert len(errs) == 1, errs
+    assert _SPEC_KEY in errs[0] and "`%s`" % key in errs[0], errs
+    assert "does not require and describe" in errs[0], errs
+
+
+@pytest.mark.parametrize("key", ["kind", "public_api", "tool_command", "tool_effect"])
+def test_an_owner_file_that_does_not_describe_a_forced_key_is_refused(_spec_tree, key):
+    schema = _owner_schema()
+    del schema["properties"][key]
+    errs = _spec_tree("writes", schema=schema)
+    assert len(errs) == 1 and "`%s`" % key in errs[0], errs
 
 
 @pytest.mark.parametrize(

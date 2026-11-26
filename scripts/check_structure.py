@@ -1585,10 +1585,19 @@ def _tool_spec_policy(manifest):
     )
 
 
+# The keys check_F refused in code, whatever any list said, before the owner file
+# existed (commit b2209617^): a spec of another kind, with no `public_api`, with
+# no `tool_command` (it had to invoke `public_api`) or with no `tool_effect`
+# in the vocabulary. The owner file must require and describe each, or dropping
+# one from its `required` would let a spec through that was always refused.
+_TOOL_KEYS_REFUSED = ("kind", "public_api", "tool_command", "tool_effect")
+
+
 def _tool_spec_schema_problem(schema):
     """What a loaded owner file lacks, as a phrase, or "" when it states what
     check_F reads: `required`, `properties.kind.const` and
-    `properties.tool_effect.enum`, with `tool_effect` and `kind` required."""
+    `properties.tool_effect.enum`, with every key in _TOOL_KEYS_REFUSED
+    required and described."""
 
     def strings(value):
         return (
@@ -1602,7 +1611,7 @@ def _tool_spec_schema_problem(schema):
         return "has no `properties` object"
     if not strings(schema.get("required")):
         return "has no non-empty `required` list of key names"
-    for key in ("kind", "tool_effect"):
+    for key in _TOOL_KEYS_REFUSED:
         if key not in schema["required"] or not isinstance(props.get(key), dict):
             return "does not require and describe `%s`" % key
     kind = props["kind"].get("const")
