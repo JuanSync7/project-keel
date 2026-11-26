@@ -273,8 +273,16 @@ def test_an_unusable_owner_file_is_one_error_naming_key_and_file(
         assert _REL in errs[0], (cause, errs)
 
 
+@pytest.mark.parametrize("gate", ["check_O", "check_V"])
+def test_a_tree_with_no_module_never_reads_the_owner_file(tree, gate):
+    tree(schema="{not json")
+    getattr(cs, gate)()
+    assert cs.errors == [], cs.errors
+
+
 def test_a_directory_for_the_owner_file_is_one_error(tree):
-    tree(schema=None, as_dir=True)
+    root = tree(schema=None, as_dir=True)
+    (root / "src" / "a.py").write_text(_writer(effect="writes"))
     cs.check_O()
     assert len(cs.errors) == 1 and _KEY in cs.errors[0] and _REL in cs.errors[0]
 

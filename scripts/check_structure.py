@@ -3775,11 +3775,9 @@ def check_O():
     silently dropped from the corpus — an agent's map of the project is then
     confidently incomplete, at exit 0. A shell file is held to the same two
     lines in its opening comment block (_shell_header). The keys its parser
-    reads come from the module header owner file, `module_header.schema`; an
-    unusable one is a single error and nothing is judged."""
-    policy = _header_policy_for_check()
-    if policy is None:
-        return
+    reads come from the module header owner file, `module_header.schema`, read
+    once and only when the walk meets a module; an unusable one is a single
+    error and nothing is judged."""
     files = {}
     for croot in CODE_ROOTS:
         base = os.path.join(ROOT, croot)
@@ -3801,10 +3799,15 @@ def check_O():
                         files[rel(full)] = fh.read()
                 except UNREADABLE:  # noqa: DROP001 -- check_D's _parse_python reports an unreadable file over the same roots
                     continue
-    for e_ in _module_header_findings(files, policy):
-        err(e_)
     shell, shell_errs = _shell_files(CODE_ROOTS)
     for e_ in shell_errs:
+        err(e_)
+    if not files and not shell:
+        return  # no module to judge, so the owner file is not read
+    policy = _header_policy_for_check()
+    if policy is None:
+        return
+    for e_ in _module_header_findings(files, policy):
         err(e_)
     texts = {}
     for relpath in sorted(shell):
@@ -6154,11 +6157,8 @@ def check_V():
     `kind`) is held to the same fields in its opening comment block, and must
     state its `effect:`, because no detector reads shell. Silent over `tests/`
     and over shell tests. The effect and rerun words come from the module header
-    owner file, `module_header.schema`; an unusable one is a single error and
-    nothing is judged."""
-    policy = _header_policy_for_check()
-    if policy is None:
-        return
+    owner file, `module_header.schema`, read once and only when the walk meets a
+    module; an unusable one is a single error and nothing is judged."""
     modules = {}
     for wroot in WRITER_ROOTS:
         base = os.path.join(ROOT, wroot)
@@ -6183,12 +6183,17 @@ def check_V():
     tree.update(path for path in JSON_CONFIGS if _read_json_config(path) is _REFUSED)
     makefile = _optional_text("Makefile")
     targets = set(_make_rules(makefile)) if makefile else set()
+    # A refused shell block is check_O's error; here it leaves no file to read.
+    shell, _ = _shell_files(WRITER_ROOTS)
+    if not modules and not any(k == shell_gate.SCRIPT for k in shell.values()):
+        return  # no module to judge, so the owner file is not read
+    policy = _header_policy_for_check()
+    if policy is None:
+        return
 
     errs, warns_ = _effect_declaration_findings(
         modules, check_ids, tree, targets, _sections_in_file, policy
     )
-    # A refused shell block is check_O's error; here it leaves no file to read.
-    shell, _ = _shell_files(WRITER_ROOTS)
     scripts = {}
     for relpath in sorted(shell):
         if shell[relpath] != shell_gate.SCRIPT:

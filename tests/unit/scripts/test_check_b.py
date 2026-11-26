@@ -321,7 +321,15 @@ def test_a_section_reference_cannot_judge_a_refused_config(repo, check, director
             json.dumps(registry), encoding="utf-8"
         )
     else:
-        _manifest(repo, {})
+        owner = "config/module_header/module-header.schema.json"
+        (repo / "config" / "module_header").mkdir()
+        (repo / owner).write_text(
+            (Path(cs.__file__).resolve().parents[1] / owner).read_text(
+                encoding="utf-8"
+            ),
+            encoding="utf-8",
+        )
+        _manifest(repo, {"module_header": {"schema": owner}})
         path = repo / "config" / "practices.json"
         (repo / "src" / "writer.py").write_text(
             '"""\neffect: writes\nrerun: fixed-point\n'
