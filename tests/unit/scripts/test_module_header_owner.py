@@ -299,6 +299,9 @@ def test_a_directory_for_the_owner_file_is_one_error(tree):
 
 def test_a_refused_manifest_is_not_reported_a_second_time(tree):
     root = tree()
+    # a module in the tree, so check_O's walk meets one and asks for the policy:
+    # with none, check_O returns before _header_policy_for_check runs
+    (root / "src" / "a.py").write_text(_writer(effect="writes"))
     (root / "config" / "project.json").write_text("{not json")
     cs._CONFIG_READ.clear()
     cs.check_O()
