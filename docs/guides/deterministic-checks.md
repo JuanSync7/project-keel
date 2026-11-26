@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-11-25
+updated: 2026-11-26
 visibility: internal
 canonical: true
 ---
@@ -162,11 +162,11 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   a docstring: the corpus's symbol summaries (error since ADR-K-0008).
 - **F. Tool specs governed** (error) + **accountability** (error) — valid
   `kind: tool` frontmatter with a resolvable `public_api`, a `tool_effect` from
-  the closed set, a `tool_command` that invokes the script; and the body
+  the enum of the owner file `config/tool_spec/tool-spec.schema.json`
+  (`tool_spec.schema`; a missing or malformed file is an error naming the key), a `tool_command` that invokes the script; and the body
   contract of CONVENTIONS §10: the seven sections in order, `## Side effects`
-  opening with the word for the declared effect (`READ-ONLY` / `WRITES` /
-  `MODEL-CALL` — the body and the frontmatter are read by different agents and
-  must not disagree), and at least one `- NOT ...` bullet under `## When to
+  opening with the declared effect in upper case (the body and the frontmatter
+  are read by different agents and must not disagree), and at least one `- NOT ...` bullet under `## When to
   use` — the negative-scope line that names the sibling this tool is not.
   Accountability: check_F reads `config/project.json`
   `accountability.default_owner` through `scripts/config_loader.py` on every

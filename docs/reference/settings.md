@@ -9,7 +9,7 @@ owner: TBD
 summary: Every setting keel reads, with its type, default, valid values, reader, effect, what it is not for, and which projects receive it. The rows are derived-equal to the code by tests/integration/test_reference_drift.py.
 id: docs-reference-settings
 created: 2026-10-09
-updated: 2026-11-25
+updated: 2026-11-26
 visibility: internal
 canonical: true
 ---
@@ -293,6 +293,7 @@ the checks named per row), and CONVENTIONS §15 says what it is for.
 | `playbook_copies.copies_dir` | path | `playbooks`; absent, the same, which its reader reports as `[using default] playbook_copies.copies_dir = "playbooks"` | a non-empty repo-relative path, not absolute and with no `..` part | `scripts/playbook_copies.py` and `scripts/playbook_lock.py`, through `scripts/config_loader.py` | Names the directory that holds one folder of byte-exact copies for each pinned playbook; a lock entry outside it is refused, so a stray entry cannot widen what a gate skips. Moving it needs a new sync, which refuses the old copies it no longer owns. | choosing which playbooks are copied: `playbook_copies.pins` | always |
 | `playbook_copies.lock` | path | `playbooks/playbooks.lock.json`; absent, the same, which its reader reports as `[using default] playbook_copies.lock = "playbooks/playbooks.lock.json"` | a non-empty repo-relative path, not absolute and with no `..` part | `scripts/playbook_copies.py` and `scripts/playbook_lock.py`, through `scripts/config_loader.py` | Names the lock file: written only by the sync, it records each copied file and its sha256, and is what `make check-playbook-copies` and the gates that skip a copy read. Absent, the check fails and the skip is empty. | a hand edit: the sync writes it whole | always |
 | `playbook_copies.pins` | object | `{}`; absent, the same, which its reader reports as `[using default] playbook_copies.pins = {}` | an object, empty for none, each key a playbook id mapped to `{"digest": <64 hex>, "files": [<plain relative names>]}` | `scripts/playbook_copies.py`, through `scripts/config_loader.py` | Pins each playbook to the digest the vault manifest holds for it and to the files the sync copies. Moving a pin is the way to take a new version. Empty pins fail `make check-playbook-copies`: a check of nothing is not a pass. | vault paths: the vault is an argument of the sync and never a configured value | always |
+| `tool_spec.schema` | string | `config/tool_spec/tool-spec.schema.json` | a repo-relative path to a JSON Schema with `required`, `properties.kind.const` and `properties.tool_effect.enum` | `scripts/check_structure.py` (check_F), through `scripts/config_loader.py` | Names the file that owns a tool spec's own frontmatter keys and its `tool_effect` vocabulary. A tool spec is held to its `required` list, its `kind` const and its `tool_effect` enum; an absent key, a missing, unreadable or malformed file, or a file without those three is a check_F error naming this key, and no built-in list stands in. It is read once, and only when the tree holds a `*.tool.md`. | the keys every governed document carries, which have no owner file yet | always |
 
 ## config/practices.json
 

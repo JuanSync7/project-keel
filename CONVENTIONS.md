@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-11-25
+updated: 2026-11-26
 visibility: internal
 canonical: true
 ---
@@ -458,7 +458,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Change-reporting comments (`docs/guides/python-style.md`) | not a `check_structure.py` letter, and a heuristic: `tests/integration/test_change_comment_gate.py` (`make test`) fails a comment that opens a thought with a `change_comments.phrases` phrase as a whole word (`# now uses X`, `# Fixed the off-by-one`), read through tokenize so a string is never a comment. It cannot see a phrase in mid-sentence or a change reported in other words |
 | Authored coverage (error) | every `__all__`-exported symbol defined in-file has a one-line docstring |
 | Module header (error) | every `.py` under the code roots opens with a docstring carrying explicit, non-empty `title:` and `summary:` lines — the grammar the corpus reads, its input contract (ADR-K-0008); every shell file under them opens with a comment block carrying the same two lines (§1), and a refused config/project.json `shell` block is an error |
-| Tool specs governed (error) | `agents/**/*.tool.md` carry valid `kind: tool` frontmatter + a resolvable `public_api` + a valid `tool_effect` |
+| Tool specs governed (error) | `agents/**/*.tool.md` carry the keys the owner file `config/tool_spec/tool-spec.schema.json` (`tool_spec.schema`) requires, a resolvable `public_api` and a `tool_effect` from its enum; a missing or malformed owner file is an error naming the key |
 | Accountability (error) | `config/project.json` `accountability.default_owner` is read through `scripts/config_loader.py` on every run, and a value outside the §12 owner grammar, or `TBD` or the word `null` in any letter case, is an error naming the key; a tool/agent doc whose `owner` is `TBD`, in any letter case, inherits it, and with none set (absent or `null`, the loader's default) or a refused value each such doc is an error naming it and the key; any governed doc or `README.md` whose `owner` is outside the §12 grammar, such as a quoted or commented placeholder, is an error naming it and the grammar, whatever its `kind`; a tool/agent doc whose `owner` is a written null (`null` in any letter case, or `~`) is an error naming it; a missing or empty `owner` warns |
 | Tool/agent binding (error) | each agent `tools.md` ↔ each spec's `## Used by` agree (both ways); `tool_command` invokes `public_api` |
 | Project facts (§15) | `config/project.json` agrees with the tree: declared `path`/`stack`/`enabled` transport dirs exist, `enabled` ⊆ `available`, `backend.python` matches `pyproject`; an absent `config/project.json` or a `layers.frontend.root` resolving outside the project is an error; an **undeclared** leftover stack/transport dir warns |
@@ -471,7 +471,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Help parity | every `## `-annotated Makefile target is one the `help` recipe's own grep pattern lists (read from the recipe, never restated), so no target is documented-but-invisible to `make help`; a recipe the check cannot read is a stated WARN |
 | Cross-references | shared Markdown fence scanning uses CommonMark opener and closer rules, and HTML block types 1 to 7 as stated in `docs/guides/doc-style.md`; every relative Markdown link in prose (file, directory, `#anchor`) names something that exists, and every `§N` citation names a numbered section: a bare `§N` always cites this file, a section of any other document is cited by naming it (`docs/guides/python-style.md §3`). Read from prose and from code/config; links inside code are illustrations and are not read |
 | Check catalogue | `docs/guides/deterministic-checks.md` and the triggers agree on one membership: every catalogued script exists, an error-tier row is reachable from `make check-all`, a report row is run by some target, every script `check-all` reaches is catalogued, and the hooks table names exactly the hooks `.pre-commit-config.yaml` declares |
-| Tool spec body (§10) | a `kind: tool` spec's body is the seven sections in order (Command, Purpose, When to use, Args, Output, Side effects, Used by); `## Side effects` opens with the word for its `tool_effect` (`READ-ONLY` / `WRITES` / `MODEL-CALL`); `## When to use` carries at least one `- NOT ...` bullet |
+| Tool spec body (§10) | a `kind: tool` spec's body is the seven sections in order (Command, Purpose, When to use, Args, Output, Side effects, Used by); `## Side effects` opens with its `tool_effect` in upper case; `## When to use` carries at least one `- NOT ...` bullet |
 | Rosters (§2) | a README `config/project.json` `rosters.readmes` lists, and no other README, declares `## What ships here`, which names every member of its directory exactly once and nothing else, in a `Member` first column, and every row's `Not for` cell is filled |
 | Practice mechanisms (§15) | every `config/practices.json` entry's `enforced_by` names a mechanism that exists — a check id registered in `scripts/checks_data.py` (`check:CHECK-<LETTER>`), a script, test or doc path (and numbered section) in the tree, a Makefile target; `ruff:`/`mypy:` codes are the tools' own vocabulary |
 | Policy reachability | a practice enforced BY a document names that document within one hop of the root `AGENT.md` — named there, or named in a document named there — so a rule an agent never reads cannot be declared enforced |
@@ -685,10 +685,12 @@ shared. A `kind: tool` spec (`agents/tools/<name>.tool.md`) is a **thin
 adapter** that tells any LLM agent how to invoke a `scripts/` doer — the
 tool's logic stays in the script (cross-ref §7/§9). Frontmatter:
 `public_api` (the wrapped script, validated to exist), `tool_command`
-(the exact argv), `tool_effect` (`read-only` | `writes` | `model-call`),
+(the exact argv), `tool_effect` (a word of the enum in
+`config/tool_spec/tool-spec.schema.json`, the only owner of the vocabulary and
+of the keys a spec adds; `check_F` reads it through `tool_spec.schema`),
 and a real `owner`. Body sections, gated in this order (`check_F`): Command,
-Purpose, When to use, Args, Output, Side effects (begins with the word for
-`tool_effect`: `READ-ONLY`, `WRITES` or `MODEL-CALL`), Used by. `## When to
+Purpose, When to use, Args, Output, Side effects (begins with the
+`tool_effect` word in upper case), Used by. `## When to
 use` carries at least one `- NOT ...` bullet — what the tool is **not** for,
 naming the sibling that is. That line is the discriminator between tools; a
 spec without it describes a tool but not its boundary.

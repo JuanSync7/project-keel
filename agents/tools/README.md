@@ -11,7 +11,7 @@ tags: [tools, agents, adapters]
 summary: Shared, thin TOOL.md tool-use specs — how an agent invokes a scripts/ doer.
 id: agents-tools-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-11-26
 visibility: internal
 canonical: true
 ---
@@ -28,8 +28,9 @@ declares which it may use in its own `tools.md` manifest.
 
 Each spec carries `kind: tool` frontmatter with `public_api` (the
 wrapped script, validated to exist), `tool_command` (the exact argv),
-and `tool_effect` (`read-only` | `writes` | `model-call`). Adding a
-tool = add a `*.tool.md` here AND list it in the using agent's
+and `tool_effect` (a word of the enum in
+`config/tool_spec/tool-spec.schema.json`, the only owner of the vocabulary).
+Adding a tool = add a `*.tool.md` here AND list it in the using agent's
 `tools.md` (`## Used by` and the manifest row are bidirectional).
 
 ## What ships here

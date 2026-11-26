@@ -10,7 +10,7 @@ tags: []
 summary: Committed configuration defaults and examples (no secrets).
 id: config-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-11-26
 visibility: internal
 canonical: true
 ---
@@ -49,6 +49,14 @@ result, reason and outcome enums are held equal to the vocabularies in
 `evals/_report.py` by `tests/integration/test_evals_schema.py`, and its
 `schema_version.const` is the only owner of the report format's version. It
 is written by hand.
+
+`tool_spec/tool-spec.schema.json` is the shape of the keys a tool spec
+(`agents/**/*.tool.md`) adds to a governed document: which are required and
+the `tool_effect` vocabulary. `scripts/check_structure.py` check_F finds it
+through `project.json` `tool_spec.schema` and holds every spec to it; the
+file's `tool_effect` enum is the only owner of the vocabulary, and a missing
+or malformed file is an error naming that key. It is written by hand and
+carries no version stamp.
 
 `own-hosts.example.json` is the twin of the git-ignored file
 `project.json` `launcher.own_hosts_file` names (`config/own-hosts.local.json`):

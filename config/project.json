@@ -975,6 +975,10 @@
     "lock": "playbooks/playbooks.lock.json",
     "pins": {}
   },
+  "tool_spec": {
+    "_comment": "The one file that owns a tool spec's own frontmatter keys: which keys an agents/**/*.tool.md adds to a governed document, which are required, and the tool_effect vocabulary. scripts/check_structure.py check_F reads it through scripts/config_loader.py and holds every tool spec to it; a missing, unreadable or malformed file is an error naming this key, never a fall back to a built-in list. schema is a repo-relative path to a JSON Schema.",
+    "schema": "config/tool_spec/tool-spec.schema.json"
+  },
   "changelog_fragments": {
     "folder": "changelog.d",
     "categories": [

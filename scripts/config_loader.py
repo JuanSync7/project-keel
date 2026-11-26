@@ -1529,6 +1529,19 @@ KEYS = tuple(
                 NONE,
                 "the JSON schema a gate evidence record follows",
             ),
+            _row(
+                ("tool_spec",),
+                "object",
+                NONE,
+                "the tool spec's own format, whose owner file check_F reads",
+            ),
+            _row(
+                ("tool_spec", "schema"),
+                "repo_path",
+                NONE,
+                "the JSON schema that owns a tool spec's own frontmatter keys "
+                "and its tool_effect vocabulary",
+            ),
             # 4 h: a full `make verify` took 3 h 12 min (11 520 s) on the
             # slowest host keel runs on (2026-10); 4 h leaves a quarter more,
             # so a slow run that is progressing is not ended as a hang.

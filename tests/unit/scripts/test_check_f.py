@@ -2,7 +2,7 @@
 title: Unit — check_structure check_F (tool spec body contract and owner roll-up)
 kind: tests
 layer: n/a
-summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it.
+summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it. The tool spec owner file: `tool_spec.schema` names config/tool_spec/tool-spec.schema.json, whose `required`, `kind` const and `tool_effect` enum are the only owners of the spec contract; a spec is judged against it, a word it adds or drops moves the verdict, and an absent, unreadable or malformed file is one error naming the key, once for many specs, with no built-in list behind it.
 """
 
 import sys
@@ -431,3 +431,179 @@ def test_a_quoted_or_commented_owner_in_frontmatter_errs(tmp_path, _isolated, ow
     found = [f for f in cs.run_checks(root) if f[0] == "F"]
     assert len(found) == 1, found
     assert found[0][1] == "error" and "agents/README.md" in found[0][2], found
+
+
+# --- the tool spec's own keys: one owner file, read through the loader -------
+
+_SPEC_KEY = "tool_spec.schema"
+_SPEC_SCHEMA = "config/tool_spec/tool-spec.schema.json"
+_SPEC_REQUIRED = ["kind", "public_api", "tool_effect", "tool_command"]
+_SPEC_EFFECTS = ["read-only", "writes", "model-call"]
+
+
+_DEFAULT = object()
+
+
+def _owner_schema(effects=_SPEC_EFFECTS, required=_SPEC_REQUIRED):
+    return {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": list(required),
+        "properties": {
+            "kind": {"const": "tool"},
+            "public_api": {"type": "string"},
+            "tool_command": {"type": "string"},
+            "tool_effect": {"enum": list(effects)},
+        },
+    }
+
+
+def _spec_text(effect, extra=""):
+    body = _BODY.replace("READ-ONLY. Reads", "%s. Reads" % effect.upper())
+    return (
+        "---\nkind: tool\npublic_api: scripts/x.py\n"
+        "tool_command: python3 scripts/x.py\ntool_effect: %s\n%s---\n\n%s"
+        % (effect, extra, body)
+    )
+
+
+@pytest.fixture
+def _spec_tree(tmp_path, monkeypatch):
+    """A temporary tree holding one tool spec and the owner file its manifest
+    names, with check_structure pointed at it and its caches emptied."""
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(cs, "errors", [])
+    monkeypatch.setattr(cs, "warnings", [])
+    monkeypatch.setattr(cs, "GOVERNED", [])
+    monkeypatch.setattr(cs, "_CONFIG_READ", {})
+    monkeypatch.setattr(cs, "_READ_REPORTED", set())
+    monkeypatch.setattr(cs, "_CONFIG_REFUSALS", {})
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "x.py").write_text("")
+
+    def build(effect="read-only", schema=_DEFAULT, manifest=None, extra=""):
+        import json
+
+        if schema is _DEFAULT:
+            schema = _owner_schema()
+
+        cs.errors[:] = []
+        cs._CONFIG_READ.clear()
+        cs._READ_REPORTED.clear()
+        if manifest is None:
+            manifest = {"tool_spec": {"schema": _SPEC_SCHEMA}}
+        (tmp_path / "config").mkdir(exist_ok=True)
+        (tmp_path / "config" / "project.json").write_text(json.dumps(manifest))
+        if schema is not None:
+            path = tmp_path / _SPEC_SCHEMA
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(schema if isinstance(schema, str) else json.dumps(schema))
+        spec = tmp_path / "agents" / "tools" / "x.tool.md"
+        spec.parent.mkdir(parents=True, exist_ok=True)
+        spec.write_text(_spec_text(effect, extra))
+        cs.check_F()
+        return list(cs.errors)
+
+    return build
+
+
+def test_a_value_in_the_owner_files_enum_passes(_spec_tree):
+    assert _spec_tree("writes") == []
+
+
+def test_a_value_outside_the_owner_files_enum_is_an_error(_spec_tree):
+    errs = _spec_tree("executes")
+    assert len(errs) == 1 and "tool_effect" in errs[0], errs
+    assert "agents/tools/x.tool.md" in errs[0], errs
+
+
+def test_a_value_the_owner_file_gains_passes(_spec_tree):
+    """The file, not a list in code, owns the vocabulary: a tree whose file
+    adds a word accepts a spec that uses it."""
+    schema = _owner_schema(_SPEC_EFFECTS + ["network"])
+    assert _spec_tree("network", schema=schema) == []
+
+
+def test_a_value_the_owner_file_loses_is_an_error(_spec_tree):
+    schema = _owner_schema(["read-only", "model-call"])
+    errs = _spec_tree("writes", schema=schema)
+    assert len(errs) == 1 and "tool_effect" in errs[0], errs
+
+
+def test_a_required_key_the_owner_file_adds_is_demanded(_spec_tree):
+    schema = _owner_schema(required=_SPEC_REQUIRED + ["tool_note"])
+    schema["properties"]["tool_note"] = {"type": "string"}
+    errs = _spec_tree("writes", schema=schema)
+    assert len(errs) == 1 and "tool_note" in errs[0], errs
+    assert _spec_tree("writes", schema=schema, extra="tool_note: x\n") == []
+
+
+def test_a_required_key_the_owner_file_drops_is_not_demanded(_spec_tree):
+    schema = _owner_schema(required=["kind", "public_api", "tool_effect"])
+    text = _spec_text("writes").replace("tool_command: python3 scripts/x.py\n", "")
+    assert _spec_tree("writes", schema=schema) == []
+    spec_path = cs.ROOT + "/agents/tools/x.tool.md"
+    with open(spec_path, "w") as fh:
+        fh.write(text)
+    cs.errors[:] = []
+    cs.check_F()
+    assert cs.errors == [], cs.errors
+
+
+@pytest.mark.parametrize(
+    "schema, manifest, cause",
+    [
+        (None, None, "absent file"),
+        ("{not json", None, "malformed file"),
+        ({"properties": {}}, None, "no tool_effect enum"),
+        (_owner_schema(effects=[]), None, "empty enum"),
+        (_owner_schema(effects=["ok", 3]), None, "non-string enum member"),
+        (_owner_schema(required="kind"), None, "required is not a list"),
+        (_owner_schema(), {}, "no tool_spec key"),
+    ],
+)
+def test_an_unusable_owner_file_fails_closed_naming_file_and_key(
+    _spec_tree, schema, manifest, cause
+):
+    errs = _spec_tree("read-only", schema=schema, manifest=manifest)
+    assert errs, cause
+    joined = " | ".join(errs)
+    assert _SPEC_KEY in joined, (cause, errs)
+    if manifest is None:
+        assert _SPEC_SCHEMA in joined, (cause, errs)
+    assert not any("tool_effect must be one of" in e for e in errs), (cause, errs)
+
+
+def test_an_unusable_owner_file_is_reported_once_for_many_specs(_spec_tree):
+    errs = _spec_tree("read-only", schema="{not json")
+    other = cs.ROOT + "/agents/tools/y.tool.md"
+    with open(other, "w") as fh:
+        fh.write(_spec_text("read-only"))
+    cs.errors[:] = []
+    cs.check_F()
+    assert len([e for e in cs.errors if _SPEC_KEY in e]) == 1, (errs, cs.errors)
+
+
+def test_no_tool_spec_needs_no_owner_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(cs, "errors", [])
+    monkeypatch.setattr(cs, "GOVERNED", [])
+    monkeypatch.setattr(cs, "_CONFIG_READ", {})
+    (tmp_path / "agents").mkdir()
+    cs.check_F()
+    assert cs.errors == []
+
+
+def test_the_vocabulary_is_no_longer_a_literal_in_the_checker():
+    assert not hasattr(cs, "TOOL_EFFECTS")
+
+
+def test_the_shipped_owner_file_names_itself_the_only_owner():
+    import json
+
+    path = _ROOT / _SPEC_SCHEMA
+    schema = json.loads(path.read_text(encoding="utf-8"))
+    effect = schema["properties"]["tool_effect"]
+    assert "only owner" in effect["description"]
+    assert effect["enum"] == _SPEC_EFFECTS
+    assert sorted(schema["required"]) == sorted(_SPEC_REQUIRED)

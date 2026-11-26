@@ -298,7 +298,6 @@ KINDS = {
     "tool",  # agents/tools/*.tool.md adapters
 }
 FORMS = {"guide", "reference", "index", "explanation", "runbook"}
-TOOL_EFFECTS = {"read-only", "writes", "model-call"}
 LAYERS = {"frontend", "backend", "shared", "app", "cross-cutting", "n/a"}
 STATUSES = {
     "draft",
@@ -1442,11 +1441,9 @@ _TOOL_SECTIONS = (
     "Side effects",
     "Used by",
 )
-_EFFECT_WORD = {
-    "read-only": "READ-ONLY",
-    "writes": "WRITES",
-    "model-call": "MODEL-CALL",
-}
+# The word '## Side effects' opens with is the declared effect in upper case
+# (READ-ONLY, WRITES, MODEL-CALL), derived so a value the owner file adds needs
+# no second list.
 _NOT_BULLET = re.compile(r"^\s*[-*]\s+NOT\b")
 
 
@@ -1488,7 +1485,7 @@ def _tool_spec_body_findings(relpath, text, tool_effect):
         )
     body = dict(sections)
     effects = [ln.strip() for ln in body.get("Side effects", []) if ln.strip()]
-    want = _EFFECT_WORD.get(tool_effect)
+    want = tool_effect.upper() if isinstance(tool_effect, str) else None
     if want is not None and "Side effects" in body:
         first = effects[0].split()[0].rstrip(".,:;") if effects else ""
         if first != want:
@@ -1509,12 +1506,98 @@ def _tool_spec_body_findings(relpath, text, tool_effect):
     return errs
 
 
+_TOOL_SPEC_KEY = ("tool_spec", "schema")
+_TOOL_SPEC = ".".join(_TOOL_SPEC_KEY)
+
+
+def _tool_spec_policy(manifest):
+    """config/project.json `tool_spec.schema` -> ((required, kind, effects), errs).
+
+    The path is resolved through scripts/config_loader.py, whose KEYS row types
+    it, and the file it names is read through the same loader: the owner of the
+    tool spec's own frontmatter keys and of the tool_effect vocabulary. A key
+    that is absent or refused, a file that is missing, unreadable or not JSON,
+    and a file that states no required list, no `kind` const or no non-empty
+    list of strings as `tool_effect`'s enum are each one error naming the key
+    and the file, and the policy is None: a failed read never falls back to a
+    built-in list, so no spec is judged against a guess."""
+    if not isinstance(manifest, dict):
+        return None, [
+            "%s: config/project.json is unreadable, so the tool spec "
+            "owner file cannot be found" % _TOOL_SPEC
+        ]
+    try:
+        values = config_loader.resolve(
+            manifest,
+            config_loader.rows(_TOOL_SPEC_KEY),
+            "config/project.json",
+            environ={},
+            stream=io.StringIO(),
+        )
+    except config_loader.ConfigError as e:
+        return None, list(e.lines)
+    schema_rel = values[_TOOL_SPEC_KEY]
+    try:
+        schema = config_loader.read(ROOT, schema_rel)
+    except config_loader.ConfigError as e:
+        return None, [
+            "%s: %s cannot be used as the tool spec owner file: %s"
+            % (_TOOL_SPEC, _shown(schema_rel), "; ".join(e.lines))
+        ]
+    problem = _tool_spec_schema_problem(schema)
+    if problem:
+        return None, [
+            "%s: %s %s -- the tool spec owner file must state it"
+            % (_TOOL_SPEC, _shown(schema_rel), problem)
+        ]
+    props = schema["properties"]
+    return (
+        (
+            tuple(schema["required"]),
+            props["kind"]["const"],
+            tuple(props["tool_effect"]["enum"]),
+        ),
+        [],
+    )
+
+
+def _tool_spec_schema_problem(schema):
+    """What a loaded owner file lacks, as a phrase, or "" when it states what
+    check_F reads: `required`, `properties.kind.const` and
+    `properties.tool_effect.enum`, with `tool_effect` and `kind` required."""
+
+    def strings(value):
+        return (
+            isinstance(value, list)
+            and bool(value)
+            and all(isinstance(v, str) and v for v in value)
+        )
+
+    props = schema.get("properties")
+    if not isinstance(props, dict):
+        return "has no `properties` object"
+    if not strings(schema.get("required")):
+        return "has no non-empty `required` list of key names"
+    for key in ("kind", "tool_effect"):
+        if key not in schema["required"] or not isinstance(props.get(key), dict):
+            return "does not require and describe `%s`" % key
+    kind = props["kind"].get("const")
+    if not (isinstance(kind, str) and kind):
+        return "has no `properties.kind.const` word"
+    if not strings(props["tool_effect"].get("enum")):
+        return "has no non-empty `properties.tool_effect.enum` list of words"
+    return ""
+
+
 def check_F():
     """ERROR on malformed tool specs, on a refused
     accountability.default_owner, and on a tool/agent doc whose `TBD` owner has
     no default to inherit, whose owner is a written null, or whose owner is
-    outside the §12 grammar; WARN on one with no owner."""
+    outside the §12 grammar; WARN on one with no owner. A tool spec is judged
+    against the owner file config/project.json `tool_spec.schema` names, read
+    once and only when the walk meets a spec."""
     agents_dir = os.path.join(ROOT, "agents")
+    policy = _NO_DATA
     if os.path.isdir(agents_dir):
         # Validate EVERY *.tool.md under agents/ (not just agents/tools/), so a
         # misplaced/malformed spec cannot dodge governance.
@@ -1526,31 +1609,50 @@ def check_F():
                 fm = parse_frontmatter(full)
                 if not fm:
                     continue  # check_A already errored on bad/missing frontmatter
-                if fm.get("kind") != "tool":
-                    err("%s: tool spec must have kind 'tool'" % rel(full))
+                if policy is _NO_DATA:
+                    manifest = _read_json_config(os.path.join("config", "project.json"))
+                    if manifest is _REFUSED:
+                        # the read already reported the refusal once
+                        policy, owner_errs = None, []
+                    else:
+                        policy, owner_errs = _tool_spec_policy(
+                            None if manifest is _NO_DATA else manifest
+                        )
+                    for m in owner_errs:
+                        err(m)
+                if policy is None:
+                    continue  # the owner file's own error stands for every spec
+                required, kind, effects = policy
+                if fm.get("kind") != kind:
+                    err("%s: tool spec must have kind '%s'" % (rel(full), kind))
+                for key in required:
+                    if not fm.get(key):
+                        err("%s: tool spec missing '%s'" % (rel(full), key))
                 inv = fm.get("public_api")
-                if not inv or inv == "none":
+                if inv and inv == "none":
                     err(
-                        "%s: tool spec missing 'public_api' (the wrapped script)"
-                        % rel(full)
+                        "%s: tool spec 'public_api' is 'none' (a tool wraps a "
+                        "script)" % rel(full)
                     )
-                elif not os.path.exists(os.path.join(ROOT, inv)):
+                elif inv and not os.path.exists(os.path.join(ROOT, inv)):
                     err("%s: public_api target '%s' does not exist" % (rel(full), inv))
                 eff = fm.get("tool_effect")
-                if eff not in TOOL_EFFECTS:
+                if eff and eff not in effects:
                     err(
                         "%s: tool_effect must be one of %s"
-                        % (rel(full), sorted(TOOL_EFFECTS))
+                        % (rel(full), sorted(effects))
                     )
                 cmd = fm.get("tool_command") or ""
-                if inv and inv != "none" and inv not in cmd:
+                if cmd and inv and inv != "none" and inv not in cmd:
                     err(
                         "%s: tool_command does not invoke public_api '%s'"
                         % (rel(full), inv)
                     )
                 text = _read_text(full, err)
                 if text is not None:
-                    for m in _tool_spec_body_findings(rel(full), text, eff):
+                    for m in _tool_spec_body_findings(
+                        rel(full), text, eff if eff in effects else None
+                    ):
                         err(m)
     # accountability roll-up: tools/agents must answer to a real owner. The
     # key is judged on every run, so a refused value is red before any TBD
