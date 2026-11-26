@@ -520,25 +520,40 @@ def _two_stamps():
 
 
 @pytest.mark.parametrize("finish", [None, _FINISH_PY], ids=["plain", "under-update"])
-@pytest.mark.parametrize("case", ["manifest", "unstampable", "check"])
+@pytest.mark.parametrize(
+    "case",
+    ["manifest", "unstampable", "check", "root", "lock", "escape", "no-document"],
+)
 def test_a_refusal_names_the_finish_command_under_an_update(
-    tmp_path, capsys, case, finish
+    tmp_path, capsys, monkeypatch, case, finish
 ):
     """copier stops at the first failed migration, so a next step that says
     "rerun" under an update would leave the migrations after this one unrun:
     it names the finish command there, and the plain words elsewhere."""
-    _write(
-        tmp_path,
-        "docs/a.md",
-        _two_stamps() if case == "unstampable" else _FM,
-    )
+    if case != "no-document":
+        _write(
+            tmp_path,
+            "docs/a.md",
+            _two_stamps() if case == "unstampable" else _FM,
+        )
     if case == "manifest":
         _write(tmp_path, "config/project.json", "{not json")
+    if case in ("lock", "escape"):
+        cause = (
+            stamp_docs.playbook_lock.LockUnreadable("unreadable")
+            if case == "lock"
+            else stamp_docs.PathEscape("escapes")
+        )
+
+        def refuse(*_args, **_kwargs):
+            raise cause
+
+        monkeypatch.setattr(stamp_docs, "_plan", refuse)
     flags = ["--check"] if case == "check" else []
     if finish:
         flags += ["--finish-with", finish]
 
-    status = _run(tmp_path, *flags)
+    status = _run(tmp_path / "missing" if case == "root" else tmp_path, *flags)
 
     err = capsys.readouterr().err
     assert status != ExitCode.SUCCESS

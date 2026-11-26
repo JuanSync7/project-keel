@@ -405,8 +405,12 @@ def main(argv=None):
             str(e),
             "edit it by hand: set layers.app to null, declare %s in "
             "make_targets.empty_test_selections and add %s to "
-            "make_targets.effect_proof_skip"
-            % (markers or "no marker", targets or "no target"),
+            "make_targets.effect_proof_skip, then %s"
+            % (
+                markers or "no marker",
+                targets or "no target",
+                conflict_guard.next_run(args.finish_with, "run the job again"),
+            ),
         )
     if out != text:
         try:
@@ -416,7 +420,9 @@ def main(argv=None):
                 ExitCode.USAGE,
                 "declare_no_app: manifest escapes its root",
                 config_loader.shown(str(exc), bare=True),
-                "keep config/project.json inside the project without escaping links",
+                "keep config/project.json inside the project without escaping "
+                "links, then %s"
+                % conflict_guard.next_run(args.finish_with, "run the job again"),
             )
         try:
             _write_atomic(destination, out)

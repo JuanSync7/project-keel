@@ -287,7 +287,9 @@ def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
 @pytest.mark.parametrize(
     "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
 )
-@pytest.mark.parametrize("case", ["root", "manifest", "git"])
+@pytest.mark.parametrize(
+    "case", ["root", "manifest", "conflict", "git", "unsettlable", "escape"]
+)
 def test_a_refusal_names_the_finish_command_under_an_update(
     tmp_path, monkeypatch, capsys, case, finish
 ):
@@ -296,7 +298,22 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     root = tmp_path / "project"
     (root / "config").mkdir(parents=True)
     manifest = root / "config" / "project.json"
-    manifest.write_text("{not json" if case == "manifest" else "{}", encoding="utf-8")
+    text = {"manifest": "{not json", "conflict": _CONFLICTED}.get(case, "{}")
+    manifest.write_text(text, encoding="utf-8")
+    if case in ("unsettlable", "escape"):
+        monkeypatch.setattr(dna, "head_manifest", lambda _root: {})
+        manifest.write_text(
+            json.dumps({"layers": {"app": {"path": "src/app"}}}), encoding="utf-8"
+        )
+
+        def refuse(*_args, **_kwargs):
+            if case == "unsettlable":
+                raise dna.SettleError("cannot edit")
+            raise dna.PathEscape("escapes")
+
+        monkeypatch.setattr(
+            dna, "settle" if case == "unsettlable" else "confined_path", refuse
+        )
     if case == "git":
 
         def refuse(_root):
@@ -314,6 +331,11 @@ def test_a_refusal_names_the_finish_command_under_an_update(
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
         assert "finish_update" not in err, err
+
+
+# Spelled as repetitions: a literal marker line in this file would be read as a
+# conflict by the leftover-marker scans.
+_CONFLICTED = "{\n" + "<" * 7 + " a\nx\n" + "=" * 7 + "\ny\n" + ">" * 7 + " b\n}\n"
 
 
 class _HalfWritten:

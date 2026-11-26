@@ -1488,11 +1488,19 @@ def _task(stem, *, finish=True):
 
 
 def _stopped_over(message, task=None):
-    """The stderr copier writes when keep_edited_retired stops over *message*."""
+    """The stderr copier writes when keep_edited_retired stops over *message*
+    as a migration: its next step names the finish command under the same
+    interpreter `_task` passes."""
+    import conflict_guard
+
     return (
         "keep_edited_retired: cannot judge the files the update deleted: git "
-        "diff-index: %s; fix what it names, then finish the update | %s\n"
-        % (message, task or _task("keep_edited_retired"))
+        "diff-index: %s; fix what it names, then run `%s` | %s\n"
+        % (
+            message,
+            conflict_guard.finish_rerun("python"),
+            task or _task("keep_edited_retired"),
+        )
     )
 
 

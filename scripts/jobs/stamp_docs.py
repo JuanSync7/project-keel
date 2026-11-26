@@ -306,7 +306,8 @@ def main(argv=None):
             ExitCode.USAGE,
             "stamp_docs: refused",
             "--root %s is not a directory" % config_loader.checkout_name(root),
-            "name the project's directory",
+            "name the project's directory, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     try:
         rows, notes, failed, any_governed = _plan(root, args.check)
@@ -315,7 +316,8 @@ def main(argv=None):
             ExitCode.USAGE,
             "stamp_docs: refused",
             "the playbook lock cannot be trusted: %s" % exc,
-            "repair it with the playbook sync, or restore it from git",
+            "repair it with the playbook sync, or restore it from git, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     except config_loader.ConfigError as exc:
         refusal = config_loader.refusal_cause(exc)
@@ -333,7 +335,9 @@ def main(argv=None):
             ExitCode.USAGE,
             "stamp_docs: refused",
             str(exc),
-            "a governed document links outside the root; point it inside or remove it",
+            "a governed document links outside the root; point it inside or "
+            "remove it, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     for note in notes:
         print("stamp_docs: %s" % note, file=sys.stderr)
@@ -348,7 +352,12 @@ def main(argv=None):
             ExitCode.FAILURE,
             "stamp_docs: no governed document under the root",
             root,
-            "run it at the project root, or pass --root",
+            "run it at the project root, or pass --root%s"
+            % (
+                ", then %s" % conflict_guard.next_run(args.finish_with, "")
+                if args.finish_with
+                else ""
+            ),
         )
     if unwritten:
         return report(
