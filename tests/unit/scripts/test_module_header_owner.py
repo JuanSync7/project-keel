@@ -280,6 +280,16 @@ def test_a_tree_with_no_module_never_reads_the_owner_file(tree, gate):
     assert cs.errors == [], cs.errors
 
 
+def test_a_whole_run_reports_an_unusable_owner_file_once(tree):
+    """check_O and check_V both read the file, and the run still says it once."""
+    root = tree(schema="{not json")
+    (root / "src" / "a.py").write_text(_writer(effect="writes"))
+    found = cs.run_checks(str(root), project_checks=False)
+    named = [m for _letter, _sev, m in found if _KEY in m]
+    assert len(named) == 1, named
+    assert _REL in named[0], named
+
+
 def test_a_directory_for_the_owner_file_is_one_error(tree):
     root = tree(schema=None, as_dir=True)
     (root / "src" / "a.py").write_text(_writer(effect="writes"))

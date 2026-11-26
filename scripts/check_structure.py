@@ -3609,16 +3609,27 @@ def _module_header_policy(manifest):
     )
 
 
+# The cache key of the run's judged policy in _CONFIG_READ: not a relpath, so no
+# config file can collide with it.
+_HEADER_POLICY_RUN = "<module header policy>"
+
+
 def _header_policy_for_check():
     """The module header policy of this run, or None after one error naming
-    `module_header.schema` and the owner file. A manifest the gate refused was
-    already reported by its own read, so it is not reported again here."""
+    `module_header.schema` and the owner file, however many checks ask: the answer
+    is kept for the run. A manifest the gate refused was already reported by its
+    own read, so it is not reported again here."""
+    if _HEADER_POLICY_RUN in _CONFIG_READ:
+        return _CONFIG_READ[
+            _HEADER_POLICY_RUN
+        ]  # judged once; check_O and check_V share it
     manifest = _read_json_config(os.path.join("config", "project.json"))
-    if manifest is _REFUSED:
-        return None
-    policy, errs = _module_header_policy(None if manifest is _NO_DATA else manifest)
-    for m in errs:
-        err(m)
+    policy = None
+    if manifest is not _REFUSED:
+        policy, errs = _module_header_policy(None if manifest is _NO_DATA else manifest)
+        for m in errs:
+            err(m)
+    _CONFIG_READ[_HEADER_POLICY_RUN] = policy
     return policy
 
 
