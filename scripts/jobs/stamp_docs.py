@@ -359,24 +359,30 @@ def main(argv=None):
                 else ""
             ),
         )
-    if unwritten:
+    if unwritten or failed:
+        # One report for both kinds: a run can hit both, and neither may say
+        # anything about which documents the other kind left stamped.
+        what, remedy = [], []
+        if unwritten:
+            what.append("a document could not be written")
+            remedy.append("make each unwritable one writable")
+        if failed:
+            what.append("a document could not be stamped")
+            remedy.append(
+                "keep one `%s:` line in each unstampable one or make it readable"
+                % corpus_level.DOC_FORMAT_KEY
+            )
         return report(
             ExitCode.FAILURE,
-            "stamp_docs: a document could not be written",
-            "each is named above; the others were written",
-            "make each writable, then %s (a document already stamped is left "
-            "alone, so a rerun is safe)"
-            % conflict_guard.next_run(args.finish_with, "run the job again"),
-        )
-    if failed:
-        return report(
-            ExitCode.FAILURE,
-            "stamp_docs: a document could not be stamped",
+            "stamp_docs: %s" % " and ".join(what),
             "each is named above",
-            "keep one `%s:` line or make it readable, then %s"
+            "%s, then %s%s"
             % (
-                corpus_level.DOC_FORMAT_KEY,
+                "; ".join(remedy),
                 conflict_guard.next_run(args.finish_with, "run the job again"),
+                " (a document already stamped is left alone, so a rerun is safe)"
+                if unwritten
+                else "",
             ),
         )
     if args.check and rows:

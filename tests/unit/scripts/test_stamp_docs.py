@@ -449,6 +449,39 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     assert _second_line(locked) == LINE
 
 
+@pytest.mark.parametrize("finish", [None, _FINISH_PY], ids=["plain", "under-update"])
+def test_an_unwritable_and_an_unstampable_document_in_one_run_are_both_reported(
+    tmp_path, capsys, monkeypatch, finish
+):
+    """Each failure kind is reported and neither message claims that the
+    documents of the other were written: a document the plan refused was never
+    tried, and one whose write failed was not stamped. The good document is
+    stamped; both bad ones are as they were."""
+    locked = _write(tmp_path, "docs/a.md", _FM)
+    doubled = _write(tmp_path, "docs/b.md", _two_stamps())
+    fine = _write(tmp_path, "docs/c.md", _FM)
+    before = (locked.read_bytes(), doubled.read_bytes())
+    _fail_write_of(monkeypatch, "mkstemp", "a.md")
+    flags = ["--finish-with", finish] if finish else []
+
+    status = _run(tmp_path, *flags)
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILURE
+    assert "could not be written" in err and "could not be stamped" in err, err
+    assert "others were written" not in err and "were written" not in err, err
+    assert "docs/a.md" in err and "docs/b.md" in err, err
+    assert (locked.read_bytes(), doubled.read_bytes()) == before
+    assert _second_line(fine) == LINE
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err
+    monkeypatch.undo()
+    doubled.write_text(_FM, encoding="utf-8")
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+
 _OPENERS = ["---", "--- ", "---\t", "----", "--- x"]
 _MIDDLE = "title: T\nkind: rules\nupdated: 2026-01-01\n"
 
