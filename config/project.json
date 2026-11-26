@@ -979,6 +979,21 @@
     "_comment": "The one file that owns a tool spec's own frontmatter keys: which keys an agents/**/*.tool.md adds to a governed document, which are required, and the tool_effect vocabulary. scripts/check_structure.py check_F reads it through scripts/config_loader.py and holds every tool spec to it; a missing, unreadable or malformed file is an error naming this key, never a fall back to a built-in list. schema is a repo-relative path to a JSON Schema.",
     "schema": "config/tool_spec/tool-spec.schema.json"
   },
+  "format_owners": {
+    "_comment": "Issue 39 asks for each format's definition to live in one file. This block lists the closed set of formats scripts/format_owners.py FORMATS names, each in exactly one of two maps: owners maps a format to the dotted config key here that holds its owner file's path, and reasons maps a format with no owner file yet to why and where its definition lives now. tests/integration/test_format_owners_gate.py judges it: a format in both maps or neither, an id outside the list, a key that holds no repo-relative path, a file config_loader cannot read, and two formats sharing a file are each red. A new format is added to FORMATS and to one map together.",
+    "owners": {
+      "eval-case": "evals.case_schema",
+      "eval-report": "evals.report_schema",
+      "gate-record": "evidence.schema",
+      "tool-spec": "tool_spec.schema",
+      "traceability-matrix": "traceability.matrix_schema"
+    },
+    "reasons": {
+      "agent-surface": "its owner file, config/agent_surface/aad-v1.0.schema.json, is generated from the AadDescriptor model by scripts/agent_surface and no config key names it",
+      "document-frontmatter": "the keys are held by scripts/check_structure.py check_A and the document-model rows of CONVENTIONS section 6, with no schema file yet",
+      "module-header": "the keys are held by scripts/check_structure.py check_O and the header rows of CONVENTIONS section 6, with no schema file yet"
+    }
+  },
   "changelog_fragments": {
     "folder": "changelog.d",
     "categories": [

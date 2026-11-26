@@ -58,6 +58,14 @@ file's `tool_effect` enum is the only owner of the vocabulary, and a missing
 or malformed file is an error naming that key. It is written by hand and
 carries no version stamp.
 
+`project.json` `format_owners` lists the eight formats whose definition must
+live in one file (`scripts/format_owners.py` `FORMATS`): each is under `owners`,
+mapped to the config key that holds its owner file's path, or under `reasons`,
+mapped to why it has none yet and where its definition lives now. Never both,
+never neither, and no two formats share a file;
+`tests/integration/test_format_owners_gate.py` holds the list to that. It judges
+where a definition lives, not what the file says.
+
 `own-hosts.example.json` is the twin of the git-ignored file
 `project.json` `launcher.own_hosts_file` names (`config/own-hosts.local.json`):
 a copy lists fnmatch patterns for the hosts that are one person's own, and

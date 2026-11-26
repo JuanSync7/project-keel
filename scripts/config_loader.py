@@ -1542,6 +1542,27 @@ KEYS = tuple(
                 "the JSON schema that owns a tool spec's own frontmatter keys "
                 "and its tool_effect vocabulary",
             ),
+            _row(
+                ("format_owners",),
+                "object",
+                NONE,
+                "which owner file holds each format's definition, or why a "
+                "format has none yet",
+            ),
+            _row(
+                ("format_owners", "owners"),
+                "object",
+                NONE,
+                "each format with an owner file, mapped to the dotted config "
+                "key that holds the file's path",
+            ),
+            _row(
+                ("format_owners", "reasons"),
+                "object",
+                NONE,
+                "each format with no owner file yet, mapped to the reason and "
+                "where its definition lives now",
+            ),
             # 4 h: a full `make verify` took 3 h 12 min (11 520 s) on the
             # slowest host keel runs on (2026-10); 4 h leaves a quarter more,
             # so a slow run that is progressing is not ended as a hang.
