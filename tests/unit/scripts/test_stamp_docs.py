@@ -2,7 +2,7 @@
 title: Unit — stamp_docs (the writer of the frontmatter format stamp)
 kind: tests
 layer: n/a
-summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-doc/1` as the first frontmatter key, in the document's own line ending and after a BOM, changes no other byte, leaves a document that already carries it alone, refuses one that carries another value (reported, never overwritten), and writes nothing into a text with no frontmatter or one whose block never closes. A run stamps the documents check_A governs, selected by scripts/corpus_level.py `is_governed` (the parity test sets the run beside check_A's own judged set on one tree), and a governed document's `.md.jinja` twin with it; leaves an ungoverned Markdown file byte for byte; stamps a link and its target once and keeps the link a link; skips a document that holds a conflict hunk; exits 1 and names the file when a stamp holds another value while the rest are still stamped; a second run changes no byte; `--check` lists and writes nothing; a link that leaves the root exits 2 before any write; and a root with no governed document fails.
+summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-doc/1` as the first frontmatter key, in the document's own line ending, changes no other byte, leaves a document that already carries it alone, refuses one that carries another value (reported, never overwritten), and writes nothing into a text with no frontmatter, one whose block never closes or one that starts with a BOM (the gate reads no block there either; a property test holds the job's stamping to the gate's reader over openers, line endings, a BOM and unterminated shapes). A run stamps the documents check_A governs, selected by scripts/corpus_level.py `is_governed` (the parity test sets the run beside check_A's own judged set on one tree), and a governed document's `.md.jinja` twin with it; leaves an ungoverned Markdown file byte for byte; stamps a link and its target once and keeps the link a link; skips a document that holds a conflict hunk; exits 1 and names the file when a stamp holds another value while the rest are still stamped; a second run changes no byte; `--check` lists and writes nothing; a link that leaves the root exits 2 before any write; and a root with no governed document fails.
 """
 
 import os
@@ -66,13 +66,17 @@ def test_the_stamp_is_the_first_key_and_no_other_byte_moves():
     assert stamp_docs.stamp_text(_FM, STAMP) == "---\n%s\n%s" % (LINE, _FM[4:])
 
 
-def test_the_stamp_keeps_the_documents_line_ending_and_its_bom():
+def test_the_stamp_keeps_the_documents_line_ending():
     crlf = _FM.replace("\n", "\r\n")
     assert stamp_docs.stamp_text(crlf, STAMP) == "---\r\n%s\r\n%s" % (LINE, crlf[5:])
-    assert stamp_docs.stamp_text(_BOM + _FM, STAMP) == _BOM + "---\n%s\n%s" % (
-        LINE,
-        _FM[4:],
-    )
+
+
+def test_a_text_that_starts_with_a_bom_has_no_block_as_the_gate_reads_it():
+    """check_A opens its file as plain UTF-8, so the mark is the first character
+    and the first line is not `---`; the writer judges the same text."""
+    with pytest.raises(stamp_docs.NotStampable):
+        stamp_docs.stamp_text(_BOM + _FM, STAMP)
+    assert corpus_level.frontmatter_keys(_BOM + _FM) is None
 
 
 def test_a_document_that_already_carries_the_stamp_is_left_alone():
@@ -445,40 +449,51 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     assert _second_line(locked) == LINE
 
 
-_OPENERS = ["---", "--- ", "---\t", "----"]
+_OPENERS = ["---", "--- ", "---\t", "----", "--- x"]
+_MIDDLE = "title: T\nkind: rules\nupdated: 2026-01-01\n"
 
 
-def _block(opener, eol, bom, middle="title: T\nkind: rules\nupdated: 2026-01-01\n"):
-    """A document whose first line is *opener*, in line ending *eol*."""
-    return bom + opener + eol + middle.replace("\n", eol) + "---" + eol + "# T" + eol
+def _doc_text(opener, eol, bom, shape):
+    """A document whose first line is *opener*, in line ending *eol*: a closed
+    block, one whose last line never closes it, or the opener alone."""
+    if shape == "only-opener":
+        return bom + opener
+    closing = "---" + eol if shape == "closed" else ""
+    return bom + opener + eol + _MIDDLE.replace("\n", eol) + closing + "# T" + eol
 
 
+@pytest.mark.parametrize("shape", ["closed", "unterminated", "only-opener"])
 @pytest.mark.parametrize("bom", ["", _BOM], ids=["no-bom", "bom"])
-@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("eol", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
 @pytest.mark.parametrize("opener", _OPENERS)
-def test_a_block_the_gates_reader_opens_is_stamped_in_its_own_line_ending(
-    tmp_path, opener, eol, bom
+def test_the_job_stamps_a_document_if_and_only_if_the_gate_reads_a_block_in_it(
+    tmp_path, capsys, opener, eol, bom, shape
 ):
-    """The gate opens a block on any text that starts with three dashes, so the
-    writer does too: after a run that exits 0 the gate's own reader returns the
-    stamp, only the added line is new, and a second run changes nothing."""
-    text = _block(opener, eol, bom)
+    """The stamp job stamps a text exactly when check_A reads a frontmatter
+    block in it. The gate's side is computed by the gate's own reader on the
+    file as the gate opens it (parse_frontmatter, plain UTF-8), with nothing
+    stripped here: a leading BOM keeps the first line from being `---` for
+    both, so neither finds a block. A stamped document keeps every other byte
+    and a second run changes nothing; an unstamped one is byte for byte as it
+    was and is named."""
+    text = _doc_text(opener, eol, bom, shape)
     doc = tmp_path / "docs" / "a.md"
     doc.parent.mkdir(parents=True)
     doc.write_bytes(text.encode("utf-8"))
-    body = text[len(bom) :]
-    assert corpus_level.top_level_values(body, corpus_level.DOC_FORMAT_KEY) == []
+    gate_reads_a_block = cs.parse_frontmatter(str(doc)) is not None
 
     assert _run(tmp_path, "--quiet") == ExitCode.SUCCESS
 
     after = doc.read_bytes().decode("utf-8")
-    first = opener + eol
-    assert after == bom + first + LINE + eol + body[len(first) :]
-    assert corpus_level.top_level_values(
-        after[len(bom) :], corpus_level.DOC_FORMAT_KEY
-    ) == [STAMP]
-    assert _run(tmp_path, "--quiet") == ExitCode.SUCCESS
-    assert doc.read_bytes().decode("utf-8") == after
+    assert (after != text) == gate_reads_a_block, (opener, eol, bom, shape)
+    if gate_reads_a_block:
+        first = opener + eol
+        assert after == first + LINE + eol + text[len(first) :]
+        assert cs.parse_frontmatter(str(doc))[corpus_level.DOC_FORMAT_KEY] == STAMP
+        assert _run(tmp_path, "--quiet") == ExitCode.SUCCESS
+        assert doc.read_bytes().decode("utf-8") == after
+    else:
+        assert "not stamped" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("opener", ["--", " ---", "", "#"])
@@ -486,11 +501,11 @@ def test_a_block_the_gates_reader_opens_is_stamped_in_its_own_line_ending(
 def test_a_block_the_gates_reader_does_not_open_stays_not_stamped(
     tmp_path, capsys, opener, bom
 ):
-    text = _block(opener, "\n", bom)
+    text = bom + opener + "\n" + _MIDDLE + "---\n# T\n"
     doc = tmp_path / "docs" / "a.md"
     doc.parent.mkdir(parents=True)
     doc.write_bytes(text.encode("utf-8"))
-    assert corpus_level.top_level_values(text[len(bom) :], "title") is None
+    assert cs.parse_frontmatter(str(doc)) is None
 
     assert _run(tmp_path) == ExitCode.SUCCESS
 

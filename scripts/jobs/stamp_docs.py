@@ -3,7 +3,7 @@
 title: stamp_docs — the writer that gives every governed document its format stamp
 kind: script
 layer: n/a
-summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending and BOM are kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists, which leaves out the declared `tests.cache_dir` the gate's walk leaves out (scripts/changed_cache.py `walk_leave_out`); a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key, so the template's stamp and a project's own edit to `updated:` are two hunks that git can merge apart when the lines between them are unchanged (scripts/jobs/resolve_stamp_conflicts.py settles the case where they still meet). A document that already carries the stamp is left alone; one that carries `schema:` with another value, or a quoted `"schema":` or `'schema':` key (YAML reads it as the key and the line readers do not, so a bare key beside it would make two), or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter or a block that never closes is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge; a write that fails with an OSError is named and exits 1 with no temporary file left, while the other documents are still written. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write, as does a manifest it cannot use (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending is kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists, which leaves out the declared `tests.cache_dir` the gate's walk leaves out (scripts/changed_cache.py `walk_leave_out`); a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key, so the template's stamp and a project's own edit to `updated:` are two hunks that git can merge apart when the lines between them are unchanged (scripts/jobs/resolve_stamp_conflicts.py settles the case where they still meet). A document that already carries the stamp is left alone; one that carries `schema:` with another value, or a quoted `"schema":` or `'schema':` key (YAML reads it as the key and the line readers do not, so a bare key beside it would make two), or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter, a block that never closes, or a leading byte order mark (check_A reads its file as plain UTF-8, so the mark keeps the first line from being `---` and the gate reports no block) is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge; a write that fails with an OSError is named and exits 1 with no temporary file left, while the other documents are still written. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write, as does a manifest it cannot use (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -56,8 +56,6 @@ from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
-# Spelled as a code point: a literal BOM in source is invisible in review.
-_BOM = chr(0xFEFF)
 # check_A's twin suffix (check_N's `_TWIN_SUFFIX`), restated: importing
 # restamp_docs for one constant would make this job a reader of the manifest.
 _TWIN = ".jinja"
@@ -112,25 +110,24 @@ def stamp_text(text, stamp):
     block already carries exactly that stamp. Raises NotStampable for no block
     or an unclosed one, QuotedStamp for a quoted `"schema":` key, ForeignStamp for another `schema:` value, DuplicateStamp
     for more than one `schema:` key. Only the one line is added: the document's
-    line ending and BOM are kept. A key is top-level when its line is not
+    line ending is kept. The text is judged exactly as check_A judges the file it reads (check_structure `parse_frontmatter` opens it as plain UTF-8 and asks `corpus_level.frontmatter_keys`), so a text that starts with a byte order mark has no block here either and raises NotStampable. A key is top-level when its line is not
     indented, as check_A reads it."""
-    bom = _BOM if text.startswith(_BOM) else ""
-    body = text[len(bom) :]
-    # The gate's own test of whether a block starts, so the writer and the gate
-    # cannot disagree: a first line of `--- ` or `----` opens one for both.
-    if not corpus_level.opens_frontmatter(body):
+    # The gate's own test of whether a block starts, on the text as the gate
+    # reads it, so the writer and the gate cannot disagree: a first line of
+    # `--- ` or `----` opens one for both and a leading BOM opens none for both.
+    if not corpus_level.opens_frontmatter(text):
         raise NotStampable("no frontmatter block")
-    lines = body.splitlines(keepends=True)
+    lines = text.splitlines(keepends=True)
     # The first line's real terminator, whatever follows the three dashes.
     first = lines[0]
     eol = first[len(first.splitlines()[0]) :]
     key = corpus_level.DOC_FORMAT_KEY
     # The gate's own reading of where the block ends and what it holds (the
     # first later line that is `---` once stripped), so the two agree.
-    values = corpus_level.top_level_values(body, key)
+    values = corpus_level.top_level_values(text, key)
     if values is None:
         raise NotStampable("the frontmatter block never closes")
-    quoted = corpus_level.quoted_top_level_keys(body, key)
+    quoted = corpus_level.quoted_top_level_keys(text, key)
     if quoted:
         raise QuotedStamp(len(quoted))
     if len(values) > 1:
@@ -140,7 +137,7 @@ def stamp_text(text, stamp):
             return None
         raise ForeignStamp(values[0])
     lines.insert(1, "%s: %s%s" % (key, stamp, eol))
-    return bom + "".join(lines)
+    return "".join(lines)
 
 
 def _write_one(rel, real, new):
