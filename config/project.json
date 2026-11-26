@@ -994,6 +994,10 @@
       "module-header": "the keys are held by scripts/check_structure.py check_O and the header rows of CONVENTIONS section 6, with no schema file yet"
     }
   },
+  "module_header": {
+    "_comment": "The one file that owns a module header's own format: the keys a module docstring or a shell file's opening comment block may carry, and the effect and rerun words. scripts/check_structure.py check_O and check_V read it through scripts/config_loader.py; a missing, unreadable or malformed file is an error naming this key, never a fall back to a built-in list. schema is a repo-relative path to a JSON Schema.",
+    "schema": "config/module_header/module-header.schema.json"
+  },
   "changelog_fragments": {
     "folder": "changelog.d",
     "categories": [

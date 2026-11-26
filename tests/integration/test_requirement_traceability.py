@@ -25,6 +25,7 @@ sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 import pytest_markers  # noqa: E402
 import traceability as tr  # noqa: E402
 
@@ -617,7 +618,10 @@ def test_the_comparison_fails_on_what_only_pytest_can_see(tmp_path, rule, fault)
 def _header_title():
     """The `title:` of the command's module header, the line check_O reads."""
     source = (_ROOT / "scripts" / _CLI).read_text(encoding="utf-8")
-    meta = cs._module_meta(ast.get_docstring(ast.parse(source)))
+    policy, _errs = cs._module_header_policy(
+        config_loader.read(str(_ROOT), "config/project.json")
+    )
+    meta = cs._module_meta(ast.get_docstring(ast.parse(source)), policy)
     assert meta["title"]
     return meta["title"]
 

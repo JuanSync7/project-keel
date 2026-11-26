@@ -5,6 +5,8 @@ layer: n/a
 summary: check_O errors on any CODE_ROOTS module whose docstring lacks the explicit, non-empty title:/summary: lines the corpus reads — a docstring that merely EXISTS is the defect (filename-as-title fallback, first-prose-line summary, both then labeled authored). The grammar is a copy of scripts/corpus_level.py docstring_meta, pinned here by a parity test over tricky docstrings. check_E is an ERROR now (ADR-K-0008): an __all__-exported symbol with no docstring is a gap in the corpus, not a note. A shell file under the code roots, as scripts/shell_gate.py `kind` finds it, carries the same two lines in the comment block that opens it (after a `#!` line, up to the first line not starting with `#`), read with the same grammar; a `.jinja` source, a symlink, a `shell.excluded_paths` path and a dangling link are not judged, and a refused `shell` block is an error, never the defaults.
 """
 
+import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -15,16 +17,37 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 from corpus_level import docstring_meta  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+_OWNER = "config/module_header/module-header.schema.json"
+_POLICY = cs._module_header_policy(
+    config_loader.read(str(_ROOT), "config/project.json")
+)[0]
+
+
+def _manifest(extra=None):
+    """A manifest naming the module header owner file, plus the blocks given."""
+    body = {"module_header": {"schema": _OWNER}}
+    body.update(extra or {})
+    return json.dumps(body)
+
+
+def _install_owner(root):
+    """The shipped owner file and a manifest naming it, in the tree at *root*."""
+    (root / "config" / "module_header").mkdir(parents=True)
+    shutil.copy(_ROOT / _OWNER, root / _OWNER)
+    (root / "config" / "project.json").write_text(_manifest(), encoding="utf-8")
+
 
 _OK = '"""\ntitle: A thing\nsummary: Does a thing.\n"""\nX = 1\n'
 
 
 def _findings(files):
     """files: {relpath: python source} -> check_O's error strings."""
-    return cs._module_header_findings(files)
+    return cs._module_header_findings(files, _POLICY)
 
 
 # --- the pure findings function ----------------------------------------------
@@ -92,7 +115,7 @@ def test_grammar_matches_the_corpus_reader_exactly():
     SAME title and summary. If either grammar changes alone, this fails."""
     for doc in _TRICKY_DOCSTRINGS:
         theirs, _first = docstring_meta(doc)
-        ours = cs._module_meta(doc)
+        ours = cs._module_meta(doc, _POLICY)
         for key in ("title", "summary"):
             assert ours.get(key, "") == theirs.get(key, ""), (doc, key)
 
@@ -111,6 +134,7 @@ def gate(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "_CONFIG_READ", {})
     monkeypatch.setattr(cs, "_READ_REPORTED", set())
     (tmp_path / "src").mkdir()
+    _install_owner(tmp_path)
     return tmp_path
 
 
@@ -192,7 +216,7 @@ _SH_OK = "#!/bin/sh\n# title: A thing\n# summary: Does a thing.\nset -eu\n"
 
 def _sh_findings(files):
     """files: {relpath: shell source} -> check_O's error strings."""
-    return cs._shell_header_findings(files)
+    return cs._shell_header_findings(files, _POLICY)
 
 
 def test_a_shell_script_with_its_header_passes():
@@ -234,7 +258,7 @@ def test_the_shell_header_is_read_with_the_module_grammar():
     """One grammar for both languages: the block, its `#` removed, is what
     _module_meta reads, so a later key wins and the value is stripped."""
     text = "#!/bin/sh\n#  title: first\n# title:  second \n# summary: B\n"
-    assert cs._module_meta(cs._shell_header(text)) == {
+    assert cs._module_meta(cs._shell_header(text), _POLICY) == {
         "title": "second",
         "summary": "B",
     }
@@ -268,9 +292,8 @@ def test_check_o_skips_a_shell_template_source(gate):
 
 
 def test_check_o_skips_a_shell_file_in_excluded_paths(gate):
-    (gate / "config").mkdir()
     (gate / "config" / "project.json").write_text(
-        '{"shell": {"excluded_paths": {"src/vendor": "vendored as shipped"}}}',
+        _manifest({"shell": {"excluded_paths": {"src/vendor": "vendored as shipped"}}}),
         encoding="utf-8",
     )
     (gate / "src" / "vendor").mkdir()
@@ -282,9 +305,8 @@ def test_check_o_skips_a_shell_file_in_excluded_paths(gate):
 
 def test_check_o_judges_a_shell_file_whatever_shell_enabled_says(gate):
     """`shell.enabled` switches the shell tools only, never the header rule."""
-    (gate / "config").mkdir()
     (gate / "config" / "project.json").write_text(
-        '{"shell": {"enabled": false}}', encoding="utf-8"
+        _manifest({"shell": {"enabled": False}}), encoding="utf-8"
     )
     (gate / "src" / "bad.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     cs.check_O()
@@ -294,9 +316,8 @@ def test_check_o_judges_a_shell_file_whatever_shell_enabled_says(gate):
 def test_check_o_reports_a_refused_shell_block(gate):
     """Fail closed: a shell block the loader refuses is an error, never a
     quiet fall back to the default suffixes."""
-    (gate / "config").mkdir()
     (gate / "config" / "project.json").write_text(
-        '{"shell": {"script_suffixes": "sh"}}', encoding="utf-8"
+        _manifest({"shell": {"script_suffixes": "sh"}}), encoding="utf-8"
     )
     cs.check_O()
     assert any("shell.script_suffixes" in e for e in cs.errors), cs.errors

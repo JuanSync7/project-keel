@@ -67,10 +67,16 @@ def tree(tmp_path, monkeypatch):
 def test_the_sample_carries_the_header_check_o_and_check_v_read():
     block = cs._shell_header(_sample())
     assert block is not None, "the sample opens with no comment block"
-    meta = cs._module_meta(block)
+    policy, errs = cs._module_header_policy(
+        config_loader.read(str(_ROOT), "config/project.json")
+    )
+    assert errs == [], errs
+    meta = cs._module_meta(block, policy)
     assert meta.get("title") and meta.get("summary"), meta
-    assert cs._shell_header_findings({_AS: _sample()}) == []
-    assert cs._shell_effect_findings({_AS: _sample()}, None, None, None, None) == (
+    assert cs._shell_header_findings({_AS: _sample()}, policy) == []
+    assert cs._shell_effect_findings(
+        {_AS: _sample()}, None, None, None, None, policy
+    ) == (
         [],
         [],
     )

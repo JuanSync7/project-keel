@@ -242,6 +242,14 @@ are what the corpus — and therefore every agent — reads. A module without th
 either vanishes from the index or is filed under its filename with an
 accidental first line as its summary, labeled as if someone wrote it.
 
+The keys a header may carry (`title`, `summary`, `layer`, `public_api`, `owner`,
+`visibility`, `effect`, `rerun`, `rerun_proof`) and the `effect` and `rerun` words
+are defined in one file, `config/module_header/module-header.schema.json`, which
+`config/project.json` `module_header.schema` names and `check_O` and `check_V`
+read through the config loader. A missing or malformed file is an error naming
+that key. `scripts/corpus_level.py` cannot import the loader, so it keeps the
+six keys it reads, held to a subset of the file's by a test.
+
 A shell file cannot carry a docstring, so its label is the comment block that
 opens it, after the `#!` line when there is one:
 

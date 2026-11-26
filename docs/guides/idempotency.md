@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-11-24
+updated: 2026-11-26
 visibility: internal
 canonical: true
 ---
@@ -57,8 +57,11 @@ rerun_proof: make:check-corpus
 """
 ```
 
-`effect:` is the CONVENTIONS §10 `tool_effect` vocabulary, reused rather than
-re-invented, so the word means the same thing in a tool spec and in a module:
+`effect:` takes the words of `properties.effect.enum` in the module header
+owner file `config/module_header/module-header.schema.json`
+(`module_header.schema`), which `check_V` reads. They are the same three words as
+a tool spec's `tool_effect` (CONVENTIONS §10), so the word means the same thing
+in a tool spec and in a module:
 
 | `effect:` | Means | Not for |
 |-----------|-------|---------|
@@ -66,7 +69,8 @@ re-invented, so the word means the same thing in a tool spec and in a module:
 | `writes` | mutates the filesystem | declaring an in-memory mutation; `effect:` is about the world outside the process |
 | `model-call` | reaches a model | a deterministic doer, even one that reads a prompt file |
 
-`rerun:` says what a **second** run does. Three values, and the split that
+`rerun:` says what a **second** run does, in the words of `properties.rerun.enum`
+in the same file. Three values, and the split that
 matters is between the claim and the two admissions:
 
 | `rerun:` | Means | Needs a proof? |

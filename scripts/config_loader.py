@@ -1570,6 +1570,20 @@ KEYS = tuple(
                 "each format with no owner file yet, mapped to the reason and "
                 "where its definition lives now",
             ),
+            _row(
+                ("module_header",),
+                "object",
+                NONE,
+                "the module header's own format, whose owner file check_O and "
+                "check_V read",
+            ),
+            _row(
+                ("module_header", "schema"),
+                "repo_path",
+                NONE,
+                "the JSON schema that owns a module header's keys and its "
+                "effect and rerun words",
+            ),
             # 4 h: a full `make verify` took 3 h 12 min (11 520 s) on the
             # slowest host keel runs on (2026-10); 4 h leaves a quarter more,
             # so a slow run that is progressing is not ended as a hang.

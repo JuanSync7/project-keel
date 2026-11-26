@@ -31,6 +31,9 @@ from child_env import build_child_env  # noqa: E402
 
 # This file, as a `rerun_proof:` names it.
 _THIS_PROOF = "test:tests/integration/test_idempotence.py"
+_HEADER = cs._module_header_policy(
+    config_loader.read(str(_ROOT), "config/project.json")
+)[0]
 
 
 # --- the worklist, derived from the declarations --------------------------------
@@ -54,7 +57,7 @@ def _modules_proved_here() -> set[str]:
                 continue
             if not doc:
                 continue
-            meta = cs._module_meta(doc)
+            meta = cs._module_meta(doc, _HEADER)
             if meta.get("rerun_proof") == _THIS_PROOF:
                 claimed.add(path.relative_to(_ROOT).as_posix())
     return claimed
@@ -632,7 +635,7 @@ def test_the_declared_vocabulary_is_the_one_the_guide_documents():
     """One vocabulary, two places it is written down: the check and the guide an
     agent is sent to. Drift here is how a rule stops being followable."""
     guide = (_ROOT / "docs" / "guides" / "idempotency.md").read_text(encoding="utf-8")
-    for value in cs._RERUNS:
+    for value in _HEADER.reruns:
         assert "`%s`" % value in guide, value
-    for value in cs._EFFECTS:
+    for value in _HEADER.effects:
         assert "`%s`" % value in guide, value

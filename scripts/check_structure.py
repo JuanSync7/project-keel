@@ -1510,6 +1510,50 @@ _TOOL_SPEC_KEY = ("tool_spec", "schema")
 _TOOL_SPEC = ".".join(_TOOL_SPEC_KEY)
 
 
+def _owner_file(manifest, key, noun):
+    """config/project.json *key* (a KEYS row of type repo_path) -> (parsed owner
+    file, its path, errs). The path is resolved through scripts/config_loader.py, whose
+    KEYS row types it, and the file is read through the same loader. A manifest
+    that is not usable, a key that is absent or refused, and a file that is
+    missing, unreadable, not JSON or not an object at the top level are each
+    one error naming the key and, where there is one, the file; the file is
+    then None, so no caller judges against a guess. The path is the one the
+    manifest names, for a caller's own message about the file's content. *noun* names whose owner
+    file it is, for the message."""
+    dotted = ".".join(key)
+    if not isinstance(manifest, dict):
+        return (
+            None,
+            "",
+            [
+                "%s: config/project.json is unreadable, so the %s "
+                "owner file cannot be found" % (dotted, noun)
+            ],
+        )
+    try:
+        values = config_loader.resolve(
+            manifest,
+            config_loader.rows(key),
+            "config/project.json",
+            environ={},
+            stream=io.StringIO(),
+        )
+    except config_loader.ConfigError as e:
+        return None, "", list(e.lines)
+    schema_rel = values[key]
+    try:
+        return config_loader.read(ROOT, schema_rel), schema_rel, []
+    except config_loader.ConfigError as e:
+        return (
+            None,
+            schema_rel,
+            [
+                "%s: %s cannot be used as the %s owner file: %s"
+                % (dotted, _shown(schema_rel), noun, "; ".join(e.lines))
+            ],
+        )
+
+
 def _tool_spec_policy(manifest):
     """config/project.json `tool_spec.schema` -> ((required, kind, effects), errs).
 
@@ -1521,29 +1565,9 @@ def _tool_spec_policy(manifest):
     list of strings as `tool_effect`'s enum are each one error naming the key
     and the file, and the policy is None: a failed read never falls back to a
     built-in list, so no spec is judged against a guess."""
-    if not isinstance(manifest, dict):
-        return None, [
-            "%s: config/project.json is unreadable, so the tool spec "
-            "owner file cannot be found" % _TOOL_SPEC
-        ]
-    try:
-        values = config_loader.resolve(
-            manifest,
-            config_loader.rows(_TOOL_SPEC_KEY),
-            "config/project.json",
-            environ={},
-            stream=io.StringIO(),
-        )
-    except config_loader.ConfigError as e:
-        return None, list(e.lines)
-    schema_rel = values[_TOOL_SPEC_KEY]
-    try:
-        schema = config_loader.read(ROOT, schema_rel)
-    except config_loader.ConfigError as e:
-        return None, [
-            "%s: %s cannot be used as the tool spec owner file: %s"
-            % (_TOOL_SPEC, _shown(schema_rel), "; ".join(e.lines))
-        ]
+    schema, schema_rel, errs = _owner_file(manifest, _TOOL_SPEC_KEY, "tool spec")
+    if schema is None:
+        return None, errs
     problem = _tool_spec_schema_problem(schema)
     if problem:
         return None, [
@@ -3523,33 +3547,100 @@ def check_M():
         warn(m)
 
 
-def _module_meta(doc):
-    """title:/summary: (etc.) lines of a module docstring, extracted with EXACTLY
+_MODULE_HEADER_KEY = ("module_header", "schema")
+_MODULE_HEADER = ".".join(_MODULE_HEADER_KEY)
+# The header keys the checks read by name; the owner file must describe each, or
+# a check would judge a key its own parser never extracts.
+_HEADER_KEYS_READ = ("title", "summary", "effect", "rerun", "rerun_proof")
+# What the owner file holds, as the checks take it: *keys* the parser reads from
+# a header, and the *effects* and *reruns* words a header may state.
+_HeaderPolicy = collections.namedtuple("_HeaderPolicy", "keys effects reruns")
+
+
+def _header_schema_problem(schema):
+    """What a loaded module header owner file lacks, as a phrase, or "" when it
+    states what check_O and check_V read: a non-empty `properties` object that
+    describes every key in _HEADER_KEYS_READ, with a non-empty list of words as
+    the `enum` of `effect` and of `rerun`."""
+    props = schema.get("properties")
+    if not isinstance(props, dict) or not props:
+        return "has no non-empty `properties` object naming the header keys"
+    for key in _HEADER_KEYS_READ:
+        if not isinstance(props.get(key), dict):
+            return "does not describe `%s`" % key
+    for key in ("effect", "rerun"):
+        words = props[key].get("enum")
+        if not (
+            isinstance(words, list)
+            and words
+            and all(isinstance(w, str) and w for w in words)
+        ):
+            return "has no non-empty `properties.%s.enum` list of words" % key
+    return ""
+
+
+def _module_header_policy(manifest):
+    """config/project.json `module_header.schema` -> (_HeaderPolicy, errs).
+
+    The file it names owns the keys a module header may carry and the effect and
+    rerun words, and is read through scripts/config_loader.py by _owner_file. A
+    key that is absent or refused, a file that is missing, unreadable, not JSON
+    or not an object, and a file that fails _header_schema_problem are each one
+    error naming the key and the file, and the policy is None: a failed read
+    never falls back to a built-in list, so no module is judged against a
+    guess."""
+    schema, schema_rel, errs = _owner_file(
+        manifest, _MODULE_HEADER_KEY, "module header"
+    )
+    if schema is None:
+        return None, errs
+    problem = _header_schema_problem(schema)
+    if problem:
+        return None, [
+            "%s: %s %s -- the module header owner file must state it"
+            % (_MODULE_HEADER, _shown(schema_rel), problem)
+        ]
+    props = schema["properties"]
+    return (
+        _HeaderPolicy(
+            tuple(props), tuple(props["effect"]["enum"]), tuple(props["rerun"]["enum"])
+        ),
+        [],
+    )
+
+
+def _header_policy_for_check():
+    """The module header policy of this run, or None after one error naming
+    `module_header.schema` and the owner file. A manifest the gate refused was
+    already reported by its own read, so it is not reported again here."""
+    manifest = _read_json_config(os.path.join("config", "project.json"))
+    if manifest is _REFUSED:
+        return None
+    policy, errs = _module_header_policy(None if manifest is _NO_DATA else manifest)
+    for m in errs:
+        err(m)
+    return policy
+
+
+def _module_meta(doc, policy):
+    """The header lines of a module docstring, extracted with EXACTLY
     scripts/corpus_level.py docstring_meta's grammar: strip the line, match a
-    known key before the first colon, strip the value, last occurrence wins. A
-    copy, not an import; the two grammars are pinned to each other by
+    known key before the first colon, strip the value, last occurrence wins. The
+    known keys are *policy*'s, the module header owner file's. A copy of the
+    grammar, not an import; the two are pinned to each other by
     tests/unit/scripts/test_check_o.py::test_grammar_matches_the_corpus_reader_exactly."""
     meta = {}
     for line in doc.splitlines():
         s = line.strip()
-        if ":" in s and s.split(":", 1)[0] in (
-            "title",
-            "summary",
-            "layer",
-            "public_api",
-            "owner",
-            "visibility",
-            "effect",
-            "rerun",
-            "rerun_proof",
-        ):
+        if ":" in s and s.split(":", 1)[0] in policy.keys:
             k, _, v = s.partition(":")
             meta[k.strip()] = v.strip()
     return meta
 
 
-def _module_header_findings(files):
-    """files: {relpath: source text} -> error strings. Pure; the walk is check_O's.
+def _module_header_findings(files, policy):
+    """files: {relpath: source text} -> error strings, the header read with
+    *policy*. Pure; the walk is check_O's.
 
     Unparseable sources are skipped: check_D reports each one over the same
     roots through _parse_python, an error or, on an interpreter older than the
@@ -3570,7 +3661,8 @@ def _module_header_findings(files):
                 "docs/guides/python-style.md)" % relpath
             )
             continue
-        missing = [k for k in ("title", "summary") if not _module_meta(doc).get(k)]
+        meta = _module_meta(doc, policy)
+        missing = [k for k in ("title", "summary") if not meta.get(k)]
         if missing:
             errs.append(
                 "%s: module docstring lacks explicit %s -- the corpus falls "
@@ -3599,9 +3691,9 @@ def _shell_header(text):
     return "\n".join(block) if block else None
 
 
-def _shell_header_findings(files):
-    """files: {relpath: shell source} -> error strings. Pure; the walk is
-    _shell_files'."""
+def _shell_header_findings(files, policy):
+    """files: {relpath: shell source} -> error strings, each header read with
+    *policy*. Pure; the walk is _shell_files'."""
     errs = []
     for relpath in sorted(files):
         block = _shell_header(files[relpath])
@@ -3613,7 +3705,8 @@ def _shell_header_findings(files):
                 "(CONVENTIONS §1)" % relpath
             )
             continue
-        missing = [k for k in ("title", "summary") if not _module_meta(block).get(k)]
+        meta = _module_meta(block, policy)
+        missing = [k for k in ("title", "summary") if not meta.get(k)]
         if missing:
             errs.append(
                 "%s: shell header lacks explicit %s -- the comment block that "
@@ -3681,7 +3774,12 @@ def check_O():
     and labels the result 'authored', and a module with no docstring at all is
     silently dropped from the corpus — an agent's map of the project is then
     confidently incomplete, at exit 0. A shell file is held to the same two
-    lines in its opening comment block (_shell_header)."""
+    lines in its opening comment block (_shell_header). The keys its parser
+    reads come from the module header owner file, `module_header.schema`; an
+    unusable one is a single error and nothing is judged."""
+    policy = _header_policy_for_check()
+    if policy is None:
+        return
     files = {}
     for croot in CODE_ROOTS:
         base = os.path.join(ROOT, croot)
@@ -3703,7 +3801,7 @@ def check_O():
                         files[rel(full)] = fh.read()
                 except UNREADABLE:  # noqa: DROP001 -- check_D's _parse_python reports an unreadable file over the same roots
                     continue
-    for e_ in _module_header_findings(files):
+    for e_ in _module_header_findings(files, policy):
         err(e_)
     shell, shell_errs = _shell_files(CODE_ROOTS)
     for e_ in shell_errs:
@@ -3713,7 +3811,7 @@ def check_O():
         text = _read_text(os.path.join(ROOT, relpath), err)
         if text is not None:
             texts[relpath] = text
-    for e_ in _shell_header_findings(texts):
+    for e_ in _shell_header_findings(texts, policy):
         err(e_)
 
 
@@ -5754,16 +5852,14 @@ def check_U():
 # reads 'unverified' -- never a quiet pass, and never an error either, because
 # the honest declaration must not be the one that fails the build.
 
-# The tool_effect vocabulary of CONVENTIONS §10, unchanged: one word for what a
-# unit of this repository does to the world, whether the unit is a tool spec or a
-# module. `model-call` is neither read-only nor a filesystem write; it is here so
-# the vocabularies cannot drift apart.
-_EFFECTS = ("read-only", "writes", "model-call")
-# What a SECOND run does. Three values, and the split that matters is between the
-# claim and the two admissions: `fixed-point` asserts something provable and must
-# name its proof; `append-only` and `unsafe` assert nothing, so demanding a proof
-# of them would only push an honest author toward the flattering word.
-_RERUNS = ("fixed-point", "append-only", "unsafe")
+# The effect words and the rerun words are the module header owner file's
+# (config/module_header/module-header.schema.json, `module_header.schema`),
+# read into a _HeaderPolicy; this file holds neither list. The split that
+# matters between the rerun words is between the claim and the two admissions:
+# `fixed-point` asserts something provable and must name its proof; `append-only`
+# and `unsafe` assert nothing, so demanding a proof of them would only push an
+# honest author toward the flattering word. Which word needs the proof is this
+# check's rule, not the file's.
 _RERUN_NEEDING_PROOF = "fixed-point"
 # Filesystem mutation reached through a module: `os.rename`, never `str.replace`.
 _OS_WRITES = frozenset(
@@ -5913,23 +6009,23 @@ def _write_sites(tree):
     return sites
 
 
-def _declaration_findings(relpath, meta, sites, mechanism_reason):
+def _declaration_findings(relpath, meta, sites, mechanism_reason, policy):
     """(errors, warnings) for one file's `effect:`/`rerun:`/`rerun_proof:`
     fields *meta*. *sites* is the sorted (lineno, what) writes a detector
     proved, or None for a language no detector reads: there an unstated
     effect is an error, because silence would pass a write nobody can see,
     and a declared write is never warned unverified, because nothing could
     verify it. *mechanism_reason* maps a proof to why it does not resolve,
-    or to "" when it does."""
+    or to "" when it does. *policy* holds the effect and rerun words."""
     errs, warns_ = [], []
     effect = meta.get("effect", "")
     rerun = meta.get("rerun", "")
     proof = meta.get("rerun_proof", "")
-    if effect and effect not in _EFFECTS:
+    if effect and effect not in policy.effects:
         errs.append(
             "%s: `effect: %s` is not one of %s -- the CONVENTIONS §10 "
             "tool_effect vocabulary, one word for what a unit does to the world"
-            % (relpath, effect, "/".join(_EFFECTS))
+            % (relpath, effect, "/".join(policy.effects))
         )
         return errs, warns_
     if sites is None and not effect:
@@ -5937,7 +6033,7 @@ def _declaration_findings(relpath, meta, sites, mechanism_reason):
             "%s: states no `effect:` -- no detector reads shell, so its header "
             "is the one place a reader learns whether it writes: add `# effect:` "
             "(%s), and for `writes` a `# rerun:` (docs/guides/idempotency.md)"
-            % (relpath, "/".join(_EFFECTS))
+            % (relpath, "/".join(policy.effects))
         )
         return errs, warns_
     if effect != "writes":
@@ -5973,12 +6069,13 @@ def _declaration_findings(relpath, meta, sites, mechanism_reason):
             "%s: declares `effect: writes` with no `rerun:` -- say what a "
             "second run does (%s); an unstated one is the assumption every "
             "caller makes and nobody checked (docs/guides/idempotency.md)"
-            % (relpath, "/".join(_RERUNS))
+            % (relpath, "/".join(policy.reruns))
         )
         return errs, warns_
-    if rerun not in _RERUNS:
+    if rerun not in policy.reruns:
         errs.append(
-            "%s: `rerun: %s` is not one of %s" % (relpath, rerun, "/".join(_RERUNS))
+            "%s: `rerun: %s` is not one of %s"
+            % (relpath, rerun, "/".join(policy.reruns))
         )
         return errs, warns_
     if rerun != _RERUN_NEEDING_PROOF:
@@ -5996,9 +6093,11 @@ def _declaration_findings(relpath, meta, sites, mechanism_reason):
     return errs, warns_
 
 
-def _effect_declaration_findings(modules, check_ids, tree, make_targets, sections_of):
-    """modules: {relpath: source}; the rest as _mechanism_reason takes them.
-    -> (errors, warnings). Pure; the walk is check_V's.
+def _effect_declaration_findings(
+    modules, check_ids, tree, make_targets, sections_of, policy
+):
+    """modules: {relpath: source}; the rest as _mechanism_reason takes them, and
+    *policy* the module header owner file's. -> (errors, warnings). Pure; the walk is check_V's.
 
     Unparseable sources and modules with no docstring are skipped -- check_D
     (through _parse_python) and check_O respectively already own those, and a
@@ -6018,14 +6117,14 @@ def _effect_declaration_findings(modules, check_ids, tree, make_targets, section
         if not doc:
             continue
         e_, w_ = _declaration_findings(
-            relpath, _module_meta(doc), _write_sites(parsed), reason
+            relpath, _module_meta(doc, policy), _write_sites(parsed), reason, policy
         )
         errs += e_
         warns_ += w_
     return errs, warns_
 
 
-def _shell_effect_findings(scripts, check_ids, tree, make_targets, sections_of):
+def _shell_effect_findings(scripts, check_ids, tree, make_targets, sections_of, policy):
     """scripts: {relpath: shell source} -> (errors, warnings), the module
     rules read from the header _shell_header finds, with no write detector
     (_declaration_findings' sites None). Pure; the walk is check_V's. A
@@ -6039,7 +6138,9 @@ def _shell_effect_findings(scripts, check_ids, tree, make_targets, sections_of):
         block = _shell_header(scripts[relpath])
         if block is None:
             continue
-        e_, w_ = _declaration_findings(relpath, _module_meta(block), None, reason)
+        e_, w_ = _declaration_findings(
+            relpath, _module_meta(block, policy), None, reason, policy
+        )
         errs += e_
         warns_ += w_
     return errs, warns_
@@ -6052,7 +6153,12 @@ def check_V():
     declares a write this check cannot see. A shell script (scripts/shell_gate.py
     `kind`) is held to the same fields in its opening comment block, and must
     state its `effect:`, because no detector reads shell. Silent over `tests/`
-    and over shell tests."""
+    and over shell tests. The effect and rerun words come from the module header
+    owner file, `module_header.schema`; an unusable one is a single error and
+    nothing is judged."""
+    policy = _header_policy_for_check()
+    if policy is None:
+        return
     modules = {}
     for wroot in WRITER_ROOTS:
         base = os.path.join(ROOT, wroot)
@@ -6079,7 +6185,7 @@ def check_V():
     targets = set(_make_rules(makefile)) if makefile else set()
 
     errs, warns_ = _effect_declaration_findings(
-        modules, check_ids, tree, targets, _sections_in_file
+        modules, check_ids, tree, targets, _sections_in_file, policy
     )
     # A refused shell block is check_O's error; here it leaves no file to read.
     shell, _ = _shell_files(WRITER_ROOTS)
@@ -6091,7 +6197,7 @@ def check_V():
         if text is not None:
             scripts[relpath] = text
     sh_errs, sh_warns = _shell_effect_findings(
-        scripts, check_ids, tree, targets, _sections_in_file
+        scripts, check_ids, tree, targets, _sections_in_file, policy
     )
     for m in errs + sh_errs:
         err(m)

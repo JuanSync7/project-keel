@@ -5,6 +5,8 @@ layer: n/a
 summary: A module that writes to the filesystem must say so in its gated header (`effect:`) and say what a second run does (`rerun:`), and a `rerun: fixed-point` claim must name a proof that resolves. Pins the detector against the false positive that makes this checkable at all — `text.replace(...)` is not `os.replace(...)` — and against the silent-green case a naive version would ship: an undeclared write is an ERROR naming the line, while a declaration with no write it can see is a WARN saying unverified, never a pass. A shell script outside tests/ (scripts/shell_gate.py `kind`) declares the same fields in the comment block that opens it and must state `effect:`, because no detector reads shell; it is held to the same vocabularies and proof grammar, is never warned unverified, and a shell test, a file with no header and a `shell.excluded_paths` path are not judged.
 """
 
+import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -14,8 +16,29 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+_OWNER = "config/module_header/module-header.schema.json"
+_POLICY = cs._module_header_policy(
+    config_loader.read(str(_ROOT), "config/project.json")
+)[0]
+
+
+def _manifest(extra=None):
+    """A manifest naming the module header owner file, plus the blocks given."""
+    body = {"module_header": {"schema": _OWNER}}
+    body.update(extra or {})
+    return json.dumps(body)
+
+
+def _install_owner(root):
+    """The shipped owner file and a manifest naming it, in the tree at *root*."""
+    (root / "config" / "module_header").mkdir(parents=True)
+    shutil.copy(_ROOT / _OWNER, root / _OWNER)
+    (root / "config" / "project.json").write_text(_manifest(), encoding="utf-8")
+
 
 _S = "§"  # spelled as an escape: check_Q reads this file's source too
 
@@ -101,7 +124,7 @@ def test_line_numbers_are_reported_so_the_fix_is_findable():
 def _find(modules):
     """modules: {relpath: source} -> (errors, warnings)."""
     return cs._effect_declaration_findings(
-        modules, _IDS, _TREE, _TARGETS, lambda p: None
+        modules, _IDS, _TREE, _TARGETS, lambda p: None, _POLICY
     )
 
 
@@ -192,6 +215,7 @@ def test_a_bad_doc_proof_section_is_one_failure_finding(shell, section):
         _TREE,
         _TARGETS,
         lambda _: {3},
+        _POLICY,
     )
     assert warns == [] and len(errs) == 1, (errs, warns)
     assert "rerun_proof" in errs[0] and "section" in errs[0], errs
@@ -280,6 +304,7 @@ def gate(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "_CONFIG_READ", {})
     monkeypatch.setattr(cs, "_READ_REPORTED", set())
     (tmp_path / "scripts").mkdir()
+    _install_owner(tmp_path)
     return tmp_path
 
 
@@ -318,7 +343,9 @@ def test_check_v_does_not_read_the_test_suite(gate, monkeypatch):
 
 def _sh_find(scripts):
     """scripts: {relpath: shell source} -> (errors, warnings)."""
-    return cs._shell_effect_findings(scripts, _IDS, _TREE, _TARGETS, lambda p: None)
+    return cs._shell_effect_findings(
+        scripts, _IDS, _TREE, _TARGETS, lambda p: None, _POLICY
+    )
 
 
 def _sh(**keys):
@@ -394,9 +421,8 @@ def test_check_v_does_not_read_a_shell_script_under_tests(gate):
 
 
 def test_check_v_skips_a_shell_script_in_excluded_paths(gate):
-    (gate / "config").mkdir()
     (gate / "config" / "project.json").write_text(
-        '{"shell": {"excluded_paths": {"scripts/vendor.sh": "vendored"}}}',
+        _manifest({"shell": {"excluded_paths": {"scripts/vendor.sh": "vendored"}}}),
         encoding="utf-8",
     )
     (gate / "scripts" / "vendor.sh").write_text(_sh(), encoding="utf-8")

@@ -22,8 +22,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 
-import check_structure  # noqa: E402 — the one reader of a module header
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402 — the corpus's reader of a module header
 import git_tree  # noqa: E402 — the one definition of what git ignores
 import pytest_markers  # noqa: E402
 import traceability  # noqa: E402
@@ -147,7 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Judge the project's requirements; the exit code is the verdict. A
     matrix path that cannot be written is exit 2 with one line saying so."""
     parser = argparse.ArgumentParser(
-        description=check_structure._module_meta(__doc__)["title"],
+        description=corpus_level.docstring_meta(__doc__)[0]["title"],
         epilog="exit: 0 every unit covered or a documented gap; 1 a finding; "
         "2 could not judge (config, path, git, schema, spec, test file or "
         "collection rule) or could not write the matrix, or a usage error",

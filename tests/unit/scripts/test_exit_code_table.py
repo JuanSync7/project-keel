@@ -926,11 +926,16 @@ def test_check_exit_codes_judges_the_shell_helper_and_exit_codes_sh_writes_it():
 
 def test_the_helper_meets_the_shell_header_and_effect_rules(tmp_path):
     import check_structure as cs
+    import config_loader
 
+    policy, errs = cs._module_header_policy(
+        config_loader.read(str(_ROOT), "config/project.json")
+    )
+    assert errs == [], errs
     text = et.render_shell(et.read_members(str(_ROOT)))
-    assert cs._shell_header_findings({et.HELPER_SH: text}) == []
+    assert cs._shell_header_findings({et.HELPER_SH: text}, policy) == []
     assert cs._shell_effect_findings(
-        {et.HELPER_SH: text}, set(), set(), set(), lambda p: None
+        {et.HELPER_SH: text}, set(), set(), set(), lambda p: None, policy
     ) == ([], [])
 
 
