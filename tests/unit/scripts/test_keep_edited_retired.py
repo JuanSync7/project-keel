@@ -14,7 +14,10 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import config_loader  # noqa: E402
+import conflict_guard  # noqa: E402
 import keep_edited_retired as ker  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -101,3 +104,38 @@ def test_missing_target_created(tmp_path, linked):
     ker._restore(str(root), parent + "/restored.md", "100755", b"restored")
     assert (target / "restored.md").read_bytes() == b"restored"
     assert (target / "restored.md").stat().st_mode & 0o111
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+@pytest.mark.parametrize("case", ["manifest", "judge", "failed"])
+def test_a_refusal_names_the_finish_command_under_an_update(
+    tmp_path, monkeypatch, capsys, case, finish
+):
+    """Under an update the next step is the finish command, because copier
+    stops at the first failed migration; elsewhere it is the job's own words."""
+    monkeypatch.chdir(tmp_path)
+    if case == "failed":
+        monkeypatch.setattr(
+            ker, "judge", lambda *a, **k: ([], [], ["could not restore x"])
+        )
+    else:
+
+        def refuse(*args, **kwargs):
+            if case == "manifest":
+                cause = config_loader.ConfigError("config/project.json", ["unreadable"])
+                raise ker.GuardError("cannot judge") from cause
+            raise ker.GuardError("cannot judge")
+
+        monkeypatch.setattr(ker, "judge", refuse)
+    flags = ["--finish-with", finish] if finish else []
+
+    status = ker.main(["--template", str(tmp_path), "--from", "HEAD", *flags])
+
+    err = capsys.readouterr().err
+    assert status != ExitCode.SUCCESS
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err

@@ -283,3 +283,35 @@ def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
         assert "run the job again" in err and "finish_update" not in err, err
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+@pytest.mark.parametrize("case", ["root", "manifest", "git"])
+def test_a_refusal_names_the_finish_command_under_an_update(
+    tmp_path, monkeypatch, capsys, case, finish
+):
+    """Under an update the next step is the finish command, because copier
+    stops at the first failed migration; elsewhere it is the job's own words."""
+    root = tmp_path / "project"
+    (root / "config").mkdir(parents=True)
+    manifest = root / "config" / "project.json"
+    manifest.write_text("{not json" if case == "manifest" else "{}", encoding="utf-8")
+    if case == "git":
+
+        def refuse(_root):
+            raise dna.GitError("no repository")
+
+        monkeypatch.setattr(dna, "head_manifest", refuse)
+    target = root / "missing" if case == "root" else root
+    flags = ["--finish-with", finish] if finish else []
+
+    status = dna.main(["--root", str(target), *flags])
+
+    err = capsys.readouterr().err
+    assert status != ExitCode.SUCCESS
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err

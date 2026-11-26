@@ -14,6 +14,8 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import config_loader  # noqa: E402
+import conflict_guard  # noqa: E402
 import resolve_stamp_conflicts as rsc  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -364,3 +366,36 @@ def test_internal_parent_link(tmp_path, monkeypatch):
     monkeypatch.setattr(rsc, "_git", lambda *args: b"")
     assert rsc.main(["--root", str(root)]) == ExitCode.SUCCESS
     assert doc.read_bytes() == b"---\nupdated: 2021-01-01\n---\n"
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+@pytest.mark.parametrize("case", ["root", "manifest", "cannot-read", "failed"])
+def test_a_refusal_names_the_finish_command_under_an_update(
+    tmp_path, monkeypatch, capsys, case, finish
+):
+    """Under an update the next step is the finish command, because copier
+    stops at the first failed migration; elsewhere it is the job's own words."""
+    root = tmp_path / "missing" if case == "root" else tmp_path
+    if case == "failed":
+        monkeypatch.setattr(rsc, "run", lambda _root: ([], [], ["docs/a.md"]))
+    elif case != "root":
+
+        def refuse(_root):
+            if case == "manifest":
+                cause = config_loader.ConfigError("config/project.json", ["unreadable"])
+                raise rsc.JobError("cannot read") from cause
+            raise rsc.JobError("cannot read")
+
+        monkeypatch.setattr(rsc, "run", refuse)
+    flags = ["--finish-with", finish] if finish else []
+
+    status = rsc.main(["--root", str(root), *flags])
+
+    err = capsys.readouterr().err
+    assert status != ExitCode.SUCCESS
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err

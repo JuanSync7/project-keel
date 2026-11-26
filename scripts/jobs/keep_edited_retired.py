@@ -620,13 +620,15 @@ def main(argv=None):
                 else ExitCode.CONFIG,
                 "keep_edited_retired: the manifest cannot be used",
                 "; ".join(refusal.lines),
-                "repair config/project.json, resolving any hunk, then rerun",
+                "repair config/project.json, resolving any hunk, then %s"
+                % conflict_guard.next_run(args.finish_with, "rerun"),
             )
         return report(
             ExitCode.USAGE,
             "keep_edited_retired: cannot judge the files the update deleted",
             str(e),
-            "fix what it names, then finish the update",
+            "fix what it names, then %s"
+            % conflict_guard.next_run(args.finish_with, "finish the update"),
         )
     for rel, reason in kept:
         sys.stderr.write("kept %s: %s\n" % (rel, reason))
@@ -644,7 +646,8 @@ def main(argv=None):
         ExitCode.USAGE,
         "keep_edited_retired: an edited file the update deleted was not put back",
         "%d file(s), each named above" % len(failed),
-        "restore each from git by hand, then finish the update",
+        "restore each from git by hand, then %s"
+        % conflict_guard.next_run(args.finish_with, "finish the update"),
     )
 
 

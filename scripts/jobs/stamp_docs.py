@@ -305,7 +305,8 @@ def main(argv=None):
             ExitCode.USAGE if config_loader.is_conflict(refusal) else ExitCode.CONFIG,
             "stamp_docs: the manifest cannot be used",
             "; ".join(refusal.lines),
-            "repair config/project.json, resolving any hunk, then rerun",
+            "repair config/project.json, resolving any hunk, then %s"
+            % conflict_guard.next_run(args.finish_with, "rerun"),
         )
     except PathEscape as exc:
         return report(
@@ -343,15 +344,20 @@ def main(argv=None):
             ExitCode.FAILURE,
             "stamp_docs: a document could not be stamped",
             "each is named above",
-            "keep one `%s:` line or make it readable, then run the job again"
-            % corpus_level.DOC_FORMAT_KEY,
+            "keep one `%s:` line or make it readable, then %s"
+            % (
+                corpus_level.DOC_FORMAT_KEY,
+                conflict_guard.next_run(args.finish_with, "run the job again"),
+            ),
         )
     if args.check and rows:
         return report(
             ExitCode.FAILURE,
             "stamp_docs: a governed document has no format stamp",
             "%d listed above" % len(rows),
-            "run `python3 scripts/jobs/stamp_docs.py`",
+            conflict_guard.next_run(
+                args.finish_with, "run `python3 scripts/jobs/stamp_docs.py`"
+            ),
         )
     return ExitCode.SUCCESS
 

@@ -378,7 +378,8 @@ def main(argv=None):
             ExitCode.USAGE,
             "resolve_stamp_conflicts: the root is not an existing directory",
             config_loader.checkout_name(root),
-            "pass --root a checkout directory that exists, then rerun",
+            "pass --root a checkout directory that exists, then %s"
+            % conflict_guard.next_run(args.finish_with, "rerun"),
         )
     try:
         resolved, left, failed = run(root)
@@ -391,13 +392,15 @@ def main(argv=None):
                 else ExitCode.CONFIG,
                 "resolve_stamp_conflicts: the manifest cannot be used",
                 "; ".join(refusal.lines),
-                "repair config/project.json, resolving any hunk, then rerun",
+                "repair config/project.json, resolving any hunk, then %s"
+                % conflict_guard.next_run(args.finish_with, "rerun"),
             )
         return report(
             ExitCode.USAGE,
             "resolve_stamp_conflicts: cannot read the update's conflicts",
             str(e),
-            "fix what it names, then finish the update",
+            "fix what it names, then %s"
+            % conflict_guard.next_run(args.finish_with, "finish the update"),
         )
     if not args.quiet and (resolved or left or failed):
         sys.stderr.write("resolved %d stamp-only conflict(s)\n" % len(resolved))
@@ -411,7 +414,8 @@ def main(argv=None):
         ExitCode.USAGE,
         "resolve_stamp_conflicts: a stamp-only conflict could not be resolved",
         "%d file(s), each named above" % len(failed),
-        "resolve each by hand, then finish the update",
+        "resolve each by hand, then %s"
+        % conflict_guard.next_run(args.finish_with, "finish the update"),
     )
 
 

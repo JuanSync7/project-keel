@@ -446,18 +446,32 @@ def _unusable_manifest(exc):
     return refusal
 
 
-def _manifest_refused(refusal):
-    """The line a run over an unusable manifest ends on, and its exit code."""
+def _manifest_refused(refusal, finish_with=None):
+    """The line a run over an unusable manifest ends on, and its exit code; its
+    next step names the finish command under an update."""
     return report(
         ExitCode.USAGE if config_loader.is_conflict(refusal) else ExitCode.CONFIG,
         "restamp_docs: the manifest cannot be used",
         "; ".join(refusal.lines),
-        "repair config/project.json, resolving any hunk, then rerun",
+        "repair config/project.json, resolving any hunk, then %s"
+        % conflict_guard.next_run(finish_with, "rerun"),
     )
 
 
-def _refused(on, next_step="correct it and run the job again"):
-    """The line a run that could not judge ends on, and its exit code."""
+def _refused(on, next_step=None, finish_with=None):
+    """The line a run that could not judge ends on, and its exit code. Under an
+    update *finish_with* makes the next step name the finish command: a
+    *next_step* a shared module wrote (its own "then rerun") gets it appended,
+    since that module cannot know it ran under an update."""
+    if next_step is None:
+        next_step = "correct it and %s" % conflict_guard.next_run(
+            finish_with, "run the job again"
+        )
+    elif finish_with:
+        next_step = "%s (under this update: %s)" % (
+            next_step,
+            "run `%s`" % conflict_guard.finish_rerun(finish_with),
+        )
     return report(ExitCode.USAGE, "restamp_docs: refused", on, next_step)
 
 
@@ -496,13 +510,14 @@ def main(argv=None):
     except RestampError as exc:
         refusal = _unusable_manifest(exc)
         if refusal is not None:
-            return _manifest_refused(refusal)
-        return _refused(str(exc), exc.remedy)
+            return _manifest_refused(refusal, args.finish_with)
+        return _refused(str(exc), exc.remedy, args.finish_with)
     root = os.path.abspath(args.root)
     if not os.path.isdir(root):
         return _refused(
             "--root %s is not a directory" % config_loader.checkout_name(root),
             "name the project's directory",
+            args.finish_with,
         )
     # A skip is named, never a failure: an ordinary content conflict in a
     # governed document must not fail the `copier update` that left it.
@@ -514,12 +529,12 @@ def main(argv=None):
         except (RestampError, PathEscape) as exc:
             refusal = _unusable_manifest(exc)
             if refusal is not None:
-                return _manifest_refused(refusal)
-            return _refused(str(exc))
+                return _manifest_refused(refusal, args.finish_with)
+            return _refused(str(exc), finish_with=args.finish_with)
         except child_env.ChildEnvError as exc:
             refusal = _unusable_manifest(exc)
             if refusal is not None:
-                return _manifest_refused(refusal)
+                return _manifest_refused(refusal, args.finish_with)
             return _no_allowlist(exc, root, rerun(args.finish_with))
         for target, reason in skipped:
             print("restamp_docs: %s: %s" % (target, reason), file=sys.stderr)
@@ -533,7 +548,7 @@ def main(argv=None):
             ExitCode.FAILURE,
             "restamp_docs: a document's `updated:` stamp is stale or unreadable",
             "%d to restamp, %d unreadable, each named above" % (len(rows), len(errors)),
-            "run `%s`" % rerun(None),
+            "run `%s`" % rerun(args.finish_with),
         )
     try:
         work = worklist(root, today, skipped)
@@ -542,12 +557,12 @@ def main(argv=None):
     except (RestampError, PathEscape) as exc:
         refusal = _unusable_manifest(exc)
         if refusal is not None:
-            return _manifest_refused(refusal)
-        return _refused(str(exc))
+            return _manifest_refused(refusal, args.finish_with)
+        return _refused(str(exc), finish_with=args.finish_with)
     except child_env.ChildEnvError as exc:
         refusal = _unusable_manifest(exc)
         if refusal is not None:
-            return _manifest_refused(refusal)
+            return _manifest_refused(refusal, args.finish_with)
         return _no_allowlist(exc, root, rerun(args.finish_with))
     for target, reason in skipped:
         print("restamp_docs: %s: %s" % (target, reason), file=sys.stderr)

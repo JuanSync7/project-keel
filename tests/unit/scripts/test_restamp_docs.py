@@ -874,3 +874,34 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
         assert conflict_guard.finish_rerun(finish) in out.err, out.err
     else:
         assert "finish_update" not in out.err
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+@pytest.mark.parametrize("case", ["root", "manifest", "check"])
+def test_a_refusal_names_the_finish_command_under_an_update(
+    tmp_path, capsys, case, finish
+):
+    """Under an update the next step is the finish command, because copier
+    stops at the first failed migration; elsewhere it is the job's own words."""
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    if case == "manifest":
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config" / "project.json").write_text("{not json", encoding="utf-8")
+    root = tmp_path / "missing" if case == "root" else tmp_path
+    flags = ["--check"] if case == "check" else []
+    if finish:
+        flags += ["--finish-with", finish]
+
+    status = restamp_docs.main(
+        ["--root", str(root), "--today", TODAY.isoformat(), *flags]
+    )
+
+    err = capsys.readouterr().err
+    assert status != ExitCode.SUCCESS
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err

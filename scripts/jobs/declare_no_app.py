@@ -313,7 +313,8 @@ def main(argv=None):
             ExitCode.USAGE,
             "declare_no_app: the root is not an existing directory",
             config_loader.checkout_name(root),
-            "pass --root a checkout directory that exists, then rerun",
+            "pass --root a checkout directory that exists, then %s"
+            % conflict_guard.next_run(args.finish_with, "rerun"),
         )
     try:
         manifest = config_loader.read(root, MANIFEST)
@@ -332,7 +333,8 @@ def main(argv=None):
                 args.finish_with,
             )
             if config_loader.is_conflict(exc)
-            else "repair config/project.json, then run the job again",
+            else "repair config/project.json, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     try:
         before = head_manifest(root)
@@ -341,7 +343,8 @@ def main(argv=None):
             ExitCode.USAGE,
             "declare_no_app: git could not show the manifest before the update",
             str(e),
-            "repair the repository, then run the job again",
+            "repair the repository, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     if not needs_settling(manifest, before, root):
         return ExitCode.SUCCESS

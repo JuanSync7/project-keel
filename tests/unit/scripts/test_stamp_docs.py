@@ -496,3 +496,38 @@ def test_a_block_the_gates_reader_does_not_open_stays_not_stamped(
 
     assert doc.read_bytes().decode("utf-8") == text
     assert "not stamped" in capsys.readouterr().err
+
+
+def _two_stamps():
+    """A block with the format key twice: the one document the job cannot stamp."""
+    key = corpus_level.DOC_FORMAT_KEY
+    return "---\ntitle: T\nkind: rules\n%s: a\n%s: b\n---\n# T\n" % (key, key)
+
+
+@pytest.mark.parametrize("finish", [None, _FINISH_PY], ids=["plain", "under-update"])
+@pytest.mark.parametrize("case", ["manifest", "unstampable", "check"])
+def test_a_refusal_names_the_finish_command_under_an_update(
+    tmp_path, capsys, case, finish
+):
+    """copier stops at the first failed migration, so a next step that says
+    "rerun" under an update would leave the migrations after this one unrun:
+    it names the finish command there, and the plain words elsewhere."""
+    _write(
+        tmp_path,
+        "docs/a.md",
+        _two_stamps() if case == "unstampable" else _FM,
+    )
+    if case == "manifest":
+        _write(tmp_path, "config/project.json", "{not json")
+    flags = ["--check"] if case == "check" else []
+    if finish:
+        flags += ["--finish-with", finish]
+
+    status = _run(tmp_path, *flags)
+
+    err = capsys.readouterr().err
+    assert status != ExitCode.SUCCESS
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "finish_update" not in err, err
