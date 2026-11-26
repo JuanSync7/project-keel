@@ -5,6 +5,7 @@ layer: n/a
 summary: The pure half of scripts/jobs/resolve_stamp_conflicts.py, pinned: `resolve_stamp_conflict` resolves a file copier left conflicted only when its markers make exactly one hunk, each side of it is one line, that line is the frontmatter `updated:` value on both sides (read through review_docs' `updated_span`), the two sides differ in nothing else, and both values are real calendar dates. It then returns the project's text with the later date, the base section ignored and the line endings kept. Every other shape -- a content hunk beside the stamp, a two-line side, a body line that reads `updated:`, CRLF on one side only, unbalanced markers, bytes that are not UTF-8, a date the regex admits but the calendar refuses -- is refused with a reason from the module's closed vocabulary, never half-resolved.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -399,3 +400,44 @@ def test_a_refusal_names_the_finish_command_under_an_update(
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
         assert "finish_update" not in err, err
+
+
+def _keep_every_temporary(monkeypatch):
+    """Make removing a temporary file fail, as it does when the directory went
+    read-only after the temporary was made; every other removal still works."""
+    real = os.unlink
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(rsc.os, "unlink", refuse)
+
+
+def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
+    tmp_path, monkeypatch
+):
+    """The write fails and so does the cleanup: the error raised keeps the
+    write's own cause, names the temporary left behind, and the target is as it
+    was."""
+    doc = tmp_path / "a.md"
+    doc.write_bytes(b"old")
+
+    def refuse(_src, _dst):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(rsc.shutil, "copymode", refuse)
+    _keep_every_temporary(monkeypatch)
+
+    with pytest.raises(OSError) as caught:
+        rsc._write_atomic(str(doc), b"new")
+
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1, left
+    message = str(caught.value)
+    assert message.startswith("[Errno 28] No space left on device"), message
+    assert left[0] in message and "could not be removed" in message, message
+    assert isinstance(caught.value.__cause__, OSError)
+    assert caught.value.__cause__.errno == 28
+    assert doc.read_bytes() == b"old"

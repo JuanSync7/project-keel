@@ -5,7 +5,9 @@ layer: n/a
 summary: The pure half of the copier migration that keeps a project green when `copier update` brings `layers.app` to a project that had deleted its composition root. `settle` rewrites config/project.json as text, so every byte it does not mean to change stays: `layers.app` becomes null, each smoke marker is declared in `make_targets.empty_test_selections` and each run target added to `make_targets.effect_proof_skip`, an entry already there is kept as written, and the result parses to exactly the intended manifest or it raises. A second settle changes nothing. `runner_targets` reads the targets whose recipe runs scripts/run_app.py from the Makefile and `module_markers` the bare marks of a test module's `pytestmark`, so neither name is written into the job. `needs_settling` acts only when the declared path is absent and the pre-update manifest had no `layers.app`.
 """
 
+import errno
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -262,14 +264,11 @@ def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
     )
     before = manifest.read_bytes()
     monkeypatch.setattr(dna, "head_manifest", lambda root: {})
-    real_open = open
 
-    def refuse_write(path, mode="r", *args, **kwargs):
-        if "w" in mode:
-            raise PermissionError(13, "Permission denied", str(path))
-        return real_open(path, mode, *args, **kwargs)
+    def refuse_write(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", str(manifest))
 
-    monkeypatch.setattr(dna, "open", refuse_write, raising=False)
+    monkeypatch.setattr(dna.tempfile, "mkstemp", refuse_write)
     flags = ["--finish-with", finish] if finish else []
 
     status = dna.main(["--root", str(root), *flags])
@@ -315,3 +314,102 @@ def test_a_refusal_names_the_finish_command_under_an_update(
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
         assert "finish_update" not in err, err
+
+
+class _HalfWritten:
+    """A file object that takes eight bytes and then fails, as a full disk does."""
+
+    def __init__(self, fh):
+        self._fh = fh
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self._fh.close()
+        return False
+
+    def write(self, data):
+        self._fh.write(data[:8])
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+
+def _project_with_a_manifest_to_settle(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    (root / "config").mkdir(parents=True)
+    manifest = root / "config" / "project.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "layers": {"app": {"path": "src/app"}},
+                "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    return root, manifest
+
+
+def test_a_write_that_fails_midway_leaves_the_manifest_byte_for_byte(
+    tmp_path, monkeypatch, capsys
+):
+    """The rerun the message promises is only safe if the failed write left the
+    manifest parseable: the new text replaces the file in one rename, so eight
+    bytes written and then a full disk change nothing in it."""
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    before = manifest.read_bytes()
+    real = dna.os.fdopen
+    monkeypatch.setattr(
+        dna.os, "fdopen", lambda fd, *args, **kw: _HalfWritten(real(fd, *args, **kw))
+    )
+
+    status = dna.main(["--root", str(root)])
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILURE
+    assert "No space left on device" in err, err
+    assert manifest.read_bytes() == before
+    assert not [p for p in os.listdir(str(manifest.parent)) if p.endswith(".tmp")]
+    monkeypatch.undo()
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
+    assert json.loads(manifest.read_text(encoding="utf-8"))["layers"]["app"] is None
+
+
+def test_the_write_keeps_the_manifests_mode(tmp_path, monkeypatch):
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    manifest.chmod(0o640)
+
+    assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
+
+    assert manifest.stat().st_mode & 0o777 == 0o640
+
+
+def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
+    tmp_path, monkeypatch, capsys
+):
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    before = manifest.read_bytes()
+    real = dna.os.fdopen
+    monkeypatch.setattr(
+        dna.os, "fdopen", lambda fd, *args, **kw: _HalfWritten(real(fd, *args, **kw))
+    )
+    real_unlink = os.unlink
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(dna.os, "unlink", refuse)
+
+    status = dna.main(["--root", str(root)])
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILURE
+    left = [p for p in os.listdir(str(manifest.parent)) if p.endswith(".tmp")]
+    assert len(left) == 1, left
+    assert err.index("No space left on device") < err.index(left[0]), err
+    assert "could not be removed" in err, err
+    assert manifest.read_bytes() == before

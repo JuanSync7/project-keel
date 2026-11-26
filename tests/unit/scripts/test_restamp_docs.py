@@ -905,3 +905,44 @@ def test_a_refusal_names_the_finish_command_under_an_update(
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
         assert "finish_update" not in err, err
+
+
+def _keep_every_temporary(monkeypatch):
+    """Make removing a temporary file fail, as it does when the directory went
+    read-only after the temporary was made; every other removal still works."""
+    real = os.unlink
+
+    def refuse(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(restamp_docs.os, "unlink", refuse)
+
+
+def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
+    tmp_path, monkeypatch
+):
+    """The write fails and so does the cleanup: the error raised keeps the
+    write's own cause, names the temporary left behind, and the target is as it
+    was."""
+    doc = tmp_path / "a.md"
+    doc.write_bytes(b"old")
+
+    def refuse(_src, _dst):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    _keep_every_temporary(monkeypatch)
+
+    with pytest.raises(OSError) as caught:
+        restamp_docs._write_atomic(str(doc), b"new")
+
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1, left
+    message = str(caught.value)
+    assert message.startswith("[Errno 28] No space left on device"), message
+    assert left[0] in message and "could not be removed" in message, message
+    assert isinstance(caught.value.__cause__, OSError)
+    assert caught.value.__cause__.errno == 28
+    assert doc.read_bytes() == b"old"

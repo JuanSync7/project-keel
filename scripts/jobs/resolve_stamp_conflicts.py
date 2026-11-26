@@ -273,6 +273,22 @@ def _skip(root, rel, stages):
     return None
 
 
+class TemporaryLeft(OSError):
+    """A write failed and so did the removal of its temporary file, which stays
+    beside the target. The message is the write's own error, then the leftover."""
+
+
+def _discard(tmp):
+    """None when *tmp* is gone, else the OSError that kept it."""
+    if not os.path.exists(tmp):
+        return None
+    try:
+        os.unlink(tmp)
+    except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
+        return exc
+    return None
+
+
 def _write_atomic(path, data):
     """Replace *path* with *data* in one rename, keeping its mode, so a reader
     or a crash never sees half a document (restamp_docs' shape, restated so
@@ -287,9 +303,15 @@ def _write_atomic(path, data):
             fh.write(data)
         shutil.copymode(path, tmp)
         os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    except BaseException as exc:
+        left = _discard(tmp)
+        if left is not None and isinstance(exc, OSError):
+            # The write's own error stays the cause, first in the message: the
+            # leftover is a second fault the reader must also act on.
+            raise TemporaryLeft(
+                "%s; its temporary file %s could not be removed (%s), delete it"
+                % (exc, os.path.basename(tmp), left)
+            ) from exc
         raise
 
 
