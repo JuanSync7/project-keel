@@ -6,6 +6,7 @@ summary: The gate test for config/project.json `format_owners`, judged in proces
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -123,9 +124,7 @@ def test_an_owner_key_whose_value_is_not_a_path_is_refused(value):
     assert len(found) == 1 and "a.schema" in found[0], found
 
 
-@pytest.mark.parametrize(
-    "path", ["/etc/x.json", "../x.json", "config/../../x.json", "config\\a.json"]
-)
+@pytest.mark.parametrize("path", ["/etc/x.json", "../x.json", "config/../../x.json"])
 def test_an_owner_path_that_leaves_the_repository_is_refused(path):
     manifest, _ = _good()
     manifest["a"]["schema"] = path
@@ -190,3 +189,74 @@ def test_this_tree_lists_every_format_once_and_every_owner_file_reads():
     # A pass over no owner file would prove nothing.
     assert len(owners) >= 5, owners
     assert fo.check(root) == []
+
+
+def _tree(tmp_path, first, second):
+    """A repository on disk whose manifest gives the first two formats the owner
+    paths *first* and *second* and every other format a reason."""
+    manifest, _ = _good()
+    manifest["a"]["schema"] = first
+    manifest["b"]["schema"] = second
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "project.json").write_text(json.dumps(manifest))
+    return str(tmp_path)
+
+
+@pytest.mark.parametrize("path", ["C:/owner.json", "C:owner.json", "c:\\x.json"])
+def test_a_drive_letter_path_is_refused_as_the_loader_refuses_it(path):
+    assert not config_loader.is_repo_path(path)
+    manifest, _ = _good()
+    manifest["a"]["schema"] = path
+    found = fo.judge(manifest, _read({path: {}, "config/b/b.schema.json": {}}))
+    assert len(found) == 1 and "a.schema" in found[0], found
+
+
+def test_the_gate_takes_a_path_the_loader_takes():
+    for path in ("config/a.json", "./config/a.json"):
+        assert config_loader.is_repo_path(path)
+    manifest, _ = _good()
+    manifest["a"]["schema"] = "./config/a/a.schema.json"
+    assert fo.judge(manifest, _read()) == []
+
+
+def test_a_symlink_to_another_formats_file_is_a_shared_file(tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "one.json").write_text("{}")
+    os.symlink("one.json", str(tmp_path / "config" / "alias.json"))
+    root = _tree(tmp_path, "config/one.json", "config/alias.json")
+    found = fo.check(root)
+    assert len(found) == 1 and "share" in found[0], found
+
+
+def test_a_hard_link_to_another_formats_file_is_a_shared_file(tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "one.json").write_text("{}")
+    os.link(
+        str(tmp_path / "config" / "one.json"), str(tmp_path / "config" / "two.json")
+    )
+    root = _tree(tmp_path, "config/one.json", "config/two.json")
+    found = fo.check(root)
+    assert len(found) == 1 and "share" in found[0], found
+
+
+def test_a_symlink_to_a_file_of_its_own_inside_the_root_is_clean(tmp_path):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "one.json").write_text("{}")
+    (tmp_path / "config" / "two.json").write_text("{}")
+    os.symlink("two.json", str(tmp_path / "config" / "alias.json"))
+    root = _tree(tmp_path, "config/one.json", "config/alias.json")
+    assert fo.check(root) == []
+
+
+def test_an_owner_path_that_leaves_the_root_through_a_symlink_is_refused(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "elsewhere.json").write_text("{}")
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    (repo / "config" / "two.json").write_text("{}")
+    os.symlink(str(outside / "elsewhere.json"), str(repo / "config" / "out.json"))
+    root = _tree(repo, "config/out.json", "config/two.json")
+    found = fo.check(root)
+    assert len(found) == 1 and "a.schema" in found[0], found
+    assert "outside" in found[0] and "config/out.json" in found[0], found

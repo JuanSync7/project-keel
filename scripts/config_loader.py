@@ -74,6 +74,7 @@ __all__ = [
     "is_advisory_id",
     "is_conflict",
     "is_null_spelling",
+    "is_repo_path",
     "is_served",
     "is_served_now",
     "is_owner_token",
@@ -299,6 +300,12 @@ def _is_repo_path(value: object) -> bool:
     if posixpath.isabs(text) or ntpath.isabs(text) or ntpath.splitdrive(text)[0]:
         return False
     return ".." not in text.replace("\\", "/").split("/")
+
+
+def is_repo_path(value: object) -> bool:
+    """True when *value* is a valid `repo_path` value: the one rule the KEYS
+    rows of that type apply, for a reader that holds a path outside a row."""
+    return _is_repo_path(value)
 
 
 _BASE_TYPES = (
