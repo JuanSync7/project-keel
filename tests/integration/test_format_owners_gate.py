@@ -187,7 +187,9 @@ def test_this_tree_lists_every_format_once_and_every_owner_file_reads():
     assert sorted(set(owners) | set(reasons)) == sorted(fo.FORMATS)
     assert not set(owners) & set(reasons)
     # A pass over no owner file would prove nothing.
-    assert len(owners) >= 5, owners
+    assert len(owners) >= 6, owners
+    assert owners["module-header"] == "module_header.schema", owners
+    assert "module-header" not in reasons, reasons
     assert fo.check(root) == []
 
 
