@@ -2,7 +2,7 @@
 title: corpus_level — the levels a file states, read the way the corpus build reads them, and the checkout a corpus is read in
 kind: script
 layer: n/a
-summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `stated_now(root, relpath)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain, or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
+summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (it starts with three dashes, whatever else the first line holds), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `stated_now(root, relpath)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain, or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
 effect: read-only
 """
 
@@ -36,6 +36,7 @@ __all__ = [
     "is_governed",
     "is_leave_out_dir",
     "is_left_out",
+    "opens_frontmatter",
     "quoted_top_level_keys",
     "read_readme",
     "readme_chain",
@@ -254,12 +255,21 @@ def doc_stamp() -> str:
 _DOCSTRING_KEYS = ("title", "summary", "layer", "public_api", "owner", "visibility")
 
 
+def opens_frontmatter(text: str) -> bool:
+    """True when *text* opens a frontmatter block: it starts with `---`, however
+    the first line goes on. The one test every block reader here asks, and the
+    one a writer that edits a block must ask too, so the writer and the gate
+    cannot disagree on whether a block starts. It does not strip a BOM and does
+    not look at the rest of the line (`----` and `--- ` open a block). Pure."""
+    return text.startswith("---")
+
+
 def split_frontmatter(text: str) -> Tuple[Optional[Dict[str, str]], str]:
     """(frontmatter dict or None, body after the closing `---`) of a document's
     *text*: None when it does not open with `---`, and every top-level
     `key: value` up to the end of the text when the block never closes. The
     corpus's parse, which build_corpus reads every document by. Pure."""
-    if not text.startswith("---"):
+    if not opens_frontmatter(text):
         return None, text
     lines = text.splitlines()
     data = {}  # type: Dict[str, str]
@@ -283,7 +293,7 @@ def frontmatter_keys(text: str) -> Optional[Dict[str, str]]:
     parse (scripts/check_structure.py parse_frontmatter reads a file through
     it), which differs from `split_frontmatter` on a block that never closes:
     that one keeps what it read, this one refuses the document. Pure."""
-    if not text.startswith("---"):
+    if not opens_frontmatter(text):
         return None
     data = {}  # type: Dict[str, str]
     for line in text.splitlines()[1:]:
@@ -304,7 +314,7 @@ def top_level_values(text: str, key: str) -> Optional[List[str]]:
     a key twice reads as one there; this is how a reader that must refuse the
     block sees both. A key is top-level and its line is read as
     `frontmatter_keys` reads it. Pure."""
-    if not text.startswith("---"):
+    if not opens_frontmatter(text):
         return None
     found = []  # type: List[str]
     for line in text.splitlines()[1:]:
@@ -330,7 +340,7 @@ def quoted_top_level_keys(text: str, key: str) -> List[str]:
     `top_level_values` reads it: an indented line, a line inside a block scalar
     or a list, a quote that has no partner, two pairs of quotes and a value that
     holds the word are not reported. Pure."""
-    if not text.startswith("---"):
+    if not opens_frontmatter(text):
         return []
     found = []  # type: List[str]
     for line in text.splitlines()[1:]:

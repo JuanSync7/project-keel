@@ -115,16 +115,22 @@ def stamp_text(text, stamp):
     line ending and BOM are kept. A key is top-level when its line is not
     indented, as check_A reads it."""
     bom = _BOM if text.startswith(_BOM) else ""
-    lines = text[len(bom) :].splitlines(keepends=True)
-    if not lines or lines[0].rstrip("\r\n") != "---":
+    body = text[len(bom) :]
+    # The gate's own test of whether a block starts, so the writer and the gate
+    # cannot disagree: a first line of `--- ` or `----` opens one for both.
+    if not corpus_level.opens_frontmatter(body):
         raise NotStampable("no frontmatter block")
-    eol = lines[0][len("---") :]
+    lines = body.splitlines(keepends=True)
+    # The first line's real terminator, whatever follows the three dashes.
+    first = lines[0]
+    eol = first[len(first.splitlines()[0]) :]
     key = corpus_level.DOC_FORMAT_KEY
-    # The gate's own reading of the block, so the two agree on what it holds.
-    values = corpus_level.top_level_values(text[len(bom) :], key)
+    # The gate's own reading of where the block ends and what it holds (the
+    # first later line that is `---` once stripped), so the two agree.
+    values = corpus_level.top_level_values(body, key)
     if values is None:
         raise NotStampable("the frontmatter block never closes")
-    quoted = corpus_level.quoted_top_level_keys(text[len(bom) :], key)
+    quoted = corpus_level.quoted_top_level_keys(body, key)
     if quoted:
         raise QuotedStamp(len(quoted))
     if len(values) > 1:

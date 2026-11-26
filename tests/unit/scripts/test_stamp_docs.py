@@ -95,9 +95,7 @@ def test_an_indented_or_body_schema_line_is_not_the_key():
     assert stamp_docs.stamp_text(body, STAMP) is not None
 
 
-@pytest.mark.parametrize(
-    "text", ["# Title\n", "---\ntitle: T\nkind: rules\n", "", "--- x\ntitle: T\n---\n"]
-)
+@pytest.mark.parametrize("text", ["# Title\n", "---\ntitle: T\nkind: rules\n", ""])
 def test_no_frontmatter_or_an_unclosed_block_is_not_stampable(text):
     with pytest.raises(stamp_docs.NotStampable):
         stamp_docs.stamp_text(text, STAMP)
@@ -445,3 +443,56 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     monkeypatch.undo()
     assert _run(tmp_path) == ExitCode.SUCCESS
     assert _second_line(locked) == LINE
+
+
+_OPENERS = ["---", "--- ", "---\t", "----"]
+
+
+def _block(opener, eol, bom, middle="title: T\nkind: rules\nupdated: 2026-01-01\n"):
+    """A document whose first line is *opener*, in line ending *eol*."""
+    return bom + opener + eol + middle.replace("\n", eol) + "---" + eol + "# T" + eol
+
+
+@pytest.mark.parametrize("bom", ["", _BOM], ids=["no-bom", "bom"])
+@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
+@pytest.mark.parametrize("opener", _OPENERS)
+def test_a_block_the_gates_reader_opens_is_stamped_in_its_own_line_ending(
+    tmp_path, opener, eol, bom
+):
+    """The gate opens a block on any text that starts with three dashes, so the
+    writer does too: after a run that exits 0 the gate's own reader returns the
+    stamp, only the added line is new, and a second run changes nothing."""
+    text = _block(opener, eol, bom)
+    doc = tmp_path / "docs" / "a.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_bytes(text.encode("utf-8"))
+    body = text[len(bom) :]
+    assert corpus_level.top_level_values(body, corpus_level.DOC_FORMAT_KEY) == []
+
+    assert _run(tmp_path, "--quiet") == ExitCode.SUCCESS
+
+    after = doc.read_bytes().decode("utf-8")
+    first = opener + eol
+    assert after == bom + first + LINE + eol + body[len(first) :]
+    assert corpus_level.top_level_values(
+        after[len(bom) :], corpus_level.DOC_FORMAT_KEY
+    ) == [STAMP]
+    assert _run(tmp_path, "--quiet") == ExitCode.SUCCESS
+    assert doc.read_bytes().decode("utf-8") == after
+
+
+@pytest.mark.parametrize("opener", ["--", " ---", "", "#"])
+@pytest.mark.parametrize("bom", ["", _BOM], ids=["no-bom", "bom"])
+def test_a_block_the_gates_reader_does_not_open_stays_not_stamped(
+    tmp_path, capsys, opener, bom
+):
+    text = _block(opener, "\n", bom)
+    doc = tmp_path / "docs" / "a.md"
+    doc.parent.mkdir(parents=True)
+    doc.write_bytes(text.encode("utf-8"))
+    assert corpus_level.top_level_values(text[len(bom) :], "title") is None
+
+    assert _run(tmp_path) == ExitCode.SUCCESS
+
+    assert doc.read_bytes().decode("utf-8") == text
+    assert "not stamped" in capsys.readouterr().err

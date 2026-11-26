@@ -483,3 +483,29 @@ def test_is_left_out_follows_a_link_to_the_cache_by_real_path(tmp_path):
 def test_is_left_out_is_true_for_everything_when_the_root_is_the_cache(tmp_path):
     leave_out = _cache_tree(tmp_path)
     assert corpus_level.is_left_out(leave_out, "a.md", leave_out) is True
+
+
+@pytest.mark.parametrize(
+    "text, opens",
+    [
+        ("---\nk: v\n---\n", True),
+        ("--- \nk: v\n---\n", True),
+        ("---\t\nk: v\n---\n", True),
+        ("----\nk: v\n---\n", True),
+        ("---\r\nk: v\r\n---\r\n", True),
+        ("--\nk: v\n---\n", False),
+        (" ---\nk: v\n---\n", False),
+        ("\n---\nk: v\n---\n", False),
+        ("# T\n", False),
+        ("", False),
+    ],
+)
+def test_opens_frontmatter_is_the_one_rule_every_block_reader_uses(text, opens):
+    """The four block readers answer from this predicate, so a writer that asks
+    it cannot drift from the gate: each reader finds a block exactly when it says
+    one opens (a closed block, here)."""
+    assert corpus_level.opens_frontmatter(text) is opens
+    assert (corpus_level.frontmatter_keys(text) is not None) is opens
+    assert (corpus_level.top_level_values(text, "k") is not None) is opens
+    assert (corpus_level.split_frontmatter(text)[0] is not None) is opens
+    assert (corpus_level.quoted_top_level_keys(text, "k") == []) is True
