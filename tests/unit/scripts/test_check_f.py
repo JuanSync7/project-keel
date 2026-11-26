@@ -481,7 +481,9 @@ def _spec_tree(tmp_path, monkeypatch):
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "x.py").write_text("")
 
-    def build(effect="read-only", schema=_DEFAULT, manifest=None, extra=""):
+    def build(
+        effect="read-only", schema=_DEFAULT, manifest=None, extra="", *, as_dir=False
+    ):
         import json
 
         if schema is _DEFAULT:
@@ -498,6 +500,8 @@ def _spec_tree(tmp_path, monkeypatch):
             path = tmp_path / _SPEC_SCHEMA
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(schema if isinstance(schema, str) else json.dumps(schema))
+        if as_dir:
+            (tmp_path / _SPEC_SCHEMA).mkdir(parents=True, exist_ok=True)
         spec = tmp_path / "agents" / "tools" / "x.tool.md"
         spec.parent.mkdir(parents=True, exist_ok=True)
         spec.write_text(_spec_text(effect, extra))
@@ -558,7 +562,6 @@ def test_a_required_key_the_owner_file_drops_is_not_demanded(_spec_tree):
         ({"properties": {}}, None, "no tool_effect enum"),
         (_owner_schema(effects=[]), None, "empty enum"),
         (_owner_schema(effects=["ok", 3]), None, "non-string enum member"),
-        (_owner_schema(required="kind"), None, "required is not a list"),
         (_owner_schema(), {}, "no tool_spec key"),
     ],
 )
@@ -572,6 +575,46 @@ def test_an_unusable_owner_file_fails_closed_naming_file_and_key(
     if manifest is None:
         assert _SPEC_SCHEMA in joined, (cause, errs)
     assert not any("tool_effect must be one of" in e for e in errs), (cause, errs)
+
+
+@pytest.mark.parametrize("bad", ["kind", None, {"kind": 1}, 7, []])
+def test_a_required_that_is_not_a_list_of_names_fails_closed(_spec_tree, bad):
+    """The value is set after the schema is built: the builder wraps its own
+    argument in list(), which would turn a string into a list of letters."""
+    schema = _owner_schema()
+    schema["required"] = bad
+    errs = _spec_tree("read-only", schema=schema)
+    assert len(errs) == 1, errs
+    assert _SPEC_KEY in errs[0] and "non-empty `required` list" in errs[0], errs
+
+
+@pytest.mark.parametrize("bad", ["read-only", None, {"a": 1}, 3])
+def test_an_enum_that_is_not_a_list_fails_closed(_spec_tree, bad):
+    schema = _owner_schema()
+    schema["properties"]["tool_effect"]["enum"] = bad
+    errs = _spec_tree("read-only", schema=schema)
+    assert len(errs) == 1, errs
+    assert _SPEC_KEY in errs[0] and "tool_effect.enum" in errs[0], errs
+
+
+@pytest.mark.parametrize(
+    "text, kind",
+    [("[]", "array"), ("null", "null"), ("3", "integer"), ('"x"', "string")],
+)
+def test_an_owner_file_whose_top_level_is_not_an_object_fails_closed(
+    _spec_tree, text, kind
+):
+    errs = _spec_tree("read-only", schema=text)
+    assert len(errs) == 1, errs
+    assert _SPEC_KEY in errs[0] and _SPEC_SCHEMA in errs[0], errs
+    assert "top level" in errs[0] and kind in errs[0], errs
+
+
+def test_an_owner_path_that_is_a_directory_fails_closed(_spec_tree):
+    errs = _spec_tree("read-only", schema=None, as_dir=True)
+    assert len(errs) == 1, errs
+    assert _SPEC_KEY in errs[0] and _SPEC_SCHEMA in errs[0], errs
+    assert "cannot be" in errs[0], errs
 
 
 def test_an_unusable_owner_file_is_reported_once_for_many_specs(_spec_tree):
