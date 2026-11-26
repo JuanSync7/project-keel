@@ -247,8 +247,9 @@ The keys a header may carry (`title`, `summary`, `layer`, `public_api`, `owner`,
 are defined in one file, `config/module_header/module-header.schema.json`, which
 `config/project.json` `module_header.schema` names and `check_O` and `check_V`
 read through the config loader. A missing or malformed file is an error naming
-that key. `scripts/corpus_level.py` cannot import the loader, so it keeps the
-six keys it reads, held to a subset of the file's by a test.
+that key. `scripts/corpus_level.py` is kept free of project imports (its header
+says so), so it does not read the file through the loader: it keeps the six keys
+it reads, held to a subset of the file's by a test.
 
 A shell file cannot carry a docstring, so its label is the comment block that
 opens it, after the `#!` line when there is one:

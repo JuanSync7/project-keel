@@ -2,7 +2,7 @@
 title: Unit — the module header's one owner file, read by check_O and check_V
 kind: tests
 layer: n/a
-summary: config/module_header/module-header.schema.json, which `module_header.schema` names, owns exactly three things of a module header: the nine keys the parser reads, the effect words and the rerun words. Each is shown to be read from the file and from nowhere else, on a temporary tree. A key the file adds is read by the parser, an effect word it loses turns a header that used it into a check_V error, and a rerun word it loses does the same. A file that is missing, a directory, not JSON, an array or null at the top level, a `properties` that is not an object, an enum that is not a list or holds a non-string, or that omits a key a check reads, is one error naming `module_header.schema` and the file, however many modules the tree holds, from check_O and from check_V alike, and no built-in list stands in. The literals the checks once held are gone, no pure function carries a default policy, and scripts/corpus_level.py, which cannot import the loader, keeps a key list held to a subset of the file's.
+summary: config/module_header/module-header.schema.json, which `module_header.schema` names, owns exactly three things of a module header: the nine keys the parser reads, the effect words and the rerun words. Each is shown to be read from the file and from nowhere else, on a temporary tree. A key the file adds is read by the parser, an effect word it loses turns a header that used it into a check_V error, and a rerun word it loses does the same. A file that is missing, a directory, not JSON, an array or null at the top level, a `properties` that is not an object, an enum that is not a list or holds a non-string, or that omits a key a check reads, is one error naming `module_header.schema` and the file, however many modules the tree holds, from check_O and from check_V alike, and no built-in list stands in. The literals the checks once held are gone, no pure function carries a default policy, and scripts/corpus_level.py, which is kept free of project imports and so does not read the file through the loader, keeps a key list held to a subset of the file's.
 """
 
 import copy
@@ -142,9 +142,9 @@ def test_the_shipped_file_says_it_is_the_only_owner_of_each_vocabulary():
 
 
 def test_the_corpus_reader_reads_a_subset_of_the_files_keys():
-    """scripts/corpus_level.py cannot import the loader, so its key list is a
-    copy; it may read fewer keys than the file owns and never one the file does
-    not."""
+    """scripts/corpus_level.py is kept free of project imports, so it does not
+    read the file through the loader and its key list is a copy; it may read
+    fewer keys than the file owns and never one the file does not."""
     assert set(corpus_level._DOCSTRING_KEYS) <= set(_real_policy().keys)
 
 
