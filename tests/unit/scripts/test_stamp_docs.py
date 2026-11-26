@@ -16,6 +16,7 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import conflict_guard  # noqa: E402
 import corpus_level  # noqa: E402
 import stamp_docs  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
@@ -380,3 +381,67 @@ def test_a_cache_the_manifest_does_not_declare_is_walked(tmp_path):
     assert _run(tmp_path) == ExitCode.SUCCESS
 
     assert LINE in default.read_text(encoding="utf-8")
+
+
+_FINISH_PY = "/opt/py 3/bin/python"
+
+
+def _fail_write_of(monkeypatch, stage, name):
+    """Make the write of the document called *name* fail with an OSError at
+    *stage*, and every other write succeed. chmod cannot stand for this: a
+    read-only directory does not stop root."""
+    if stage == "copymode":
+        real = stamp_docs.shutil.copymode
+
+        def boom(src, dst):
+            if os.path.basename(src) == name:
+                raise PermissionError(13, "Permission denied", dst)
+            return real(src, dst)
+
+        monkeypatch.setattr(stamp_docs.shutil, "copymode", boom)
+    else:
+        real_mk = stamp_docs.tempfile.mkstemp
+
+        def boom_mk(*args, **kwargs):
+            if kwargs.get("prefix", "").startswith("." + name + "."):
+                raise PermissionError(13, "Permission denied", kwargs.get("dir"))
+            return real_mk(*args, **kwargs)
+
+        monkeypatch.setattr(stamp_docs.tempfile, "mkstemp", boom_mk)
+
+
+@pytest.mark.parametrize("finish", [None, _FINISH_PY], ids=["plain", "under-update"])
+@pytest.mark.parametrize("stage", ["copymode", "mkstemp"])
+def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
+    tmp_path, capsys, monkeypatch, stage, finish
+):
+    """An OSError from the write is one report naming the file, never a
+    traceback, and the temporary beside the document is gone. The other
+    document is still stamped and listed; the failed one is not listed. The
+    next step is a rerun that is safe (the job is a fixed point: a document
+    already stamped is left alone), and under an update it is the finish
+    command."""
+    locked = _write(tmp_path, "docs/a.md", _FM)
+    fine = _write(tmp_path, "docs/b.md", _FM)
+    before = locked.read_bytes()
+    _fail_write_of(monkeypatch, stage, "a.md")
+    flags = ["--finish-with", finish] if finish else []
+
+    status = _run(tmp_path, *flags)
+
+    out = capsys.readouterr()
+    assert status == ExitCode.FAILURE
+    assert "Traceback" not in out.out + out.err
+    assert "docs/a.md" in out.err and "Permission denied" in out.err, out.err
+    assert locked.read_bytes() == before
+    assert not [p for p in _tree(tmp_path) if p.endswith(".tmp")]
+    assert _second_line(fine) == LINE
+    assert out.out.split() == ["docs/b.md"], out.out
+    finish_line = conflict_guard.finish_rerun(finish) if finish else None
+    if finish:
+        assert finish_line in out.err, out.err
+    else:
+        assert "run the job again" in out.err and "finish_update" not in out.err
+    monkeypatch.undo()
+    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _second_line(locked) == LINE

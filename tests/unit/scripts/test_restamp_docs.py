@@ -831,3 +831,46 @@ def test_a_refused_manifest_ends_the_git_worklist_as_a_config_fault_not_a_traceb
         )
         assert code == ExitCode.CONFIG, extra
         assert "the manifest cannot be used" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
+    tmp_path, capsys, monkeypatch, finish
+):
+    """An OSError from the write is named on stderr and fails the run, with no
+    traceback and no temporary beside the document; the other document is still
+    restamped and listed. Under an update the next step is the finish command."""
+    (tmp_path / "docs").mkdir()
+    locked = tmp_path / "docs" / "a.md"
+    locked.write_text(_doc("2026-01-01"), encoding="utf-8")
+    fine = tmp_path / "docs" / "b.md"
+    fine.write_text(_doc("2026-01-01"), encoding="utf-8")
+    before = locked.read_bytes()
+    real = restamp_docs.shutil.copymode
+
+    def refuse(src, dst):
+        if os.path.basename(src) == "a.md":
+            raise PermissionError(13, "Permission denied", dst)
+        return real(src, dst)
+
+    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    flags = ["--finish-with", finish] if finish else []
+
+    status = restamp_docs.main(
+        ["--root", str(tmp_path), "--today", TODAY.isoformat(), *flags]
+    )
+
+    out = capsys.readouterr()
+    assert status == ExitCode.FAILURE
+    assert "Traceback" not in out.out + out.err
+    assert "docs/a.md" in out.err and "Permission denied" in out.err, out.err
+    assert locked.read_bytes() == before
+    assert not [p for p in os.listdir(str(tmp_path / "docs")) if p.endswith(".tmp")]
+    assert out.out.split() == ["docs/b.md"], out.out
+    assert "updated: 2026-09-02" in fine.read_text(encoding="utf-8")
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in out.err, out.err
+    else:
+        assert "finish_update" not in out.err

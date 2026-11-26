@@ -524,3 +524,10 @@ def test_under_an_update_the_rerun_is_the_finish_command(tmp_path):
     )
     assert conflict_guard.finish_with_arg(["--finish-with=/py"]) == "/py"
     assert conflict_guard.finish_with_arg(["--quiet"]) is None
+
+
+def test_next_run_names_the_finish_command_only_under_an_update():
+    finish = conflict_guard.next_run("/opt/py 3/bin/python", "run the job again")
+    assert finish == "run `%s`" % conflict_guard.finish_rerun("/opt/py 3/bin/python")
+    assert conflict_guard.next_run(None, "run the job again") == "run the job again"
+    assert conflict_guard.next_run("", "rerun") == "rerun"

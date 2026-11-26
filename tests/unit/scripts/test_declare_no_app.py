@@ -14,6 +14,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
+import conflict_guard  # noqa: E402
 import declare_no_app as dna  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -237,3 +238,48 @@ def test_internal_parent_link(tmp_path, monkeypatch):
     monkeypatch.setattr(dna, "head_manifest", lambda root: {})
     assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
     assert json.loads(manifest.read_text(encoding="utf-8"))["layers"]["app"] is None
+
+
+@pytest.mark.parametrize(
+    "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
+)
+def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
+    tmp_path, monkeypatch, capsys, finish
+):
+    """An OSError from the write is a report naming the file and the next step,
+    never a traceback; under an update the next step is the finish command."""
+    root = tmp_path / "project"
+    (root / "config").mkdir(parents=True)
+    manifest = root / "config" / "project.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "layers": {"app": {"path": "src/app"}},
+                "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = manifest.read_bytes()
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    real_open = open
+
+    def refuse_write(path, mode="r", *args, **kwargs):
+        if "w" in mode:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(dna, "open", refuse_write, raising=False)
+    flags = ["--finish-with", finish] if finish else []
+
+    status = dna.main(["--root", str(root), *flags])
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILURE
+    assert "Traceback" not in err and "config/project.json" in err, err
+    assert "Permission denied" in err, err
+    assert manifest.read_bytes() == before
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in err, err
+    else:
+        assert "run the job again" in err and "finish_update" not in err, err
