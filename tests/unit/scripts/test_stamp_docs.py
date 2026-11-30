@@ -656,3 +656,60 @@ def test_a_leftover_temporary_is_named_in_the_report_and_the_run_still_fails(
     assert "Permission denied" in err and os.path.basename(left[0]) in err, err
     assert "could not be removed" in err, err
     assert locked.read_bytes() == before
+
+
+def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
+    """Fail the write after the temporary exists, make os.path.exists answer
+    False for it (a refused stat does), and make the removal raise
+    *unlink_error*; returns the target and the error _write_atomic raises."""
+    doc = tmp_path / "a.md"
+    doc.write_bytes(b"old")
+
+    def refuse(_src, _dst):
+        raise OSError(28, "No space left on device")
+
+    real_exists = os.path.exists
+    real_unlink = os.unlink
+
+    def blind(path):
+        return False if str(path).endswith(".tmp") else real_exists(path)
+
+    def unlink(path, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise unlink_error
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(stamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(stamp_docs.os.path, "exists", blind)
+    monkeypatch.setattr(stamp_docs.os, "unlink", unlink)
+    with pytest.raises(OSError) as caught:
+        stamp_docs._write_atomic(str(doc), b"new")
+    return doc, caught.value
+
+
+def test_a_temporary_whose_stat_is_refused_is_still_named(tmp_path, monkeypatch):
+    """os.path.exists answers False when the stat itself is refused, so the
+    cleanup must try the removal directly: the failed removal is named after
+    the write's own error, which stays the cause."""
+    doc, error = _unlink_cleanup_case(
+        monkeypatch, tmp_path, PermissionError(13, "Permission denied", "x.tmp")
+    )
+
+    message = str(error)
+    left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1, left
+    assert message.startswith("[Errno 28] No space left on device"), message
+    assert left[0] in message and "could not be removed" in message, message
+    assert error.__cause__.errno == 28
+    assert doc.read_bytes() == b"old"
+
+
+def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypatch):
+    """A removal that finds the temporary missing is a clean cleanup: the
+    write's own error is raised unchanged."""
+    _doc, error = _unlink_cleanup_case(
+        monkeypatch, tmp_path, FileNotFoundError(2, "No such file", "x.tmp")
+    )
+
+    assert str(error) == "[Errno 28] No space left on device"
+    assert "could not be removed" not in str(error)

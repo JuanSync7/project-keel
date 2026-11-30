@@ -292,11 +292,13 @@ class TemporaryLeft(OSError):
 
 
 def _discard(tmp):
-    """None when *tmp* is gone, else the OSError that kept it."""
-    if not os.path.exists(tmp):
-        return None
+    """None when *tmp* is gone, else the OSError that kept it. The removal is
+    tried directly: a stat answers "absent" when it is itself refused, and a
+    leftover would then go unnamed; only FileNotFoundError means gone."""
     try:
         os.unlink(tmp)
+    except FileNotFoundError:
+        return None
     except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
         return exc
     return None
@@ -306,7 +308,7 @@ def _write_atomic(path, text):
     """Replace *path* with *text* in one rename, keeping its mode, so a write
     that fails midway (a full disk) leaves the file's bytes as they were. The
     shape of scripts/jobs/stamp_docs.py `_write_atomic`, restated so this job
-    does not import another."""
+    does not import another. A write that fails removes its temporary; one that cannot be removed is named in the TemporaryLeft raised, after the write's own error."""
     fd, tmp = tempfile.mkstemp(
         dir=os.path.dirname(path),
         prefix="." + os.path.basename(path) + ".",

@@ -89,11 +89,13 @@ class TemporaryLeft(OSError):
 
 
 def _discard(tmp):
-    """None when *tmp* is gone, else the OSError that kept it."""
-    if not os.path.exists(tmp):
-        return None
+    """None when *tmp* is gone, else the OSError that kept it. The removal is
+    tried directly: a stat answers "absent" when it is itself refused, and a
+    leftover would then go unnamed; only FileNotFoundError means gone."""
     try:
         os.unlink(tmp)
+    except FileNotFoundError:
+        return None
     except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
         return exc
     return None
@@ -102,7 +104,8 @@ def _discard(tmp):
 def _write_atomic(path, data):
     """Replace *path* with *data* in one rename, keeping its mode, so a reader
     or a crash never sees half a document; a temporary that cannot be removed
-    after a failure is named in the error raised. The temporary is named `.<doc>.<x>.tmp`,
+    after a failure is named in the TemporaryLeft raised, after the write's own
+    error. The temporary is named `.<doc>.<x>.tmp`,
     the shape scripts/jobs/restamp_docs.py and the open-trace test allow beside
     the document; restated so this job does not import restamp_docs, which
     reads the manifest."""
