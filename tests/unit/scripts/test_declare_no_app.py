@@ -284,6 +284,16 @@ def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
         assert "run the job again" in err and "finish_update" not in err, err
 
 
+_BRANCH = {
+    "root": ("the root is not an existing directory", ExitCode.USAGE),
+    "manifest": ("the manifest cannot be used", ExitCode.CONFIG),
+    "conflict": ("the manifest cannot be used", ExitCode.USAGE),
+    "git": ("git could not show the manifest", ExitCode.USAGE),
+    "unsettlable": ("could not be edited", ExitCode.FAILURE),
+    "escape": ("manifest escapes its root", ExitCode.USAGE),
+}
+
+
 @pytest.mark.parametrize(
     "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
 )
@@ -302,8 +312,18 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     manifest.write_text(text, encoding="utf-8")
     if case in ("unsettlable", "escape"):
         monkeypatch.setattr(dna, "head_manifest", lambda _root: {})
+        # A manifest settle can change, so the escape case reaches confined_path.
         manifest.write_text(
-            json.dumps({"layers": {"app": {"path": "src/app"}}}), encoding="utf-8"
+            json.dumps(
+                {
+                    "layers": {"app": {"path": "src/app"}},
+                    "make_targets": {
+                        "empty_test_selections": {},
+                        "effect_proof_skip": {},
+                    },
+                }
+            ),
+            encoding="utf-8",
         )
 
         def refuse(*_args, **_kwargs):
@@ -326,7 +346,10 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     status = dna.main(["--root", str(target), *flags])
 
     err = capsys.readouterr().err
-    assert status != ExitCode.SUCCESS
+    # Each case must answer from its own branch, never through another one.
+    words, code = _BRANCH[case]
+    assert words in err, err
+    assert status == code, (status, err)
     if finish:
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
