@@ -84,6 +84,7 @@ The owner then handed the three decisions that were open to the run, and the las
 - ADRs K-0028 and K-0029 are proposed, not accepted. Each stays proposed until the owner accepts it.
 - CMP-29.S3 lands without an owner file for document frontmatter and without the pin of the vault's version of a format. Queue row 225 says what keeps document frontmatter from an owner file, and the pin waits for a format manifest the vault publishes.
 - Five more gaps found by S3 are queued: the `traceability` block that `scripts/traceability.py` does not read through the loader (row 222), the agent surface's owner file that no config key names (row 223), the three lists of `effect` words (row 224), the NUL byte in a repo path (row 226) and the layer note (row 227).
+- CMP-29.S6 lands with eight findings queued and not built: rows 232, 233, 235 and 238 from the code review that named its four defects, and rows 236, 237, 239 and 247, which the repair itself found.
 
 ### What waits for the owner
 
