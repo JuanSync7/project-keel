@@ -163,6 +163,8 @@ gives it one (CONVENTIONS §20).
 
 On 2026-10-22 the maintainer approved this order. Positions 1 to 9 come from the move to the personal host and run before CMP-7 starts, because a full `make verify` there takes over three hours and two slices built in parallel conflict in about ten shared files. KEEL-DOC-1 left the queue to become CMP-7.
 
+On 2026-12-01 the maintainer left the choice of the next work after CMP-29.S6 to the session's judgement. Under it rows 240, 244 with 250, and 249 run next, ahead of row 211 (issue #40), because an adopting project is blocked on them and no adopter waits on row 211. The three have no approved slice table and so no campaign name. Each loosens a gate, so each is reproduced first and its design goes to the maintainer as a decision before it is built.
+
 | Position | Queue id | Gap | Status |
 |----------|----------|-----|--------|
 | 1 | KEEL-RAM-1 | Test scratch goes to a disk root, and on a network-mounted home every small-file write is a round trip; a session should prefer a per-user memory root and fall back to disk, naming why (K-0024 Decision 5) | done: full `make verify` green on 1d41d04, merged in PR #14 |
