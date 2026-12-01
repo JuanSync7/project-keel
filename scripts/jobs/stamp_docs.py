@@ -94,7 +94,7 @@ def _discard(tmp):
     leftover would then go unnamed; only FileNotFoundError means gone."""
     try:
         os.unlink(tmp)
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
         return None
     except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
         return exc
