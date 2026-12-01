@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-29.
 id: docs-internals-campaigns-cmp-29
 created: 2026-11-24
-updated: 2026-11-26
+updated: 2026-12-01
 visibility: internal
 canonical: true
 ---
@@ -33,7 +33,7 @@ Will not do in CMP-29: build the `keel` agent or move an existing agent under it
 | CMP-29.S3 | Issue #39 names the eval and gate schemas as the formats whose definition has one owner file. Each other format keel writes gets one definition file, and the S1 sync pins the vault's version of it. | implemented, except the pin and document frontmatter's owner file — the list-wide gate over the eight formats issue #39 names (`tests/integration/test_format_owners_gate.py`), the tool spec's owner file and the module docstring header's owner file are on main; document frontmatter has no owner file and stays a row with a reason (queue row 225); the agent surface's owner file is named by no config key and stays a row with a reason (queue row 223); the pin of the vault's version waits for a format manifest the vault publishes (see "S3 as planned" and "What each landing leaves out"). Landing verify green at 188e9b2e (`make test-ship` 2063 s, full `make verify` 3231 s) |
 | CMP-29.S4 | Keel tracks no copy of the vault's rule package. The S1 sync pins and copies it, and the S1 gate holds the copy. | planned |
 | CMP-29.S5 | A fix found in a keel project has no path back to the vault. A keel project writes a report in the vault's feedback format for the vault to review, and one change goes each way through the sync. | planned |
-| CMP-29.S6 | The owner's code review of the S2 and S3 code on main found four defects, and each is reproduced on a scratch copy of main. Under `copier update`, a refusal of `scripts/jobs/stamp_docs.py` does not name the command that finishes the update. The stamp job passes over a document whose opening line check_A reads as frontmatter. A failed write in the stamp job ends in a traceback and not in a reported exit. `scripts/check_structure.py` `_tool_spec_schema_problem` accepts an owner file whose `required` list drops `public_api`. Each defect gets a failing test first and a fix for its class. | in progress |
+| CMP-29.S6 | The owner's code review of the S2 and S3 code on main found four defects, and each is reproduced on a scratch copy of main. Under `copier update`, a refusal of `scripts/jobs/stamp_docs.py` does not name the command that finishes the update. The stamp job passes over a document whose opening line check_A reads as frontmatter. A failed write in the stamp job ends in a traceback and not in a reported exit. `scripts/check_structure.py` `_tool_spec_schema_problem` accepts an owner file whose `required` list drops `public_api`. Each defect gets a failing test first and a fix for its class. | implemented — each of the four defects has a failing test and a fix for its class: a refusal that says to run a job again names the finish command under `copier update`; the stamp writer judges a document's opening by check_A's own reader; a failed write ends in a reported exit, leaves the file as it was and names a leftover temporary; the tool spec's owner file must require every key check_F always refused, `public_api` among them. Landing verify green at b52a4604 (`make test-ship` 2177 s, full `make verify` 3349 s) |
 
 ### Done-condition
 
