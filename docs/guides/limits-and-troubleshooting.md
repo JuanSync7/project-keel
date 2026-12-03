@@ -233,6 +233,11 @@ a decision on whether it should fail instead.
 
 ## What the gates cannot see
 
+- **A tree left out of every walk.** A tree declared in
+  `structure.excluded_trees` is read by no gate, check_X included, and a build
+  backend may still ship it when it sits inside a package the project ships.
+  Declare only a tree you do not ship. The key does not reach mypy, and ruff
+  skips a git-ignored path by its own default, so neither tool reads the key.
 - **check_D's scope.** check_D flags an import of any module whose name has a
   leading-underscore segment, so it also flags the stdlib `_thread`, the
   `_pytest` internals and a package importing its own private module by its
@@ -1022,7 +1027,7 @@ for the evidence about the browser runner's settings.
 | `make gate-baseline` exits 1 with `is committed but missing from the work tree` | the baseline was deleted while git's index or HEAD still holds it, and a rewrite would lift its only-shrinks rule | restore it with `git checkout -- config/gate-baseline.json`, then run it again |
 | `make gate-baseline` exits 2 with `git cannot say whether` | there is no baseline file and no git repository, or git failed, so the writer cannot tell a first baseline from a deleted one and fails closed | run it in the project's git repository after at least one commit |
 | `make gate-baseline` exits 13 with `judged no finding for` | a registered gate test stopped before it handed its findings to the tier, such as on a walk over zero files | run the named test, fix what stops it, then run the target again |
-| a commit is green in a fresh clone and red where a vendored checkout or a build output sits under a code home | the tree is git-ignored, so the clone lacks it, and no walk was told to leave it out | declare it in `structure.excluded_trees` with its reason; check_H then names the entry if git tracks anything under it or does not ignore it |
+| a commit is green in a fresh clone and red where a vendored checkout or a build output sits under a code home | the tree is git-ignored, so the clone lacks it, and no walk was told to leave it out | declare it in `structure.excluded_trees` with its reason; check_H then names the entry if git tracks anything under it or does not ignore it. The key does not reach the type check: set `exclude` in `[tool.mypy]` for a tree under a mypy root, and add a `follow_imports = "skip"` override for its modules when your own code imports it |
 | check_H names a `structure.excluded_trees` entry | its shape, reason or git state is refused: git tracks a file at or under it, git does not ignore it, its reason is blank, or the checkout is not a git work tree; the entry leaves nothing out | fix the entry or the ignore file, or untrack the tree |
 | check_B names a directory you just added | it is not a taxonomy row | add its name to `structure.extra_toplevel` and give it a `README.md` and `CLAUDE.md` |
 | check_W names a make target | its `##` help does not open with an effect label | open the help with `[local]`, `[tree]`, `[read]`, `[cost]` or `[write]` |
