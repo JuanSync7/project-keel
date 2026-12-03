@@ -649,7 +649,10 @@ def test_a_git_tracked_listing_never_lists_a_declared_tree(homes):
 
 
 # Every call that lists a directory tree: an os or glob function, check_structure's
-# shared walk (imported here as cs), or a Path method. ast.walk is not one.
+# shared walk (imported here as cs), or a Path method. ast.walk is not one. The scan
+# reads call syntax, so it does not see a listing reached through a function held as
+# a value or bound under another name, through getattr, through importlib.resources,
+# or through a child process such as ls or find.
 _LISTING_FUNCTIONS = {
     ("os", "walk"),
     ("os", "fwalk"),
@@ -673,10 +676,15 @@ _INVENTORY_SKIPPED = "tests/unit/"
 # git-tracked: the listing asks git what a commit carries, so an accepted entry is
 # never listed; a fallback for a checkout with no git lists everything, which
 # agrees with the reader, because it refuses every entry there. not-source: the
-# listing is not a checkout's source tree (a fixture, a rendered project, process
-# state) or it lists the files of one named directory in a way that cannot return
-# a directory. A file with sites of several kinds takes reader and accounts for
-# the others by function name.
+# listing does not select files to judge as the project's source. It is one of
+# (a) a fixture, a temporary tree, a rendered project or process state; (b) the
+# entries of ONE directory the code names, not descended, read as data (fragments,
+# workflow files, modules by a name pattern); (c) a verification of one named
+# directory against a closed record (a lock, a fixed file set, a naming rule every
+# entry must meet), where leaving an entry out would hide a stray, so it must NOT
+# ask the reader. None of them asks the reader, so a tree declared inside such a
+# directory is still listed by it. A file with sites of several kinds takes reader
+# and accounts for the others by function name.
 _INVENTORY = {
     "scripts/apply_refactor.py": (
         1,
@@ -716,7 +724,7 @@ _INVENTORY = {
     "scripts/child_env_copy.py": (
         1,
         "not-source",
-        "_listing names every entry of the three folders of the one declared directory and compares each to a closed set of six files, so a stray is a fault, never left out, and no walk follows from it",
+        "_listing names every entry of the three folders of the one declared directory and compares each to a closed set of six files, so a stray is a fault and is never left out, with one exception: the caller sets a `__pycache__` entry aside; no walk follows from it",
     ),
     "scripts/corpus_level.py": (
         1,
@@ -736,7 +744,7 @@ _INVENTORY = {
     "scripts/playbook_copies.py": (
         2,
         "not-source",
-        "lists the one named copies directory a playbook records",
+        "_walk_copies lists the one named copies directory and, below it, each recorded copy, and checks every entry against the lock, so a stray is a fault and is never left out",
     ),
     "scripts/resource_limits.py": (
         3,
@@ -995,11 +1003,6 @@ _INVENTORY = {
         "reader",
         "python_files is the shared test-side walk, glob_outside_left_out is the shared lister and _is_project_head probes one base",
     ),
-    "tests/integration/test_excluded_trees_walkers.py": (
-        1,
-        "not-source",
-        "lists the checkout to count the listing calls this table covers",
-    ),
 }
 _KINDS = ("reader", "git-tracked", "not-source")
 
@@ -1053,10 +1056,15 @@ def _hidden_listing_imports(path):
     return _source_listing_sites(path.read_text(encoding="utf-8"), str(path))[1]
 
 
-def _inventory_files():
+def _inventory_files(root=_ROOT):
+    """The Python files the inventory scans: those under the checkout's scripts/
+    and tests/ that no declared tree leaves out, listed through the one reader."""
+    left_out = source_tree.left_out_dirs(root)
     for top in _INVENTORY_TOPS:
-        for path in sorted((_ROOT / top).rglob("*.py")):
-            if not path.relative_to(_ROOT).as_posix().startswith(_INVENTORY_SKIPPED):
+        for path in source_tree.glob_outside_left_out(
+            root, root / top, "**/*.py", left_out
+        ):
+            if not path.relative_to(root).as_posix().startswith(_INVENTORY_SKIPPED):
                 yield path
 
 
@@ -1090,6 +1098,37 @@ def test_the_listing_scan_counts_any_walk_and_refuses_hidden_imports(
     found, forms = _source_listing_sites(text)
     assert (found, len(forms)) == (calls, hidden)
     assert all(form.startswith("<source>:") for form in forms), "a form names no line"
+
+
+_LISTER_PROBE = "tests/vendored/lister_probe.py"
+
+
+def _inventoried(root):
+    return {p.relative_to(root).as_posix() for p in _inventory_files(root)}
+
+
+def test_an_undeclared_tree_is_scanned_for_listing_calls(homes):
+    _put(homes, _LISTER_PROBE, "import os\nos.listdir('.')\n")
+    seen = _inventoried(homes)
+    assert "tests/test_kept.py" in seen, "the scan lists nothing: the proof is vacuous"
+    assert _LISTER_PROBE in seen
+
+
+def test_a_declared_tree_is_not_scanned_for_listing_calls(homes):
+    _put(homes, _LISTER_PROBE, "import os\nos.listdir('.')\n")
+    _declare(homes, _HOMES_DECLARED)
+    seen = _inventoried(homes)
+    assert "tests/test_kept.py" in seen
+    assert _LISTER_PROBE not in seen
+
+
+def test_a_declared_tree_git_tracks_is_scanned_for_listing_calls_again(homes):
+    _put(homes, _LISTER_PROBE, "import os\nos.listdir('.')\n")
+    _declare(homes, _HOMES_DECLARED)
+    _git(homes, "add", "-f", _LISTER_PROBE)
+    seen = _inventoried(homes)
+    assert "tests/test_kept.py" in seen
+    assert _LISTER_PROBE in seen
 
 
 @_TEMPLATE_ONLY
