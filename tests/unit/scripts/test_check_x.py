@@ -2,7 +2,7 @@
 title: Unit — check_structure check_X (a child process gets an allowlisted environment)
 kind: tests
 layer: n/a
-summary: check_X's rule, pinned: every subprocess/asyncio spawn in a .py at the repo root or under any top-level directory but tests/ (hidden, ignored and symlinked directories skipped) passes `env=` built by scripts/child_env.py `build_child_env`, directly or through a name every binding of which is a sole-target helper call and which is afterwards only read, in any scope; names resolve with Python's scope rules, so a binding in another scope never hides a spawn and a spawn name bound two ways in one scope is an error; a spawn API referenced without a call is an error; the environment argument of `os.execve`, `os.execvpe`, `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is judged as `env=` is, and a `*args` at or before it is an error; `os.system`, `os.popen`, `os.forkpty`, an `os.exec*`/`os.spawn*` with no environment argument (`os.execle` included), `pty.spawn` and `subprocess.getoutput` are errors outright, with no waiver; every shell script but the exit-code helper has scripts/child_exec.py `REEXEC_LINE` as its first command, whole and alone but for a trailing comment, and a script with no command is an error; a helper call carrying `os.environ` or `os.getenv`, directly or through a name it reached in the module, is an error; config/project.json `child_env` is validated whenever a spawn exists, including a `credentialed_values` entry that no allowlist source copies. A spawn through a receiver the AST cannot resolve, and a parent value crossing a function parameter, are not seen, by design, and correct code is never an error. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while its verification is clean: a stale copy, a stand-in helper at the declared path and a refused declaration are errors that name nothing, and a relative import of the copy stays a finding. Keel's own tree is clean and the detector sees every spawn site in it.
+summary: check_X's rule, pinned: every subprocess/asyncio spawn in a .py at the repo root or under any top-level directory but tests/ (hidden, ignored and symlinked directories skipped) passes `env=` built by scripts/child_env.py `build_child_env`, directly or through a name every binding of which is a sole-target helper call and which is afterwards only read, in any scope; names resolve with Python's scope rules, so a binding in another scope never hides a spawn and a spawn name bound two ways in one scope is an error; a spawn API referenced without a call is an error; the environment argument of `os.execve`, `os.execvpe`, `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is judged as `env=` is, and a `*args` at or before it is an error; `os.system`, `os.popen`, `os.forkpty`, an `os.exec*`/`os.spawn*` with no environment argument (`os.execle` included), `pty.spawn` and `subprocess.getoutput` are errors outright, with no waiver; every shell script but the exit-code helper has scripts/child_exec.py `REEXEC_LINE` as its first command, whole and alone but for a trailing comment, and a script with no command is an error; a helper call carrying `os.environ` or `os.getenv`, directly or through a name it reached in the module, is an error; config/project.json `child_env` is validated whenever a spawn exists, including a `credentialed_values` entry that no allowlist source copies. A spawn through a receiver the AST cannot resolve, and a parent value crossing a function parameter, are not seen, by design, and correct code is never an error. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while its verification is clean: a stale copy, a stand-in helper at the declared path and a refused declaration are errors that name nothing, a relative import of the copy stays a finding, and a call through a derived name that can pass `root` (root=, a third positional argument, *args or **kwargs) is a finding while the same call through a live name is not. Keel's own tree is clean and the detector sees every spawn site in it.
 """
 
 import io
@@ -1062,3 +1062,108 @@ def test_t4_a_refused_declaration_is_an_error_and_names_nothing(repo):
     errs = _x_errors()
     assert any("under tests/" in e for e in errs), errs
     assert any("src/prod/user.py:7" in e for e in errs), errs
+
+
+# --- a call through the copy may not pass root ------------------------------------------
+# The copy must stay byte-identical to the live helper, so the parameter stays
+# in it and check_X refuses the call; the live names are not tightened here.
+
+_COPY_NAMES = ("prod.kce", "prod.kce.scripts.child_env")
+
+
+def _copy_findings(call, imports="from prod.kce import build_child_env\n"):
+    body = "import subprocess\n%ssubprocess.run(['true'], env=%s)\n" % (imports, call)
+    return cs.spawn_findings(_HEADER + body, "src/prod/u.py", _COPY_NAMES)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "build_child_env(root='.')",
+        "build_child_env(None, None, '.')",
+        "build_child_env('a', {}, '.')",
+        "build_child_env(*args)",
+        "build_child_env(**kwargs)",
+        "build_child_env(repo_context=True, root='.')",
+    ],
+)
+def test_t11_a_call_through_the_copy_that_can_pass_root_is_a_finding(call):
+    errs = _copy_findings(call)
+    assert len(errs) == 1, errs
+    assert "src/prod/u.py:" in errs[0] and "root" in errs[0], errs
+    assert "frozen file beside it" in errs[0] and "K-0031" in errs[0], errs
+
+
+def test_t11_the_same_call_through_a_module_alias_is_a_finding():
+    errs = _copy_findings(
+        "ce.build_child_env(root='.')",
+        imports="import prod.kce.scripts.child_env as ce\n",
+    )
+    assert len(errs) == 1 and "root" in errs[0], errs
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "build_child_env()",
+        "build_child_env(repo_context=True)",
+        "build_child_env('adapter')",
+        "build_child_env('adapter', {'A': 'b'})",
+        "build_child_env(credentials_for='adapter', extra={})",
+    ],
+)
+def test_t11_a_call_through_the_copy_without_root_is_accepted(call):
+    assert _copy_findings(call) == []
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "from child_env import build_child_env\n",
+        "from scripts.child_env import build_child_env\n",
+    ],
+)
+def test_t11_a_call_through_a_live_name_with_root_is_still_accepted(imports):
+    """Tightening the live names would change an accepted check for every
+    project; it is queued for the owner, not part of this decision."""
+    assert _copy_findings("build_child_env(root='.')", imports=imports) == []
+
+
+def test_t11_the_root_finding_needs_the_derived_names():
+    body = (
+        "import subprocess\nfrom prod.kce import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env(root='.'))\n"
+    )
+    errs = cs.spawn_findings(_HEADER + body, "src/prod/u.py")
+    assert len(errs) == 1 and "env=" in errs[0] and "frozen file" not in errs[0], errs
+
+
+# --- a declared tree is left out of check_X's walk --------------------------------------
+
+
+def test_t12_a_declared_excluded_tree_is_left_out_under_a_root_and_at_the_top(repo):
+    import shutil
+    import subprocess
+
+    sys.path.insert(0, str(_ROOT / "scripts"))
+    import child_env
+
+    bare = "import subprocess\nsubprocess.run(['true'])\n"
+    manifest = dict(
+        _GOOD_MANIFEST,
+        structure={"excluded_trees": {"scratch": "planted", "ops/scratch": "planted"}},
+    )
+    _manifest(repo, manifest)
+    (repo / ".gitignore").write_text("scratch/\nops/scratch/\n", encoding="utf-8")
+    git = shutil.which("git")
+    assert git is not None
+    subprocess.run(
+        [git, "init", "-q"], cwd=str(repo), env=child_env.build_child_env(), check=True
+    )
+    for path in ("scratch/a.py", "ops/scratch/b.py", "other/c.py", "ops/other/d.py"):
+        _module(repo, path, bare)
+    cs.check_X()
+    assert sorted(e.split(":")[0] for e in cs.errors) == [
+        "ops/other/d.py",
+        "other/c.py",
+    ], cs.errors

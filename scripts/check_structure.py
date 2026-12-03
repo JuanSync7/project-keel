@@ -7573,6 +7573,9 @@ _HELPER_MODULES = ("child_env", "scripts.child_env")
 _READS = ("copy", "get", "items", "keys", "values")
 _PARENT_ENV = ("os.environ", "os.environb", "os.getenv", "os.getenvb")
 _ADR_0012 = "docs/adr/keel/K-0012-child-process-environment-allowlist.md"
+_ADR_0031 = "docs/adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md"
+# build_child_env(credentials_for, extra, root, *, repo_context): the index of root.
+_ROOT_POSITION = 2
 
 # The nodes Python gives their own names: a def, a lambda, a class body and (in
 # Python 3) a comprehension, whose loop variable does not leak.
@@ -7626,6 +7629,8 @@ class _Module(object):
         # The names the helper is imported under: the two fixed ones, and a packaged
         # copy's derived names when check_X has verified that copy.
         self.helper_modules = _HELPER_MODULES + tuple(helper_modules)
+        # Only the copy's derived names: a call through one is judged for `root`.
+        self.copy_modules = tuple(m for m in helper_modules if m not in _HELPER_MODULES)
         self.scopes = []
         self.owner = {}  # id(node) -> its innermost _Scope
         self.parents = {}  # id(node) -> the node that holds it
@@ -7822,6 +7827,13 @@ class _Module(object):
         """True when node is a call of build_child_env imported from the helper."""
         return isinstance(node, ast.Call) and self.dotted(node.func) in [
             m + "." + _HELPER for m in self.helper_modules
+        ]
+
+    def is_copy_call(self, node):
+        """True when node is a call of build_child_env through a packaged copy's
+        derived name, never through the live names."""
+        return isinstance(node, ast.Call) and self.dotted(node.func) in [
+            m + "." + _HELPER for m in self.copy_modules
         ]
 
     # --- the parent's environment, followed through names -------------------------
@@ -8045,6 +8057,16 @@ def spawn_sites(source, helper_modules=()):
     return sorted(sites)
 
 
+def _can_pass_root(call):
+    """True when a build_child_env call can hand it `root`: the keyword, a third
+    positional argument, or a * or ** splat that may carry either."""
+    return (
+        any(kw.arg in (None, "root") for kw in call.keywords)
+        or len(call.args) > _ROOT_POSITION
+        or any(isinstance(a, ast.Starred) for a in call.args)
+    )
+
+
 def spawn_findings(source, relpath, helper_modules=()):
     """check_X's errors for one module, sorted by line. Pure.
 
@@ -8069,6 +8091,17 @@ def spawn_findings(source, relpath, helper_modules=()):
         if not isinstance(node, ast.Call):
             continue
         where = "%s:%d: " % (relpath, node.lineno)
+        if mod.is_copy_call(node) and _can_pass_root(node):
+            found.append(
+                (
+                    node.lineno,
+                    where + "build_child_env is called through the packaged copy "
+                    "with an argument that can be `root` (root=, a third "
+                    "positional argument, *args or **kwargs), but the copy reads "
+                    "the frozen file beside it, never the config/project.json at "
+                    "root -- remove the argument (%s)" % _ADR_0031,
+                )
+            )
         if mod.is_helper_call(node):
             leaks = sorted(
                 {d for a in node.args + node.keywords for d in mod.parent_env_in(a)}
@@ -8266,7 +8299,8 @@ def check_X():
     copy of the helper that config/project.json `packaged_child_env.path` declares
     is accepted by its derived import name when `child_env_copy.inspect` finds it
     current, and its refusal or fault is an error here; a relative import of it
-    stays a finding."""
+    stays a finding, and so does a call through it that can pass `root`, because
+    the copy reads the frozen file beside it (the live names are not judged so)."""
     modules = {}
     paths = [
         os.path.join(ROOT, name)
