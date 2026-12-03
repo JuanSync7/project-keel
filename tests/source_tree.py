@@ -50,6 +50,32 @@ def python_files(root):
     return sorted(found)
 
 
+def left_out_dirs(root):
+    """The absolute directories the checkout *root* declares left out: the one
+    answer of changed_cache.left_out_trees, for a caller that lists several
+    things of one checkout and hands it to `outside_left_out` each time."""
+    return changed_cache.left_out_trees(str(root)).dirs
+
+
+def outside_left_out(root, paths, left_out=None):
+    """*paths* less each one at or under a tree the checkout *root* declares left
+    out (config/project.json structure.excluded_trees), in their order. It asks
+    changed_cache.left_out_trees once per call, or takes *left_out* from a caller
+    that lists several things of one checkout: a test-side listing of a code
+    home hands its whole listing here and never reads the key itself."""
+    if left_out is None:
+        left_out = left_out_dirs(root)
+    return [
+        p
+        for p in paths
+        if not any(
+            os.path.realpath(str(p)) == d
+            or os.path.realpath(str(p)).startswith(d + os.sep)
+            for d in left_out
+        )
+    ]
+
+
 def recorded_copies(root):
     """The Python files under *root* the playbook lock records, as sorted
     relative posix paths. A gate that judges the project's own authoring

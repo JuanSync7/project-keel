@@ -25,6 +25,7 @@ from evals import DOERS, SCORERS, load_config, load_suites  # noqa: E402
 
 import hermetic_git  # noqa: E402
 import script_copy  # noqa: E402
+import source_tree  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -149,10 +150,14 @@ def _example(repo):
     return repo / _CONFIG.dataset_dir / "example.jsonl"
 
 
-def _agents():
-    """Every agent package under agents/: a directory holding an __init__.py."""
+def _agents(root=_ROOT):
+    """Every agent package under agents/ of the checkout *root*: a directory
+    holding an __init__.py, less the trees its config/project.json declares
+    left out."""
     return sorted(
-        d.name for d in (_ROOT / "agents").iterdir() if (d / "__init__.py").is_file()
+        d.name
+        for d in source_tree.outside_left_out(root, list((root / "agents").iterdir()))
+        if (d / "__init__.py").is_file()
     )
 
 

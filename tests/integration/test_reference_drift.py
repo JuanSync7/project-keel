@@ -1213,6 +1213,26 @@ def shared_script_modules(root):
     }
 
 
+def listed_homes(root):
+    """{"agent", "skill": the sorted directories} that `derived_features` lists
+    by name under agents/ and the skills folder of the checkout *root*, less the
+    trees its config/project.json declares left out. The MCP and workflow
+    listings name files, and a declared tree is a directory, so they need no
+    filter."""
+    root = Path(root)
+    left_out = st.left_out_dirs(root)
+
+    def under(directory, lister):
+        if not directory.is_dir():
+            return []
+        return sorted(st.outside_left_out(root, list(lister(directory)), left_out))
+
+    return {
+        "agent": under(root / _AGENTS_DIR, Path.iterdir),
+        "skill": under(root / _SKILLS_DIR, Path.iterdir),
+    }
+
+
 def derived_features(root):
     """({key: [reader paths]}, {make key: effect span}, {group: count}): every
     feature the tree itself declares, keyed the way the catalogue keys it --
@@ -1223,6 +1243,7 @@ def derived_features(root):
     workflow and each agent skill."""
     root = Path(root)
     readers, labels, counts = {}, {}, {}
+    homes = listed_homes(root)
 
     def add(group, found):
         counts[group] = len(found)
@@ -1246,12 +1267,11 @@ def derived_features(root):
     add("copier job", {s: [s] for s in copier_jobs(root)})
     add(_GATE_TEST_GROUP, {s: [s] for s in gate_tests(root)})
     add(_SHARED_GROUP, {s: [s] for s in shared_script_modules(root)})
-    agents = root / _AGENTS_DIR
     add(
         "agent",
         {
             "%s/%s/" % (_AGENTS_DIR, d.name): ["%s/%s" % (_AGENTS_DIR, d.name)]
-            for d in (sorted(agents.iterdir()) if agents.is_dir() else [])
+            for d in homes["agent"]
             if d.is_dir() and not d.name.startswith(("_", "."))
         },
     )
@@ -1277,12 +1297,11 @@ def derived_features(root):
             if p.suffix in _WORKFLOW_SUFFIXES
         },
     )
-    skills = root / _SKILLS_DIR
     add(
         "skill",
         {
             "%s/%s/" % (_SKILLS_DIR, d.name): ["%s/%s" % (_SKILLS_DIR, d.name)]
-            for d in (sorted(skills.iterdir()) if skills.is_dir() else [])
+            for d in homes["skill"]
             if d.is_dir()
         },
     )

@@ -24,6 +24,7 @@ from scripts.pytest_markers import is_marker as _is_marker
 import bounded_cache
 import live_server
 import optional_deps
+import source_tree
 
 pytestmark = pytest.mark.integration
 
@@ -132,16 +133,21 @@ def _rel(root, path):
         return Path(path).as_posix()
 
 
-def _py_files(directory):
+def _py_files(root, directory):
+    """Every Python file under *directory* in the checkout *root*, less the trees
+    its config/project.json declares left out."""
     return sorted(
-        p for p in Path(directory).rglob("*.py") if "__pycache__" not in p.parts
+        source_tree.outside_left_out(
+            root,
+            [p for p in Path(directory).rglob("*.py") if "__pycache__" not in p.parts],
+        )
     )
 
 
 def route_form_errors(root, rest_dir):
     """file:line of every route form the OpenAPI document cannot show."""
     errors = []
-    for path in _py_files(rest_dir):
+    for path in _py_files(root, rest_dir):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
@@ -393,7 +399,9 @@ def derive_proto(root, proto_dir):
     """`grpc /<package>.<Service>/<Rpc>` for every rpc of every service in the
     .proto files under *proto_dir*."""
     endpoints = set()
-    for path in sorted(Path(proto_dir).rglob("*.proto")):
+    for path in sorted(
+        source_tree.outside_left_out(root, list(Path(proto_dir).rglob("*.proto")))
+    ):
         where = _rel(root, path)
         text = _strip_proto_comments(path.read_text(encoding="utf-8"))
         package = _PACKAGE.search(text)
@@ -502,7 +510,7 @@ def scan_markers(root, rule):
     marker = _expect(e2e.get("marker"), str, "e2e.marker")
     scenario_dir = _expect(e2e.get("scenario_dir"), str, "e2e.scenario_dir").rstrip("/")
     named, errors = {}, []
-    for path in _py_files(root / _TESTS_DIR):
+    for path in _py_files(root, root / _TESTS_DIR):
         rel = _rel(root, path)
         skipped = _skipped_directory(root, path, rule)
         try:
@@ -1125,12 +1133,14 @@ def test_an_unknown_source_or_undeclared_transport_is_red(tmp_path):
         derive_endpoints(root, "mcp")
 
 
-def _rpc_names(proto_dir):
+def _rpc_names(root, proto_dir):
     """Every `rpc <Name>` token in the .proto files under *proto_dir*, read
     with a plain pattern independent of the parser (comments not stripped, so
     it may only over-count)."""
     names = set()
-    for path in sorted(Path(proto_dir).rglob("*.proto")):
+    for path in sorted(
+        source_tree.outside_left_out(root, list(Path(proto_dir).rglob("*.proto")))
+    ):
         names.update(re.findall(r"\brpc\s+(\w+)", path.read_text(encoding="utf-8")))
     return names
 
@@ -1149,7 +1159,7 @@ def test_proto_derivation_reads_the_shipped_service_and_rejects_unknown_statemen
         derived = derive_proto(_ROOT, proto_dir)
         assert derived, "%s derived no rpc" % transport
         assert not [e for d in derived for e in id_errors(d, e2e, transports)]
-        assert {d.rsplit("/", 1)[1] for d in derived} <= _rpc_names(proto_dir)
+        assert {d.rsplit("/", 1)[1] for d in derived} <= _rpc_names(_ROOT, proto_dir)
 
     (tmp_path / "ok.proto").write_text(
         'syntax = "proto3";\n'

@@ -17,6 +17,8 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import check_structure as cs  # noqa: E402
 from test_reference_drift import _first_span, cli_flags  # noqa: E402
 
+import source_tree  # noqa: E402
+
 pytestmark = pytest.mark.integration
 
 _AGENTS_DIR = "agents"
@@ -32,7 +34,8 @@ def cards(root):
     """{relpath: (public_api, text)} for every `kind: tool` card under agents/
     whose public_api is a Python script, sorted."""
     found = {}
-    for path in sorted((Path(root) / _AGENTS_DIR).rglob("*" + _CARD_SUFFIX)):
+    listed = (Path(root) / _AGENTS_DIR).rglob("*" + _CARD_SUFFIX)
+    for path in sorted(source_tree.outside_left_out(root, list(listed))):
         fm = cs.parse_frontmatter(str(path))
         if not fm or fm.get("kind") != _TOOL_KIND:
             continue

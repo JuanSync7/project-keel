@@ -226,6 +226,10 @@ a decision on whether it should fail instead.
   `tests/optional_deps.py` fails the import instead when the surface is named
   in `KEEL_REQUIRED_EXTRAS` or is the `transports.extras` entry of an enabled
   transport, so a project that serves REST fails on any machine.
+- `tests/integration/test_excluded_trees_walkers.py` holds one inventory of
+  every directory-listing call under `scripts/` and `tests/`, and it skips in
+  a generated project, because the table names template-only modules. Its
+  other tests run there.
 
 ## What the gates cannot see
 
