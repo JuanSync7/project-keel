@@ -84,6 +84,44 @@ def test_exec_module_requires_registration(
         spec.loader.exec_module(module)
 
 
+@pytest.mark.parametrize(
+    "module_name",
+    ["identity_example", "scripts.identity_example"],
+)
+def test_a_bare_or_scripts_name_claims_both_names(
+    fresh_imports: None, monkeypatch: pytest.MonkeyPatch, module_name: str
+) -> None:
+    from scripts.module_identity import register_module
+
+    module = ModuleType(module_name)
+    for name in ("identity_example", "scripts.identity_example"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.setitem(sys.modules, module_name, module)
+    register_module(module_name, str(_ROOT / "scripts" / "identity_example.py"))
+    assert sys.modules["identity_example"] is module
+    assert sys.modules["scripts.identity_example"] is module
+
+
+@pytest.mark.parametrize(
+    "module_name",
+    ["pkg_copy.scripts.identity_example", "pkg_copy.identity_example", "a.b.c"],
+)
+def test_a_dotted_name_under_another_package_claims_nothing(
+    fresh_imports: None, monkeypatch: pytest.MonkeyPatch, module_name: str
+) -> None:
+    from scripts.module_identity import register_module
+
+    module = ModuleType(module_name)
+    for name in ("identity_example", "scripts.identity_example"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.setitem(sys.modules, module_name, module)
+    package = importlib.import_module("scripts")
+    register_module(module_name, str(_ROOT / "scripts" / "identity_example.py"))
+    assert "identity_example" not in sys.modules
+    assert "scripts.identity_example" not in sys.modules
+    assert not hasattr(package, "identity_example")
+
+
 @pytest.mark.parametrize("package_state", ["absent", "foreign", "unresolvable"])
 def test_package_binding_respects_its_directory(
     fresh_imports: None, monkeypatch: pytest.MonkeyPatch, package_state: str
