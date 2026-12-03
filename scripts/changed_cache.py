@@ -1,6 +1,6 @@
 """
 title: Changed-tests cache and left-out trees — path shape and git refusals
-summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, no git). cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared valid cache plus each excluded_trees entry that git tracks nothing under and ignores (absent allowed), asked in two git children for all entries, and the refused entries with why, none of which is left out. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
+summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, a directory when present, no git). cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared valid cache plus each excluded_trees entry that git tracks nothing under and ignores (absent allowed), asked in two git children for all entries, and the refused entries with why, none of which is left out. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
 """
 
 # The evidence writer reaches this module through check_structure even under
@@ -37,7 +37,8 @@ def shape_of_tree_path(root, path, label):
 
     The one shape rule of tests.cache_dir and of every structure.excluded_trees
     entry: relative to the checkout, forward slashes, no empty, . or .. part,
-    and every link on the way staying inside the checkout. It reads no git.
+    and every link on the way staying inside the checkout. A path that exists must
+    be a directory. It reads no git.
     """
     if (
         not isinstance(path, str)
@@ -49,7 +50,10 @@ def shape_of_tree_path(root, path, label):
         raise ValueError(
             "%s must be a relative checkout path without empty, . or .. parts" % label
         )
-    return git_tree.confined_path(root, path)
+    confined = git_tree.confined_path(root, path)
+    if os.path.exists(confined) and not os.path.isdir(confined):
+        raise ValueError("%s names a file, not a directory" % label)
+    return confined
 
 
 def _cache_parts(root, manifest):

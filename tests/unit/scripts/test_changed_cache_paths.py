@@ -187,7 +187,7 @@ def test_cache_write_authorization_asks_a_real_repository(tmp_path, kind):
     if kind == "ignored":
         assert changed_cache.cache_path(str(root)) == str(root / "cache")
     else:
-        with pytest.raises(ValueError, match="tracked|git-ignored"):
+        with pytest.raises(ValueError, match="tracked|git-ignored|names a file"):
             changed_cache.cache_path(str(root))
 
 

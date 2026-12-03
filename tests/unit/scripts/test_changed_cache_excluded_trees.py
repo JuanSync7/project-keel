@@ -159,6 +159,39 @@ def test_a_symlink_out_of_the_checkout_is_refused(tmp_path, monkeypatch):
     assert [n for n, _ in got.refused] == ["vendor"]
 
 
+def test_an_ignored_regular_file_is_refused_because_it_is_not_a_directory(
+    tmp_path, monkeypatch
+):
+    root = _repo(tmp_path, monkeypatch, {"vendor": "r"}, ignore=("vendor",))
+    (root / "vendor").write_text("a file\n")
+    got = _left(root)
+    assert got.dirs == ()
+    assert [n for n, _ in got.refused] == ["vendor"]
+    assert "names a file, not a directory" in got.refused[0][1]
+
+
+def test_a_symlink_to_a_tracked_directory_is_refused(tmp_path, monkeypatch):
+    root = _repo(tmp_path, monkeypatch, {"link": "r"}, ignore=("link",))
+    (root / "real").mkdir()
+    (root / "real/kept.py").write_text("x = 1\n")
+    _git(root, "add", "-f", "real/kept.py")
+    os.symlink(str(root / "real"), str(root / "link"))
+    got = _left(root)
+    assert got.dirs == ()
+    assert [n for n, _ in got.refused] == ["link"]
+
+
+def test_an_entry_under_a_symlinked_parent_is_refused(tmp_path, monkeypatch):
+    root = _repo(tmp_path, monkeypatch, {"par/vendor": "r"})
+    (root / "real/vendor").mkdir(parents=True)
+    (root / "real/kept.py").write_text("x = 1\n")
+    _git(root, "add", "-f", "real/kept.py")
+    os.symlink(str(root / "real"), str(root / "par"))
+    got = _left(root)
+    assert got.dirs == ()
+    assert [n for n, _ in got.refused] == ["par/vendor"]
+
+
 def test_a_checkout_outside_any_work_tree_refuses_every_entry(tmp_path, monkeypatch):
     root = tmp_path / "bare"
     (root / "config").mkdir(parents=True)
