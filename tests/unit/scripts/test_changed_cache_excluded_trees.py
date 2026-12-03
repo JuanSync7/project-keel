@@ -171,6 +171,19 @@ def test_a_checkout_outside_any_work_tree_refuses_every_entry(tmp_path, monkeypa
     assert [n for n, _ in got.refused] == ["a", "b"]
 
 
+def test_an_allowlist_that_cannot_be_built_refuses_every_entry(tmp_path, monkeypatch):
+    root = _repo(tmp_path, monkeypatch, {"a": "r", "b": "r"}, ignore=("a/", "b/"))
+
+    def refuse(*_a, **_k):
+        raise changed_cache.child_env.ChildEnvError("no allowlist")
+
+    monkeypatch.setattr(git_tree, "_run", refuse)
+    got = _left(root)
+    assert got.dirs == ()
+    assert [n for n, _ in got.refused] == ["a", "b"]
+    assert "no git child may start" in got.refused[0][1]
+
+
 def test_a_non_object_declaration_is_one_refusal(tmp_path, monkeypatch):
     root = _repo(tmp_path, monkeypatch, [])
     manifest = {"structure": {"excluded_trees": ["vendor"]}}

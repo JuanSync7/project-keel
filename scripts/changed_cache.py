@@ -9,6 +9,7 @@ import collections
 import ntpath
 import os
 
+import child_env
 import config_loader
 import git_tree
 
@@ -138,6 +139,9 @@ def _judged_by_git(root, shaped):
         return {}, [(entry, why) for entry in sorted(shaped)]
     except git_tree.GitFailedError as exc:
         why = "git could not say whether the tree is tracked and ignored (%s)" % exc
+        return {}, [(entry, why) for entry in sorted(shaped)]
+    except child_env.ChildEnvError as exc:
+        why = "no git child may start, so nothing shows the tree is ignored (%s)" % exc
         return {}, [(entry, why) for entry in sorted(shaped)]
     accepted, refused = {}, []
     for entry in sorted(shaped):
