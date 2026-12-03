@@ -219,18 +219,53 @@ def _walk_scope(roots):
             todo.extend(ast.iter_child_nodes(node))
 
 
+# The statement kinds an import may sit under and still count as module scope. It
+# is a list of what is allowed and not of what is refused: a list of refusals
+# fails open on any syntax it does not name (a `match` arm was one), and a
+# list of allowances fails closed on it.
+_MODULE_SCOPE_STATEMENTS = tuple(
+    kind
+    for kind in (
+        ast.If,
+        ast.Try,
+        getattr(ast, "TryStar", None),
+        ast.With,
+        ast.For,
+        ast.While,
+    )
+    if kind is not None
+)
+
+
+def _module_scope_statements(body):
+    """Each statement of the module body, and each one nested there only under a
+    kind of `_MODULE_SCOPE_STATEMENTS`, in any of its bodies."""
+    todo = list(body)
+    while todo:
+        node = todo.pop()
+        yield node
+        if isinstance(node, _MODULE_SCOPE_STATEMENTS):
+            for field in ("body", "orelse", "handlers", "finalbody"):
+                for child in getattr(node, field, ()):
+                    if isinstance(child, ast.ExceptHandler):
+                        todo.extend(child.body)
+                    else:
+                        todo.append(child)
+
+
 def _module_names(tree, module):
     """The names that mean *module* in *tree*: a name whose every binding anywhere
     in the module is a plain import of that module made in the module's own
     scope (the module body, or nested there only in if, try, with, for or while,
-    never in a def, lambda or class). A `from ... import *` anywhere in the
-    module could rebind any name, so it leaves none."""
+    never in a def, lambda, class or any other statement kind, `match` included).
+    A `from ... import *` anywhere in the module could rebind any name, so it
+    leaves none."""
     if any(
         isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
         for n in ast.walk(tree)
     ):
         return set()
-    module_scope = {id(n) for n in _walk_scope(tree.body)}
+    module_scope = {id(n) for n in _module_scope_statements(tree.body)}
     good, bad = set(), set()
     for node in ast.walk(tree):
         for name, bound in _bound_names(node):
@@ -2143,6 +2178,25 @@ _ACCEPTED_CHILDREN = {
     "import os inside a module level if": _FORKED.replace(
         "import os\n", "if True:\n    import os\n"
     ),
+    "import os in an except body": _FORKED.replace(
+        "import os\n", "try:\n    pass\nexcept ImportError:\n    import os\n"
+    ),
+    "import os in a try else body": _FORKED.replace(
+        "import os\n",
+        "try:\n    pass\nexcept ImportError:\n    pass\nelse:\n    import os\n",
+    ),
+    "import os in a finally body": _FORKED.replace(
+        "import os\n", "try:\n    pass\nfinally:\n    import os\n"
+    ),
+    "import os in a with body": _FORKED.replace(
+        "import os\n", "with open('x'):\n    import os\n"
+    ),
+    "import os in a for body": _FORKED.replace(
+        "import os\n", "for _ in range(1):\n    import os\n"
+    ),
+    "import os in a while body": _FORKED.replace(
+        "import os\n", "while True:\n    import os\n    break\n"
+    ),
 }
 _ACCEPTED_CHILDREN.update(
     ("the child test %r" % test, _forked(test=test)) for test in _CHILD_TESTS
@@ -2484,6 +2538,26 @@ _REFUSED_CHILDREN = {
         "the fork is at module level and some function takes a parameter named pid",
         "import os\n\ndef poke(pid):\n    return pid\n\n"
         "pid = os.fork()\nif pid == 0:\n    os._exit(1)  # finding\n",
+    ),
+    # R9: module scope is what a listed statement kind leads to, so a statement
+    # kind the list never named (match) cannot license the name.
+    "os imported only in a module level match arm, fork at module level": (
+        "the import sits in a match arm, a statement kind module scope does not list",
+        "match 1:\n    case 1:\n        import os\n\n"
+        "pid = os.fork()\nif pid == 0:\n    os._exit(1)  # finding\n",
+    ),
+    "os imported only in a module level match arm, fork in a def": (
+        "the import sits in a match arm, a statement kind module scope does not list",
+        "match 1:\n    case 1:\n        import os\n\n"
+        "def run():\n    pid = os.fork()\n    if pid == 0:\n"
+        "        os._exit(1)  # finding\n    return pid\n",
+    ),
+    "pid captured by a match pattern": (
+        "a match case binds pid in the fork's scope",
+        _FORKED.replace(
+            "    if pid",
+            "    match 1:\n        case pid:\n            pass\n    if pid",
+        ),
     ),
 }
 
