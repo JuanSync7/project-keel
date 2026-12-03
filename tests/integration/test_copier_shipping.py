@@ -2,9 +2,10 @@
 title: Integration — every template file ships to a generated project or is left out of it with a reason
 kind: tests
 layer: n/a
-summary: The template-shipping gate. Every file copier can see in keel's checkout (tracked, or untracked and not ignored) either renders into a generated project — at its own path, or through its `.jinja` twin — or is left out by a copier.yml `_exclude` entry, judged with copier's own path matcher under each answer set test_reference_drift's answer_sets enumerates (free-text questions at their defaults; a multiselect with no choice, each choice alone and every choice); each `_exclude` entry has a row in the upgrade guide's exclusion table whose Why cell is not blank, each row of that table names an `_exclude` entry (a row that names none gives a reason for a path that in fact arrives, or for one another entry leaves out), and each entry other than copier's own re-listed defaults leaves out at least one file under some answer set or is spelled by a `.gitignore` line (a leading or trailing `/` aside; a glob that only covers it does not count), so a stale or misspelled entry fails. Each entry judged alone leaves out exactly what copier's matcher over all of them does, so no entry is credited with a file that ships. Only copier itself may be absent: once it imports, a private module it no longer has is a collection error, not a skip. tests/integration/test_copier_generation.py holds the model to a real copier render. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the tree had before. Not a writer: it reads the tree and writes nothing.
+summary: The template-shipping gate. Every file copier can see in keel's checkout (tracked, or untracked and not ignored) either renders into a generated project — at its own path, or through its `.jinja` twin — or is left out by a copier.yml `_exclude` entry, judged with copier's own path matcher under each answer set test_reference_drift's answer_sets enumerates (free-text questions at their defaults; a multiselect with no choice, each choice alone and every choice); each `_exclude` entry has a row in the upgrade guide's exclusion table whose Why cell is not blank, each row of that table names an `_exclude` entry (a row that names none gives a reason for a path that in fact arrives, or for one another entry leaves out), and each entry other than copier's own re-listed defaults leaves out at least one file under some answer set or is spelled by a `.gitignore` line (a leading or trailing `/` aside; a glob that only covers it does not count), so a stale or misspelled entry fails. Each entry judged alone leaves out exactly what copier's matcher over all of them does, so no entry is credited with a file that ships. No Python file that ships under tests/, scripts/ or src/ imports at import time a project module that does not ship under the same answer set. Only copier itself may be absent: once it imports, a private module it no longer has is a collection error, not a skip. tests/integration/test_copier_generation.py holds the model to a real copier render. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the tree had before. Not a writer: it reads the tree and writes nothing.
 """
 
+import ast
 import importlib
 import re
 import subprocess
@@ -441,6 +442,148 @@ def test_each_entry_judged_alone_leaves_out_what_copier_leaves_out(
             "under %r, credited but shipped: %s; left out but credited to none: %s"
             % (a, sorted(alone - together), sorted(together - alone))
         )
+
+
+# --- an import at import time of a module that does not ship ---------------
+
+_IMPORT_HOMES = ("tests/", "scripts/", "src/")
+# The places a project module can sit, for an import of dotted name `a.b`:
+# the module or package at the root, under tests/, tests/integration/,
+# scripts/ and src/ (the roots the suite puts on sys.path).
+_MODULE_CANDIDATES = (
+    "%s.py",
+    "tests/%s.py",
+    "tests/integration/%s.py",
+    "scripts/%s.py",
+    "src/%s.py",
+    "%s/__init__.py",
+    "tests/%s/__init__.py",
+    "src/%s/__init__.py",
+)
+
+
+def import_time_modules(source, name="<source>"):
+    """[(line, module)] for each absolute import in *source* that runs when the
+    file is imported: every import statement not inside a function body. A class
+    body runs at import, so an import there counts; a function body does not."""
+    found = []
+
+    def visit(node):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                continue
+            if isinstance(child, ast.Import):
+                found.extend((child.lineno, alias.name) for alias in child.names)
+            elif (
+                isinstance(child, ast.ImportFrom) and child.level == 0 and child.module
+            ):
+                found.append((child.lineno, child.module))
+            visit(child)
+
+    visit(ast.parse(source, filename=name))
+    return sorted(found)
+
+
+def project_imports(source, visible, name="<source>"):
+    """[(line, module, candidates)] for each import-time import in *source* that
+    names a project module: one whose candidate path (`_MODULE_CANDIDATES`, a
+    dotted name by path) is in *visible*, the destinations copier can see. A
+    module that resolves nowhere (the standard library, an installed package) is
+    not the project's and is not judged."""
+    rows = []
+    for line, module in import_time_modules(source, name):
+        stem = module.replace(".", "/")
+        here = tuple(c % stem for c in _MODULE_CANDIDATES if c % stem in visible)
+        if here:
+            rows.append((line, module, here))
+    return rows
+
+
+def unshipped_import_findings(shipped, imports):
+    """One "file:line imports <module>, which does not ship" for each import in
+    *imports* ({shipped-candidate file: [(line, module, candidates)]}, parsed
+    once by the caller) of a file in *shipped* whose every candidate is absent
+    from *shipped*."""
+    return [
+        "%s:%d imports %s, which does not ship" % (path, line, module)
+        for path in sorted(imports)
+        if path in shipped
+        for line, module, here in imports[path]
+        if not any(c in shipped for c in here)
+    ]
+
+
+def test_an_import_time_import_of_a_pruned_module_is_one_finding():
+    visible = {"tests/integration/test_a.py", "tests/integration/pruned_m.py"}
+    shipped = {"tests/integration/test_a.py"}
+    clean = {"tests/integration/test_a.py": project_imports("import os\n", visible)}
+    planted = {
+        "tests/integration/test_a.py": project_imports(
+            "import os\nimport pruned_m\n", visible
+        )
+    }
+    before = unshipped_import_findings(shipped, clean)
+    after = unshipped_import_findings(shipped, planted)
+    assert before == []
+    assert after == [
+        "tests/integration/test_a.py:2 imports pruned_m, which does not ship"
+    ]
+
+
+def test_the_same_import_inside_a_function_is_no_finding():
+    visible = {"tests/integration/test_a.py", "tests/integration/pruned_m.py"}
+    shipped = {"tests/integration/test_a.py"}
+    source = "def use():\n    import pruned_m\n    return pruned_m\n"
+    inside = {"tests/integration/test_a.py": project_imports(source, visible)}
+    assert inside["tests/integration/test_a.py"] == []
+    assert unshipped_import_findings(shipped, inside) == []
+
+
+def test_an_import_in_a_class_body_or_a_guard_runs_at_import_and_is_found():
+    visible = {"scripts/pruned_m.py", "src/pkg/__init__.py"}
+    source = "class C:\n    import pruned_m\n\ntry:\n    from pkg import x\nexcept ImportError:\n    pass\n"
+    rows = project_imports(source, visible)
+    assert [(line, mod) for line, mod, _ in rows] == [(2, "pruned_m"), (5, "pkg")]
+
+
+def test_an_import_of_a_module_that_ships_is_no_finding():
+    visible = {"tests/integration/test_a.py", "scripts/kept_m.py"}
+    shipped = set(visible)
+    imports = {
+        "tests/integration/test_a.py": project_imports("import kept_m\n", visible)
+    }
+    assert imports["tests/integration/test_a.py"], "the import must be judged"
+    assert unshipped_import_findings(shipped, imports) == []
+
+
+def test_no_shipped_file_imports_at_import_time_a_module_that_does_not_ship(
+    rules, files, answers
+):
+    """Each shipped Python file under tests/, scripts/ or src/ is parsed once,
+    here, and its project imports are then judged under every answer set: a
+    parse inside the answer-set loop did not finish in ten minutes (measured)."""
+    sources = {}
+    for name in files:
+        dest = destination(name, rules["suffix"])
+        judged_home = dest.endswith(".py") and dest.startswith(_IMPORT_HOMES)
+        if judged_home and (dest not in sources or name == dest):
+            sources[dest] = name
+    assert sources, "no Python file under tests/, scripts/ or src/ -- zero items"
+    visible = {destination(f, rules["suffix"]) for f in files}
+    imports = {}
+    for dest, name in sorted(sources.items()):
+        source = (_ROOT / name).read_text(encoding="utf-8")
+        rows = project_imports(source, visible, name)
+        if rows:
+            imports[dest] = rows
+    findings = set()
+    judged = 0
+    for a in answers:
+        shipped = shipped_paths(files, rules, a)
+        judged += sum(1 for path in imports if path in shipped)
+        findings.update(unshipped_import_findings(shipped, imports))
+    assert judged, "no shipped file with a project import was judged -- zero items"
+    assert not findings, "\n".join(sorted(findings))
 
 
 # --- a copier that moves its private modules ------------------------------

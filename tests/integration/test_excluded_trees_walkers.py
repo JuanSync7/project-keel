@@ -2,7 +2,7 @@
 title: Integration — every tree walker leaves out the declared trees, and the structure gate agrees
 kind: tests
 layer: n/a
-summary: On a toy checkout that is a real git repository, a git-ignored vendored tree under a code home and a git-ignored built copy of a Markdown document are walked by every walker family while structure.excluded_trees does not name them, and by none once it does. Each walker is proved in both directions and again when git tracks the declared tree, which refuses the entry so the walkers list it. Each case first proves the walker lists a file outside the declared trees, so a walker that lists nothing cannot pass. check_structure itself reports errors for the undeclared tree, none for the declared one, and one check_H error naming a refused entry.
+summary: On a toy checkout that is a real git repository, a git-ignored vendored tree under a code home and a git-ignored built copy of a Markdown document are walked by every walker family while structure.excluded_trees does not name them, and by none once it does. Each walker is proved in both directions and again when git tracks the declared tree, which refuses the entry so the walkers list it. Each case first proves the walker lists a file outside the declared trees, so a walker that lists nothing cannot pass. check_structure itself reports errors for the undeclared tree, none for the declared one, and one check_H error naming a refused entry. The three home-walker rows whose lister is a tests/integration/test_copier_*.py module run only in a template checkout, where that module exists, and import it where they use it.
 """
 
 import ast
@@ -29,9 +29,6 @@ import rebuild_index  # noqa: E402
 import review_docs  # noqa: E402
 import test_agent_tool_limits as t_limits  # noqa: E402
 import test_conflict_entry_points as t_conflict  # noqa: E402
-import test_copier_generator_contract as t_contract  # noqa: E402
-import test_copier_ship_set as t_ship  # noqa: E402
-import test_copier_shipping as t_shipping  # noqa: E402
 import test_doc_drift as t_doc  # noqa: E402
 import test_e2e_coverage as t_e2e  # noqa: E402
 import test_evals_gate as t_evals  # noqa: E402
@@ -50,6 +47,10 @@ from hermetic_git import git_env  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
+_TEMPLATE_ONLY = pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="not a copier template — this is a generated project",
+)
 _FM = (
     "---\nschema: keel-doc/1\ntitle: %s\nkind: %s\nlayer: n/a\nstatus: stable\n"
     "summary: s\nid: %s\ncreated: 2026-01-01\nupdated: 2026-01-01\n"
@@ -393,14 +394,21 @@ def _h_evals_agents(root):
 
 
 def _h_copier_modules(root):
+    # Imported here: the module is template-only and a generated project lacks it.
+    import test_copier_generator_contract as t_contract
+
     return _rel(root, t_contract._test_modules(root))
 
 
 def _h_ship_set_files(root):
+    import test_copier_ship_set as t_ship
+
     return _rel(root, t_ship.python_files_under_tests(root.resolve()))
 
 
 def _h_shipping_files(root):
+    import test_copier_shipping as t_shipping
+
     return set(t_shipping._tests_files(root))
 
 
@@ -575,7 +583,29 @@ _HOME_WALKERS = {
 }
 
 
-@pytest.fixture(params=sorted(_HOME_WALKERS))
+# The rows whose lister is a test module copier.yml leaves out of a generated
+# project (tests/integration/test_copier_*.py): they run in a template checkout.
+_TEMPLATE_ONLY_ROWS = frozenset(
+    {
+        "copier generator contract test modules",
+        "copier ship set renderer scan",
+        "copier shipping allowance inputs",
+    }
+)
+
+
+def test_each_template_only_name_is_a_home_walker_row():
+    assert set(_HOME_WALKERS) >= _TEMPLATE_ONLY_ROWS, sorted(
+        _TEMPLATE_ONLY_ROWS - set(_HOME_WALKERS)
+    )
+
+
+@pytest.fixture(
+    params=[
+        pytest.param(name, marks=_TEMPLATE_ONLY if name in _TEMPLATE_ONLY_ROWS else ())
+        for name in sorted(_HOME_WALKERS)
+    ]
+)
 def home_walker(request):
     return _HOME_WALKERS[request.param]
 
@@ -1037,12 +1067,6 @@ def _inventory_scan():
         if sites:
             counts[path.relative_to(_ROOT).as_posix()] = sites
     return counts
-
-
-_TEMPLATE_ONLY = pytest.mark.skipif(
-    not (_ROOT / "copier.yml").is_file(),
-    reason="not a copier template — this is a generated project",
-)
 
 
 @pytest.mark.parametrize(
