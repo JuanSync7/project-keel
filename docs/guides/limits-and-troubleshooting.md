@@ -567,6 +567,7 @@ and holds their conflict and duplicate-key paths to this contract.
 | `scripts/check_python_version.py` | 0, 1 |
 | `scripts/check_structure.py` | 0, 1, 2, 14 |
 | `scripts/check_venv.py` | 0, 1, 2, 13, 14 |
+| `scripts/child_env_copy.py` | 0, 1, 2, 14 |
 | `scripts/config_get.py` | 0, 2, 14 |
 | `scripts/exit_code_table.py` | 0, 1, 2, 14 |
 | `scripts/gate_evidence.py` | 0, 2, 10, 14, 130, passes through |

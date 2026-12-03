@@ -1,0 +1,1 @@
+| `scripts/child_env_copy.py --check` | switch | — | `true` when given | `scripts/child_env_copy.py` | Write nothing; exit 1 naming each file of the packaged copy that is missing, stale or extra. | choosing the directory: `packaged_child_env.path` | always |

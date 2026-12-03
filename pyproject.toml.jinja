@@ -82,6 +82,11 @@ template = ["copier>=9.3"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# A packaged copy of the child-environment helper (scripts/child_env_copy.py) reads its frozen
+# config/project.json from inside the package, so the wheel must carry it.
+[tool.setuptools.package-data]
+"*" = ["config/project.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # Test scratch goes under config/project.json tests.scratch_root (tests/conftest.py

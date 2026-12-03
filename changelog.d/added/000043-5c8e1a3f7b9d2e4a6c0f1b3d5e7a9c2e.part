@@ -1,0 +1,1 @@
+- A project whose `src/` code starts child processes declares `packaged_child_env.path` in `config/project.json` and runs `make child-env-copy`: keel writes and verifies a copy of the child-environment helper inside the product package, and check_X accepts the import name derived from that path; `make check-child-env-copy` is in `check-all`.

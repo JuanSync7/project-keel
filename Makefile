@@ -51,7 +51,7 @@ PY_ROOTS := $(wildcard $(CODE_ROOTS))
 # the guard.
 WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '$@': make is ignoring recipe errors (-i, --ignore-errors or .IGNORE), so a failing guard could not stop this [write] target; run it without that flag (docs/adr/keel/K-0011-make-target-effect-labels.md)))@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing '$@': a [write] target never runs under CI or a Ralph loop (docs/adr/keel/K-0011-make-target-effect-labels.md)" >&2; exit 1; fi
 
-.PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
+.PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
         lint lint-py lint-fe fmt fmt-check typecheck typecheck-py typecheck-fe \
         test-fe test-fe-unit test-fe-e2e lint-sh fmt-sh fmt-check-sh test-sh \
         fe-install fe-browsers fe-audit secrets-install secret-scan run run-api run-web site-data site-static demo openapi agent-surface-schema check-docs restamp-docs check-playbook-copies sync-playbook-copies doc-review doc-review-apply
@@ -138,7 +138,7 @@ canary: ## [read] Render each configured answer set fresh and as an update from 
 check: ## [local] Validate structure + frontmatter (3.6-safe)
 	$(PY) scripts/check_structure.py
 
-check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
+check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-child-env-copy check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
 check-corpus: check-python ## [local] Corpus integrity + build determinism (needs the project interpreter)
 	$(PY) scripts/jobs/check_corpus.py
 check-openapi: ## [local] Committed openapi.json in sync with the app (skips if FastAPI absent)
@@ -150,6 +150,8 @@ check-cdmon: ## [local] cdmon code-doc drift (a stated skip until cdmon and conf
 check-exit-codes: check-python ## [local] The exit-code table in the limits guide, and the shell helper scripts/exit_codes.sh, are what scripts/exit_codes.py and the gate's scripts say (needs the project interpreter)
 	$(PY) scripts/exit_code_table.py --check
 	$(PY) scripts/exit_code_table.py --shell --check
+check-child-env-copy: check-python ## [local] The packaged copy of the child-environment helper, if config/project.json packaged_child_env.path declares one, is what scripts/child_env_copy.py writes (needs the project interpreter)
+	$(PY) scripts/child_env_copy.py --check
 .PHONY: assemble-fragments check-fragments
 assemble-fragments: check-python ## [tree] Assemble reference tables and Unreleased from entry files
 	$(PY) scripts/assemble_fragments.py
@@ -441,6 +443,8 @@ agent-surface-schema: check-python ## [tree] Regenerate the committed AAD JSON S
 exit-codes: check-python ## [tree] Regenerate the exit-code table in the limits guide from scripts/exit_codes.py and the gate's scripts, and the shell helper scripts/exit_codes.sh, so make check-exit-codes is green after it
 	$(PY) scripts/exit_code_table.py
 	$(PY) scripts/exit_code_table.py --shell
+child-env-copy: check-python ## [tree] Write the packaged copy of the child-environment helper under the directory config/project.json packaged_child_env.path declares, so make check-child-env-copy is green after it
+	$(PY) scripts/child_env_copy.py
 exit-codes-sh: check-python ## [tree] Regenerate the shell helper scripts/exit_codes.sh from scripts/exit_codes.py
 	$(PY) scripts/exit_code_table.py --shell
 # [tree,write], not [tree] alone: the file it rewrites is the record of what a

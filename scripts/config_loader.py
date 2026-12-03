@@ -1267,6 +1267,15 @@ KEYS = tuple(
                 accepts=(_patterns, "a non-empty list with no blank pattern"),
             ),
             _row(
+                ("packaged_child_env", "path"),
+                "str",
+                "",
+                "the directory, relative to the checkout and inside an "
+                "import_layers.search_roots entry, where scripts/child_env_copy.py "
+                "writes the copy of the child-environment helper the product's own "
+                "code imports; empty: none declared",
+            ),
+            _row(
                 ("child_env", "login_name_schemes"),
                 "list_of_str",
                 [],
