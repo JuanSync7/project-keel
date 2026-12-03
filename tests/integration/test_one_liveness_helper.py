@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+import source_tree
+
 pytestmark = pytest.mark.integration
 
 _TESTS = Path(__file__).resolve().parents[1]
@@ -50,12 +52,17 @@ def test_a_stat_path_is_found_only_where_python_builds_one(source, found):
     assert bool(_stat_paths(source, "<case>")) is found
 
 
+def _test_files(root):
+    """Every `*.py` under the checkout *root* tests/, sorted."""
+    return source_tree.glob_outside_left_out(root, root / "tests", "**/*.py")
+
+
 def test_only_process_state_builds_a_proc_stat_path():
     assert _stat_paths(_HELPER.read_text(encoding="utf-8"), str(_HELPER)), (
         "%s builds no /proc/<pid>/stat path -- zero items" % _HELPER
     )
     found = []
-    for path in sorted(_TESTS.rglob("*.py")):
+    for path in _test_files(_TESTS.parent):
         # This module names the path it looks for.
         if path in (_HELPER, Path(__file__).resolve()):
             continue

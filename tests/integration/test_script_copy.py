@@ -934,13 +934,21 @@ def _search(path):
     ]
 
 
-def _consumer_modules(root):
-    """Test modules and their transitive helpers under tests/, including fixtures."""
-    todo = {
+def _consumer_seeds(root):
+    """The test modules and conftest files under the checkout *root* tests/, as
+    sorted posix paths relative to it."""
+    return sorted(
         path.relative_to(root).as_posix()
         for pattern in ("test_*.py", "conftest.py")
-        for path in (root / "tests").rglob(pattern)
-    }
+        for path in source_tree.glob_outside_left_out(
+            root, root / "tests", "**/" + pattern
+        )
+    )
+
+
+def _consumer_modules(root):
+    """Test modules and their transitive helpers under tests/, including fixtures."""
+    todo = set(_consumer_seeds(root))
     seen = set()
     while todo:
         rel = todo.pop()

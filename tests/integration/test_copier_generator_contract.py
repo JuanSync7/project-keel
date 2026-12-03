@@ -22,6 +22,7 @@ from child_env import build_child_env
 
 import ci_adapters
 import optional_deps
+import source_tree
 from copier_collection import PREFIX
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -690,6 +691,11 @@ def test_each_copier_load_is_classified_by_how_it_reaches_copier(text, loads):
     assert [(kind, ok) for _, kind, ok in _copier_loads(text)] == loads
 
 
+def _test_modules(root):
+    """Every `test_*.py` under the checkout *root* tests/, sorted."""
+    return source_tree.glob_outside_left_out(root, root / "tests", "**/test_*.py")
+
+
 def test_copier_test_modules_hard_fail_when_the_surface_is_required():
     """Both halves of the guard live in the test modules themselves: whatever guards
     the `copier` import must route through `optional_deps`, or CI's declaration
@@ -699,7 +705,7 @@ def test_copier_test_modules_hard_fail_when_the_surface_is_required():
     test_gate_scope.py, which ships downstream; this pins the two modules whose skip
     would specifically decommission the template's own gates.)"""
     guarded = []
-    for path in sorted((_ROOT / "tests").rglob("test_*.py")):
+    for path in _test_modules(_ROOT):
         # Skip THIS file. Its detector cases load copier in strings it parses,
         # and its own scan must not count itself as a guarded module: that made
         # `guarded` permanently non-empty and the backstop below unfireable.
@@ -1130,7 +1136,7 @@ def _judge_copier_collection(result, scanned):
 def test_copier_loading_modules_collect_with_the_template_skip(record_property):
     scanned = {
         path.relative_to(_ROOT).as_posix()
-        for path in (_ROOT / "tests").rglob("test_*.py")
+        for path in _test_modules(_ROOT)
         if path.resolve() != Path(__file__).resolve()
         and _copier_loads(path.read_text("utf-8"))
     }

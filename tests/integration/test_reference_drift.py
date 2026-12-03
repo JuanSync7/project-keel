@@ -1214,22 +1214,21 @@ def shared_script_modules(root):
 
 
 def listed_homes(root):
-    """{"agent", "skill": the sorted directories} that `derived_features` lists
-    by name under agents/ and the skills folder of the checkout *root*, less the
-    trees its config/project.json declares left out. The MCP and workflow
-    listings name files, and a declared tree is a directory, so they need no
-    filter."""
+    """{"agent", "skill": the sorted directories, "workflow": the sorted entries}
+    that `derived_features` lists by name under agents/, the skills folder and the
+    workflow folder of the checkout *root*, less the trees its
+    config/project.json declares left out. The MCP listing names files opened as
+    Python, so it needs no filter."""
     root = Path(root)
     left_out = st.left_out_dirs(root)
 
-    def under(directory, lister):
-        if not directory.is_dir():
-            return []
-        return sorted(st.outside_left_out(root, list(lister(directory)), left_out))
+    def under(directory):
+        return st.glob_outside_left_out(root, directory, "*", left_out)
 
     return {
-        "agent": under(root / _AGENTS_DIR, Path.iterdir),
-        "skill": under(root / _SKILLS_DIR, Path.iterdir),
+        "agent": under(root / _AGENTS_DIR),
+        "skill": under(root / _SKILLS_DIR),
+        "workflow": under(root / _WORKFLOW_DIR),
     }
 
 
@@ -1288,12 +1287,11 @@ def derived_features(root):
         mod = importlib.import_module(module)
         reader = _rel(root, mod.__file__)
         add(prefix, {"%s:%s" % (prefix, n): [reader] for n in getattr(mod, lister)()})
-    flows = root / _WORKFLOW_DIR
     add(
         "workflow",
         {
             _rel(root, p): [_rel(root, p)]
-            for p in (sorted(flows.iterdir()) if flows.is_dir() else [])
+            for p in homes["workflow"]
             if p.suffix in _WORKFLOW_SUFFIXES
         },
     )

@@ -2,7 +2,7 @@
 title: Test helper — the one reader of the Python tree the gate tests judge
 kind: tests
 layer: n/a
-summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `recorded_copies` lists the ones the playbook lock records and `judged_python_files` is `python_files` less those, which the exit-code and import-layer gates walk (a copy is the vault's authoring pattern, skipped by the lock's record and never by a folder name); `record_copies` writes a lock for a test tree; `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
+summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `glob_outside_left_out` lists the paths under a base that match a glob, less the trees the checkout declares left out, so a test-side listing of tests/, docs/ or a code home never reads the key itself; `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `recorded_copies` lists the ones the playbook lock records and `judged_python_files` is `python_files` less those, which the exit-code and import-layer gates walk (a copy is the vault's authoring pattern, skipped by the lock's record and never by a folder name); `record_copies` writes a lock for a test tree; `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
 """
 
 import ast
@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tokenize
+from pathlib import Path
 from typing import Dict, FrozenSet, Iterator, List, Optional, Tuple
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,6 +75,17 @@ def outside_left_out(root, paths, left_out=None):
             for d in left_out
         )
     ]
+
+
+def glob_outside_left_out(root, base, pattern, left_out=None):
+    """The paths under *base* that match the `Path.glob` *pattern*, less each one
+    at or under a tree the checkout *root* declares left out, sorted. `*` lists
+    the entries of one directory (what `iterdir` does) and `**/<name>` every
+    match below it (what `rglob` does). It is `outside_left_out` over a glob and
+    nothing else: the one lister every test-side listing of a checkout's own
+    tests/, docs/ or code home calls, so none reads the key itself. A *base*
+    that is not a directory lists nothing, as a glob of it does."""
+    return sorted(outside_left_out(root, Path(base).glob(pattern), left_out))
 
 
 def recorded_copies(root):

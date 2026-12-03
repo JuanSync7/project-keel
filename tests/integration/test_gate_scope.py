@@ -19,6 +19,7 @@ import pytest
 
 import ci_adapters
 import makefile_copy
+import source_tree
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -449,14 +450,17 @@ def _reach(rules, name):
     return seen
 
 
-def _fe_app_dirs():
-    """The app directories the Makefile's own FE_APPS glob finds in this tree."""
-    text = (_ROOT / "Makefile").read_text("utf-8")
+def _fe_app_dirs(root=_ROOT):
+    """The app directories the Makefile's own FE_APPS glob finds in the checkout
+    *root*."""
+    text = (root / "Makefile").read_text("utf-8")
     m = re.search(
         r"^FE_APPS\s*:?=\s*\$\(dir \$\(wildcard ([^)\s]+)\)\)\s*$", text, re.MULTILINE
     )
     assert m, "the Makefile no longer discovers FE_APPS by a package.json glob"
-    return sorted(p.parent for p in _ROOT.glob(m.group(1)))
+    return sorted(
+        p.parent for p in source_tree.glob_outside_left_out(root, root, m.group(1))
+    )
 
 
 def _suite_scripts():
@@ -496,6 +500,21 @@ def _expand(pattern):
     return [
         pattern[: m.start()] + alt + pattern[m.end() :] for alt in m.group(1).split(",")
     ]
+
+
+def _app_test_files(root, app, include, test_dir, test_match):
+    """(the files the unit runner's *include* globs match in *app*, the journeys
+    under its *test_dir* that match *test_match*)."""
+    units = [
+        p
+        for pat in include
+        for g in _expand(pat)
+        for p in source_tree.glob_outside_left_out(root, app, g)
+    ]
+    journeys = source_tree.glob_outside_left_out(
+        root, app / test_dir, "**/" + test_match
+    )
+    return units, journeys
 
 
 def _journey_keys():
@@ -608,8 +627,7 @@ def test_every_frontend_app_wires_both_suites():
                     "%s: unit include %r can collect the journeys under %s/"
                     % (rel, pattern, test_dir)
                 )
-        units = [p for pat in include for g in _expand(pat) for p in app.glob(g)]
-        journeys = list((app / test_dir).rglob(test_match))
+        units, journeys = _app_test_files(_ROOT, app, include, test_dir, test_match)
         if not units:
             problems.append("%s: the unit runner's include matches no file" % rel)
         if not journeys:
@@ -1385,8 +1403,8 @@ def test_silent_skip_rejects_unparseable_modules():
     assert exc.value.filename == "broken_test.py"
 
 
-def _test_modules():
-    return sorted(p for p in (_ROOT / "tests").rglob("test_*.py"))
+def _test_modules(root=_ROOT):
+    return source_tree.glob_outside_left_out(root, root / "tests", "**/test_*.py")
 
 
 def test_no_test_module_silently_skips_a_dependency_ci_installs():

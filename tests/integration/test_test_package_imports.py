@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+import source_tree
+
 pytestmark = pytest.mark.integration
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -273,12 +275,12 @@ def _sys_path_roots(path, root):
     return roots
 
 
-def _import_names(roots):
+def _import_names(roots, root=_ROOT):
     import_names = set()
     for code_root in roots:
         if not code_root.is_dir():
             continue
-        for path in code_root.iterdir():
+        for path in source_tree.glob_outside_left_out(root, code_root, "*"):
             name = path.stem if path.is_file() else path.name
             if name == "__pycache__" or not name.isidentifier():
                 continue
@@ -289,9 +291,14 @@ def _import_names(roots):
     return import_names
 
 
+def _test_files(root, pattern):
+    """Every file under the checkout *root* tests/ that matches *pattern*, sorted."""
+    return source_tree.glob_outside_left_out(root, root / "tests", "**/" + pattern)
+
+
 def test_test_packages_do_not_shadow_project_imports():
     test_roots = set()
-    for path in sorted((_ROOT / "tests").rglob("*.py")):
+    for path in _test_files(_ROOT, "*.py"):
         if path.name == "conftest.py" or path.name.startswith("test_"):
             test_roots.update(_sys_path_roots(path, _ROOT))
     assert test_roots, "No sys.path roots found in test modules or conftest files"
@@ -299,7 +306,7 @@ def test_test_packages_do_not_shadow_project_imports():
     assert import_names, "No project import names found in the derived import roots"
     collisions = sorted(
         str(init.parent.relative_to(_ROOT))
-        for init in (_ROOT / "tests").rglob("__init__.py")
+        for init in _test_files(_ROOT, "__init__.py")
         if init.parent.name in import_names
     )
     assert not collisions, (

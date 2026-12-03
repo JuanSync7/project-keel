@@ -83,11 +83,11 @@ runpy.run_path(script, run_name="__main__")
 """
 
 
-def _files():
+def _files(root=_ROOT):
     try:
-        return candidate_files(str(_ROOT))
+        return candidate_files(str(root))
     except NoGitError:
-        return [str(p.relative_to(_ROOT)) for p in _ROOT.rglob("*") if p.is_file()]
+        return [str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()]
 
 
 def _entry_points(files):

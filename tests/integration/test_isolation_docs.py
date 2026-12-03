@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import isolation_guard
+import source_tree
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -37,8 +38,8 @@ _LINK = re.compile(r"\]\(([^)#\s]+)")
 _EDGES = " :;,()'\"/."
 
 
-def _rel(path):
-    return Path(path).resolve().relative_to(_ROOT).as_posix()
+def _rel(path, root=_ROOT):
+    return Path(path).resolve().relative_to(root).as_posix()
 
 
 def guard_key_paths():
@@ -285,16 +286,16 @@ def make_test_recipe(makefile_text):
     return recipe
 
 
-def markdown_docs():
-    """{relpath: text} for every markdown file at the root, under docs/ and
-    under tests/."""
+def markdown_docs(root=_ROOT):
+    """{relpath: text} for every markdown file at the root of the checkout *root*,
+    under docs/ and under tests/."""
     paths = sorted(
-        set(_ROOT.glob("*.md"))
-        | set((_ROOT / "docs").rglob("*.md"))
-        | set((_ROOT / "tests").rglob("*.md"))
+        set(root.glob("*.md"))
+        | set(source_tree.glob_outside_left_out(root, root / "docs", "**/*.md"))
+        | set(source_tree.glob_outside_left_out(root, root / "tests", "**/*.md"))
     )
     assert paths, "no markdown document found -- zero items"
-    return {_rel(p): p.read_text(encoding="utf-8") for p in paths}
+    return {_rel(p, root): p.read_text(encoding="utf-8") for p in paths}
 
 
 def unused_xdist_findings(docs, runs_workers):

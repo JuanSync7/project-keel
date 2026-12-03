@@ -32,6 +32,7 @@ import traceability as tr  # noqa: E402
 import hermetic_git  # noqa: E402
 import optional_deps  # noqa: E402
 import script_copy  # noqa: E402
+import source_tree  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -93,6 +94,11 @@ def _git(repo, env, *argv):
     return out.stdout
 
 
+def _test_files(root, tests_root):
+    """Every `*.py` under *tests_root* of the checkout *root*, sorted."""
+    return source_tree.glob_outside_left_out(root, root / tests_root, "**/*.py")
+
+
 def build_scratch(base, *, git=True):
     """A scratch copy of what the gate reads in this project: the config, the
     specs, every test file that holds the marker, the pytest ini and the
@@ -108,7 +114,7 @@ def build_scratch(base, *, git=True):
     for tree in ("config", policy.specs_root):
         shutil.copytree(str(_ROOT / tree), str(repo / tree), ignore=_IGNORE)
     marked = 0
-    for path in sorted((_ROOT / policy.tests_root).rglob("*.py")):
+    for path in _test_files(_ROOT, policy.tests_root):
         rel = path.relative_to(_ROOT)
         if rel == Path(__file__).resolve().relative_to(_ROOT):
             continue

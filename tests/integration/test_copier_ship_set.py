@@ -17,6 +17,7 @@ from test_scratch_root_gate import child_timeout
 
 import makefile_judge
 import script_copy
+import source_tree
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -433,12 +434,15 @@ def visible_fixtures(path, scans, specs):
     return visible
 
 
+def python_files_under_tests(root):
+    """Every `*.py` under the checkout *root* tests/, sorted."""
+    return source_tree.glob_outside_left_out(root, root / "tests", "**/*.py")
+
+
 def renderer_modules(root):
     """Derive renderer tests through every tests Python file and fixture request."""
     root = root.resolve()
-    scans = {
-        path: RenderScan(root, path) for path in sorted((root / "tests").rglob("*.py"))
-    }
+    scans = {path: RenderScan(root, path) for path in python_files_under_tests(root)}
     imports, specs = {}, {}
     for path, scan in scans.items():
         scan.scan()

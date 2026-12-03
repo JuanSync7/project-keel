@@ -28,9 +28,20 @@ import corpus_level  # noqa: E402
 import rebuild_index  # noqa: E402
 import review_docs  # noqa: E402
 import test_agent_tool_limits as t_limits  # noqa: E402
+import test_conflict_entry_points as t_conflict  # noqa: E402
+import test_copier_generator_contract as t_contract  # noqa: E402
+import test_copier_ship_set as t_ship  # noqa: E402
+import test_copier_shipping as t_shipping  # noqa: E402
+import test_doc_drift as t_doc  # noqa: E402
 import test_e2e_coverage as t_e2e  # noqa: E402
 import test_evals_gate as t_evals  # noqa: E402
+import test_gate_scope as t_scope  # noqa: E402
+import test_isolation_docs as t_iso  # noqa: E402
+import test_one_liveness_helper as t_live  # noqa: E402
 import test_reference_drift as t_drift  # noqa: E402
+import test_requirement_traceability as t_trace  # noqa: E402
+import test_script_copy as t_scopy  # noqa: E402
+import test_test_package_imports as t_pkg  # noqa: E402
 import test_tool_card_drift as t_cards  # noqa: E402
 import traceability  # noqa: E402
 
@@ -268,6 +279,13 @@ _HOMES_DECLARED = {
     "api/vendored": "a vendored transport",
     "tests/vendored": "a vendored suite",
     ".claude/skills/vendored": "a vendored skill",
+    "src/vendored": "a vendored package",
+    "docs/vendored": "a built copy of the docs",
+    ".github/workflows/vendored.yml": "a vendored workflow folder",
+    "src/frontend/vendored": "a vendored frontend app",
+    "src/frontend/kept/e2e/vendored": "a vendored journey folder",
+    "src/frontend/kept/src/vendored": "a vendored unit folder",
+    ".vendoredsite": "a built site",
 }
 _HOMES_PLANTED = (
     "agents/vendored/__init__.py",
@@ -278,7 +296,17 @@ _HOMES_PLANTED = (
     "api/vendored/svc.proto",
     "tests/vendored/test_x.py",
     ".claude/skills/vendored/SKILL.md",
+    "tests/vendored/__init__.py",
+    "tests/vendored/NOTE.md",
+    "src/vendored/mod.py",
+    "docs/vendored/page.md",
+    ".github/workflows/vendored.yml/job.txt",
+    "src/frontend/vendored/package.json",
+    "src/frontend/kept/e2e/vendored/x.spec.ts",
+    "src/frontend/kept/src/vendored/x.test.ts",
+    ".vendoredsite/page.txt",
 )
+_MAKEFILE = "FE_APPS := $(dir $(wildcard src/frontend/*/package.json))\n"
 _PROTO = 'syntax = "proto3";\npackage p;\nservice %s {\n  rpc %s (Q) returns (R);\n}\n'
 _CARD = "---\nkind: tool\npublic_api: scripts/run.py\n---\n\n# card\n"
 
@@ -305,6 +333,18 @@ def homes(tmp_path, monkeypatch):
     _put(root, "agents/kept/kept.tool.md", _CARD)
     _put(root, "api/kept.proto", _PROTO % ("Kept", "Ping"))
     _put(root, ".claude/skills/kept/SKILL.md", "# skill\n")
+    for rel in (
+        "src/kept.py",
+        "tests/kept/__init__.py",
+        "tests/kept.md",
+        "docs/kept.md",
+        ".github/workflows/kept.yml",
+        "src/frontend/kept/package.json",
+        "src/frontend/kept/e2e/kept.spec.ts",
+        "src/frontend/kept/src/kept.test.ts",
+    ):
+        _put(root, rel, "x = 1\n")
+    _put(root, "Makefile", _MAKEFILE)
     (root / "config").mkdir()
     _put(root, ".gitignore", "".join(p + "/\n" for p in _HOMES_DECLARED))
     for rel in _HOMES_PLANTED:
@@ -352,9 +392,153 @@ def _h_evals_agents(root):
     return set(t_evals._agents(root))
 
 
+def _h_copier_modules(root):
+    return _rel(root, t_contract._test_modules(root))
+
+
+def _h_ship_set_files(root):
+    return _rel(root, t_ship.python_files_under_tests(root.resolve()))
+
+
+def _h_shipping_files(root):
+    return set(t_shipping._tests_files(root))
+
+
+def _h_gate_modules(root):
+    return _rel(root, t_scope._test_modules(root))
+
+
+def _h_gate_apps(root):
+    return _rel(root, t_scope._fe_app_dirs(root))
+
+
+def _h_gate_app_units(root):
+    app = root / "src/frontend/kept"
+    return _rel(
+        root,
+        t_scope._app_test_files(root, app, ["src/**/*.test.ts"], "e2e", "*.spec.ts")[0],
+    )
+
+
+def _h_gate_app_journeys(root):
+    app = root / "src/frontend/kept"
+    return _rel(
+        root,
+        t_scope._app_test_files(root, app, ["src/**/*.test.ts"], "e2e", "*.spec.ts")[1],
+    )
+
+
+def _h_isolation_docs(root):
+    return set(t_iso.markdown_docs(root))
+
+
+def _h_liveness_files(root):
+    return _rel(root, t_live._test_files(root))
+
+
+def _h_trace_files(root):
+    return _rel(root, t_trace._test_files(root, "tests"))
+
+
+def _h_script_copy_seeds(root):
+    return set(t_scopy._consumer_seeds(root))
+
+
+def _h_import_names(root):
+    return t_pkg._import_names({root / "src"}, root)
+
+
+def _h_package_files(root):
+    return _rel(root, t_pkg._test_files(root, "*.py"))
+
+
+def _h_package_inits(root):
+    return _rel(root, t_pkg._test_files(root, "__init__.py"))
+
+
+def _h_workflows(root):
+    return _rel(root, t_drift.listed_homes(root)["workflow"])
+
+
 # walker -> (lister, an entry it lists whatever is declared, the planted entry it
 # lists only while the tree is not left out)
 _HOME_WALKERS = {
+    "copier generator contract test modules": (
+        _h_copier_modules,
+        "tests/test_kept.py",
+        "tests/vendored/test_x.py",
+    ),
+    "copier ship set renderer scan": (
+        _h_ship_set_files,
+        "tests/test_kept.py",
+        "tests/vendored/test_x.py",
+    ),
+    "copier shipping allowance inputs": (
+        _h_shipping_files,
+        "tests/test_kept.py",
+        "tests/vendored/test_x.py",
+    ),
+    "gate scope test modules": (
+        _h_gate_modules,
+        "tests/test_kept.py",
+        "tests/vendored/test_x.py",
+    ),
+    "gate scope frontend apps": (
+        _h_gate_apps,
+        "src/frontend/kept",
+        "src/frontend/vendored",
+    ),
+    "gate scope unit files of an app": (
+        _h_gate_app_units,
+        "src/frontend/kept/src/kept.test.ts",
+        "src/frontend/kept/src/vendored/x.test.ts",
+    ),
+    "gate scope journeys of an app": (
+        _h_gate_app_journeys,
+        "src/frontend/kept/e2e/kept.spec.ts",
+        "src/frontend/kept/e2e/vendored/x.spec.ts",
+    ),
+    "isolation docs under docs": (
+        _h_isolation_docs,
+        "docs/kept.md",
+        "docs/vendored/page.md",
+    ),
+    "isolation docs under tests": (
+        _h_isolation_docs,
+        "tests/kept.md",
+        "tests/vendored/NOTE.md",
+    ),
+    "one liveness helper test files": (
+        _h_liveness_files,
+        "tests/test_kept.py",
+        "tests/vendored/test_x.py",
+    ),
+    "requirement traceability scratch": (
+        _h_trace_files,
+        "tests/test_kept.py",
+        "tests/vendored/test_x.py",
+    ),
+    "script copy consumer seeds": (
+        _h_script_copy_seeds,
+        "tests/test_kept.py",
+        "tests/vendored/test_x.py",
+    ),
+    "test package import names": (_h_import_names, "kept", "vendored"),
+    "test package test files": (
+        _h_package_files,
+        "tests/test_kept.py",
+        "tests/vendored/test_x.py",
+    ),
+    "test package initializers": (
+        _h_package_inits,
+        "tests/kept/__init__.py",
+        "tests/vendored/__init__.py",
+    ),
+    "reference workflow folder": (
+        _h_workflows,
+        ".github/workflows/kept.yml",
+        ".github/workflows/vendored.yml",
+    ),
     "agent_tool_limits": (
         _h_agent_limits,
         "agents/kept/mod.py",
@@ -420,6 +604,20 @@ def test_a_declared_but_tracked_home_tree_is_listed_again(homes, home_walker):
     assert planted in seen
 
 
+def test_a_git_tracked_listing_never_lists_a_declared_tree(homes):
+    """The two listings that ask git for what a commit carries (and fall back to
+    a plain walk only where there is no git, where the reader declares nothing)
+    never list an ignored tree, declared or not."""
+    _declare(homes, _HOMES_DECLARED)
+    files = t_conflict._files(homes)
+    assert "tests/test_kept.py" in files, "the listing is empty: the proof is vacuous"
+    assert "tests/vendored/test_x.py" not in files
+    manifest = {"structure": {"extra_toplevel": []}}
+    top = t_doc.shipping_toplevel_dirs(homes, manifest)
+    assert ".claude" in top, "no tracked dot-directory is listed: the proof is vacuous"
+    assert ".vendoredsite" not in top
+
+
 # Every call that lists a directory tree: an os or glob function, check_structure's
 # shared walk (imported here as cs), or a Path method. ast.walk is not one.
 _LISTING_FUNCTIONS = {
@@ -433,15 +631,22 @@ _LISTING_FUNCTIONS = {
     ("check_structure", "walk"),
 }
 _LISTING_METHODS = {"iterdir", "glob", "rglob"}
+_LISTING_MODULES = {"os", "glob"}
 _INVENTORY_TOPS = ("scripts", "tests")
 _INVENTORY_SKIPPED = "tests/unit/"
 
-# file -> (listing sites, kind, why). reader: the walk leaves out the declared
-# trees (the one reader, scripts/changed_cache.py left_out_trees, directly or
-# through check_structure.walk or tests/source_tree.py). not-source: it lists
-# something that is not the checkout's source (a generated project, a temporary
-# fixture, process state, one named folder of data). unrouted: it walks source and
-# does not ask the reader yet; the file is queued, not excused.
+# file -> (raw listing sites, kind, why). Three kinds, and the test refuses any other.
+# reader: every listing in the file that can return a path inside a checkout's
+# source asks the one reader (scripts/changed_cache.py left_out_trees), directly,
+# through check_structure.walk, or through tests/source_tree.py (outside_left_out
+# and glob_outside_left_out); the sentence names the walker row that proves it.
+# git-tracked: the listing asks git what a commit carries, so an accepted entry is
+# never listed; a fallback for a checkout with no git lists everything, which
+# agrees with the reader, because it refuses every entry there. not-source: the
+# listing is not a checkout's source tree (a fixture, a rendered project, process
+# state) or it lists the files of one named directory in a way that cannot return
+# a directory. A file with sites of several kinds takes reader and accounts for
+# the others by function name.
 _INVENTORY = {
     "scripts/apply_refactor.py": (
         1,
@@ -475,8 +680,8 @@ _INVENTORY = {
     ),
     "scripts/check_structure.py": (
         8,
-        "unrouted",
-        "walk is the reader own walk and _entries lists one directory for it; _spawn_roots and check_X belong to check_X, owned by slice S3; _project_check_files, check_G, _area_findings and adr_inventory each list one named directory",
+        "reader",
+        "walk and _entries are the reader's own walk; _spawn_roots and check_X list top-level names and then walk every root through walk (the check_X sites belong to slice S3); _project_check_files, check_G, _area_findings and adr_inventory list the files of one named directory and open them as files",
     ),
     "scripts/corpus_level.py": (
         1,
@@ -546,8 +751,8 @@ _INVENTORY = {
     ),
     "tests/integration/test_conflict_entry_points.py": (
         1,
-        "unrouted",
-        "_files falls back to a plain rglob of the checkout when git is missing",
+        "git-tracked",
+        "_files asks git for the files a commit carries and lists every file only where git is missing, where the reader declares nothing; the planted row is test_a_git_tracked_listing_never_lists_a_declared_tree",
     ),
     "tests/integration/test_copier_audit.py": (
         4,
@@ -565,24 +770,14 @@ _INVENTORY = {
         "lists generated destinations; the one listing of the checkout tests directory names the template-only meta-test modules",
     ),
     "tests/integration/test_copier_generator_contract.py": (
-        3,
-        "unrouted",
-        "rglobs the checkout tests directory for test modules and lists the checkout top level",
+        1,
+        "reader",
+        "_test_modules lists through source_tree.glob_outside_left_out (planted row _h_contract_modules); the one raw site, the checkout top level in a fixture builder, is a fixture",
     ),
     "tests/integration/test_copier_job_conflict_refusal.py": (
         1,
         "not-source",
         "walks a generated project",
-    ),
-    "tests/integration/test_copier_ship_set.py": (
-        1,
-        "unrouted",
-        "renderer_modules rglobs the tests directory of the root it is given",
-    ),
-    "tests/integration/test_copier_shipping.py": (
-        1,
-        "unrouted",
-        "copy_allowance_inputs rglobs the checkout tests directory",
     ),
     "tests/integration/test_copier_update.py": (
         3,
@@ -596,8 +791,8 @@ _INVENTORY = {
     ),
     "tests/integration/test_doc_drift.py": (
         7,
-        "unrouted",
-        "four cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level when git is missing and derived_waivers globs the checker scripts",
+        "reader",
+        "four cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level only where git is missing, where the reader declares nothing (a git-tracked listing, planted row test_a_git_tracked_listing_never_lists_a_declared_tree); derived_waivers globs the files of scripts/check_*.py and opens each as a file; the last is a fixture tree",
     ),
     "tests/integration/test_doc_index.py": (
         1,
@@ -611,8 +806,8 @@ _INVENTORY = {
     ),
     "tests/integration/test_e2e_coverage.py": (
         6,
-        "unrouted",
-        "_py_files, derive_proto and _rpc_names filter through source_tree.outside_left_out; _mcp_servers globs one named directory; two listings are test fixtures",
+        "reader",
+        "_py_files, derive_proto and _rpc_names filter through source_tree.outside_left_out; _mcp_servers globs the *.py files of one named directory and opens them as files; _shadow_root lists the real top level to symlink it into a temporary root; one listing is a test fixture",
     ),
     "tests/integration/test_edited_retired_files.py": (
         1,
@@ -651,9 +846,9 @@ _INVENTORY = {
         "_documents uses cs.walk; _listing snapshots a temporary tree",
     ),
     "tests/integration/test_gate_scope.py": (
-        6,
-        "unrouted",
-        "_test_modules rglobs the checkout tests directory; the frontend-app listings read one named pattern; one site is cs.walk and one lists a temporary root",
+        2,
+        "reader",
+        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); one raw site is cs.walk and one lists a temporary root",
     ),
     "tests/integration/test_idempotence.py": (
         6,
@@ -671,9 +866,9 @@ _INVENTORY = {
         "lists the named workflows folder",
     ),
     "tests/integration/test_isolation_docs.py": (
-        3,
-        "unrouted",
-        "markdown_docs globs the checkout root, docs and tests for Markdown",
+        1,
+        "reader",
+        "markdown_docs lists the docs and tests Markdown through source_tree.glob_outside_left_out (planted row _h_markdown_docs); the raw site globs the *.md files of the root and opens them as files",
     ),
     "tests/integration/test_isolation_gate.py": (
         3,
@@ -695,11 +890,6 @@ _INVENTORY = {
         "not-source",
         "snapshots a temporary directory",
     ),
-    "tests/integration/test_one_liveness_helper.py": (
-        1,
-        "unrouted",
-        "rglobs the checkout tests directory for a /proc stat path",
-    ),
     "tests/integration/test_playbook_copies_rung.py": (
         1,
         "not-source",
@@ -716,9 +906,9 @@ _INVENTORY = {
         "lists a temporary install tree",
     ),
     "tests/integration/test_reference_drift.py": (
-        6,
-        "unrouted",
-        "_py_files and env_readers are cs.walk; the workflow, job, mcp and flow listings read one named directory each",
+        5,
+        "reader",
+        "listed_homes lists the agent, skill and workflow homes through source_tree.glob_outside_left_out (planted row _h_listed_homes); _py_files and env_readers are cs.walk; the jobs and mcp listings glob the *.py files of one named directory and open them as files; the workflow listing at the validity check reads one named directory of workflow files",
     ),
     "tests/integration/test_reference_fragments.py": (
         3,
@@ -726,9 +916,9 @@ _INVENTORY = {
         "snapshots a temporary tree and its fragment files",
     ),
     "tests/integration/test_requirement_traceability.py": (
-        6,
-        "unrouted",
-        "build_scratch rglobs the checkout tests directory; the rest list a temporary repository",
+        5,
+        "reader",
+        "build_scratch lists the tests directory through source_tree.glob_outside_left_out (planted row _h_trace_tests); the other sites list a temporary repository the test built",
     ),
     "tests/integration/test_scratch_root_gate.py": (
         4,
@@ -736,19 +926,14 @@ _INVENTORY = {
         "globs a scratch directory the test made",
     ),
     "tests/integration/test_script_copy.py": (
-        2,
-        "unrouted",
-        "_consumer_modules rglobs the tests directory of the root it is given; _bytes snapshots a tree",
+        1,
+        "reader",
+        "_consumer_modules lists the tests directory through source_tree.glob_outside_left_out (planted row _h_consumer_seeds); the raw site snapshots a tree the test built",
     ),
     "tests/integration/test_stamp_conflicts.py": (
         1,
         "not-source",
         "snapshots a temporary project",
-    ),
-    "tests/integration/test_test_package_imports.py": (
-        3,
-        "unrouted",
-        "rglobs the checkout tests directory twice and lists import roots in _import_names",
     ),
     "tests/integration/test_tool_card_drift.py": (
         1,
@@ -771,9 +956,9 @@ _INVENTORY = {
         "freezes and thaws a render cache directory",
     ),
     "tests/source_tree.py": (
-        2,
+        3,
         "reader",
-        "python_files is the shared test-side walk and _is_project_head probes one base",
+        "python_files is the shared test-side walk, glob_outside_left_out is the shared lister and _is_project_head probes one base",
     ),
     "tests/integration/test_excluded_trees_walkers.py": (
         1,
@@ -781,35 +966,71 @@ _INVENTORY = {
         "lists the checkout to count the listing calls this table covers",
     ),
 }
-_KINDS = ("reader", "not-source", "unrouted")
+_KINDS = ("reader", "git-tracked", "not-source")
+
+
+def _is_listing_call(node):
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+        return False
+    func = node.func
+    receiver = func.value.id if isinstance(func.value, ast.Name) else None
+    if func.attr == "walk":
+        # Any receiver walks a tree except the ast module, whose walk visits nodes.
+        return receiver != "ast"
+    if receiver is not None and (receiver, func.attr) in _LISTING_FUNCTIONS:
+        return True
+    return func.attr in _LISTING_METHODS
+
+
+def _source_listing_sites(text, name="<source>"):
+    """(listing calls, import forms that hide one) in one Python source."""
+    tree = ast.parse(text, filename=name)
+    found = sum(1 for node in ast.walk(tree) if _is_listing_call(node))
+    hidden = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in _LISTING_MODULES:
+            names = sorted(
+                alias.name
+                for alias in node.names
+                if (node.module, alias.name) in _LISTING_FUNCTIONS
+            )
+            if names:
+                hidden.append(
+                    "%s:%d from %s import %s"
+                    % (name, node.lineno, node.module, ", ".join(names))
+                )
+        elif isinstance(node, ast.Import):
+            hidden.extend(
+                "%s:%d import %s as %s" % (name, node.lineno, alias.name, alias.asname)
+                for alias in node.names
+                if alias.name in _LISTING_MODULES and alias.asname
+            )
+    return found, hidden
 
 
 def _listing_sites(path):
     """The number of listing calls in one Python file."""
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    found = 0
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
-            continue
-        func = node.func
-        named = isinstance(func.value, ast.Name) and (
-            (func.value.id, func.attr) in _LISTING_FUNCTIONS
-        )
-        if named or func.attr in _LISTING_METHODS:
-            found += 1
-    return found
+    return _source_listing_sites(path.read_text(encoding="utf-8"), str(path))[0]
+
+
+def _hidden_listing_imports(path):
+    """Import forms in one file that would hide a listing call from the count."""
+    return _source_listing_sites(path.read_text(encoding="utf-8"), str(path))[1]
+
+
+def _inventory_files():
+    for top in _INVENTORY_TOPS:
+        for path in sorted((_ROOT / top).rglob("*.py")):
+            if not path.relative_to(_ROOT).as_posix().startswith(_INVENTORY_SKIPPED):
+                yield path
 
 
 def _inventory_scan():
     counts = {}
-    for top in _INVENTORY_TOPS:
-        for path in sorted((_ROOT / top).rglob("*.py")):
-            rel = path.relative_to(_ROOT).as_posix()
-            if rel.startswith(_INVENTORY_SKIPPED):
-                continue
-            sites = _listing_sites(path)
-            if sites:
-                counts[rel] = sites
+    for path in _inventory_files():
+        sites = _listing_sites(path)
+        if sites:
+            counts[path.relative_to(_ROOT).as_posix()] = sites
     return counts
 
 
@@ -817,6 +1038,37 @@ _TEMPLATE_ONLY = pytest.mark.skipif(
     not (_ROOT / "copier.yml").is_file(),
     reason="not a copier template — this is a generated project",
 )
+
+
+@pytest.mark.parametrize(
+    "text, calls, hidden",
+    [
+        ("import os\nos.walk('.')\n", 1, 0),
+        ("tree.walk()\nself.walk(x)\n", 2, 0),
+        ("import ast\nast.walk(tree)\n", 0, 0),
+        ("p.iterdir()\np.glob('*')\np.rglob('*')\n", 3, 0),
+        ("from os import walk\n", 0, 1),
+        ("from os import path, scandir\n", 0, 1),
+        ("from glob import glob\n", 0, 1),
+        ("import os as o\n", 0, 1),
+        ("import glob as g\n", 0, 1),
+        ("from os import path\nimport os\n", 0, 0),
+    ],
+)
+def test_the_listing_scan_counts_any_walk_and_refuses_hidden_imports(
+    text, calls, hidden
+):
+    found, forms = _source_listing_sites(text)
+    assert (found, len(forms)) == (calls, hidden)
+    assert all(form.startswith("<source>:") for form in forms), "a form names no line"
+
+
+@_TEMPLATE_ONLY
+def test_no_scanned_file_hides_a_listing_call_behind_an_import_form():
+    hidden = [
+        form for path in _inventory_files() for form in _hidden_listing_imports(path)
+    ]
+    assert not hidden, "an import form hides a listing call from the scan: %s" % hidden
 
 
 @_TEMPLATE_ONLY

@@ -15,6 +15,7 @@ import pytest
 
 import bounded_cache
 import optional_deps
+import source_tree
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -337,6 +338,16 @@ def _replace_row(text, path, new_row):
 # --- the gate -------------------------------------------------------------
 
 
+def _tests_files(root):
+    """Every file under the checkout *root* tests/, as sorted posix paths
+    relative to it."""
+    return sorted(
+        path.relative_to(root).as_posix()
+        for path in source_tree.glob_outside_left_out(root, root / "tests", "**/*")
+        if path.is_file()
+    )
+
+
 @pytest.fixture(scope="module")
 def copy_allowance_inputs():
     inventory = copier_inventory(_ROOT)
@@ -348,11 +359,7 @@ def copy_allowance_inputs():
         for path, condition in inventory["exclude_conditions"].items()
         if not condition
     ]
-    files = sorted(
-        path.relative_to(_ROOT).as_posix()
-        for path in (_ROOT / "tests").rglob("*")
-        if path.is_file()
-    )
+    files = _tests_files(_ROOT)
     modules = {"tests/" + key[0] for key in _COPY_EXEMPTIONS}
     return files, excludes, modules
 
