@@ -81,13 +81,26 @@ not the project's code, and nobody can fix it by editing the project.
   no gate, check_X included, and a build backend may still ship it.** The
   reporting project is that case. Declare only a tree you do not ship; no
   check refuses the other kind.
-- **Two kinds of listing do not ask the reader, and that is safe.** A
-  `git-tracked` listing asks git for what a commit carries, and the reader
-  accepts an entry only when git tracks nothing under it, so it cannot list a
-  declared tree; where there is no git work tree its fallback lists everything,
-  and the reader refuses every entry there too. A `not-source` listing reads a
-  fixture or a temporary tree, or the files of one named directory in a way
-  that cannot return a directory.
+- **Two kinds of listing do not ask the reader: one is safe, the other has a
+  limit.** A `git-tracked` listing asks git for what a commit carries, and the
+  reader accepts an entry only when git tracks nothing under it, so it cannot
+  list a declared tree; where there is no git work tree its fallback lists
+  everything, and the reader refuses every entry there too. A `not-source`
+  listing does not select files to judge as the project's source. It is one of
+  (a) a fixture, a temporary tree, a rendered project or process state; (b) the
+  entries of one directory the code names, not descended, read as data
+  (fragments, workflow files, modules by a name pattern); (c) a verification of
+  one named directory against a closed record (a lock, a fixed file set, a
+  naming rule every entry must meet), where leaving an entry out would hide a
+  stray, so it must not ask the reader. None of them asks the reader, so a tree
+  declared inside such a directory is still listed by it. That limit is
+  accepted because no such listing descends a code home (`src/`, `tests/`,
+  `scripts/`, `docs/`, `agents/`) to judge files, and a check of a closed
+  record that skipped an entry would stop catching a stray. The inventory scan
+  has a limit of its own: it reads call syntax, so it does not see a listing
+  reached through a function held as a value or bound under another name,
+  through `getattr`, through `importlib.resources`, or through a child
+  process such as `ls` or `find`.
 - **`check_X` already leaves a declared tree out.** `_spawn_roots` lists
   top-level names and `check_X` walks each root through `check_structure.walk`,
   which asks the reader: a spawn with no `env=` inside a declared tree is not
