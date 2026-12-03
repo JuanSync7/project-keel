@@ -11,7 +11,7 @@ tags: []
 summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
-updated: 2026-11-25
+updated: 2026-12-03
 visibility: internal
 canonical: true
 ---
@@ -158,6 +158,7 @@ through index links as well as the descriptive rosters.
 - [ADR-K-0027: a generated project's own code warns until a hard date, from a record that only shrinks](adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md)
 - [ADR-K-0028: a governed document names its format version as one family/n value, and check_A holds the set of versions it knows](adr/keel/K-0028-one-way-to-name-a-document-format-version.md)
 - [ADR-K-0029: a vault playbook copy is skipped by four jobs, keyed to the lock that records it and never to its folder](adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)
+- [ADR-K-0030: a declared git-ignored tree is left out of every walk, by one reader, and only while git ignores it](adr/keel/K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md)
 - [Template ADRs](adr/keel/README.md)
 
 ## Template maintainer records

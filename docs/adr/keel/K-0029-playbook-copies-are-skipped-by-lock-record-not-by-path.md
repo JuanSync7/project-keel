@@ -9,7 +9,7 @@ tags: [adr, gate, template, vault, playbooks]
 summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. The gates whose file selection was read still judge a copy their walk reaches, and the code-root gates never read playbooks/, so the copy inventory is what finds an unrecorded file there. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
 id: docs-adr-0029-playbook-copies-are-skipped-by-lock-record-not-by-path
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-03
 visibility: internal
 canonical: true
 ---
@@ -117,7 +117,7 @@ by hand escape every gate.
 
 ## Alternatives considered
 
-- **Skip `playbooks/` by path.** Rejected above: it hides a hand-dropped file.
+- **Skip `playbooks/` by path.** Rejected above: it hides a hand-dropped file. [ADR-K-0030](K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md) leaves a declared git-ignored tree out by path and refuses one git tracks, which is why it is not this skip.
 - **Skip nothing and fix copies.** A copy could not be fixed without breaking
   the lock; the vault would have to follow every keel rule.
 - **Exclude the folder from the walk.** The harm-stopping gates would stop

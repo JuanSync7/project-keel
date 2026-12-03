@@ -1,0 +1,101 @@
+---
+schema: keel-doc/1
+title: "ADR-K-0030: a declared git-ignored tree is left out of every walk, by one reader, and only while git ignores it"
+kind: adr
+layer: n/a
+status: proposed
+owner: TBD
+tags: [adr, gate, check-structure, excluded-trees, extension]
+summary: "config/project.json structure.excluded_trees maps a checkout-relative directory to a reason. One reader, scripts/changed_cache.py left_out_trees, answers for every walk of the source tree, and it refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank, whose shape is wrong or that names a file, and a refused entry leaves nothing out. A tree declared inside a package a project ships is read by no gate, check_X included. The key does not reach mypy or ruff. It narrows the accepted ADR-K-0014 rule that no key waives a template check, to a tree git does not carry; the owner decides at acceptance."
+id: docs-adr-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk
+created: 2026-12-03
+updated: 2026-12-03
+visibility: internal
+canonical: true
+---
+
+# ADR-K-0030: a declared git-ignored tree is left out of every walk
+
+**Status:** proposed. It edits no accepted ADR; it narrows one, as the
+section below says, and the owner decides that at acceptance. It reads its key
+through the one loader of [ADR-K-0022](K-0022-one-config-loader.md).
+
+## Context
+
+A vendored checkout or a build output can sit under a code home, git-ignored.
+A fresh clone lacks it, so one commit is green there; where the tree exists,
+the walks of the source tree read it and the same commit is red. The tree is
+not the project's code, and nobody can fix it by editing the project.
+
+## Decision
+
+- **The key maps a path to a reason.** `structure.excluded_trees` in
+  `config/project.json` is an object: each key a checkout-relative POSIX
+  directory, each value a non-blank reason. `{}` declares none. An absent key
+  declares no tree and writes nothing.
+- **One reader serves every walk.** `scripts/changed_cache.py`
+  `left_out_trees` returns the trees left out and the entries it refused,
+  asked once per walk, never once per directory. `check_structure.walk`, the
+  gate scripts that walk on their own and `tests/source_tree.py` ask it;
+  `tests/integration/test_excluded_trees_walkers.py` lists every directory
+  listing call under `scripts/` and `tests/` and names each as a reader, as
+  not a source walk, or as not yet routed.
+- **The reader refuses, and a refused entry leaves nothing out.** It refuses an
+  entry that git tracks anything at or under, that git does not ignore, whose
+  reason is blank, whose shape is wrong (a leading or trailing `/`, an empty,
+  `.` or `..` part, a path out of the checkout or through a symlink), or that
+  names a file and not a directory, and every entry in a checkout that is not a
+  git work tree. check_H reports each refusal. An allowlist that cannot be
+  built refuses every entry.
+
+## Relation to other decisions
+
+- **[ADR-K-0014](K-0014-project-owned-structure-checks.md) decision 4** says
+  there is no key that waives or downgrades a template check, and it rejects a
+  waiver list beside the project checks because a key that turns a check off
+  makes the gate mean something different in every project. This key does
+  neither of those things to a file git tracks or does not ignore: such a
+  file is always judged, and an entry that would hide one is refused. It does
+  leave out a directory that git does not carry, which K-0014 did not consider.
+  K-0014 is not edited; this ADR narrows its sentence to files git tracks or
+  does not ignore, and the owner decides at acceptance whether that is the
+  reading K-0014 meant.
+- **[ADR-K-0029](K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)**
+  rejects skipping a folder by its path, because a file dropped in by hand then
+  escapes every gate. This key is keyed to a declaration git checks on each
+  walk: a tree git tracks anything in is judged again, so a hand-dropped
+  tracked file is not hidden.
+- **[ADR-K-0027](K-0027-a-project-s-own-code-warns-until-a-hard-date.md)**
+  gives a project's own code a warning period. A declared tree is not the
+  project's code, so it has no period and no finding.
+
+## Consequences
+
+- **Main risk: a tree declared inside a package the project ships is read by
+  no gate, check_X included, and a build backend may still ship it.** The
+  reporting project is that case. Declare only a tree you do not ship; no
+  check refuses the other kind.
+- **The key does not reach the type check or the linter.** mypy reads its own
+  `files`, `exclude` and `follow_imports`; check_M reports nothing for them.
+  Ruff skips a git-ignored path by its own default. A project sets mypy's keys
+  itself.
+- **Each walk asks git twice.** One run measured 268 git children over 134
+  walks, about 14.0 s against 12.9 s without.
+- A refused entry is an error in check_H and leaves nothing out, so a typo
+  fails loud and does not hide a tree.
+
+## Alternatives considered
+
+- **Walkers list the files git tracks.** The walks would then agree with git
+  by construction and need no key. Queued for the owner: it changes what every
+  gate reads and how an untracked new file is judged before its first add.
+- **Lint and type scope read the same list.** Mypy and ruff would then agree
+  with the walks. Queued for the owner with the item above.
+- **Add the tree's name to `IGNORE_DIRS`.** Rejected. It matches a name at any
+  depth, so a tracked directory with the same name elsewhere would go
+  unjudged, and nothing would check that git ignores it.
+
+## Scope cuts
+
+- No mypy or ruff setting is derived from the key.
+- A tree declared inside a shipped package is not refused.
