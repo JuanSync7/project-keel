@@ -392,6 +392,7 @@ _ROOT_CONFIG_FIRST = [
     ("jobs/declare_no_app.py", []),
     ("jobs/restamp_docs.py", []),
     ("jobs/stamp_docs.py", []),
+    ("jobs/rebuild_index.py", []),
     # The subcommand comes first and the root after it; "{root}" is where the
     # case puts the invalid root.
     ("playbook_copies.py", ["check", "--config", "--root", "{root}"]),

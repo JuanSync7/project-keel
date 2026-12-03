@@ -413,18 +413,21 @@ def rel(p: str) -> str:
 
 
 def walk(root):
-    cache = _loop_cache_path(_checkout_of(root))
-    if cache and os.path.realpath(root) == cache:
+    """os.walk of *root* that never enters an IGNORE_DIRS directory nor one of
+    the directories the checkout leaves out (changed_cache.left_out_trees: the
+    loop cache, and each structure.excluded_trees entry git ignores and does
+    not track). Asked once per walk, never once per directory."""
+    left_out = _left_out_dirs(_checkout_of(root))
+    if os.path.realpath(root) in left_out:
         return
+    names = {os.path.basename(path) for path in left_out}
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [
             d
             for d in dirnames
             if d not in IGNORE_DIRS
             and not (
-                cache
-                and d == os.path.basename(cache)
-                and os.path.realpath(os.path.join(dirpath, d)) == cache
+                d in names and os.path.realpath(os.path.join(dirpath, d)) in left_out
             )
         ]
         yield dirpath, dirnames, filenames
@@ -439,30 +442,39 @@ def _checkout_of(root):
     real = os.path.realpath(root)
     # One conditional expression, not two returns: tests/root_config_cli.py
     # merges its branches, and two differing returns leave the loader read in
-    # _loop_cache_path unresolved (test_exit_codes_cli fails at that line).
+    # _left_out_dirs unresolved (test_exit_codes_cli fails at that line).
     return ROOT if real == home or real.startswith(home + os.sep) else root
 
 
-def _loop_cache_path(checkout):
-    """The validated loop cache of *checkout* to leave outside structural
-    walks, if its manifest declares one."""
+def _left_out_dirs(checkout):
+    """The absolute directories of *checkout* every walk leaves outside it, as
+    changed_cache.left_out_trees names them; () for a manifest it cannot read
+    (run_checks on that tree reports it)."""
     if checkout == ROOT:
         manifest = _read_json_config(os.path.join("config", "project.json"))
     else:
         try:
             manifest = config_loader.read(checkout)
         except config_loader.ConfigError:  # noqa: DROP001 -- a walk needs only what to leave out; run_checks on that tree reports its manifest
-            return None
-    if (
-        not isinstance(manifest, dict)
-        or not isinstance(manifest.get("tests"), dict)
-        or "cache_dir" not in manifest["tests"]
-    ):
-        return None
-    try:
-        return changed_cache.cache_shape(checkout, manifest)
-    except (config_loader.ConfigError, ValueError):  # noqa: DROP001 -- check_H reports the refusal; invalid paths must stay visible to walkers
-        return None
+            return ()
+    if not isinstance(manifest, dict):
+        return ()
+    return changed_cache.left_out_trees(checkout, manifest).dirs
+
+
+def _entries(path):
+    """os.listdir(*path*) without the entries that are a left-out directory of
+    the checkout (_left_out_dirs): a listing that feeds a judgement of the
+    tree's members must not name what its walk never enters."""
+    names = os.listdir(path)
+    left_out = _left_out_dirs(_checkout_of(path))
+    if not left_out:
+        return names
+    return [
+        name
+        for name in names
+        if os.path.realpath(os.path.join(path, name)) not in left_out
+    ]
 
 
 # --- reading the files the gate is KEYED ON -----------------------------------
@@ -1167,7 +1179,7 @@ def check_B():
             )
         else:
             _require_labels(d, shown=_shown(d))
-    for name in sorted(os.listdir(ROOT)):
+    for name in sorted(_entries(ROOT)):
         full = os.path.join(ROOT, name)
         if name.startswith(".") or name in IGNORE_DIRS or not os.path.isdir(full):
             continue  # hidden (section 5), tool dirs, files and dangling links
@@ -1867,7 +1879,7 @@ def check_G():
     for s in existing:
         spec_to_agents[s] = set(_tool_used_by(os.path.join(tools_dir, s + ".tool.md")))
     agent_to_specs = {}
-    for name in sorted(os.listdir(agents_dir)):
+    for name in sorted(_entries(agents_dir)):
         man = os.path.join(agents_dir, name, "tools.md")
         if name == "tools" or not os.path.isfile(man):
             continue
@@ -1903,13 +1915,14 @@ def _requires_python():
 
 
 def _subdirs(relpath):
-    """Immediate sub-directory names under ROOT/relpath, minus IGNORE_DIRS."""
+    """Immediate sub-directory names under ROOT/relpath, minus IGNORE_DIRS and
+    the directories the checkout leaves out (a declared tree can sit here)."""
     base = os.path.join(ROOT, relpath)
     if not os.path.isdir(base):
         return []
     return [
         name
-        for name in sorted(os.listdir(base))
+        for name in sorted(_entries(base))
         if name not in IGNORE_DIRS and os.path.isdir(os.path.join(base, name))
     ]
 
@@ -2026,6 +2039,15 @@ def check_H():
                 "config/project.json: tests.cache_dir refused (%s) -- choose a confined checkout-relative directory"
                 % _shown(str(exc))
             )
+    # What every walk leaves out is one function's answer; a refused entry is
+    # left out of nothing, so the tree it names is judged until the entry is
+    # fixed or removed.
+    for entry, why in changed_cache.left_out_trees(ROOT, manifest).refused:
+        err(
+            "config/project.json: structure.excluded_trees entry %s refused (%s) -- "
+            "name a checkout-relative directory git ignores and tracks nothing "
+            "under, with a reason, or remove the entry" % (_quoted(entry), _shown(why))
+        )
 
     backend = _expect(layers.get("backend"), dict, "layers.backend", {})
     bpath = backend.get("path")
@@ -2314,12 +2336,12 @@ def _local_top_names():
     """Top-level import names that resolve to a local package (repo-root dirs +
     src/ subdirs). A relative import is always local and never listed here."""
     tops = set()
-    for name in os.listdir(ROOT):
+    for name in _entries(ROOT):
         if os.path.isdir(os.path.join(ROOT, name)):
             tops.add(name)
     srcdir = os.path.join(ROOT, "src")
     if os.path.isdir(srcdir):
-        for name in os.listdir(srcdir):
+        for name in _entries(srcdir):
             if os.path.isdir(os.path.join(srcdir, name)):
                 tops.add(name)
     return tops
@@ -5477,7 +5499,7 @@ def check_S():
             continue
         headed.add(rel(full))
         members = _roster_members(
-            os.listdir(dirpath), lambda n, d=dirpath: os.path.isdir(os.path.join(d, n))
+            _entries(dirpath), lambda n, d=dirpath: os.path.isdir(os.path.join(d, n))
         )
         for m in _roster_findings(rel(full), text, members):
             err(m)
@@ -8193,7 +8215,8 @@ def spawn_left_out_folder(relpath):
     "tests", and no deeper folder may be named in IGNORE_DIRS (a hidden folder
     below the top level is entered). Pure: it neither looks at the disk, which
     is where _spawn_roots also refuses a link or a non-directory, nor at the
-    loop cache walk() leaves out, which the manifest declares."""
+    left-out directories walk() skips, which the manifest declares (a declared
+    tree is a path, so this name rule never names one)."""
     for index, part in enumerate(relpath.split("/")[:-1]):
         if part in IGNORE_DIRS or (
             index == 0 and (part.startswith(".") or part == "tests")

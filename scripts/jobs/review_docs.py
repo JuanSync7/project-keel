@@ -270,8 +270,8 @@ def collect(root):
     `updated:`. `last_commit` is the ISO author date of the file's newest commit
     (None for a file never committed); `modified` says the working tree differs
     from HEAD. A document the gate's walk leaves out, a file under the declared
-    `tests.cache_dir` (scripts/changed_cache.py `walk_leave_out`), has no record,
-    since git lists a cache that is not ignored and the gate never judges it.
+    `tests.cache_dir` or a `structure.excluded_trees` entry (scripts/changed_cache.py
+    `left_out_trees`), has no record, since git lists a cache that is not ignored and the gate never judges it.
     Returns None when there is no git repository to ask. Raises
     config_loader.ConfigError when the manifest exists and cannot be read; the
     callers' main wrappers (review_docs, audit_project, restamp_docs) report it."""
@@ -286,7 +286,7 @@ def collect(root):
         modified = modified_paths(root)
         if modified is None:
             return None  # git listed the files but would not say what changed
-    leave_out = changed_cache.walk_leave_out(root)
+    leave_out = changed_cache.left_out_trees(root).dirs
     records = []
     for relpath in sorted(tracked):
         if corpus_level.is_left_out(root, relpath, leave_out):
@@ -369,6 +369,25 @@ _SKIP_DIRS = {
 }
 
 
+def _walked(root):
+    """os.walk of *root* with each directory's names sorted, never entering a
+    _SKIP_DIRS directory, a hidden one, or one the checkout leaves out
+    (scripts/changed_cache.py `left_out_trees`, asked once per walk): the one
+    walk the document readers below share."""
+    left_out = changed_cache.left_out_trees(root).dirs
+    if os.path.realpath(root) in left_out:
+        return
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in _SKIP_DIRS
+            and not d.startswith(".")
+            and not corpus_level.is_leave_out_dir(os.path.join(dirpath, d), left_out)
+        )
+        yield dirpath, dirnames, filenames
+
+
 def unresolved_mentions(root):
     """[(relpath, lineno, mention)] for every backticked span in a Markdown file
     that looks like a repository path (a slash, or a .py/.md suffix) yet names no
@@ -376,10 +395,7 @@ def unresolved_mentions(root):
     basename used as a noun (`check_structure.py`) is prose the graph cannot
     follow, not an error."""
     out = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
-        )
+    for dirpath, _dirnames, filenames in _walked(root):
         for name in sorted(filenames):
             if not name.endswith(".md"):
                 continue
@@ -811,10 +827,7 @@ def shipped_markdown(root, history_paths):
     *history_paths*, sorted; a symlink and an unreadable file are left out, as
     unresolved_mentions leaves them."""
     out = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
-        )
+    for dirpath, _dirnames, filenames in _walked(root):
         for name in sorted(filenames):
             if not name.endswith((".md", ".md" + _TWIN)):
                 continue
@@ -855,10 +868,7 @@ def roster_rows(root):
     table: the facts the doc reviewer judges (is the `Not for` cell true?). The
     table is the first pipe table under the heading, before the next `## `."""
     out = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(
-            d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")
-        )
+    for dirpath, _dirnames, filenames in _walked(root):
         if "README.md" not in filenames:
             continue
         full = os.path.join(dirpath, "README.md")

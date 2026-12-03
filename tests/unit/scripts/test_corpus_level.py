@@ -429,17 +429,43 @@ def test_walk_markdown_leaves_out_the_one_directory_it_is_told_to(tmp_path):
     (tmp_path / "pkg" / "cache").mkdir(parents=True)
     (tmp_path / "pkg" / "cache" / "b.md").write_text("x")
     (tmp_path / "c.md").write_text("x")
-    leave_out = os.path.realpath(str(tmp_path / "cache"))
+    leave_out = (os.path.realpath(str(tmp_path / "cache")),)
 
     walked = sorted(corpus_level.walk_markdown(str(tmp_path), (".md",), leave_out))
 
     assert walked == ["c.md", "pkg/cache/b.md"]
-    assert corpus_level.walk_markdown(str(tmp_path), (".md",), None) != walked
+    assert corpus_level.walk_markdown(str(tmp_path), (".md",), ()) != walked
+
+
+def test_walk_markdown_leaves_out_every_directory_it_is_told_to(tmp_path):
+    for rel in ("one/a.md", "two/b.md", "keep/c.md"):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+    leave_out = tuple(os.path.realpath(str(tmp_path / n)) for n in ("one", "two"))
+
+    walked = corpus_level.walk_markdown(str(tmp_path), (".md",), leave_out)
+
+    assert walked == ["keep/c.md"]
+
+
+@pytest.mark.parametrize("call", ["walk_markdown", "is_left_out", "is_leave_out_dir"])
+def test_a_bare_string_is_refused_as_the_collection_it_is_not(tmp_path, call):
+    """`in` on a string is a substring test, which would leave out the wrong
+    directories without a word."""
+    leave_out = os.path.realpath(str(tmp_path))
+    args = {
+        "walk_markdown": (str(tmp_path), (".md",), leave_out),
+        "is_left_out": (str(tmp_path), "a.md", leave_out),
+        "is_leave_out_dir": (str(tmp_path), leave_out),
+    }[call]
+    with pytest.raises(TypeError):
+        getattr(corpus_level, call)(*args)
 
 
 def test_walk_markdown_of_the_left_out_directory_itself_lists_nothing(tmp_path):
     (tmp_path / "a.md").write_text("x")
-    leave_out = os.path.realpath(str(tmp_path))
+    leave_out = (os.path.realpath(str(tmp_path)),)
 
     assert corpus_level.walk_markdown(str(tmp_path), (".md",), leave_out) == []
 
@@ -449,7 +475,7 @@ def _cache_tree(tmp_path):
         path = tmp_path / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("x\n", encoding="utf-8")
-    return os.path.realpath(str(tmp_path / "loop-cache"))
+    return (os.path.realpath(str(tmp_path / "loop-cache")),)
 
 
 def test_is_left_out_agrees_with_what_walk_markdown_lists(tmp_path):
@@ -468,7 +494,7 @@ def test_is_left_out_agrees_with_what_walk_markdown_lists(tmp_path):
 
 def test_is_left_out_is_false_with_nothing_declared(tmp_path):
     _cache_tree(tmp_path)
-    assert corpus_level.is_left_out(str(tmp_path), "loop-cache/a.md", None) is False
+    assert corpus_level.is_left_out(str(tmp_path), "loop-cache/a.md", ()) is False
 
 
 def test_is_left_out_follows_a_link_to_the_cache_by_real_path(tmp_path):
@@ -482,7 +508,7 @@ def test_is_left_out_follows_a_link_to_the_cache_by_real_path(tmp_path):
 
 def test_is_left_out_is_true_for_everything_when_the_root_is_the_cache(tmp_path):
     leave_out = _cache_tree(tmp_path)
-    assert corpus_level.is_left_out(leave_out, "a.md", leave_out) is True
+    assert corpus_level.is_left_out(leave_out[0], "a.md", leave_out) is True
 
 
 @pytest.mark.parametrize(

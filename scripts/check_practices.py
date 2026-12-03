@@ -17,6 +17,7 @@ import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
@@ -65,9 +66,18 @@ def _rel(path):
 
 def _py_files(base):
     out = []
+    # The trees the checkout declares left out (changed_cache.left_out_trees),
+    # asked once per walk, as check_structure's walk leaves them out.
+    left_out = changed_cache.left_out_trees(ROOT).dirs
+    if os.path.realpath(base) in left_out:
+        return out
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [
-            d for d in dirnames if d not in IGNORE_DIRS and not d.startswith(".")
+            d
+            for d in dirnames
+            if d not in IGNORE_DIRS
+            and not d.startswith(".")
+            and os.path.realpath(os.path.join(dirpath, d)) not in left_out
         ]
         # Stays INSIDE the walk loop: hoisting it out would drop the prune above.
         out.extend(os.path.join(dirpath, fn) for fn in filenames if fn.endswith(".py"))

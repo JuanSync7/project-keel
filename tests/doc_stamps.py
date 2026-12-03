@@ -22,8 +22,7 @@ def newest_stamp(root):
     """The latest ISO `updated:` of any Markdown file under *root*, as a date.
     Raises when there is none: a template with no stamps cannot test stamping."""
     newest = None
-    for dirpath, dirnames, filenames in os.walk(str(root)):
-        dirnames[:] = [d for d in dirnames if d not in check_structure.IGNORE_DIRS]
+    for dirpath, _dirnames, filenames in check_structure.walk(str(root)):
         for name in filenames:
             if not name.endswith(".md"):
                 continue

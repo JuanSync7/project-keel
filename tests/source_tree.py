@@ -19,6 +19,7 @@ _SCRIPTS = os.path.join(_ROOT, "scripts")
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
 import playbook_lock  # noqa: E402
@@ -211,9 +212,18 @@ def _is_project_head(root, search_roots, head):
             return True
         if os.path.isdir(base) and head not in cs.IGNORE_DIRS:
             # Namespace directories lack initializers; use the same exclusions
-            # as python_files so vendored code cannot establish ownership.
-            for _dirpath, dirnames, filenames in os.walk(base, onerror=unreadable):
-                dirnames[:] = [d for d in dirnames if d not in cs.IGNORE_DIRS]
+            # as python_files so vendored code cannot establish ownership: the
+            # fixed names, and the trees the checkout declares left out.
+            left_out = changed_cache.left_out_trees(str(root)).dirs
+            if os.path.realpath(base) in left_out:
+                continue
+            for dirpath, dirnames, filenames in os.walk(base, onerror=unreadable):
+                dirnames[:] = [
+                    d
+                    for d in dirnames
+                    if d not in cs.IGNORE_DIRS
+                    and os.path.realpath(os.path.join(dirpath, d)) not in left_out
+                ]
                 if any(name.endswith(_PY) for name in filenames):
                     return True
     return False

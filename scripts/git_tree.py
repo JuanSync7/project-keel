@@ -2,7 +2,7 @@
 title: git_tree — what git lists, and a digest of it
 kind: script
 layer: n/a
-summary: The one definition of "what git lists" in a work tree. tree_snapshot records HEAD's commit and branch. It records the index entries of paths `git status` lists, alongside their status, working content and mode, and nested repository identity. changed_paths returns its sorted path keys without tree-identity keys. snapshot_changes names differences between snapshots with paths and readable identity labels. snapshot_digest reduces the whole snapshot to one `sha256:` value over its canonical JSON. candidate_files lists what a commit could carry (every tracked or staged path and every untracked path git does not ignore, sorted), the one definition of that set, and staged_blob gives the bytes the index holds for one path, or None for no entry, a submodule or a symlink, whose blob is its target's path and not file content. staged_paths lists what the index stages for the next commit, deletions left out as pre-commit leaves them out, and with repo_context=True reads the index a hook's GIT_INDEX_FILE names. is_ignored answers whether git would list a path that may not exist yet, tracked answers which of the given paths git tracks, and head_commit names HEAD's sha or None when there is no commit. in_head says whether HEAD's commit holds a path, so a file deleted from the work tree or the index still counts as committed. log_commits lists the commits `git log` walks for a list of options, so a scan of that range can tell it walked none. A git command that does not answer has three causes, and only two of them mean "no git": NoGitError is raised when git is not installed (the spawn finds no program) or when no repository exists at or above the directory, and GitFailedError, which is not a NoGitError, when git ran and failed for any other reason or could not be started, carrying git's exit status and its stderr cut to STDERR_MAX characters. git exits 128 for "not a git repository" and for a repository it cannot read alike, so the two are told apart on disk, never by the text of stderr: inside_a_repository walks up from the directory for a `.git` entry and stops where git's own discovery stops (a directory GIT_CEILING_DIRECTORIES names, and a filesystem boundary). A caller that treats NoGitError as "nothing is tracked here" must let GitFailedError stop it: an unreadable repository is unknown, not absent. through_symlink names the project-relative paths that reach their file through a symlink, which needs no git and lets a caller reject every symlink, including internal ones. git runs with the allowlisted environment from scripts/child_env.py, git's repository context left out except where staged_paths is asked for it, and with the developer's global excludes file switched off. Stdlib and 3.6-safe, so scripts/gate_evidence.py can import it under the old interpreter. It decides nothing about which gates run or pass (scripts/run_make_target.py and scripts/gate_evidence.py do), and it writes nothing. confined_path resolves targets and every existing parent with lstat/readlink, permits internal symlinks and missing destinations, and raises PathEscape for escapes, loops or unreadable ancestors. It judges the path at call time; a link swapped before the write is not caught.
+summary: The one definition of "what git lists" in a work tree. tree_snapshot records HEAD's commit and branch. It records the index entries of paths `git status` lists, alongside their status, working content and mode, and nested repository identity. changed_paths returns its sorted path keys without tree-identity keys. snapshot_changes names differences between snapshots with paths and readable identity labels. snapshot_digest reduces the whole snapshot to one `sha256:` value over its canonical JSON. candidate_files lists what a commit could carry (every tracked or staged path and every untracked path git does not ignore, sorted), the one definition of that set, and staged_blob gives the bytes the index holds for one path, or None for no entry, a submodule or a symlink, whose blob is its target's path and not file content. tracked_at_or_under and ignored_among answer, for a list of paths in one git child each, which hold a tracked file at or under them and which git ignores (a name ending in `/` asked as a directory). staged_paths lists what the index stages for the next commit, deletions left out as pre-commit leaves them out, and with repo_context=True reads the index a hook's GIT_INDEX_FILE names. is_ignored answers whether git would list a path that may not exist yet, tracked answers which of the given paths git tracks, and head_commit names HEAD's sha or None when there is no commit. in_head says whether HEAD's commit holds a path, so a file deleted from the work tree or the index still counts as committed. log_commits lists the commits `git log` walks for a list of options, so a scan of that range can tell it walked none. A git command that does not answer has three causes, and only two of them mean "no git": NoGitError is raised when git is not installed (the spawn finds no program) or when no repository exists at or above the directory, and GitFailedError, which is not a NoGitError, when git ran and failed for any other reason or could not be started, carrying git's exit status and its stderr cut to STDERR_MAX characters. git exits 128 for "not a git repository" and for a repository it cannot read alike, so the two are told apart on disk, never by the text of stderr: inside_a_repository walks up from the directory for a `.git` entry and stops where git's own discovery stops (a directory GIT_CEILING_DIRECTORIES names, and a filesystem boundary). A caller that treats NoGitError as "nothing is tracked here" must let GitFailedError stop it: an unreadable repository is unknown, not absent. through_symlink names the project-relative paths that reach their file through a symlink, which needs no git and lets a caller reject every symlink, including internal ones. git runs with the allowlisted environment from scripts/child_env.py, git's repository context left out except where staged_paths is asked for it, and with the developer's global excludes file switched off. Stdlib and 3.6-safe, so scripts/gate_evidence.py can import it under the old interpreter. It decides nothing about which gates run or pass (scripts/run_make_target.py and scripts/gate_evidence.py do), and it writes nothing. confined_path resolves targets and every existing parent with lstat/readlink, permits internal symlinks and missing destinations, and raises PathEscape for escapes, loops or unreadable ancestors. It judges the path at call time; a link swapped before the write is not caught.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -32,6 +32,7 @@ __all__ = [
     "changed_paths",
     "confined_path",
     "head_commit",
+    "ignored_among",
     "in_head",
     "inside_a_repository",
     "is_ignored",
@@ -42,6 +43,7 @@ __all__ = [
     "staged_paths",
     "through_symlink",
     "tracked",
+    "tracked_at_or_under",
     "tree_snapshot",
 ]
 
@@ -175,7 +177,7 @@ def inside_a_repository(root, env=None):
         current = parent
 
 
-def _run(root, argv, *, repo_context=False):
+def _run(root, argv, *, repo_context=False, stdin=None):
     # The developer's global excludes file is ignored ON PURPOSE: a stray file a
     # personal ignore hides is still a change this machine's checkout would carry.
     # The keyword is passed only when set, so a caller that patches
@@ -188,6 +190,7 @@ def _run(root, argv, *, repo_context=False):
         return subprocess.run(  # noqa: S603 — argv list, never a shell string
             ["git", "-c", "core.excludesFile=" + os.devnull] + list(argv),
             cwd=root,
+            input=stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
@@ -444,6 +447,46 @@ def tracked(root, rels):
     raw = _git(root, "--literal-pathspecs", "ls-files", "-z", "--", *rels)
     listed = set(raw.decode("utf-8", "surrogateescape").split("\0"))
     return {rel for rel in rels if rel in listed}
+
+
+def tracked_at_or_under(root, rels):
+    """The set of the *root*-relative paths *rels* that git tracks something at
+    or under: the path itself when it is a tracked file, or any tracked file
+    below it when it is a directory. One `git ls-files` answers for every
+    name, however many there are, and each name is matched literally. An
+    untracked, ignored or absent path is not in the set. Raises NoGitError when
+    there is no git or no repository, and GitFailedError when git ran and
+    failed for another reason."""
+    rels = list(rels)
+    if not rels:
+        return set()
+    raw = _git(root, "--literal-pathspecs", "ls-files", "-z", "--", *rels)
+    listed = [p for p in raw.decode("utf-8", "surrogateescape").split("\0") if p]
+    return {
+        rel
+        for rel in rels
+        if any(path == rel or path.startswith(rel + "/") for path in listed)
+    }
+
+
+def ignored_among(root, rels):
+    """The set of the repo-relative paths *rels* that git ignores, asked once
+    for all of them: the answer `is_ignored` gives one path at a time, and
+    spelled as it takes it (a name ending in `/` is asked as a directory, so a
+    directory pattern matches an absent one). A tracked path is never ignored.
+    Raises NoGitError when there is no git or no repository, and
+    GitFailedError when git ran and failed for another reason."""
+    rels = list(rels)
+    if not rels:
+        return set()
+    stdin = "".join(rel + "\0" for rel in rels).encode("utf-8", "surrogateescape")
+    proc = _run(root, ("check-ignore", "-z", "--stdin"), stdin=stdin)
+    # Exit 0: at least one path is ignored; 1: none is. Anything else is git
+    # failing, which must not read as "nothing is ignored".
+    if proc.returncode not in (0, 1):
+        raise _failed(proc, root)
+    answered = proc.stdout.decode("utf-8", "surrogateescape").split("\0")
+    return {rel for rel in rels if rel in set(answered)}
 
 
 def head_commit(root):

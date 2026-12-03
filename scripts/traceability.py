@@ -15,6 +15,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+import changed_cache
 import check_structure as cs
 import pytest_markers
 
@@ -502,7 +503,8 @@ def _files_under(
     same directory is an alias of a file the walk already reads and is left
     out; one that resolves anywhere else raises TraceError, as does a missing
     directory. A directory below *base* for which *enters*(path, rel) is false
-    is not walked."""
+    is not walked, and neither is a directory the checkout leaves out
+    (scripts/changed_cache.py `left_out_trees`)."""
     top = os.path.join(root, *base.split("/"))
     if not os.path.isdir(top):
         raise TraceError("%s %r is not a directory" % (_key(key), base))
@@ -520,12 +522,18 @@ def _files_under(
         return True
 
     out = []
+    # The trees the checkout declares left out are not this project's files:
+    # asked once, and never walked into, as check_structure's walk does.
+    left_out = changed_cache.left_out_trees(root).dirs
+    if real_top in left_out:
+        return out
     for folder, dirs, files in os.walk(top):
         rel_dir = os.path.relpath(folder, root).replace(os.sep, "/")
         dirs[:] = sorted(
             d
             for d in dirs
-            if not alias(os.path.join(folder, d), rel_dir + "/" + d)
+            if os.path.realpath(os.path.join(folder, d)) not in left_out
+            and not alias(os.path.join(folder, d), rel_dir + "/" + d)
             and (enters is None or enters(os.path.join(folder, d), rel_dir + "/" + d))
         )
         for name in sorted(files):

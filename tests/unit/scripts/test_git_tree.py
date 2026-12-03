@@ -684,3 +684,45 @@ def test_tracked_names_only_the_given_paths_git_tracks(repo, tmp_path):
     lone.mkdir()
     with pytest.raises(git_tree.NoGitError):
         git_tree.tracked(str(lone), ["x.txt"])
+
+
+def test_tracked_at_or_under_matches_a_file_or_anything_below_a_directory(
+    repo, tmp_path
+):
+    """The path itself tracked, or any tracked file below it, counts; a prefix
+    that is only a name prefix (`tracked` against tracked.txt), an untracked,
+    an absent path and a pathspec character do not."""
+    (repo / "dir").mkdir()
+    (repo / "dir/kept.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "dir/kept.py"],
+        cwd=str(repo),
+        check=True,
+        env=hermetic_git.git_env(str(repo)),
+    )
+    asked = ["dir", "tracked.txt", "tracked", "gone", "*", "dir/kept.py"]
+    assert git_tree.tracked_at_or_under(str(repo), asked) == {
+        "dir",
+        "tracked.txt",
+        "dir/kept.py",
+    }
+    assert git_tree.tracked_at_or_under(str(repo), []) == set()
+    lone = tmp_path / "lone2"
+    lone.mkdir()
+    with pytest.raises(git_tree.NoGitError):
+        git_tree.tracked_at_or_under(str(lone), ["x"])
+
+
+def test_ignored_among_asks_once_and_reads_a_name_with_a_slash_as_a_directory(
+    repo, tmp_path
+):
+    (repo / ".gitignore").write_text("vendor/\nout.txt\n", encoding="utf-8")
+    asked = ["vendor/", "out.txt", "tracked.txt", "other/"]
+    # `vendor` without the slash is not a directory to git while it is absent.
+    assert git_tree.ignored_among(str(repo), asked) == {"vendor/", "out.txt"}
+    assert git_tree.ignored_among(str(repo), ["vendor"]) == set()
+    assert git_tree.ignored_among(str(repo), []) == set()
+    lone = tmp_path / "lone3"
+    lone.mkdir()
+    with pytest.raises(git_tree.NoGitError):
+        git_tree.ignored_among(str(lone), ["x/"])

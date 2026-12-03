@@ -170,6 +170,26 @@ _READERS = (
         ),
     ),
     (
+        "scripts/check_generic.py",
+        "scan",
+        (),
+        (
+            0,
+            "generic-solution: no hardcoded answer keys found.  (advisory)\n",
+            "",
+        ),
+    ),
+    (
+        "scripts/jobs/rebuild_index.py",
+        "index",
+        (),
+        (
+            0,
+            "# Doc index\n\n\n",
+            "",
+        ),
+    ),
+    (
         "scripts/check_structure.py",
         "gate",
         ("--root", "."),

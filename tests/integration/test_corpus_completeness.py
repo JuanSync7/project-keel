@@ -34,8 +34,7 @@ def _disk_modules():
         base = _ROOT / croot
         if not base.is_dir():
             continue
-        for dirpath, dirnames, filenames in os.walk(str(base)):
-            dirnames[:] = [d for d in dirnames if d not in cs.IGNORE_DIRS]
+        for dirpath, _dirnames, filenames in cs.walk(str(base)):
             for f in filenames:
                 if f.endswith(".py"):
                     out.add(os.path.relpath(os.path.join(dirpath, f), str(_ROOT)))

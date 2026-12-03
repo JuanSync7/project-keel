@@ -46,11 +46,16 @@ def _modules_proved_here() -> set[str]:
         base = _ROOT / wroot
         if not base.is_dir():
             continue
-        for path in base.rglob("*.py"):
-            # Relative parts: a checkout that sits under a directory named `venv` or
-            # `build` must not hide every writer from this scan.
-            if any(p in cs.IGNORE_DIRS for p in path.relative_to(_ROOT).parts):
-                continue
+        # The gate's own walk: the fixed IGNORE_DIRS names by relative path (a
+        # checkout under a directory named `venv` or `build` hides no writer)
+        # and the trees the checkout declares left out.
+        paths = [
+            Path(dirpath) / name
+            for dirpath, _dirnames, filenames in cs.walk(str(base))
+            for name in filenames
+            if name.endswith(".py")
+        ]
+        for path in paths:
             try:
                 doc = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8-sig")))
             except (OSError, SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not read or parse has no header to judge

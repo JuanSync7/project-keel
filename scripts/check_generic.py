@@ -17,7 +17,9 @@ import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-from exit_codes import ExitCode, finish  # noqa: E402
+import changed_cache  # noqa: E402
+import config_loader  # noqa: E402
+from exit_codes import ExitCode, finish, report  # noqa: E402
 
 # Directories we never descend into.
 IGNORE_DIRS = {
@@ -147,9 +149,18 @@ def _rel(path):
 
 def _py_files(base):
     out = []
+    # The trees the checkout declares left out (changed_cache.left_out_trees),
+    # asked once per walk, as check_structure's walk leaves them out.
+    left_out = changed_cache.left_out_trees(ROOT).dirs
+    if os.path.realpath(base) in left_out:
+        return out
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [
-            d for d in dirnames if d not in IGNORE_DIRS and not d.startswith(".")
+            d
+            for d in dirnames
+            if d not in IGNORE_DIRS
+            and not d.startswith(".")
+            and os.path.realpath(os.path.join(dirpath, d)) not in left_out
         ]
         # Stays INSIDE the walk loop: hoisting it out would drop the prune above.
         out.extend(os.path.join(dirpath, fn) for fn in filenames if fn.endswith(".py"))
@@ -374,7 +385,15 @@ def main(argv=None):
         "numbers (noisier; not wired into any make target)",
     )
     args = ap.parse_args(argv)
-    findings, suppressed, empty_pragmas = find(strict=args.strict)
+    try:
+        findings, suppressed, empty_pragmas = find(strict=args.strict)
+    except config_loader.ConfigError as exc:
+        return report(
+            ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+            "generic-solution: refused before any file was scanned",
+            str(exc),
+            "correct the config file it names, then run `make advise` again",
+        )
 
     if args.json:
         json.dump(findings, sys.stdout, indent=2, sort_keys=True)

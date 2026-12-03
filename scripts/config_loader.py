@@ -1795,6 +1795,16 @@ KEYS = tuple(
                 accepts=(_at_least_one, "a value >= 1"),
             ),
             _row(
+                ("structure", "excluded_trees"),
+                "object",
+                {},
+                "each checkout-relative git-ignored directory, such as a vendored "
+                "checkout or a build output under a code home, that every walk of "
+                "the source tree leaves out, mapped to the reason; check_H refuses "
+                "an entry git tracks or does not ignore, or whose shape is wrong, "
+                "and a refused entry is left out of nothing",
+            ),
+            _row(
                 ("shell", "enabled"),
                 "bool",
                 default=True,
