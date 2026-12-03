@@ -201,6 +201,7 @@ if _HERE not in sys.path:
 import bounded_match  # type: ignore[import-not-found]  # noqa: E402
 import changed_cache  # noqa: E402
 import child_env  # noqa: E402
+import child_env_copy  # noqa: E402
 import child_exec  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
@@ -7620,8 +7621,11 @@ class _Module(object):
     binding. A name bound by an import AND another way in one scope is
     ambiguous: the check cannot know which a call means."""
 
-    def __init__(self, tree):
+    def __init__(self, tree, helper_modules=()):
         self.tree = tree
+        # The names the helper is imported under: the two fixed ones, and a packaged
+        # copy's derived names when check_X has verified that copy.
+        self.helper_modules = _HELPER_MODULES + tuple(helper_modules)
         self.scopes = []
         self.owner = {}  # id(node) -> its innermost _Scope
         self.parents = {}  # id(node) -> the node that holds it
@@ -7817,7 +7821,7 @@ class _Module(object):
     def is_helper_call(self, node):
         """True when node is a call of build_child_env imported from the helper."""
         return isinstance(node, ast.Call) and self.dotted(node.func) in [
-            m + "." + _HELPER for m in _HELPER_MODULES
+            m + "." + _HELPER for m in self.helper_modules
         ]
 
     # --- the parent's environment, followed through names -------------------------
@@ -8019,17 +8023,17 @@ def _spawn_kind(origin):
     return None
 
 
-def _parse_module(source):
+def _parse_module(source, helper_modules=()):
     try:
-        return _Module(ast.parse(source))
+        return _Module(ast.parse(source), helper_modules)
     except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
 
-def spawn_sites(source):
+def spawn_sites(source, helper_modules=()):
     """Sorted (lineno, origin) for every call in source that starts a process
     through an API check_X resolves. [] when the source does not parse."""
-    mod = _parse_module(source)
+    mod = _parse_module(source, helper_modules)
     if mod is None:
         return []
     sites = []
@@ -8041,12 +8045,13 @@ def spawn_sites(source):
     return sorted(sites)
 
 
-def spawn_findings(source, relpath):
+def spawn_findings(source, relpath, helper_modules=()):
     """check_X's errors for one module, sorted by line. Pure.
 
-    A source that does not parse yields [] -- a syntax error is another check's
-    to report."""
-    mod = _parse_module(source)
+    *helper_modules* are the extra names the helper may be imported under, those
+    of a packaged copy that verified clean. A source that does not parse yields
+    [] -- a syntax error is another check's to report."""
+    mod = _parse_module(source, helper_modules)
     if mod is None:
         return []
     found = []
@@ -8257,7 +8262,11 @@ def check_X():
     `make_targets` and `models.credential_env` names it reads) is malformed while
     a spawn exists or the block does, including a `credentialed_values` entry
     that no allowlist source copies. Silent when nothing spawns and no block
-    exists; an unreadable manifest is reported once, by the reader."""
+    exists; an unreadable manifest is reported once, by the reader. A packaged
+    copy of the helper that config/project.json `packaged_child_env.path` declares
+    is accepted by its derived import name when `child_env_copy.inspect` finds it
+    current, and its refusal or fault is an error here; a relative import of it
+    stays a finding."""
     modules = {}
     paths = [
         os.path.join(ROOT, name)
@@ -8275,11 +8284,24 @@ def check_X():
         parsed = _parse_python(full)
         if parsed is not None:
             modules[rel(full).replace(os.sep, "/")] = parsed[0]
+    manifest = _read_json_config("config/project.json")
+    if manifest is _REFUSED:
+        manifest = None
+    elif manifest is _NO_DATA:
+        manifest = {}
+    # A packaged copy of the helper is accepted by its derived import name only
+    # when its verification is clean; a refusal or a fault is an error of its own.
+    names = ()
+    if isinstance(manifest, dict):
+        copy = child_env_copy.inspect(ROOT, manifest)
+        for m in child_env_copy.messages(copy):
+            err(m)
+        names = child_env_copy.derived_names(copy)
     findings = []
     spawns = False
     for path in sorted(modules):
-        spawns = spawns or bool(spawn_sites(modules[path]))
-        findings.extend(spawn_findings(modules[path], path))
+        spawns = spawns or bool(spawn_sites(modules[path], names))
+        findings.extend(spawn_findings(modules[path], path, names))
     # check_O walks CODE_ROOTS for the shell header and reports that walk's
     # faults; this walk also reaches every spawn root, so a fault only it meets
     # is reported here, once.
@@ -8293,11 +8315,6 @@ def check_X():
         text = _read_text(os.path.join(ROOT, path), err)
         if text is not None:
             findings.extend(reexec_findings(text, path))
-    manifest = _read_json_config("config/project.json")
-    if manifest is _REFUSED:
-        manifest = None
-    elif manifest is _NO_DATA:
-        manifest = {}
     has_block = isinstance(manifest, dict) and "child_env" in manifest
     if manifest is not None and (spawns or has_block):
         _, perrs = child_env.child_env_policy(manifest)

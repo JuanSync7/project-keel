@@ -2,7 +2,7 @@
 title: Unit — check_structure check_X (a child process gets an allowlisted environment)
 kind: tests
 layer: n/a
-summary: check_X's rule, pinned: every subprocess/asyncio spawn in a .py at the repo root or under any top-level directory but tests/ (hidden, ignored and symlinked directories skipped) passes `env=` built by scripts/child_env.py `build_child_env`, directly or through a name every binding of which is a sole-target helper call and which is afterwards only read, in any scope; names resolve with Python's scope rules, so a binding in another scope never hides a spawn and a spawn name bound two ways in one scope is an error; a spawn API referenced without a call is an error; the environment argument of `os.execve`, `os.execvpe`, `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is judged as `env=` is, and a `*args` at or before it is an error; `os.system`, `os.popen`, `os.forkpty`, an `os.exec*`/`os.spawn*` with no environment argument (`os.execle` included), `pty.spawn` and `subprocess.getoutput` are errors outright, with no waiver; every shell script but the exit-code helper has scripts/child_exec.py `REEXEC_LINE` as its first command, whole and alone but for a trailing comment, and a script with no command is an error; a helper call carrying `os.environ` or `os.getenv`, directly or through a name it reached in the module, is an error; config/project.json `child_env` is validated whenever a spawn exists, including a `credentialed_values` entry that no allowlist source copies. A spawn through a receiver the AST cannot resolve, and a parent value crossing a function parameter, are not seen, by design, and correct code is never an error. Keel's own tree is clean and the detector sees every spawn site in it.
+summary: check_X's rule, pinned: every subprocess/asyncio spawn in a .py at the repo root or under any top-level directory but tests/ (hidden, ignored and symlinked directories skipped) passes `env=` built by scripts/child_env.py `build_child_env`, directly or through a name every binding of which is a sole-target helper call and which is afterwards only read, in any scope; names resolve with Python's scope rules, so a binding in another scope never hides a spawn and a spawn name bound two ways in one scope is an error; a spawn API referenced without a call is an error; the environment argument of `os.execve`, `os.execvpe`, `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is judged as `env=` is, and a `*args` at or before it is an error; `os.system`, `os.popen`, `os.forkpty`, an `os.exec*`/`os.spawn*` with no environment argument (`os.execle` included), `pty.spawn` and `subprocess.getoutput` are errors outright, with no waiver; every shell script but the exit-code helper has scripts/child_exec.py `REEXEC_LINE` as its first command, whole and alone but for a trailing comment, and a script with no command is an error; a helper call carrying `os.environ` or `os.getenv`, directly or through a name it reached in the module, is an error; config/project.json `child_env` is validated whenever a spawn exists, including a `credentialed_values` entry that no allowlist source copies. A spawn through a receiver the AST cannot resolve, and a parent value crossing a function parameter, are not seen, by design, and correct code is never an error. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while its verification is clean: a stale copy, a stand-in helper at the declared path and a refused declaration are errors that name nothing, and a relative import of the copy stays a finding. Keel's own tree is clean and the detector sees every spawn site in it.
 """
 
 import io
@@ -967,3 +967,98 @@ def test_the_helper_a_bats_test_a_template_and_an_excluded_path_are_not_judged(
     _shell(repo, "scripts/s.sh.jinja", "#!/bin/sh\necho hi\n")
     cs.check_X()
     assert cs.errors == [], cs.errors
+
+
+# --- a packaged copy of the helper -------------------------------------------------------
+
+_COPY_PATH = "src/prod/kce"
+_COPY_BODY = (
+    "import subprocess\n"
+    "from prod.kce import build_child_env\n"
+    "subprocess.run(['true'], env=build_child_env())\n"
+)
+
+
+def _live_manifest(path=_COPY_PATH):
+    manifest = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
+    manifest["packaged_child_env"] = {"path": path}
+    return manifest
+
+
+def _with_copy(repo, path=_COPY_PATH):
+    """A project at *repo* whose declared copy the writer has written."""
+    import child_env_copy
+
+    (repo / "scripts").mkdir()
+    for name in child_env_copy.COPIED:
+        (repo / "scripts" / (name + ".py")).write_bytes(
+            (_ROOT / "scripts" / (name + ".py")).read_bytes()
+        )
+    _manifest(repo, _live_manifest(path))
+    assert child_env_copy.main([], root=repo) == 0
+
+
+def _x_errors():
+    cs.check_X()
+    return list(cs.errors)
+
+
+def test_t4_a_clean_declared_copy_is_accepted_by_its_derived_names(repo):
+    _with_copy(repo)
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    _module(
+        repo,
+        "src/prod/user2.py",
+        "import subprocess\nimport prod.kce.scripts.child_env as ce\n"
+        "subprocess.run(['true'], env=ce.build_child_env())\n",
+    )
+    assert _x_errors() == []
+
+
+def test_t4_the_same_import_without_a_declaration_is_a_finding(repo):
+    _with_copy(repo)
+    _manifest(repo, _live_manifest(""))
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert len(errs) == 1 and "src/prod/user.py:7" in errs[0], errs
+
+
+def test_t4_a_relative_import_of_the_copy_stays_a_finding(repo):
+    _with_copy(repo)
+    _module(
+        repo,
+        "src/prod/user.py",
+        "import subprocess\nfrom .kce import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env())\n",
+    )
+    errs = _x_errors()
+    assert len(errs) == 1 and "src/prod/user.py:7" in errs[0], errs
+
+
+def test_t4_a_stale_copy_is_an_error_and_its_names_are_not_accepted(repo):
+    _with_copy(repo)
+    path = repo / _COPY_PATH / "scripts" / "child_env.py"
+    path.write_bytes(path.read_bytes() + b"# x\n")
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert any("scripts/child_env.py" in e and "differs" in e for e in errs), errs
+    assert any("src/prod/user.py:7" in e for e in errs), errs
+
+
+def test_t4_a_stand_in_helper_at_the_declared_path_is_not_accepted(repo):
+    _with_copy(repo)
+    stand_in = repo / _COPY_PATH / "scripts" / "child_env.py"
+    stand_in.write_text("def build_child_env(**kw):\n    return {}\n", "utf-8")
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert any("src/prod/user.py:7" in e for e in errs), errs
+    assert any("child_env.py" in e for e in errs), errs
+
+
+def test_t4_a_refused_declaration_is_an_error_and_names_nothing(repo):
+    _with_copy(repo)
+    _manifest(repo, _live_manifest("tests/prod/kce"))
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert any("under tests/" in e for e in errs), errs
+    assert any("src/prod/user.py:7" in e for e in errs), errs
