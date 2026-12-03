@@ -683,6 +683,11 @@ _INVENTORY = {
         "reader",
         "walk and _entries are the reader's own walk; _spawn_roots and check_X list top-level names and then walk every root through walk (the check_X sites belong to slice S3); _project_check_files, check_G, _area_findings and adr_inventory list the files of one named directory and open them as files",
     ),
+    "scripts/child_env_copy.py": (
+        1,
+        "not-source",
+        "_listing names every entry of the three folders of the one declared directory and compares each to a closed set of six files, so a stray is a fault, never left out, and no walk follows from it",
+    ),
     "scripts/corpus_level.py": (
         1,
         "reader",

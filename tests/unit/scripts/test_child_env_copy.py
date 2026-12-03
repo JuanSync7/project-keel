@@ -2,7 +2,7 @@
 title: Unit — child_env_copy writes and verifies the packaged copy of the child-environment helper
 kind: tests
 layer: n/a
-summary: The packaged copy, proven on planted projects under tmp_path. A copy the writer wrote from the repository's own helpers runs with only its package on the path and no bare or scripts module loaded (a default call, an adapter's credentials, repo_context and a refusal), the live files and the copy keep their own identity in either load order and read equal policies, a copy missing or holding an unparseable frozen file refuses every child, the writer is a fixed point and --check names the file for each way a copy goes stale or edited, each refused declaration is refused with its reason, the copy passes the repository's ruff and mypy configuration as a file under src/, and the template's pyproject carries the package-data line the frozen file needs to ship.
+summary: The packaged copy, proven on planted projects under tmp_path. A copy the writer wrote from the repository's own helpers runs with only its package on the path and no bare or scripts module loaded (a default call, an adapter's credentials, repo_context and a refusal), the live files and the copy keep their own identity in either load order and read equal policies, a copy missing or holding an unparseable frozen file refuses every child, the writer is a fixed point and --check names the file for each way a copy goes stale or edited, each refused declaration is refused with its reason, a link anywhere the copy reads or writes is a fault the writer refuses before it writes (a linked config folder, declared directory, ancestor, folder or file, and a root reached through a link that still works), the copy passes the repository's ruff and mypy configuration as a file under src/, and the template's pyproject carries the package-data line the frozen file needs to ship.
 """
 
 import json
@@ -345,6 +345,118 @@ def test_t3_a_dropped_subset_key_is_refused_not_passed(tmp_path, monkeypatch):
     assert any("differs from" in m for m in copy.refusals), copy
 
 
+# --- a link is never followed ----------------------------------------------------------
+
+
+def _link_faults(root):
+    manifest = json.loads((root / "config/project.json").read_text("utf-8"))
+    copy = cc.inspect(str(root), manifest)
+    return copy, [m for kind, m in copy.faults if kind == "link"]
+
+
+def _refused_untouched(root, capsys, target):
+    """The writer refuses and the directory a link leads to is left as it was."""
+    before = _snapshot(target)
+    capsys.readouterr()
+    assert cc.main([], root=root) != ExitCode.SUCCESS
+    assert "link" in capsys.readouterr().err
+    assert _snapshot(target) == before
+
+
+def test_t10a_a_linked_config_folder_is_refused_and_the_live_manifest_is_kept(
+    tmp_path, capsys
+):
+    root = _written(tmp_path)
+    shutil.rmtree(root / _PATH / "config")
+    (root / _PATH / "config").symlink_to(root / "config")
+    live = (root / "config" / "project.json").read_bytes()
+    copy, links = _link_faults(root)
+    assert len(links) == 1 and "config" in links[0], copy
+    assert cc.derived_names(copy) == ()
+    _refused_untouched(root, capsys, root / "config")
+    assert (root / "config" / "project.json").read_bytes() == live
+    assert cc.main(["--check"], root=root) == ExitCode.FAILURE
+
+
+def test_t10b_a_linked_declared_directory_is_refused_even_when_it_verifies(
+    tmp_path, capsys
+):
+    root = _written(tmp_path)
+    moved = root / "elsewhere"
+    (root / _PATH).rename(moved)
+    (root / _PATH).symlink_to(moved)
+    stale = moved / "scripts" / "child_env.py"
+    stale.write_bytes(stale.read_bytes() + b"# x\n")
+    copy, links = _link_faults(root)
+    assert links and cc.derived_names(copy) == (), copy
+    _refused_untouched(root, capsys, moved)
+
+
+def test_t10b_a_verified_copy_behind_a_link_names_nothing(tmp_path):
+    root = _written(tmp_path)
+    moved = root / "elsewhere"
+    (root / _PATH).rename(moved)
+    (root / _PATH).symlink_to(moved)
+    copy, links = _link_faults(root)
+    assert links and cc.derived_names(copy) == (), copy
+
+
+def test_t10c_a_linked_ancestor_below_the_root_is_refused(tmp_path, capsys):
+    root = _written(tmp_path)
+    moved = root / "elsewhere"
+    (root / "src" / "prod").rename(moved)
+    (root / "src" / "prod").symlink_to(moved)
+    copy, links = _link_faults(root)
+    assert links and "src/prod" in links[0], copy
+    assert cc.derived_names(copy) == ()
+    _refused_untouched(root, capsys, moved)
+
+
+def test_t10d_a_linked_folder_holding_identical_files_is_refused(tmp_path, capsys):
+    root = _written(tmp_path)
+    twin = root / "twin"
+    (root / _PATH / "scripts").rename(twin)
+    (root / _PATH / "scripts").symlink_to(twin)
+    copy, links = _link_faults(root)
+    assert links and "scripts" in links[0], copy
+    assert cc.derived_names(copy) == ()
+    _refused_untouched(root, capsys, twin)
+
+
+def test_t10e_a_file_replaced_by_a_link_to_identical_bytes_is_a_fault(tmp_path):
+    root = _written(tmp_path)
+    leaf = root / _PATH / "scripts" / "child_env.py"
+    leaf.unlink()
+    leaf.symlink_to(root / "scripts" / "child_env.py")
+    assert leaf.read_bytes() == (_ROOT / "scripts" / "child_env.py").read_bytes()
+    copy, links = _link_faults(root)
+    assert len(links) == 1 and "scripts/child_env.py" in links[0], copy
+    assert cc.derived_names(copy) == ()
+
+
+def test_t10f_a_root_reached_through_a_link_is_written_and_verified(tmp_path):
+    root = _project(tmp_path)
+    via = tmp_path / "via"
+    via.symlink_to(root)
+    assert cc.main([], root=via) == ExitCode.SUCCESS
+    assert cc.main(["--check"], root=via) == ExitCode.SUCCESS
+    manifest = json.loads((root / "config/project.json").read_text("utf-8"))
+    copy = cc.inspect(str(via), manifest)
+    assert not copy.faults
+    assert cc.derived_names(copy) == (_NAME, _NAME + ".scripts.child_env")
+
+
+def test_t10g_a_folder_that_is_a_file_is_a_fault_not_an_empty_listing(tmp_path):
+    root = _written(tmp_path)
+    shutil.rmtree(root / _PATH / "scripts")
+    (root / _PATH / "scripts").write_text("x = 1\n", "utf-8")
+    copy = cc.inspect(
+        str(root), json.loads((root / "config/project.json").read_text("utf-8"))
+    )
+    assert any("scripts" in m and "not a directory" in m for _, m in copy.faults), copy
+    assert cc.derived_names(copy) == ()
+
+
 # --- the declaration -------------------------------------------------------------------
 
 
@@ -368,6 +480,7 @@ _REFUSED = [
     ("not an identifier", "src/pr-od", None, "not a Python identifier"),
     ("leading digit", "src/9prod", None, "not a Python identifier"),
     ("keyword", "src/class", None, "not a Python identifier"),
+    ("kelvin sign", "src/prod/\u212a", None, "NFKC"),
     ("a search root", "src", None, "search root itself"),
     ("under tests", "tests/prod", None, "under tests/"),
     ("under scripts", "scripts/prod", None, "under scripts/"),

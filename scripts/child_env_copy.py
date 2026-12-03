@@ -2,7 +2,7 @@
 title: child_env_copy — write and verify the packaged copy of the child-environment helper
 kind: script
 layer: n/a
-summary: A project whose src/ code starts a child process cannot import scripts/child_env.py once it is installed, so it declares one directory D in config/project.json packaged_child_env.path (a relative path inside a search root of import_layers.search_roots; the empty string, the default, declares none) and this script writes, under D, exactly six files: a generated __init__.py and scripts/__init__.py, the live scripts/child_env.py, scripts/config_loader.py and scripts/module_identity.py byte for byte, and config/project.json holding only what the allowlist policy reads (child_env without its _comment, make_targets unattended_vars and gate_vars, models available, credential_env and allowed_hosts) as canonical JSON. The import name is derived, never declared: D relative to the longest search root that prefixes it, slashes to dots. The declaration is refused when it is not a relative path of identifiers, equals a search root, sits under tests/ or scripts/, or has a second home (the same relative path, or its first name, found under another search root that Python would reach first or instead). Running with no argument writes only what differs and never deletes: an entry in D the six files do not name is refused by name. --check writes nothing and exits 1 for a missing, edited, extra or stale file, a symlink, a refused declaration, or a frozen file whose child_env_policy differs from the live manifest's; check_structure check_X calls the same inspect and accepts the derived import names only when it returns no fault. With no path declared it says so and returns success. Not for adding to an installed product's allowlist, which stays the one it was built with, and not a general import resolver. Stdlib-only apart from its sibling scripts, Python 3.6-safe because check_structure imports it under the hook interpreter.
+summary: A project whose src/ code starts a child process cannot import scripts/child_env.py once it is installed, so it declares one directory D in config/project.json packaged_child_env.path (a relative path inside a search root of import_layers.search_roots; the empty string, the default, declares none) and this script writes, under D, exactly six files: a generated __init__.py and scripts/__init__.py, the live scripts/child_env.py, scripts/config_loader.py and scripts/module_identity.py byte for byte, and config/project.json holding only what the allowlist policy reads (child_env without its _comment, make_targets unattended_vars and gate_vars, models available, credential_env and allowed_hosts) as canonical JSON. The import name is derived, never declared: D relative to the longest search root that prefixes it, slashes to dots. The declaration is refused when it is not a relative path of identifiers in the form Python normalises them to (NFKC), equals a search root, sits under tests/ or scripts/, or has a second home (the same relative path, or its first name, found under another search root that Python would reach first or instead). Running with no argument writes only what differs and never deletes: an entry in D the six files do not name is refused by name, and a link is refused before the first write. --check writes nothing and exits 1 for a missing, edited, extra or stale file, a symbolic link anywhere the copy reads or writes (any component of D below the checkout, a folder under D, or one of the six files), a refused declaration, or a frozen file whose child_env_policy differs from the live manifest's; check_structure check_X calls the same inspect and accepts the derived import names only when it returns no fault. With no path declared it says so and returns success. Not for adding to an installed product's allowlist, which stays the one it was built with, and not a general import resolver. Stdlib-only apart from its sibling scripts, Python 3.6-safe because check_structure imports it under the hook interpreter.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-child-env-copy
@@ -13,6 +13,7 @@ import json
 import keyword
 import os
 import sys
+import unicodedata
 from typing import NamedTuple
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
@@ -87,7 +88,7 @@ Copy = NamedTuple(
         ("name", object),
         # a declaration that cannot be used: the writer returns CONFIG for these
         ("refusals", list),
-        # (kind, message), kind one of missing, stale, extra: what --check fails on
+        # (kind, message), kind one of missing, stale, extra, link: what --check fails on
         ("faults", list),
     ],
 )
@@ -135,6 +136,13 @@ def shape_refusals(path, roots, root):
         return [
             "%s: %s is not a Python identifier, so the import name cannot be "
             "derived" % (where, config_loader.shown(bad[0]))
+        ]
+    renamed = [p for p in parts if unicodedata.normalize("NFKC", p) != p]
+    if renamed:
+        return [
+            "%s: %s is not in NFKC form, which Python normalises an identifier "
+            "to, so the import name would differ from the directory"
+            % (where, config_loader.shown(renamed[0]))
         ]
     if roots is None:
         return [
@@ -251,18 +259,50 @@ def _listing(directory):
     return sorted(os.listdir(directory))
 
 
-def _on_disk(directory, files):
-    """[(kind, message)] for what *directory* holds against the wanted *files*
-    ({path under it: bytes}). Never deletes: an unexpected entry is named."""
+def _is_plain_dir(path, found):
+    """True when *path* is a real directory; a link or a non-directory adds its
+    fault to *found* and returns False."""
+    if os.path.islink(path):
+        found.append(
+            (
+                "link",
+                "%s is a symbolic link; the copy is never read or written through "
+                "one, so remove it by hand" % path,
+            )
+        )
+        return False
+    if os.path.lexists(path) and not os.path.isdir(path):
+        found.append(("extra", "%s is not a directory" % path))
+        return False
+    return True
+
+
+def _on_disk(root, path, files):
+    """[(kind, message)] for what the declared directory *path* below *root* holds
+    against the wanted *files* ({path under it: bytes}). Never deletes: an
+    unexpected entry is named. Never follows a link: each component of *path*
+    below *root* (a checkout reached through a linked path is fine, so *root*
+    itself is not judged), each folder the files need and each file must be
+    itself, and a link is a fault of its own kind that stops the descent."""
     found = []
+    here = root
+    for part in path.split("/"):
+        here = os.path.join(here, part)
+        if os.path.lexists(here) and not _is_plain_dir(here, found):
+            return found
+    directory = os.path.join(root, path)
     children = {"": set()}
     for rel in files:
         parts = rel.split(os.sep)
         for i in range(len(parts)):
             folder = os.sep.join(parts[:i])
             children.setdefault(folder, set()).add(parts[i])
+    blocked = set()
     for folder in sorted(children):
         here = os.path.join(directory, folder) if folder else directory
+        if not _is_plain_dir(here, found):
+            blocked.add(folder)
+            continue
         strays = sorted(set(_listing(here) or ()) - children[folder] - {_PYCACHE})
         found.extend(
             (
@@ -273,9 +313,11 @@ def _on_disk(directory, files):
             for entry in strays
         )
     for rel in sorted(files):
+        if os.path.dirname(rel) in blocked:
+            continue
         full = os.path.join(directory, rel)
         if os.path.islink(full):
-            found.append(("extra", "%s is a symbolic link, not a file" % full))
+            found.append(("link", "%s is a symbolic link, not a file" % full))
             continue
         try:
             with open(full, "rb") as fh:
@@ -308,7 +350,7 @@ def inspect(root, manifest):
     files, refusals = wanted_files(root, manifest)
     if refusals:
         return Copy(path, name, refusals, [])
-    return Copy(path, name, [], _on_disk(os.path.join(root, path), files))
+    return Copy(path, name, [], _on_disk(root, path, files))
 
 
 def messages(copy):
@@ -370,6 +412,15 @@ def main(argv=None, root=None):
             )
         print("packaged copy up to date: %s" % copy.path)
         return _helper.ExitCode.SUCCESS
+    links = [m for kind, m in copy.faults if kind == "link"]
+    if links:
+        return _helper.report(
+            _helper.ExitCode.USAGE,
+            "child_env_copy: a path the copy would write through is a link",
+            "; ".join(links),
+            "remove the link by hand (this script deletes nothing), then run "
+            "make child-env-copy",
+        )
     extra = [m for kind, m in copy.faults if kind == "extra"]
     if extra:
         return _helper.report(
