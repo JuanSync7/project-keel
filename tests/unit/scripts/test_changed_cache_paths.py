@@ -81,6 +81,31 @@ def test_structure_accepts_a_nested_cache_without_git(project):
     assert cs.errors == []
 
 
+def test_a_cache_dir_that_names_a_file_is_refused_and_a_directory_is_not(project):
+    """A path that already holds a regular file never held a cache (pytest writes
+    nothing there), so the shape rule refuses it; an absent path and an existing
+    directory are the two shapes that are accepted."""
+    (project / ".cache").mkdir()
+    (project / ".cache/file").write_text("not a directory\n")
+    (project / ".cache/dir").mkdir()
+
+    def manifest(path):
+        return {"tests": {"cache_dir": path}}
+
+    with pytest.raises(
+        ValueError, match="tests.cache_dir names a file, not a directory"
+    ):
+        changed_cache.cache_shape(str(project), manifest(".cache/file"))
+    absent = changed_cache.cache_shape(str(project), manifest(".cache/absent"))
+    existing = changed_cache.cache_shape(str(project), manifest(".cache/dir"))
+    assert absent.endswith(".cache/absent") and existing.endswith(".cache/dir")
+    (project / "config/project.json").write_text(json.dumps(manifest(".cache/file")))
+    cs.check_H()
+    assert any("names a file, not a directory" in error for error in cs.errors), (
+        cs.errors
+    )
+
+
 def test_cache_path_has_a_typed_default():
     key = ("tests", "cache_dir")
     rows = config_loader.rows(key)
