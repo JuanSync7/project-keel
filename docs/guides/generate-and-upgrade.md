@@ -225,6 +225,14 @@ code imports the tree, it also adds a `[[tool.mypy.overrides]]` block with
 `follow_imports = "skip"` for the tree's modules; check_M reports nothing for
 either key. Ruff already skips a git-ignored path by default.
 
+Code under `src/` that starts a child process cannot import `scripts/child_env.py` once the project is installed, because `scripts/` is not a package of the wheel. A project declares a packaged copy instead:
+
+1. Set `packaged_child_env.path` in `config/project.json` to a directory inside an `import_layers.search_roots` entry, such as `src/<package>/<name>`.
+2. Run `make child-env-copy`, which writes six files there: the three helpers byte for byte, a frozen subset of the manifest, and two generated package files.
+3. Import the helper by the name derived from the path, the path below its search root with slashes turned into dots, and pass `env=build_child_env(...)` as before.
+
+check_X accepts that name only while `make check-child-env-copy` is clean, which is in `check-all`. A relative import of the copy stays a finding. `scripts/child_env_copy.py` deletes nothing and refuses a declaration under `tests/` or `scripts/`, a second home for the same import name and a name an earlier search root shadows. The wheel carries the frozen file through the `[tool.setuptools.package-data]` line in `pyproject.toml`, and a build that leaves it out makes every child start refuse. A working-folder run, or an editable install, reads the copy where it stands, so only a non-editable install proves the shipped file is present.
+
 If you keep your own `README.md`, as most projects do after its first update
 conflict, `tests/integration/test_doc_drift.py` holds it to keel's rules, and
 three of them usually fail together:

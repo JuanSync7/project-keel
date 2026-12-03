@@ -66,7 +66,10 @@ of truth for labeling and the directory taxonomy. Each directory's own
   an adapter's credential in `models.credential_env`, never in code (check_X).
   A shell script's first command is `REEXEC_LINE` from
   `scripts/child_exec.py`, which re-runs the script under the same
-  allowlist (check_X).
+  allowlist (check_X). Code under `src/` reaches the helper through the
+  packaged copy `config/project.json` `packaged_child_env.path` declares:
+  `make child-env-copy` writes it, `make check-child-env-copy` verifies it,
+  and check_X accepts its derived import name only while it verifies.
   `docs/adr/keel/K-0012-child-process-environment-allowlist.md` is the decision; it
   is defence-in-depth, not a sandbox.
 - **End every process through the exit helper.** A script's entry line is
