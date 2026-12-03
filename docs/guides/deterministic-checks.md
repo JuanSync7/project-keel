@@ -189,7 +189,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   the same key the same way, so such a `TBD` document is an
   `owner_source: default` node in the corpus (CONVENTIONS §12).
 - **G. Tool↔agent binding** — `tools.md` ↔ each spec's `## Used by` agree.
-- **H. Project facts** — `config/project.json` agrees with the tree (§15).
+- **H. Project facts** — `config/project.json` agrees with the tree (§15). `structure.excluded_trees` names a git-ignored tree under a code home, such as a vendored checkout or a build output, with a reason; every walk of the source tree then leaves it out, so one commit judges the same in a fresh clone and where the tree exists. check_H refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank or whose shape is wrong, and a refused entry leaves nothing out.
   An absent `config/project.json` is an error: copier never prunes it, so a
   tree without it has none of its facts judged.
   Among those facts, `layers.app` (the composition root `make run` runs) must

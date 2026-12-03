@@ -384,6 +384,7 @@ decision in the tree, so a reviewer sees it.
 | `rulesets.mypy.ratchet` | `config/practices.json` | the strict mypy flags a module has not reached yet |
 | `deferred` | a practice's `status` in `config/practices.json` | the whole practice, until its status is `on` |
 | `structure.extra_toplevel` | `config/project.json` | check_B for a top-level directory the project adds |
+| `structure.excluded_trees` | `config/project.json` | every walk of the source tree, for a git-ignored directory git does not track |
 | `structure.project_checks` | `config/project.json` | nothing: it adds the project's own checks |
 | `commit_subject.adoption_boundary` | `config/project.json` | subject checks for commits reachable from the boundary; merge subjects are counted separately without judgment |
 | `work_naming.adoption_boundary` | `config/project.json` | check of commit trailers before the named commit |
@@ -1017,6 +1018,8 @@ for the evidence about the browser runner's settings.
 | `make gate-baseline` exits 1 with `is committed but missing from the work tree` | the baseline was deleted while git's index or HEAD still holds it, and a rewrite would lift its only-shrinks rule | restore it with `git checkout -- config/gate-baseline.json`, then run it again |
 | `make gate-baseline` exits 2 with `git cannot say whether` | there is no baseline file and no git repository, or git failed, so the writer cannot tell a first baseline from a deleted one and fails closed | run it in the project's git repository after at least one commit |
 | `make gate-baseline` exits 13 with `judged no finding for` | a registered gate test stopped before it handed its findings to the tier, such as on a walk over zero files | run the named test, fix what stops it, then run the target again |
+| a commit is green in a fresh clone and red where a vendored checkout or a build output sits under a code home | the tree is git-ignored, so the clone lacks it, and no walk was told to leave it out | declare it in `structure.excluded_trees` with its reason; check_H then names the entry if git tracks anything under it or does not ignore it |
+| check_H names a `structure.excluded_trees` entry | its shape, reason or git state is refused: git tracks a file at or under it, git does not ignore it, its reason is blank, or the checkout is not a git work tree; the entry leaves nothing out | fix the entry or the ignore file, or untrack the tree |
 | check_B names a directory you just added | it is not a taxonomy row | add its name to `structure.extra_toplevel` and give it a `README.md` and `CLAUDE.md` |
 | check_W names a make target | its `##` help does not open with an effect label | open the help with `[local]`, `[tree]`, `[read]`, `[cost]` or `[write]` |
 | check_W says `WRITE_GUARD does not refuse when make ignores recipe errors` | the guard's definition does not open with `$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error ...))`, so under `make -i` the shell's `exit 1` is ignored and the `[write]` recipe runs | open the definition with that clause, as the root Makefile does |

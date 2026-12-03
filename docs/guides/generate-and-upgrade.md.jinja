@@ -201,8 +201,13 @@ step on top of the last:
    `rulesets.mypy.ratchet` and `rulesets.mypy.scope` in `config/practices.json`
    rather than switching a rule off.
 
-Four settings exist for an adopting project: `structure.extra_toplevel` for
-your own top-level directories, `work_naming.adoption_boundary` for commits
+Five settings exist for an adopting project: `structure.extra_toplevel` for
+your own top-level directories, `structure.excluded_trees` for a git-ignored
+tree under a code home, a vendored checkout or a build output, that every walk
+leaves out (each entry has a reason, git must ignore it, and the entry stops
+working when git tracks the tree; a tree declared inside a package you ship is
+invisible to every gate, check_X included, so declare only a tree you do not
+ship), `work_naming.adoption_boundary` for commits
 made before keel, `make_targets.empty_test_selections` for a marker with no
 tests yet, and `make_targets.effect_proof_skip` for a target the effect sweep
 cannot run. `agents/practice_refactor/` brings existing code toward one named
