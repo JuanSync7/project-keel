@@ -53,6 +53,19 @@ the parent's whole environment.
   by relative import when its package is not `scripts`, so the live files and
   the copy keep their own identity in either load order.
 - **The writer deletes nothing.** An entry it did not write is reported by name.
+- **A link is never followed.** Every directory and file on the destination side
+  must be itself: each component of the declared path below the real checkout
+  root, the declared directory, the folders under it and the six files. A link
+  is a fault of its own kind in `inspect`, so `--check` fails, check_X names
+  nothing, and the writer refuses before its first write and tells the owner to
+  remove the link by hand. A checkout reached through a linked path is judged
+  below its own root and keeps working. A path Python would rename on import
+  (one not in NFKC form) is refused, because the derived name would differ.
+- **A call through the copy may not pass `root`.** The copy stays byte for byte
+  the live helper, so its `build_child_env` keeps the parameter and reads the
+  frozen file beside it whatever `root` says. check_X reports a call through a
+  derived name that can pass it (the keyword, a third positional argument, a
+  `*` or `**` splat). The live names are not tightened here.
 - **The template declares no copy.** `packaged_child_env.path` is empty in keel,
   and a path under `tests/` or `scripts/`, a second home for the import name or
   a name an earlier search root shadows is refused.
@@ -78,5 +91,16 @@ the parent's whole environment.
 
 ## Scope cuts
 
-- No wheel build, no generalised resolver of search-root imports, and no
-  automatic removal of a stale file.
+- No wheel build, no generalised resolver of search-root imports, no automatic
+  removal of a stale file or a link, no `root` rule for the live names (queued
+  for the owner) and no check of `__pycache__`.
+- check_X judges source text. It cannot see an `__init__.py` of a parent package
+  that rebinds the copy's name to another object; the same holds for the live
+  names today, where `from scripts import child_env` is accepted on text alone.
+- The derived names are accepted for every scanned caller, not only code under
+  the declared directory's search root; that widens nothing while the frozen
+  policy equals the live one, which verification asserts.
+- `__pycache__` under the declared directory is not verified, as the live
+  `scripts/__pycache__` is not; ADR-K-0012 is defence in depth, not a sandbox.
+- The package-data line ships any `config/project.json` that sits inside a
+  package, not only the frozen one.

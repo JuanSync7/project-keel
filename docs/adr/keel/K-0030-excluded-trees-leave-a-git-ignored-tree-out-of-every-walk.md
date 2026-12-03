@@ -88,9 +88,12 @@ not the project's code, and nobody can fix it by editing the project.
   and the reader refuses every entry there too. A `not-source` listing reads a
   fixture or a temporary tree, or the files of one named directory in a way
   that cannot return a directory.
-- **The `check_X` listings are slice S3's.** `_spawn_roots` and `check_X` list
-  top-level names and then walk each root through `check_structure.walk`; their
-  routing is S3's work and this ADR does not change that code.
+- **`check_X` already leaves a declared tree out.** `_spawn_roots` lists
+  top-level names and `check_X` walks each root through `check_structure.walk`,
+  which asks the reader: a spawn with no `env=` inside a declared tree is not
+  reported, under a spawn root or as a top-level directory, and the same file in
+  an undeclared directory is. A unit row pins both cases, and this ADR changes
+  no code of it.
 - **The key does not reach the type check or the linter.** mypy reads its own
   `files`, `exclude` and `follow_imports`; check_M reports nothing for them.
   Ruff skips a git-ignored path by its own default. A project sets mypy's keys
