@@ -520,8 +520,10 @@ argument of `os._exit`. One refusal is a limit, kept on purpose: a nested def
 with its own local variable, or its own parameter, named like the fork's `pid`
 is refused, because the count of `pid` bindings does not stop at a nested scope
 (for a fork at module level, any def in the file with a `pid` parameter is
-refused too); rename the nested name. A function that declares `global os`
-is refused as well, whether or not it rebinds `os`.
+refused too); rename the nested name. The acceptance reads syntax, so it does
+not follow a rebinding of `os.fork` (a module that assigns to `os.fork` is still
+accepted), and it refuses a module in which any function declares `global os`,
+whether or not that function rebinds `os`.
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can
