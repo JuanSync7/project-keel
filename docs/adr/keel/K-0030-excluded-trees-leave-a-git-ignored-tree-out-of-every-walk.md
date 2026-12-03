@@ -38,14 +38,17 @@ not the project's code, and nobody can fix it by editing the project.
   asked once per walk, never once per directory. `check_structure.walk`, the
   gate scripts that walk on their own and `tests/source_tree.py` ask it;
   `tests/integration/test_excluded_trees_walkers.py` lists every directory
-  listing call under `scripts/` and `tests/` and names each as a reader, as
-  not a source walk, or as not yet routed.
+  listing call under `scripts/` and `tests/` and names each as a reader, as a
+  listing of what git tracks or as not a source walk, and it refuses any other
+  kind.
 - **The reader refuses, and a refused entry leaves nothing out.** It refuses an
   entry that git tracks anything at or under, that git does not ignore, whose
   reason is blank, whose shape is wrong (a leading or trailing `/`, an empty,
   `.` or `..` part, a path out of the checkout or through a symlink), or that
   names a file and not a directory, and every entry in a checkout that is not a
-  git work tree. check_H reports each refusal. An allowlist that cannot be
+  git work tree. An entry whose path is absent is accepted, because a
+  git-ignored tree is absent in a fresh clone and the entry must not be an
+  error there. check_H reports each refusal. An allowlist that cannot be
   built refuses every entry.
 
 ## Relation to other decisions
@@ -57,6 +60,9 @@ not the project's code, and nobody can fix it by editing the project.
   neither of those things to a file git tracks or does not ignore: such a
   file is always judged, and an entry that would hide one is refused. It does
   leave out a directory that git does not carry, which K-0014 did not consider.
+  The verdict on what a commit can carry is the verdict of a fresh clone,
+  where the declared tree is absent, so the gate means the same in every
+  project; that is the property K-0014's rejected waiver list could not give.
   K-0014 is not edited; this ADR narrows its sentence to files git tracks or
   does not ignore, and the owner decides at acceptance whether that is the
   reading K-0014 meant.
@@ -75,6 +81,16 @@ not the project's code, and nobody can fix it by editing the project.
   no gate, check_X included, and a build backend may still ship it.** The
   reporting project is that case. Declare only a tree you do not ship; no
   check refuses the other kind.
+- **Two kinds of listing do not ask the reader, and that is safe.** A
+  `git-tracked` listing asks git for what a commit carries, and the reader
+  accepts an entry only when git tracks nothing under it, so it cannot list a
+  declared tree; where there is no git work tree its fallback lists everything,
+  and the reader refuses every entry there too. A `not-source` listing reads a
+  fixture or a temporary tree, or the files of one named directory in a way
+  that cannot return a directory.
+- **The `check_X` listings are slice S3's.** `_spawn_roots` and `check_X` list
+  top-level names and then walk each root through `check_structure.walk`; their
+  routing is S3's work and this ADR does not change that code.
 - **The key does not reach the type check or the linter.** mypy reads its own
   `files`, `exclude` and `follow_imports`; check_M reports nothing for them.
   Ruff skips a git-ignored path by its own default. A project sets mypy's keys

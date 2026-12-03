@@ -23,8 +23,11 @@ its make target under [ADR-K-0011](K-0011-make-target-effect-labels.md).
 
 ## Context
 
-A keel gate test judges every file under its roots. In a generated project two
-things went wrong with that.
+A keel gate test judges every file under its roots, except a git-ignored tree
+the project declares in `structure.excluded_trees`, which
+[ADR-K-0030](K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md)
+leaves out of every walk. In a generated project two things went wrong with
+that.
 
 - `tests/integration/test_exit_gate.py` failed a project's own code from the
   first `make test` after `copier update`, with no warning period.
