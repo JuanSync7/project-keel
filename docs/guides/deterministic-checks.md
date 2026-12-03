@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-11-26
+updated: 2026-12-03
 visibility: internal
 canonical: true
 ---
@@ -918,10 +918,21 @@ pytest's collection does.
 **Purpose.** Two gates hold one rule: a process ends through
 `scripts/exit_codes.py`, with a code from its `ExitCode` enum.
 `tests/integration/test_exit_gate.py` reads the syntax tree of every Python
-file `scripts/check_structure.py` walks. It fails `sys.exit`, `os._exit`, an
+file `scripts/check_structure.py` walks. It fails `sys.exit`, an
 argparse `.exit(...)`, `raise SystemExit`, a SystemExit subclass, the builtins
 `exit` and `quit`, and an import that renames one of them, anywhere but in the
-helper. It fails an entry block whose `finish(...)` is handed anything
+helper. `os._exit` is accepted only as a call inside the child branch of a fork: in
+the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
+non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
+or `if 0 < pid:`, in the same function (or module body) as an earlier
+assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first
+name of a pair), with `pid` bound nowhere else there. The gate still fails the
+early-return form, the parent branch, a fork in another function, a `pid`
+bound twice, an `os._exit` in a def, lambda, class or helper the branch calls,
+a bare reference such as `f = os._exit`, `from os import _exit`, and every
+other exit form, the child branch included. It does not judge the argument of
+`os._exit`.
+It fails an entry block whose `finish(...)` is handed anything
 `scripts/exit_code_table.py` `read_script` cannot follow to a member: a bare
 integer, a failure member returned without `report`, a function that can
 reach its end without returning. It fails a `report` or `fail` call that

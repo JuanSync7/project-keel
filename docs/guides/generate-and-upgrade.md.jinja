@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with checklist rows for public tasks and migrations an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-11-25
+updated: 2026-12-03
 visibility: internal
 canonical: true
 ---
@@ -269,9 +269,19 @@ would delete. Inside a project, `make audit-project` prints that command.
 
 `tests/integration/test_exit_gate.py`, part of `make test`, reads every Python
 file the structure gate walks, and that includes the scripts you wrote. It
-fails, naming the file and line, a `sys.exit`, a `raise SystemExit`, an
-`os._exit`, the builtins `exit` and `quit`, and an argparse `.exit(...)`. No
-setting waives a file. A project whose scripts end on `sys.exit(main())` is
+fails, naming the file and line, a `sys.exit`, a `raise SystemExit`, the
+builtins `exit` and `quit`, and an argparse `.exit(...)`. `os._exit` is accepted only as a call inside the child branch of a fork: in
+the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
+non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
+or `if 0 < pid:`, in the same function (or module body) as an earlier
+assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first
+name of a pair), with `pid` bound nowhere else there. The gate still fails the
+early-return form, the parent branch, a fork in another function, a `pid`
+bound twice, an `os._exit` in a def, lambda, class or helper the branch calls,
+a bare reference such as `f = os._exit`, `from os import _exit`, and every
+other exit form, the child branch included. It does not judge the argument of
+`os._exit`.
+No setting waives a file. A project whose scripts end on `sys.exit(main())` is
 therefore red after the update that brings `scripts/exit_codes.py`, until each
 script is moved:
 

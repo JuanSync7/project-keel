@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-11-24
+updated: 2026-12-03
 visibility: internal
 canonical: true
 ---
@@ -479,6 +479,27 @@ change to a template check upstream as an issue or a pull request.
 Every keel script ends through `scripts/exit_codes.py`: `main` returns a member
 of its `ExitCode` enum and the entry line is `finish(main())`.
 `tests/integration/test_exit_gate.py` fails an exit written anywhere else.
+The one exit it accepts outside the helper is `os._exit` as a call inside the
+child branch of a fork, because a forked child whose `exec` failed must not
+run the parent's cleanup handlers; the `os` documentation says `os._exit`
+"should normally only be used in the child process after a fork()". The gate
+accepts it by shape, with no setting and no per-line reason: the call is in
+the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
+non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
+or `if 0 < pid:`; that `if` follows, in the same function (or module body), an
+assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (`pid =
+...`, `pid: int = ...`, or the first name of `pid, fd = ...`); nothing else in
+that scope binds `pid`; and `os` is the module that `import os` or `import os
+as <name>` binds, and nothing else binds the name. An `if`, `try`, `with`,
+`for` or `while` may sit inside the branch. The gate still fails the
+early-return form (the parent returns inside `if pid:` and the child's code
+follows), `os._exit` in the parent branch or with no fork in its scope, a fork
+in one function and the `if` in another, a `pid` bound twice, an `os._exit` in
+a def, lambda or class inside the branch or in a helper the branch calls, a
+bare reference such as `leave = os._exit`, `from os import _exit`, and every
+other exit form (`sys.exit`, the builtins `exit` and `quit`, `SystemExit`, an
+argparse `.exit(...)`), the child branch included. It does not judge the
+argument of `os._exit`.
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can

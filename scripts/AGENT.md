@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside scripts/.
 id: scripts-agent
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-03
 visibility: internal
 canonical: true
 ---
@@ -144,8 +144,10 @@ These rules are **local and authoritative** for this directory. They inherit fro
   exception, named with its reason in config/project.json
   `import_layers.may_end_the_process`; `tests/integration/test_exit_gate.py`
   fails any other. Never write
-  `sys.exit`, `raise SystemExit`, `os._exit`, `exit`, `quit` or an argparse
-  `.exit(...)`: `tests/integration/test_exit_gate.py` fails each. A name
+  `sys.exit`, `raise SystemExit`, `exit`, `quit` or an argparse
+  `.exit(...)`: `tests/integration/test_exit_gate.py` fails each. It also
+  fails `os._exit` everywhere except as a call inside the child branch of a
+  fork (`docs/guides/limits-and-troubleshooting.md` states the shape). A name
   `main` returns is bound by plain assignment only (`rc = report(...)`), never
   by a parameter, an unpacking, a loop or `+=`: the same test fails a return
   it cannot follow to a member. After
