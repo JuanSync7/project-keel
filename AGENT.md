@@ -79,8 +79,9 @@ of truth for labeling and the directory taxonomy. Each directory's own
   `fail` or `finish` outside its entry block; `passthrough` ends nothing.
   `tests/integration/test_exit_gate.py` fails any other exit and a blank
   message part. The one exit it accepts is `os._exit` called inside the
-  child branch of a fork (`docs/guides/limits-and-troubleshooting.md` states
-  the shape); every other form of it fails. `make exit-codes` regenerates the exit-code table in
+  child branch of a fork; `docs/guides/limits-and-troubleshooting.md` states
+  the shape in full (the names `pid` and `os` are resolved by scope), and every
+  form it does not state fails. `make exit-codes` regenerates the exit-code table in
   `docs/guides/limits-and-troubleshooting.md`, and `make check-exit-codes`
   fails a stale one. A shell script sources `scripts/exit_codes.sh` and ends
   through it: `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT`

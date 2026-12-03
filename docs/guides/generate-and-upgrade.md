@@ -281,12 +281,16 @@ the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
 non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
 or `if 0 < pid:`, in the same function (or module body) as an earlier
 assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first
-name of a pair), with `pid` bound nowhere else there. The gate still fails the
-early-return form, the parent branch, a fork in another function, a `pid`
-bound twice, an `os._exit` in a def, lambda, class or helper the branch calls,
-a bare reference such as `f = os._exit`, `from os import _exit`, and every
-other exit form, the child branch included. It does not judge the argument of
-`os._exit`.
+name of a pair), with `pid` bound nowhere else there or in anything nested in
+it, and `os` bound only by plain imports made in the module's own scope (`import
+os`, `import os as <name>`, `import os.<sub>`; no star import in the module). The
+gate still fails the early-return form, the parent branch, a fork in another
+function, a `pid` bound twice, an `os._exit` in a def, lambda, class or helper
+the branch calls, an `import os` made only inside a def or class, a bare
+reference such as `f = os._exit`, `from os import _exit`, and every other exit
+form, the child branch included; a nested def with its own local or parameter
+named `pid` is refused on purpose. It does not judge the argument of
+`os._exit`; the full statement is in `docs/guides/limits-and-troubleshooting.md`.
 No setting waives a file. A project whose scripts end on `sys.exit(main())` is
 therefore red after the update that brings `scripts/exit_codes.py`, until each
 script is moved:

@@ -488,18 +488,30 @@ the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the
 non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:`
 or `if 0 < pid:`; that `if` follows, in the same function (or module body), an
 assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (`pid =
-...`, `pid: int = ...`, or the first name of `pid, fd = ...`); nothing else in
-that scope binds `pid`; and `os` is the module that `import os` or `import os
-as <name>` binds, and nothing else binds the name. An `if`, `try`, `with`,
+...`, `pid: int = ...`, or the first name of `pid, fd = ...`); nothing else
+binds `pid` in that scope or in anything nested in it (a nested def, lambda or
+class counts, with its defaults, decorators and base list, and so does a
+`global` or `nonlocal` statement naming it); and `os` (and `pty`) is a name
+whose every binding in the module is a plain `import os`, `import os as <name>`
+or `import os.<sub>` made in the module's own scope (the module body, or nested
+there only in `if`, `try`, `with`, `for` or `while`, never in a def, lambda or
+class), that no `global` or `nonlocal` statement names, in a module with no
+`from ... import *`. An `if`, `try`, `with`,
 `for` or `while` may sit inside the branch. The gate still fails the
 early-return form (the parent returns inside `if pid:` and the child's code
 follows), `os._exit` in the parent branch or with no fork in its scope, a fork
 in one function and the `if` in another, a `pid` bound twice, an `os._exit` in
-a def, lambda or class inside the branch or in a helper the branch calls, a
+a def, lambda or class inside the branch or in a helper the branch calls, an
+`import os` made only inside a def or a class, a module with a star import, a
 bare reference such as `leave = os._exit`, `from os import _exit`, and every
 other exit form (`sys.exit`, the builtins `exit` and `quit`, `SystemExit`, an
 argparse `.exit(...)`), the child branch included. It does not judge the
-argument of `os._exit`.
+argument of `os._exit`. One refusal is a limit, kept on purpose: a nested def
+with its own local variable, or its own parameter, named like the fork's `pid`
+is refused, because the count of `pid` bindings does not stop at a nested scope
+(for a fork at module level, any def in the file with a `pid` parameter is
+refused too); rename the nested name. A function that declares `global os`
+is refused as well, whether or not it rebinds `os`.
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can

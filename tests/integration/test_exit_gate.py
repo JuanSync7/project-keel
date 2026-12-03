@@ -2,7 +2,7 @@
 title: Integration — a process ends only through the exit helper, and the exit-code table is the enum
 kind: tests
 layer: n/a
-summary: Three tree-wide gates over every Python file tests/source_tree.py `python_files` lists, and the first over every shell script too (the walk `check_structure.walk` uses), read from the syntax tree. The first fails an exit written anywhere but scripts/exit_codes.py (`sys.exit`, `os._exit` except as a call inside the child branch of a fork, any `.exit(...)` attribute such as argparse's, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those as an attribute of `builtins` or `__builtins__`, and an import that renames any of them), an entry block that hands `finish` nothing while its module imports the helper, or that calls a function of its module and drops the value it returns (an expression statement or assignment of the result of a status-returning function, in a module that binds the helper, to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), including annotated, unpacked, chained, attribute, subscript and augmented-assignment targets; binding an ordinary value counts as use), a return scripts/exit_code_table.py `read_script` cannot follow to an ExitCode member (a returned name bound by anything but a plain assignment included), a `report` or `fail` call missing one of its three message parts or holding a blank literal one, or handed a code that is not a failure member, a `passthrough` handed the script's own status (the entry function's result, directly or through a name, an int literal, a member, or a function of the module whose every return is one of those, also under a sign, in an arithmetic or `and`/`or` of them, or through a builtin such as `int`), an entry line `finish(passthrough(...))`, and an import of the helper under a second name. The second fails an ExitCode member the generated table in the limits guide does not name and a table row no member backs (scripts/exit_code_table.py `table_findings`). The third fails a `fail` or `finish` call outside the entry block of a module another project module imports (an import from tests/ does not count, and scripts/exit_codes.py is the helper), because a shared module raises or returns and only an entry point ends the process; `passthrough` is no ending, it marks a status and returns it. config/project.json `import_layers.may_end_the_process` names a module that may, with a non-blank reason, and an entry naming no such module is a finding. A walk that finds no Python file, or no entry block, is a failure, never a pass. `os._exit` is accepted only as a call inside the child branch of a fork: in the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:` or `if 0 < pid:`, in the same function (or module body) as an earlier assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first name of a pair), with `pid` bound nowhere else there and `os` bound only by `import os`; the early-return form, the parent branch, a fork in another function, a `pid` bound twice, an `os._exit` in a nested def, lambda, class or helper, a bare reference, `from os import _exit` and every other exit form stay findings, and the argument of `os._exit` is not judged. It cannot see a bound status overwritten before `finish` reads the name; the assignment scan is not flow-sensitive. It does not judge whether a message part is useful, and it cannot see an exit reached through `getattr`, `os.abort`, `os.kill`, an uncaught exception, argparse's own `--help` and usage exits, a `python -c` line in a makefile, or a status dropped by another callable (`asyncio.run(main())`); and it does not check a `passthrough` over a helper that returns another process's status (scripts/run_app.py `_app_status`), which passes by design, nor one over a function some of whose returns are the script's own literals and others a tool's status. The first also reads every file scripts/shell_gate.py `classify` calls a shell script (with no repository yet, every one the structure walk reaches), less scripts/exit_codes.sh itself: a script must source that helper by a path ending in `/exit_codes.sh` and end through it, as `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` with a member other than SUCCESS and no blank part, or `exit_passthrough "$?"` for a wrapped tool's status, or of a name assigned as `name=$?` and otherwise only read as `$name` or `${name}` outside comments and quoted here-document bodies (any other occurrence, `let`, `(( ))`, `${name:=...}`, `printf -v`, `read`, `mapfile`, `for`, a word that only names it, is a finding at its own line), never a number or a member; a bare `exit 3`, `exit $?` or `exit` is a finding at its file and line, in a subshell, `$(...)`, backquotes or a process substitution `<(...)` or `>(...)` too, inside double quotes or a `${...}` as well (a quoted `}` closes no `${...}`), and so is a status the script renames: an `exit_passthrough` or `return` of anything else (`$((...))`, a positional, a name never assigned), and a `return` of a number or of nothing. A command name with no expansion has its quotes and backslashes removed and a `$'...'` decoded as bash decodes it, so `"exit"`, `\\exit`, `$'exit'`, `command exit` and `builtin exit` are `exit`; a command named by an expansion (`$x 3`, `"$cmd" 3`) and an `eval` are findings where the command could end the script (not inside `$(...)`, backquotes, a process substitution or `( ... )`, nor before a single `|` or `&`), because the gate cannot judge them; and an ending that needs the helper on a line before the one that sources it is a finding. Comments, quoted words, here-document bodies and a `case` subject or pattern are not commands, inside `$(...)` too, while a command in a clause body is judged; a file it cannot read to its end, such as one with an open quote or nested past `_SH_MAX_DEPTH` levels, is a finding, and a CRLF line end is the file's one finding, naming the carriage return. No shell script is a finding unless config/project.json `shell.no_scripts` gives the reason or `shell.enabled` (the copier answer `shell`) is false; every other finding holds whatever `shell.enabled` says, because it switches the shell tools only. It cannot see `set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname or brace expansion in a command name, or a script that falls off its end after some other ending. The first and third hand their findings to scripts/expiring_tier.py as the checks `exit-helper` and `exit-shared-module`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. The first's held-status findings are the exception: they go as `exit-held-status`, which scripts/expiring_tier_data.py `WARN_ONLY` lists, and warn and never fail, in the template too, because the rule still flags ordinary scripts. Catching SystemExit is not an exit and is not a finding: the exception itself, or a tuple holding it, as the type of an `except` clause or an argument of pytest's `raises`; anywhere deeper in those expressions, and in a `raises` that is not pytest's, it is one. Not a check_* letter: the letters A to Z are taken.
+summary: Three tree-wide gates over every Python file tests/source_tree.py `python_files` lists, and the first over every shell script too (the walk `check_structure.walk` uses), read from the syntax tree. The first fails an exit written anywhere but scripts/exit_codes.py (`sys.exit`, `os._exit` except as a call inside the child branch of a fork, any `.exit(...)` attribute such as argparse's, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those as an attribute of `builtins` or `__builtins__`, and an import that renames any of them), an entry block that hands `finish` nothing while its module imports the helper, or that calls a function of its module and drops the value it returns (an expression statement or assignment of the result of a status-returning function, in a module that binds the helper, to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), including annotated, unpacked, chained, attribute, subscript and augmented-assignment targets; binding an ordinary value counts as use), a return scripts/exit_code_table.py `read_script` cannot follow to an ExitCode member (a returned name bound by anything but a plain assignment included), a `report` or `fail` call missing one of its three message parts or holding a blank literal one, or handed a code that is not a failure member, a `passthrough` handed the script's own status (the entry function's result, directly or through a name, an int literal, a member, or a function of the module whose every return is one of those, also under a sign, in an arithmetic or `and`/`or` of them, or through a builtin such as `int`), an entry line `finish(passthrough(...))`, and an import of the helper under a second name. The second fails an ExitCode member the generated table in the limits guide does not name and a table row no member backs (scripts/exit_code_table.py `table_findings`). The third fails a `fail` or `finish` call outside the entry block of a module another project module imports (an import from tests/ does not count, and scripts/exit_codes.py is the helper), because a shared module raises or returns and only an entry point ends the process; `passthrough` is no ending, it marks a status and returns it. config/project.json `import_layers.may_end_the_process` names a module that may, with a non-blank reason, and an entry naming no such module is a finding. A walk that finds no Python file, or no entry block, is a failure, never a pass. `os._exit` is accepted only as a call inside the child branch of a fork: in the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:` or `if 0 < pid:`, in the same function (or module body) as an earlier assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first name of a pair), with `pid` bound nowhere else there or in anything nested in it (a nested def with its own local or parameter named `pid` is refused on purpose), and `os` (`pty`) a name whose every binding is a plain `import os`, `import os as X` or `import os.sub` made in the module's own scope, in a module with no star import; the early-return form, the parent branch, a fork in another function, a `pid` bound twice, an `os._exit` in a nested def, lambda, class or helper, an `import os` made only inside a def or class, a bare reference, `from os import _exit` and every other exit form stay findings, and the argument of `os._exit` is not judged. It cannot see a bound status overwritten before `finish` reads the name; the assignment scan is not flow-sensitive. It does not judge whether a message part is useful, and it cannot see an exit reached through `getattr`, `os.abort`, `os.kill`, an uncaught exception, argparse's own `--help` and usage exits, a `python -c` line in a makefile, or a status dropped by another callable (`asyncio.run(main())`); and it does not check a `passthrough` over a helper that returns another process's status (scripts/run_app.py `_app_status`), which passes by design, nor one over a function some of whose returns are the script's own literals and others a tool's status. The first also reads every file scripts/shell_gate.py `classify` calls a shell script (with no repository yet, every one the structure walk reaches), less scripts/exit_codes.sh itself: a script must source that helper by a path ending in `/exit_codes.sh` and end through it, as `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` with a member other than SUCCESS and no blank part, or `exit_passthrough "$?"` for a wrapped tool's status, or of a name assigned as `name=$?` and otherwise only read as `$name` or `${name}` outside comments and quoted here-document bodies (any other occurrence, `let`, `(( ))`, `${name:=...}`, `printf -v`, `read`, `mapfile`, `for`, a word that only names it, is a finding at its own line), never a number or a member; a bare `exit 3`, `exit $?` or `exit` is a finding at its file and line, in a subshell, `$(...)`, backquotes or a process substitution `<(...)` or `>(...)` too, inside double quotes or a `${...}` as well (a quoted `}` closes no `${...}`), and so is a status the script renames: an `exit_passthrough` or `return` of anything else (`$((...))`, a positional, a name never assigned), and a `return` of a number or of nothing. A command name with no expansion has its quotes and backslashes removed and a `$'...'` decoded as bash decodes it, so `"exit"`, `\\exit`, `$'exit'`, `command exit` and `builtin exit` are `exit`; a command named by an expansion (`$x 3`, `"$cmd" 3`) and an `eval` are findings where the command could end the script (not inside `$(...)`, backquotes, a process substitution or `( ... )`, nor before a single `|` or `&`), because the gate cannot judge them; and an ending that needs the helper on a line before the one that sources it is a finding. Comments, quoted words, here-document bodies and a `case` subject or pattern are not commands, inside `$(...)` too, while a command in a clause body is judged; a file it cannot read to its end, such as one with an open quote or nested past `_SH_MAX_DEPTH` levels, is a finding, and a CRLF line end is the file's one finding, naming the carriage return. No shell script is a finding unless config/project.json `shell.no_scripts` gives the reason or `shell.enabled` (the copier answer `shell`) is false; every other finding holds whatever `shell.enabled` says, because it switches the shell tools only. It cannot see `set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname or brace expansion in a command name, or a script that falls off its end after some other ending. The first and third hand their findings to scripts/expiring_tier.py as the checks `exit-helper` and `exit-shared-module`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. The first's held-status findings are the exception: they go as `exit-held-status`, which scripts/expiring_tier_data.py `WARN_ONLY` lists, and warn and never fail, in the template too, because the rule still flags ordinary scripts. Catching SystemExit is not an exit and is not a finding: the exception itself, or a tuple holding it, as the type of an `except` clause or an argument of pytest's `raises`; anywhere deeper in those expressions, and in a `raises` that is not pytest's, it is one. Not a check_* letter: the letters A to Z are taken.
 """
 
 import ast
@@ -161,8 +161,9 @@ def _caught_or_expected(tree, builtins_names):
 # parent's cleanup handlers in the child. The rule is by shape, not by a
 # per-line reason: os._exit is accepted only as a call inside the child branch of
 # a fork (see _child_exit_calls). The argument is not judged. Each row is
-# (module, attribute), read through the names the module's own plain import
-# binds.
+# (module, attribute), read through the names _module_names resolves: a name
+# only module-scope plain imports bind, so a def's own import or a star import
+# never lends one.
 _FORK_CALLS = (("os", "fork"), ("os", "forkpty"), ("pty", "fork"))
 _CHILD_EXIT = (("os", "_exit"),)
 _SCOPE_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -207,13 +208,6 @@ def _bound_names(node):
             yield name, None
 
 
-def _module_names(tree, module):
-    """The names *tree* binds to *module* by a plain import and binds in no
-    other way anywhere in the module."""
-    pairs = [pair for node in ast.walk(tree) for pair in _bound_names(node)]
-    return {n for n, m in pairs if m == module} - {n for n, m in pairs if m != module}
-
-
 def _walk_scope(roots):
     """Each node under *roots* that belongs to their scope: a nested def, lambda or
     class is yielded, for the name it binds, and not entered."""
@@ -223,6 +217,25 @@ def _walk_scope(roots):
         yield node
         if not isinstance(node, _NEW_SCOPES):
             todo.extend(ast.iter_child_nodes(node))
+
+
+def _module_names(tree, module):
+    """The names that mean *module* in *tree*: a name whose every binding anywhere
+    in the module is a plain import of that module made in the module's own
+    scope (the module body, or nested there only in if, try, with, for or while,
+    never in a def, lambda or class). A `from ... import *` anywhere in the
+    module could rebind any name, so it leaves none."""
+    if any(
+        isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
+        for n in ast.walk(tree)
+    ):
+        return set()
+    module_scope = {id(n) for n in _walk_scope(tree.body)}
+    good, bad = set(), set()
+    for node in ast.walk(tree):
+        for name, bound in _bound_names(node):
+            (good if bound == module and id(node) in module_scope else bad).add(name)
+    return good - bad
 
 
 def _names_call(func, calls, modules):
@@ -327,8 +340,16 @@ def _child_exit_calls(tree):
             pid = _fork_pid(fork, modules)
             if pid is None:
                 continue
+            # Every binding of pid counts, nested scopes included: a nested def,
+            # lambda or class (with its defaults, decorators and bases) could
+            # rebind it through nonlocal, global or a walrus, and one that only
+            # has its own local of that name is refused too, on purpose.
             bindings = sum(
-                1 for n in nodes for name, _ in _bound_names(n) if name == pid
+                1
+                for root in roots
+                for n in ast.walk(root)
+                for name, _ in _bound_names(n)
+                if name == pid
             )
             if bindings != 1:
                 continue
@@ -2112,6 +2133,16 @@ _ACCEPTED_CHILDREN = {
         "import os\n\nclass K:\n    def run(self):\n        pid = os.fork()\n"
         "        if pid == 0:\n            os._exit(1)\n"
     ),
+    "import os.path alone binds the name os": _FORKED.replace(
+        "import os\n", "import os.path\n"
+    ),
+    "import os twice": _FORKED.replace("import os\n", "import os\nimport os\n"),
+    "import os inside a module level try": _FORKED.replace(
+        "import os\n", "try:\n    import os\nexcept ImportError:\n    raise\n"
+    ),
+    "import os inside a module level if": _FORKED.replace(
+        "import os\n", "if True:\n    import os\n"
+    ),
 }
 _ACCEPTED_CHILDREN.update(
     ("the child test %r" % test, _forked(test=test)) for test in _CHILD_TESTS
@@ -2370,6 +2401,89 @@ _REFUSED_CHILDREN = {
         _forked(
             "argparse.ArgumentParser().exit(2)  # finding", head="import argparse\n"
         ),
+    ),
+    # Rows below: the module name (rule R6) and the pid binding count (rule R7).
+    "os imported only in another function": (
+        "import os is only inside def load(), not in the module scope",
+        "def load():\n    import os\n\n" + _FORKED.replace("import os\n\n", ""),
+    ),
+    "os imported only in the same function": (
+        "import os is only inside run(), not in the module scope",
+        _FORKED.replace("import os\n\n", "").replace(
+            "    pid = os.fork()", "    import os\n    pid = os.fork()"
+        ),
+    ),
+    "os imported only in a class body": (
+        "import os is only inside a class body, not in the module scope",
+        _FORKED.replace("import os\n", "class K:\n    import os\n"),
+    ),
+    "a star import beside import os": (
+        "the module has a from-import of *, which may rebind os",
+        _FORKED.replace("import os\n", "import os\nfrom evil import *\n"),
+    ),
+    "os also bound by a function parameter": (
+        "a function elsewhere takes a parameter named os",
+        _FORKED + "\ndef other(os):\n    return os\n",
+    ),
+    "os declared global without a rebind": (
+        "a function declares global os; refused on purpose, the gate does not "
+        "judge whether it rebinds",
+        _FORKED + "\ndef other():\n    global os\n    return os\n",
+    ),
+    "pid rebound by nonlocal in a nested def": (
+        "a nested def declares nonlocal pid and rebinds it",
+        _FORKED.replace(
+            "    if pid",
+            "    def poke():\n        nonlocal pid\n        pid = 5\n    if pid",
+        ),
+    ),
+    "pid rebound by global in a nested def at module level": (
+        "the fork is at module level and a function declares global pid",
+        "import os\n\ndef poke():\n    global pid\n    pid = 5\n\n"
+        "pid = os.fork()\nif pid == 0:\n    os._exit(1)  # finding\n",
+    ),
+    "pid walrus in a nested def default": (
+        "a nested def default holds a walrus on pid",
+        _FORKED.replace(
+            "    if pid", "    def poke(x=(pid := 5)):\n        pass\n    if pid"
+        ),
+    ),
+    "pid walrus in a nested def decorator": (
+        "a nested def decorator holds a walrus on pid",
+        _FORKED.replace(
+            "    if pid",
+            "    @(pid := print)\n    def poke():\n        pass\n    if pid",
+        ),
+    ),
+    "pid walrus in a lambda default": (
+        "a lambda default holds a walrus on pid",
+        _FORKED.replace("    if pid", "    poke = lambda x=(pid := 5): x\n    if pid"),
+    ),
+    "pid walrus in a class base list": (
+        "a class base list holds a walrus on pid",
+        _FORKED.replace(
+            "    if pid", "    class K((pid := object)):\n        pass\n    if pid"
+        ),
+    ),
+    "pid a local of a nested def": (
+        "a nested def has its own local named pid; refused on purpose, the count "
+        "does not stop at a nested scope",
+        _FORKED.replace(
+            "    if pid",
+            "    def poke():\n        pid = 5\n        return pid\n    if pid",
+        ),
+    ),
+    "pid a parameter of a nested def": (
+        "a nested def takes a parameter named pid; refused on purpose, the count "
+        "does not stop at a nested scope",
+        _FORKED.replace(
+            "    if pid", "    def poke(pid):\n        return pid\n    if pid"
+        ),
+    ),
+    "pid a parameter of any def when the fork is at module level": (
+        "the fork is at module level and some function takes a parameter named pid",
+        "import os\n\ndef poke(pid):\n    return pid\n\n"
+        "pid = os.fork()\nif pid == 0:\n    os._exit(1)  # finding\n",
     ),
 }
 
