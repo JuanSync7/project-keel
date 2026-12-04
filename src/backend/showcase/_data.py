@@ -488,6 +488,18 @@ CHECKS: tuple[Check, ...] = (
         "enum and the scripts the gate runs say.",
     ),
     Check(
+        slug="child-env-copy",
+        name="Packaged child-environment copy",
+        script="scripts/child_env_copy.py",
+        gate="error",
+        interpreter=">=3.10",
+        command="make check-child-env-copy",
+        when="When the helper, the manifest or the declared copy changes; in CI",
+        purpose="The copy of the child-environment helper under "
+        "packaged_child_env.path is the six files the writer would write; with "
+        "no path declared it is a stated pass.",
+    ),
+    Check(
         slug="doc-freshness",
         name="Doc freshness",
         script="scripts/jobs/review_docs.py",
