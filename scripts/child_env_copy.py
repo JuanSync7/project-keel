@@ -2,7 +2,7 @@
 title: child_env_copy — write and verify the packaged copy of the child-environment helper
 kind: script
 layer: n/a
-summary: A project whose src/ code starts a child process cannot import scripts/child_env.py once it is installed, so it declares one directory D in config/project.json packaged_child_env.path (a relative path inside a search root of import_layers.search_roots; the empty string, the default, declares none) and this script writes, under D, exactly six files: a generated __init__.py and scripts/__init__.py, the live scripts/child_env.py, scripts/config_loader.py and scripts/module_identity.py byte for byte, and config/project.json holding only what the allowlist policy reads (child_env without its _comment, make_targets unattended_vars and gate_vars, models available, credential_env and allowed_hosts) as canonical JSON. The import name is derived, never declared: D relative to the longest search root that prefixes it, slashes to dots. The declaration is refused when it is not a relative path of identifiers in the form Python normalises them to (NFKC), equals a search root, sits under tests/ or scripts/, imports as a live helper name (child_env or scripts.child_env), or has a second home (the same relative path, or its first name, found under another search root that Python would reach first or instead). Running with no argument writes only what differs and never deletes: an entry in D the six files do not name is refused by name, and a link is refused before the first write. --check writes nothing and exits 1 for a missing, edited, extra or stale file, a symbolic link anywhere the copy reads or writes (any component of D below the checkout, a folder under D, or one of the six files), a refused declaration, or a frozen file whose child_env_policy differs from the live manifest's; check_structure check_X calls the same inspect and accepts the derived import names only when it returns no fault. With no path declared it says so and returns success. Not for adding to an installed product's allowlist, which stays the one it was built with, and not a general import resolver. Stdlib-only apart from its sibling scripts, Python 3.6-safe because check_structure imports it under the hook interpreter.
+summary: A project whose src/ code starts a child process cannot import scripts/child_env.py once it is installed, so it declares one directory D in config/project.json packaged_child_env.path (a relative path inside a search root of import_layers.search_roots; the empty string, the default, declares none) and this script writes, under D, exactly six files: a generated __init__.py and scripts/__init__.py, the live scripts/child_env.py, scripts/config_loader.py and scripts/module_identity.py byte for byte, and config/project.json holding only what the allowlist policy reads (child_env without its _comment, make_targets unattended_vars and gate_vars, models available, credential_env and allowed_hosts) as canonical JSON. The import name is derived, never declared: D relative to the longest search root that prefixes it, slashes to dots. The declaration is refused when it is not a relative path of identifiers in the form Python normalises them to (NFKC), stands beside a search root that is absolute or has a .. part, equals or holds a search root (each root read as written with its dot parts folded and by its real location, so a link counts for where it leads), sits under tests/ or scripts/, would import, below any search root that holds it, under a name keel's own code imports (scripts, or child_env, config_loader or module_identity, bare or under scripts.), or has a second home (the same relative path, or its first name, found under another search root that Python would reach first or instead). Running with no argument writes only what differs and never deletes: an entry in D the six files do not name is refused by name, and a link is refused before the first write. --check writes nothing and exits 1 for a missing, edited, extra or stale file, a symbolic link anywhere the copy reads or writes (any component of D below the checkout, a folder under D, or one of the six files), a refused declaration, or a frozen file whose child_env_policy differs from the live manifest's; check_structure check_X calls the same inspect and accepts the derived import names only when it returns no fault. With no path declared it says so and returns success. Not for adding to an installed product's allowlist, which stays the one it was built with, and not a general import resolver. Stdlib-only apart from its sibling scripts, Python 3.6-safe because check_structure imports it under the hook interpreter.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-child-env-copy
@@ -32,6 +32,7 @@ __all__ = [
     "FROZEN_PARTS",
     "HELPER_MODULES",
     "KEY",
+    "LIVE_NAMES",
     "derived_names",
     "frozen_text",
     "import_name",
@@ -59,6 +60,10 @@ FROZEN_PARTS = {
 # scripts/ on sys.path, `scripts.child_env` from models/, agents/ and mcp/. check_X
 # reads them from here, so a declaration cannot take one of them for its own name.
 HELPER_MODULES = ("child_env", "scripts.child_env")
+# Every name keel's own code imports a live helper file or its package under:
+# scripts itself, and each copied module bare (scripts/ on sys.path) and under
+# scripts. A declaration may give the copy none of them below any search root.
+LIVE_NAMES = ("scripts",) + tuple(p + n for n in COPIED for p in ("", "scripts."))
 # A product directory under either of these is not the product.
 _NOT_UNDER = ("tests", "scripts")
 _PYCACHE = "__pycache__"
@@ -112,13 +117,43 @@ def _roots(manifest):
     return None
 
 
+def _bare(entry):
+    """A search root in the one form every comparison here uses: empty and dot
+    parts dropped, "" for the checkout itself. A .. part is kept as written:
+    dropping it with the part before it is wrong where that part is a link."""
+    return "/".join(part for part in entry.split("/") if part not in ("", "."))
+
+
+def _seen(path, roots, root):
+    """(search root as written, name) for each root that touches *path*: name
+    is None for a root at or inside it, else the dotted name *path* has below
+    that root. Each root is read twice, folded as written and by its real
+    location under *root*, so a dot part and a link are each seen for what
+    they reach. A root that is not a plain relative entry never gets here."""
+    for other in roots:
+        bare = _bare(other)
+        readings = (
+            ("/" + path, "/" + bare if bare else "", "/"),
+            (
+                os.path.realpath(os.path.join(root, path)),
+                os.path.realpath(os.path.join(root, bare)).rstrip(os.sep),
+                os.sep,
+            ),
+        )
+        for mine, there, sep in readings:
+            if (there + sep).startswith(mine + sep):
+                yield other, None
+            elif mine.startswith(there + sep):
+                yield other, mine[len(there) + 1 :].replace(sep, ".")
+
+
 def _home(path, roots):
     """The longest search root that holds *path* by whole segments, else None."""
     best = None
     for root in roots:
-        bare = root.strip("/")
+        bare = _bare(root)
         inside = bare == "" or path == bare or path.startswith(bare + "/")
-        if inside and (best is None or len(bare) > len(best.strip("/"))):
+        if inside and (best is None or len(bare) > len(_bare(best))):
             best = root
     return best
 
@@ -154,9 +189,39 @@ def shape_refusals(path, roots, root):
             "%s cannot be placed: import_layers.search_roots is not a list of "
             "strings" % where
         ]
-    bares = [r.strip("/") for r in roots]
-    if path in bares:
-        return ["%s is a search root itself, not a directory inside one" % where]
+    # Folding a .. part on paper differs from the file system when a link stands
+    # before it, and a reader that joins an absolute entry to the checkout gets
+    # the entry alone, so neither spelling can be judged for where it leads.
+    odd = [r for r in roots if r.startswith("/") or ".." in r.split("/")]
+    if odd:
+        return [
+            "%s cannot be placed beside the search root %s, which is not a plain "
+            "relative entry: it is absolute or has a .. part, and where that leads "
+            "depends on the links it crosses and on what reads it"
+            % (where, config_loader.shown(odd[0]))
+        ]
+    for other, name in _seen(path, roots, root):
+        if name is None and _bare(other) == path:
+            return ["%s is a search root itself, not a directory inside one" % where]
+        if name is None:
+            return [
+                "%s holds the search root %s, as written or by where it leads, "
+                "through which a file of the copy would import under a second "
+                "name" % (where, config_loader.shown(other))
+            ]
+        if name in LIVE_NAMES:
+            return [
+                "%s would import as %s below the search root %s, a name keel's "
+                "own code imports (the live helper, a module it loads by name, "
+                "or the scripts package), so the copy could be taken for the "
+                "live file: declare a directory whose import name is none of %s"
+                % (
+                    where,
+                    config_loader.shown(name),
+                    config_loader.shown(other),
+                    ", ".join(config_loader.shown(m) for m in LIVE_NAMES),
+                )
+            ]
     if parts[0] in _NOT_UNDER:
         return [
             "%s is under %s/, which is not the product: declare a directory "
@@ -165,25 +230,14 @@ def shape_refusals(path, roots, root):
     home = _home(path, roots)
     if home is None:
         return ["%s is under no import_layers.search_roots entry" % where]
-    own = home.strip("/")
+    own = _bare(home)
     rel = path[len(own) + 1 :] if own else path
     names = rel.split("/")
-    if rel.replace("/", ".") in HELPER_MODULES:
-        return [
-            "%s would import as %s, the name of the live helper, so check_X "
-            "could not tell the copy from it: declare a directory whose import "
-            "name is not %s"
-            % (
-                where,
-                config_loader.shown(rel.replace("/", ".")),
-                " or ".join(config_loader.shown(m) for m in HELPER_MODULES),
-            )
-        ]
     out = []
     for other in roots:
-        if other.strip("/") == own:
+        if _bare(other) == own:
             continue
-        base = os.path.join(root, other.strip("/"), *names)
+        base = os.path.join(root, _bare(other), *names)
         if os.path.isdir(base) or os.path.isfile(base + ".py"):
             out.append(
                 "%s has a second home: %s under the search root %s is the same "
@@ -191,7 +245,7 @@ def shape_refusals(path, roots, root):
                 % (where, config_loader.shown(rel), config_loader.shown(other))
             )
     for other in roots[: roots.index(home)]:
-        first = os.path.join(root, other.strip("/"), names[0])
+        first = os.path.join(root, _bare(other), names[0])
         if os.path.isdir(first) or os.path.isfile(first + ".py"):
             out.append(
                 "%s is shadowed: the search root %s, which Python reads before "
@@ -212,7 +266,7 @@ def import_name(path, roots):
     home = _home(path, roots)
     if home is None:
         return None
-    own = home.strip("/")
+    own = _bare(home)
     rel = path[len(own) + 1 :] if own else path
     return rel.replace("/", ".")
 

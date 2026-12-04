@@ -2,7 +2,7 @@
 title: child_env — the environment a child process inherits
 kind: script
 layer: n/a
-summary: Builds the environment keel's code hands a process it starts. It starts from an empty dict and copies from os.environ only what config/project.json allows — a `child_env.names` entry, a name under a `child_env.prefixes` entry, a `make_targets` unattended or gate variable, and, for a named model adapter, that adapter's `models.credential_env` names — then adds the caller's `extra`. git's repository context (`child_env.repo_context_names`: the variables git binds to the repository it started a process in, such as a hook's GIT_DIR and GIT_INDEX_FILE) is never copied unless the call passes `repo_context=True`, and no allowlist source may list one; the opt-in is a keyword because it is one call's decision, visible where the child starts, not a project-wide setting. A copied value that carries user information is a credential whatever its variable is called: a user part in a URL's authority (after `scheme://` or a leading `//`, read as RFC 3986 reads it), a whole value that is a scheme-less `user[:password]@host:port`, or, in a variable a proxy reader takes (a name ending `_proxy` in any case), any user part urllib's proxy parser finds. carries_credential states that rule, and build_child_env refuses such a value with a ChildEnvError that names the variable and never the value, unless `child_env.credentialed_values` names it with a reason, the chosen adapter's `models.credential_env` declares it, or the call's `extra` replaces it; the same holds for a value matching a `child_env.credential_value_patterns` regular expression (the error names the variable and the pattern's label), and in a `child_env.login_name_schemes` URL (ssh, say) a user part with no password is a login name, not a credential. The configuration-injection family (`child_env.config_injection_names` and `config_injection_prefixes`: the variables through which a parent hands git its `-c` settings) is never copied from the parent, and child_env_policy refuses any allowlist source that admits a member. It reads config/project.json through scripts/config_loader.py `read`, loaded by path because this module is imported under two names (a packaged copy, imported under a package other than `scripts`, takes the loader beside it by relative import), so a missing, unreadable or malformed manifest, a key written twice in one object, and a manifest an update left conflicted (named as that conflict, with the hunk's line and the step that finishes the update) are each a ChildEnvError carrying the loader's line, never a fall-back to the parent's environment; an absent `child_env.login_name_schemes` takes the loader's declared default, an empty list, and the loader writes that default to stderr once per process. The policy also carries `models.allowed_hosts`, per adapter the `host` or `host:port` entries it may send its credential to, each written in the one form canonical_host_entry returns (a lower-case ASCII name, a dotted-quad IPv4 address or a bracketed compressed IPv6 address; a trailing dot, a wildcard, a zone id, an IPv4-mapped address and any other numeric spelling refused), with no duplicate and no adapter outside `models.available`; an absent key allows no host, and models/openai_compatible.py compares its base_url's host through the same function. It reads config/project.json on every call, declares that read in `PROJECT_READS` so a copier job whose imports reach it refuses over a conflicted manifest, and writes no file; a refusal it builds from configured text, a member, an entry or key name, or an adapter name in a joined list, shows each through scripts/config_loader.py `shown`, so one holding an `@` reads `<hidden: it holds an @>` and every other one reads as JSON, or as written when it is a segment of a dotted key path; the credential_value_patterns label a credential refusal names after its variable is passed through it as well, which hides nothing in practice, because the policy refuses a label holding an `@` (`_LABEL` admits none) before any child starts. scripts/check_structure.py check_X holds every spawn under the code roots to this helper. The credential refusal names each variable, one a `child_env.prefixes` entry admitted from the environment included, through scripts/config_loader.py `shown`, so a name holding an `@` is hidden; every pattern that validates a configured name, prefix, label, scheme or host anchors at the end of the text, so a value ending in a newline is refused. Defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md). Pattern compilation syntax, recursion and overflow faults produce a refusal naming child_env.credential_value_patterns and the label, never the pattern or compiler text.
+summary: Builds the environment keel's code hands a process it starts. It starts from an empty dict and copies from os.environ only what config/project.json allows — a `child_env.names` entry, a name under a `child_env.prefixes` entry, a `make_targets` unattended or gate variable, and, for a named model adapter, that adapter's `models.credential_env` names — then adds the caller's `extra`. git's repository context (`child_env.repo_context_names`: the variables git binds to the repository it started a process in, such as a hook's GIT_DIR and GIT_INDEX_FILE) is never copied unless the call passes `repo_context=True`, and no allowlist source may list one; the opt-in is a keyword because it is one call's decision, visible where the child starts, not a project-wide setting. A copied value that carries user information is a credential whatever its variable is called: a user part in a URL's authority (after `scheme://` or a leading `//`, read as RFC 3986 reads it), a whole value that is a scheme-less `user[:password]@host:port`, or, in a variable a proxy reader takes (a name ending `_proxy` in any case), any user part urllib's proxy parser finds. carries_credential states that rule, and build_child_env refuses such a value with a ChildEnvError that names the variable and never the value, unless `child_env.credentialed_values` names it with a reason, the chosen adapter's `models.credential_env` declares it, or the call's `extra` replaces it; the same holds for a value matching a `child_env.credential_value_patterns` regular expression (the error names the variable and the pattern's label), and in a `child_env.login_name_schemes` URL (ssh, say) a user part with no password is a login name, not a credential. The configuration-injection family (`child_env.config_injection_names` and `config_injection_prefixes`: the variables through which a parent hands git its `-c` settings) is never copied from the parent, and child_env_policy refuses any allowlist source that admits a member. It reads config/project.json through scripts/config_loader.py `read`, loaded by path because this module is imported under two names (a packaged copy, imported under a package other than `scripts`, loads the file beside it by path under its own package's name), so a missing, unreadable or malformed manifest, a key written twice in one object, and a manifest an update left conflicted (named as that conflict, with the hunk's line and the step that finishes the update) are each a ChildEnvError carrying the loader's line, never a fall-back to the parent's environment; an absent `child_env.login_name_schemes` takes the loader's declared default, an empty list, and the loader writes that default to stderr once per process. The policy also carries `models.allowed_hosts`, per adapter the `host` or `host:port` entries it may send its credential to, each written in the one form canonical_host_entry returns (a lower-case ASCII name, a dotted-quad IPv4 address or a bracketed compressed IPv6 address; a trailing dot, a wildcard, a zone id, an IPv4-mapped address and any other numeric spelling refused), with no duplicate and no adapter outside `models.available`; an absent key allows no host, and models/openai_compatible.py compares its base_url's host through the same function. It reads config/project.json on every call, declares that read in `PROJECT_READS` so a copier job whose imports reach it refuses over a conflicted manifest, and writes no file; a refusal it builds from configured text, a member, an entry or key name, or an adapter name in a joined list, shows each through scripts/config_loader.py `shown`, so one holding an `@` reads `<hidden: it holds an @>` and every other one reads as JSON, or as written when it is a segment of a dotted key path; the credential_value_patterns label a credential refusal names after its variable is passed through it as well, which hides nothing in practice, because the policy refuses a label holding an `@` (`_LABEL` admits none) before any child starts. scripts/check_structure.py check_X holds every spawn under the code roots to this helper. The credential refusal names each variable, one a `child_env.prefixes` entry admitted from the environment included, through scripts/config_loader.py `shown`, so a name holding an `@` is hidden; every pattern that validates a configured name, prefix, label, scheme or host anchors at the end of the text, so a value ending in a newline is refused. Defence-in-depth, not a sandbox (docs/adr/keel/K-0012-child-process-environment-allowlist.md). Pattern compilation syntax, recursion and overflow faults produce a refusal naming child_env.credential_value_patterns and the label, never the pattern or compiler text.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -18,6 +18,7 @@ import ipaddress
 import os
 import re
 import sys
+import threading
 from types import ModuleType
 from typing import (
     TYPE_CHECKING,
@@ -53,6 +54,10 @@ _MANIFEST = os.path.join("config", "project.json")
 # file, when an update leaves it conflicted.
 PROJECT_READS = ("config/project.json",)
 _LOADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config_loader.py")
+# One thread at a time loads the loader: a second caller would find the
+# half-run module in sys.modules and fail on its first attribute. Re-entrant,
+# so a load that came back here in its own thread would not hang.
+_LOADING = threading.RLock()
 _BLOCK = "child_env"
 _BLOCK_KEYS = (
     "_comment",
@@ -1000,30 +1005,37 @@ def _config_loader() -> ModuleType:
     because this module is imported both as `child_env` and as
     `scripts.child_env`, and no one import name of the loader resolves under
     both; the loader registers itself under both names as it loads. A packaged
-    copy (`__package__` set and not `scripts`) takes the loader beside it by
-    relative import and never the live file's, so its allowlist is the frozen
-    file next to it whatever else is loaded."""
+    copy (`__package__` set and not `scripts`) loads the file beside it under
+    its own package's name, binds it on that package as an import statement
+    would, and never takes the live file's, so its allowlist is the frozen file
+    next to it whatever else is loaded. The lock holds callers of this function
+    only: a thread that imports the loader by an import statement mid-load can
+    still see it half-run."""
+    names: Tuple[str, ...] = ("config_loader", "scripts.config_loader")
     if __package__ and __package__ != "scripts":
-        from . import config_loader as beside
-
-        return beside
-    for name in ("config_loader", "scripts.config_loader"):
-        loaded = sys.modules.get(name)
-        if loaded is not None:
-            return loaded
-    spec = importlib.util.spec_from_file_location("config_loader", _LOADER)
-    if spec is None or spec.loader is None:
-        raise ImportError("no loader for %s" % _LOADER)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["config_loader"] = module
-    try:
-        spec.loader.exec_module(module)
-    except BaseException:
-        # A half-run module must not be found by the next caller.
-        sys.modules.pop("config_loader", None)
-        sys.modules.pop("scripts.config_loader", None)
-        raise
-    return module
+        names = (__package__ + ".config_loader",)
+    with _LOADING:
+        for name in names:
+            loaded = sys.modules.get(name)
+            if loaded is not None:
+                return loaded
+        spec = importlib.util.spec_from_file_location(names[0], _LOADER)
+        if spec is None or spec.loader is None:
+            raise ImportError("no loader for %s" % _LOADER)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[names[0]] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            # A half-run module must not be found by the next caller.
+            for name in names:
+                sys.modules.pop(name, None)
+            raise
+        parent = sys.modules.get(names[0].rpartition(".")[0])
+        if parent is not None:
+            # What an import statement does, so <package>.config_loader resolves.
+            parent.config_loader = module  # type: ignore[attr-defined]
+        return module
 
 
 def load_policy(root: Optional[str] = None) -> Policy:

@@ -468,18 +468,6 @@ _READERS = (
     ),
     ("scripts/jobs/declare_no_app.py", "manifest", (), (0, "", "")),
     (
-        # Reached only through git_tree's import of child_env, whose packaged-copy
-        # branch names the loader by a static import; the job never reads it.
-        "scripts/jobs/link_corpus.py",
-        "no-read",
-        (),
-        (
-            0,
-            "no corpus at wiki/corpus.json; run build_corpus.py first (skipping).\n",
-            "",
-        ),
-    ),
-    (
         "scripts/jobs/export_showcase_static.py",
         "frontend",
         (),
