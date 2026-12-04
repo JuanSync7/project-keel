@@ -8097,9 +8097,12 @@ def spawn_findings(source, relpath, helper_modules=()):
                     node.lineno,
                     where + "build_child_env is called through the packaged copy "
                     "with an argument that can be `root` (root=, a third "
-                    "positional argument, *args or **kwargs), but the copy reads "
-                    "the frozen file beside it, never the config/project.json at "
-                    "root -- remove the argument (%s)" % _ADR_0031,
+                    "positional argument, *args or **kwargs): without root the "
+                    "copy reads the frozen file beside it, which verification "
+                    "holds equal to the live policy, but a call that passes root "
+                    "makes it read the config/project.json at that root, an "
+                    "allowlist nothing verified -- remove the argument (%s)"
+                    % _ADR_0031,
                 )
             )
         if mod.is_helper_call(node):
@@ -8299,8 +8302,10 @@ def check_X():
     copy of the helper that config/project.json `packaged_child_env.path` declares
     is accepted by its derived import name when `child_env_copy.inspect` finds it
     current, and its refusal or fault is an error here; a relative import of it
-    stays a finding, and so does a call through it that can pass `root`, because
-    the copy reads the frozen file beside it (the live names are not judged so)."""
+    stays a finding, and so does a call through it that can pass `root`: without
+    it the copy reads the frozen file beside it, which verification holds equal to
+    the live policy, and with it the copy reads the config/project.json at that
+    root, an allowlist nothing verified (the live names are not judged so)."""
     modules = {}
     paths = [
         os.path.join(ROOT, name)

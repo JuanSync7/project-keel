@@ -1105,7 +1105,9 @@ def test_t11_a_call_through_the_copy_that_can_pass_root_is_a_finding(call):
     errs = _copy_findings(call)
     assert len(errs) == 1, errs
     assert "src/prod/u.py:" in errs[0] and "root" in errs[0], errs
-    assert "frozen file beside it" in errs[0] and "K-0031" in errs[0], errs
+    assert "config/project.json at that root" in errs[0], errs
+    assert "nothing verified" in errs[0] and "K-0031" in errs[0], errs
+    assert "never the config" not in errs[0], errs
 
 
 @pytest.mark.parametrize(
