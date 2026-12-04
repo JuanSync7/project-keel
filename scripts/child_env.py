@@ -1004,7 +1004,9 @@ def _config_loader() -> ModuleType:
     relative import and never the live file's, so its allowlist is the frozen
     file next to it whatever else is loaded."""
     if __package__ and __package__ != "scripts":
-        return importlib.import_module(".config_loader", __package__)
+        from . import config_loader as beside
+
+        return beside
     for name in ("config_loader", "scripts.config_loader"):
         loaded = sys.modules.get(name)
         if loaded is not None:
