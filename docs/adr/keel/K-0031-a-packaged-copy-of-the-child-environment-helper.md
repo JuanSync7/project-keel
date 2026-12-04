@@ -50,8 +50,8 @@ the parent's whole environment.
   read. A stand-in at the declared path fails verification.
 - **The live helpers claim no name for the copy.** `module_identity` registers
   a dotted name only under `scripts`, and `child_env` loads the sibling loader
-  by relative import when its package is not `scripts`, so the live files and
-  the copy keep their own identity in either load order.
+  by file path under its own package's name when its package is not `scripts`,
+  so the live files and the copy keep their own identity in either load order.
 - **The writer deletes nothing.** An entry it did not write is reported by name.
 - **A link is never followed.** Every directory and file on the destination side
   must be itself: each component of the declared path below the real checkout
@@ -69,10 +69,26 @@ the parent's whole environment.
   derived name that can pass it (the keyword, a third positional argument, a
   `*` or `**` splat). The live names are not tightened here.
 - **The template declares no copy.** `packaged_child_env.path` is empty in keel,
-  and a path under `tests/` or `scripts/`, a second home for the import name,
-  a name an earlier search root shadows or a directory whose import name is
-  `child_env` or `scripts.child_env` (check_X would take the copy for the live
-  helper) is refused.
+  and a path under `tests/` or `scripts/`, a search root at or inside the
+  declared directory (to keep the copy out of additional import search paths),
+  a second home for the import name, a name an earlier search root shadows or
+  a directory that would import under a live name is refused.
+- **A live name is one keel's own code imports.** They are `scripts` and each
+  copied module, `child_env`, `config_loader` and `module_identity`, bare or
+  under `scripts.`; `child_env_copy.LIVE_NAMES` derives them from the copied
+  list. Under one of them check_X would take the copy for the live helper, or
+  the live helper would find the copy where it looks for its loader. The rule
+  holds below every search root that holds the directory, not only the one the
+  import name is derived from.
+- **A search root is read twice.** `shape_refusals` reads each
+  `import_layers.search_roots` entry as written with its dot parts folded, and
+  by its real location under the checkout, so a `./` spelling and a link are
+  judged by what they reach. The import name is derived from the folded form.
+- **A search root must be a plain relative entry.** While a copy is declared,
+  an entry that is absolute or has a `..` part is refused. Folding `..` on paper
+  differs from the file system when a link stands before it, and a reader that
+  joins an absolute entry to the checkout gets the entry alone, so neither can
+  be judged for where it leads.
 
 ## Consequences
 
@@ -104,6 +120,16 @@ the parent's whole environment.
 - The derived names are accepted for every scanned caller, not only code under
   the declared directory's search root; that widens nothing while the frozen
   policy equals the live one, which verification asserts.
+- The declaration is judged against `import_layers.search_roots` as the tree
+  stands when the gate runs. A path entry the manifest does not list
+  (`PYTHONPATH`, a `.pth` file), a link made after the gate ran, a file system
+  that folds case, and another file or link in the tree that carries a live
+  name are not judged.
+- A search root that is a link to another search root makes the written copy
+  its own second home, so the gate refuses it once the writer has written it.
+- The lock in `child_env` holds callers of its own load. A thread that imports
+  the loader by an import statement while another thread is loading it can
+  still see it half-run, as it could before this decision.
 - `__pycache__` under the declared directory is not verified, as the live
   `scripts/__pycache__` is not; ADR-K-0012 is defence in depth, not a sandbox.
 - The package-data line ships any `config/project.json` that sits inside a
