@@ -796,8 +796,9 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     `doc_drift` block
     (docs/guides/doc-style.md) and `models.credential_env.openai-compatible`,
     the only names models/openai_compatible.py accepts as `api_key_env`, and
-    `models.allowed_hosts`, the hosts it may send that credential to, arrive
-    beside them, and so do `import_layers`, `change_comments` and
+    `models.allowed_hosts`, the hosts it may send that credential to, and
+    `packaged_child_env`, the declaration of the packaged copy of the
+    child-environment helper (empty in keel), arrive beside them, and so do `import_layers`, `change_comments` and
     `config_reads`, which the tree-wide gate tests read, `agents`, the edit
     policy scripts/apply_refactor.py reads, `rosters`, the list of roster
     READMEs check_S reads, and `canary`, `toolchain`, `tests` and
@@ -888,6 +889,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "models.max_reply_bytes",
         "models.timeout_seconds",
         "module_header",
+        "packaged_child_env",
         "playbook_copies",
         "refactor",
         "reference_fragments",
@@ -1029,7 +1031,8 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     `doc_drift.forbidden_phrases` entry the same test refuses since
     KEEL-VOCAB-1, and the
     `audit_project` and `reference_fragments` blocks a generated project
-    carries so its config loader stays silent, arrive too. The audit
+    carries so its config loader stays silent, and the `packaged_child_env`
+    block of the packaged copy of the child-environment helper, arrive too. The audit
     reports exactly those keys as
     arrivals and the list as changed, owes no X error, and a real
     update leaves the run date block as the template ships it with its
@@ -1093,6 +1096,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "models.max_reply_bytes",
         "models.timeout_seconds",
         "module_header",
+        "packaged_child_env",
         "playbook_copies",
         "refactor",
         "reference_fragments",
