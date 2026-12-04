@@ -21,6 +21,8 @@ import child_env  # noqa: E402
 import child_env_copy as cc  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
+import script_copy  # noqa: E402
+
 pytestmark = pytest.mark.unit
 
 _PATH = "src/prod/kce"
@@ -35,16 +37,28 @@ def _project(tmp_path, path=_PATH, edit=None):
     root = tmp_path / "proj"
     (root / "scripts").mkdir(parents=True)
     (root / "config").mkdir()
-    for name in cc.COPIED:
-        shutil.copyfile(
-            _ROOT / "scripts" / (name + ".py"), root / "scripts" / (name + ".py")
-        )
+    script_copy.copy_with_imports(
+        root,
+        _ROOT,
+        [
+            "scripts/child_env.py",
+            "scripts/config_loader.py",
+            "scripts/module_identity.py",
+        ],
+    )
     manifest = json.loads(json.dumps(_LIVE))
     manifest["packaged_child_env"] = {"_comment": "planted", "path": path}
     if edit is not None:
         edit(manifest)
     _put(root, manifest)
     return root
+
+
+def test_the_scratch_roster_is_the_copied_helpers():
+    """_project's literal roster (the copy gate reads a literal) names exactly
+    what the writer copies, so a helper added to COPIED cannot be left out."""
+    listed = ["child_env", "config_loader", "module_identity"]
+    assert sorted(cc.COPIED) == listed
 
 
 def _put(root, manifest):

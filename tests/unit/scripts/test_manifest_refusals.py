@@ -206,6 +206,8 @@ _READERS = (
             "check_structure: 6 error(s), 0 warning(s)\n"
             "next: `make advise` reports what this gate does not fail on; `make doc-review` runs the doc "
             "reviewer (dry-run)\n",
+            '[using default] packaged_child_env.path = ""  (not set; to change it, set '
+            "packaged_child_env.path in config/project.json)\n"
             "[using default] evidence.run_date = null  (not set; to change it, set evidence.run_date in "
             "config/project.json)\n"
             "check_structure: the tree breaks the conventions: 6 error(s) in .; fix each ERROR line above "
@@ -272,6 +274,26 @@ _READERS = (
             "",
             "preflight: the project settings are refused: config/project.json does not exist; "
             "fix config/project.json, then rerun make preflight\n",
+        ),
+    ),
+    (
+        "scripts/child_env_copy.py",
+        "check",
+        ("--check",),
+        (
+            14,
+            "",
+            "child_env_copy: cannot read the manifest: config/project.json: config/project.json does not exist; correct it as the line says\n",
+        ),
+    ),
+    (
+        "scripts/child_env_copy.py",
+        "write",
+        (),
+        (
+            14,
+            "",
+            "child_env_copy: cannot read the manifest: config/project.json: config/project.json does not exist; correct it as the line says\n",
         ),
     ),
     (
@@ -445,6 +467,18 @@ _READERS = (
         ),
     ),
     ("scripts/jobs/declare_no_app.py", "manifest", (), (0, "", "")),
+    (
+        # Reached only through git_tree's import of child_env, whose packaged-copy
+        # branch names the loader by a static import; the job never reads it.
+        "scripts/jobs/link_corpus.py",
+        "no-read",
+        (),
+        (
+            0,
+            "no corpus at wiki/corpus.json; run build_corpus.py first (skipping).\n",
+            "",
+        ),
+    ),
     (
         "scripts/jobs/export_showcase_static.py",
         "frontend",
