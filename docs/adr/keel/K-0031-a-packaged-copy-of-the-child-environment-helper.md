@@ -62,8 +62,10 @@ the parent's whole environment.
   below its own root and keeps working. A path Python would rename on import
   (one not in NFKC form) is refused, because the derived name would differ.
 - **A call through the copy may not pass `root`.** The copy stays byte for byte
-  the live helper, so its `build_child_env` keeps the parameter and reads the
-  frozen file beside it whatever `root` says. check_X reports a call through a
+  the live helper, so its `build_child_env` keeps the parameter. Without `root` it
+  reads the frozen file beside it, which verification holds equal to the live
+  policy; with `root` it reads the `config/project.json` at that root, an
+  allowlist nothing verified. check_X therefore reports a call through a
   derived name that can pass it (the keyword, a third positional argument, a
   `*` or `**` splat). The live names are not tightened here.
 - **The template declares no copy.** `packaged_child_env.path` is empty in keel,
