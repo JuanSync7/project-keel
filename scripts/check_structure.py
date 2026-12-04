@@ -7564,9 +7564,9 @@ _SPAWN_NO_ENV = {
 }
 _SPAWN_NO_ENV_PREFIXES = {"os": ("exec", "spawn")}
 _HELPER = "build_child_env"
-# The two names the helper is imported under: `child_env` from a script that has
-# scripts/ on sys.path, `scripts.child_env` from models/, agents/ and mcp/.
-_HELPER_MODULES = ("child_env", "scripts.child_env")
+# The two names the helper is imported under (child_env_copy holds them, and
+# refuses a packaged copy declared under either, so copy_modules never holds one).
+_HELPER_MODULES = child_env_copy.HELPER_MODULES
 # What a use of the bound dict may do besides being a spawn's env=: read it. Any
 # other use (a call argument, an alias, a mutating method) lets a value the check
 # cannot follow reach the child, so it fails closed.

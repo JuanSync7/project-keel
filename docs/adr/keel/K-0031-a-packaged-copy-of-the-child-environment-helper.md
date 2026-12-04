@@ -9,7 +9,7 @@ tags: [adr, gate, template, child-env]
 summary: "Code under src/ that starts a child process cannot import scripts/child_env.py once the project is installed, because scripts/ is not a package of the wheel. A project declares packaged_child_env.path; scripts/child_env_copy.py writes six files there, three of them byte for byte the live helpers, and verifies them with one function that check_X reuses. check_X accepts the import name derived from the path only while that verification is clean. The helpers learn to share no module name with their live originals. A real build of the wheel is left to the adopting project's non-editable install."
 id: docs-adr-0031-a-packaged-copy-of-the-child-environment-helper
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-04
 visibility: internal
 canonical: true
 ---
@@ -67,8 +67,10 @@ the parent's whole environment.
   derived name that can pass it (the keyword, a third positional argument, a
   `*` or `**` splat). The live names are not tightened here.
 - **The template declares no copy.** `packaged_child_env.path` is empty in keel,
-  and a path under `tests/` or `scripts/`, a second home for the import name or
-  a name an earlier search root shadows is refused.
+  and a path under `tests/` or `scripts/`, a second home for the import name,
+  a name an earlier search root shadows or a directory whose import name is
+  `child_env` or `scripts.child_env` (check_X would take the copy for the live
+  helper) is refused.
 
 ## Consequences
 

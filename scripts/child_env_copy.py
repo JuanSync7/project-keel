@@ -2,7 +2,7 @@
 title: child_env_copy — write and verify the packaged copy of the child-environment helper
 kind: script
 layer: n/a
-summary: A project whose src/ code starts a child process cannot import scripts/child_env.py once it is installed, so it declares one directory D in config/project.json packaged_child_env.path (a relative path inside a search root of import_layers.search_roots; the empty string, the default, declares none) and this script writes, under D, exactly six files: a generated __init__.py and scripts/__init__.py, the live scripts/child_env.py, scripts/config_loader.py and scripts/module_identity.py byte for byte, and config/project.json holding only what the allowlist policy reads (child_env without its _comment, make_targets unattended_vars and gate_vars, models available, credential_env and allowed_hosts) as canonical JSON. The import name is derived, never declared: D relative to the longest search root that prefixes it, slashes to dots. The declaration is refused when it is not a relative path of identifiers in the form Python normalises them to (NFKC), equals a search root, sits under tests/ or scripts/, or has a second home (the same relative path, or its first name, found under another search root that Python would reach first or instead). Running with no argument writes only what differs and never deletes: an entry in D the six files do not name is refused by name, and a link is refused before the first write. --check writes nothing and exits 1 for a missing, edited, extra or stale file, a symbolic link anywhere the copy reads or writes (any component of D below the checkout, a folder under D, or one of the six files), a refused declaration, or a frozen file whose child_env_policy differs from the live manifest's; check_structure check_X calls the same inspect and accepts the derived import names only when it returns no fault. With no path declared it says so and returns success. Not for adding to an installed product's allowlist, which stays the one it was built with, and not a general import resolver. Stdlib-only apart from its sibling scripts, Python 3.6-safe because check_structure imports it under the hook interpreter.
+summary: A project whose src/ code starts a child process cannot import scripts/child_env.py once it is installed, so it declares one directory D in config/project.json packaged_child_env.path (a relative path inside a search root of import_layers.search_roots; the empty string, the default, declares none) and this script writes, under D, exactly six files: a generated __init__.py and scripts/__init__.py, the live scripts/child_env.py, scripts/config_loader.py and scripts/module_identity.py byte for byte, and config/project.json holding only what the allowlist policy reads (child_env without its _comment, make_targets unattended_vars and gate_vars, models available, credential_env and allowed_hosts) as canonical JSON. The import name is derived, never declared: D relative to the longest search root that prefixes it, slashes to dots. The declaration is refused when it is not a relative path of identifiers in the form Python normalises them to (NFKC), equals a search root, sits under tests/ or scripts/, imports as a live helper name (child_env or scripts.child_env), or has a second home (the same relative path, or its first name, found under another search root that Python would reach first or instead). Running with no argument writes only what differs and never deletes: an entry in D the six files do not name is refused by name, and a link is refused before the first write. --check writes nothing and exits 1 for a missing, edited, extra or stale file, a symbolic link anywhere the copy reads or writes (any component of D below the checkout, a folder under D, or one of the six files), a refused declaration, or a frozen file whose child_env_policy differs from the live manifest's; check_structure check_X calls the same inspect and accepts the derived import names only when it returns no fault. With no path declared it says so and returns success. Not for adding to an installed product's allowlist, which stays the one it was built with, and not a general import resolver. Stdlib-only apart from its sibling scripts, Python 3.6-safe because check_structure imports it under the hook interpreter.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-child-env-copy
@@ -30,6 +30,7 @@ __all__ = [
     "COPIED",
     "Copy",
     "FROZEN_PARTS",
+    "HELPER_MODULES",
     "KEY",
     "derived_names",
     "frozen_text",
@@ -54,6 +55,10 @@ FROZEN_PARTS = {
     "make_targets": ("unattended_vars", "gate_vars"),
     "models": ("available", "credential_env", "allowed_hosts"),
 }
+# The names the live helper is imported under: `child_env` from a script that has
+# scripts/ on sys.path, `scripts.child_env` from models/, agents/ and mcp/. check_X
+# reads them from here, so a declaration cannot take one of them for its own name.
+HELPER_MODULES = ("child_env", "scripts.child_env")
 # A product directory under either of these is not the product.
 _NOT_UNDER = ("tests", "scripts")
 _PYCACHE = "__pycache__"
@@ -163,6 +168,17 @@ def shape_refusals(path, roots, root):
     own = home.strip("/")
     rel = path[len(own) + 1 :] if own else path
     names = rel.split("/")
+    if rel.replace("/", ".") in HELPER_MODULES:
+        return [
+            "%s would import as %s, the name of the live helper, so check_X "
+            "could not tell the copy from it: declare a directory whose import "
+            "name is not %s"
+            % (
+                where,
+                config_loader.shown(rel.replace("/", ".")),
+                " or ".join(config_loader.shown(m) for m in HELPER_MODULES),
+            )
+        ]
     out = []
     for other in roots:
         if other.strip("/") == own:

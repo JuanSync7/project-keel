@@ -512,6 +512,31 @@ def test_t5_each_refused_declaration_is_refused_with_its_reason(
     assert not (root / "src" / "prod").exists()
 
 
+# A derived import name equal to a live helper name would make check_X take the
+# copy for the live helper, which skips the rule that a copy call may not pass root.
+_LIVE_NAMED = [
+    ("src/child_env", "child_env"),
+    ("src/scripts/child_env", "scripts.child_env"),
+]
+# Neighbours that share a prefix or a part with a live name but are not one: a
+# rule that refuses them, or any prefix, is a false refusal.
+_NEIGHBOURS = ["src/scripts", "src/child_env/x", "src/scripts/child_env/x", _PATH]
+
+
+@pytest.mark.parametrize("path,live", _LIVE_NAMED, ids=[p for p, _ in _LIVE_NAMED])
+def test_t5a_a_path_whose_import_name_is_a_live_helper_name_is_refused(path, live):
+    refused = cc.shape_refusals(path, ["src/"], ".")
+    assert len(refused) == 1, refused
+    assert path in refused[0] and live in refused[0], refused
+    assert "live helper" in refused[0], refused
+    assert live in cc.HELPER_MODULES
+
+
+@pytest.mark.parametrize("path", _NEIGHBOURS)
+def test_t5a_a_neighbour_of_a_live_helper_name_is_still_accepted(path):
+    assert cc.shape_refusals(path, ["src/"], ".") == []
+
+
 def test_t5_a_path_that_is_not_a_string_is_refused(tmp_path, capsys):
     root = _project(tmp_path, path=5)
     assert cc.main(["--check"], root=root) == ExitCode.CONFIG

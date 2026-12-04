@@ -1064,6 +1064,20 @@ def test_t4_a_refused_declaration_is_an_error_and_names_nothing(repo):
     assert any("src/prod/user.py:7" in e for e in errs), errs
 
 
+def test_t4_a_declaration_named_like_a_live_helper_is_an_error_and_names_nothing(repo):
+    import child_env_copy
+
+    _with_copy(repo)
+    manifest = _live_manifest("src/child_env")
+    _manifest(repo, manifest)
+    copy = child_env_copy.inspect(str(repo), manifest)
+    assert child_env_copy.derived_names(copy) == (), copy
+    _module(repo, "src/prod/user.py", _COPY_BODY)
+    errs = _x_errors()
+    assert any("live helper" in e and "src/child_env" in e for e in errs), errs
+    assert any("src/prod/user.py:7" in e for e in errs), errs
+
+
 # --- a call through the copy may not pass root ------------------------------------------
 # The copy must stay byte-identical to the live helper, so the parameter stays
 # in it and check_X refuses the call; the live names are not tightened here.
@@ -1092,6 +1106,24 @@ def test_t11_a_call_through_the_copy_that_can_pass_root_is_a_finding(call):
     assert len(errs) == 1, errs
     assert "src/prod/u.py:" in errs[0] and "root" in errs[0], errs
     assert "frozen file beside it" in errs[0] and "K-0031" in errs[0], errs
+
+
+@pytest.mark.parametrize(
+    "path", ["src/scripts", "src/child_env/x", "src/scripts/child_env/x"]
+)
+def test_t11_a_copy_next_to_a_live_name_still_gets_the_root_finding(path):
+    """The directories that share a part with a live helper name are accepted
+    declarations, and a call through them is judged like any other copy."""
+    import child_env_copy
+
+    name = child_env_copy.import_name(path, ["src/"])
+    names = (name, name + ".scripts.child_env")
+    body = (
+        "import subprocess\nfrom %s import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env(root='.'))\n" % name
+    )
+    errs = cs.spawn_findings(_HEADER + body, "src/prod/u.py", names)
+    assert len(errs) == 1 and "root" in errs[0], errs
 
 
 def test_t11_the_same_call_through_a_module_alias_is_a_finding():
