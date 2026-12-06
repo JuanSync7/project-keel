@@ -1078,7 +1078,19 @@ def test_t9_the_copy_passes_ruff_and_mypy_as_a_file_under_src(tmp_path):
 _PACKAGE_DATA = '[tool.setuptools.package-data]\n"*" = ["config/project.json"]\n'
 
 
-@pytest.mark.parametrize("name", ["pyproject.toml", "pyproject.toml.jinja"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "pyproject.toml",
+        pytest.param(
+            "pyproject.toml.jinja",
+            marks=pytest.mark.skipif(
+                not (_ROOT / "copier.yml").is_file(),
+                reason="not a copier template — a generated project has no pyproject.toml.jinja",
+            ),
+        ),
+    ],
+)
 def test_t8_pyproject_ships_the_frozen_file_with_the_package(name):
     """setuptools is not a declared test dependency, so the real build is left to
     the adopting project's non-editable install; a build that leaves the file out
