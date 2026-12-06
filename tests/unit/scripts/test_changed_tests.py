@@ -59,7 +59,7 @@ def test_runner_refuses_git_unsafe_cache(tmp_path, monkeypatch, capsys, kind, ca
     )[key]
 
     def git(*args):
-        subprocess.run(
+        return subprocess.run(
             ["git", *args],
             cwd=root,
             env=build_child_env(),
@@ -72,8 +72,12 @@ def test_runner_refuses_git_unsafe_cache(tmp_path, monkeypatch, capsys, kind, ca
     cache = root / "cache"
     if kind == "tracked":
         (root / ".gitignore").write_text("cache\n")
+        # Indexed but absent on disk: the reader's file-or-directory refusal looks
+        # at the disk, and a tracked directory is refused with another cause, so
+        # only git's answer about this exact name can reach the tracked refusal.
         cache.write_text("tracked data\n")
         git("add", "--force", "cache")
+        cache.unlink()
     before = sorted(cache.rglob("*")) if cache.exists() else []
     # A bypass must reach only this synthetic test, even in a nested pytest run.
     (root / "pytest.ini").write_text("[pytest]\n")
@@ -97,6 +101,7 @@ def test_runner_refuses_git_unsafe_cache(tmp_path, monkeypatch, capsys, kind, ca
     assert not (root / ".pytest_cache").exists()
     assert sorted(cache.rglob("*")) == before
     if kind == "tracked":
-        assert cache.read_text() == "tracked data\n"
+        assert not cache.exists()
+        assert git("show", ":cache").stdout == b"tracked data\n"
     else:
         assert not cache.exists()
