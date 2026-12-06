@@ -9,7 +9,7 @@ tags: [adr, gate, check-structure, excluded-trees, extension]
 summary: "config/project.json structure.excluded_trees maps a checkout-relative directory to a reason. One reader, scripts/changed_cache.py left_out_trees, answers for every walk of the source tree, and it refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank, whose shape is wrong or that names a file, and a refused entry leaves nothing out. A tree declared inside a package a project ships is read by no gate, check_X included. The key does not reach mypy or ruff. It narrows the accepted ADR-K-0014 rule that no key waives a template check, to a tree git does not carry; the owner decides at acceptance."
 id: docs-adr-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-06
 visibility: internal
 canonical: true
 ---
@@ -49,7 +49,10 @@ not the project's code, and nobody can fix it by editing the project.
   git work tree. An entry whose path is absent is accepted, because a
   git-ignored tree is absent in a fresh clone and the entry must not be an
   error there. check_H reports each refusal. An allowlist that cannot be
-  built refuses every entry.
+  built refuses every entry. A tree that git ignores only through a rule
+  outside the files a commit carries (`.git/info/exclude`, a global ignore
+  file) is refused in a fresh clone and in the copy a test makes of the
+  checkout, so the ignore rule belongs in a committed `.gitignore`.
 
 ## Relation to other decisions
 
@@ -99,8 +102,9 @@ not the project's code, and nobody can fix it by editing the project.
   record that skipped an entry would stop catching a stray. The inventory scan
   has a limit of its own: it reads call syntax, so it does not see a listing
   reached through a function held as a value or bound under another name,
-  through `getattr`, through `importlib.resources`, or through a child
-  process such as `ls` or `find`.
+  through `getattr`, through `importlib.resources`, through a child
+  process such as `ls` or `find`, or as a recursive copy of a tree
+  (`shutil.copytree`).
 - **`check_X` already leaves a declared tree out.** `_spawn_roots` lists
   top-level names and `check_X` walks each root through `check_structure.walk`,
   which asks the reader: a spawn with no `env=` inside a declared tree is not

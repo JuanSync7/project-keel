@@ -652,7 +652,8 @@ def test_a_git_tracked_listing_never_lists_a_declared_tree(homes):
 # shared walk (imported here as cs), or a Path method. ast.walk is not one. The scan
 # reads call syntax, so it does not see a listing reached through a function held as
 # a value or bound under another name, through getattr, through importlib.resources,
-# or through a child process such as ls or find.
+# through a child process such as ls or find, or as a recursive copy of a tree
+# (shutil.copytree).
 _LISTING_FUNCTIONS = {
     ("os", "walk"),
     ("os", "fwalk"),
@@ -780,7 +781,7 @@ _INVENTORY = {
     "tests/integration/test_check_structure_manifest_refusal.py": (
         1,
         "not-source",
-        "lists a populated temporary tree",
+        "the one counted listing globs the ADR directory of a temporary copy to pick a file to rewrite; the copy itself is a shutil.copytree the scan does not count, which leaves out what the one reader returns for the real checkout (left_out_trees) and is made a git work tree so a declared entry is honoured",
     ),
     "tests/integration/test_committed_secrets_gate.py": (
         1,

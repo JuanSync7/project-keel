@@ -18,6 +18,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
+import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
 from child_env import build_child_env  # noqa: E402
 from test_scratch_root_gate import child_timeout  # noqa: E402
@@ -46,15 +47,38 @@ _FAULTS = {
 
 @pytest.fixture
 def populated_tree(tmp_path):
-    """Keep the real owned documents, twins and rosters that expose fallbacks."""
-    return Path(
-        shutil.copytree(
-            _ROOT,
-            tmp_path / "repo",
-            symlinks=True,
-            ignore=shutil.ignore_patterns(*cs.IGNORE_DIRS, ".codex-review"),
+    """Keep the real owned documents, twins and rosters that expose fallbacks.
+
+    Two halves, each with its own job. The copy leaves out every directory the
+    one reader returns for the real checkout (`left_out_trees`), so a vendored
+    tree or a build output is not copied into every test's temporary tree and
+    the copy holds what a fresh clone holds. The copy is then made a git work
+    tree with nothing staged: the reader honours a declared `excluded_trees`
+    entry only inside one, the copy brings `.gitignore` and so git ignores the
+    declared path, and it tracks nothing, so the entry is accepted. A rule that
+    ignores a tree only outside the committed files (`.git/info/exclude`) is
+    refused in the copy, as in a fresh clone.
+    """
+    left_out = set(changed_cache.left_out_trees(str(_ROOT)).dirs)
+    names = shutil.ignore_patterns(*cs.IGNORE_DIRS, ".codex-review")
+
+    def ignore(directory, entries):
+        skipped = set(names(directory, entries))
+        skipped.update(
+            entry for entry in entries if os.path.join(directory, entry) in left_out
         )
+        return skipped
+
+    copy = Path(shutil.copytree(_ROOT, tmp_path / "repo", symlinks=True, ignore=ignore))
+    subprocess.run(
+        ["git", "init", "--quiet"],
+        cwd=copy,
+        env=build_child_env(),
+        check=True,
+        capture_output=True,
+        timeout=child_timeout(),
     )
+    return copy
 
 
 def _errors(root):
