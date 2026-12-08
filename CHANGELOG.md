@@ -205,6 +205,13 @@ version rather than a bare commit:
 - **ADR-K-0027 is proposed.** A generated project's own gate finding warns
   until a hard date, from a record that only shrinks.
 
+- **ADR-K-0028, ADR-K-0029, ADR-K-0030 and ADR-K-0031 are accepted.** One
+  `family/n` value names a document's format version; a playbook copy is
+  skipped by its lock record, never by its folder; a declared git-ignored tree
+  is left out of every walk; and `src/` code reaches the child-process
+  allowlist through a copy keel writes and verifies. ADR-K-0030 narrows
+  ADR-K-0014's rule that no key waives a template check, to a tree git does
+  not carry. ADR-K-0029's two questions for the owner stay open.
 ### Added
 - **Index and practice verdicts require readable tool reports (KEEL-ERR-2,
   CMP-17.S2).** Both agents preserve the shared `ToolReportUnreadable` for
