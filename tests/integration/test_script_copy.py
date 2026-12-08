@@ -2385,7 +2385,7 @@ def test_a_list_local_to_a_helper_is_inlined_and_needs_no_module_binding(tmp_pat
     assert _evaluate_roster(roster, {}, "t.py:%d" % line) == ["scripts/a.py"]
     with pytest.raises(AssertionError) as caught:
         _evaluate_roster(_roster("files"), {}, "t.py:9")
-    assert "a list bound inside a function does not" not in str(caught.value)
+    assert "inside a function" not in str(caught.value).lower()
 
 
 def test_an_error_other_than_a_missing_name_is_not_rewritten():
