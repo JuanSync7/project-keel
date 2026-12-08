@@ -1374,6 +1374,26 @@ def _copy_cases():
     return cases
 
 
+def _unrouted_copy_message(where, callee):
+    """Return why a site fails the routing gate, or None when it is routed.
+
+    Every site that reaches this is rooted in the repository (a code root, a
+    whole-repository copy, a propagated or unresolved source, a link, or a .py
+    token), so the text claims only what holds for all of them.
+    """
+    if callee == "script_copy.copy_with_imports":
+        return None
+    return (
+        "%s copies from the repository via %s, not script_copy.copy_with_imports. "
+        "A copy rooted in the repository is judged whether the directory is the "
+        "template's or one the project placed in config/project.json "
+        "import_layers.order. "
+        "The helper takes a list of repo-relative files and copies each, with the "
+        "project modules it imports, to its path relative to the root under the "
+        "destination."
+    ) % (where, callee)
+
+
 @pytest.mark.parametrize("site", _copy_cases())
 def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     site, tmp_path
@@ -1383,8 +1403,8 @@ def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     if key in _COPY_EXEMPTIONS:
         assert _COPY_EXEMPTIONS[key].strip(), where
         return
-    assert callee == "script_copy.copy_with_imports", (
-        "%s copies keel scripts via %s; use copy_with_imports" % (where, callee)
+    assert _unrouted_copy_message(where, callee) is None, _unrouted_copy_message(
+        where, callee
     )
     assert roster is not None, "%s has no roster" % where
     # Only a roster expression is evaluated, never a fixture or its subprocesses.
@@ -2210,6 +2230,30 @@ def test_a_template_only_module_is_excused_only_where_copier_left_it_out(tmp_pat
     (tmp_path / "copier.yml").write_text("{}\n")
     with pytest.raises(AssertionError, match="test_changelog_fragments.py.*names 0"):
         _assert_exemptions([], {key: "source data"}, tmp_path)
+
+
+def test_the_refusal_text_fits_a_root_the_project_placed_itself(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "_CODE_ROOTS", {*_CODE_ROOTS, "widgets"})
+    _tree(
+        tmp_path,
+        {
+            "tests/test_consumer.py": (
+                "from pathlib import Path\nimport shutil\n"
+                "_ROOT = Path(__file__).parents[1]\n"
+                "def fixture(dest):\n    shutil.copytree(_ROOT / 'widgets', dest)\n"
+            ),
+        },
+    )
+    (site,) = _copy_sites(tmp_path)
+    message = _unrouted_copy_message("where", site[2])
+    assert message is not None
+    assert "keel scripts" not in message
+    assert "shutil.copytree" in message
+    assert "list of repo-relative files" in message
+    assert "relative to the root" in message
+    assert "config/project.json import_layers.order" in message
+    assert "with the project modules it imports" in message
+    assert _unrouted_copy_message("where", "script_copy.copy_with_imports") is None
 
 
 def test_a_synthetic_root_named_ROOT_is_not_the_repository(tmp_path):
