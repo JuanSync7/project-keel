@@ -1411,11 +1411,13 @@ _ROSTER_NODES = (ast.Expression, *(n for _, nodes in _ROSTER_SYNTAX for n in nod
 
 
 def _roster_rule():
+    # A helper's own local list is inlined before this point, so the text makes
+    # no claim about function-local names in general.
     words = [word for word, _ in _ROSTER_SYNTAX]
     return (
         "The gate evaluates the list expression in the namespace of the test's "
         "module, without running the test, and accepts only %s. "
-        "A list bound at module level resolves; a list bound inside a function does not."
+        "A name bound at module level resolves."
     ) % (", ".join(words[:-1]) + " and " + words[-1])
 
 
@@ -2361,6 +2363,29 @@ def test_a_name_bound_inside_the_test_keeps_its_name_and_site():
     assert "'files'" in message
     _the_rule_is_stated(message)
     assert isinstance(caught.value.__cause__, NameError)
+
+
+def test_a_list_local_to_a_helper_is_inlined_and_needs_no_module_binding(tmp_path):
+    _tree(
+        tmp_path,
+        {
+            "tests/test_consumer.py": (
+                "from pathlib import Path\n"
+                "import script_copy\n"
+                "REPOSITORY = Path(__file__).parents[1]\n"
+                "def helper(dest, root):\n"
+                "    files = ['scripts/a.py']\n"
+                "    script_copy.copy_with_imports(dest, root, files)\n"
+                "def fixture(dest):\n"
+                "    helper(dest, REPOSITORY)\n"
+            )
+        },
+    )
+    ((_, line, _, roster, _),) = _copy_sites(tmp_path)
+    assert _evaluate_roster(roster, {}, "t.py:%d" % line) == ["scripts/a.py"]
+    with pytest.raises(AssertionError) as caught:
+        _evaluate_roster(_roster("files"), {}, "t.py:9")
+    assert "a list bound inside a function does not" not in str(caught.value)
 
 
 def test_an_error_other_than_a_missing_name_is_not_rewritten():
