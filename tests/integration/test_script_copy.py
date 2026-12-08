@@ -1412,12 +1412,13 @@ _ROSTER_NODES = (ast.Expression, *(n for _, nodes in _ROSTER_SYNTAX for n in nod
 
 def _roster_rule():
     # A helper's own local list is inlined before this point, so the text makes
-    # no claim about function-local names in general.
+    # no claim about function-local names in general. The site can sit in a
+    # helper module, so the text names the module that holds the call, not a test.
     words = [word for word, _ in _ROSTER_SYNTAX]
     return (
-        "The gate evaluates the list expression in the namespace of the test's "
-        "module, without running the test, and accepts only %s. "
-        "A name bound at module level resolves."
+        "The gate evaluates the list expression on its own, in the namespace of "
+        "the module that holds the call, and accepts only %s. "
+        "A name bound at module level there resolves."
     ) % (", ".join(words[:-1]) + " and " + words[-1])
 
 
@@ -2319,8 +2320,7 @@ def _roster(source):
 
 
 def _the_rule_is_stated(message):
-    assert "in the namespace of the test's module" in message
-    assert "without running the test" in message
+    assert "on its own, in the namespace of the module that holds the call" in message
     assert "module level" in message
     assert all(word in message for word, _ in _ROSTER_SYNTAX)
 
