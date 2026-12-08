@@ -1379,13 +1379,15 @@ def _unrouted_copy_message(where, callee):
 
     Every site that reaches this is rooted in the repository (a code root, a
     whole-repository copy, a propagated or unresolved source, a link, or a .py
-    token), so the text claims only what holds for all of them.
+    token). A link is a site when either endpoint is a repository path, so the
+    text says the site names such a path and never that it copies from one.
     """
     if callee == "script_copy.copy_with_imports":
         return None
     return (
-        "%s copies from the repository via %s, not script_copy.copy_with_imports. "
-        "A copy rooted in the repository is judged whether the directory is the "
+        "%s names a repository path in a copy or a link made via %s, not via "
+        "script_copy.copy_with_imports. "
+        "A path rooted in the repository is judged whether its directory is the "
         "template's or one the project placed in config/project.json "
         "import_layers.order. "
         "The helper takes a list of repo-relative files and copies each, with the "
@@ -2287,6 +2289,27 @@ def test_the_refusal_text_fits_a_root_the_project_placed_itself(tmp_path, monkey
     assert "config/project.json import_layers.order" in message
     assert "with the project modules it imports" in message
     assert _unrouted_copy_message("where", "script_copy.copy_with_imports") is None
+
+
+def test_the_refusal_text_fits_a_link_that_only_lands_in_the_repository(tmp_path):
+    _tree(
+        tmp_path,
+        {
+            "tests/test_consumer.py": (
+                "from pathlib import Path\n"
+                "REPOSITORY = Path(__file__).parents[1]\n"
+                "def fixture(dest):\n"
+                "    (REPOSITORY / 'config/link').symlink_to(dest)\n"
+            )
+        },
+    )
+    ((rel, line, callee, _, _),) = _copy_sites(tmp_path)
+    message = _unrouted_copy_message("%s:%d" % (rel, line), callee)
+    # Nothing is copied out of the repository here: the link is made inside it.
+    assert "names a repository path in a copy or a link made via Path.symlink_to" in (
+        message
+    )
+    assert "copies from" not in message
 
 
 def _roster(source):
