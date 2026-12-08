@@ -1394,6 +1394,55 @@ def _unrouted_copy_message(where, callee):
     ) % (where, callee)
 
 
+# One table feeds both the accepted node types and the sentence that names them,
+# so the refusal text cannot drift from what the gate accepts. Only a roster
+# expression is evaluated, never a fixture or its subprocesses.
+_ROSTER_SYNTAX = (
+    ("constants", (ast.Constant,)),
+    ("names", (ast.Name, ast.Load, ast.Store)),
+    ("tuples", (ast.Tuple,)),
+    ("lists", (ast.List,)),
+    ("list comprehensions", (ast.ListComp, ast.comprehension)),
+    ("+", (ast.BinOp, ast.Add)),
+)
+_ROSTER_NODES = (ast.Expression, *(n for _, nodes in _ROSTER_SYNTAX for n in nodes))
+
+
+def _roster_rule():
+    words = [word for word, _ in _ROSTER_SYNTAX]
+    return (
+        "The gate evaluates the list expression in the namespace of the test's "
+        "module, without running the test, and accepts only %s. "
+        "A list bound at module level resolves; a list bound inside a function does not."
+    ) % (", ".join(words[:-1]) + " and " + words[-1])
+
+
+def _evaluate_roster(roster, namespace, where):
+    """Evaluate a roster expression in *namespace* and return the entries.
+
+    The expression is checked against _ROSTER_SYNTAX first, so the eval below
+    can only read names and combine lists; it runs no call.
+    """
+    if roster is None:
+        raise AssertionError(
+            "%s: the scan found no relpaths argument (third positional or "
+            "relpaths=) in this call to script_copy.copy_with_imports, so there "
+            "is no list to evaluate. %s" % (where, _roster_rule())
+        )
+    if not all(isinstance(node, _ROSTER_NODES) for node in ast.walk(roster)):
+        raise AssertionError(
+            "%s: the list expression `%s` uses syntax the gate does not accept. %s"
+            % (where, ast.unparse(roster), _roster_rule())
+        )
+    try:
+        return eval(compile(ast.Expression(roster), where, "eval"), namespace)
+    except NameError as exc:
+        raise AssertionError(
+            "%s: the list expression `%s` failed with %s. %s"
+            % (where, ast.unparse(roster), exc, _roster_rule())
+        ) from exc
+
+
 @pytest.mark.parametrize("site", _copy_cases())
 def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     site, tmp_path
@@ -1406,24 +1455,8 @@ def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     assert _unrouted_copy_message(where, callee) is None, _unrouted_copy_message(
         where, callee
     )
-    assert roster is not None, "%s has no roster" % where
-    # Only a roster expression is evaluated, never a fixture or its subprocesses.
-    allowed = (
-        ast.Expression,
-        ast.Constant,
-        ast.Name,
-        ast.Load,
-        ast.Store,
-        ast.Tuple,
-        ast.List,
-        ast.ListComp,
-        ast.comprehension,
-        ast.BinOp,
-        ast.Add,
-    )
-    assert all(isinstance(node, allowed) for node in ast.walk(roster)), where
     module = importlib.import_module(Path(rel).stem)
-    entries = eval(compile(ast.Expression(roster), rel, "eval"), vars(module))
+    entries = _evaluate_roster(roster, vars(module), where)
     script_copy.copy_with_imports(tmp_path, _ROOT, entries)
     assert all((tmp_path / entry).is_file() for entry in entries), where
     copied = sorted(_bytes(tmp_path))
@@ -2254,6 +2287,62 @@ def test_the_refusal_text_fits_a_root_the_project_placed_itself(tmp_path, monkey
     assert "config/project.json import_layers.order" in message
     assert "with the project modules it imports" in message
     assert _unrouted_copy_message("where", "script_copy.copy_with_imports") is None
+
+
+def _roster(source):
+    return ast.parse(source, mode="eval").body
+
+
+def _the_rule_is_stated(message):
+    assert "in the namespace of the test's module" in message
+    assert "without running the test" in message
+    assert "module level" in message
+    assert all(word in message for word, _ in _ROSTER_SYNTAX)
+
+
+def test_a_module_level_list_evaluates_and_the_accepted_syntax_resolves():
+    namespace = {"files": ["a.py"], "pair": ("b", "c")}
+    expression = "files + [n for n in pair] + ['d']"
+    assert _evaluate_roster(_roster(expression), namespace, "t.py:1") == [
+        "a.py",
+        "b",
+        "c",
+        "d",
+    ]
+
+
+def test_a_missing_roster_states_the_rule():
+    with pytest.raises(AssertionError) as caught:
+        _evaluate_roster(None, {}, "t.py:3")
+    message = str(caught.value)
+    assert message.startswith("t.py:3: ")
+    assert "relpaths" in message
+    _the_rule_is_stated(message)
+
+
+@pytest.mark.parametrize("source", ["sorted(files)", "files[0]", "files - files"])
+def test_syntax_outside_the_table_states_the_rule_and_quotes_the_expression(source):
+    with pytest.raises(AssertionError) as caught:
+        _evaluate_roster(_roster(source), {"files": []}, "t.py:7")
+    message = str(caught.value)
+    assert message.startswith("t.py:7: ")
+    assert source in message
+    _the_rule_is_stated(message)
+
+
+def test_a_name_bound_inside_the_test_keeps_its_name_and_site():
+    with pytest.raises(AssertionError) as caught:
+        _evaluate_roster(_roster("files"), {}, "t.py:9")
+    message = str(caught.value)
+    assert message.startswith("t.py:9: ")
+    assert "'files'" in message
+    _the_rule_is_stated(message)
+    assert isinstance(caught.value.__cause__, NameError)
+
+
+def test_an_error_other_than_a_missing_name_is_not_rewritten():
+    with pytest.raises(TypeError):
+        _evaluate_roster(_roster("1 + 'a'"), {}, "t.py:2")
 
 
 def test_a_synthetic_root_named_ROOT_is_not_the_repository(tmp_path):
