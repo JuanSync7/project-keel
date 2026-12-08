@@ -292,10 +292,11 @@ def _boundary_note(key):
 
     The text holds for every value the key takes: the range judged is
     boundary..HEAD, so the boundary commit itself is outside it, and null opens
-    no boundary at all."""
+    no boundary at all. It does not say every commit is then judged: the subject
+    gate counts a merge and never judges its subject, whatever the key holds."""
     return (
         "config/project.json %s names a commit. That commit and every commit "
-        "reachable from it are not judged. null judges every commit. "
+        "reachable from it are not judged. null sets no boundary. "
         "Set it to the last commit to leave out, or reword the commits "
         "where history can still be rewritten." % key
     )
@@ -645,7 +646,7 @@ def test_subject_failure_names_its_boundary_key(toy):
     assert "init" in message
     assert "config/project.json commit_subject.adoption_boundary" in message
     assert "work_naming" not in message
-    assert "reachable from it are not judged. null judges every commit." in message
+    assert "reachable from it are not judged. null sets no boundary." in message
 
 
 def test_trailer_failure_names_its_boundary_key(toy):
@@ -657,7 +658,7 @@ def test_trailer_failure_names_its_boundary_key(toy):
     assert "CMP-9.S9" in message
     assert "config/project.json work_naming.adoption_boundary" in message
     assert "commit_subject" not in message
-    assert "reachable from it are not judged. null judges every commit." in message
+    assert "reachable from it are not judged. null sets no boundary." in message
 
 
 def test_subject_null_boundary_judges_initial_commit(toy):
