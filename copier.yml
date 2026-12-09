@@ -482,8 +482,8 @@ _migrations:
   # AGENT.md's directory is not reached through a link and the AGENTS.md on disk
   # differs, in nothing but the frontmatter `updated:` value, from what the
   # template being applied renders there or from the AGENT.md (the restamp moves
-  # that value; it is the one thing the carry can destroy), so the project's own
-  # AGENTS.md is never replaced; any other kept AGENT.md
+  # that value; the only bytes of that AGENTS.md the carry removes that neither
+  # of the two holds are that value); any other kept AGENT.md
   # stays and is named with its own AGENTS.md path and the hand step.
   # One run judges every file once,
   # so the file copier deleted and the file the answer retires get one verdict.
