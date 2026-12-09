@@ -524,7 +524,7 @@ def test_each_decision_line_is_flushed_before_the_command_it_names_starts(
         loadavg=lambda: (0.0, 0.0, 0.0),
         nicer=lambda n: None,
     )
-    assert rc == ExitCode.SUCCESS, err.flushed + err.held
+    assert rc == ExitCode.OK, err.flushed + err.held
     # The farm attempt starts after the first line is out, the fallback after
     # the second, so a reader of the pipe sees each reason before the output.
     assert seen == [1, 2], (seen, err.flushed, err.held)

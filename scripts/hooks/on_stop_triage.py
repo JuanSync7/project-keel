@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     except CallCapReached as exc:
         what, on, next_step = model_budget.stopped(exc, None)
-        return report(ExitCode.FAILURE, "on_stop_triage: " + what, on, next_step)
+        return report(ExitCode.FAILED, "on_stop_triage: " + what, on, next_step)
     except config_loader.ConfigError as exc:
         # A limit the model or the runtime reads once the agent starts
         # (models.timeout_seconds, models.max_reply_bytes,
@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         # Absent, not broken: a hook that fires where no model runs must say so
         # and step aside (exit 0), never fail the event it was attached to.
         print(f"on_stop_triage: model unavailable ({exc}); skipping")
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

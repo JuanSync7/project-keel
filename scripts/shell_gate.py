@@ -245,7 +245,7 @@ def _missing_tool(cfg, role):
 def check_install(root, cfg):
     """Check tools needed by shell gates, without counting or running tests."""
     if not cfg["enabled"]:
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     unknown = _unknown_adapter(cfg)
     if unknown is not None:
         role, name = unknown
@@ -262,7 +262,7 @@ def check_install(root, cfg):
     for role in roles:
         if _find(cfg[role]) is None:
             return _missing_tool(cfg, role)
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 def _operands(paths):
@@ -342,7 +342,7 @@ def _gate(mode, root, cfg):
             "says why (%s), so %s ran no tool"
             % (config_loader.shown(reason, bare=True), mode)
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     judged = tests if mode == _TEST else scripts
     if not judged:
         if mode == _TEST and scripts:
@@ -358,7 +358,7 @@ def _gate(mode, root, cfg):
             "no shell %s in what a commit could carry, so %s ran no tool"
             % ("test" if mode == _TEST else "script", mode)
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     exe = _find(name)
     if exe is None:
         return _missing_tool(cfg, role)
@@ -394,7 +394,7 @@ def main(argv=None, root=None):
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
             ExitCode.USAGE,
             "argparse refused the arguments above",
@@ -423,7 +423,7 @@ def main(argv=None, root=None):
                 "shell.enabled is false in config/project.json, so %s ran no tool"
                 % args.mode
             )
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return _gate(args.mode, root, cfg)
     except config_loader.ConfigError as exc:
         return report(

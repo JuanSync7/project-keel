@@ -417,12 +417,12 @@ def main(argv=None):
     if args.dry_run:
         for command in commands:
             sys.stdout.write(json.dumps(command) + "\n")
-        return exit_codes.ExitCode.SUCCESS
+        return exit_codes.ExitCode.OK
     sys.stderr.write(
         "finish_update: update finished (%d steps ran); review the changes "
         "and commit them\n" % len(commands)
     )
-    return exit_codes.ExitCode.SUCCESS
+    return exit_codes.ExitCode.OK
 
 
 if __name__ == "__main__":

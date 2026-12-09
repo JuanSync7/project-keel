@@ -2,7 +2,7 @@
 title: Unit — canary (each answer set rendered fresh and as an update, then its own make verify)
 kind: tests
 layer: n/a
-summary: scripts/canary.py driven through its injected runner, so no test spawns copier, git or make, and through a fake snapshot, so none clones a tree. A template root in pytest's tmp_path holds the config and CHANGELOG.md each case needs. The previous release is the newest dated CHANGELOG heading whose tag exists and is a strict ancestor of HEAD (the tag HEAD itself carries is skipped, so the release step updates from the release before), and with none the update path is refused with USAGE before anything renders, while `--path fresh` judges normally. Each answer set and path prints one line naming the last step reached, the verdict, the log and the elapsed seconds; a red step names that step, a conflict the update leaves fails the `update` step and nothing after it runs, every set runs after a red one, and the run exits FAILURE naming each kept project. A passing project is removed through the injected remove, a failing one, or one whose step raised, is kept. Zero answer sets, or a `--set` filter leaving none, judge nothing (NOTHING_JUDGED); an unknown `--set` name is USAGE. The pool never runs more pairs at once than canary.workers, 1 when the key is unset. A scratch root under the system temporary directory, or inside the template and tracked or not ignored by git, is a config fault (CONFIG) naming canary.scratch_root, and the same root once git ignores it is accepted. A set key copier.yml does not ask is a config fault naming `<set>.<key>` before any render, and the update step hands copier the set's answers file again. A second run with the same arguments prints the same verdicts and leaves the same scratch tree, its own run directory replaced, which is the module's fixed point. A refusal hides an answer-set name, an answer key, a scratch root, or git's error text holding an `@` and still shows its harmless neighbour, and an answer-set name ending in a newline is refused. Excluded from generated projects with the doer.
+summary: scripts/canary.py driven through its injected runner, so no test spawns copier, git or make, and through a fake snapshot, so none clones a tree. A template root in pytest's tmp_path holds the config and CHANGELOG.md each case needs. The previous release is the newest dated CHANGELOG heading whose tag exists and is a strict ancestor of HEAD (the tag HEAD itself carries is skipped, so the release step updates from the release before), and with none the update path is refused with USAGE before anything renders, while `--path fresh` judges normally. Each answer set and path prints one line naming the last step reached, the verdict, the log and the elapsed seconds; a red step names that step, a conflict the update leaves fails the `update` step and nothing after it runs, every set runs after a red one, and the run exits FAILED naming each kept project. A passing project is removed through the injected remove, a failing one, or one whose step raised, is kept. Zero answer sets, or a `--set` filter leaving none, judge nothing (NOTHING_JUDGED); an unknown `--set` name is USAGE. The pool never runs more pairs at once than canary.workers, 1 when the key is unset. A scratch root under the system temporary directory, or inside the template and tracked or not ignored by git, is a config fault (CONFIG) naming canary.scratch_root, and the same root once git ignores it is accepted. A set key copier.yml does not ask is a config fault naming `<set>.<key>` before any render, and the update step hands copier the set's answers file again. A second run with the same arguments prints the same verdicts and leaves the same scratch tree, its own run directory replaced, which is the module's fixed point. A refusal hides an answer-set name, an answer key, a scratch root, or git's error text holding an `@` and still shows its harmless neighbour, and an answer-set name ending in a newline is refused. Excluded from generated projects with the doer.
 """
 
 import json
@@ -241,7 +241,7 @@ def test_no_qualifying_tag_refuses_with_usage_before_any_render(root, capsys):
 
     copier = FakeTool()
     rc = canary.main(["--path", "fresh"], runner=_runner(git=git, copier=copier))
-    assert rc == ExitCode.SUCCESS
+    assert rc == ExitCode.OK
     assert {call[1] for call in copier.calls} == {"copy"}
 
 
@@ -252,7 +252,7 @@ def test_each_set_and_path_prints_one_line_with_step_and_verdict(root, capsys):
     _config(root)
     rc = canary.main([], runner=_runner())
     lines = _lines(capsys.readouterr().out)
-    assert rc == ExitCode.SUCCESS
+    assert rc == ExitCode.OK
     assert len(lines) == 4, lines
     seen = set()
     for line in lines:
@@ -266,7 +266,7 @@ def test_each_set_and_path_prints_one_line_with_step_and_verdict(root, capsys):
     make = FakeTool(red={("alpha-fresh", "fe-install"): 2})
     rc = canary.main([], runner=_runner(make=make))
     lines = _lines(capsys.readouterr().out)
-    assert rc == ExitCode.FAILURE
+    assert rc == ExitCode.FAILED
     assert [ln for ln in lines if ln.startswith("alpha fresh ")][0].split(" ")[2:4] == [
         "fe-install",
         "fail",
@@ -284,7 +284,7 @@ def test_a_pass_deletes_the_project_and_a_fail_keeps_and_names_it(root, capsys):
     make = FakeTool(red={("beta-update", "verify"): 1})
     rc = canary.main([], runner=_runner(make=make, removed=removed))
     err = capsys.readouterr().err
-    assert rc == ExitCode.FAILURE
+    assert rc == ExitCode.FAILED
     names = sorted(os.path.basename(p) for p in removed)
     assert names == ["alpha-fresh", "alpha-update", "beta-fresh"], names
     kept = list(Path(str(root), ".canary").glob("*/beta-update"))
@@ -298,7 +298,7 @@ def test_a_pass_deletes_the_project_and_a_fail_keeps_and_names_it(root, capsys):
         runner=_runner(copier=copier, removed=removed),
     )
     captured = capsys.readouterr()
-    assert rc == ExitCode.FAILURE
+    assert rc == ExitCode.FAILED
     assert removed == []
     line = _lines(captured.out)[0]
     assert line.split(" ")[:4] == ["alpha", "fresh", "copy", "fail"], line
@@ -312,7 +312,7 @@ def test_every_set_runs_after_a_red_one_and_the_run_exits_failure(root, capsys):
     make = FakeTool(red={("alpha-fresh", "verify"): 1, ("alpha-update", "verify"): 1})
     rc = canary.main([], runner=_runner(make=make))
     lines = _lines(capsys.readouterr().out)
-    assert rc == ExitCode.FAILURE
+    assert rc == ExitCode.FAILED
     assert ("beta-fresh", "verify") in make.calls
     assert ("beta-update", "verify") in make.calls
     # Every pair is reported too, not only the ones before the first red.
@@ -341,7 +341,7 @@ def test_an_update_that_leaves_conflicts_fails_at_the_update_step(root, capsys):
     make = FakeTool()
     rc = canary.main([], runner=_runner(git=git, make=make))
     lines = _lines(capsys.readouterr().out)
-    assert rc == ExitCode.FAILURE
+    assert rc == ExitCode.FAILED
     update = [ln for ln in lines if ln.startswith("alpha update ")][0]
     assert update.split(" ")[2:4] == ["update", "fail"], update
     assert ("alpha-update", "verify") not in make.calls
@@ -367,7 +367,7 @@ def test_a_conflict_marker_left_in_a_file_fails_at_the_update_step(root, capsys)
         ["--path", "update"], runner=_runner(copier=MarkingCopier(), make=make)
     )
     lines = _lines(capsys.readouterr().out)
-    assert rc == ExitCode.FAILURE
+    assert rc == ExitCode.FAILED
     assert lines[0].split(" ")[:4] == ["alpha", "update", "update", "fail"], lines
     assert make.calls == []
 
@@ -378,11 +378,11 @@ def test_the_pool_never_runs_more_children_than_canary_workers(root, capsys):
     for workers in (1, 2):
         _config(root, workers=workers)
         make = FakeTool(sleep=0.3)
-        assert canary.main([], runner=_runner(make=make)) == ExitCode.SUCCESS
+        assert canary.main([], runner=_runner(make=make)) == ExitCode.OK
         assert make.peak == workers, (workers, make.peak)
     _config(root, workers=None)
     make = FakeTool(sleep=0.3)
-    assert canary.main([], runner=_runner(make=make)) == ExitCode.SUCCESS
+    assert canary.main([], runner=_runner(make=make)) == ExitCode.OK
     assert make.peak == 1
     capsys.readouterr()
 
@@ -410,7 +410,7 @@ def test_a_scratch_root_in_system_temp_or_a_tracked_or_unignored_path_is_a_confi
     # ignore rule, not the path.
     git = _released_git()
     git.ignored = {"docs/x/"}
-    assert canary.main(["--path", "fresh"], runner=_runner(git=git)) == ExitCode.SUCCESS
+    assert canary.main(["--path", "fresh"], runner=_runner(git=git)) == ExitCode.OK
     capsys.readouterr()
 
     # The variable is the same key: a farm job's value is judged the same way.
@@ -438,7 +438,7 @@ def test_a_rerun_replaces_its_own_run_directory_and_prints_the_same_verdicts(
         return rc, [ln.rsplit(" ", 1)[0] for ln in lines], tree
 
     first, second = verdicts(), verdicts()
-    assert first[0] == ExitCode.FAILURE
+    assert first[0] == ExitCode.FAILED
     assert first[1] == second[1]
     assert first[2] == second[2]
 
@@ -466,7 +466,7 @@ def test_an_answer_naming_no_copier_question_is_refused_before_any_render(root, 
     assert copier.argv == []
     # The same set spelled right renders.
     _config(root, answer_sets={"beta": {"frontend_stack": "none"}})
-    assert canary.main([], runner=_runner(copier=copier)) == ExitCode.SUCCESS
+    assert canary.main([], runner=_runner(copier=copier)) == ExitCode.OK
     capsys.readouterr()
 
 
@@ -477,7 +477,7 @@ def test_the_update_step_carries_the_sets_answers(root, capsys):
     _config(root, answer_sets={"alpha": answers})
     copier = RecordingCopier()
     assert canary.main(["--path", "update"], runner=_runner(copier=copier)) == (
-        ExitCode.SUCCESS
+        ExitCode.OK
     )
     capsys.readouterr()
     updates = [argv for argv in copier.argv if argv[0] == "update"]
@@ -531,7 +531,7 @@ def test_git_error_text_naming_the_scratch_root_is_hidden(root, capsys, monkeypa
 
     monkeypatch.setattr(canary, "_scratch_fault", failing)
     _config(root, scratch_root="docs/" + _AT)
-    assert canary.main([], runner=_runner()) == ExitCode.FAILURE
+    assert canary.main([], runner=_runner()) == ExitCode.FAILED
     err = capsys.readouterr().err
     assert "SENTINEL" not in err and _HIDDEN in err and "git could not answer" in err
 
@@ -571,7 +571,7 @@ def test_internal_scratch_parent_link_and_missing_run(root):
     (root / ".canary").symlink_to("actual", target_is_directory=True)
     _config(root)
     runner = _runner(git=FakeGit(ignored=("actual/",)))
-    assert canary.main(["--path", "fresh"], runner=runner) == ExitCode.SUCCESS
+    assert canary.main(["--path", "fresh"], runner=runner) == ExitCode.OK
     assert (root / "actual/all-fresh/alpha.yml").is_file()
 
 

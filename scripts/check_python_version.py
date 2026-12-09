@@ -45,7 +45,7 @@ def main():
     current = sys.version_info[:2]
     if current < minimum:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "check_python_version: this project requires Python >=%d.%d" % minimum,
             "%s is %d.%d" % (sys.executable, current[0], current[1]),
             "point PY at a newer interpreter, e.g. `make PY=python3.11 test`, "
@@ -55,7 +55,7 @@ def main():
         "check_python_version: %s (%d.%d) satisfies >=%d.%d\n"
         % (sys.executable, current[0], current[1], minimum[0], minimum[1])
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

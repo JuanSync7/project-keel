@@ -50,7 +50,7 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
         )
     if args == ["--help"]:
         print(_USAGE)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     try:
         try:
@@ -114,7 +114,7 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
             _BUILD,
         )
     # The exit gate requires an explicit ending; a successful exec never returns.
-    return ExitCode.SUCCESS  # type: ignore[unreachable]
+    return ExitCode.OK  # type: ignore[unreachable]
 
 
 if __name__ == "__main__":

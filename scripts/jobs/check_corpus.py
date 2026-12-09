@@ -237,7 +237,7 @@ def _fresh(root: str, max_links: int) -> dict:
 def _invalid(what, count):
     """The line a red run ends on, after its ERROR lines."""
     return report(
-        ExitCode.FAILURE,
+        ExitCode.FAILED,
         "check_corpus: the corpus is not valid",
         "%s (%d ERROR line(s) above)" % (what, count),
         "fix what each ERROR line names; a stale corpus is regenerated with "
@@ -292,7 +292,7 @@ def _check(args: argparse.Namespace) -> int:
         )
         if not os.path.exists(path):
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "check_corpus: no corpus at the path --corpus names",
                 args.corpus,
                 "build one with `make site-data`, or correct the path",
@@ -300,7 +300,7 @@ def _check(args: argparse.Namespace) -> int:
         corpus, why = _load_corpus(path)
         if why:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "check_corpus: the corpus could not be read",
                 "%s (%s)" % (args.corpus, why),
                 "regenerate it with `make site-data`",
@@ -327,7 +327,7 @@ def _check(args: argparse.Namespace) -> int:
             "check_corpus: %s valid (%d nodes)"
             % (args.corpus, len(corpus.get("nodes", [])))
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     # Default: build fresh, validate integrity, then prove reproducibility.
     first = _fresh(args.root, args.max_links)
@@ -393,7 +393,7 @@ def _check(args: argparse.Namespace) -> int:
             sum(len(n.get("links", [])) for n in first["nodes"]),
         )
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

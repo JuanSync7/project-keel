@@ -75,9 +75,9 @@ def main(argv=None) -> int:
         detail = "%s: %s" % (type(exc).__name__, exc)
         if opts.check:
             sys.stderr.write("OpenAPI check skipped (%s)\n" % detail)
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "OpenAPI cannot be generated",
             detail,
             "run it under the project interpreter, with the project's "
@@ -88,7 +88,7 @@ def main(argv=None) -> int:
         # committed contract is unverifiable. Reporting 0 here would make the
         # drift guard report success while checking nothing.
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "OpenAPI cannot be generated from the live app, so the contract is "
             "unverifiable",
             "%s: %s" % (type(exc).__name__, exc),
@@ -112,21 +112,21 @@ def main(argv=None) -> int:
                 "no committed openapi.json yet — publish this project's REST "
                 "contract with `python %s`\n" % os.path.relpath(__file__)
             )
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         if current != text:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "openapi.json is stale",
                 opts.out,
                 "regenerate with `make openapi`",
             )
         print("openapi.json up to date")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     with open(opts.out, "w", encoding="utf-8") as fh:
         fh.write(text)
     print("wrote", opts.out)
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

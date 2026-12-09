@@ -114,7 +114,7 @@ def test_a_governed_document_gets_the_stamp_and_an_ungoverned_one_does_not(tmp_p
     prose = _write(tmp_path, "CHANGELOG.md", "# Changes\n")
     before = {p: p.read_bytes() for p in (ungoverned, prose)}
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     for rel in ("README.md", "docs/guide.md", "agents/t/x.tool.md", "src/page.md"):
         assert _second_line(tmp_path / rel) == LINE, rel
@@ -125,7 +125,7 @@ def test_the_twin_of_a_governed_document_is_stamped_with_it(tmp_path):
     _write(tmp_path, "README.md", _FM)
     twin = _write(tmp_path, "README.md.jinja", _FM + "{{ project_name }}\n")
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert _second_line(twin) == LINE
 
@@ -134,7 +134,7 @@ def test_a_link_and_its_target_are_one_document_and_the_link_stays_a_link(tmp_pa
     target = _write(tmp_path, "AGENT.md", _FM)
     os.symlink("AGENT.md", str(tmp_path / "CLAUDE.md"))
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert os.readlink(str(tmp_path / "CLAUDE.md")) == "AGENT.md"
     assert target.read_text(encoding="utf-8").count(LINE) == 1
@@ -151,7 +151,7 @@ def test_a_document_with_another_schema_value_fails_the_run_and_is_not_written(
     fine = _write(tmp_path, "docs/fine.md", _FM)
     odd_before = odd.read_bytes()
 
-    assert _run(tmp_path) == ExitCode.FAILURE
+    assert _run(tmp_path) == ExitCode.FAILED
 
     err = capsys.readouterr().err
     assert "docs/odd.md" in err and "keel-doc/9" in err, err
@@ -164,10 +164,10 @@ def test_a_second_run_changes_no_byte(tmp_path):
     _write(tmp_path, "README.md.jinja", _FM)
     _write(tmp_path, "docs/a.md", _FM)
     os.symlink("README.md", str(tmp_path / "CLAUDE.md"))
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
     once = _tree(tmp_path)
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert _tree(tmp_path) == once
 
@@ -180,7 +180,7 @@ def test_a_document_without_frontmatter_or_with_an_unclosed_block_is_not_written
     _write(tmp_path, "docs/fine.md", _FM)
     before = (bare.read_bytes(), unclosed.read_bytes())
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert (bare.read_bytes(), unclosed.read_bytes()) == before
     err = capsys.readouterr().err
@@ -196,7 +196,7 @@ def test_a_document_that_holds_a_conflict_hunk_is_left_for_the_merge(tmp_path, c
     held = _write(tmp_path, "docs/held.md", text)
     _write(tmp_path, "docs/fine.md", _FM)
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert held.read_text(encoding="utf-8") == text
     assert "docs/held.md" in capsys.readouterr().err
@@ -206,12 +206,12 @@ def test_check_lists_what_a_run_would_stamp_and_writes_nothing(tmp_path, capsys)
     _write(tmp_path, "docs/a.md", _FM)
     before = _tree(tmp_path)
 
-    assert _run(tmp_path, "--check") == ExitCode.FAILURE
+    assert _run(tmp_path, "--check") == ExitCode.FAILED
 
     assert _tree(tmp_path) == before
     assert "docs/a.md" in capsys.readouterr().out
-    assert _run(tmp_path) == ExitCode.SUCCESS
-    assert _run(tmp_path, "--check") == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
+    assert _run(tmp_path, "--check") == ExitCode.OK
 
 
 def test_a_link_that_leaves_the_root_is_refused_before_any_write(tmp_path):
@@ -229,7 +229,7 @@ def test_a_link_that_leaves_the_root_is_refused_before_any_write(tmp_path):
 def test_a_root_with_no_governed_document_fails(tmp_path):
     _write(tmp_path, "src/notes.md", _FM)
 
-    assert _run(tmp_path) == ExitCode.FAILURE
+    assert _run(tmp_path) == ExitCode.FAILED
 
 
 def test_the_walk_skips_the_directories_no_writer_descends_into(tmp_path):
@@ -237,7 +237,7 @@ def test_the_walk_skips_the_directories_no_writer_descends_into(tmp_path):
     skipped = _write(tmp_path, "node_modules/docs/a.md", _FM)
     before = skipped.read_bytes()
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert skipped.read_bytes() == before
 
@@ -268,7 +268,7 @@ def test_the_run_stamps_exactly_the_documents_check_a_judges(tmp_path, monkeypat
     cs.check_A()
     judged = {os.path.realpath(str(tmp_path / rel)) for rel, _k, _o in cs.GOVERNED}
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
     stamped = {
         os.path.realpath(str(p))
         for p in tmp_path.rglob("*.md")
@@ -300,7 +300,7 @@ def test_a_block_with_two_schema_keys_is_refused_and_not_written(
     doubled = _write(tmp_path, "README.md", text)
     other = _write(tmp_path, "docs/a.md", _FM)
 
-    assert _run(tmp_path, *flags) == ExitCode.FAILURE
+    assert _run(tmp_path, *flags) == ExitCode.FAILED
 
     assert doubled.read_text(encoding="utf-8") == text
     assert "README.md" in capsys.readouterr().err
@@ -342,7 +342,7 @@ def test_a_quoted_stamp_key_fails_the_run_names_the_file_and_writes_no_byte(
     refused = _write(tmp_path, "docs/a" + suffix, quoted)
     other = _write(tmp_path, "docs/b.md", _FM)
 
-    assert _run(tmp_path, *flags) == ExitCode.FAILURE
+    assert _run(tmp_path, *flags) == ExitCode.FAILED
 
     assert refused.read_text(encoding="utf-8") == quoted
     err = capsys.readouterr().err
@@ -367,7 +367,7 @@ def test_the_loop_cache_the_gate_leaves_out_is_not_stamped(tmp_path):
     elsewhere = _write(tmp_path, "pkg/loop-cache/README.md", _FM)
     before = cached.read_bytes()
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert cached.read_bytes() == before
     assert LINE in elsewhere.read_text(encoding="utf-8")
@@ -380,7 +380,7 @@ def test_a_cache_the_manifest_does_not_declare_is_walked(tmp_path):
     _write(tmp_path, "README.md", _FM)
     default = _write(tmp_path, "loop-cache/README.md", _FM)
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert LINE in default.read_text(encoding="utf-8")
 
@@ -432,7 +432,7 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     status = _run(tmp_path, *flags)
 
     out = capsys.readouterr()
-    assert status == ExitCode.FAILURE
+    assert status == ExitCode.FAILED
     assert "Traceback" not in out.out + out.err
     assert "docs/a.md" in out.err and "Permission denied" in out.err, out.err
     assert locked.read_bytes() == before
@@ -445,7 +445,7 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     else:
         assert "run the job again" in out.err and "finish_update" not in out.err
     monkeypatch.undo()
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
     assert _second_line(locked) == LINE
 
 
@@ -467,7 +467,7 @@ def test_an_unwritable_and_an_unstampable_document_in_one_run_are_both_reported(
     status = _run(tmp_path, *flags)
 
     err = capsys.readouterr().err
-    assert status == ExitCode.FAILURE
+    assert status == ExitCode.FAILED
     assert "could not be written" in err and "could not be stamped" in err, err
     assert "others were written" not in err and "were written" not in err, err
     assert "docs/a.md" in err and "docs/b.md" in err, err
@@ -479,7 +479,7 @@ def test_an_unwritable_and_an_unstampable_document_in_one_run_are_both_reported(
         assert "finish_update" not in err, err
     monkeypatch.undo()
     doubled.write_text(_FM, encoding="utf-8")
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
 
 _OPENERS = ["---", "--- ", "---\t", "----", "--- x"]
@@ -515,7 +515,7 @@ def test_the_job_stamps_a_document_if_and_only_if_the_gate_reads_a_block_in_it(
     doc.write_bytes(text.encode("utf-8"))
     gate_reads_a_block = cs.parse_frontmatter(str(doc)) is not None
 
-    assert _run(tmp_path, "--quiet") == ExitCode.SUCCESS
+    assert _run(tmp_path, "--quiet") == ExitCode.OK
 
     after = doc.read_bytes().decode("utf-8")
     assert (after != text) == gate_reads_a_block, (opener, eol, bom, shape)
@@ -523,7 +523,7 @@ def test_the_job_stamps_a_document_if_and_only_if_the_gate_reads_a_block_in_it(
         first = opener + eol
         assert after == first + LINE + eol + text[len(first) :]
         assert cs.parse_frontmatter(str(doc))[corpus_level.DOC_FORMAT_KEY] == STAMP
-        assert _run(tmp_path, "--quiet") == ExitCode.SUCCESS
+        assert _run(tmp_path, "--quiet") == ExitCode.OK
         assert doc.read_bytes().decode("utf-8") == after
     else:
         assert "not stamped" in capsys.readouterr().err
@@ -540,7 +540,7 @@ def test_a_block_the_gates_reader_does_not_open_stays_not_stamped(
     doc.write_bytes(text.encode("utf-8"))
     assert cs.parse_frontmatter(str(doc)) is None
 
-    assert _run(tmp_path) == ExitCode.SUCCESS
+    assert _run(tmp_path) == ExitCode.OK
 
     assert doc.read_bytes().decode("utf-8") == text
     assert "not stamped" in capsys.readouterr().err
@@ -589,7 +589,7 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     status = _run(tmp_path / "missing" if case == "root" else tmp_path, *flags)
 
     err = capsys.readouterr().err
-    assert status != ExitCode.SUCCESS
+    assert status != ExitCode.OK
     if finish:
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
@@ -650,7 +650,7 @@ def test_a_leftover_temporary_is_named_in_the_report_and_the_run_still_fails(
     status = _run(tmp_path)
 
     err = capsys.readouterr().err
-    assert status == ExitCode.FAILURE
+    assert status == ExitCode.FAILED
     left = [p for p in _tree(tmp_path) if p.endswith(".tmp")]
     assert len(left) == 1, left
     assert "Permission denied" in err and os.path.basename(left[0]) in err, err

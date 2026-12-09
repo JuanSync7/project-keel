@@ -2,7 +2,7 @@
 title: Integration — the doc reviewer agent (dry-run, execute, decline, rollback)
 kind: tests
 layer: backend
-summary: agents.doc_reviewer.review over patched tool and model seams (no subprocess, no model, but for one style-rule retrieval over the real query_corpus, which retrieves the guide while its file under the reviewed root is public and not once it states confidential, so a retrieval that drops `--root` is red): a dry-run gathers findings, retrieves rules, gates the baseline and writes nothing; execute proposes one edit per chunk and applies through the gated doer; a declined chunk or a red gate lands in skipped; a red baseline attempts nothing; a reply that names a gate is declined, the prompt never states the gate, and every apply is bound to its chunk's own file with `--allow`. A style-rule retrieval that query_corpus refuses raises RulesRefused naming the exit status, dry run and execute alike, with no model call, and scripts/doc_review.py reports it as exit USAGE through the exit helper, as scripts/hooks/on_stop_doc_review.py does with --execute while its dry run writes that one line and exits 0, the real query_corpus refusing a corpus that is not JSON; one that finds no node refuses an execute run the same way, and a dry run shows the empty rules section in its preview. Malformed, blank, deeply nested or wrong-shaped style-rule reports raise the shared ToolReportUnreadable before baseline and produce CLI FAILURE, executing-hook FAILURE and dry-hook SUCCESS with stderr. A review_docs, run_make_target or apply_refactor answer that is not a readable JSON object, or a failed review_docs, raises ToolReportUnreadable naming the tool and the root (KEEL-ERR-1), and the CLI and an executing hook report it as exit FAILURE while the hook's dry run writes the one line and exits 0. A relative root reaches the corpus query as one absolute `--root`, with no `--corpus` beside it; a corpus given alone names its checkout, whose corpus both the withholding check and the query read; a root beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named that does not exist, is corpus_level.NotACheckout before any tool runs. Every tool call hands the reviewed root to the runner, so run_tool reads the tool limits, and checks them against the gate keys, of the tree the gate runner reads. The report the CLI and hook print is this report. A finding on a file the corpus places outside corpus.served_visibilities, or has no node for, or on any file when the corpus or config cannot be read, is withheld: reported with why (one CLI line each, a count in the hook's line), its text never read, and no prompt or apply made, dry run and execute alike, while a served finding beside it still goes; a chunk queued before its file left the served levels is declined at propose with no model call; a document reclassified on disk after the corpus was built, or made unreadable, is withheld the same way, its text in no prompt.
+summary: agents.doc_reviewer.review over patched tool and model seams (no subprocess, no model, but for one style-rule retrieval over the real query_corpus, which retrieves the guide while its file under the reviewed root is public and not once it states confidential, so a retrieval that drops `--root` is red): a dry-run gathers findings, retrieves rules, gates the baseline and writes nothing; execute proposes one edit per chunk and applies through the gated doer; a declined chunk or a red gate lands in skipped; a red baseline attempts nothing; a reply that names a gate is declined, the prompt never states the gate, and every apply is bound to its chunk's own file with `--allow`. A style-rule retrieval that query_corpus refuses raises RulesRefused naming the exit status, dry run and execute alike, with no model call, and scripts/doc_review.py reports it as exit USAGE through the exit helper, as scripts/hooks/on_stop_doc_review.py does with --execute while its dry run writes that one line and exits 0, the real query_corpus refusing a corpus that is not JSON; one that finds no node refuses an execute run the same way, and a dry run shows the empty rules section in its preview. Malformed, blank, deeply nested or wrong-shaped style-rule reports raise the shared ToolReportUnreadable before baseline and produce CLI FAILED, executing-hook FAILED and dry-hook OK with stderr. A review_docs, run_make_target or apply_refactor answer that is not a readable JSON object, or a failed review_docs, raises ToolReportUnreadable naming the tool and the root (KEEL-ERR-1), and the CLI and an executing hook report it as exit FAILED while the hook's dry run writes the one line and exits 0. A relative root reaches the corpus query as one absolute `--root`, with no `--corpus` beside it; a corpus given alone names its checkout, whose corpus both the withholding check and the query read; a root beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named that does not exist, is corpus_level.NotACheckout before any tool runs. Every tool call hands the reviewed root to the runner, so run_tool reads the tool limits, and checks them against the gate keys, of the tree the gate runner reads. The report the CLI and hook print is this report. A finding on a file the corpus places outside corpus.served_visibilities, or has no node for, or on any file when the corpus or config cannot be read, is withheld: reported with why (one CLI line each, a count in the hook's line), its text never read, and no prompt or apply made, dry run and execute alike, while a served finding beside it still goes; a chunk queued before its file left the served levels is declined at propose with no model call; a document reclassified on disk after the corpus was built, or made unreadable, is withheld the same way, its text in no prompt.
 """
 
 import json
@@ -323,7 +323,7 @@ def test_the_cli_reports_a_failed_rule_retrieval_through_the_exit_helper(
 ):
     """The reviewer's repro: `doc_review.py --root a2`, a2's corpus not JSON,
     ended with a traceback at exit 1. A refused query ends at USAGE and
-    unreadable stdout at FAILURE through report(), naming the root without
+    unreadable stdout at FAILED through report(), naming the root without
     a model call."""
     sys.path.insert(0, str(_ROOT / "scripts"))
     import doc_review as cli
@@ -333,7 +333,7 @@ def test_the_cli_reports_a_failed_rule_retrieval_through_the_exit_helper(
     monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
     _project(tmp_path)
     expected = (
-        cli.exit_codes.ExitCode.USAGE if answer[0] else cli.exit_codes.ExitCode.FAILURE
+        cli.exit_codes.ExitCode.USAGE if answer[0] else cli.exit_codes.ExitCode.FAILED
     )
     assert cli.main(["--root", str(tmp_path)]) == expected
     err = capsys.readouterr().err.strip().splitlines()[-1]
@@ -350,7 +350,7 @@ def test_the_hook_reports_a_refused_rule_retrieval_and_a_dry_run_never_blocks(
     so every session stop over a refused corpus ended with a traceback. A dry
     run, which never blocks the event, writes one `on_stop_doc_review:` line
     naming the root and exits 0; an execute run exits USAGE for a refusal
-    or FAILURE for unreadable output through report(),
+    or FAILED for unreadable output through report(),
     as scripts/doc_review.py does. The hook reviews its own checkout, so its
     review is pointed at the scratch root here."""
     sys.path.insert(0, str(_ROOT / "scripts"))
@@ -377,11 +377,11 @@ def test_the_hook_reports_a_refused_rule_retrieval_and_a_dry_run_never_blocks(
     # An execute run also names the registry default above the refusal.
     lines = [x for x in err.splitlines() if "query_corpus" in x]
     failure = (
-        hook.exit_codes.ExitCode.FAILURE
+        hook.exit_codes.ExitCode.FAILED
         if unreadable
         else hook.exit_codes.ExitCode.USAGE
     )
-    assert rc == (failure if execute else hook.exit_codes.ExitCode.SUCCESS)
+    assert rc == (failure if execute else hook.exit_codes.ExitCode.OK)
     assert len(lines) == 1 and lines[0] == err.strip().splitlines()[-1]
     assert lines[0].startswith("on_stop_doc_review: ")
     assert str(tmp_path) in lines[0] and "then rerun" in lines[0]
@@ -643,7 +643,7 @@ def test_a_tool_report_that_does_not_parse_fails_the_review(
 def test_the_cli_and_hook_report_an_unreadable_tool_report_as_a_failure(
     monkeypatch, capsys, tmp_path, execute
 ):
-    """A broken tool ends the CLI, and an executing hook, at exit FAILURE
+    """A broken tool ends the CLI, and an executing hook, at exit FAILED
     through the exit helper with one line naming the tool, never a traceback;
     the hook's dry run, which never blocks the event, says it on that one
     line and exits 0."""
@@ -661,7 +661,7 @@ def test_the_cli_and_hook_report_an_unreadable_tool_report_as_a_failure(
     )
     _project(tmp_path)
     flag = ["--execute"] if execute else []
-    failure = cli.exit_codes.ExitCode.FAILURE
+    failure = cli.exit_codes.ExitCode.FAILED
     capsys.readouterr()
     assert cli.main(["--root", str(tmp_path)] + flag) == failure
     err = capsys.readouterr().err.strip().splitlines()[-1]

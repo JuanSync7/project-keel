@@ -250,5 +250,5 @@ def test_floor_fault_main_exits_config_and_resets(repo, monkeypatch, capsys, spe
     assert "config/project.json" in error and "layers.backend.python" in error
     assert "tok@host" not in error and "Traceback" not in error
     _floor(repo, _PAST)
-    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILURE
+    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILED
     assert "cannot be parsed" in capsys.readouterr().out

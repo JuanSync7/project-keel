@@ -184,7 +184,7 @@ _TESTS = ["tests/shell/build.bats"]
 
 def test_lint_runs_the_linter_over_every_shell_script_a_commit_could_carry(project):
     _plant_tree(project)
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     (call,) = project.calls(_LINTER)
     assert call["argv"][-len(_SCRIPTS) :] == _SCRIPTS, call["argv"]
     assert project.calls(_FORMATTER) == project.calls(_RUNNER) == []
@@ -197,13 +197,13 @@ def _documented_source(project):
     )
     project.write(
         "scripts/report.sh",
-        '#!/bin/sh\n. "$(dirname "$0")/exit_codes.sh"\nexit "$EXIT_SUCCESS"\n',
+        '#!/bin/sh\n. "$(dirname "$0")/exit_codes.sh"\nexit "$EXIT_OK"\n',
     )
 
 
 def test_lint_follows_the_documented_helper_source(project):
     _documented_source(project)
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     (call,) = project.calls(_LINTER)
     assert call["argv"] == ["-x", "--source-path=SCRIPTDIR", "scripts/report.sh"]
 
@@ -289,13 +289,13 @@ def test_the_documented_helper_source_lints_with_real_shellcheck(project, monkey
     monkeypatch.setattr(
         shell_gate, "_interpreter_dir", lambda: str(Path(detail).parent)
     )
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     assert project.calls() == []
 
 
 def test_an_untracked_script_git_does_not_ignore_is_judged_too(project):
     project.write("scripts/new.sh", "echo new\n")
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     (call,) = project.calls(_LINTER)
     assert call["argv"][-1] == "scripts/new.sh", call["argv"]
 
@@ -309,8 +309,8 @@ def test_the_linters_status_is_the_answer(project, rc):
 
 def test_format_check_and_format_run_the_formatter_in_two_different_ways(project):
     _plant_tree(project)
-    assert project.run("format-check") == ExitCode.SUCCESS
-    assert project.run("format") == ExitCode.SUCCESS
+    assert project.run("format-check") == ExitCode.OK
+    assert project.run("format") == ExitCode.OK
     check, write = project.calls(_FORMATTER)
     assert check["argv"][-len(_SCRIPTS) :] == _SCRIPTS
     assert write["argv"][-len(_SCRIPTS) :] == _SCRIPTS
@@ -322,7 +322,7 @@ def test_format_check_and_format_run_the_formatter_in_two_different_ways(project
 def test_the_test_mode_counts_then_runs_exactly_the_test_files(project):
     _plant_tree(project)
     project.plan(**{_RUNNER: {"count": {"stdout": "3\n"}}})
-    assert project.run("test") == ExitCode.SUCCESS
+    assert project.run("test") == ExitCode.OK
     count, run = project.calls(_RUNNER)
     assert "--count" in count["argv"] and "--count" not in run["argv"]
     assert count["argv"][-1:] == run["argv"][-1:] == _TESTS
@@ -373,7 +373,7 @@ def test_a_project_with_no_shell_file_and_no_reason_judged_nothing(
 @pytest.mark.parametrize("mode", _MODES)
 def test_a_stated_reason_lets_a_project_with_no_shell_file_pass(project, mode, capsys):
     project.shell(no_scripts=_REASON)
-    assert project.run(mode) == ExitCode.SUCCESS
+    assert project.run(mode) == ExitCode.OK
     assert project.calls() == []
     out = capsys.readouterr().out
     assert "shell.no_scripts" in out and _REASON in out, out
@@ -389,7 +389,7 @@ def test_the_generated_helper_is_never_judged_and_needs_no_exclusion(
     project.shell(no_scripts=_REASON)
     project.write(shell_gate.HELPER_SH, "#!/bin/sh\nEXIT_SUCCESS=0\n")
     project.commit_all()
-    assert project.run(mode) == ExitCode.SUCCESS
+    assert project.run(mode) == ExitCode.OK
     assert project.calls() == []
     assert _REASON in capsys.readouterr().out
 
@@ -398,7 +398,7 @@ def test_the_generated_helper_is_not_handed_to_a_tool_beside_a_script(project):
     project.write(shell_gate.HELPER_SH, "#!/bin/sh\nEXIT_SUCCESS=0\n")
     project.write("scripts/build.sh", "echo build\n")
     project.commit_all()
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     (call,) = project.calls(_LINTER)
     assert call["argv"][-1] == "scripts/build.sh", call["argv"]
     assert shell_gate.HELPER_SH not in call["argv"], call["argv"]
@@ -430,7 +430,7 @@ def test_a_blank_reason_is_refused(project, capsys):
 def test_shell_switched_off_runs_nothing_and_says_why(project, mode, capsys):
     _plant_tree(project)
     project.shell(enabled=False)
-    assert project.run(mode) == ExitCode.SUCCESS
+    assert project.run(mode) == ExitCode.OK
     assert project.calls() == []
     assert "shell.enabled" in capsys.readouterr().out
 
@@ -440,7 +440,7 @@ def test_an_env_option_that_takes_an_argument_does_not_hide_the_shell(project):
     project.write("ops/clean", "#!/usr/bin/env -u FOO bash\necho clean\n")
     project.write("ops/chdir", "#!/usr/bin/env --chdir /tmp sh\necho chdir\n")
     project.commit_all()
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     (call,) = project.calls(_LINTER)
     assert call["argv"][-2:] == ["ops/chdir", "ops/clean"], call["argv"]
 
@@ -448,7 +448,7 @@ def test_an_env_option_that_takes_an_argument_does_not_hide_the_shell(project):
 def test_a_path_that_starts_with_a_dash_is_handed_over_as_a_path(project):
     project.write("-x.sh", "echo x\n")
     project.commit_all()
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     (call,) = project.calls(_LINTER)
     assert call["argv"][-1] == "./-x.sh", call["argv"]
     assert "-x.sh" not in call["argv"], call["argv"]
@@ -468,7 +468,7 @@ def test_an_excluded_path_and_everything_under_it_is_never_judged(project):
     project.commit_all()
     project.plan(**{_RUNNER: {"count": {"stdout": "1\n"}}})
     for mode in ("lint", "format-check", "test"):
-        assert project.run(mode) == ExitCode.SUCCESS
+        assert project.run(mode) == ExitCode.OK
     lint, check, count, test = project.calls()
     for call in (lint, check):
         assert call["argv"][-len(_SCRIPTS) :] == _SCRIPTS, call["argv"]
@@ -498,7 +498,7 @@ def test_a_template_source_is_never_judged_whatever_it_opens_with(project):
     project.write("tests/shell/t.bats.jinja", "@test {{ x }} { :; }\n")
     project.write("scripts/real.sh", "echo real\n")
     project.commit_all()
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     (call,) = project.calls(_LINTER)
     assert call["argv"][-1:] == ["scripts/real.sh"], call["argv"]
     assert not any(a.endswith(".jinja") for a in call["argv"]), call["argv"]
@@ -552,7 +552,7 @@ def test_each_tool_gets_the_allowlisted_environment(project, monkeypatch):
     monkeypatch.setenv("KEEL_PLANTED_SECRET", "not-for-children")
     project.plan(**{_RUNNER: {"count": {"stdout": "1\n"}}})
     for mode in ("lint", "format-check", "test"):
-        assert project.run(mode) == ExitCode.SUCCESS
+        assert project.run(mode) == ExitCode.OK
     calls = project.calls()
     assert len(calls) == 4
     for call in calls:
@@ -586,7 +586,7 @@ def test_a_tool_in_the_interpreters_directory_wins_over_path(
 ):
     _plant_tree(project)
     venv_bin = _venv_with(project, tmp_path, monkeypatch, _LINTER)
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     assert [c["tool"] for c in _calls_in(venv_bin)] == [_LINTER]
     assert project.calls() == [], "PATH's tool answered for the venv's"
 
@@ -596,7 +596,7 @@ def test_a_tool_missing_from_the_interpreters_directory_is_found_on_path(
 ):
     _plant_tree(project)
     venv_bin = _venv_with(project, tmp_path, monkeypatch)
-    assert project.run("lint") == ExitCode.SUCCESS
+    assert project.run("lint") == ExitCode.OK
     assert _calls_in(venv_bin) == []
     assert [c["tool"] for c in project.calls()] == [_LINTER]
 

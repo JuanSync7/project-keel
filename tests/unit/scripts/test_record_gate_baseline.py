@@ -2,7 +2,7 @@
 title: Unit — the gate baseline is recorded from what the checks see, and grows only when the update moved
 kind: tests
 layer: n/a
-summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_path, with the pytest run replaced by a runner that writes a chosen record, so no case starts a process. `answers_commit` reads the one top-level `_commit` line of .copier-answers.yml, quoted or not, and refuses a file with none, two or an empty one. `next_baseline` turns each recorded line into its identity, keeps every registered check and drops a retired one; with no old file, or an old one stamped with another commit, it may grow; stamped with the same commit it refuses each entry over the old count and names `_commit`, and it may shrink. `render` is canonical JSON, so a second run writes the same bytes. `main` refuses the template repository and a missing answers file (USAGE), a bad `expiring_tier` (CONFIG), a record that lacks a registered check (NOTHING_JUDGED), refused growth (FAILURE, file untouched), and hands a pytest status other than 0 or 1 through. Two byte-identical findings are both recorded, and the gate then warns on both. With no baseline file, one git still holds (deleted with `rm` or `git rm --cached`, asked of a real repository) is refused naming `git checkout -- <file>`, and with no git to ask a first write is refused (USAGE).
+summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_path, with the pytest run replaced by a runner that writes a chosen record, so no case starts a process. `answers_commit` reads the one top-level `_commit` line of .copier-answers.yml, quoted or not, and refuses a file with none, two or an empty one. `next_baseline` turns each recorded line into its identity, keeps every registered check and drops a retired one; with no old file, or an old one stamped with another commit, it may grow; stamped with the same commit it refuses each entry over the old count and names `_commit`, and it may shrink. `render` is canonical JSON, so a second run writes the same bytes. `main` refuses the template repository and a missing answers file (USAGE), a bad `expiring_tier` (CONFIG), a record that lacks a registered check (NOTHING_JUDGED), refused growth (FAILED, file untouched), and hands a pytest status other than 0 or 1 through. Two byte-identical findings are both recorded, and the gate then warns on both. With no baseline file, one git still holds (deleted with `rm` or `git rm --cached`, asked of a real repository) is refused naming `git checkout -- <file>`, and with no git to ask a first write is refused (USAGE).
 @covers scripts/record_gate_baseline.py
 """
 
@@ -141,11 +141,11 @@ def test_render_is_canonical():
 def test_main_writes_the_baseline_and_a_second_run_writes_the_same_bytes(tmp_path):
     root = _project(tmp_path)
     runner = _runner(_record([_A]))
-    assert _main(root, runner) == ExitCode.SUCCESS
+    assert _main(root, runner) == ExitCode.OK
     first = (root / _BASELINE).read_bytes()
     assert json.loads(first)["checks"][_CHECK] == [_A_ID]
     assert json.loads(first)["commit"] == "v0.2.0"
-    assert _main(root, runner) == ExitCode.SUCCESS
+    assert _main(root, runner) == ExitCode.OK
     assert (root / _BASELINE).read_bytes() == first
 
 
@@ -154,7 +154,7 @@ def test_main_refuses_growth_at_the_same_commit_and_leaves_the_file(tmp_path):
     assert _main(root, _runner(_record([_A]))) == 0
     before = (root / _BASELINE).read_bytes()
     code = _main(root, _runner(_record([_A, _B])))
-    assert code == ExitCode.FAILURE
+    assert code == ExitCode.FAILED
     assert (root / _BASELINE).read_bytes() == before
 
 
@@ -208,7 +208,7 @@ def test_two_identical_findings_are_both_recorded_and_then_warn(tmp_path):
     finally:
         expiring_tier.stop_recording()
     record = {c: (record or {}).get(c, []) for c in _CHECKS}
-    assert _main(root, _runner(record)) == ExitCode.SUCCESS
+    assert _main(root, _runner(record)) == ExitCode.OK
     assert json.loads((root / _BASELINE).read_text("utf-8"))["checks"][_CHECK] == [
         _A_ID,
         _A_ID,
@@ -221,7 +221,7 @@ def test_a_baseline_git_knows_but_the_tree_lacks_is_refused(tmp_path, capsys):
     """Deleting the file must not reopen growth at an unchanged `_commit`."""
     root = _project(tmp_path)
     code = _main(root, _runner(_record([_A])), known=lambda _r, _p: True)
-    assert code == ExitCode.FAILURE
+    assert code == ExitCode.FAILED
     assert "git checkout -- %s" % _BASELINE in capsys.readouterr().err
     assert not (root / _BASELINE).exists()
 
@@ -260,13 +260,13 @@ def test_a_deleted_committed_baseline_is_refused_by_the_real_git_check(
     git("add", "-A")
     git("commit", "-q", "-m", "generated")
     runner = _runner(_record([_A]))
-    assert rgb.main([], root=str(root), runner=runner) == ExitCode.SUCCESS
+    assert rgb.main([], root=str(root), runner=runner) == ExitCode.OK
     git("add", "-A")
     git("commit", "-q", "-m", "baseline")
     (root / _BASELINE).unlink()
-    assert rgb.main([], root=str(root), runner=runner) == ExitCode.FAILURE
+    assert rgb.main([], root=str(root), runner=runner) == ExitCode.FAILED
     git("rm", "-q", "--cached", _BASELINE)
-    assert rgb.main([], root=str(root), runner=runner) == ExitCode.FAILURE
+    assert rgb.main([], root=str(root), runner=runner) == ExitCode.FAILED
     assert not (root / _BASELINE).exists()
 
 
@@ -302,7 +302,7 @@ def test_internal_parent_link(tmp_path):
     doc = json.loads(config.read_text())
     doc["expiring_tier"]["baseline"] = "config/linked/baseline.json"
     config.write_text(json.dumps(doc))
-    assert _main(root, _runner(_record([_A]))) == ExitCode.SUCCESS
+    assert _main(root, _runner(_record([_A]))) == ExitCode.OK
     assert (root / "actual/baseline.json").is_file()
 
 

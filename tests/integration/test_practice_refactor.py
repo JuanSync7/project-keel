@@ -256,7 +256,7 @@ def test_cli_reports_shared_tool_error_as_failure(
     args = ["precise-container-types", "--root", root]
     if execute:
         args += ["--execute", "--max-nodes", "2"]
-    assert cli.main(args) == ExitCode.FAILURE
+    assert cli.main(args) == ExitCode.FAILED
     captured = capsys.readouterr()
     path = "scripts/%s.py" % tool
     assert captured.out == ""
@@ -413,7 +413,7 @@ def test_the_cli_refactors_the_checkout_its_corpus_names(tmp_path, monkeypatch):
     (other / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
     corpus = str(other / "wiki" / "corpus.json")
     code = rp.main(["precise-container-types", "--corpus", corpus])
-    assert code == rp.exit_codes.ExitCode.SUCCESS
+    assert code == rp.exit_codes.ExitCode.OK
     (argv,) = runner.argvs["query_corpus.py"]
     assert os.path.realpath(_flag(argv, "--root")) == os.path.realpath(str(other))
 

@@ -775,7 +775,7 @@ def test_cli_sync_uses_explicit_arguments(example, capsys):
             example.lock_path,
         ]
     )
-    assert code is ExitCode.SUCCESS
+    assert code is ExitCode.OK
     assert "1 files" in capsys.readouterr().out
 
 
@@ -799,7 +799,7 @@ def test_cli_check_uses_pins_json_and_prints_comparison_counts(
             example.lock_path,
         ]
     )
-    assert code is ExitCode.SUCCESS
+    assert code is ExitCode.OK
     assert "Compared 2 files of 1 playbooks." in capsys.readouterr().out
 
 
@@ -819,7 +819,7 @@ def test_cli_check_reports_findings_with_failure_exit(example, tmp_path, capsys)
             example.lock_path,
         ]
     )
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "missing" in capsys.readouterr().err
 
 
@@ -904,7 +904,7 @@ def test_cli_missing_arguments_return_usage_without_exiting(capsys):
 
 
 def test_cli_help_returns_success_without_exiting(capsys):
-    assert copies.main(["--help"]) is ExitCode.SUCCESS
+    assert copies.main(["--help"]) is ExitCode.OK
     assert "sync" in capsys.readouterr().out
 
 
@@ -1219,7 +1219,7 @@ def test_cli_help_word_given_as_a_value_is_checked_as_that_value(
             str(pins),
         ]
     )
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "path '-h': file is missing or unreadable" in capsys.readouterr().err
 
 
@@ -1247,14 +1247,14 @@ def test_cli_help_after_complete_arguments_prints_help_and_syncs_nothing(
             "--help",
         ]
     )
-    assert code is ExitCode.SUCCESS
+    assert code is ExitCode.OK
     assert "--copies-dir" in capsys.readouterr().out
     assert snapshot(example.root) == before
 
 
 @pytest.mark.parametrize("command", ["sync", "check"])
 def test_cli_subcommand_help_needs_no_other_argument(command, capsys):
-    assert copies.main([command, "-h"]) is ExitCode.SUCCESS
+    assert copies.main([command, "-h"]) is ExitCode.OK
     assert "--copies-dir" in capsys.readouterr().out
 
 
@@ -1309,11 +1309,11 @@ def write_config(example, *, pins=True):
 def test_cli_sync_and_check_read_paths_and_pins_from_config(example, capsys):
     write_config(example)
     sync = ["sync", "--root", str(example.root), "--config", "--id", "alpha"]
-    assert copies.main([*sync, "--vault", str(example.vault)]) is ExitCode.SUCCESS
+    assert copies.main([*sync, "--vault", str(example.vault)]) is ExitCode.OK
     assert "2 files" in capsys.readouterr().out
     shutil.rmtree(example.vault)
     assert copies.main(["check", "--root", str(example.root), "--config"]) is (
-        ExitCode.SUCCESS
+        ExitCode.OK
     )
     assert "Compared 2 files of 1 playbooks." in capsys.readouterr().out
 
@@ -1321,7 +1321,7 @@ def test_cli_sync_and_check_read_paths_and_pins_from_config(example, capsys):
 def test_cli_check_from_config_with_no_pin_fails(example, capsys):
     write_config(example, pins=False)
     code = copies.main(["check", "--root", str(example.root), "--config"])
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "no pin given" in capsys.readouterr().err
 
 

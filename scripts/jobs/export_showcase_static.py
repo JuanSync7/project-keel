@@ -97,7 +97,7 @@ def main(argv=None) -> int:
         sys.stderr.write(
             "export_showcase_static skipped (backend.showcase unavailable: %s)\n" % exc
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     try:
         out_dir = args.out_dir or _declared_frontend_public(args.root)
@@ -115,7 +115,7 @@ def main(argv=None) -> int:
             "export_showcase_static skipped "
             "(no frontend declared in config/project.json)\n"
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     out = out_dir if os.path.isabs(out_dir) else os.path.join(args.root, out_dir)
     api = os.path.join(out, "api")
@@ -223,7 +223,7 @@ def main(argv=None) -> int:
         "wrote static showcase -> %s/ (overview/features/principles/models/practices/profiles/checks/setup/tree + "
         "%d nodes in wiki/nodes.json + llms.txt/llms-full.txt)" % (rel, len(nodes))
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

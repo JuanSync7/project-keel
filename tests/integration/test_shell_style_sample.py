@@ -101,4 +101,4 @@ def test_the_sample_passes_the_configured_shell_tool(tree, mode, capsys):
     if shell_gate._find(name) is None:
         pytest.skip("the %s %s is not installed here" % (role, name))
     code = shell_gate.main([mode], root=str(tree))
-    assert code == ExitCode.SUCCESS, capsys.readouterr()
+    assert code == ExitCode.OK, capsys.readouterr()

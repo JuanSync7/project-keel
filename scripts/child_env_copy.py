@@ -471,17 +471,17 @@ def main(argv=None, root=None):
         )
     if copy.path == "":
         print("no packaged copy declared: %s is empty" % ".".join(KEY))
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     if args.check:
         if copy.faults:
             return _helper.report(
-                _helper.ExitCode.FAILURE,
+                _helper.ExitCode.FAILED,
                 "child_env_copy: the packaged copy is not current",
                 "; ".join(m for _, m in copy.faults),
                 "run make child-env-copy",
             )
         print("packaged copy up to date: %s" % copy.path)
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     links = [m for kind, m in copy.faults if kind == "link"]
     if links:
         return _helper.report(
@@ -519,7 +519,7 @@ def main(argv=None, root=None):
         if wrote
         else "packaged copy unchanged: %s" % copy.path
     )
-    return _helper.ExitCode.SUCCESS
+    return _helper.ExitCode.OK
 
 
 if __name__ == "__main__":

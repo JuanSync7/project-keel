@@ -75,7 +75,7 @@ def main(argv=None):
             reload=args.reload,
             timeout_graceful_shutdown=grace,
         )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

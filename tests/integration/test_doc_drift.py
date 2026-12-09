@@ -3295,18 +3295,18 @@ def test_exit_codes_follows_a_named_member_and_reads_no_code_from_an_unknown_nam
         head + "def main(flag):\n"
         "    code = report(ExitCode.USAGE, 'a', 'b', 'c')\n"
         "    if flag:\n        return code\n"
-        "    kind = ExitCode.FAILURE if flag is None else ExitCode.RED_RECORD\n"
+        "    kind = ExitCode.FAILED if flag is None else ExitCode.RED_RECORD\n"
         "    if flag == 0:\n        return report(kind, 'a', 'b', 'c')\n"
-        "    return ExitCode.SUCCESS\n"
+        "    return ExitCode.OK\n"
     )
-    assert exit_codes(script) == ({member("SUCCESS"), member("USAGE")}, False)
+    assert exit_codes(script) == ({member("OK"), member("USAGE")}, False)
     script.write_text(
         head + "def main(flag):\n"
         "    return report(\n"
-        "        ExitCode.FAILURE if flag else ExitCode.RED_RECORD, 'a', 'b', 'c'\n"
+        "        ExitCode.FAILED if flag else ExitCode.RED_RECORD, 'a', 'b', 'c'\n"
         "    )\n"
     )
-    assert exit_codes(script) == ({member("FAILURE"), member("RED_RECORD")}, False)
+    assert exit_codes(script) == ({member("FAILED"), member("RED_RECORD")}, False)
     script.write_text(head + "def main():\n    return UNKNOWN\n")
     assert exit_codes(script) == (set(), False)
     script.write_text(

@@ -1724,9 +1724,9 @@ def _main(argv=None):
     sys.stdout.write(render_json(report) if args.json else render_text(report))
     summary = report["summary"]
     if not report["exit"]:
-        return exit_codes.ExitCode.SUCCESS
+        return exit_codes.ExitCode.OK
     return exit_codes.report(
-        exit_codes.ExitCode.FAILURE,
+        exit_codes.ExitCode.FAILED,
         "audit_project: the project owes work once the update has landed",
         "%s (%d owed error(s) over %d file(s) seen)"
         % (args.dest, summary["errors"], summary["files_seen"]),

@@ -146,12 +146,12 @@ def test_a_cherry_picked_document_is_judged_by_when_its_text_was_written(
     env = child_env.build_child_env(extra=hermetic_git.git_env_vars(work))
     judged = _judge(repo, env)
     if stamp == written:
-        assert judged.returncode == exit_codes.ExitCode.SUCCESS, (
+        assert judged.returncode == exit_codes.ExitCode.OK, (
             judged.stdout + judged.stderr
         )
         assert " 0 stale" in judged.stdout, judged.stdout
     else:
-        assert judged.returncode == exit_codes.ExitCode.FAILURE, (
+        assert judged.returncode == exit_codes.ExitCode.FAILED, (
             judged.stdout + judged.stderr
         )
         assert "STALE docs/note.md" in judged.stdout, judged.stdout
@@ -192,15 +192,15 @@ def test_a_doc_stamped_on_the_run_date_stays_fresh_after_the_clock_passes_midnig
         if datetime.date.today() - _DAY == began:
             break
     codes = {key: (run.returncode, run.stderr) for key, run in runs.items()}
-    assert runs["run-date"].returncode == exit_codes.ExitCode.SUCCESS, codes
+    assert runs["run-date"].returncode == exit_codes.ExitCode.OK, codes
     assert " 0 stale" in runs["run-date"].stdout, runs["run-date"].stdout
-    assert runs["clock"].returncode == exit_codes.ExitCode.FAILURE, codes
+    assert runs["clock"].returncode == exit_codes.ExitCode.FAILED, codes
     assert "STALE docs/note.md" in runs["clock"].stdout, runs["clock"].stdout
     for refused in ("too-old", "tomorrow", "not-a-date"):
         assert runs[refused].returncode == exit_codes.ExitCode.USAGE, (refused, codes)
         assert name in runs[refused].stderr, (refused, codes)
         assert "STALE" not in runs[refused].stdout, refused
-    assert runs["pinned"].returncode == exit_codes.ExitCode.FAILURE, codes
+    assert runs["pinned"].returncode == exit_codes.ExitCode.FAILED, codes
 
 
 def test_a_tree_the_suite_commits_inside_a_run_begun_yesterday_stays_fresh(
@@ -240,7 +240,5 @@ def test_a_tree_the_suite_commits_inside_a_run_begun_yesterday_stays_fresh(
             break
     assert env.get(name) == began.isoformat(), "the judge did not get the run date"
     assert committed == began.isoformat(), (committed, began)
-    assert judged.returncode == exit_codes.ExitCode.SUCCESS, (
-        judged.stdout + judged.stderr
-    )
+    assert judged.returncode == exit_codes.ExitCode.OK, judged.stdout + judged.stderr
     assert " 0 stale" in judged.stdout, judged.stdout

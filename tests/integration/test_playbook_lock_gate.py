@@ -296,7 +296,7 @@ def _copy_check(root, out):
     # The honest tree gives no finding (the control test), so one here is the
     # damage's.
     assert found, "the copy check found nothing in a damaged lock"
-    assert pc.main(["check", "--root", str(root), "--config"]) == ExitCode.FAILURE
+    assert pc.main(["check", "--root", str(root), "--config"]) == ExitCode.FAILED
     return " ".join(found) + out.readouterr().err
 
 
@@ -382,7 +382,7 @@ def test_a_folder_that_cannot_be_searched_ends_every_reader_in_a_finding(
     finally:
         target.chmod(0o700)
     text = " ".join(found + checked) + capsys.readouterr().err
-    assert refused and found and checked and code == ExitCode.FAILURE
+    assert refused and found and checked and code == ExitCode.FAILED
     assert str(root) not in text
 
 

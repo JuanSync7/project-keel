@@ -40,10 +40,7 @@ def test_missing_target_created(tmp_path, monkeypatch, linked):
     if linked:
         (root / "alias").symlink_to(target, target_is_directory=True)
     parent = "alias" if linked else "real"
-    assert (
-        job.main(["--root", str(root), "--out", parent + "/INDEX.md"])
-        == ExitCode.SUCCESS
-    )
+    assert job.main(["--root", str(root), "--out", parent + "/INDEX.md"]) == ExitCode.OK
     assert (target / "INDEX.md").is_file()
 
 
@@ -52,5 +49,5 @@ def test_explicit_outside_root(escaped, monkeypatch):
     monkeypatch.chdir(root)
     assert (
         job.main(["--root", str(root), "--out", str(outside / "INDEX.md")])
-        == ExitCode.SUCCESS
+        == ExitCode.OK
     )

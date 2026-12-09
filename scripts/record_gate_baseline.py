@@ -2,7 +2,7 @@
 title: record_gate_baseline — write a generated project's gate baseline from what the checks see
 kind: script
 layer: n/a
-summary: `make gate-baseline`, run in a generated project once after `copier update`. It runs the gate test of every check scripts/expiring_tier_data.py `CHECKS` registers under pytest, as a child process with an allowlisted environment (scripts/child_env.py `build_child_env`) killed after config/project.json `tests.child_timeout_seconds`, with tests/conftest.py's `--expiring-tier-record` option, so each check's findings come from the gate itself and never from a second reading of the tree. Each finding becomes its identity (scripts/expiring_tier.py `identity`), and the file config/project.json `expiring_tier.baseline` names is rewritten as `{"checks": {<check id>: [<identity>, ...]}, "commit": <_commit>}`, every registered check present and a retired one dropped. When the file already records the commit .copier-answers.yml `_commit` names, the new record may only shrink: an entry over the old count is refused by name and nothing is written, because the file grows only when an update brought new keel code. With no baseline file it first asks git (scripts/git_tree.py `tracked` and `in_head`): a baseline the index or HEAD still holds was deleted, and rewriting it would lift the only-shrinks rule, so the writer refuses and says to restore it with `git checkout -- <file>`; with no git to ask it refuses too, failing closed, because it cannot tell a first baseline from a deleted one. Exit 0 when it wrote the file or found it current; 1 (FAILURE) for refused growth or a deleted committed baseline; 2 (USAGE) in the template repository, which holds copier.yml and has no tier, when .copier-answers.yml has no single `_commit`, or when git cannot answer for a first write; 13 (NOTHING_JUDGED) when the run wrote no record or left out a registered check, so a gate test that stopped before it judged never records an empty baseline; 14 (CONFIG) for an `expiring_tier` block or a baseline scripts/expiring_tier.py refuses; any other pytest status is handed through. It does not stop a hand edit of the file, which review holds (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
+summary: `make gate-baseline`, run in a generated project once after `copier update`. It runs the gate test of every check scripts/expiring_tier_data.py `CHECKS` registers under pytest, as a child process with an allowlisted environment (scripts/child_env.py `build_child_env`) killed after config/project.json `tests.child_timeout_seconds`, with tests/conftest.py's `--expiring-tier-record` option, so each check's findings come from the gate itself and never from a second reading of the tree. Each finding becomes its identity (scripts/expiring_tier.py `identity`), and the file config/project.json `expiring_tier.baseline` names is rewritten as `{"checks": {<check id>: [<identity>, ...]}, "commit": <_commit>}`, every registered check present and a retired one dropped. When the file already records the commit .copier-answers.yml `_commit` names, the new record may only shrink: an entry over the old count is refused by name and nothing is written, because the file grows only when an update brought new keel code. With no baseline file it first asks git (scripts/git_tree.py `tracked` and `in_head`): a baseline the index or HEAD still holds was deleted, and rewriting it would lift the only-shrinks rule, so the writer refuses and says to restore it with `git checkout -- <file>`; with no git to ask it refuses too, failing closed, because it cannot tell a first baseline from a deleted one. Exit 0 when it wrote the file or found it current; 1 (FAILED) for refused growth or a deleted committed baseline; 2 (USAGE) in the template repository, which holds copier.yml and has no tier, when .copier-answers.yml has no single `_commit`, or when git cannot answer for a first write; 13 (NOTHING_JUDGED) when the run wrote no record or left out a registered check, so a gate test that stopped before it judged never records an empty baseline; 14 (CONFIG) for an `expiring_tier` block or a baseline scripts/expiring_tier.py refuses; any other pytest status is handed through. It does not stop a hand edit of the file, which review holds (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
 The configured baseline is confined to the project root; the config loader refuses an absolute value. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
@@ -223,7 +223,7 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
             )
         if lost:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "%s: %s is committed but missing from the work tree, and a "
                 "rewrite would lift its only-shrinks rule" % (_TOOL, policy.baseline),
                 os.path.join(root, policy.baseline),
@@ -244,7 +244,7 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
             )
         except subprocess.TimeoutExpired as exc:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "%s: the gate tests ran past %s seconds" % (_TOOL, exc.timeout),
                 " ".join(exc.cmd) if isinstance(exc.cmd, list) else str(exc.cmd),
                 "raise config/project.json tests.child_timeout_seconds or find "
@@ -268,7 +268,7 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
         for line in refused:
             sys.stderr.write(line + "\n")
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "%s: %d finding(s) are new since the commit the file records"
             % (_TOOL, len(refused)),
             policy.baseline,
@@ -277,12 +277,12 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
     text = render(doc)
     if old is not None and render(old) == text:
         print("gate baseline unchanged: %s" % policy.baseline)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     print("wrote the gate baseline: %s" % policy.baseline)
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

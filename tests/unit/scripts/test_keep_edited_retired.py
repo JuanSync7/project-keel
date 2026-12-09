@@ -134,7 +134,7 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     status = ker.main(["--template", str(tmp_path), "--from", "HEAD", *flags])
 
     err = capsys.readouterr().err
-    assert status != ExitCode.SUCCESS
+    assert status != ExitCode.OK
     if finish:
         assert conflict_guard.finish_rerun(finish) in err, err
     else:

@@ -146,18 +146,18 @@ def main(argv=None):
     except ToolReportUnreadable as exc:
         what, on, next_step = exc.parts
         return exit_codes.report(
-            exit_codes.ExitCode.FAILURE, "doc_review: " + what, on, next_step
+            exit_codes.ExitCode.FAILED, "doc_review: " + what, on, next_step
         )
     except CallCapReached as exc:
         what, on, next_step = model_budget.stopped(exc, "--max-chunks")
         return exit_codes.report(
-            exit_codes.ExitCode.FAILURE, "doc_review: " + what, on, next_step
+            exit_codes.ExitCode.FAILED, "doc_review: " + what, on, next_step
         )
     except (ChildTimedOut, ChildOutputTooLarge) as exc:
         # A tool the agent runs (a gate, a corpus query, the gated apply) was
         # ended at its configured limit; the message names the key.
         return exit_codes.report(
-            exit_codes.ExitCode.FAILURE,
+            exit_codes.ExitCode.FAILED,
             "doc_review: a tool the agent runs was ended at its limit",
             str(exc),
             "find why the tool hung or flooded its output, or raise the key the "
@@ -179,7 +179,7 @@ def main(argv=None):
     except ModelUnavailable as exc:
         # Absent, not broken: say so, write nothing, exit 0.
         sys.stdout.write("doc_review: model unavailable (%s); skipping\n" % exc)
-        return exit_codes.ExitCode.SUCCESS
+        return exit_codes.ExitCode.OK
     if args.json:
         json.dump(_as_dict(report), sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
@@ -211,7 +211,7 @@ def main(argv=None):
             sys.stdout.write(
                 "  next: `make doc-review-apply` (or `--execute`) to propose and apply gated edits\n"
             )
-    return exit_codes.ExitCode.SUCCESS
+    return exit_codes.ExitCode.OK
 
 
 register_module(__name__, __file__)

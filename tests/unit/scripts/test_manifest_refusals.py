@@ -1175,7 +1175,7 @@ def test_export_openapi_uses_its_sibling_app(tmp_path, monkeypatch, capsys, cach
         reader = _prepare_reader(
             tmp_path, reader_patch, "api/rest_fastapi/export_openapi.py", "no-read"
         )
-        assert reader.main([]) is ExitCode.SUCCESS
+        assert reader.main([]) is ExitCode.OK
         assert (tmp_path / "openapi.json").is_file()
         output = capsys.readouterr()
         assert output.err == ""
@@ -1222,7 +1222,7 @@ def test_a_refused_manifest_is_one_config_line(
     if module.startswith("scripts/hooks/") and "--execute" not in argv:
         expected = ExitCode.CONFIG
     if route == "no-read":
-        assert result is ExitCode.SUCCESS
+        assert result is ExitCode.OK
         return
     assert result is expected
     assert len(captured.err.splitlines()) == 1

@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-03
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---
@@ -550,8 +550,8 @@ and holds their conflict and duplicate-key paths to this contract.
 <!-- exit-codes:begin -->
 | Exit | Name | Meaning | What to do |
 |------|------|---------|------------|
-| 0 | `SUCCESS` | it ran and found nothing wrong, or it skipped and said why | nothing |
-| 1 | `FAILURE` | it ran and the answer is no: a check found something, or the work did not succeed | read the last stderr line, fix what it names, and run it again |
+| 0 | `OK` | it ran and found nothing wrong, or it skipped and said why | nothing |
+| 1 | `FAILED` | it ran and the answer is no: a check found something, or the work did not succeed | read the last stderr line, fix what it names, and run it again |
 | 2 | `USAGE` | it refused before judging: wrong usage, bad config, or an input it could not read | correct the call or the input the last stderr line names, and run it again |
 | 10 | `RED_RECORD` | every step it ran passed, and the record it wrote of the run says fail | read `reasons` in the record the last stderr line names, fix what they name, and run it again |
 | 11 | `BACKEND_ABSENT` | the backend it was told to use did not answer, so nothing was judged | start or configure the backend the last stderr line names, and run it again |
@@ -593,7 +593,7 @@ writes the helper alone) and `make check-exit-codes` fails when the enum has
 moved past it. It sets one `EXIT_<NAME>` variable per row of
 the first table, so a script that sources it ends with `exit "$EXIT_USAGE"`.
 `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` writes the same three-part line and
-exits that code; it exits 2 instead for `SUCCESS`, a value no member has, a
+exits that code; it exits 2 instead for `OK`, a value no member has, a
 blank part or a wrong argument count. `exit_passthrough "$status"` is the shell
 `passes through`: it exits a wrapped tool's status, 0 to 255, and exits 2 for
 anything else. Inside `$(...)` both end only that subshell, not the script.
@@ -620,8 +620,8 @@ what `shell.excluded_paths` names (the helper is never one); in a tree with no g
 repository yet, every one the structure walk reaches. A script must source a
 path ending in `/exit_codes.sh`, as
 `. "$(dirname "$0")/exit_codes.sh"`, and end through it. These pass:
-`exit "$EXIT_USAGE"`, `exit ${EXIT_FAILURE}`, `exit_fail` with a member
-other than `SUCCESS` and three non-blank parts, and
+`exit "$EXIT_USAGE"`, `exit ${EXIT_FAILED}`, `exit_fail` with a member
+other than `OK` and three non-blank parts, and
 `exit_passthrough "$?"` over a wrapped tool's status, or
 `exit_passthrough "$status"` when a bare assignment statement binds
 `status` before it and every other occurrence of `status` outside a comment
@@ -744,7 +744,7 @@ says when each script returns each code.
 | `scripts/check_python_version.py` | 0: the interpreter meets `requires-python`. 1: it does not, and the message names the floor |
 | `scripts/check_venv.py` | 0: every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows. 1: one is absent, outside its specifier or has an unparsable version, or `packaging` or a TOML reader (`tomllib`, or `tomli` before Python 3.11) is not importable; the message names each package and the `pip install -e ".[<extras>]"` command. 2: `pyproject.toml` cannot be read or has no `[project]` name. 13 (`NOTHING_JUDGED`): the core and the extras hold no requirement for this interpreter. 14 (`CONFIG`): a `venv` or `transports` value is wrong, or names an extra `pyproject.toml` does not declare, or `pyproject.toml` holds a requirement `packaging` cannot parse or an extra naming the project asks for an extra it does not declare; extra names compare case- and separator-blind (PEP 685) |
 | `scripts/check_structure.py` | 0: no error. 1: at least one error, each printed. 2: a bad `--root`, or config/project.json holds a merge-conflict hunk. 14: config/project.json exists but the loader refuses it for any other cause, named on one stderr line; an absent manifest is a finding, not a refusal |
-| `scripts/exit_code_table.py` | 0: the exit-code table between the markers is current; with `--shell`, `scripts/exit_codes.sh` is current. 1: it is stale, and each differing row is one stderr line; with `--shell`, the helper is stale or absent. 2: it could not build the table: a missing or repeated marker, a guide reached through a symlink, or a script whose returns it cannot read; with `--shell`, a helper reached through a symlink or an enum without `SUCCESS` or `USAGE`. 14: config/project.json or its `doc_drift` block cannot be used, each key at fault named on its own stderr line first |
+| `scripts/exit_code_table.py` | 0: the exit-code table between the markers is current; with `--shell`, `scripts/exit_codes.sh` is current. 1: it is stale, and each differing row is one stderr line; with `--shell`, the helper is stale or absent. 2: it could not build the table: a missing or repeated marker, a guide reached through a symlink, or a script whose returns it cannot read; with `--shell`, a helper reached through a symlink or an enum without `OK` or `USAGE`. 14: config/project.json or its `doc_drift` block cannot be used, each key at fault named on its own stderr line first |
 | `scripts/gate_evidence.py` | 0: every goal passed and the record is green. 2: refused before any goal ran: a malformed `--gate` or goal, zero goals, an evidence schema file that cannot be read, a record or report path that resolves through a symlink or that git does not ignore, a git command that ran and failed, or a date in the `evidence.run_date.env` variable that is not a date, is later than the clock or is older than `evidence.run_date.max_age_days` allows. 10: every goal passed but the record is red: zero tests, a failed or errored test in the junit report of a goal that exited 0, no junit report, the tree changed during the run, the checks could not run, or the writer crashed. 130: interrupted, and the red placeholder record stays. 14: refused before any goal ran because a config/project.json `evidence` value, `evidence.run_date` included, is missing or wrong, each key at fault named on its own stderr line first. Otherwise the status make exited with for the first failing goal passes through, which is 2 for a failed recipe whatever the recipe's own code |
 | `scripts/launch.py` | the launched command's own status passes through when it ran, here or on the farm. 2: refused before anything ran: a bad `launcher` block, a state path reached through a symlink or one git would list, a git that failed, no command or one that is not installed here, an environment holding a credential name `launcher.credentials` does not list for the key, an unwritable run record before the start, or a farm that refused the submission. 11: the farm's submit command is not installed. 12 (`NO_CAPACITY`): the farm did not start the command within `launcher.farm.wait_seconds` and this host was not spare, so nothing ran. 130: interrupted while the command ran, recorded as `interrupted` |
 | `scripts/jobs/check_corpus.py` | 0: the corpus is well-formed and its build is reproducible. 1: it is not, and each error is printed |
@@ -816,7 +816,7 @@ The refusal names the input or tool and gives the repair or retry command.
 
 `scripts/jobs/declare_no_app.py` refuses a manifest edit it cannot decode,
 including excessive nesting and an app-object text match that is not JSON,
-through its existing `SettleError` at exit 1 (`FAILURE`).
+through its existing `SettleError` at exit 1 (`FAILED`).
 A committed manifest nested beyond the decoder's limit raises `GitError`,
 which the job reports at exit 2 (`USAGE`).
 `scripts/audit_project.py` reports excessive YAML or JSON nesting through its

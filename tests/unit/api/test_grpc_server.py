@@ -206,7 +206,5 @@ def test_main_fails_a_refused_setting_as_config_before_a_server(
 
 
 def test_main_is_success_once_the_server_has_stopped(grpc_server, tmp_path):
-    assert grpc_server.main(root=_project(tmp_path, {"port": 50123})) is (
-        ExitCode.SUCCESS
-    )
+    assert grpc_server.main(root=_project(tmp_path, {"port": 50123})) is (ExitCode.OK)
     assert grpc_server.made[0].events[:2] == ["start", "wait"]

@@ -398,14 +398,14 @@ def main(argv=None):
     if args.json:
         json.dump(findings, sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     for loc in empty_pragmas:
         print("generic-solution: suppression with no reason at %s" % loc)
 
     if not findings:
         print("generic-solution: no hardcoded answer keys found.  (advisory)")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     print(
         "generic-solution: scanning for hardcoded answer keys "
@@ -429,7 +429,7 @@ def main(argv=None):
         "%d suppressed.  (advisory - a static check cannot prove code is generic; "
         "review, don't obey)" % (len(findings), len(files), suppressed)
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

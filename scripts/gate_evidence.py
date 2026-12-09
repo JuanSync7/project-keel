@@ -362,13 +362,13 @@ def _sum_counts(targets):
 
 def _exit_code(targets, result, where):
     """The status the run ends with: the first failing goal's own, else
-    SUCCESS for a green record, else RED_RECORD, with *where* naming the
+    OK for a green record, else RED_RECORD, with *where* naming the
     record that is red."""
     for target in targets or ():
         if target["result"] == "fail":
             return passthrough(target["returncode"])
     if result == "pass":
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
         ExitCode.RED_RECORD,
         "gate_evidence: the evidence record is red though no goal failed",
@@ -477,7 +477,7 @@ def main(argv=None, runner=None, clock=None):
         # argparse ends the process itself: status 0 after --help, and a
         # usage error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return _refuse("argparse refused the arguments above", usage)
     root = os.getcwd()
     if not _GATE.fullmatch(args.gate):

@@ -433,7 +433,7 @@ def main(argv=None):
     for message in failed:
         sys.stderr.write("resolve_stamp_conflicts: %s\n" % message)
     if not failed:
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
         ExitCode.USAGE,
         "resolve_stamp_conflicts: a stamp-only conflict could not be resolved",

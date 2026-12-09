@@ -70,7 +70,7 @@ def main(argv=None, root=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv and argv[0] in ("-h", "--help"):
         sys.stdout.write(_USAGE)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     if argv and argv[0] == "--":
         argv = argv[1:]
     try:
@@ -103,7 +103,7 @@ def main(argv=None, root=None):
     except SystemExit as stop:
         # The app's own status is the process's: this launcher adds no verdict.
         return passthrough(_app_status(stop.code))
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

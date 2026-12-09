@@ -2,7 +2,7 @@
 title: Unit — apply_refactor (edit application and its default gate)
 kind: tests
 layer: n/a
-summary: apply_one applies a search/replace only when the target text occurs EXACTLY once, so a refactor edit is unambiguous — zero or multiple matches raise before anything is written. plan_edits refuses, before any write and so in a dry run too, an edit to a path the root's config/project.json `agents` block protects (a protected path covers everything under it, a protected name or glob covers each file name it matches anywhere, an editable name carves a README.md back out), judged on the path as written and on its realpath, case-folded, so a symlink, a directory link, a case variant, a new file and a full `content` replacement are refused alike; git's own state, a nested .gitignore, .gitattributes, the secret scanner's own ignore file and config, the frontend tests and configs the default stack ships, a root conftest.py, the .jinja twins of .gitignore and .copier-answers.yml and make check-openapi's checker are each refused; every template twin of a protected file is itself protected, derived from git's own list, with a fault-injection twin; a file git does not track (.venv, node_modules, an untracked source file, git's state even with its entry removed) and a root outside a git work tree are refused before any write; `src/m.py` and `./src/m.py` compose as one file; an absolute path, a `..` part and a hard-linked file are refused outright; removing an entry from the config lets that edit apply, so the config and not a literal drives the refusal; and an unusable policy (no file, no block, an empty map, a blank reason, a `..` key, a map that leaves config/project.json uncovered) is a config fault the CLI returns as ExitCode.CONFIG. The default gate is scripts/run_make_target.py, so a refused gate (a target labelled wider than a gate may run) and a gate that changed the tree are both red and roll the edit back, and so is a gate that raises any exception. The gate is the caller's: a spec that names a gate, or holds any key outside its closed vocabulary, is refused before any write, an empty gate is refused rather than defaulted, and the CLI's --gate defaults to verify; repeated --allow binds a run to those files, so an edit to any other is refused and an empty binding refuses every edit. Restore write failures raise RollbackError naming every unrestored file after trying the others; the CLI reports ExitCode.FAILURE in text and JSON, including when the gate raised, and a later failed restore preserves earlier restorations.
+summary: apply_one applies a search/replace only when the target text occurs EXACTLY once, so a refactor edit is unambiguous — zero or multiple matches raise before anything is written. plan_edits refuses, before any write and so in a dry run too, an edit to a path the root's config/project.json `agents` block protects (a protected path covers everything under it, a protected name or glob covers each file name it matches anywhere, an editable name carves a README.md back out), judged on the path as written and on its realpath, case-folded, so a symlink, a directory link, a case variant, a new file and a full `content` replacement are refused alike; git's own state, a nested .gitignore, .gitattributes, the secret scanner's own ignore file and config, the frontend tests and configs the default stack ships, a root conftest.py, the .jinja twins of .gitignore and .copier-answers.yml and make check-openapi's checker are each refused; every template twin of a protected file is itself protected, derived from git's own list, with a fault-injection twin; a file git does not track (.venv, node_modules, an untracked source file, git's state even with its entry removed) and a root outside a git work tree are refused before any write; `src/m.py` and `./src/m.py` compose as one file; an absolute path, a `..` part and a hard-linked file are refused outright; removing an entry from the config lets that edit apply, so the config and not a literal drives the refusal; and an unusable policy (no file, no block, an empty map, a blank reason, a `..` key, a map that leaves config/project.json uncovered) is a config fault the CLI returns as ExitCode.CONFIG. The default gate is scripts/run_make_target.py, so a refused gate (a target labelled wider than a gate may run) and a gate that changed the tree are both red and roll the edit back, and so is a gate that raises any exception. The gate is the caller's: a spec that names a gate, or holds any key outside its closed vocabulary, is refused before any write, an empty gate is refused rather than defaulted, and the CLI's --gate defaults to verify; repeated --allow binds a run to those files, so an edit to any other is refused and an empty binding refuses every edit. Restore write failures raise RollbackError naming every unrestored file after trying the others; the CLI reports ExitCode.FAILED in text and JSON, including when the gate raised, and a later failed restore preserves earlier restorations.
 """
 
 import json
@@ -259,7 +259,7 @@ def test_cli_restore_write_failure_reports_failure(
     attempted = _fail_restore_writes(monkeypatch, [f], gate_raises=gate_raises)
     argv = ["--spec", str(spec_file), "--root", str(tmp_path)]
     code = ar.main(argv + (["--json"] if json_output else []))
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     captured = capsys.readouterr()
     assert "RollbackError" in captured.err and "m.py" in captured.err
     assert "restore write denied" in captured.err
@@ -1247,7 +1247,7 @@ def test_second_run_cannot_take_the_lock(tmp_path, capsys):
     with open(str(journal) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         code = ar.main(["--root", str(tmp_path), "--spec", str(specfile), "--json"])
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     captured = capsys.readouterr()
     assert "lock" in captured.err
     assert json.loads(captured.out)["lock_busy"] is True
@@ -1262,7 +1262,7 @@ def test_dry_run_creates_no_lock_or_dir(tmp_path, capsys):
         ar.main(
             ["--root", str(tmp_path), "--spec", str(specfile), "--dry-run", "--json"]
         )
-        is ExitCode.SUCCESS
+        is ExitCode.OK
     )
     result = json.loads(capsys.readouterr().out)
     assert result["pending_recovery"] is False
@@ -1312,7 +1312,7 @@ def test_journal_conflict_preserves_evidence(tmp_path, monkeypatch, capsys, faul
     specfile.write_text(json.dumps(spec))
     assert (
         ar.main(["--root", str(tmp_path), "--spec", str(specfile), "--json"])
-        is ExitCode.FAILURE
+        is ExitCode.FAILED
     )
     result = json.loads(capsys.readouterr().out)
     assert result["journal_conflict"] is True
@@ -1367,7 +1367,7 @@ def test_dry_run_pending_journal_reads_no_spec_and_changes_nothing(
 
     monkeypatch.setattr(ar, "_load_spec", unread)
     before = _snapshot(tmp_path)
-    assert ar.main(["--root", str(tmp_path), "--dry-run", "--json"]) is ExitCode.SUCCESS
+    assert ar.main(["--root", str(tmp_path), "--dry-run", "--json"]) is ExitCode.OK
     assert json.loads(capsys.readouterr().out)["pending_recovery"] is True
     assert _snapshot(tmp_path) == before
     assert f.read_bytes() == b"keep = 2\n"
@@ -1487,7 +1487,7 @@ def test_explicit_recover_reads_no_spec(tmp_path, monkeypatch, capsys, seam):
 
     monkeypatch.setattr(ar, "_load_spec", no_spec)
     code = _main_status(["--root", str(tmp_path), "--recover", "--json"])
-    assert code == ExitCode.SUCCESS
+    assert code == ExitCode.OK
     result = json.loads(capsys.readouterr().out)
     assert result["recovered"] == (["m.py"] if seam == "target:0" else [])
     assert f.read_bytes() == (b"keep = 2\n" if seam == "committed" else b"keep = 1\n")
@@ -1509,7 +1509,7 @@ def test_human_discard_requires_yes_and_preserves_targets(
     if confirmed:
         args.append("--yes")
     code = _main_status(args)
-    assert code == (ExitCode.SUCCESS if confirmed else ExitCode.USAGE)
+    assert code == (ExitCode.OK if confirmed else ExitCode.USAGE)
     assert f.read_bytes() == target
     if confirmed:
         assert json.loads(capsys.readouterr().out)["discarded_journal"] is True
@@ -1525,7 +1525,7 @@ def test_conflict_names_confirmed_discard_remedy(tmp_path, monkeypatch, capsys):
     with pytest.raises(_Crash):
         ar.apply_and_gate(spec, str(tmp_path), gate="none")
     f.write_bytes(b"human change\n")
-    assert ar.main(["--root", str(tmp_path), "--json"]) == ExitCode.FAILURE
+    assert ar.main(["--root", str(tmp_path), "--json"]) == ExitCode.FAILED
     result = json.loads(capsys.readouterr().out)
     assert str(_journal(tmp_path)) in result["error"]
     assert "--discard-journal --yes" in result["error"]
@@ -1601,7 +1601,7 @@ def test_failed_resave_and_partial_restore_refuses_recovery(
     if explicit:
         args.append("--recover")
     code = ar.main(args)
-    assert code == ExitCode.FAILURE
+    assert code == ExitCode.FAILED
     assert journal.read_bytes() == evidence
     result = json.loads(capsys.readouterr().out)
     assert result["journal_conflict"] is True
@@ -1620,7 +1620,7 @@ def test_committed_recovery_cleans_only_matching_targets(tmp_path, monkeypatch, 
     assert json.loads(journal.read_bytes())["state"] == "committed"
     assert [p.read_bytes() for p in (f, b)] == [b"keep = 2\n"] * 2
 
-    assert ar.main(["--root", str(tmp_path), "--recover", "--json"]) == ExitCode.SUCCESS
+    assert ar.main(["--root", str(tmp_path), "--recover", "--json"]) == ExitCode.OK
     assert json.loads(capsys.readouterr().out)["recovered"] == []
     assert not journal.exists()
     assert [p.read_bytes() for p in (f, b)] == [b"keep = 2\n"] * 2

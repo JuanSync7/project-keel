@@ -308,7 +308,7 @@ def test_one_set_renders_and_updates_with_real_copier_and_a_stub_make(
     )
     out = capsys.readouterr().out
     lines = [ln.split(" ") for ln in out.splitlines() if ln.strip()]
-    assert rc == ExitCode.SUCCESS, out
+    assert rc == ExitCode.OK, out
     assert sorted((ln[0], ln[1], ln[2], ln[3]) for ln in lines) == [
         ("skeleton", "fresh", "verify", "pass"),
         ("skeleton", "update", "verify", "pass"),
@@ -385,9 +385,9 @@ def _steps_a_line_can_report(monkeypatch, tmp_path, capsys, name):
         out = [ln.split(" ") for ln in capsys.readouterr().out.splitlines() if ln]
         lines.extend(out)
         failed.update(ln[2] for ln in out if ln[3] == "fail")
-        if rc == ExitCode.SUCCESS:
+        if rc == ExitCode.OK:
             return failed, lines
-        assert rc == ExitCode.FAILURE, (k, rc, out)
+        assert rc == ExitCode.FAILED, (k, rc, out)
     raise AssertionError("no canary run passed in 100 runs with one failing call")
 
 

@@ -567,9 +567,9 @@ def main(argv=None):
         for target, _current, _target_day in rows:
             print(target)
         if not errors and not rows:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "restamp_docs: a document's `updated:` stamp is stale or unreadable",
             "%d to restamp, %d unreadable, each named above" % (len(rows), len(errors)),
             "run `%s`" % rerun(args.finish_with),
@@ -610,9 +610,9 @@ def main(argv=None):
         for rel in changed:
             print(rel)
     if not failed:
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
-        ExitCode.FAILURE,
+        ExitCode.FAILED,
         "restamp_docs: a document could not be restamped",
         "each is named above",
         "make it writable, then run `%s`" % rerun(args.finish_with),

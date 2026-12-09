@@ -2,7 +2,7 @@
 title: Integration — a process ends only through the exit helper, and the exit-code table is the enum
 kind: tests
 layer: n/a
-summary: Three tree-wide gates over every Python file tests/source_tree.py `python_files` lists, and the first over every shell script too (the walk `check_structure.walk` uses), read from the syntax tree. The first fails an exit written anywhere but scripts/exit_codes.py (`sys.exit`, `os._exit` except as a call inside the child branch of a fork, any `.exit(...)` attribute such as argparse's, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those as an attribute of `builtins` or `__builtins__`, and an import that renames any of them), an entry block that hands `finish` nothing while its module imports the helper, or that calls a function of its module and drops the value it returns (an expression statement or assignment of the result of a status-returning function, in a module that binds the helper, to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), including annotated, unpacked, chained, attribute, subscript and augmented-assignment targets; binding an ordinary value counts as use), a return scripts/exit_code_table.py `read_script` cannot follow to an ExitCode member (a returned name bound by anything but a plain assignment included), a `report` or `fail` call missing one of its three message parts or holding a blank literal one, or handed a code that is not a failure member, a `passthrough` handed the script's own status (the entry function's result, directly or through a name, an int literal, a member, or a function of the module whose every return is one of those, also under a sign, in an arithmetic or `and`/`or` of them, or through a builtin such as `int`), an entry line `finish(passthrough(...))`, and an import of the helper under a second name. The second fails an ExitCode member the generated table in the limits guide does not name and a table row no member backs (scripts/exit_code_table.py `table_findings`). The third fails a `fail` or `finish` call outside the entry block of a module another project module imports (an import from tests/ does not count, and scripts/exit_codes.py is the helper), because a shared module raises or returns and only an entry point ends the process; `passthrough` is no ending, it marks a status and returns it. config/project.json `import_layers.may_end_the_process` names a module that may, with a non-blank reason, and an entry naming no such module is a finding. A walk that finds no Python file, or no entry block, is a failure, never a pass. `os._exit` is accepted only as a call inside the child branch of a fork: in the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:` or `if 0 < pid:`, in the same function (or module body) as an earlier assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first name of a pair), with `pid` bound nowhere else there or in anything nested in it (a nested def with its own local or parameter named `pid` is refused on purpose), and `os` (`pty`) a name whose every binding is a plain `import os`, `import os as X` or `import os.sub` made in the module's own scope, in a module with no star import; the early-return form, the parent branch, a fork in another function, a `pid` bound twice, an `os._exit` in a nested def, lambda, class or helper, an `import os` made only inside a def or class, a bare reference, `from os import _exit` and every other exit form stay findings, and the argument of `os._exit` is not judged. It cannot see a bound status overwritten before `finish` reads the name; the assignment scan is not flow-sensitive. It does not judge whether a message part is useful, and it cannot see an exit reached through `getattr`, `os.abort`, `os.kill`, an uncaught exception, argparse's own `--help` and usage exits, a `python -c` line in a makefile, or a status dropped by another callable (`asyncio.run(main())`); and it does not check a `passthrough` over a helper that returns another process's status (scripts/run_app.py `_app_status`), which passes by design, nor one over a function some of whose returns are the script's own literals and others a tool's status. The first also reads every file scripts/shell_gate.py `classify` calls a shell script (with no repository yet, every one the structure walk reaches), less scripts/exit_codes.sh itself: a script must source that helper by a path ending in `/exit_codes.sh` and end through it, as `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` with a member other than SUCCESS and no blank part, or `exit_passthrough "$?"` for a wrapped tool's status, or of a name assigned as `name=$?` and otherwise only read as `$name` or `${name}` outside comments and quoted here-document bodies (any other occurrence, `let`, `(( ))`, `${name:=...}`, `printf -v`, `read`, `mapfile`, `for`, a word that only names it, is a finding at its own line), never a number or a member; a bare `exit 3`, `exit $?` or `exit` is a finding at its file and line, in a subshell, `$(...)`, backquotes or a process substitution `<(...)` or `>(...)` too, inside double quotes or a `${...}` as well (a quoted `}` closes no `${...}`), and so is a status the script renames: an `exit_passthrough` or `return` of anything else (`$((...))`, a positional, a name never assigned), and a `return` of a number or of nothing. A command name with no expansion has its quotes and backslashes removed and a `$'...'` decoded as bash decodes it, so `"exit"`, `\\exit`, `$'exit'`, `command exit` and `builtin exit` are `exit`; a command named by an expansion (`$x 3`, `"$cmd" 3`) and an `eval` are findings where the command could end the script (not inside `$(...)`, backquotes, a process substitution or `( ... )`, nor before a single `|` or `&`), because the gate cannot judge them; and an ending that needs the helper on a line before the one that sources it is a finding. Comments, quoted words, here-document bodies and a `case` subject or pattern are not commands, inside `$(...)` too, while a command in a clause body is judged; a file it cannot read to its end, such as one with an open quote or nested past `_SH_MAX_DEPTH` levels, is a finding, and a CRLF line end is the file's one finding, naming the carriage return. No shell script is a finding unless config/project.json `shell.no_scripts` gives the reason or `shell.enabled` (the copier answer `shell`) is false; every other finding holds whatever `shell.enabled` says, because it switches the shell tools only. It cannot see `set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname or brace expansion in a command name, or a script that falls off its end after some other ending. The first and third hand their findings to scripts/expiring_tier.py as the checks `exit-helper` and `exit-shared-module`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. The first's held-status findings are the exception: they go as `exit-held-status`, which scripts/expiring_tier_data.py `WARN_ONLY` lists, and warn and never fail, in the template too, because the rule still flags ordinary scripts. Catching SystemExit is not an exit and is not a finding: the exception itself, or a tuple holding it, as the type of an `except` clause or an argument of pytest's `raises`; anywhere deeper in those expressions, and in a `raises` that is not pytest's, it is one. Not a check_* letter: the letters A to Z are taken.
+summary: Three tree-wide gates over every Python file tests/source_tree.py `python_files` lists, and the first over every shell script too (the walk `check_structure.walk` uses), read from the syntax tree. The first fails an exit written anywhere but scripts/exit_codes.py (`sys.exit`, `os._exit` except as a call inside the child branch of a fork, any `.exit(...)` attribute such as argparse's, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those as an attribute of `builtins` or `__builtins__`, and an import that renames any of them), an entry block that hands `finish` nothing while its module imports the helper, or that calls a function of its module and drops the value it returns (an expression statement or assignment of the result of a status-returning function, in a module that binds the helper, to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), including annotated, unpacked, chained, attribute, subscript and augmented-assignment targets; binding an ordinary value counts as use), a return scripts/exit_code_table.py `read_script` cannot follow to an ExitCode member (a returned name bound by anything but a plain assignment included), a `report` or `fail` call missing one of its three message parts or holding a blank literal one, or handed a code that is not a failure member, a `passthrough` handed the script's own status (the entry function's result, directly or through a name, an int literal, a member, or a function of the module whose every return is one of those, also under a sign, in an arithmetic or `and`/`or` of them, or through a builtin such as `int`), an entry line `finish(passthrough(...))`, and an import of the helper under a second name. The second fails an ExitCode member the generated table in the limits guide does not name and a table row no member backs (scripts/exit_code_table.py `table_findings`). The third fails a `fail` or `finish` call outside the entry block of a module another project module imports (an import from tests/ does not count, and scripts/exit_codes.py is the helper), because a shared module raises or returns and only an entry point ends the process; `passthrough` is no ending, it marks a status and returns it. config/project.json `import_layers.may_end_the_process` names a module that may, with a non-blank reason, and an entry naming no such module is a finding. A walk that finds no Python file, or no entry block, is a failure, never a pass. `os._exit` is accepted only as a call inside the child branch of a fork: in the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:` or `if 0 < pid:`, in the same function (or module body) as an earlier assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first name of a pair), with `pid` bound nowhere else there or in anything nested in it (a nested def with its own local or parameter named `pid` is refused on purpose), and `os` (`pty`) a name whose every binding is a plain `import os`, `import os as X` or `import os.sub` made in the module's own scope, in a module with no star import; the early-return form, the parent branch, a fork in another function, a `pid` bound twice, an `os._exit` in a nested def, lambda, class or helper, an `import os` made only inside a def or class, a bare reference, `from os import _exit` and every other exit form stay findings, and the argument of `os._exit` is not judged. It cannot see a bound status overwritten before `finish` reads the name; the assignment scan is not flow-sensitive. It does not judge whether a message part is useful, and it cannot see an exit reached through `getattr`, `os.abort`, `os.kill`, an uncaught exception, argparse's own `--help` and usage exits, a `python -c` line in a makefile, or a status dropped by another callable (`asyncio.run(main())`); and it does not check a `passthrough` over a helper that returns another process's status (scripts/run_app.py `_app_status`), which passes by design, nor one over a function some of whose returns are the script's own literals and others a tool's status. The first also reads every file scripts/shell_gate.py `classify` calls a shell script (with no repository yet, every one the structure walk reaches), less scripts/exit_codes.sh itself: a script must source that helper by a path ending in `/exit_codes.sh` and end through it, as `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` with a member other than OK and no blank part, or `exit_passthrough "$?"` for a wrapped tool's status, or of a name assigned as `name=$?` and otherwise only read as `$name` or `${name}` outside comments and quoted here-document bodies (any other occurrence, `let`, `(( ))`, `${name:=...}`, `printf -v`, `read`, `mapfile`, `for`, a word that only names it, is a finding at its own line), never a number or a member; a bare `exit 3`, `exit $?` or `exit` is a finding at its file and line, in a subshell, `$(...)`, backquotes or a process substitution `<(...)` or `>(...)` too, inside double quotes or a `${...}` as well (a quoted `}` closes no `${...}`), and so is a status the script renames: an `exit_passthrough` or `return` of anything else (`$((...))`, a positional, a name never assigned), and a `return` of a number or of nothing. A command name with no expansion has its quotes and backslashes removed and a `$'...'` decoded as bash decodes it, so `"exit"`, `\\exit`, `$'exit'`, `command exit` and `builtin exit` are `exit`; a command named by an expansion (`$x 3`, `"$cmd" 3`) and an `eval` are findings where the command could end the script (not inside `$(...)`, backquotes, a process substitution or `( ... )`, nor before a single `|` or `&`), because the gate cannot judge them; and an ending that needs the helper on a line before the one that sources it is a finding. Comments, quoted words, here-document bodies and a `case` subject or pattern are not commands, inside `$(...)` too, while a command in a clause body is judged; a file it cannot read to its end, such as one with an open quote or nested past `_SH_MAX_DEPTH` levels, is a finding, and a CRLF line end is the file's one finding, naming the carriage return. No shell script is a finding unless config/project.json `shell.no_scripts` gives the reason or `shell.enabled` (the copier answer `shell`) is false; every other finding holds whatever `shell.enabled` says, because it switches the shell tools only. It cannot see `set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname or brace expansion in a command name, or a script that falls off its end after some other ending. The first and third hand their findings to scripts/expiring_tier.py as the checks `exit-helper` and `exit-shared-module`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. The first's held-status findings are the exception: they go as `exit-held-status`, which scripts/expiring_tier_data.py `WARN_ONLY` lists, and warn and never fail, in the template too, because the rule still flags ordinary scripts. Catching SystemExit is not an exit and is not a finding: the exception itself, or a tuple holding it, as the type of an `except` clause or an argument of pytest's `raises`; anywhere deeper in those expressions, and in a `raises` that is not pytest's, it is one. Not a check_* letter: the letters A to Z are taken.
 """
 
 import ast
@@ -1598,7 +1598,7 @@ def _sh_ending_findings(head, args, known, quiet, held):
         out = []
         if member is None or member in quiet:
             out.append(
-                '`%s` takes "$EXIT_<NAME>" of a member other than SUCCESS first' % said
+                '`%s` takes "$EXIT_<NAME>" of a member other than OK first' % said
             )
         if any(_SH_BLANK.match(part) for part in args[1:]):
             out.append(
@@ -1902,7 +1902,7 @@ _GOOD = (
     "def main():\n"
     "    if len(sys.argv) > 1:\n"
     "        return report(ExitCode.USAGE, 'tool: no', sys.argv[1], 'drop it')\n"
-    "    return ExitCode.SUCCESS\n"
+    "    return ExitCode.OK\n"
     "\n"
     "if __name__ == '__main__':\n"
     "    finish(main())\n"
@@ -2604,22 +2604,22 @@ def test_the_same_module_with_the_exit_after_the_if_is_one_finding(tmp_path):
 
 
 _BAD_ENTRIES = {
-    "int return": _GOOD.replace("return ExitCode.SUCCESS", "return 0"),
+    "int return": _GOOD.replace("return ExitCode.OK", "return 0"),
     "bare failure member": _GOOD.replace(
-        "return ExitCode.SUCCESS", "return ExitCode.FAILURE"
+        "return ExitCode.OK", "return ExitCode.FAILED"
     ),
-    "falls off the end": _GOOD.replace("    return ExitCode.SUCCESS\n", ""),
+    "falls off the end": _GOOD.replace("    return ExitCode.OK\n", ""),
     "status dropped": _GOOD.replace("finish(main())", "main()"),
     "unknown member": _GOOD.replace("ExitCode.USAGE", "ExitCode.NOPE"),
     "another module's call": _GOOD.replace(
-        "return ExitCode.SUCCESS", "return sys.getrecursionlimit()"
+        "return ExitCode.OK", "return sys.getrecursionlimit()"
     ),
     "finish outside the block": _GOOD.replace(
-        "def main():\n", "def stop():\n    finish(ExitCode.SUCCESS)\n\ndef main():\n"
+        "def main():\n", "def stop():\n    finish(ExitCode.OK)\n\ndef main():\n"
     ),
     "finish of a literal": _GOOD.replace("finish(main())", "finish(1)"),
     "report of the success member": _GOOD.replace(
-        "return ExitCode.SUCCESS", "return report(ExitCode.SUCCESS, 'a', 'b', 'c')"
+        "return ExitCode.OK", "return report(ExitCode.OK, 'a', 'b', 'c')"
     ),
     "status dropped, helper not imported": (
         "import sys\n\ndef main():\n    sys.stderr.write('check failed\\n')\n"
@@ -2631,7 +2631,7 @@ _BAD_ENTRIES = {
         "    finally:\n        print('done')\n"
     ),
 }
-# Each line rebinds `rc` after `rc = ExitCode.SUCCESS` in a way the reader of
+# Each line rebinds `rc` after `rc = ExitCode.OK` in a way the reader of
 # returns does not follow, so the name can hold a status that is no member.
 _REBINDINGS = {
     "tuple unpacking": "    rc, out = divmod(7, 8)\n",
@@ -2647,21 +2647,21 @@ _REBINDINGS = {
     "nested def": "    def rc():\n        return 7\n",
 }
 _REBOUND = _GOOD.replace(
-    "    return ExitCode.SUCCESS\n", "    rc = ExitCode.SUCCESS\n%s    return rc\n"
+    "    return ExitCode.OK\n", "    rc = ExitCode.OK\n%s    return rc\n"
 )
 _BAD_ENTRIES.update({"rebound by " + k: _REBOUND % v for k, v in _REBINDINGS.items()})
 _BAD_ENTRIES["rebound by a parameter default"] = (
-    "from exit_codes import ExitCode, finish\n\nrc = ExitCode.SUCCESS\n\n"
+    "from exit_codes import ExitCode, finish\n\nrc = ExitCode.OK\n\n"
     "def main(rc=7):\n    return rc\n\nif __name__ == '__main__':\n    finish(main())\n"
 )
 _BAD_ENTRIES["rebound by another function's global"] = (
-    "from exit_codes import ExitCode, finish\n\nrc = ExitCode.SUCCESS\n\n"
+    "from exit_codes import ExitCode, finish\n\nrc = ExitCode.OK\n\n"
     "def spoil():\n    global rc\n    rc = 7\n\n"
     "def main():\n    spoil()\n    return rc\n\n"
     "if __name__ == '__main__':\n    finish(main())\n"
 )
 _BAD_ENTRIES["rebound in a module-level branch"] = (
-    "import sys\nfrom exit_codes import ExitCode, finish\n\nrc = ExitCode.SUCCESS\n"
+    "import sys\nfrom exit_codes import ExitCode, finish\n\nrc = ExitCode.OK\n"
     "if sys.argv:\n    rc, _ = 7, 8\n\n"
     "def main():\n    return rc\n\nif __name__ == '__main__':\n    finish(main())\n"
 )
@@ -2669,7 +2669,7 @@ _BAD_ENTRIES["rebound in a module-level branch"] = (
 # `passthrough` marks a wrapped tool's status. Handed main's own result, or a
 # status this script wrote itself, it would label the script's choice as a
 # tool's and let a main returning integers past the gate.
-_INT_MAIN = _GOOD.replace("return ExitCode.SUCCESS", "return 0").replace(
+_INT_MAIN = _GOOD.replace("return ExitCode.OK", "return 0").replace(
     "return report(ExitCode.USAGE, 'tool: no', sys.argv[1], 'drop it')", "return 2"
 )
 _BAD_ENTRIES["finish of passthrough of main"] = _INT_MAIN.replace(
@@ -2709,7 +2709,7 @@ _BAD_ENTRIES["passthrough of a negative literal"] = _BAD_ENTRIES[
 def test_a_name_bound_only_by_plain_assignments_is_followed(tmp_path):
     """The control for the rebinding fixtures: the same script without the
     rebinding line has no finding, annotated or not."""
-    for line in ("", "    rc: ExitCode = ExitCode.SUCCESS\n", "    other, x = 1, 2\n"):
+    for line in ("", "    rc: ExitCode = ExitCode.OK\n", "    other, x = 1, 2\n"):
         root = _tree(tmp_path / str(len(line)), tool=_REBOUND % line)
         assert helper_findings(root)["findings"] == [], line
 
@@ -2734,15 +2734,15 @@ def test_a_passthrough_of_a_wrapped_status_is_no_finding(tmp_path):
 @pytest.mark.parametrize(
     "entry",
     [
-        "    main(); finish(ExitCode.SUCCESS)\n",
-        "    status = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    status: ExitCode = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    status = main()\n    print(status)\n    finish(ExitCode.SUCCESS)\n",
-        "    status: ExitCode = main()\n    print(status)\n    finish(ExitCode.SUCCESS)\n",
-        "    a = b = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    a, b = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    [a, *b] = main()\n    finish(ExitCode.SUCCESS)\n",
-        "    a = (b, c) = main()\n    finish(ExitCode.SUCCESS)\n",
+        "    main(); finish(ExitCode.OK)\n",
+        "    status = main()\n    finish(ExitCode.OK)\n",
+        "    status: ExitCode = main()\n    finish(ExitCode.OK)\n",
+        "    status = main()\n    print(status)\n    finish(ExitCode.OK)\n",
+        "    status: ExitCode = main()\n    print(status)\n    finish(ExitCode.OK)\n",
+        "    a = b = main()\n    finish(ExitCode.OK)\n",
+        "    a, b = main()\n    finish(ExitCode.OK)\n",
+        "    [a, *b] = main()\n    finish(ExitCode.OK)\n",
+        "    a = (b, c) = main()\n    finish(ExitCode.OK)\n",
     ],
     ids=[
         "expression",
@@ -2763,7 +2763,7 @@ def test_an_entry_reports_a_dropped_result_even_when_it_calls_finish(entry):
         "    return report(ExitCode.USAGE, 'bad', 'input', 'fix it')\n"
         "if __name__ == '__main__':\n" + entry
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 1, findings
     assert findings[0].startswith("tool.py:5: "), findings
     assert "drops what `main` returns" in findings[0], findings
@@ -2777,9 +2777,9 @@ def test_an_entry_reports_a_dropped_result_even_when_it_calls_finish(entry):
 def test_a_status_in_an_extended_binding_is_dropped(tmp_path, binding):
     tool = (
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
-        "    " + binding + "\n    finish(ExitCode.SUCCESS)\n"
+        "    " + binding + "\n    finish(ExitCode.OK)\n"
     )
     result = helper_findings(_tree(tmp_path, tool=tool))
     assert result["entries"] > 0, "no entry block was judged -- zero items"
@@ -2804,7 +2804,7 @@ def test_a_status_in_an_extended_binding_handed_to_finish_passes(
 ):
     tool = (
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    " + binding + "\n    finish(" + handed + ")\n"
     )
@@ -2828,7 +2828,7 @@ def test_a_status_handed_on_through_a_different_target_is_dropped(
     # subscript as one target would pass these.
     tool = (
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    " + binding + "\n    finish(" + handed + ")\n"
     )
@@ -2845,11 +2845,11 @@ def test_a_status_handed_on_through_a_different_target_is_dropped(
 def test_a_finding_names_the_target_as_written():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    ns.a, ns.b = main()\n    finish(ns.a)\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) > 0, findings
     assert all("<exit-target-" not in finding for finding in findings), findings
     assert any("ns.a" in finding for finding in findings), findings
@@ -2867,13 +2867,13 @@ def test_a_dropped_tool_result_is_not_a_passthrough_of_the_scripts_own_status():
         "    tool_status()\n"
         "    finish(main())\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert any(
         "tool.py:8: the entry block drops what `tool_status` returns" in f
         for f in findings
     )
     assert not any("passthrough" in f for f in findings), findings
-    reading = et.read_tree(tree, "tool.py", frozenset({"SUCCESS"}))
+    reading = et.read_tree(tree, "tool.py", frozenset({"OK"}))
     assert reading.passes, reading
     assert reading.findings == [], reading
 
@@ -2881,11 +2881,11 @@ def test_a_dropped_tool_result_is_not_a_passthrough_of_the_scripts_own_status():
 def test_a_drop_keeps_the_generated_projects_baseline_text():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
-        "    main(); finish(ExitCode.SUCCESS)\n"
+        "    main(); finish(ExitCode.OK)\n"
     )
-    assert entry_findings(tree, "tool.py", frozenset({"SUCCESS"})) == [
+    assert entry_findings(tree, "tool.py", frozenset({"OK"})) == [
         "tool.py:5: the entry block drops what `main` returns, so the process "
         "exits 0 whatever it found -- write `finish(main())` with `main` "
         "returning members (scripts/exit_codes.py), or return nothing from it"
@@ -2896,10 +2896,10 @@ def test_a_drop_keeps_the_generated_projects_baseline_text():
 def test_a_main_drop_without_finish_has_only_the_hands_nothing_finding(entry):
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n" + entry
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 1, findings
     assert "hands nothing to `finish`" in findings[0], findings
 
@@ -2910,7 +2910,7 @@ def test_a_printed_binding_without_the_helper_is_clean():
         "if __name__ == '__main__':\n"
         "    text = helper()\n    print(text)\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert findings == []
 
 
@@ -2922,7 +2922,7 @@ def test_a_bound_main_without_the_helper_is_clean():
         "if __name__ == '__main__':\n"
         "    data = main()\n    print(json.dumps(data))\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert findings == []
 
 
@@ -2931,9 +2931,8 @@ def test_a_bound_main_without_the_helper_is_clean():
     [
         "    rc = main()\n    status = rc\n    finish(status)\n",
         "    rc = main()\n    held = rc\n    status = held\n    finish(status)\n",
-        "    rc = ExitCode.SUCCESS\n    status = rc\n    rc = main()\n"
-        "    finish(status)\n",
-        "    rc = main()\n    status = ExitCode.SUCCESS\n"
+        "    rc = ExitCode.OK\n    status = rc\n    rc = main()\n    finish(status)\n",
+        "    rc = main()\n    status = ExitCode.OK\n"
         "    def unused():\n        status = rc\n    finish(status)\n",
     ],
     ids=["one-hop", "two-hop", "copied-before-the-call", "copied-in-a-nested-def"],
@@ -2947,18 +2946,18 @@ def test_a_status_moved_to_a_second_name_is_dropped(entry):
         "def main():\n    return report(ExitCode.USAGE, 'bad', 'input', 'fix')\n"
         "if __name__ == '__main__':\n" + entry
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert any("the entry block drops what `main`" in f for f in findings), findings
 
 
 def test_a_status_forwarded_to_a_name_finish_never_reads_is_dropped():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
-        "    rc = main()\n    kept = rc\n    finish(ExitCode.SUCCESS)\n"
+        "    rc = main()\n    kept = rc\n    finish(ExitCode.OK)\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 1
     assert findings[0].startswith("tool.py:5: the entry block drops what `main`")
 
@@ -2982,21 +2981,21 @@ def test_an_entry_uses_an_ordinary_value_before_finish(setup, entry):
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
         + setup
-        + "def main(*args):\n    return ExitCode.SUCCESS\n"
+        + "def main(*args):\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n" + entry
     )
-    assert entry_findings(tree, "tool.py", frozenset({"SUCCESS"})) == []
+    assert entry_findings(tree, "tool.py", frozenset({"OK"})) == []
 
 
 def test_a_bare_ordinary_result_has_only_the_drop_finding():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
         "def warm_cache():\n    return {}\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    warm_cache()\n    finish(main())\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 1, findings
     assert "tool.py:7: the entry block drops what `warm_cache` returns" in findings[0]
 
@@ -3004,12 +3003,12 @@ def test_a_bare_ordinary_result_has_only_the_drop_finding():
 def test_hands_nothing_does_not_cover_another_functions_drop():
     tree = ast.parse(
         "from exit_codes import ExitCode, finish\n"
-        "def helper():\n    return ExitCode.SUCCESS\n"
-        "def main():\n    return ExitCode.SUCCESS\n"
+        "def helper():\n    return ExitCode.OK\n"
+        "def main():\n    return ExitCode.OK\n"
         "if __name__ == '__main__':\n"
         "    helper(); main()\n"
     )
-    findings = entry_findings(tree, "tool.py", frozenset({"SUCCESS"}))
+    findings = entry_findings(tree, "tool.py", frozenset({"OK"}))
     assert len(findings) == 2, findings
     assert any("hands nothing to `finish`" in f for f in findings), findings
     assert any(
@@ -3026,7 +3025,7 @@ def test_hands_nothing_does_not_cover_another_functions_drop():
         "    status: ExitCode = main()\n    finish(status)\n",
         "    a = b = main()\n    finish(a)\n",
         "    a = b = main()\n    finish(b)\n",
-        "    if main():\n        print('used')\n    finish(ExitCode.SUCCESS)\n",
+        "    if main():\n        print('used')\n    finish(ExitCode.OK)\n",
     ],
     ids=[
         "forwarded",
@@ -3046,7 +3045,7 @@ def test_an_entry_that_uses_its_returned_values_stays_clean(entry):
         "    return report(ExitCode.USAGE, 'bad', 'input', 'fix it')\n"
         "if __name__ == '__main__':\n" + entry
     )
-    assert entry_findings(tree, "tool.py", frozenset({"SUCCESS"})) == []
+    assert entry_findings(tree, "tool.py", frozenset({"OK"})) == []
 
 
 @pytest.mark.parametrize(
@@ -3116,7 +3115,7 @@ def test_a_blank_part_of_fail_is_a_finding(tmp_path):
     [
         "exit_codes.fail(7, 'a', path, 'c')",
         "exit_codes.report(7, 'a', path, 'c')",
-        "exit_codes.fail(exit_codes.ExitCode.SUCCESS, 'a', path, 'c')",
+        "exit_codes.fail(exit_codes.ExitCode.OK, 'a', path, 'c')",
         "exit_codes.report(code=path, what='a', on=path, next_step='c')",
         "exit_codes.fail(what='a', on=path, next_step='c')",
     ],
@@ -3262,7 +3261,7 @@ _FAIL_IN_A_FUNCTION = (
             "from exit_codes import ExitCode, finish\n"
             "\n"
             "def check():\n"
-            "    finish(ExitCode.SUCCESS)\n",
+            "    finish(ExitCode.OK)\n",
             4,
             "finish",
         ),
@@ -3321,7 +3320,7 @@ def test_an_entry_block_or_passthrough_in_a_shared_module_is_no_finding(tmp_path
         "    return passthrough(3)\n"
         "\n"
         "def main():\n"
-        "    return ExitCode.SUCCESS\n"
+        "    return ExitCode.OK\n"
         "\n"
         "if __name__ == '__main__':\n"
         "    finish(main())\n"
@@ -3363,7 +3362,7 @@ def test_an_exemption_with_a_blank_reason_is_an_error_not_a_pass(tmp_path):
 # --- fixtures: a shell script ends only through the helper ------------------------
 
 _SH_HEAD = '#!/bin/sh\n. "$(dirname "$0")/exit_codes.sh"\n'
-_SH_TAIL = 'exit "$EXIT_SUCCESS"\n'
+_SH_TAIL = 'exit "$EXIT_OK"\n'
 _SH_GOOD = (
     _SH_HEAD
     + '[ "$#" -eq 0 ] || exit_fail "$EXIT_USAGE" "tool: no argument" "$1" "drop it"\n'
@@ -3428,7 +3427,7 @@ _SH_PASSES = {
     "a single-quoted word": "echo 'exit 3'\n",
     "a here-document body": "cat <<EOF\nexit 3\nEOF\n",
     "a quoted here-document": "cat <<-'END'\n\texit 3\n\tEND\n",
-    "a member under a keyword": 'if true; then exit "$EXIT_FAILURE"; fi\n',
+    "a member under a keyword": 'if true; then exit "$EXIT_FAILED"; fi\n',
     "a descriptor redirection": 'echo x >&2 2>/dev/null\nexit "$EXIT_USAGE" 2>&1\n',
     "a quoted command name": '"exit" "$EXIT_USAGE"\n',
     "a query of the exit builtin": "command -v exit >/dev/null\n",
@@ -3533,18 +3532,18 @@ _SH_FINDINGS = {
     "no status": ("exit\n", 3, "`exit` with no status"),
     "an unknown member": ('exit "$EXIT_NOPE"\n', 3, "names EXIT_NOPE"),
     "two words": ('exit "$EXIT_USAGE" 2\n', 3, "is not a member"),
-    "a failure that is SUCCESS": (
-        'exit_fail "$EXIT_SUCCESS" a b c\n',
+    "a failure that is OK": (
+        'exit_fail "$EXIT_OK" a b c\n',
         3,
-        "a member other than SUCCESS",
+        "a member other than OK",
     ),
-    "a failure that is a number": ("exit_fail 3 a b c\n", 3, "other than SUCCESS"),
+    "a failure that is a number": ("exit_fail 3 a b c\n", 3, "other than OK"),
     "a failure of three parts": ('exit_fail "$EXIT_USAGE" a b\n', 3, "four"),
     "a blank part": ('exit_fail "$EXIT_USAGE" a "" c\n', 3, "blank message part"),
     "a space part": ("exit_fail \"$EXIT_USAGE\" a ' ' c\n", 3, "blank message part"),
     "a passthrough of a number": ("exit_passthrough 3\n", 3, "own status"),
     "a passthrough of a member": (
-        'exit_passthrough "$EXIT_FAILURE"\n',
+        'exit_passthrough "$EXIT_FAILED"\n',
         3,
         "own status",
     ),
@@ -4220,7 +4219,7 @@ def test_nesting_past_the_bound_is_one_finding_never_a_recursion_error(shape):
             head + "echo " + opening * depth + "a" + closing * depth + "\n" + _SH_TAIL
         )
 
-    known, quiet = {"SUCCESS", "USAGE"}, {"SUCCESS"}
+    known, quiet = {"OK", "USAGE"}, {"OK"}
     at_bound = script(_SH_MAX_DEPTH // levels)
     assert shell_file_findings(at_bound, "s.sh", known, quiet) == []
     findings = shell_file_findings(script(3000), "s.sh", known, quiet)
@@ -4234,7 +4233,7 @@ def test_a_backquote_counts_toward_the_nesting_bound():
     depth it was opened at, so the bound holds across it."""
     nested = "$(" * _SH_MAX_DEPTH + "a" + ")" * _SH_MAX_DEPTH
     text = _SH_HEAD + "echo `" + nested + "`\n" + _SH_TAIL
-    (finding,) = shell_file_findings(text, "s.sh", {"SUCCESS"}, {"SUCCESS"})
+    (finding,) = shell_file_findings(text, "s.sh", {"OK"}, {"OK"})
     assert finding.startswith("s.sh:3: cannot be read to its end"), finding
     assert "nests deeper than %d" % _SH_MAX_DEPTH in finding, finding
 

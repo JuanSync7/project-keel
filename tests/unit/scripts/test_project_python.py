@@ -93,7 +93,7 @@ def test_current_tree_venv_wins_over_main_checkout(project):
     nested = tree / "nested"
     nested.mkdir()
     result = _run(nested, "script.py")
-    assert result.returncode == ExitCode.SUCCESS, result.stderr
+    assert result.returncode == ExitCode.OK, result.stderr
     assert result.stdout == "local\nscript.py\n"
 
 
@@ -102,7 +102,7 @@ def test_linked_tree_uses_main_checkout_venv(project):
     tree = _worktree(project)
     _python(root, "main")
     result = _run(tree, "script.py")
-    assert result.returncode == ExitCode.SUCCESS, result.stderr
+    assert result.returncode == ExitCode.OK, result.stderr
     assert result.stdout == "main\nscript.py\n"
 
 
@@ -127,7 +127,7 @@ def test_child_sees_only_allowlisted_variables(project, tmp_path):
         timeout=_TIMEOUT,
     )
 
-    assert result.returncode == ExitCode.SUCCESS, result.stderr
+    assert result.returncode == ExitCode.OK, result.stderr
     recorded_names = set(recorded_env.read_text(encoding="utf-8").splitlines())
     assert planted_name not in recorded_names
     assert len(recorded_names) > 0

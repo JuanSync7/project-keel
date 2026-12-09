@@ -756,7 +756,7 @@ def main(argv=None) -> int:
     dups = _duplicate_ids(corpus["nodes"])
     if dups:  # node_id is the corpus primary key — fail loudly, never silently collapse
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "build_corpus: two nodes share a node_id, the corpus's primary key",
             ", ".join(dups),
             "give each its own id, then build again; nothing was written",
@@ -783,7 +783,7 @@ def main(argv=None) -> int:
         "wrote %s: %d nodes (%d summary gaps, %d unowned, %d on the default owner)"
         % (_rel(out, args.root), len(corpus["nodes"]), gaps, unowned, defaulted)
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

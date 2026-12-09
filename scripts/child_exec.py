@@ -96,7 +96,7 @@ def main(argv=None):
             program,
             "name an interpreter that exists in the script's `#!` line",
         )
-    return ExitCode.SUCCESS  # unreachable: a successful exec never returns
+    return ExitCode.OK  # unreachable: a successful exec never returns
 
 
 if __name__ == "__main__":

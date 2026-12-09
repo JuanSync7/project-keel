@@ -81,20 +81,20 @@ def test_a_pinned_playbook_syncs_checks_red_on_a_changed_byte_and_syncs_back(
     )
     sync = ("--vault", str(vault), "--id", "alpha")
 
-    assert _run(root, "sync", *sync) is ExitCode.SUCCESS
-    assert _run(root, "check") is ExitCode.SUCCESS
+    assert _run(root, "sync", *sync) is ExitCode.OK
+    assert _run(root, "check") is ExitCode.OK
     assert "Compared 2 files of 1 playbooks." in capsys.readouterr().out
 
     copy = root / "playbooks" / "alpha" / "nested" / "tool.py"
     assert copy.read_bytes() == _FILES["nested/tool.py"]
     copy.write_bytes(b"print(2)\n")
-    assert _run(root, "check") is not ExitCode.SUCCESS
+    assert _run(root, "check") is not ExitCode.OK
     assert "nested/tool.py" in capsys.readouterr().err
 
-    assert _run(root, "sync", *sync) is ExitCode.SUCCESS
+    assert _run(root, "sync", *sync) is ExitCode.OK
     assert copy.read_bytes() == _FILES["nested/tool.py"]
-    assert _run(root, "check") is ExitCode.SUCCESS
+    assert _run(root, "check") is ExitCode.OK
 
     settled = _snapshot(root)
-    assert _run(root, "sync", *sync) is ExitCode.SUCCESS
+    assert _run(root, "sync", *sync) is ExitCode.OK
     assert _snapshot(root) == settled

@@ -238,7 +238,7 @@ def test_internal_parent_link(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     monkeypatch.setattr(dna, "head_manifest", lambda root: {})
-    assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
+    assert dna.main(["--root", str(root)]) == ExitCode.OK
     assert json.loads(manifest.read_text(encoding="utf-8"))["layers"]["app"] is None
 
 
@@ -274,7 +274,7 @@ def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
     status = dna.main(["--root", str(root), *flags])
 
     err = capsys.readouterr().err
-    assert status == ExitCode.FAILURE
+    assert status == ExitCode.FAILED
     assert "Traceback" not in err and "config/project.json" in err, err
     assert "Permission denied" in err, err
     assert manifest.read_bytes() == before
@@ -289,7 +289,7 @@ _BRANCH = {
     "manifest": ("the manifest cannot be used", ExitCode.CONFIG),
     "conflict": ("the manifest cannot be used", ExitCode.USAGE),
     "git": ("git could not show the manifest", ExitCode.USAGE),
-    "unsettlable": ("could not be edited", ExitCode.FAILURE),
+    "unsettlable": ("could not be edited", ExitCode.FAILED),
     "escape": ("manifest escapes its root", ExitCode.USAGE),
 }
 
@@ -412,13 +412,13 @@ def test_a_write_that_fails_midway_leaves_the_manifest_byte_for_byte(
     status = dna.main(["--root", str(root)])
 
     err = capsys.readouterr().err
-    assert status == ExitCode.FAILURE
+    assert status == ExitCode.FAILED
     assert "No space left on device" in err, err
     assert manifest.read_bytes() == before
     assert not [p for p in os.listdir(str(manifest.parent)) if p.endswith(".tmp")]
     monkeypatch.undo()
     monkeypatch.setattr(dna, "head_manifest", lambda root: {})
-    assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
+    assert dna.main(["--root", str(root)]) == ExitCode.OK
     assert json.loads(manifest.read_text(encoding="utf-8"))["layers"]["app"] is None
 
 
@@ -426,7 +426,7 @@ def test_the_write_keeps_the_manifests_mode(tmp_path, monkeypatch):
     root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
     manifest.chmod(0o640)
 
-    assert dna.main(["--root", str(root)]) == ExitCode.SUCCESS
+    assert dna.main(["--root", str(root)]) == ExitCode.OK
 
     assert manifest.stat().st_mode & 0o777 == 0o640
 
@@ -452,7 +452,7 @@ def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
     status = dna.main(["--root", str(root)])
 
     err = capsys.readouterr().err
-    assert status == ExitCode.FAILURE
+    assert status == ExitCode.FAILED
     left = [p for p in os.listdir(str(manifest.parent)) if p.endswith(".tmp")]
     assert len(left) == 1, left
     assert err.index("No space left on device") < err.index(left[0]), err

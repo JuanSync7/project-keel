@@ -1090,7 +1090,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             sys.stdout.write("\n")
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "apply_refactor: journal recovery refused",
             _recovery_context(exc, recovered),
             "inspect the configured journal and lock, reconcile conflicting evidence or wait for the gate, then retry; "
@@ -1106,7 +1106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             sys.stdout.write("\n")
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "apply_refactor: RollbackError; per-file restore failed",
             _recovery_context(exc, recovered),
             "restore each named file from the retained journal or version control "
@@ -1173,9 +1173,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         or result.get("dry_run")
         or result["applied"]
     ):
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
-        ExitCode.FAILURE,
+        ExitCode.FAILED,
         "apply_refactor: the gate failed; planned files were restored one at a time",
         "`make %s` after editing %s" % (result["gate"], files),
         "read the gate's output, correct the spec and run it again",

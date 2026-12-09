@@ -287,9 +287,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         _summary(rel, judgement, policy)
         if judgement.result == "pass":
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "%s: a requirement is not covered, or a marker names no requirement"
             % _NAME,
             "%d finding(s), listed above and in %s" % (len(judgement.findings), rel),

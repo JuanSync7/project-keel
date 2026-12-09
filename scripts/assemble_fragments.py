@@ -451,7 +451,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
         ]
         if args.check and stale:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "stale fragment output",
                 ", ".join(str(p) for p, _ in stale),
                 "run make assemble-fragments",
@@ -474,7 +474,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
             str(exc),
             "fix the named fragment or configuration and rerun",
         )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

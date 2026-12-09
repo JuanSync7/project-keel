@@ -1042,7 +1042,7 @@ def test_the_cli_reports_a_timeout_through_the_exit_helper(proj, monkeypatch, ca
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
     code = rmt.main(["check", "--dir", str(proj), "--timeout", "9"])
     captured = capsys.readouterr()
-    assert code == rmt.ExitCode.FAILURE
+    assert code == rmt.ExitCode.FAILED
     assert "half done" in captured.out
     last = captured.err.strip().splitlines()[-1]
     assert "timed out" in last and "9 s" in last, last
@@ -1061,7 +1061,7 @@ def test_the_cli_fails_a_green_target_that_leaked_a_process(proj, monkeypatch, c
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
-    assert code == rmt.ExitCode.FAILURE
+    assert code == rmt.ExitCode.FAILED
     assert "made it" in captured.out
     last = captured.err.strip().splitlines()[-1]
     assert "leaked" in last and "4242 python -c sleep" in last, last
@@ -1073,7 +1073,7 @@ def test_the_cli_keeps_makes_own_failure_when_a_red_target_leaked(
 ):
     monkeypatch.setattr(rmt, "_default_runner", _leaks(2))
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
-    assert rmt.main(["check", "--dir", str(proj)]) == rmt.ExitCode.FAILURE
+    assert rmt.main(["check", "--dir", str(proj)]) == rmt.ExitCode.FAILED
     last = capsys.readouterr().err.strip().splitlines()[-1]
     assert "the gate is red" in last and "rc=2" in last, last
 
@@ -1363,7 +1363,7 @@ def test_the_cli_fails_a_run_whose_output_a_process_outside_the_session_holds(
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
-    assert code == rmt.ExitCode.FAILURE
+    assert code == rmt.ExitCode.FAILED
     assert "made it" in captured.out and "-> FAIL" in captured.out, captured.out
     last = captured.err.strip().splitlines()[-1]
     assert "4243 python -c sleep" in last and "kill 4243" in last, last
@@ -1926,7 +1926,7 @@ def test_a_make_reaped_elsewhere_fails_the_gate_naming_the_cause(
     monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
-    assert code == rmt.ExitCode.FAILURE
+    assert code == rmt.ExitCode.FAILED
     assert "made it" in captured.out and "-> FAIL (rc=None)" in captured.out
     last = captured.err.strip().splitlines()[-1]
     assert "another waiter" in last and "status" in last, last

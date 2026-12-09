@@ -31,7 +31,7 @@ def test_absent_corpus_is_success_with_a_readable_json_report(
 ):
     path = tmp_path / "absent.json"
     args = ["--corpus", str(path)] + (["--json"] if as_json else [])
-    assert ar.main(args) == ExitCode.SUCCESS
+    assert ar.main(args) == ExitCode.OK
     captured = capsys.readouterr()
     if as_json:
         assert captured.out == "[]\n"
@@ -534,7 +534,7 @@ def test_the_report_prints_one_line_each_for_unowned_default_and_owned(
     root = _tree(tmp_path)
     out = tmp_path / "corpus.json"
     out.write_text(json.dumps(_report_corpus(root)))
-    assert ar.main(["--corpus", str(out)]) == ExitCode.SUCCESS
+    assert ar.main(["--corpus", str(out)]) == ExitCode.OK
     text = capsys.readouterr().out
     assert "accountability: 1 of 4 nodes have no resolved owner" in text
     assert (
@@ -551,7 +551,7 @@ def test_the_json_report_still_lists_the_unowned_only(tmp_path, capsys):
     root = _tree(tmp_path)
     out = tmp_path / "corpus.json"
     out.write_text(json.dumps(_report_corpus(root)))
-    assert ar.main(["--corpus", str(out), "--json"]) == ExitCode.SUCCESS
+    assert ar.main(["--corpus", str(out), "--json"]) == ExitCode.OK
     listed = json.loads(capsys.readouterr().out)
     assert [n["node_id"] for n in listed] == ["f"]
 
@@ -581,7 +581,7 @@ def test_the_report_prints_the_unknown_apart_and_never_counts_it_owned(
 ):
     out = tmp_path / "corpus.json"
     out.write_text(json.dumps(_with_unknown(_report_corpus(_tree(tmp_path)))))
-    assert ar.main(["--corpus", str(out)]) == ExitCode.SUCCESS
+    assert ar.main(["--corpus", str(out)]) == ExitCode.OK
     text = capsys.readouterr().out
     assert "accountability: 1 of 8 nodes have no resolved owner" in text
     assert "accountability: 4 of 8 nodes name no owner source" in text
@@ -645,7 +645,7 @@ def test_a_row_missing_its_kind_and_path_is_listed_with_them_missing(tmp_path, c
     row is still listed, the missing field reads as missing, and the report
     keeps its documented exit 0."""
     code, text = _report(tmp_path, capsys, {"nodes": [{"node_id": "x", "owner": "a"}]})
-    assert code == ExitCode.SUCCESS
+    assert code == ExitCode.OK
     assert "accountability: 1 of 1 nodes name no owner source" in text
     assert "  %-9s x  (%s)" % (ar.MISSING, ar.MISSING) in text, text
 
@@ -666,7 +666,7 @@ def test_rows_missing_the_fields_each_bucket_reads_are_listed(tmp_path, capsys):
         ]
     }
     code, text = _report(tmp_path, capsys, corpus)
-    assert code == ExitCode.SUCCESS
+    assert code == ExitCode.OK
     assert "accountability: 2 of 5 nodes have no resolved owner" in text
     assert "  %-9s %s  (%s)" % (ar.MISSING, ar.MISSING, ar.MISSING) in text, text
     assert "from 2 TBD:" in text and "  %s\n" % ar.MISSING in text, text
@@ -697,7 +697,7 @@ def test_the_json_report_shows_a_missing_field_as_null(tmp_path, capsys):
     code, out = _report(
         tmp_path, capsys, {"nodes": [{"owner_source": "none", "kind": "doc"}]}, "--json"
     )
-    assert code == ExitCode.SUCCESS
+    assert code == ExitCode.OK
     assert json.loads(out) == [{"kind": "doc", "node_id": None, "path": None}]
 
 

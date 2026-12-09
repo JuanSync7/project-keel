@@ -261,7 +261,7 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
         print("[]")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     try:
         with open(path, encoding="utf-8") as fh:
             corpus = json.load(fh)
@@ -299,7 +299,7 @@ def main(argv=None) -> int:
     hits = rank(nodes, args.question, max_nodes=args.max_nodes)
     json.dump(hits, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

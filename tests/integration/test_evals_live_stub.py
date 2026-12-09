@@ -161,7 +161,7 @@ def _http_500(cases):
 
 # The member each red path ends on, by name: the test reads its value from the
 # enum the CLI returns, so a renumbered member needs no edit here.
-_FAIL = "FAILURE"
+_FAIL = "FAILED"
 _REFUSED = "USAGE"
 _ABSENT = "BACKEND_ABSENT"
 _ERRORED = ["below-threshold", "case-error"]

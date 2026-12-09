@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-03
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---
@@ -80,7 +80,7 @@ everything and therefore expect the project interpreter.
 | Generic-solution advisor | `scripts/check_generic.py` | report | 3.6-safe | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — never fails the build |
 | Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — never fails the build (see [coding-practices](coding-practices.md)) |
 
-Judged errors exit **1 = FAILURE** and a clean run exits **0 = SUCCESS**.
+Judged errors exit **1 = FAILED** and a clean run exits **0 = OK**.
 The structure gate refuses a loader-refused project or practices file with
 **14 = CONFIG**, or **2 = USAGE** for a conflict hunk.
 A practices section or numeric Python floor part outside `[0-9]{1,4}` also exits CONFIG.
@@ -357,8 +357,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   validation and resolution.
   A section fully matches `[0-9]{1,4}` before integer conversion; any other
   section text gives one finding and a CONFIG exit. A missing check, file,
-  target or valid numeric section stays a FAILURE finding. Non-string practice
-  ids are refused with one FAILURE finding even when they can be displayed.
+  target or valid numeric section stays a FAILED finding. Non-string practice
+  ids are refused with one FAILED finding even when they can be displayed.
   Non-string references give grammar findings before text conversion.
   `ruff:`/`mypy:` codes are accepted as written —
   the tools themselves reject an unknown one. `mechanism` stays as prose for a
@@ -387,7 +387,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   re-running it does (`rerun:` from `fixed-point` / `append-only` / `unsafe`); a
   `fixed-point` claim names a `rerun_proof:` in the same closed grammar
   `check_T` holds `enforced_by` to. Python and shell proof sections fully match
-  `[0-9]{1,4}`; a bad section gives one FAILURE finding, without practices
+  `[0-9]{1,4}`; a bad section gives one FAILED finding, without practices
   CONFIG provenance. Every doer here already reached a fixed
   point when it was measured — generation, the corpus, both schemas, the static
   snapshot — and nothing held it there: the property was a habit, and a habit is
@@ -568,7 +568,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   existing ancestor of each directory; an unavailable or unknown limit uses
   the common NAME_MAX of 255 bytes. A width that leaves no room for `-a.md`
   within that fallback limit is refused. Width and pattern compilation faults give
-  one key-naming FAILURE finding without CONFIG provenance, pattern text or
+  one key-naming FAILED finding without CONFIG provenance, pattern text or
   exception text. Both spaces empty is a WARN. A
   template ADR the project edited and `copier update` retired is kept by
   `scripts/jobs/keep_edited_retired.py`; the kept copy shares its `id:` with
@@ -596,7 +596,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   missing or unknown key, a template without `<n>` or `<m>`, a `slice_id`
   that does not extend `campaign_id`, a `backlog_id` that does not compile) is
   always an error naming the key. Configured pattern compilation guards catch
-  syntax, recursion and overflow faults, producing one key-naming FAILURE
+  syntax, recursion and overflow faults, producing one key-naming FAILED
   finding without CONFIG provenance, pattern text or exception text.
   A plan doc that declares no slice is a WARN.
   Commit trailers are judged by `tests/integration/test_work_trailers.py`,
@@ -948,7 +948,7 @@ module imports, because only an entry point may end the process; config/project.
 reason, and a stale entry fails. `passthrough` ends nothing and is allowed.
 The same test reads every shell script `scripts/shell_gate.py` finds, less
 `scripts/exit_codes.sh`: it fails one that does not source that helper, an
-`exit` with a number, `$?` or nothing, an `exit_fail` with `SUCCESS` or a
+`exit` with a number, `$?` or nothing, an `exit_fail` with `OK` or a
 blank part, an `exit_passthrough` of a number or a member, an
 `exit_passthrough` or `return` that renames a status, a `return` of a number
 or of nothing, and an ending that needs the helper on a line before the one

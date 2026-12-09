@@ -364,7 +364,7 @@ def main(argv=None):
     try:
         manifest = config_loader.read(root, MANIFEST)
     except config_loader.ConfigAbsent:
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     except config_loader.ConfigError as exc:
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
@@ -392,7 +392,7 @@ def main(argv=None):
             % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     if not needs_settling(manifest, before, root):
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     path = manifest["layers"]["app"]["path"]
     text = _read(root, MANIFEST)
     markers = module_markers(_read(root, SMOKE_TEST) or "")
@@ -401,7 +401,7 @@ def main(argv=None):
         out = settle(text, markers, targets)
     except SettleError as e:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "declare_no_app: %s is absent and this update introduced layers.app, "
             "but config/project.json could not be edited" % path,
             str(e),
@@ -430,7 +430,7 @@ def main(argv=None):
             _write_atomic(destination, out)
         except OSError as exc:  # noqa: DROP001 -- reported below as the failure it is
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "declare_no_app: config/project.json cannot be written",
                 str(exc),
                 "make it writable, then %s (the job is a fixed point, so a "
@@ -443,7 +443,7 @@ def main(argv=None):
             "make_targets.effect_proof_skip (no composition root)"
             % (path, markers, targets)
         )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

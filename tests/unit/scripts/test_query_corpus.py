@@ -145,7 +145,7 @@ def test_main_prints_only_the_configured_levels(tmp_path, monkeypatch, capsys):
     path = _corpus_file(tmp_path)
     path.write_text(json.dumps(_on_disk(tmp_path, corpus)), encoding="utf-8")
     monkeypatch.setattr(qc, "ROOT", str(tmp_path))
-    assert qc.main(["zebra", "--corpus", str(path)]) is qc.ExitCode.SUCCESS
+    assert qc.main(["zebra", "--corpus", str(path)]) is qc.ExitCode.OK
     captured = capsys.readouterr()
     assert [n["node_id"] for n in json.loads(captured.out)] == ["open"]
     # Each file states its node's level, so nothing the corpus serves is
@@ -185,7 +185,7 @@ def test_another_checkouts_served_levels_apply(tmp_path, capsys, selector):
     path = _corpus_file(tmp_path)
     path.write_text(json.dumps(_on_disk(tmp_path, corpus)), "utf-8")
     selected = tmp_path if selector == "--root" else path
-    assert qc.main(["zebra", selector, str(selected)]) is qc.ExitCode.SUCCESS
+    assert qc.main(["zebra", selector, str(selected)]) is qc.ExitCode.OK
     captured = capsys.readouterr()
     assert [n["node_id"] for n in json.loads(captured.out)] == ["open"]
 
@@ -258,7 +258,7 @@ def test_a_served_node_names_no_hidden_node_it_links_to(tmp_path, monkeypatch, c
     path = _corpus_file(tmp_path)
     path.write_text(json.dumps(corpus), encoding="utf-8")
     monkeypatch.setattr(qc, "ROOT", str(tmp_path))
-    assert qc.main(["zebra", "--corpus", str(path)]) is qc.ExitCode.SUCCESS
+    assert qc.main(["zebra", "--corpus", str(path)]) is qc.ExitCode.OK
     out = capsys.readouterr().out
     printed = json.loads(out)
     assert printed and all(n["visibility"] == "public" for n in printed)
@@ -306,7 +306,7 @@ def test_a_node_whose_file_now_states_a_stricter_level_is_not_printed(
 
     def printed():
         argv = ["zebra", "--root", str(tmp_path)]
-        assert qc.main(argv) is qc.ExitCode.SUCCESS
+        assert qc.main(argv) is qc.ExitCode.OK
         captured = capsys.readouterr()
         nodes = json.loads(captured.out)
         guide = {n["node_id"] for n in nodes if n["path"] == reclassify.GUIDE}
@@ -376,13 +376,13 @@ def test_a_corpus_is_answered_against_its_own_checkouts_files(
     code, ids, err = _main(
         ["zebra", "--corpus", str(a / "wiki" / "corpus.json")], capsys
     )
-    assert code is qc.ExitCode.SUCCESS and not ids & _GUIDE_IDS
+    assert code is qc.ExitCode.OK and not ids & _GUIDE_IDS
     assert "withheld 2 node(s)" in err and "under a " in err
     assert str(tmp_path) not in err
     code, ids, _ = _main(["zebra", "--corpus", "wiki/corpus.json"], capsys)
-    assert code is qc.ExitCode.SUCCESS and ids == _GUIDE_IDS
+    assert code is qc.ExitCode.OK and ids == _GUIDE_IDS
     code, ids, _ = _main(["zebra", "--root", str(a)], capsys)
-    assert code is qc.ExitCode.SUCCESS and not ids & _GUIDE_IDS
+    assert code is qc.ExitCode.OK and not ids & _GUIDE_IDS
 
 
 def test_a_wiki_linked_into_another_checkout_is_read_with_its_own_files(
@@ -397,7 +397,7 @@ def test_a_wiki_linked_into_another_checkout_is_read_with_its_own_files(
     (b / "wiki").symlink_to(a / "wiki")
     corpus = b / "wiki" / "corpus.json"
     code, ids, _ = _main(["zebra", "--corpus", str(corpus)], capsys)
-    assert code is qc.ExitCode.SUCCESS and ids == _GUIDE_IDS
+    assert code is qc.ExitCode.OK and ids == _GUIDE_IDS
 
 
 @pytest.mark.parametrize("folder", ["c", "readme"])
@@ -411,7 +411,7 @@ def test_a_folder_with_no_corpus_of_its_own_prints_nothing_of_anothers(
     monkeypatch.setattr(qc, "ROOT", str(a))
     root = tmp_path / folder
     code, ids, err = _main(["zebra", "--root", str(root)], capsys)
-    assert code is qc.ExitCode.SUCCESS and ids == set()
+    assert code is qc.ExitCode.OK and ids == set()
     assert f"{root.name}/wiki/corpus.json" in err and "make site-data" in err
     assert str(tmp_path) not in err
 

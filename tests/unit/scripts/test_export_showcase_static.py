@@ -67,10 +67,7 @@ def _written(out):
 def test_no_file_the_export_writes_holds_a_confidential_node(tmp_path):
     hidden = _project(tmp_path)
     out = tmp_path / "site"
-    assert (
-        export.main(["--root", str(tmp_path), "--out-dir", str(out)])
-        is ExitCode.SUCCESS
-    )
+    assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) is ExitCode.OK
     written = _written(out)
     for rel, text in written.items():
         assert _CODEWORD not in text, rel
@@ -83,10 +80,7 @@ def test_the_export_serves_the_configured_levels(tmp_path):
     """With `["public"]` configured, the internal doc is absent too."""
     _project(tmp_path, served=["public"])
     out = tmp_path / "site"
-    assert (
-        export.main(["--root", str(tmp_path), "--out-dir", str(out)])
-        is ExitCode.SUCCESS
-    )
+    assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) is ExitCode.OK
     assert json.loads(_written(out)["api/wiki/nodes.json"]) == {}
 
 
@@ -138,10 +132,7 @@ def test_explicit_out_outside_root_is_unchanged(tmp_path):
     root = tmp_path / "project"
     _project(root)
     outside = tmp_path / "outside"
-    assert (
-        export.main(["--root", str(root), "--out-dir", str(outside)])
-        == ExitCode.SUCCESS
-    )
+    assert export.main(["--root", str(root), "--out-dir", str(outside)]) == ExitCode.OK
     assert "api/overview.json" in _written(outside)
 
 
@@ -176,7 +167,7 @@ def test_missing_target_created(tmp_path, linked):
     if linked:
         (tmp_path / "site").symlink_to("actual", target_is_directory=True)
     out = "site/nested"
-    assert export.main(["--root", str(tmp_path), "--out-dir", out]) == ExitCode.SUCCESS
+    assert export.main(["--root", str(tmp_path), "--out-dir", out]) == ExitCode.OK
     assert "api/overview.json" in _written(tmp_path / out)
 
 
@@ -201,9 +192,6 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
         return result
 
     monkeypatch.setattr(export, "confined_path", checked)
-    assert (
-        export.main(["--root", str(tmp_path), "--out-dir", str(out)])
-        == ExitCode.SUCCESS
-    )
+    assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) == ExitCode.OK
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / "overview.json").is_file()

@@ -2,7 +2,7 @@
 title: exit_code_table — generate the exit-code table from the enum and the gate's scripts
 kind: script
 layer: n/a
-summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: SUCCESS itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module whose every return is one of those, including such a status under a sign (`-1`), in an arithmetic or `and`/`or` whose every operand is one, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. A helper that converts another process's status (one of its returns reads it) passes. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the SUCCESS and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter.
+summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: OK itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module whose every return is one of those, including such a status under a sign (`-1`), in an arithmetic or `and`/`or` whose every operand is one, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. A helper that converts another process's status (one of its returns reads it) passes. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the OK and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-exit-codes
@@ -1085,8 +1085,8 @@ def table_findings(root):
 # --- the shell helper ------------------------------------------------------------
 
 # The members the helper's own code names: a misuse ends with USAGE, and
-# SUCCESS is the one member `exit_fail` refuses.
-_SHELL_USES = ("SUCCESS", "USAGE")
+# OK is the one member `exit_fail` refuses.
+_SHELL_USES = ("OK", "USAGE")
 _SHELL_HEAD = (
     "#!/bin/sh",
     "# title: exit_codes.sh — the exit codes, and the two ways a shell script "
@@ -1111,7 +1111,7 @@ _exit_codes_refuse() {
     exit "$EXIT_USAGE"
 }
 
-# End the script with CODE, a member other than SUCCESS, after printing
+# End the script with CODE, a member other than OK, after printing
 # `WHAT: ON; NEXT` to stderr: what failed, on which input, what to do next.
 exit_fail() {
     if [ "$#" -ne 4 ]; then
@@ -1119,7 +1119,7 @@ exit_fail() {
     fi
     case "$1" in
     %s) ;;
-    *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \\"\\$EXIT_<NAME>\\" for a member other than SUCCESS" ;;
+    *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \\"\\$EXIT_<NAME>\\" for a member other than OK" ;;
     esac
     for _exit_codes_part in "$2" "$3" "$4"; do
         case "$_exit_codes_part" in
@@ -1161,7 +1161,7 @@ def render_shell(members):
             "the shell helper needs a member the enum lacks",
             "%s class %s lacks %s" % (HELPER, ENUM, ", ".join(missing)),
             "restore the member: the helper refuses a misuse with USAGE and "
-            "a failure that is SUCCESS",
+            "a failure that is OK",
         )
     lines = list(_SHELL_HEAD)
     for member in members:
@@ -1215,7 +1215,7 @@ def _shell_main(root, check):
     if check:
         if text != wanted:
             return _helper.report(
-                _helper.ExitCode.FAILURE,
+                _helper.ExitCode.FAILED,
                 "exit_code_table: the shell helper is stale"
                 if text is not None
                 else "exit_code_table: the shell helper is absent",
@@ -1223,10 +1223,10 @@ def _shell_main(root, check):
                 "regenerate with `make exit-codes-sh`",
             )
         print("shell helper up to date: %s" % HELPER_SH)
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     if text == wanted:
         print("shell helper unchanged: %s" % HELPER_SH)
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     try:
         _write(root, HELPER_SH, wanted)
     except OSError as exc:
@@ -1237,7 +1237,7 @@ def _shell_main(root, check):
             "make the file and its directory writable, then run `make exit-codes-sh`",
         )
     print("wrote the shell helper: %s" % HELPER_SH)
-    return _helper.ExitCode.SUCCESS
+    return _helper.ExitCode.OK
 
 
 def _write(root, guide, text):
@@ -1293,16 +1293,16 @@ def main(argv=None, root=None):
             for finding in table_findings(root):
                 sys.stderr.write(finding + "\n")
             return _helper.report(
-                _helper.ExitCode.FAILURE,
+                _helper.ExitCode.FAILED,
                 "exit_code_table: the exit-code table is stale",
                 _shown(guide),
                 "regenerate with `make exit-codes`",
             )
         print("exit-code table up to date: %s" % _shown(guide))
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     if text == wanted:
         print("exit-code table unchanged: %s" % _shown(guide))
-        return _helper.ExitCode.SUCCESS
+        return _helper.ExitCode.OK
     try:
         _write(root, guide, wanted)
     except OSError as exc:
@@ -1313,7 +1313,7 @@ def main(argv=None, root=None):
             "make the file and its directory writable, then run `make exit-codes`",
         )
     print("wrote the exit-code table: %s" % _shown(guide))
-    return _helper.ExitCode.SUCCESS
+    return _helper.ExitCode.OK
 
 
 if __name__ == "__main__":

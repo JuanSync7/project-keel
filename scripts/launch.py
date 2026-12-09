@@ -1204,7 +1204,7 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return _refuse("argparse refused the arguments above", usage)
     if not command:
         return _refuse("no command after `--`", usage)
@@ -1268,7 +1268,7 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
     # reason would reach the reader after the output of the command it names.
     sys.stderr.flush()
     if args.dry_run:
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     farm = make_farm(cfg)
     credential = cfg.credentials.get(key)

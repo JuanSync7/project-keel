@@ -410,7 +410,7 @@ def test_adr_width_main_is_one_failure(repo, monkeypatch, capsys, digits):
         pytest.fail("oversized width reached grammar allocation")
 
     monkeypatch.setattr(cs, "_adr_grammars", sentinel)
-    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILURE
+    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILED
     out, error = capsys.readouterr()
     assert out.count("ERROR ") == 1 and "adr.number_digits" in out
     assert "Traceback" not in out + error and not cs._CONFIG_REFUSALS

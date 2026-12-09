@@ -76,9 +76,9 @@ def main(argv=None) -> int:
         detail = "%s: %s" % (type(exc).__name__, exc)
         if opts.check:
             sys.stderr.write("AAD schema check skipped (%s)\n" % detail)
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "AAD schema cannot be generated",
             detail,
             "run it under the project interpreter, with the project's "
@@ -91,7 +91,7 @@ def main(argv=None) -> int:
         # modes instead. Deliberately broad: any new pydantic/model failure mode
         # must land in this branch, never in the skip above.
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "AAD schema cannot be built from the model",
             "%s: %s" % (type(exc).__name__, exc),
             "fix the model in api/rest_fastapi/aad; do not edit the schema",
@@ -114,19 +114,19 @@ def main(argv=None) -> int:
             current = ""
         if current != text:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "AAD schema is stale",
                 opts.out,
                 "regenerate with `python scripts/agent_surface/generate_aad_schema.py`",
             )
         print("AAD schema up to date")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text)
     print("wrote", opts.out)
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

@@ -513,7 +513,7 @@ def test_a_per_question_cap_equal_to_the_total_or_a_zero_total_serves(
         ),
         encoding="utf-8",
     )
-    assert qa_server.main(root=str(tmp_path)) is ExitCode.SUCCESS
+    assert qa_server.main(root=str(tmp_path)) is ExitCode.OK
     assert nothing_served[-1] == "served"
 
 
@@ -650,7 +650,7 @@ def test_a_server_within_its_limits_serves_then_succeeds(
     server, tmp_path, nothing_served
 ):
     root = _serve_block(tmp_path, {"memory_cap_mb": 256})
-    assert server.main(root=root) is ExitCode.SUCCESS
+    assert server.main(root=root) is ExitCode.OK
     assert nothing_served == [256, "served"]
 
 
@@ -692,7 +692,7 @@ def test_main_holds_each_question_to_the_cap_its_root_configures(
         return built[-1]
 
     monkeypatch.setattr(qa_server, "build_qa_server", build)
-    assert qa_server.main(root=str(tmp_path)) is ExitCode.SUCCESS
+    assert qa_server.main(root=str(tmp_path)) is ExitCode.OK
     assert nothing_served == [256, "served"]
     (server,) = built
     result = server.call_tool("wiki_answer", {"question": "what is keel"})
@@ -737,7 +737,7 @@ def test_the_action_doer_is_held_to_the_tool_limits_its_root_configures(
         return built[-1]
 
     monkeypatch.setattr(action_server, "build_action_server", build)
-    assert action_server.main(root=root) is ExitCode.SUCCESS
+    assert action_server.main(root=root) is ExitCode.OK
     (server,) = built
     result = server.call_tool("rebuild_index", {})
     assert result["isError"] is True, result
@@ -771,7 +771,7 @@ def test_each_question_is_held_to_the_tool_limits_its_root_configures(
         return built[-1]
 
     monkeypatch.setattr(qa_server, "build_qa_server", build)
-    assert qa_server.main(root=root) is ExitCode.SUCCESS
+    assert qa_server.main(root=root) is ExitCode.OK
     (server,) = built
     result = server.call_tool("wiki_answer", {"question": "what is keel"})
     assert result["isError"] is True, result

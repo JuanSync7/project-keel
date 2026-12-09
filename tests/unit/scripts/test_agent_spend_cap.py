@@ -2,7 +2,7 @@
 title: Unit — every agent CLI holds an --execute run to the model-call cap and says which model it chose
 kind: tests
 layer: n/a
-summary: scripts/doc_review.py, scripts/refactor_practice.py, scripts/hooks/on_stop_doc_review.py and scripts/hooks/on_stop_triage.py each check, before the agent runs, that the run's upper bound of model calls (--max-chunks, --max-nodes, or the one call triage makes) is within config/project.json `agents.max_model_calls` (read through scripts/model_budget.py): a bound over the cap, or a negative bound that sets none, returns USAGE with the agent never called, a cap the config cannot give returns CONFIG, and a dry run is never refused, since it calls no model. An approved run hands the agent its bound as `max_model_calls`, the count its counted backend stops at; the agent stopping at that count (models.CallCapReached) returns FAILURE and a saved run the approval does not cover (models.RunNotApproved) returns USAGE, each naming what to do next. With --execute and no --model, each writes to stderr which model the registry default chose and why; with --model it writes no such line. A ConfigError the loader raises once the agent runs (NotSet or WrongValue) returns CONFIG with the loader line on stderr, dry run and --execute alike; two cases run the real chain against this checkout's config, changed as scripts/config_loader.py read returns it: triage on claude-code-headless with no models.timeout_seconds entry for it (PATH empty, so no CLI could start), and a doc_review dry run with runtimes.max_steps 0. A tool child the agent starts that scripts/resource_limits.py ends at config/project.json `agents.tool_timeout_seconds` or `agents.tool_max_output_bytes` (ChildTimedOut, ChildOutputTooLarge) returns FAILURE with the message naming the key and no traceback, for each CLI whose agent runs tools, dry run and --execute alike; a third real-chain case runs a doc_review dry run whose agents.tool_timeout_seconds is no longer than make_targets.gate_timeout_seconds, which run_tool refuses as CONFIG before its first child starts; a fourth runs a doc_review and a refactor_practice dry run under a --root whose make_targets.gate_timeout_seconds outlasts the shipped tool limit, which run_tool, reading that root's config as the gate runner does, refuses as CONFIG the same way. Every entry point under scripts/, mcp/ and api/ that ends in finish(main()) and reaches agents, evals, models or runtimes through any chain of imports among the modules and packages under those three directories (model_budget is one such helper; a sibling under scripts/jobs/, a helper's helper, a package and a `from scripts import` each count, and a case for each fails if the scan stops seeing it) must be one of these four or named in _HELD_ELSEWHERE with the test that holds it, and that test file must exist and name the entry point, so a new doer is not left out and a row excuses nothing it does not name. A module importlib or runpy loads by a name spelled whole in literals (a `+` of literals, an f-string with no field, a module-level name assigned one), or from a `.py` path whose every part after an anchor on the doer's own `__file__` is such a literal, is an import like any other, and every directory on that path is named too, so running models/__init__.py by its path reaches models. A load whose name or path holds any part the scan cannot read (a literal prefix beside sys.argv included), an `__import__` from-list it cannot read, a loader named other than as the callee of a call (assigned to a name or passed as a value), a loader fetched by getattr from importlib or runpy by a loader's name or a name the scan cannot read, and an exec or eval of text it cannot read each count as reaching unless _DYNAMIC_LOADS names the file with the reason; an `import_module as load` alias is followed to its call, and a row whose file no longer has such a load fails. Elsewhere the agent function is replaced by a recorder, so no model is built and nothing is written.
+summary: scripts/doc_review.py, scripts/refactor_practice.py, scripts/hooks/on_stop_doc_review.py and scripts/hooks/on_stop_triage.py each check, before the agent runs, that the run's upper bound of model calls (--max-chunks, --max-nodes, or the one call triage makes) is within config/project.json `agents.max_model_calls` (read through scripts/model_budget.py): a bound over the cap, or a negative bound that sets none, returns USAGE with the agent never called, a cap the config cannot give returns CONFIG, and a dry run is never refused, since it calls no model. An approved run hands the agent its bound as `max_model_calls`, the count its counted backend stops at; the agent stopping at that count (models.CallCapReached) returns FAILED and a saved run the approval does not cover (models.RunNotApproved) returns USAGE, each naming what to do next. With --execute and no --model, each writes to stderr which model the registry default chose and why; with --model it writes no such line. A ConfigError the loader raises once the agent runs (NotSet or WrongValue) returns CONFIG with the loader line on stderr, dry run and --execute alike; two cases run the real chain against this checkout's config, changed as scripts/config_loader.py read returns it: triage on claude-code-headless with no models.timeout_seconds entry for it (PATH empty, so no CLI could start), and a doc_review dry run with runtimes.max_steps 0. A tool child the agent starts that scripts/resource_limits.py ends at config/project.json `agents.tool_timeout_seconds` or `agents.tool_max_output_bytes` (ChildTimedOut, ChildOutputTooLarge) returns FAILED with the message naming the key and no traceback, for each CLI whose agent runs tools, dry run and --execute alike; a third real-chain case runs a doc_review dry run whose agents.tool_timeout_seconds is no longer than make_targets.gate_timeout_seconds, which run_tool refuses as CONFIG before its first child starts; a fourth runs a doc_review and a refactor_practice dry run under a --root whose make_targets.gate_timeout_seconds outlasts the shipped tool limit, which run_tool, reading that root's config as the gate runner does, refuses as CONFIG the same way. Every entry point under scripts/, mcp/ and api/ that ends in finish(main()) and reaches agents, evals, models or runtimes through any chain of imports among the modules and packages under those three directories (model_budget is one such helper; a sibling under scripts/jobs/, a helper's helper, a package and a `from scripts import` each count, and a case for each fails if the scan stops seeing it) must be one of these four or named in _HELD_ELSEWHERE with the test that holds it, and that test file must exist and name the entry point, so a new doer is not left out and a row excuses nothing it does not name. A module importlib or runpy loads by a name spelled whole in literals (a `+` of literals, an f-string with no field, a module-level name assigned one), or from a `.py` path whose every part after an anchor on the doer's own `__file__` is such a literal, is an import like any other, and every directory on that path is named too, so running models/__init__.py by its path reaches models. A load whose name or path holds any part the scan cannot read (a literal prefix beside sys.argv included), an `__import__` from-list it cannot read, a loader named other than as the callee of a call (assigned to a name or passed as a value), a loader fetched by getattr from importlib or runpy by a loader's name or a name the scan cannot read, and an exec or eval of text it cannot read each count as reaching unless _DYNAMIC_LOADS names the file with the reason; an `import_module as load` alias is followed to its call, and a row whose file no longer has such a load fails. Elsewhere the agent function is replaced by a recorder, so no model is built and nothing is written.
 """
 
 import ast
@@ -92,7 +92,7 @@ def test_a_cap_of_zero_refuses_an_execute_run_before_the_agent_runs(
 @pytest.mark.parametrize("name", sorted(_CLIS))
 def test_a_dry_run_is_never_refused_and_names_no_model(name, monkeypatch, capsys):
     module, argv, _flag, calls = _wire(monkeypatch, name, 0)
-    assert module.main(argv) is ExitCode.SUCCESS
+    assert module.main(argv) is ExitCode.OK
     assert len(calls) == 1 and not calls[0].get("execute")
     assert "registry default" not in capsys.readouterr().err
 
@@ -102,7 +102,7 @@ def test_an_approved_run_without_model_says_which_model_and_why(
     name, monkeypatch, capsys
 ):
     module, argv, _flag, calls = _wire(monkeypatch, name, 8)
-    assert module.main(argv + ["--execute"]) is ExitCode.SUCCESS
+    assert module.main(argv + ["--execute"]) is ExitCode.OK
     assert len(calls) == 1 and calls[0]["execute"] is True
     err = capsys.readouterr().err
     assert repr(DEFAULT_MODEL) in err and "registry default" in err
@@ -111,7 +111,7 @@ def test_an_approved_run_without_model_says_which_model_and_why(
 @pytest.mark.parametrize("name", sorted(_CLIS))
 def test_a_named_model_is_not_announced(name, monkeypatch, capsys):
     module, argv, _flag, calls = _wire(monkeypatch, name, 8)
-    assert module.main(argv + ["--execute", "--model", "fake"]) is ExitCode.SUCCESS
+    assert module.main(argv + ["--execute", "--model", "fake"]) is ExitCode.OK
     assert calls[0]["model"] == "fake"
     assert "registry default" not in capsys.readouterr().err
 
@@ -123,14 +123,14 @@ def test_a_bound_over_the_cap_is_refused_and_the_bound_is_what_runs(
     module, argv, flag, calls = _wire(monkeypatch, name, 3)
     assert module.main(argv + ["--execute", flag, "4"]) is ExitCode.USAGE
     assert calls == [] and flag in capsys.readouterr().err
-    assert module.main(argv + ["--execute", flag, "3"]) is ExitCode.SUCCESS
+    assert module.main(argv + ["--execute", flag, "3"]) is ExitCode.OK
     bound = {"--max-chunks": "max_chunks", "--max-nodes": "max_nodes"}[flag]
     assert calls[0][bound] == 3 and calls[0]["max_model_calls"] == 3
 
 
 def test_triage_is_approved_its_one_call(monkeypatch):
     module, argv, _flag, calls = _wire(monkeypatch, "on_stop_triage", 8)
-    assert module.main(argv + ["--execute"]) is ExitCode.SUCCESS
+    assert module.main(argv + ["--execute"]) is ExitCode.OK
     assert calls[0]["max_model_calls"] == 1
 
 
@@ -150,7 +150,7 @@ def test_a_run_stopped_at_its_count_is_a_failure_naming_the_count(
     name, monkeypatch, capsys
 ):
     module, argv = _raising(monkeypatch, name, CallCapReached(3, 3))
-    assert module.main(argv + ["--execute"]) is ExitCode.FAILURE
+    assert module.main(argv + ["--execute"]) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "approved 3 model call(s)" in err and "agents.max_model_calls" in err
 
@@ -238,7 +238,7 @@ def test_a_tool_child_ended_at_its_limit_is_a_failure_naming_the_key(
     name, execute, end, monkeypatch, capsys
 ):
     module, argv = _raising(monkeypatch, name, _TOOL_ENDS[end])
-    assert module.main(argv + (["--execute"] if execute else [])) is ExitCode.FAILURE
+    assert module.main(argv + (["--execute"] if execute else [])) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert str(_TOOL_ENDS[end]) in err and name in err, err
     assert "Traceback" not in err

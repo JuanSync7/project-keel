@@ -90,7 +90,7 @@ def _probe_refused(folder, app, stderr, max_chars):
 def _browsers(root, apps, loaded):
     """Require each frontend journey's cached browser or configured executable."""
     if not apps:
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     values = config_loader.resolve(
         loaded,
         config_loader.rows(_BROWSER, _PROBE_TIMEOUT, _PROBE_STDERR),
@@ -148,7 +148,7 @@ def _browsers(root, apps, loaded):
                 "run `make fe-browsers`; if layers.frontend.journey.browser_executable "
                 "is set, install that executable or set it to null to use the cache",
             )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 def _refused(root):
@@ -168,29 +168,29 @@ def main(argv=None, root=None):
         sys.stdout.write(
             "Check local verify installs without running gates; arguments are frontend app directories.\n"
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     root = ROOT if root is None else root
     try:
         loaded = config_loader.read(root)
         # Imports needing the project floor happen only after the 3.6-safe guard.
         with contextlib.redirect_stdout(io.StringIO()):
-            if check_python_version.main() != ExitCode.SUCCESS:
+            if check_python_version.main() != ExitCode.OK:
                 return _refused(root)
             import check_venv
 
-            if check_venv.main(root=root, loaded=loaded) != ExitCode.SUCCESS:
+            if check_venv.main(root=root, loaded=loaded) != ExitCode.OK:
                 return _refused(root)
         status = scan_secrets.check_install(root, scan_secrets.settings(root))
-        if status != ExitCode.SUCCESS:
+        if status != ExitCode.OK:
             return _refused(root)
         status = shell_gate.check_install(
             root, shell_gate.settings(root, loaded=loaded)
         )
-        if status != ExitCode.SUCCESS:
+        if status != ExitCode.OK:
             return _refused(root)
-        if _browsers(root, args, loaded) != ExitCode.SUCCESS:
+        if _browsers(root, args, loaded) != ExitCode.OK:
             return _refused(root)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     except config_loader.ConfigError as exc:
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,

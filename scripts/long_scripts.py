@@ -141,7 +141,7 @@ def main(argv=None):
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return _refuse(
             "argparse refused the arguments above", "call it as `long_scripts.py`"
         )
@@ -223,7 +223,7 @@ def main(argv=None):
         )
     if found.verdict == "proposals":
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "long_scripts: %d script(s) over the threshold are not listed"
             % len(found.proposals),
             cfg.durations_file,
@@ -234,7 +234,7 @@ def main(argv=None):
         "judged %d recorded run(s); none over %d s is unlisted\n"
         % (found.judged, cfg.long_after_seconds)
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

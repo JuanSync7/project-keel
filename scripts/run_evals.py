@@ -336,11 +336,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     _write(root, rel, render(report))
     _summary(rel, report)
     if result == "pass":
-        return exit_codes.ExitCode.SUCCESS
+        return exit_codes.ExitCode.OK
     reasons_text = ", ".join(report.reasons) or result
     if result == "fail":
         return exit_codes.report(
-            exit_codes.ExitCode.FAILURE,
+            exit_codes.ExitCode.FAILED,
             "run_evals: a suite scored below the threshold",
             "%s (%s)" % (rel, reasons_text),
             "read the suite lines above and the report, then fix the capability "

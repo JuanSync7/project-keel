@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-04
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---
@@ -317,7 +317,7 @@ script is moved:
 1. Import the helper by its bare name, with `scripts/` on `sys.path`:
    `from exit_codes import ExitCode, finish, passthrough, report`.
 2. Make the entry line `finish(main())`.
-3. Return `ExitCode.SUCCESS` from `main` where it returned `0`, and
+3. Return `ExitCode.OK` from `main` where it returned `0`, and
    `report(ExitCode.<MEMBER>, <what failed>, <on which input>, <what to do next>)`
    where it returned another number. Keep each number: the first generated
    table in `limits-and-troubleshooting.md` gives every member's value.

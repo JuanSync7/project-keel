@@ -133,7 +133,7 @@ def main(argv=None):
             "name an area or an effect `make help` lists, or restore the makefile",
         )
     sys.stdout.write(render(groups))
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

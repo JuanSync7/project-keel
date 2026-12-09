@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 title: check_structure — the deterministic conventions gate
-summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section or numeric Python floor faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILURE finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILURE finding. An absent manifest keeps its finding.
+summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section or numeric Python floor faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
 
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
@@ -5610,7 +5610,7 @@ def _mechanism_grammar_reason(ref: object) -> str:
 
 
 def _practice_id_reason(pid: object) -> Optional[str]:
-    """Refuse a non-string practice id with one FAILURE finding, even if displayable."""
+    """Refuse a non-string practice id with one FAILED finding, even if displayable."""
     if not isinstance(pid, str):
         return (
             "config/practices.json: practice id '%s' is not in the string grammar "
@@ -5716,7 +5716,7 @@ def _mechanism_findings(practices, check_ids, tree, make_targets, sections_of):
 
 def check_T():
     """ERROR when a practice's `enforced_by` names a mechanism that does not exist.
-    Non-string practice ids are refused with one FAILURE finding.
+    Non-string practice ids are refused with one FAILED finding.
     Silent when there is no practices registry (a generated project may drop it)."""
     practices = _load_practices()
     if not practices:
@@ -9780,9 +9780,9 @@ def main(argv=None):
         "`make doc-review` runs the doc reviewer (dry-run)"
     )
     if not n_err:
-        return exit_codes.ExitCode.SUCCESS
+        return exit_codes.ExitCode.OK
     return exit_codes.report(
-        exit_codes.ExitCode.FAILURE,
+        exit_codes.ExitCode.FAILED,
         "check_structure: the tree breaks the conventions",
         "%d error(s) in %s" % (n_err, args.root),
         "fix each ERROR line above and run it again",

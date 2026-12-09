@@ -66,7 +66,7 @@ def main(argv=None) -> int:
         sys.stderr.write(
             "build_llms_txt skipped (backend.showcase unavailable: %s)\n" % exc
         )
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     try:
         served = config_loader.served_visibilities(args.root)
@@ -113,7 +113,7 @@ def main(argv=None) -> int:
         "wrote %s/llms.txt (%d bytes) + %s/llms-full.txt (%d bytes)"
         % (rel, len(index), rel, len(full))
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

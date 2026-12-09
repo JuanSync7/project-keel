@@ -107,7 +107,7 @@ def main(argv=None) -> int:
         )
     if not os.path.exists(path):
         print("no corpus at %s; run build_corpus.py first (skipping)." % args.corpus)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     with open(path, encoding="utf-8") as fh:
         corpus = json.load(fh)
     link_corpus(corpus, max_links=args.max_links)
@@ -120,7 +120,7 @@ def main(argv=None) -> int:
         "linked %s: %d edges across %d nodes"
         % (args.corpus, edges, len(corpus.get("nodes", [])))
     )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

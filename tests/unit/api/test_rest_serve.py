@@ -107,7 +107,7 @@ def test_loading_serve_restores_the_import_path(monkeypatch):
 def test_uvicorn_gets_the_app_the_address_and_the_configured_grace(serve):
     cap, grace = resource_limits.serve_limits()
     before = signal.getsignal(signal.SIGTERM)
-    assert serve.main(["--port", "8123"]) is ExitCode.SUCCESS
+    assert serve.main(["--port", "8123"]) is ExitCode.OK
     (run,) = serve.runs
     assert run["app"] == "app:app"
     assert (run["host"], run["port"], run["reload"]) == ("127.0.0.1", 8123, False)

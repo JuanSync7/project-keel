@@ -138,7 +138,7 @@ def project(tmp_path, monkeypatch):
 
 def test_the_pinned_archive_installs_its_program_and_records_it(project, capsys):
     project.publish()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     program = project.program()
     assert program.read_bytes() == _PROGRAM
     assert program.stat().st_mode & stat.S_IXUSR
@@ -197,13 +197,13 @@ def test_internal_parent_link(project):
     project.publish()
     (project.tools / "actual").mkdir(parents=True)
     (project.tools / _NAME).symlink_to("actual", target_is_directory=True)
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     assert project.program().read_bytes() == _PROGRAM
 
 
 def test_a_second_run_fetches_nothing_and_changes_nothing(project, capsys):
     project.publish()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     files = [project.program(), project.root / _RECORD] + [
         project.tools / p for p in project.installed()
     ]
@@ -212,7 +212,7 @@ def test_a_second_run_fetches_nothing_and_changes_nothing(project, capsys):
     for archive in project.release_dir.iterdir():
         archive.unlink()
     capsys.readouterr()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     after = {str(f): (f.read_bytes(), f.stat().st_mtime_ns) for f in files}
     assert after == before
     assert "already installed" in capsys.readouterr().out
@@ -220,18 +220,18 @@ def test_a_second_run_fetches_nothing_and_changes_nothing(project, capsys):
 
 def test_a_lost_record_is_written_again_without_a_fetch(project):
     project.publish()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     first = (project.root / _RECORD).read_bytes()
     (project.root / _RECORD).unlink()
     for archive in project.release_dir.iterdir():
         archive.unlink()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     assert (project.root / _RECORD).read_bytes() == first
 
 
 def test_a_wrong_sha256_refuses_and_leaves_nothing_installed(project, capsys):
     project.publish(sha256="0" * 64)
-    assert project.run() == ExitCode.FAILURE
+    assert project.run() == ExitCode.FAILED
     assert project.installed() == []
     assert not (project.root / _RECORD).exists()
     err = capsys.readouterr().err
@@ -240,9 +240,9 @@ def test_a_wrong_sha256_refuses_and_leaves_nothing_installed(project, capsys):
 
 def test_a_changed_installed_program_is_installed_again(project):
     project.publish()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     project.program().write_bytes(b"#!/bin/sh\necho tampered\n")
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     assert project.program().read_bytes() == _PROGRAM
     cfg = scan_secrets.settings(str(project.root))
     assert scan_secrets._recorded(str(project.root), cfg)[0] == str(project.program())
@@ -270,7 +270,7 @@ def test_an_unreadable_url_is_backend_absent_and_installs_nothing(project, capsy
 def test_an_archive_larger_than_the_cap_installs_nothing(project, capsys):
     data = project.publish()
     project.scanner(download_max_bytes=len(data) - 1)
-    assert project.run() == ExitCode.FAILURE
+    assert project.run() == ExitCode.FAILED
     assert project.installed() == []
     assert "secrets.scanner.download_max_bytes" in capsys.readouterr().err
 
@@ -286,7 +286,7 @@ def test_an_archive_larger_than_the_cap_installs_nothing(project, capsys):
 )
 def test_an_archive_without_one_program_installs_nothing(project, capsys, members):
     project.publish(members=members)
-    assert project.run() == ExitCode.FAILURE
+    assert project.run() == ExitCode.FAILED
     assert project.installed() == []
     assert not (project.root / _RECORD).exists()
     assert _NAME in capsys.readouterr().err
@@ -309,7 +309,7 @@ def test_a_link_named_like_the_program_installs_nothing(project):
             }
         }
     )
-    assert project.run() == ExitCode.FAILURE
+    assert project.run() == ExitCode.FAILED
     assert project.installed() == []
 
 
@@ -436,7 +436,7 @@ def test_a_program_path_that_resolves_into_the_checkout_is_config(project, capsy
 
 def test_the_pinned_archive_is_kept_beside_the_program(project):
     data = project.publish()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     kept = project.program().parent / "scanner_testos.tar.gz"
     assert kept.read_bytes() == data
     assert project.installed() == sorted(
@@ -467,10 +467,10 @@ def _drop_archive(project):
 @pytest.mark.parametrize("spoil", [_swap_program, _swap_archive, _drop_archive])
 def test_a_rerun_proves_the_program_from_the_pinned_archive(project, capsys, spoil):
     data = project.publish()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     spoil(project)
     capsys.readouterr()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     assert "already installed" not in capsys.readouterr().out
     assert project.program().read_bytes() == _PROGRAM
     kept = project.program().parent / "scanner_testos.tar.gz"
@@ -485,7 +485,7 @@ def test_a_truncated_archive_whose_sha256_is_pinned_is_failure(project, capsys):
     project.scanner(
         release_assets={_PLATFORM: {"file": "cut.tar.gz", "sha256": digest}}
     )
-    assert project.run() == ExitCode.FAILURE
+    assert project.run() == ExitCode.FAILED
     assert project.installed() == []
     assert "cut.tar.gz" in capsys.readouterr().err
 
@@ -497,7 +497,7 @@ def _unreadable(path):
 
 def test_an_unreadable_installed_file_is_usage_naming_it(project, capsys):
     project.publish()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     kept = _unreadable(project.program().parent / "scanner_testos.tar.gz")
     try:
         capsys.readouterr()
@@ -535,10 +535,10 @@ def test_an_install_root_that_cannot_be_written_is_usage_not_the_network(
 
 def test_a_program_that_lost_its_execute_bit_is_installed_again(project, capsys):
     project.publish()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     project.program().chmod(0o644)
     capsys.readouterr()
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     assert "already installed" not in capsys.readouterr().out
     assert project.program().stat().st_mode & stat.S_IXUSR
 
@@ -564,6 +564,6 @@ def test_install_uses_resolved_destinations(project, monkeypatch):
         return result
 
     monkeypatch.setattr(install_scanner.git_tree, "confined_path", checked)
-    assert project.run() == ExitCode.SUCCESS
+    assert project.run() == ExitCode.OK
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / _CFG["rev"] / _NAME).is_file()

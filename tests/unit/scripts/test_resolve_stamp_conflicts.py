@@ -365,7 +365,7 @@ def test_internal_parent_link(tmp_path, monkeypatch):
         },
     )
     monkeypatch.setattr(rsc, "_git", lambda *args: b"")
-    assert rsc.main(["--root", str(root)]) == ExitCode.SUCCESS
+    assert rsc.main(["--root", str(root)]) == ExitCode.OK
     assert doc.read_bytes() == b"---\nupdated: 2021-01-01\n---\n"
 
 
@@ -395,7 +395,7 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     status = rsc.main(["--root", str(root), *flags])
 
     err = capsys.readouterr().err
-    assert status != ExitCode.SUCCESS
+    assert status != ExitCode.OK
     if finish:
         assert conflict_guard.finish_rerun(finish) in err, err
     else:

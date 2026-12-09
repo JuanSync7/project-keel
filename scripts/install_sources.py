@@ -51,7 +51,7 @@ def main(
         # argparse ends the process itself: status 0 after --help, and a usage
         # error it has already written to stderr otherwise.
         if not exc.code:
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         return report(
             ExitCode.USAGE,
             "argparse refused the arguments above",
@@ -77,7 +77,7 @@ def main(
     url = values[path]
     if url is not None:
         sys.stdout.write(url + "\n")
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

@@ -98,9 +98,7 @@ def test_interrupted_publication_keeps_the_previous_text(tmp_path, monkeypatch, 
 def test_neither_llms_file_holds_a_confidential_node(tmp_path):
     _project(tmp_path)
     out = tmp_path / "site"
-    assert (
-        llms.main(["--root", str(tmp_path), "--out-dir", str(out)]) is ExitCode.SUCCESS
-    )
+    assert llms.main(["--root", str(tmp_path), "--out-dir", str(out)]) is ExitCode.OK
     written = _written(out)
     assert sorted(written) == ["llms-full.txt", "llms.txt"]
     for rel, text in written.items():
@@ -113,9 +111,7 @@ def test_llms_full_serves_the_configured_levels(tmp_path):
     """With `["public"]` configured, the internal doc is absent too."""
     _project(tmp_path, served=["public"])
     out = tmp_path / "site"
-    assert (
-        llms.main(["--root", str(tmp_path), "--out-dir", str(out)]) is ExitCode.SUCCESS
-    )
+    assert llms.main(["--root", str(tmp_path), "--out-dir", str(out)]) is ExitCode.OK
     assert "zebra text" not in _written(out)["llms-full.txt"]
 
 
@@ -174,7 +170,7 @@ def test_missing_target_created(tmp_path, monkeypatch, linked, relative_root):
     parent = "alias" if linked else "real"
     monkeypatch.chdir(tmp_path)
     argument_root = "project" if relative_root else str(root)
-    assert llms.main(["--root", argument_root, "--out-dir", parent]) == ExitCode.SUCCESS
+    assert llms.main(["--root", argument_root, "--out-dir", parent]) == ExitCode.OK
     assert (target / "llms.txt").is_file()
 
 
@@ -182,7 +178,5 @@ def test_explicit_outside_root(escaped, monkeypatch):
     root, outside = escaped
     (root / "config").mkdir()
     (root / "config" / "project.json").write_text("{}", encoding="utf-8")
-    assert (
-        llms.main(["--root", str(root), "--out-dir", str(outside)]) == ExitCode.SUCCESS
-    )
+    assert llms.main(["--root", str(root), "--out-dir", str(outside)]) == ExitCode.OK
     assert (outside / "llms-full.txt").is_file()

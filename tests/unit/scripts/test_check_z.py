@@ -530,7 +530,7 @@ def test_work_pattern_refusal_is_one_private_failure(
 ):
     _manifest(repo, dict(_BLOCK, backlog_id=pattern))
     monkeypatch.setattr(cs, "CHECKS", [("Z", cs.check_Z)])
-    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILURE
+    assert cs.main(["--root", str(repo)]) == cs.exit_codes.ExitCode.FAILED
     out, error = capsys.readouterr()
     assert out.count("ERROR ") == 1 and "work_naming.backlog_id" in out
     assert pattern not in out + error and "secret" not in out + error

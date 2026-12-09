@@ -989,7 +989,7 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
     # command and an option, so help there needs no other argument.
     if arguments[:1] and arguments[0] in _HELP_WORDS:
         parser.print_help()
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     if (
         arguments[:1]
         and arguments[0] in commands.choices
@@ -997,14 +997,14 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
         and arguments[1] in _HELP_WORDS
     ):
         commands.choices[arguments[0]].print_help()
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     try:
         opts = parser.parse_args(arguments)
         if opts.command is None:
             parser.error("a sync or check subcommand is required")
         if opts.help:
             commands.choices[opts.command].print_help()
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         if not opts.root.is_dir():
             return report(
                 ExitCode.USAGE,
@@ -1032,7 +1032,7 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
                 lock_path=settings.lock,
             )
             print(f"Synced {len(set(settings.files))} files of playbook {opts.id!r}.")
-            return ExitCode.SUCCESS
+            return ExitCode.OK
         result = check(
             root=opts.root,
             copies_dir=settings.copies_dir,
@@ -1041,13 +1041,13 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
         )
         if result.problems:
             return report(
-                ExitCode.FAILURE,
+                ExitCode.FAILED,
                 "playbook copies check failed",
                 " ".join(result.problems),
                 "correct the pins or restore the locked copies, then check again",
             )
         print(result.summary)
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     except CopyRefused as exc:
         return report(
             ExitCode.USAGE,

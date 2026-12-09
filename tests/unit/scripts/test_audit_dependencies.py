@@ -158,7 +158,7 @@ def _judged(
 def test_an_uncovered_high_finding_fails(project, capsys):
     doc = _audit((_HIGH, "zod", "high"))
     code, _, err = _judged(project, capsys, doc, {})
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "astro: %s zod (high) is at or above fail_at high" % _HIGH in err
     assert "1 dependency audit failure(s)" in err
 
@@ -166,7 +166,7 @@ def test_an_uncovered_high_finding_fails(project, capsys):
 def test_an_uncovered_critical_finding_fails(project, capsys):
     doc = _audit(("GHSA-26w7-cxv4-gfx2", "astro", "critical"))
     code, _, err = _judged(project, capsys, doc, {})
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "GHSA-26w7-cxv4-gfx2 astro (critical) is at or above" in err
 
 
@@ -174,7 +174,7 @@ def test_a_covered_finding_passes_on_its_review_day_and_is_listed(project, capsy
     doc = _audit((_HIGH, "zod", "high"))
     accepted = {"astro": {_HIGH: _row("zod", review_by="2026-10-23")}}
     code, out, err = _judged(project, capsys, doc, accepted)
-    assert code is ExitCode.SUCCESS, err
+    assert code is ExitCode.OK, err
     assert (
         "astro: accepted %s zod (high) until 2026-10-23: the fix is a breaking "
         "downgrade" % _HIGH
@@ -186,7 +186,7 @@ def test_a_row_naming_another_package_does_not_cover_the_finding(project, capsys
     doc = _audit((_HIGH, "zod", "high"))
     accepted = {"astro": {_HIGH: _row("not-zod")}}
     code, _, err = _judged(project, capsys, doc, accepted)
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "%s zod (high) is at or above" % _HIGH in err
     assert "the accepted row for %s not-zod is stale" % _HIGH in err
 
@@ -195,7 +195,7 @@ def test_a_row_past_its_review_day_fails(project, capsys):
     doc = _audit((_PARSER, "postcss-selector-parser", "moderate"))
     accepted = {"astro": {_PARSER: _row("postcss-selector-parser", "2026-10-22")}}
     code, _, err = _judged(project, capsys, doc, accepted)
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert (
         "astro: the accepted row for %s postcss-selector-parser expired: review_by "
         "2026-10-22 is before 2026-10-23" % _PARSER
@@ -206,7 +206,7 @@ def test_a_review_day_exactly_max_review_days_out_passes(project, capsys):
     doc = _audit((_PARSER, "postcss-selector-parser", "moderate"))
     accepted = {"astro": {_PARSER: _row("postcss-selector-parser", "2027-01-21")}}
     code, out, err = _judged(project, capsys, doc, accepted, today=_TODAY, cap=90)
-    assert code is ExitCode.SUCCESS, err
+    assert code is ExitCode.OK, err
     assert (
         "accepted %s postcss-selector-parser (moderate) until 2027-01-21" % _PARSER
         in out
@@ -218,7 +218,7 @@ def test_a_review_day_past_max_review_days_fails(project, capsys):
     accepted = {"astro": {_PARSER: _row("postcss-selector-parser", "2027-01-21")}}
     today = datetime.date(2026, 10, 22)
     code, _, err = _judged(project, capsys, doc, accepted, today=today, cap=90)
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert (
         "astro: the accepted row for %s postcss-selector-parser is parked: review_by "
         "2027-01-21 is 91 days after 2026-10-22, more than "
@@ -231,7 +231,7 @@ def test_a_row_whose_advisory_is_gone_fails(project, capsys):
     doc = _audit((_LOW, "katex", "low"))
     accepted = {"astro": {_PARSER: _row("postcss-selector-parser")}}
     code, _, err = _judged(project, capsys, doc, accepted)
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert (
         "astro: the accepted row for %s postcss-selector-parser is stale: the audit "
         "no longer reports it" % _PARSER
@@ -241,7 +241,7 @@ def test_a_row_whose_advisory_is_gone_fails(project, capsys):
 def test_a_report_with_no_findings_still_judges_every_row(project, capsys):
     accepted = {"astro": {_PARSER: _row("postcss-selector-parser", "2026-01-01")}}
     code, _, err = _judged(project, capsys, _audit(), accepted)
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "expired: review_by 2026-01-01" in err
     assert "is stale: the audit no longer reports it" in err
     assert "2 dependency audit failure(s)" in err
@@ -249,14 +249,14 @@ def test_a_report_with_no_findings_still_judges_every_row(project, capsys):
 
 def test_a_report_with_no_findings_and_no_row_passes(project, capsys):
     code, out, err = _judged(project, capsys, _audit(), {})
-    assert code is ExitCode.SUCCESS, err
+    assert code is ExitCode.OK, err
     assert "1 app(s) judged" in out
 
 
 def test_a_row_naming_an_app_not_audited_is_stale(project, capsys):
     accepted = {"react-vite": {_PARSER: _row("postcss-selector-parser")}}
     code, _, err = _judged(project, capsys, _audit(), accepted)
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "react-vite is not an app this run audits" in err
 
 
@@ -265,7 +265,7 @@ def test_a_finding_below_fail_at_is_listed_not_failed(project, capsys):
         (_PARSER, "postcss-selector-parser", "moderate"), (_LOW, "katex", "low")
     )
     code, out, err = _judged(project, capsys, doc, {})
-    assert code is ExitCode.SUCCESS, err
+    assert code is ExitCode.OK, err
     assert (
         "%s postcss-selector-parser (moderate) is below fail_at high" % _PARSER in out
     )
@@ -277,7 +277,7 @@ def test_lowering_fail_at_fails_the_same_finding(project, capsys):
         (_PARSER, "postcss-selector-parser", "moderate"), (_LOW, "katex", "low")
     )
     code, _, err = _judged(project, capsys, doc, {}, fail_at="moderate")
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     assert "(moderate) is at or above fail_at moderate" in err
     assert "katex" not in err
 
@@ -286,14 +286,14 @@ def test_every_failure_is_listed_before_the_closing_line(project, capsys):
     doc = _audit((_HIGH, "zod", "high"))
     accepted = {"astro": {_PARSER: _row("postcss-selector-parser", "2026-01-01")}}
     code, _, err = _judged(project, capsys, doc, accepted)
-    assert code is ExitCode.FAILURE
+    assert code is ExitCode.FAILED
     lines = err.strip().splitlines()
     assert len(lines) == 4
     assert lines[-1].startswith("3 dependency audit failure(s), listed above: astro;")
 
 
 def test_no_app_and_no_row_says_nothing_was_judged(project, capsys):
-    assert project.main([]) is ExitCode.SUCCESS
+    assert project.main([]) is ExitCode.OK
     assert "no frontend app to audit and no accepted row" in capsys.readouterr().out
 
 
@@ -304,7 +304,7 @@ def test_rows_with_no_app_are_stale(project, capsys):
         max_review_days=90,
         timeout_seconds=30,
     )
-    assert project.main([]) is ExitCode.FAILURE
+    assert project.main([]) is ExitCode.FAILED
     assert "astro is not an app this run audits" in capsys.readouterr().err
 
 
@@ -393,7 +393,7 @@ def test_a_run_judges_npm_output_with_the_configured_timeout(project, capsys):
         seen.append((app_dir, timeout))
         return 1, json.dumps(_audit((_HIGH, "zod", "high"))).encode(), b""
 
-    assert project.main([app], run_audit=run) is ExitCode.FAILURE
+    assert project.main([app], run_audit=run) is ExitCode.FAILED
     assert seen == [(str(project.root / "src" / "frontend" / "astro"), 30)]
 
 
@@ -2316,13 +2316,13 @@ def test_an_empty_declaration_with_no_audited_dependency_passes(
 ):
     doc = _audit(dependencies=0)
     code, out, err = _judged(project, capsys, doc, {}, manifest=declared)
-    assert code is ExitCode.SUCCESS, err
+    assert code is ExitCode.OK, err
     assert "1 app(s) judged" in out
 
 
 def test_a_report_auditing_dependencies_the_manifest_declares_passes(project, capsys):
     code, out, err = _judged(project, capsys, _audit(), {}, manifest=_DECLARED)
-    assert code is ExitCode.SUCCESS, err
+    assert code is ExitCode.OK, err
     assert "1 app(s) judged" in out
 
 
@@ -2403,7 +2403,7 @@ def test_the_real_runner_judges_what_the_program_prints(project, capsys, monkeyp
     printer = (sys.executable, "-c", "print(%r)" % json.dumps(_audit()))
     monkeypatch.setattr(audit_dependencies, "AUDIT_ARGV", printer)
     app = project.app("astro")
-    assert project.main([app]) is ExitCode.SUCCESS
+    assert project.main([app]) is ExitCode.OK
     assert "1 app(s) judged" in capsys.readouterr().out
 
 

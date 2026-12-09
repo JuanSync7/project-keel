@@ -251,7 +251,7 @@ def test_a_saved_run_the_approval_covers_resumes_one_call_per_chunk_left(
     _module, _argv, flag, save_run = _CLIS[name]
     snapshot = save_run(tmp_path, 2, "fake")
     monkeypatch.setattr(model_budget, "cap", lambda root: 2)
-    assert _main(name, tmp_path, "--model", "fake", flag, "2") is ExitCode.SUCCESS
+    assert _main(name, tmp_path, "--model", "fake", flag, "2") is ExitCode.OK
     assert _calls(models) == 2 and list(models) == ["fake"]
     assert not Path(snapshot).exists()
 

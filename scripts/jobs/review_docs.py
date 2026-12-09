@@ -970,7 +970,7 @@ def _main(argv=None):
     if records is None:
         # Absent, not broken: no git, or not a repository. Say so, exit 0.
         print("review_docs: no git repository to compare against; freshness unverified")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     findings = stale_findings(records, today)
     mentions = unresolved_mentions(args.root)
     openers = (
@@ -1020,9 +1020,9 @@ def _main(argv=None):
     # --strict gates freshness only; mentions and openers are advisory in
     # every mode.
     if not (args.strict and findings):
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
-        ExitCode.FAILURE,
+        ExitCode.FAILED,
         "review_docs: a governed document changed without its `updated:` stamp",
         "%d stale document(s), each a STALE line above" % len(findings),
         "run `make restamp-docs`",

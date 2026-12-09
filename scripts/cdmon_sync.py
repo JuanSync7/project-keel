@@ -45,10 +45,10 @@ def main(argv=None) -> int:
     if shutil.which("cdmon") is None:
         # No-op so the hook/CI stays green where cdmon isn't installed.
         print("cdmon not installed; skipping (install it to enable drift checks).")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     if not os.path.exists(os.path.join(ROOT, args.config)):
         print(f"no cdmon config at {args.config}; skipping.")
-        return ExitCode.SUCCESS
+        return ExitCode.OK
 
     try:
         env = child_env.build_child_env()

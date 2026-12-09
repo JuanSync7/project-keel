@@ -765,8 +765,7 @@ def test_internal_parent_link(tmp_path, monkeypatch):
         lambda *args: [("alias/a.md", datetime.date(2026, 11, 7))],
     )
     assert (
-        restamp_docs.main(["--root", str(root), "--today", "2026-11-07"])
-        == ExitCode.SUCCESS
+        restamp_docs.main(["--root", str(root), "--today", "2026-11-07"]) == ExitCode.OK
     )
     assert b"updated: 2026-11-07" in doc.read_bytes()
 
@@ -863,7 +862,7 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     )
 
     out = capsys.readouterr()
-    assert status == ExitCode.FAILURE
+    assert status == ExitCode.FAILED
     assert "Traceback" not in out.out + out.err
     assert "docs/a.md" in out.err and "Permission denied" in out.err, out.err
     assert locked.read_bytes() == before
@@ -910,7 +909,7 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     status = restamp_docs.main(["--root", str(root), "--today", today, *flags])
 
     err = capsys.readouterr().err
-    assert status != ExitCode.SUCCESS
+    assert status != ExitCode.OK
     if finish:
         assert conflict_guard.finish_rerun(finish) in err, err
     else:

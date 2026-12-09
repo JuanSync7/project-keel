@@ -48,7 +48,7 @@ def test_missing_target_created(tmp_path, monkeypatch, linked, relative_root):
     monkeypatch.setattr(job, "build_corpus", lambda root: {"nodes": []})
     assert (
         job.main(["--root", argument_root, "--out", parent + "/corpus.json"])
-        == ExitCode.SUCCESS
+        == ExitCode.OK
     )
     assert (target / "corpus.json").is_file()
 
@@ -58,7 +58,7 @@ def test_explicit_outside_root(escaped, monkeypatch):
     monkeypatch.setattr(job, "build_corpus", lambda root: {"nodes": []})
     assert (
         job.main(["--root", str(root), "--out", str(outside / "corpus.json")])
-        == ExitCode.SUCCESS
+        == ExitCode.OK
     )
 
 
@@ -95,7 +95,7 @@ def test_readers_see_only_complete_replacements(
             job.main(args)
         assert path.read_bytes() == before if existing else not path.exists()
     else:
-        assert job.main(args) == ExitCode.SUCCESS
+        assert job.main(args) == ExitCode.OK
         assert json.loads(path.read_text("utf-8")) == corpus
     assert len(seen) == 1
     assert list(path.parent.iterdir()) == ([path] if path.exists() else [])

@@ -137,7 +137,7 @@ def main(root: str | None = None) -> ExitCode:
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
         )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":  # pragma: no cover — launched by an MCP client

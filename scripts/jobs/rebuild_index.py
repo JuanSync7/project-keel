@@ -105,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         with open(out, "w", encoding="utf-8") as fh:
             fh.write(index)
         print("wrote %s" % args.out)
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

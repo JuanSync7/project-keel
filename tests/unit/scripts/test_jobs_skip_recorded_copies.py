@@ -47,7 +47,7 @@ def test_restamp_docs_does_not_rewrite_a_recorded_copy(tmp_path, monkeypatch):
     monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
     _tree(tmp_path)
     rc = restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"])
-    assert rc == ExitCode.SUCCESS
+    assert rc == ExitCode.OK
     assert (tmp_path / _COPY).read_text(encoding="utf-8") == _FM
     assert "updated: 2026-09-02" in (tmp_path / _OTHER).read_text(encoding="utf-8")
 
@@ -64,7 +64,7 @@ def test_restamp_docs_check_does_not_list_a_recorded_copy(
 
 def test_stamp_docs_does_not_rewrite_a_recorded_copy(tmp_path):
     _tree(tmp_path)
-    assert stamp_docs.main(["--root", str(tmp_path)]) == ExitCode.SUCCESS
+    assert stamp_docs.main(["--root", str(tmp_path)]) == ExitCode.OK
     assert (tmp_path / _COPY).read_text(encoding="utf-8") == _FM
     assert _LINE in (tmp_path / _OTHER).read_text(encoding="utf-8")
 
@@ -139,7 +139,7 @@ def test_stamp_docs_does_not_rewrite_a_recorded_copy_through_a_link(tmp_path, ca
     stamp_docs.main(["--root", str(tmp_path), "--check"])
     listed = capsys.readouterr().out.split()
     assert listed == [_OTHER]
-    assert stamp_docs.main(["--root", str(tmp_path)]) == ExitCode.SUCCESS
+    assert stamp_docs.main(["--root", str(tmp_path)]) == ExitCode.OK
     assert (tmp_path / _COPY).read_text(encoding="utf-8") == _FM
     assert _LINE in (tmp_path / _OTHER).read_text(encoding="utf-8")
 
@@ -152,7 +152,7 @@ def test_restamp_docs_does_not_rewrite_a_recorded_copy_through_a_link(
     argv = ["--root", str(tmp_path), "--today", "2026-09-02"]
     restamp_docs.main(argv + ["--check"])
     assert _COPY not in capsys.readouterr().out.split()
-    assert restamp_docs.main(argv) == ExitCode.SUCCESS
+    assert restamp_docs.main(argv) == ExitCode.OK
     assert (tmp_path / _COPY).read_text(encoding="utf-8") == _FM
     assert "updated: 2026-09-02" in (tmp_path / _OTHER).read_text(encoding="utf-8")
 
@@ -172,7 +172,7 @@ def test_a_recorded_twin_is_not_rewritten_through_its_plain_name(
         main = stamp_docs.main
     main(argv + ["--check"])
     assert not (set(capsys.readouterr().out.split()) & {_COPY + ".jinja"})
-    assert main(argv) == ExitCode.SUCCESS
+    assert main(argv) == ExitCode.OK
     assert twin.read_text(encoding="utf-8") == _FM
     assert plain.read_text(encoding="utf-8") != _FM
 
@@ -190,6 +190,6 @@ def test_restamp_docs_in_a_work_tree_does_not_rewrite_a_recorded_twin(
     plain.write_text(_FM, encoding="utf-8")
     subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
     argv = ["--root", str(repo), "--today", "2026-09-02"]
-    assert restamp_docs.main(argv) == ExitCode.SUCCESS
+    assert restamp_docs.main(argv) == ExitCode.OK
     assert twin.read_text(encoding="utf-8") == _FM
     assert "updated: 2026-09-02" in plain.read_text(encoding="utf-8")

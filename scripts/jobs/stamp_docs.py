@@ -352,7 +352,7 @@ def main(argv=None):
             print(rel)
     if not any_governed:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "stamp_docs: no governed document under the root",
             root,
             "run it at the project root, or pass --root%s"
@@ -376,7 +376,7 @@ def main(argv=None):
                 % corpus_level.DOC_FORMAT_KEY
             )
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "stamp_docs: %s" % " and ".join(what),
             "each is named above",
             "%s, then %s%s"
@@ -390,14 +390,14 @@ def main(argv=None):
         )
     if args.check and rows:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "stamp_docs: a governed document has no format stamp",
             "%d listed above" % len(rows),
             conflict_guard.next_run(
                 args.finish_with, "run `python3 scripts/jobs/stamp_docs.py`"
             ),
         )
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 if __name__ == "__main__":

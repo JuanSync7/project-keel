@@ -65,18 +65,18 @@ def _run(root, *argv):
 )
 def test_a_set_value_is_printed_one_line(tmp_path, manifest, key, printed):
     code, out, err = _run(_project(tmp_path, manifest), key)
-    assert (code, out) == (ExitCode.SUCCESS, printed), err
+    assert (code, out) == (ExitCode.OK, printed), err
 
 
 def test_an_unset_key_prints_its_default_and_the_loader_announces_it(tmp_path):
     code, out, err = _run(_project(tmp_path, {}), "shell.linter")
-    assert (code, out) == (ExitCode.SUCCESS, "shellcheck\n"), err
+    assert (code, out) == (ExitCode.OK, "shellcheck\n"), err
     assert "[using default] shell.linter" in err, err
 
 
 def test_a_null_default_is_printed_as_json_null(tmp_path):
     code, out, err = _run(_project(tmp_path, {}), "shell.no_scripts")
-    assert (code, out) == (ExitCode.SUCCESS, "null\n"), err
+    assert (code, out) == (ExitCode.OK, "null\n"), err
 
 
 def test_a_variable_only_row_reads_the_environment_without_the_file(
@@ -84,7 +84,7 @@ def test_a_variable_only_row_reads_the_environment_without_the_file(
 ):
     monkeypatch.setenv("KEEL_MCP_MODEL", "some-model")
     code, out, err = _run(_project(tmp_path, None), "KEEL_MCP_MODEL")
-    assert (code, out) == (ExitCode.SUCCESS, "some-model\n"), err
+    assert (code, out) == (ExitCode.OK, "some-model\n"), err
 
 
 @pytest.mark.parametrize(
@@ -231,5 +231,5 @@ def test_keel_s_own_config_answers_every_non_secret_row(monkeypatch):
     assert keys, "KEYS declares no file row -- a pass over zero items"
     for key in keys:
         code, out, err = _run(_ROOT, key)
-        assert code == ExitCode.SUCCESS, (key, err)
+        assert code == ExitCode.OK, (key, err)
         assert out.endswith("\n") and out.count("\n") == 1, (key, out)

@@ -2,7 +2,7 @@
 title: Unit — scan_secrets (the secret scanner's adapter, driven through a stub scanner)
 kind: tests
 layer: n/a
-summary: scripts/scan_secrets.py driven against a stub scanner, a small Python program named as config/project.json `secrets.scanner.name` gives and recorded through `write_record`, as the installer records it, which records its argv, environment and the config it was handed, writes the report a plan file tells it to and exits the plan's status. `write_record` records the scanner's absolute path, the configured rev and the program's sha256 in `secrets.scanner.record_file`, and a second write leaves the same bytes and the same modification time, which is the module's fixed point; `record_is_ignored` is false for a record file git would track. Every scan runs only the recorded program: a program named like the scanner first on PATH is never run, and an absent record, one naming another program or rev, a recorded path that is gone, and a program whose digest changed are each BACKEND_ABSENT naming `make secrets-install` before anything runs, in the staged scan and the history scan alike. A finding prints as `file:line rule commit` and the value the stub reports never appears on stdout or stderr. The scanner is handed fixed flags (redaction, the inline allow comments ignored, an empty ignore directory, a config that only extends the default rules, the configured finding status, a JSON report) and the allowlisted environment, so GITLEAKS_CONFIG and the repository context never reach it in the history scan, while the staged scan passes GIT_INDEX_FILE. A staged scan with nothing staged, a deletion alone included, judges nothing (NOTHING_JUDGED), and it reads the staged list from the index GIT_INDEX_FILE names, the one `git commit -a` fills. A scanner that exits 0 with findings, the finding status with none, any other status, or a report that is not a JSON list is BACKEND_ABSENT, never a pass and never FAILURE, which is a finding's alone; a git that ran and failed is USAGE. History options that reach no commit judge nothing (NOTHING_JUDGED). The hook's mode, `--staged-or-history`, scans the staged diff when something is staged and every commit when nothing is, and judges nothing with neither. A `secrets.scanner.name` the module has no adapter for is CONFIG in every mode before anything runs. The asserted name, record path, finding status, rev and log options are read from config/project.json through scripts/config_loader.py, never typed here. An exclusion removes exactly its file and rule; one the history scan does not use is a config fault. The scanner's own config or ignore file in the tree stops the scan before the scanner runs. A repository with no commit, or no repository, judges nothing (NOTHING_JUDGED), and a refused config value is CONFIG before the scanner runs.
+summary: scripts/scan_secrets.py driven against a stub scanner, a small Python program named as config/project.json `secrets.scanner.name` gives and recorded through `write_record`, as the installer records it, which records its argv, environment and the config it was handed, writes the report a plan file tells it to and exits the plan's status. `write_record` records the scanner's absolute path, the configured rev and the program's sha256 in `secrets.scanner.record_file`, and a second write leaves the same bytes and the same modification time, which is the module's fixed point; `record_is_ignored` is false for a record file git would track. Every scan runs only the recorded program: a program named like the scanner first on PATH is never run, and an absent record, one naming another program or rev, a recorded path that is gone, and a program whose digest changed are each BACKEND_ABSENT naming `make secrets-install` before anything runs, in the staged scan and the history scan alike. A finding prints as `file:line rule commit` and the value the stub reports never appears on stdout or stderr. The scanner is handed fixed flags (redaction, the inline allow comments ignored, an empty ignore directory, a config that only extends the default rules, the configured finding status, a JSON report) and the allowlisted environment, so GITLEAKS_CONFIG and the repository context never reach it in the history scan, while the staged scan passes GIT_INDEX_FILE. A staged scan with nothing staged, a deletion alone included, judges nothing (NOTHING_JUDGED), and it reads the staged list from the index GIT_INDEX_FILE names, the one `git commit -a` fills. A scanner that exits 0 with findings, the finding status with none, any other status, or a report that is not a JSON list is BACKEND_ABSENT, never a pass and never FAILED, which is a finding's alone; a git that ran and failed is USAGE. History options that reach no commit judge nothing (NOTHING_JUDGED). The hook's mode, `--staged-or-history`, scans the staged diff when something is staged and every commit when nothing is, and judges nothing with neither. A `secrets.scanner.name` the module has no adapter for is CONFIG in every mode before anything runs. The asserted name, record path, finding status, rev and log options are read from config/project.json through scripts/config_loader.py, never typed here. An exclusion removes exactly its file and rule; one the history scan does not use is a config fault. The scanner's own config or ignore file in the tree stops the scan before the scanner runs. A repository with no commit, or no repository, judges nothing (NOTHING_JUDGED), and a refused config value is CONFIG before the scanner runs.
 """
 
 import hashlib
@@ -307,7 +307,7 @@ def test_history_hands_the_scanner_fixed_flags_and_the_allowlisted_env(
     monkeypatch.setenv("GITLEAKS_CONFIG", "/elsewhere/rules.toml")
     monkeypatch.setenv("GITLEAKS_CONFIG_TOML", "[allowlist]")
     monkeypatch.setenv("GIT_INDEX_FILE", str(project.root / ".git" / "index"))
-    assert project.run("--history") == ExitCode.SUCCESS
+    assert project.run("--history") == ExitCode.OK
     (call,) = project.calls()
     argv = call["argv"]
     assert argv[0] == "git" and argv[-1] == str(project.root), argv
@@ -328,7 +328,7 @@ def test_staged_passes_the_index_and_asks_for_the_staged_diff(project, monkeypat
     project.stage()
     monkeypatch.setenv("GIT_INDEX_FILE", index)
     monkeypatch.setenv("GITLEAKS_CONFIG", "/elsewhere/rules.toml")
-    assert project.run("--staged") == ExitCode.SUCCESS
+    assert project.run("--staged") == ExitCode.OK
     (call,) = project.calls()
     argv = call["argv"]
     assert argv[0] == "git" and "--staged" in argv and "--pre-commit" in argv
@@ -358,7 +358,7 @@ def test_the_staged_scan_judges_the_index_git_hands_the_hook(project, monkeypatc
     _git(project.root, env, "add", "app.txt")
     assert project.run("--staged") == ExitCode.NOTHING_JUDGED, "the default index"
     monkeypatch.setenv("GIT_INDEX_FILE", str(temporary))
-    assert project.run("--staged") == ExitCode.SUCCESS
+    assert project.run("--staged") == ExitCode.OK
     (call,) = project.calls()
     assert call["env"]["GIT_INDEX_FILE"] == str(temporary)
 
@@ -369,7 +369,7 @@ def test_the_staged_scan_judges_the_index_git_hands_the_hook(project, monkeypatc
 def test_a_finding_prints_file_line_rule_and_commit_never_the_value(project, capsys):
     commit = project.head()
     project.plan(rc=_LEAK, findings=[_finding(commit=commit)])
-    assert project.run("--history") == ExitCode.FAILURE
+    assert project.run("--history") == ExitCode.FAILED
     out, err = capsys.readouterr()
     assert out.splitlines() == ["app.txt:3 generic-api-key %s" % commit[:12]]
     value = _planted_value()
@@ -379,7 +379,7 @@ def test_a_finding_prints_file_line_rule_and_commit_never_the_value(project, cap
 def test_a_staged_finding_prints_without_a_commit(project, capsys):
     project.stage()
     project.plan(rc=_LEAK, findings=[_finding(commit="")])
-    assert project.run("--staged") == ExitCode.FAILURE
+    assert project.run("--staged") == ExitCode.FAILED
     out, err = capsys.readouterr()
     assert out.splitlines() == ["app.txt:3 generic-api-key"]
     assert _planted_value() not in out + err
@@ -411,7 +411,7 @@ def test_a_staged_finding_prints_without_a_commit(project, capsys):
 def test_a_scanner_that_contradicts_itself_is_backend_absent(
     project, capsys, rc, report
 ):
-    # Not FAILURE, which is a finding: a caller must tell "rotate a
+    # Not FAILED, which is a finding: a caller must tell "rotate a
     # credential" from "fix the scanner".
     project.plan(rc=rc, report=report, stderr="scanner said something\n")
     assert project.run("--history") == ExitCode.BACKEND_ABSENT
@@ -437,7 +437,7 @@ def test_an_exclusion_removes_exactly_its_file_and_rule(project, capsys):
             _finding(file="app.txt"),
         ],
     )
-    assert project.run("--history") == ExitCode.FAILURE
+    assert project.run("--history") == ExitCode.FAILED
     out = capsys.readouterr().out.splitlines()
     assert [line.rsplit(" ", 1)[0] for line in out] == [
         "app.txt:3 generic-api-key",
@@ -450,7 +450,7 @@ def test_a_used_exclusion_leaves_a_clean_scan(project):
         exclusions={"tests/fixture.txt": {"generic-api-key": "a fake key on purpose"}}
     )
     project.plan(rc=_LEAK, findings=[_finding(file="tests/fixture.txt")])
-    assert project.run("--history") == ExitCode.SUCCESS
+    assert project.run("--history") == ExitCode.OK
 
 
 def test_an_exclusion_the_history_scan_does_not_use_is_a_config_fault(project, capsys):
@@ -464,7 +464,7 @@ def test_an_unused_exclusion_does_not_fail_a_staged_scan(project):
     # A staged diff carries a few files; an exclusion for another is not stale.
     project.scanner(exclusions={"gone.txt": {"generic-api-key": "was a fixture"}})
     project.stage()
-    assert project.run("--staged") == ExitCode.SUCCESS
+    assert project.run("--staged") == ExitCode.OK
 
 
 # --- what stops a scan before it runs ---------------------------------------------
@@ -549,13 +549,13 @@ def test_a_scanner_name_with_no_adapter_is_config(project, capsys, mode):
 def test_the_hook_scans_the_history_when_nothing_is_staged(project, capsys):
     """`pre-commit run --all-files` runs the hook with nothing staged; the
     hook then judges every commit, with the recorded build, never zero files."""
-    assert project.run("--staged-or-history") == ExitCode.SUCCESS
+    assert project.run("--staged-or-history") == ExitCode.OK
     (call,) = project.calls()
     assert "--staged" not in call["argv"], call["argv"]
     assert [a for a in call["argv"] if a.startswith("--log-opts=")], call["argv"]
     assert "nothing is staged" in capsys.readouterr().out
     project.stage()
-    assert project.run("--staged-or-history") == ExitCode.SUCCESS
+    assert project.run("--staged-or-history") == ExitCode.OK
     assert "--staged" in project.calls()[-1]["argv"]
 
 

@@ -641,7 +641,7 @@ def main(argv=None):
             "%d failed\n" % (total, len(kept), len(gone), len(failed))
         )
     if not failed:
-        return ExitCode.SUCCESS
+        return ExitCode.OK
     return report(
         ExitCode.USAGE,
         "keep_edited_retired: an edited file the update deleted was not put back",

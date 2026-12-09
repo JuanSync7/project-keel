@@ -467,7 +467,7 @@ def main(argv=None, runner=None):
         asked = asked_questions(ROOT)
     except CanaryError as exc:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "the template's copier.yml could not be read",
             str(exc),
             "install the template extra (pip install -e '.[template]') or fix "
@@ -528,7 +528,7 @@ def main(argv=None, runner=None):
         )
     except (CanaryError, OSError) as exc:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "git could not answer about the template checkout",
             "%s: %s" % (ROOT, config_loader.shown(str(exc), bare=True)),
             "run the canary from a keel git checkout",
@@ -603,7 +603,7 @@ def main(argv=None, runner=None):
         )
     except SnapshotError as exc:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "the template checkout could not be snapshotted",
             str(exc),
             "fix the checkout's git state, then rerun",
@@ -635,7 +635,7 @@ def main(argv=None, runner=None):
     failed = [res for res in results if res.verdict == "fail"]
     if failed:
         return report(
-            ExitCode.FAILURE,
+            ExitCode.FAILED,
             "%d of %d canary projects failed: %s"
             % (
                 len(failed),
@@ -661,7 +661,7 @@ def main(argv=None, runner=None):
     for left in cleanup:
         if os.path.lexists(left):
             shutil.rmtree(left)
-    return ExitCode.SUCCESS
+    return ExitCode.OK
 
 
 def _read_changelog():

@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside scripts/.
 id: scripts-agent
 created: 2026-06-17
-updated: 2026-12-03
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---
@@ -130,7 +130,7 @@ These rules are **local and authoritative** for this directory. They inherit fro
     `SnapshotError` and never ends the process.
   - `check_structure.py` is the gate the tests and jobs import.
 - End every script through `exit_codes.py`. The entry line is
-  `finish(main())`. `main` returns `ExitCode.SUCCESS`, or
+  `finish(main())`. `main` returns `ExitCode.OK`, or
   `report(<member>, <what failed>, <on which input>, <what to do next>)` for a
   failure, or `passthrough(<a wrapped tool's status>)`, read at the call
   site that ran the tool: never `passthrough(main())`, a literal, a member,
