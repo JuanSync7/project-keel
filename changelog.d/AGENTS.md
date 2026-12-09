@@ -8,7 +8,7 @@ owner: TBD
 summary: Author one bullet per source file using the enforced order and UUID naming rule; assemble history without editing dated releases.
 id: changelog-d-agent
 created: 2026-11-17
-updated: 2026-11-24
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

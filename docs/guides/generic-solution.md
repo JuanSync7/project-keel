@@ -10,7 +10,7 @@ tags: [generic, overfitting, evals, golden-set, hardcoding, advisory, agents, gu
 summary: How to solve the class behind an eval, golden set or bug report, with tests, review and an advisory answer-key scan.
 id: docs-guides-generic-solution
 created: 2026-06-24
-updated: 2026-11-24
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

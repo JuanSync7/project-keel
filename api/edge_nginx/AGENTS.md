@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside api/edge_nginx/.
 id: api-edge-nginx-agent
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

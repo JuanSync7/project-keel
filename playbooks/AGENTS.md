@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside playbooks/.
 id: playbooks-agent
 created: 2026-11-25
-updated: 2026-11-25
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

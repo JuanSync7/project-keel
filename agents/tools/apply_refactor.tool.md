@@ -10,7 +10,7 @@ tags: [tool, refactor, gate, apply, rollback]
 summary: Recover interrupted refactors, then journal one bounded spec and commit it after a green gate; retain failed restores for replay.
 id: tool-apply-refactor
 created: 2026-07-07
-updated: 2026-11-24
+updated: 2026-12-09
 visibility: internal
 canonical: true
 tool_command: python3 scripts/apply_refactor.py --spec - --root . --gate verify --json

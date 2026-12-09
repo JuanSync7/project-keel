@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-11-25
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

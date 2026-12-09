@@ -9,7 +9,7 @@ owner: TBD
 summary: Keel-only bullet sources for Unreleased, with enforced independent names and explicit release rotation; dated history stays in the assembled changelog.
 id: changelog-d-readme
 created: 2026-11-17
-updated: 2026-11-24
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

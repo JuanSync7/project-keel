@@ -8,15 +8,16 @@ owner: TBD
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-12-03
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---
 # Agent rules — repo root
 
 This file (`AGENTS.md`) is the **canonical, vendor-neutral** agent-rules
-file. `CLAUDE.md` is a symlink to it, so Claude Code and any other agent
-tool read the same rules. Edit `AGENTS.md`, never the symlink.
+file. `CLAUDE.md` is a regular file holding one line, `@AGENTS.md`, so Claude
+Code and any other agent tool read the same rules. Edit `AGENTS.md`, never
+`CLAUDE.md`; it is never a symlink (check_I).
 
 Read **`CONVENTIONS.md`** before doing structural work; it is the source
 of truth for labeling and the directory taxonomy. Each directory's own

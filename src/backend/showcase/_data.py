@@ -205,13 +205,13 @@ PRINCIPLES: tuple[Principle, ...] = (
         slug="agent-rules",
         title="One rule source, for humans and agents",
         essence="`AGENTS.md` is the canonical, vendor-neutral rules file; "
-        "`CLAUDE.md` is a symlink to it.",
+        "`CLAUDE.md` imports it.",
         detail=(
             "Every directory's rules live in `AGENTS.md`, and `CLAUDE.md` is just "
-            "a symlink to its sibling — so Claude Code and any other agent tool "
+            "one line importing its sibling — so Claude Code and any other agent tool "
             "read exactly the rules a human does. You edit `AGENTS.md`, never the "
-            "symlink; rules cascade from the root and a more specific directory "
-            "overrides where it is stricter. The symlink is gate-checked, so the "
+            "import line; rules cascade from the root and a more specific directory "
+            "overrides where it is stricter. The import line is gate-checked, so the "
             "two cannot drift."
         ),
         links=(

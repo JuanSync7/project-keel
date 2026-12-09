@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/index_enforcer/.
 id: agents-index-enforcer-agent
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

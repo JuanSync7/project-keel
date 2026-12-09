@@ -10,20 +10,21 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-03
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---
 # Conventions
 
 This file defines **how files are labeled** and **what each directory
-means**. It is the contract that `README.md`/`CLAUDE.md` files and coding
+means**. It is the contract that `README.md`/`AGENTS.md` files and coding
 agents follow. If you change the scheme, change it here first.
 
 ## 1. Frontmatter (labeling for sort/route)
 
-Every Markdown doc (`README.md`, `CLAUDE.md`, design docs, specs) starts
-with a YAML frontmatter block. This is what lets tools, agents, and
+Every Markdown doc (`README.md`, `AGENTS.md`, design docs, specs) starts
+with a YAML frontmatter block, except the one-line `CLAUDE.md` import file
+(§5). This is what lets tools, agents, and
 humans sort and route files without reading the body.
 
 ```yaml
@@ -433,13 +434,16 @@ Rule: a dot-dir that holds **decisions** (CI, agent rules, editor norms)
 is committed and may carry a `README.md`; a dot-dir that holds
 **generated state or secrets** is gitignored and never scaffolded.
 
-### Agent-rules file: `AGENTS.md` is canonical, `CLAUDE.md` is a symlink
+### Agent-rules file: `AGENTS.md` is canonical, `CLAUDE.md` imports it
 
 The per-directory agent-rules file is **`AGENTS.md`** (the vendor-neutral
-name). `CLAUDE.md` is a symlink to the sibling `AGENTS.md` so Claude Code
-and any other agent tool read the same rules. Edit `AGENTS.md`; never edit
-the symlink. The checker requires a readable `CLAUDE.md` — the symlink
-satisfies it — so this is backward-compatible.
+name). `CLAUDE.md` is a regular file that holds exactly the bytes `@AGENTS.md`
+and a newline, which Claude Code reads as an import of the sibling
+`AGENTS.md`, so Claude Code and any other agent tool read the same rules.
+Edit `AGENTS.md`; never edit the import line. A symlink is refused: it
+breaks on platforms and archives that do not keep links. The import file
+carries no frontmatter and no walker that stamps, indexes or publishes
+Markdown reads it (`scripts/corpus_level.py` `is_import_stub`).
 
 ## 6. Enforcement (this is checked, not just documented)
 
@@ -453,7 +457,7 @@ pre-commit hook) fails the build if the conventions above drift:
 
 | Rule | What it verifies |
 |------|------------------|
-| Frontmatter | every `README.md`/`CLAUDE.md` (+ `docs/**`, `test-docs/**` md) has the required keys with valid `kind`/`layer`/`status`/`visibility`, and states no visibility less restrictive than a `README.md` above it (§1) |
+| Frontmatter | every `README.md`/`AGENTS.md` (+ `docs/**`, `test-docs/**` md) has the required keys with valid `kind`/`layer`/`status`/`visibility`, and states no visibility less restrictive than a `README.md` above it (§1) |
 | Corpus id | every `id` is unique across the corpus |
 | Corpus canonical | a path-like `canonical` pointer resolves to a real file |
 | Corpus lifecycle | `status: deprecated` and `status: superseded` both require `superseded_by` |
@@ -471,7 +475,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Accountability (error) | `config/project.json` `accountability.default_owner` is read through `scripts/config_loader.py` on every run, and a value outside the §12 owner grammar, or `TBD` or the word `null` in any letter case, is an error naming the key; a tool/agent doc whose `owner` is `TBD`, in any letter case, inherits it, and with none set (absent or `null`, the loader's default) or a refused value each such doc is an error naming it and the key; any governed doc or `README.md` whose `owner` is outside the §12 grammar, such as a quoted or commented placeholder, is an error naming it and the grammar, whatever its `kind`; a tool/agent doc whose `owner` is a written null (`null` in any letter case, or `~`) is an error naming it; a missing or empty `owner` warns |
 | Tool/agent binding (error) | each agent `tools.md` ↔ each spec's `## Used by` agree (both ways); `tool_command` invokes `public_api` |
 | Project facts (§15) | `config/project.json` agrees with the tree: declared `path`/`stack`/`enabled` transport dirs exist, `enabled` ⊆ `available`, `backend.python` matches `pyproject`; an absent `config/project.json` or a `layers.frontend.root` resolving outside the project is an error; an **undeclared** leftover stack/transport dir warns |
-| Agent-rules symlink (§5) | every `CLAUDE.md` is a symlink to its sibling `AGENTS.md`; every `AGENTS.md` has that sibling |
+| Agent-rules import (§5) | every `CLAUDE.md` is a regular file holding exactly `@AGENTS.md` and a newline, beside an `AGENTS.md`; every `AGENTS.md` has that `CLAUDE.md` |
 | Owned-exception boundary (§18) | in library code (`src`/`models`/`runtimes`/`agents`), no `raise` of an exception **type** imported from a foreign (non-local, non-stdlib) module — wrap it in an owned error; `# practice-ok: <reason>` waives |
 | Frozen-config gate (§18) | a class carrying the declared marker (`config/practices.json` `tokens.config_marker`, `# practice: frozen-config`) must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen); keyed on the marker, never a `*Config` name suffix; `# practice-ok` waives |
 | Naked-tensor domain (warn) | only when the `cuda` profile is enabled (`project.json` `practices.profiles`), a parameter annotated with a bare tensor base type (`tokens.tensor_base_types`) and no shape comment **warns** — an advisory heuristic, never an error |
@@ -671,7 +675,7 @@ Why it's safe:
 - cdmon **preserves foreign top-level frontmatter keys** and writes only
   under `cdm:`. Our keys survive its `heal`/`lint --fix`.
 - cdmon **discovers docs by explicit registration**, not by scanning
-  frontmatter — so it ignores our `README.md`/`CLAUDE.md` unless you
+  frontmatter — so it ignores our `README.md`/`AGENTS.md` unless you
   register them in its config. No accidental management.
 - Our validator **ignores nested frontmatter keys**, so the `cdm:` block
   never collides with our top-level keys.
@@ -793,7 +797,7 @@ A new `agents/<name>/` is done when it has: `__init__.py` (defines
 `__all__`, re-exports the public entrypoint), a private `_brain.py`
 (policy/prompt; gets its model from `models.get_model`, never a
 provider), a markdown `prompt.md` (system prompt), a `tools.md`
-manifest, and `README.md` + `AGENTS.md` (+ `CLAUDE.md` symlink). Default
+manifest, and `README.md` + `AGENTS.md` (+ the one-line `CLAUDE.md` import). Default
 any model call / state change to **dry-run** (`execute=False`). The
 `index_enforcer`/`wiki_navigator` examples return frozen dataclasses
 (not a bare `str` like `triage`) because retrieval needs structured

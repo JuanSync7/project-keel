@@ -917,6 +917,14 @@ version rather than a bare commit:
   `ExitCode.FAILURE` with `ExitCode.FAILED`, `$EXIT_SUCCESS` with
   `$EXIT_OK` and `$EXIT_FAILURE` with `$EXIT_FAILED`, in the
   `${EXIT_...}` spelling too.
+- The agent-rules file is `AGENTS.md`, not `AGENT.md`, and every `CLAUDE.md` is
+  a regular file holding exactly `@AGENTS.md` and a newline, never a symlink;
+  check_I fails any other `CLAUDE.md`, a `CLAUDE.md` with no `AGENTS.md` beside it
+  and an `AGENTS.md` with no `CLAUDE.md`. This breaks a project's own tooling
+  that names `AGENT.md` or reads `CLAUDE.md` for rules or frontmatter: point it
+  at `AGENTS.md`. `copier update` renames each `AGENT.md` the project left as
+  keel rendered it, carries one the project edited to `AGENTS.md` and names it on
+  stderr, and replaces each `CLAUDE.md` symlink with the one-line file.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

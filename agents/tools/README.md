@@ -11,7 +11,7 @@ tags: [tools, agents, adapters]
 summary: Shared, thin TOOL.md tool-use specs — how an agent invokes a scripts/ doer.
 id: agents-tools-readme
 created: 2026-06-17
-updated: 2026-11-26
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

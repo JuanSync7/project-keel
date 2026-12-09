@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/doc_reviewer/.
 id: agents-doc-reviewer-agent
 created: 2026-09-02
-updated: 2026-11-24
+updated: 2026-12-09
 visibility: internal
 canonical: true
 ---

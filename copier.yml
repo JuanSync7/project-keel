@@ -19,8 +19,9 @@ _templates_suffix: ".jinja"
 # tests/integration/test_copier_generator_contract.py pins the two together.
 # Generate a NAMED version, not a bare SHA:  copier copy --trust --vcs-ref v0.3.0 ...
 _min_copier_version: "9.3.0"
-# Keel uses CLAUDE.md -> AGENTS.md symlinks throughout (enforced by check_I); recreate
-# them as symlinks in the generated project instead of dereferencing to regular files.
+# Recreate a symlink the template carries as a symlink in the generated project
+# instead of dereferencing it to a regular file. CLAUDE.md is not one: check_I
+# refuses a symlink there, and the file is copied as the one-line import.
 _preserve_symlinks: true
 # A generated project's documents must be fresh on arrival: the template's
 # `updated:` stamps are the dates keel last touched them, so a project committed
@@ -421,7 +422,7 @@ ci_pipeline:
 # retired, only never created. Re-answering `frontend_stack` therefore left the
 # declined stack on disk while `.copier-answers.yml` said otherwise, and the
 # project's own gate then went red through no act of its own: dangling
-# CLAUDE.md -> AGENTS.md symlinks plus a stack config/project.json does not declare.
+# files of the old stack plus a stack config/project.json does not declare.
 #
 # So every ANSWER-DRIVEN prune in `_exclude` needs a mirror here. The pair is the
 # contract — `_exclude` for a project that never had the path, `_migrations` for one
