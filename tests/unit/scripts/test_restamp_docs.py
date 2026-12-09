@@ -1012,3 +1012,14 @@ def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypat
 
     assert str(error) == "[Errno 28] No space left on device"
     assert "could not be removed" not in str(error)
+
+
+def test_the_no_git_walk_never_restamps_the_import_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
+    (tmp_path / "README.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    stub = tmp_path / "CLAUDE.md"
+    stub.write_text("@AGENTS.md\n", encoding="utf-8")
+
+    assert restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"]) == 0
+    assert stub.read_bytes() == b"@AGENTS.md\n"
+    assert "2026-09-02" in (tmp_path / "README.md").read_text(encoding="utf-8")

@@ -205,8 +205,10 @@ def test_generated_project_is_tailored_and_valid(stack, tmp_path, generate):
         other = "astro" if stack == "react-vite" else "react-vite"
         assert not (dest / "src" / "frontend" / other).exists()  # un-chosen pruned
 
-    # 2. CLAUDE.md -> AGENTS.md symlinks are preserved (check_I depends on it)
-    assert (dest / "tests" / "CLAUDE.md").is_symlink()
+    # 2. CLAUDE.md is a regular file holding the one import line (check_I
+    # judges its bytes) and no link is generated
+    claude = dest / "tests" / "CLAUDE.md"
+    assert not claude.is_symlink() and claude.read_bytes() == b"@AGENTS.md\n"
 
     # 3. copier recorded the answers so `copier update` works later
     assert (dest / ".copier-answers.yml").exists()
@@ -458,8 +460,8 @@ def test_generated_project_ships_the_playbooks_directory_and_its_config(
     folder = dest / "playbooks"
     assert (folder / "README.md").is_file()
     assert (folder / "AGENTS.md").is_file()
-    assert (folder / "CLAUDE.md").is_symlink()
-    assert os.readlink(str(folder / "CLAUDE.md")) == "AGENTS.md"
+    assert not (folder / "CLAUDE.md").is_symlink()
+    assert (folder / "CLAUDE.md").read_bytes() == b"@AGENTS.md\n"
     assert not (folder / "playbooks.lock.json").exists()
     block = json.loads((dest / "config" / "project.json").read_text())[
         "playbook_copies"
@@ -1330,7 +1332,7 @@ def _test_gate(project):
 
 def _label_dir(path, slug):
     """Label a directory the way check_A and check_I hold it: README.md and AGENTS.md
-    with full frontmatter (unique ids), and CLAUDE.md as a symlink to AGENTS.md."""
+    with full frontmatter (unique ids), and CLAUDE.md as the one-line import."""
     path.mkdir(parents=True, exist_ok=True)
     for name, kind in (("README.md", "readme"), ("AGENTS.md", "rules")):
         (path / name).write_text(
@@ -1351,7 +1353,7 @@ def _label_dir(path, slug):
             "# %s\n" % (slug, kind, kind, slug, kind, slug),
             encoding="utf-8",
         )
-    os.symlink("AGENTS.md", str(path / "CLAUDE.md"))
+    (path / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
 
 
 def test_an_undeclared_top_level_directory_reds_a_generated_project_until_declared_and_labelled(
@@ -2844,9 +2846,8 @@ def test_a_generated_project_ships_the_adapters_its_answer_chose(
 def _tree_bytes(root):
     """Every path under *root*, relative -> bytes (or the symlink's target).
 
-    Symlinks are read as links, never followed: keel ships CLAUDE.md -> AGENTS.md
-    symlinks (`_preserve_symlinks`), and comparing their TARGETS would call two
-    trees identical even if one had turned a link into a regular file.
+    Symlinks are read as links, never followed: comparing their TARGETS would
+    call two trees identical even if one had turned a link into a regular file.
     """
     out = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):

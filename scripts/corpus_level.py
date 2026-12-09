@@ -25,6 +25,8 @@ __all__ = [
     "DOC_FORMAT_FAMILY",
     "DOC_FORMAT_KEY",
     "DOC_FORMAT_VERSIONS",
+    "IMPORT_STUB_NAME",
+    "IMPORT_STUB_TEXT",
     "NotACheckout",
     "UNREADABLE_README",
     "UNREADABLE_VISIBILITY",
@@ -34,6 +36,7 @@ __all__ = [
     "docstring_meta",
     "frontmatter_keys",
     "is_governed",
+    "is_import_stub",
     "is_leave_out_dir",
     "is_left_out",
     "opens_frontmatter",
@@ -56,6 +59,13 @@ PROJECT_PATHS_NOT_READ = (
     ("CLAUDE.md", "a label-file basename the governed-document rule compares"),
     ("README.md", "a label-file basename the governed-document rule compares"),
 )
+
+# The one-line file that stands in for the agent-rules file for the one agent
+# tool that reads it by that name: CLAUDE.md holds this text and nothing else, so
+# it has no frontmatter, no date and no place in the corpus. check_I judges its
+# bytes; every walker of Markdown asks is_import_stub to leave it out.
+IMPORT_STUB_NAME = "CLAUDE.md"
+IMPORT_STUB_TEXT = "@AGENTS.md\n"
 
 # The directories no walk descends into: check_structure's IGNORE_DIRS, so a
 # writer's notion of "the tree" and the gate's agree;
@@ -243,7 +253,7 @@ def walk_markdown(
     that walked one would rewrite what the gate never judges. A directory is
     matched by its real path, not its name, so another folder of the same name
     is still walked. The caller asks once; this module imports nothing of the
-    project."""
+    project. The CLAUDE.md import file (is_import_stub) is never listed."""
     left_out = _checked_leave_out(leave_out)
     if os.path.realpath(root) in left_out:
         return []
@@ -256,7 +266,7 @@ def walk_markdown(
             and not is_leave_out_dir(os.path.join(dirpath, d), left_out)
         )
         for name in filenames:
-            if name.endswith(suffixes):
+            if name.endswith(suffixes) and not is_import_stub(name):
                 rel = os.path.relpath(os.path.join(dirpath, name), root)
                 found.append(rel.replace(os.sep, "/"))
     return found
@@ -372,15 +382,26 @@ def quoted_top_level_keys(text: str, key: str) -> List[str]:
     return []
 
 
+def is_import_stub(name: str) -> bool:
+    """True when the file basename *name* is the one-line import file
+    (IMPORT_STUB_NAME): a Markdown walker that reads frontmatter, stamps, indexes
+    or publishes skips it, since its whole content is IMPORT_STUB_TEXT. The one
+    place the rule is written. Pure."""
+    return name == IMPORT_STUB_NAME
+
+
 def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
     """True when check_A judges the file *name* under the top-level directory
     *top* ("" at the root; the first segment of its relative path otherwise):
-    a README.md, AGENTS.md or CLAUDE.md anywhere, any `.md` under docs/ or
+    a README.md or AGENTS.md anywhere (never the CLAUDE.md import file, which
+    is_import_stub names), any `.md` under docs/ or
     test-docs/, an `agents/` tool spec, and any other `.md` or `.md.jinja`
     whose frontmatter *fm* (None when it has no closed block) says `kind: doc`
     or carries a `form` key. The one place the rule is written: check_A and the
     stamp writer both ask it. Pure."""
-    if name in ("README.md", "AGENTS.md", "CLAUDE.md"):
+    if is_import_stub(name):
+        return False
+    if name in ("README.md", "AGENTS.md"):
         return True
     if top in ("docs", "test-docs") and name.endswith(".md"):
         return True

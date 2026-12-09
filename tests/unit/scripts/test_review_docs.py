@@ -969,3 +969,13 @@ def test_the_judge_ignores_the_repository_the_parent_was_pointed_at(
     found = review_docs._git(str(other), "rev-parse", "--absolute-git-dir")
     assert Path(found.strip()).resolve() == (other / ".git").resolve(), found
     assert (index.read_bytes(), index.stat().st_mtime_ns) == before
+
+
+def test_the_import_file_is_no_shipped_document_and_no_mention_source(tmp_path):
+    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+    (tmp_path / "a.md").write_text("A `gone/x.md` mention\n", encoding="utf-8")
+
+    shipped = review_docs.shipped_markdown(str(tmp_path), ())
+
+    assert [relpath for relpath, _text in shipped] == ["a.md"]
+    assert {m[0] for m in review_docs.unresolved_mentions(str(tmp_path))} == {"a.md"}

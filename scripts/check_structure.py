@@ -211,10 +211,13 @@ import markdown_html_data  # noqa: E402
 import run_date  # noqa: E402
 import shell_gate  # noqa: E402
 from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's readers
+    IMPORT_STUB_NAME,
+    IMPORT_STUB_TEXT,
     UNREADABLE_README,
     UNREADABLE_VISIBILITY,
     frontmatter_keys,
     is_governed,
+    is_import_stub,
     read_readme,
     readme_chain,
     readmes_upward,
@@ -866,11 +869,15 @@ def walked_paths(root):
 def kept_markdown(walked):
     """{real path: the path build_corpus keeps} for every `.md` file in
     *walked*, walked_paths of the root: the first `.md` path to it in
-    sorted_walk. A doc reached by a link and by its target is one corpus
-    node, under this path, ranked by served_chain. Pure."""
+    sorted_walk, never the CLAUDE.md import file. A doc reached by a link and by
+    its target is one corpus node, under this path, ranked by served_chain. Pure."""
     kept = {}
     for real, paths in walked.items():
-        named = [p for p in paths if p.endswith(".md")]
+        named = [
+            p
+            for p in paths
+            if p.endswith(".md") and not is_import_stub(os.path.basename(p))
+        ]
         if named:
             kept[real] = named[0]
     return kept
@@ -941,7 +948,7 @@ def _visibility_contradictions(stated, chain=None, unwalked=None):
 
 def check_A():
     seen_ids = {}
-    seen_real = set()  # dedupe symlink + target (CLAUDE.md -> AGENTS.md)
+    seen_real = set()  # dedupe a file reached by a link and by its target
     doc_count = 0
     # A file is judged at the path build_corpus keeps for it, by served_chain:
     # the node and the chain the corpus serves.
@@ -2245,33 +2252,50 @@ def _profile_flag_findings(profiles, defined):
 
 
 def check_I():
-    """ERROR when CLAUDE.md is not a symlink to its sibling AGENTS.md.
+    """ERROR when CLAUDE.md is anything but the one-line import of AGENTS.md.
 
     CONVENTIONS section 5: AGENTS.md is the canonical, vendor-neutral agent-rules
-    file; CLAUDE.md is a symlink to it so every agent tool reads one source. A
-    regular-file CLAUDE.md is a copy that drifts silently -- require the link.
-    Also flag an AGENTS.md with no CLAUDE.md sibling (rules an agent can't find).
+    file; CLAUDE.md is a regular file holding exactly IMPORT_STUB_TEXT, the one
+    line that makes the agent tool reading it import the sibling AGENTS.md. A
+    symlink fails (a checkout that cannot hold links would lose it) and so does
+    any other content (a copy of the rules drifts silently). A CLAUDE.md with no
+    sibling AGENTS.md imports nothing, and an AGENTS.md with no CLAUDE.md is
+    rules that tool cannot find.
     """
+    want = "the one line '@AGENTS.md' and one newline"
     for dirpath, _, filenames in walk(ROOT):
         has_agent = "AGENTS.md" in filenames
-        if "CLAUDE.md" in filenames:
-            claude = os.path.join(dirpath, "CLAUDE.md")
-            if not os.path.islink(claude):
+        if IMPORT_STUB_NAME in filenames:
+            claude = os.path.join(dirpath, IMPORT_STUB_NAME)
+            if os.path.islink(claude):
                 err(
-                    "%s: must be a symlink to the sibling AGENTS.md, not a "
-                    "regular file (CONVENTIONS section 5)" % rel(claude)
+                    "%s: is a symlink; replace it with a regular file holding "
+                    "exactly %s (CONVENTIONS section 5)" % (rel(claude), want)
                 )
-            elif os.readlink(claude) != "AGENTS.md":
+            else:
+                try:
+                    with open(claude, "rb") as fh:
+                        held = fh.read()
+                except OSError as exc:
+                    err("%s: cannot be read (%s)" % (rel(claude), exc.strerror))
+                else:
+                    if held != IMPORT_STUB_TEXT.encode("utf-8"):
+                        err(
+                            "%s: must hold exactly %s, the bytes %r, with "
+                            "nothing before or after and the trailing newline "
+                            "included (CONVENTIONS section 5)"
+                            % (rel(claude), want, IMPORT_STUB_TEXT)
+                        )
+            if not has_agent:
                 err(
-                    "%s: symlink target '%s' must be exactly 'AGENTS.md' "
-                    "(a relative sibling link)" % (rel(claude), os.readlink(claude))
+                    "%s: has no sibling AGENTS.md for it to import; add the "
+                    "rules file or delete CLAUDE.md (CONVENTIONS section 5)"
+                    % rel(claude)
                 )
-            elif not os.path.isfile(os.path.join(dirpath, "AGENTS.md")):
-                err("%s: symlink target AGENTS.md does not exist" % rel(claude))
         elif has_agent:
             err(
-                "%s/AGENTS.md: has no sibling CLAUDE.md symlink "
-                "(CONVENTIONS section 5)" % rel(dirpath)
+                "%s/AGENTS.md: has no sibling CLAUDE.md; add a regular file "
+                "holding exactly %s (CONVENTIONS section 5)" % (rel(dirpath), want)
             )
 
 
@@ -9194,7 +9218,11 @@ def _markdown_texts(root):
     for dirpath, _, filenames in walk(root):
         for f in filenames:
             full = os.path.join(dirpath, f)
-            if not f.lower().endswith(".md") or os.path.islink(full):
+            if (
+                not f.lower().endswith(".md")
+                or os.path.islink(full)
+                or is_import_stub(f)
+            ):
                 continue
             try:
                 with open(full, encoding="utf-8") as fh:

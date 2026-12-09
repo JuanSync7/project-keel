@@ -299,7 +299,9 @@ def worklist(root, today, skipped=None):
     rows = [
         (rel, target_date(today, floors.get(rel)))
         for rel in sorted(paths)
-        if rel not in held and not corpus_level.is_left_out(root, rel, leave_out)
+        if rel not in held
+        and not corpus_level.is_import_stub(os.path.basename(rel))
+        and not corpus_level.is_left_out(root, rel, leave_out)
     ]
     return _drop_conflicted(root, rows, skipped)
 

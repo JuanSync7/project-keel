@@ -352,14 +352,13 @@ _AGENT_FM = (
 
 
 def _labelled(root, name, kind, owner="me"):
-    import os
 
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     slug = name.replace("/", "-")
     (d / "README.md").write_text(_AGENT_FM % (name, kind, slug + "-readme", owner))
     (d / "AGENTS.md").write_text(_AGENT_FM % (name, "rules", slug + "-rules", "me"))
-    os.symlink("AGENTS.md", str(d / "CLAUDE.md"))
+    (d / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
 
 
 def _agent_tree(root, manifest, agents_owner="TBD"):

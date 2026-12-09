@@ -130,13 +130,16 @@ def test_the_twin_of_a_governed_document_is_stamped_with_it(tmp_path):
     assert _second_line(twin) == LINE
 
 
-def test_a_link_and_its_target_are_one_document_and_the_link_stays_a_link(tmp_path):
+def test_the_import_file_is_never_stamped_and_its_rules_file_is_stamped_once(tmp_path):
     target = _write(tmp_path, "AGENTS.md", _FM)
-    os.symlink("AGENTS.md", str(tmp_path / "CLAUDE.md"))
+    stub = _write(tmp_path, "CLAUDE.md", "@AGENTS.md\n")
+    _write(tmp_path, "docs/CLAUDE.md", "@AGENTS.md\n")
 
     assert _run(tmp_path) == ExitCode.OK
 
-    assert os.readlink(str(tmp_path / "CLAUDE.md")) == "AGENTS.md"
+    assert not stub.is_symlink()
+    assert stub.read_bytes() == b"@AGENTS.md\n"
+    assert (tmp_path / "docs/CLAUDE.md").read_bytes() == b"@AGENTS.md\n"
     assert target.read_text(encoding="utf-8").count(LINE) == 1
 
 
@@ -163,7 +166,7 @@ def test_a_second_run_changes_no_byte(tmp_path):
     _write(tmp_path, "README.md", _FM)
     _write(tmp_path, "README.md.jinja", _FM)
     _write(tmp_path, "docs/a.md", _FM)
-    os.symlink("README.md", str(tmp_path / "CLAUDE.md"))
+    _write(tmp_path, "CLAUDE.md", "@AGENTS.md\n")
     assert _run(tmp_path) == ExitCode.OK
     once = _tree(tmp_path)
 
@@ -263,7 +266,7 @@ def test_the_run_stamps_exactly_the_documents_check_a_judges(tmp_path, monkeypat
         _write(tmp_path, rel, _FM)
     _write(tmp_path, "src/page.md", _FM.replace("kind: rules", "kind: doc"))
     _write(tmp_path, "src/form.md", _FM.replace("kind: rules", "form: guide"))
-    os.symlink("AGENTS.md", str(tmp_path / "CLAUDE.md"))
+    _write(tmp_path, "CLAUDE.md", "@AGENTS.md\n")
 
     cs.check_A()
     judged = {os.path.realpath(str(tmp_path / rel)) for rel, _k, _o in cs.GOVERNED}

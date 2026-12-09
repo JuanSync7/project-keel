@@ -577,8 +577,7 @@ def test_restacked_project_records_only_the_new_answer(restacked):
 
 def test_restacked_project_still_passes_its_own_gate(restacked):
     """The real judge, and why this matters beyond tidiness: a stale stack leaves
-    dangling CLAUDE.md -> AGENTS.md symlinks and a stack config/project.json does not
-    declare, which check_structure reports as errors. The project's own gate goes red
+    files of the old stack and a stack config/project.json does not declare, which check_structure reports as errors. The project's own gate goes red
     through no act of its own."""
     project, _ = restacked
     r = subprocess.run(

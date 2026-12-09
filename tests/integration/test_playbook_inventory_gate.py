@@ -43,7 +43,7 @@ def _tree(root, recorded=(_RECORDED,), lock=None):
     folder.mkdir()
     (folder / "README.md").write_text("# Playbooks\n", encoding="utf-8")
     (folder / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
-    (folder / "CLAUDE.md").symlink_to("AGENTS.md")
+    (folder / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
     for path in recorded:
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)

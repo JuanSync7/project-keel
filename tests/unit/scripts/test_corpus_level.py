@@ -317,7 +317,9 @@ def test_frontmatter_keys_is_none_without_a_closed_block(text, expected):
     [
         ("", "README.md", None, True),
         ("src", "AGENTS.md", None, True),
-        ("a/b", "CLAUDE.md", None, True),
+        ("a/b", "CLAUDE.md", None, False),
+        ("docs", "CLAUDE.md", None, False),
+        ("test-docs", "CLAUDE.md", {"kind": "doc"}, False),
         ("docs", "any.md", None, True),
         ("test-docs", "any.md", {}, True),
         ("docs", "any.md.jinja", {"kind": "rules"}, False),
@@ -535,3 +537,32 @@ def test_opens_frontmatter_is_the_one_rule_every_block_reader_uses(text, opens):
     assert (corpus_level.top_level_values(text, "k") is not None) is opens
     assert (corpus_level.split_frontmatter(text)[0] is not None) is opens
     assert (corpus_level.quoted_top_level_keys(text, "k") == []) is True
+
+
+def test_only_the_claude_md_file_is_the_import_stub():
+    assert corpus_level.IMPORT_STUB_NAME == "CLAUDE.md"
+    assert corpus_level.IMPORT_STUB_TEXT == "@AGENTS.md\n"
+    assert corpus_level.is_import_stub("CLAUDE.md")
+    for name in ("AGENTS.md", "README.md", "claude.md", "CLAUDE.md.jinja", "x.md"):
+        assert not corpus_level.is_import_stub(name), name
+
+
+def test_walk_markdown_never_lists_the_import_file(tmp_path):
+    for rel in ("CLAUDE.md", "d/CLAUDE.md", "d/AGENTS.md"):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("@AGENTS.md\n", encoding="utf-8")
+
+    assert corpus_level.walk_markdown(str(tmp_path)) == ["d/AGENTS.md"]
+
+
+def test_the_corpus_has_no_node_for_the_import_file(tmp_path):
+    (tmp_path / "AGENTS.md").write_text(
+        "---\ntitle: Rules\nkind: rules\nsummary: s\n---\n# Rules\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+
+    ids = [n["node_id"] for n in build_corpus.build_corpus(str(tmp_path))["nodes"]]
+
+    assert ids and not any("CLAUDE" in i for i in ids), ids

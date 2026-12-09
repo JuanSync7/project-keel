@@ -52,6 +52,7 @@ from check_structure import (  # noqa: E402
 from corpus_level import (  # noqa: E402
     UNREADABLE_README,
     docstring_meta,
+    is_import_stub,
     read_readme,
     readmes_upward,
     split_frontmatter,
@@ -690,10 +691,11 @@ def build_corpus(root: str) -> dict:
             full = os.path.join(dirpath, f)
             if f.endswith(".md"):
                 # Any frontmatter-bearing markdown is a corpus doc (the "one
-                # brain" ingests every labeled doc, not just README/AGENT). One
-                # file reached by several paths (CLAUDE.md -> AGENTS.md) is one
-                # doc, under the path kept_markdown keeps, which check_A judges.
-                if kept[os.path.realpath(full)] != full:
+                # brain" ingests every labeled doc, not just README/AGENTS). The
+                # CLAUDE.md import file is none: it holds one line and no
+                # frontmatter. One file reached by several paths is one doc,
+                # under the path kept_markdown keeps, which check_A judges.
+                if is_import_stub(f) or kept[os.path.realpath(full)] != full:
                     continue
                 _doc_and_sections(full, root, walked, nodes, refs, default)
             elif f.endswith(".py") and top in CODE_ROOTS:

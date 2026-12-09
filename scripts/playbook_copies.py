@@ -44,10 +44,11 @@ _LOCK_SCHEMA = playbook_lock.LOCK_SCHEMA
 _PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _HEX = re.compile(r"[0-9a-fA-F]{64}")
 _HELP_WORDS = ("--help", "-h")
-# The copies directory's own files besides the lock and the CLAUDE.md link
-# (_is_label_link): check_B requires a README.md and an AGENTS.md in a directory.
+# The copies directory's own files besides the lock: check_B requires a README.md
+# and a CLAUDE.md in a directory, and check_I an AGENTS.md beside the CLAUDE.md.
 # A fixed fact of the template, not a project choice, so it is no config key.
-_LABEL_FILES = ("README.md", "AGENTS.md")
+# A CLAUDE.md that is a link is not a label file: it falls to the link branch.
+_LABEL_FILES = ("README.md", "AGENTS.md", "CLAUDE.md")
 
 
 class CopyRefused(ValueError):
@@ -608,7 +609,7 @@ def _walk_copies(
     boundary: Path, directory: str, lock_name: str, recorded: set[str]
 ) -> tuple[list[str], int]:
     """The one walk of the copies directory: every direct entry is the lock, a
-    label file, the CLAUDE.md link or a playbook folder whose files the lock
+    label file or a playbook folder whose files the lock
     records, and a recorded path under a left-out folder is a finding."""
     problems: list[str] = []
     inspected = 0
@@ -660,8 +661,6 @@ def _classify(
     """The findings for one direct entry of the copies directory and the
     entries looked at below it. Raises OSError for a file system call that
     fails, which the caller turns into a finding."""
-    if _is_label_link(child):
-        return [], 0
     mode = child.lstat().st_mode
     if stat.S_ISLNK(mode) or stat.S_ISDIR(mode):
         return _unrecorded(boundary, name, child.name, recorded)
@@ -671,8 +670,8 @@ def _classify(
         _message(
             "<copies>",
             name,
-            "entry is not a playbook folder, the lock, a label file or the"
-            " CLAUDE.md link, and the lock records it nowhere",
+            "entry is not a playbook folder, the lock or a label file,"
+            " and the lock records it nowhere",
         )
     ], 0
 
@@ -686,7 +685,7 @@ def inventory(*, root: Path, copies_dir: str, lock_path: str) -> Inventory:
     """Hold every file and link under *copies_dir* to the lock, with no pin needed.
 
     A file or link is a finding unless the lock records it, it is the lock, it is a
-    README.md or AGENTS.md, or it is the CLAUDE.md label link; any name or suffix
+    README.md, AGENTS.md or CLAUDE.md regular file; any name or suffix
     is judged the same. A recorded path under a folder check_X's walk leaves
     out (check_structure.spawn_left_out_folder) is a finding, and so is a lock that cannot be read. A tree with
     no lock records nothing, so only its own files pass.
@@ -757,17 +756,6 @@ def _check_pin(
     except CopyRefused as exc:
         problems.append(str(exc))
         return None
-
-
-def _is_label_link(child: Path) -> bool:
-    """The one link the copies directory may hold: its CLAUDE.md label, which
-    check_B and check_I require to be a symlink to the sibling AGENTS.md. Any
-    other target, and any other link, is a playbook folder to the check."""
-    return (
-        child.name == "CLAUDE.md"
-        and child.is_symlink()
-        and os.readlink(child) == "AGENTS.md"
-    )
 
 
 def _compare_copy(

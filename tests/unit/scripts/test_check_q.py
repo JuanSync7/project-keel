@@ -406,14 +406,16 @@ def test_a_frontmatter_closer_is_not_a_setext_heading():
 
 
 def test_a_dead_anchor_reached_through_a_symlinked_twin_is_still_dead():
-    """CLAUDE.md -> AGENTS.md: the text is scanned once (as AGENTS.md), but a link
-    TO CLAUDE.md#nope must still be checked against that same text."""
+    """ALIAS.md -> AGENTS.md: the text is scanned once (as AGENTS.md), but a link
+    TO ALIAS.md#nope must still be checked against that same text."""
     files = {
         "AGENTS.md": "# Rules\n",
-        "CLAUDE.md": "# Rules\n",
-        "docs/a.md": "[r](../CLAUDE.md#nope)\n",
+        "ALIAS.md": "# Rules\n",
+        "docs/a.md": "[r](../ALIAS.md#nope)\n",
     }
-    errs = cs._crossref_findings(files, _tree_of(files), scan={"AGENTS.md", "docs/a.md"})
+    errs = cs._crossref_findings(
+        files, _tree_of(files), scan={"AGENTS.md", "docs/a.md"}
+    )
     assert len(errs) == 1 and "#nope" in errs[0], errs
 
 

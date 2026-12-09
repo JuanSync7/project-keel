@@ -98,7 +98,7 @@ def _label(root, name, body):
             _FM % (name, kind, body, "%s-%s" % (name, kind), name, body),
             encoding="utf-8",
         )
-    os.symlink("AGENTS.md", str(d / "CLAUDE.md"))
+    (d / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
 
 
 def _gate(project):

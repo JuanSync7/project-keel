@@ -124,7 +124,7 @@ def test_rotation_converges_and_next_entry_is_only_unreleased(toy):
     _entry(folder / "general", 1, 2, "- released general\n\n")
     (folder / "added/README.md").write_text("ignored\n")
     (folder / "added/AGENTS.md").write_text("ignored\n")
-    (folder / "added/CLAUDE.md").symlink_to("AGENTS.md")
+    (folder / "added/CLAUDE.md").write_text("@AGENTS.md\n")
     old = output.read_bytes().split(b"## [0.1.0]", 1)[1]
     release = _assemble(root, "--release", "0.2.0", "--date", "2030-02-03")
     assert release.returncode == 0, release.stderr

@@ -1258,11 +1258,15 @@ def test_cli_subcommand_help_needs_no_other_argument(command, capsys):
     assert "--copies-dir" in capsys.readouterr().out
 
 
-def label_files(example, target="AGENTS.md"):
+def label_files(example, target=None):
+    """The label files; a CLAUDE.md that links to *target* when one is given."""
     folder = example.root / example.copies_dir
     (folder / "README.md").write_text("labels\n", encoding="utf-8")
     (folder / "AGENTS.md").write_text("rules\n", encoding="utf-8")
-    (folder / "CLAUDE.md").symlink_to(target)
+    if target is None:
+        (folder / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+    else:
+        (folder / "CLAUDE.md").symlink_to(target)
     return folder
 
 
@@ -1274,8 +1278,10 @@ def test_check_accepts_the_label_files_beside_a_synced_playbook(example):
     assert result.files_compared == 2
 
 
-@pytest.mark.parametrize("target", ["README.md", "../elsewhere.md", "alpha/first.bin"])
-def test_check_reports_a_claude_link_that_does_not_point_at_agent_md(example, target):
+@pytest.mark.parametrize(
+    "target", ["AGENTS.md", "README.md", "../elsewhere.md", "alpha/first.bin"]
+)
+def test_check_reports_a_claude_link_wherever_it_points(example, target):
     example.sync()
     label_files(example, target)
     finding(example.check(), "CLAUDE.md")
@@ -1287,7 +1293,7 @@ def test_check_reports_any_other_symlink_in_the_copies_directory(example):
     (folder / "NOTES.md").symlink_to("AGENTS.md")
     result = example.check()
     finding(result, "NOTES.md")
-    assert not any("'CLAUDE.md'" in item for item in result.problems)
+    assert not any("'CLAUDE.md'" in item for item in result.problems), result.problems
 
 
 def test_check_reports_a_claude_directory_in_the_copies_directory(example):

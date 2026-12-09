@@ -54,8 +54,7 @@ def _label(root, name):
     kind = "doc\nform: index" if name == "docs" else "readme"
     (d / "README.md").write_text(_FM % (name, kind, slug + "-readme"))
     (d / "AGENTS.md").write_text(_FM % (name, "rules", slug + "-rules"))
-    if not (d / "CLAUDE.md").is_symlink():
-        os.symlink("AGENTS.md", str(d / "CLAUDE.md"))
+    (d / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
     return d
 
 

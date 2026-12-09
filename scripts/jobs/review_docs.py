@@ -292,8 +292,10 @@ def collect(root):
         if corpus_level.is_left_out(root, relpath, leave_out):
             continue
         full = os.path.join(root, relpath)
-        if os.path.islink(full):
-            continue  # CLAUDE.md -> AGENTS.md: the target carries the date
+        if os.path.islink(full) or corpus_level.is_import_stub(
+            os.path.basename(relpath)
+        ):
+            continue  # a link's target carries the date; the CLAUDE.md import file has none
         updated = _frontmatter_updated(full)
         if updated is None:
             continue
@@ -397,7 +399,7 @@ def unresolved_mentions(root):
     out = []
     for dirpath, _dirnames, filenames in _walked(root):
         for name in sorted(filenames):
-            if not name.endswith(".md"):
+            if not name.endswith(".md") or corpus_level.is_import_stub(name):
                 continue
             full = os.path.join(dirpath, name)
             if os.path.islink(full):
@@ -829,7 +831,9 @@ def shipped_markdown(root, history_paths):
     out = []
     for dirpath, _dirnames, filenames in _walked(root):
         for name in sorted(filenames):
-            if not name.endswith((".md", ".md" + _TWIN)):
+            if not name.endswith((".md", ".md" + _TWIN)) or (
+                corpus_level.is_import_stub(name)
+            ):
                 continue
             full = os.path.join(dirpath, name)
             relpath = os.path.relpath(full, root).replace(os.sep, "/")

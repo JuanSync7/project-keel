@@ -599,13 +599,14 @@ def test_kept_markdown_keeps_the_first_md_path_of_the_walked_paths_it_is_given()
     path to each real file, and nothing for a real file with none."""
     walked = {
         "/r/docs/a/plan.md": ["/r/docs/a/plan.md", "/r/docs/z/plan.md"],
-        "/r/AGENTS.md": ["/r/AGENT", "/r/CLAUDE.md", "/r/AGENTS.md"],
+        "/r/AGENTS.md": ["/r/AGENT", "/r/ALIAS.md", "/r/AGENTS.md"],
+        "/r/CLAUDE.md": ["/r/CLAUDE.md"],
         "/r/m.py": ["/r/m.py"],
     }
     assert cs.kept_markdown(walked) == {
         "/r/docs/a/plan.md": "/r/docs/a/plan.md",
-        "/r/AGENTS.md": "/r/CLAUDE.md",
-    }
+        "/r/AGENTS.md": "/r/ALIAS.md",
+    }  # the CLAUDE.md import file is kept for no corpus node
 
 
 def _mode_000_readme(path):
