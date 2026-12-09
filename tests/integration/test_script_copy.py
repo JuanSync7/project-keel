@@ -384,7 +384,7 @@ _COPY_EXEMPTIONS = {
     ): "Declared unread inputs are copied as conflict-injection data, not entry scripts.",
     (
         "integration/test_check_structure_manifest_refusal.py",
-        "populated_tree",
+        "_copy_tree",
         "_ROOT",
     ): "Structure checks require the real documents, twins and manifests of a whole repo.",
     (
