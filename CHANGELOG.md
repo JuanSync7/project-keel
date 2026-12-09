@@ -902,6 +902,14 @@ version rather than a bare commit:
 - `make test-ship` runs its configured renderer modules on `tests.workers`
   pytest-xdist workers with `-n auto --dist worksteal` because the ship set
   is the heaviest part of the suite. A count of 0 runs the set in one process.
+- BREAKING: keel's exit-code members for status 0 and status 1 are named `OK`
+  and `FAILED`, the standard's names, in place of `SUCCESS` and `FAILURE`.
+  The numbers, the meanings and the what-to-do-next texts are unchanged, and
+  there is no alias for the old names: a script of an adopting project that
+  still says one fails at its first use. In the project's own scripts replace
+  `ExitCode.SUCCESS` with `ExitCode.OK`, `ExitCode.FAILURE` with
+  `ExitCode.FAILED`, `$EXIT_SUCCESS` with `$EXIT_OK` and `$EXIT_FAILURE`
+  with `$EXIT_FAILED`, in the `${EXIT_...}` spelling too.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
