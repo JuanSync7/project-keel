@@ -25,7 +25,7 @@ are secret.
 
 ## Context
 
-"No secrets in config" was a written rule in `AGENT.md` and `config/AGENT.md`.
+"No secrets in config" was a written rule in `AGENTS.md` and `config/AGENTS.md`.
 Nothing in keel's pre-commit hooks, `make verify` or CI refused a credential,
 so a credential committed to a generated project was caught by nothing until
 a person saw it. In a sister repository one such credential needed a history

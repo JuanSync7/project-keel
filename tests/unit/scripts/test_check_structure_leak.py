@@ -862,7 +862,7 @@ def test_a_deep_practice_id_is_shown_before_policy_reachability_sorts():
         pid = [pid]
     errors = cs._policy_reachability_findings(
         {"practices": [{"id": pid, "enforced_by": ["doc:docs/target.md"]}]},
-        {"AGENT.md": "# Agent\n", "docs/target.md": "# Target\n"},
+        {"AGENTS.md": "# Agent\n", "docs/target.md": "# Target\n"},
     )
     assert len(errors) == 1 and "config/practices.json" in errors[0]
     assert _HIDDEN in errors[0] and _AT not in errors[0]
@@ -873,7 +873,7 @@ def test_policy_reachability_leaves_a_non_list_to_check_t(refs):
     assert (
         cs._policy_reachability_findings(
             {"practices": [{"id": "probe", "enforced_by": refs}]},
-            {"AGENT.md": "# Agent\n", "docs/target.md": "# Target\n"},
+            {"AGENTS.md": "# Agent\n", "docs/target.md": "# Target\n"},
         )
         == []
     )

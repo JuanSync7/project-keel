@@ -97,7 +97,7 @@ refused too.
 
 ## Consequences
 
-- `agents/doc_reviewer/` declines a finding in CONVENTIONS.md, an AGENT.md, an
+- `agents/doc_reviewer/` declines a finding in CONVENTIONS.md, an AGENTS.md, an
   ADR or a tool card: it is a protected file, so the edit is refused and the
   chunk is skipped. A `README.md` under a protected directory stays fixable.
 - A protected chunk still costs one model call: `agents/` cannot import

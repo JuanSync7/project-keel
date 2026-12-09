@@ -172,14 +172,14 @@ def test_the_message_names_the_nearest_readme_at_the_strictest_level():
             "README.md": "confidential",
             "src/README.md": "confidential",
             "src/backend/README.md": "public",
-            "src/backend/AGENT.md": "internal",
+            "src/backend/AGENTS.md": "internal",
         }
     )
     by_path = {m.split(":", 1)[0]: m for m in found}
-    assert sorted(by_path) == ["src/backend/AGENT.md", "src/backend/README.md"], found
-    assert "stated by src/README.md" in by_path["src/backend/AGENT.md"], found
+    assert sorted(by_path) == ["src/backend/AGENTS.md", "src/backend/README.md"], found
+    assert "stated by src/README.md" in by_path["src/backend/AGENTS.md"], found
     assert "stated by src/README.md" in by_path["src/backend/README.md"], found
-    assert "CONVENTIONS §1" in by_path["src/backend/AGENT.md"], found
+    assert "CONVENTIONS §1" in by_path["src/backend/AGENTS.md"], found
 
 
 def test_a_readme_is_judged_against_the_readmes_above_and_not_itself():
@@ -192,7 +192,7 @@ def test_a_sibling_or_a_non_readme_above_is_not_an_ancestor():
     assert (
         _contradictions(
             {
-                "docs/AGENT.md": "restricted",
+                "docs/AGENTS.md": "restricted",
                 "docs/other/README.md": "restricted",
                 "docs/plan.md": "public",
             }
@@ -599,12 +599,12 @@ def test_kept_markdown_keeps_the_first_md_path_of_the_walked_paths_it_is_given()
     path to each real file, and nothing for a real file with none."""
     walked = {
         "/r/docs/a/plan.md": ["/r/docs/a/plan.md", "/r/docs/z/plan.md"],
-        "/r/AGENT.md": ["/r/AGENT", "/r/CLAUDE.md", "/r/AGENT.md"],
+        "/r/AGENTS.md": ["/r/AGENT", "/r/CLAUDE.md", "/r/AGENTS.md"],
         "/r/m.py": ["/r/m.py"],
     }
     assert cs.kept_markdown(walked) == {
         "/r/docs/a/plan.md": "/r/docs/a/plan.md",
-        "/r/AGENT.md": "/r/CLAUDE.md",
+        "/r/AGENTS.md": "/r/CLAUDE.md",
     }
 
 

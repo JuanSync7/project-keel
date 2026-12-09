@@ -316,7 +316,7 @@ def test_an_existing_adr_section_uses_the_grammar(
     adr = next((populated_tree / "docs/adr/keel").glob("*.md"))
     adr.write_text(adr.read_text() + "\n## 3. Section\n")
     relative = adr.relative_to(populated_tree).as_posix()
-    with (populated_tree / "AGENT.md").open("a") as rules:
+    with (populated_tree / "AGENTS.md").open("a") as rules:
         rules.write("\nRead `" + relative + "`.\n")
     registry["practices"].append(
         {

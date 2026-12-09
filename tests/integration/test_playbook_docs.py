@@ -2,7 +2,7 @@
 title: Integration — the documents that name the playbook make targets name real ones
 kind: tests
 layer: n/a
-summary: The documents that tell a person how to sync or check playbook copies (scripts/README.md and its template twin, playbooks/AGENT.md, playbooks/README.md) are held to the Makefile. Every `make <target>` they name is a target the Makefile defines, and every `make sync-playbook-copies` they name carries both variables its recipe requires, VAULT= and PLAYBOOK=, because the recipe exits 2 without either. The scan reads only these documents: other documents name targets that a campaign plan or a downstream example mentions and are not this file's to judge.
+summary: The documents that tell a person how to sync or check playbook copies (scripts/README.md and its template twin, playbooks/AGENTS.md, playbooks/README.md) are held to the Makefile. Every `make <target>` they name is a target the Makefile defines, and every `make sync-playbook-copies` they name carries both variables its recipe requires, VAULT= and PLAYBOOK=, because the recipe exits 2 without either. The scan reads only these documents: other documents name targets that a campaign plan or a downstream example mentions and are not this file's to judge.
 """
 
 import re
@@ -13,7 +13,7 @@ import pytest
 pytestmark = pytest.mark.integration
 
 _ROOT = Path(__file__).resolve().parents[2]
-_ALWAYS = ("scripts/README.md", "playbooks/AGENT.md", "playbooks/README.md")
+_ALWAYS = ("scripts/README.md", "playbooks/AGENTS.md", "playbooks/README.md")
 # The template twin exists only in a template checkout; a generated project
 # carries the rendered README.md alone.
 _DOCS = _ALWAYS + tuple(

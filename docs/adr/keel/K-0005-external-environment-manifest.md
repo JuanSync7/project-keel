@@ -194,7 +194,7 @@ comparator gets right, so `opaque` supports only `==` and `in [...]`. A record
 wanting `>=` must declare `pep440` or `semver` and own the consequence. This is
 §18 ("solve the class of inputs") applied rather than quoted.
 
-**6. Providers are a thin-adapter seam, per AGENT.md's first rule.**
+**6. Providers are a thin-adapter seam, per AGENTS.md's first rule.**
 *Environment provider* is the neutral concept; `modules`, `conda`, `spack`,
 `nix`, `container` and plain `path` are interchangeable adapters behind an
 `available()` / `probe()` / `activation()` contract, with the vocabulary in data.

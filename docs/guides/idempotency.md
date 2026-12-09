@@ -23,7 +23,7 @@ each measured running twice and landing byte-identical — and the property was 
 habit, not a rule, which is exactly what a generated project cannot inherit.
 This guide is the rule, and `scripts/check_structure.py` `check_V` is its floor.
 
-`scripts/AGENT.md` has always said a script must be "safe to run twice". This
+`scripts/AGENTS.md` has always said a script must be "safe to run twice". This
 says what that means, how to get it, and how you show it.
 
 ## 1. Three properties, and the one `rerun:` names

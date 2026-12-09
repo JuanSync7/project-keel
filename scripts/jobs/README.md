@@ -33,7 +33,7 @@ migrations. `finish_update.py` is fired by hand: every one of those four
 names it when it stops an update over a conflicted file. `conflict_guard.py`
 is the one member nothing fires: it is a library those four copier jobs and
 `finish_update.py` import before anything else from the project, so it has no
-`--help` (`scripts/AGENT.md`).
+`--help` (`scripts/AGENTS.md`).
 
 ## What ships here
 

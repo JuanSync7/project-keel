@@ -358,8 +358,8 @@ def _labelled(root, name, kind, owner="me"):
     d.mkdir(parents=True, exist_ok=True)
     slug = name.replace("/", "-")
     (d / "README.md").write_text(_AGENT_FM % (name, kind, slug + "-readme", owner))
-    (d / "AGENT.md").write_text(_AGENT_FM % (name, "rules", slug + "-rules", "me"))
-    os.symlink("AGENT.md", str(d / "CLAUDE.md"))
+    (d / "AGENTS.md").write_text(_AGENT_FM % (name, "rules", slug + "-rules", "me"))
+    os.symlink("AGENTS.md", str(d / "CLAUDE.md"))
 
 
 def _agent_tree(root, manifest, agents_owner="TBD"):

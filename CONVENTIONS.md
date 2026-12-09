@@ -352,7 +352,7 @@ in a file an agent edit cannot reach
 (`check_S`): a pipe table follows the heading; its first
 column is `Member`, each cell the member's path in backticks relative to the
 README's own directory (a directory member ends in `/`); every member of the
-directory appears exactly once and nothing else does (`README.md`, `AGENT.md`,
+directory appears exactly once and nothing else does (`README.md`, `AGENTS.md`,
 `CLAUDE.md`, `__init__.py`, `__pycache__` and `.jinja` twins are labels,
 packaging and template metadata, not members); and a `Not for` column states, for every row, what a reader must
 **not** reach for that member to do — naming the sibling that does it. That
@@ -433,11 +433,11 @@ Rule: a dot-dir that holds **decisions** (CI, agent rules, editor norms)
 is committed and may carry a `README.md`; a dot-dir that holds
 **generated state or secrets** is gitignored and never scaffolded.
 
-### Agent-rules file: `AGENT.md` is canonical, `CLAUDE.md` is a symlink
+### Agent-rules file: `AGENTS.md` is canonical, `CLAUDE.md` is a symlink
 
-The per-directory agent-rules file is **`AGENT.md`** (the vendor-neutral
-name). `CLAUDE.md` is a symlink to the sibling `AGENT.md` so Claude Code
-and any other agent tool read the same rules. Edit `AGENT.md`; never edit
+The per-directory agent-rules file is **`AGENTS.md`** (the vendor-neutral
+name). `CLAUDE.md` is a symlink to the sibling `AGENTS.md` so Claude Code
+and any other agent tool read the same rules. Edit `AGENTS.md`; never edit
 the symlink. The checker requires a readable `CLAUDE.md` — the symlink
 satisfies it — so this is backward-compatible.
 
@@ -471,7 +471,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Accountability (error) | `config/project.json` `accountability.default_owner` is read through `scripts/config_loader.py` on every run, and a value outside the §12 owner grammar, or `TBD` or the word `null` in any letter case, is an error naming the key; a tool/agent doc whose `owner` is `TBD`, in any letter case, inherits it, and with none set (absent or `null`, the loader's default) or a refused value each such doc is an error naming it and the key; any governed doc or `README.md` whose `owner` is outside the §12 grammar, such as a quoted or commented placeholder, is an error naming it and the grammar, whatever its `kind`; a tool/agent doc whose `owner` is a written null (`null` in any letter case, or `~`) is an error naming it; a missing or empty `owner` warns |
 | Tool/agent binding (error) | each agent `tools.md` ↔ each spec's `## Used by` agree (both ways); `tool_command` invokes `public_api` |
 | Project facts (§15) | `config/project.json` agrees with the tree: declared `path`/`stack`/`enabled` transport dirs exist, `enabled` ⊆ `available`, `backend.python` matches `pyproject`; an absent `config/project.json` or a `layers.frontend.root` resolving outside the project is an error; an **undeclared** leftover stack/transport dir warns |
-| Agent-rules symlink (§5) | every `CLAUDE.md` is a symlink to its sibling `AGENT.md`; every `AGENT.md` has that sibling |
+| Agent-rules symlink (§5) | every `CLAUDE.md` is a symlink to its sibling `AGENTS.md`; every `AGENTS.md` has that sibling |
 | Owned-exception boundary (§18) | in library code (`src`/`models`/`runtimes`/`agents`), no `raise` of an exception **type** imported from a foreign (non-local, non-stdlib) module — wrap it in an owned error; `# practice-ok: <reason>` waives |
 | Frozen-config gate (§18) | a class carrying the declared marker (`config/practices.json` `tokens.config_marker`, `# practice: frozen-config`) must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen); keyed on the marker, never a `*Config` name suffix; `# practice-ok` waives |
 | Naked-tensor domain (warn) | only when the `cuda` profile is enabled (`project.json` `practices.profiles`), a parameter annotated with a bare tensor base type (`tokens.tensor_base_types`) and no shape comment **warns** — an advisory heuristic, never an error |
@@ -483,7 +483,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Tool spec body (§10) | a `kind: tool` spec's body is the seven sections in order (Command, Purpose, When to use, Args, Output, Side effects, Used by); `## Side effects` opens with its `tool_effect` in upper case; `## When to use` carries at least one `- NOT ...` bullet |
 | Rosters (§2) | a README `config/project.json` `rosters.readmes` lists, and no other README, declares `## What ships here`, which names every member of its directory exactly once and nothing else, in a `Member` first column, and every row's `Not for` cell is filled |
 | Practice mechanisms (§15) | every `config/practices.json` entry's `enforced_by` names a mechanism that exists — a check id registered in `scripts/checks_data.py` (`check:CHECK-<LETTER>`), a script, test or doc path (and numbered section) in the tree, a Makefile target; `ruff:`/`mypy:` codes are the tools' own vocabulary |
-| Policy reachability | a practice enforced BY a document names that document within one hop of the root `AGENT.md` — named there, or named in a document named there — so a rule an agent never reads cannot be declared enforced |
+| Policy reachability | a practice enforced BY a document names that document within one hop of the root `AGENTS.md` — named there, or named in a document named there — so a rule an agent never reads cannot be declared enforced |
 | Writer rerun declaration (§7) | a module that writes to the filesystem declares `effect: writes` and what a second run does (`rerun:` — `fixed-point`, `append-only` or `unsafe`); a `fixed-point` claim names a `rerun_proof:` in the same grammar as `enforced_by` above. A shell script outside `tests/` states `effect:` in its opening comment block (§1) every time, because no detector reads shell, and is held to the same fields. The detector resolves each call's base (`os.replace`, never `str.replace`), so it under-reports rather than over-reports: a declared write it cannot see is a stated WARN, never a pass. See [`docs/guides/idempotency.md`](docs/guides/idempotency.md) |
 | Make-target effect labels (§7) | every `## `-annotated Makefile target opens its help with one bracketed effect label — `local`, `tree`, `read`, `cost`, `write`, comma-separated in that order, `local` alone; a target annotated twice carries one label; a composite's label covers what its prerequisites and `$(MAKE)` calls reach; a `[write]` target (or one whose name ends in a `make_targets.write_shapes` suffix and that `make_targets.write_shape_exempt` does not name) opens its recipe with `$(WRITE_GUARD)` and no `-` prefix; a labelled recipe that calls `$(WRITE_GUARD)` anywhere in any line (a `$$`-escaped reference is text) is `[write]`; and the guard (make comments stripped) opens with the `$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error ...))` clause that stops make under `-i`, tests exactly the `make_targets.unattended_vars` names, has no `-` prefix of its own, and exits 1; no makefile holds a `.IGNORE` rule; the `make_targets` policy in `config/project.json` is well-formed. A recursion the check cannot resolve is a stated WARN. See [`docs/adr/keel/K-0011-make-target-effect-labels.md`](docs/adr/keel/K-0011-make-target-effect-labels.md) and, for the exemption and the converse, [`docs/adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md`](docs/adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md) |
 | Child-process environment (§7) | every subprocess/asyncio spawn in a `.py` at the root or under any top-level directory but `tests/` passes `env=` built by `build_child_env` (`scripts/child_env.py`), directly or through a name bound only to it and afterwards only read; `os.system`/`popen`/`exec*`/`spawn*`, `pty.spawn` and `subprocess.getoutput` are errors, as is a spawn API referenced without a call and a spawn name bound two ways in one scope; names resolve per Python scope; the helper's arguments never carry `os.environ`/`os.getenv`, directly or through a name within the module; `config/project.json` `child_env`, `models.credential_env`, `models.allowed_hosts` and `evidence.run_date` are well-formed and `child_env.names` lists the variable `evidence.run_date.env` names, no allowlist source admits a `child_env.repo_context_names` variable or a configuration-injection variable (`child_env.config_injection_names`, or a name under a `child_env.config_injection_prefixes` entry, a prefix covering one included), no name is both, `child_env.credential_value_patterns` is a non-empty map of label to a regular expression that compiles with no late global flag (an error names the label, never the pattern), `child_env.login_name_schemes` lists lower-case URL schemes, and `child_env.credentialed_values` names only a variable the allowlist copies, each with a reason. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while `scripts/child_env_copy.py --check` finds it current, and a relative import of it stays a finding. A spawn through an unresolvable receiver, and a parent value crossing a function parameter, are not seen. See [docs/adr/keel/K-0012-child-process-environment-allowlist.md](docs/adr/keel/K-0012-child-process-environment-allowlist.md) |
@@ -793,7 +793,7 @@ A new `agents/<name>/` is done when it has: `__init__.py` (defines
 `__all__`, re-exports the public entrypoint), a private `_brain.py`
 (policy/prompt; gets its model from `models.get_model`, never a
 provider), a markdown `prompt.md` (system prompt), a `tools.md`
-manifest, and `README.md` + `AGENT.md` (+ `CLAUDE.md` symlink). Default
+manifest, and `README.md` + `AGENTS.md` (+ `CLAUDE.md` symlink). Default
 any model call / state change to **dry-run** (`execute=False`). The
 `index_enforcer`/`wiki_navigator` examples return frozen dataclasses
 (not a bare `str` like `triage`) because retrieval needs structured
@@ -1132,7 +1132,7 @@ a refusal; only `ConfigAbsent` takes the absent-file defaults.
 `docs/adr/keel/K-0022-one-config-loader.md` is the accepted decision.
 
 Why JSON here, and why this and not prose: a manifest is read by **code** (a
-deterministic gate), whereas `AGENT.md` prose is read by a **model**
+deterministic gate), whereas `AGENTS.md` prose is read by a **model**
 (advisory) — they're complementary, not rivals. JSON specifically because the
 checker must run under the host's old `python3` in pre-commit, where `tomllib`
 (3.11+) is absent; stdlib `json` parses everywhere. TOML stays right for
@@ -1188,7 +1188,7 @@ See `docs/guides/agent-runtimes.md` (how-to) and
 
 Code here is produced by **bounded, gated loops**, not one-shot edits — and any
 agent working in the repo follows them by default (the imperative form is in the
-root `AGENT.md`; the playbook with examples is `docs/guides/dev-loops.md`). These
+root `AGENTS.md`; the playbook with examples is `docs/guides/dev-loops.md`). These
 govern *how you work*; their executable analog — a loop a program runs unattended
 — is a `Plan` on a `Runtime` (§16, `runtimes/`), the same shape expressed as data.
 
@@ -1199,7 +1199,7 @@ govern *how you work*; their executable analog — a loop a program runs unatten
   convergence pass and one TDD cycle (+ an e2e scenario if user-facing). Splitting
   by layer or dimension is for read-only review/research sweeps, not for building.
 - **Test-first (TDD).** New or changed `src/` behavior is driven by its mirror
-  unit test (root `AGENT.md`; `tests/AGENT.md`): red (a test that fails for the
+  unit test (root `AGENTS.md`; `tests/AGENTS.md`): red (a test that fails for the
   right reason) → green (smallest change that passes) → refactor (with the suite
   green). A public symbol without a test is unfinished.
 - **Bounded convergence loop.** When a change spans more than one file or can't

@@ -691,7 +691,7 @@ def build_corpus(root: str) -> dict:
             if f.endswith(".md"):
                 # Any frontmatter-bearing markdown is a corpus doc (the "one
                 # brain" ingests every labeled doc, not just README/AGENT). One
-                # file reached by several paths (CLAUDE.md -> AGENT.md) is one
+                # file reached by several paths (CLAUDE.md -> AGENTS.md) is one
                 # doc, under the path kept_markdown keeps, which check_A judges.
                 if kept[os.path.realpath(full)] != full:
                     continue

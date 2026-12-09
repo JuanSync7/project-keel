@@ -93,12 +93,12 @@ def _git(cwd, *argv):
 def _label(root, name, body):
     d = root / name
     d.mkdir()
-    for fname, kind in (("README.md", "readme"), ("AGENT.md", "rules")):
+    for fname, kind in (("README.md", "readme"), ("AGENTS.md", "rules")):
         (d / fname).write_text(
             _FM % (name, kind, body, "%s-%s" % (name, kind), name, body),
             encoding="utf-8",
         )
-    os.symlink("AGENT.md", str(d / "CLAUDE.md"))
+    os.symlink("AGENTS.md", str(d / "CLAUDE.md"))
 
 
 def _gate(project):

@@ -46,16 +46,16 @@ _GUARD = (
 
 
 def _label(root, name):
-    """A directory with the README.md / AGENT.md / CLAUDE.md -> AGENT.md trio,
+    """A directory with the README.md / AGENTS.md / CLAUDE.md -> AGENTS.md trio,
     each with the full frontmatter check_A requires."""
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     slug = name.replace("/", "-")
     kind = "doc\nform: index" if name == "docs" else "readme"
     (d / "README.md").write_text(_FM % (name, kind, slug + "-readme"))
-    (d / "AGENT.md").write_text(_FM % (name, "rules", slug + "-rules"))
+    (d / "AGENTS.md").write_text(_FM % (name, "rules", slug + "-rules"))
     if not (d / "CLAUDE.md").is_symlink():
-        os.symlink("AGENT.md", str(d / "CLAUDE.md"))
+        os.symlink("AGENTS.md", str(d / "CLAUDE.md"))
     return d
 
 
@@ -204,7 +204,7 @@ def test_practice_section_whitespace_uses_the_mechanism_rule(
 ):
     root = _tree(tmp_path)
     (root / "docs/target.md").write_text("## 3. Target\n", encoding="utf-8")
-    (root / "AGENT.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
+    (root / "AGENTS.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
     (root / "config/practices.json").write_text(
         json.dumps(
             {
@@ -229,7 +229,7 @@ def test_practice_section_whitespace_uses_the_mechanism_rule(
 @pytest.mark.parametrize("pid", [5, True, None, [], {}])
 def test_loaded_nonstring_practice_ids_fail_once(tmp_path, monkeypatch, capsys, pid):
     root = _tree(tmp_path)
-    (root / "AGENT.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
+    (root / "AGENTS.md").write_text("Read `docs/target.md`.\n", encoding="utf-8")
     (root / "docs/target.md").write_text("# Target\n", encoding="utf-8")
     (root / "config/practices.json").write_text(
         json.dumps({"practices": [{"id": pid, "enforced_by": ["doc:docs/target.md"]}]}),

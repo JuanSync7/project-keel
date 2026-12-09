@@ -2,7 +2,7 @@
 title: Integration — copier generates a structurally valid, tailored project
 kind: tests
 layer: n/a
-summary: A committed generated project refuses a bad message through its own subject matcher and passes its own subject history gate. `copier` renders keel's root template into a new project — the manifest is tailored to the answers and declares `structure.excluded_trees` as an empty mapping, the un-chosen frontend stack is pruned, CLAUDE.md->AGENT.md symlinks are preserved, keel's own template meta-tests are pruned, and check_structure passes; an undeclared top-level directory reds the project until it is declared and labelled. A bare `subprocess.run` reds a generated project through check_X until it passes `env=build_child_env()`, and the project's helper passes an adapter's declared credential and no planted secret. A credentialed proxy (a `#` in the password included) fails the project's doc judge by name and never by value, while a `LANGUAGE=sr_RS:sr@latin` locale list does not, until `child_env.credentialed_values` names it, and a stale entry there reds the gate. A generated project carries keel's `work_naming` block and no plan doc, so check_Z is silent until the project writes one; a slice row that is not a slice id then reds the gate and a well-formed one does not. A generated project runs its own doc-drift tests green, every skip there a template-only test naming why, and a prose slice id planted in its CONTRIBUTING.md reds them, and so does a row dropped from its settings reference or from its feature catalogue; its README names no `make new`, and its `run-web` line names Astro and its port only for the astro stack and is absent with no frontend. A REST-only project collects and passes the gRPC judge test in its own check_venv tests, and its README's `.[dev]` comment names the gRPC packages only for a gRPC answer. Under every transport answer, and without the showcase, a generated project's e2e coverage gate and its scenarios pass with nothing skipped, and a grpc project whose exemption is dropped is red naming the method. A project with a frontend carries keel's `layers.frontend.journey` keys and passes its own frontend-suite contract tests statically; its fresh tree's `make test-fe` refuses with exit 2 naming the app and `make fe-install`, and its README Quickstart runs `make fe-install` and `make fe-browsers` before `make verify`; one without has no frontend keys, its wiring test skips with a reason, `make test-fe` exits 0 silently, and its Quickstart names neither target. Under every answer set, `make eval` in a committed generated project replays its shipped eval dataset, which uses every scorer, green twice with the same report bytes and leaves what git lists alone, and the README's delete advice no longer offers evals/. Under every answer set, `make trace` in a committed generated project writes the same passing matrix twice and leaves what git lists alone, and a requirement added to its spec with no test turns `make trace` and the project's own traceability gate test red naming it. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip. A generated project passes its exit gate file with nothing skipped and holds a current exit-code table; a script ending on `sys.exit(main())` fails the gate test naming its line, an enum member added without regenerating fails `make check-exit-codes`, and `make exit-codes` run twice writes the same guide. A default project ships scripts/launch.py and scripts/long_scripts.py with keel's `launcher` block, the `none` farm, the placeholder own-hosts twin and no local file; committed, its `make long-scripts` finds no recorded runs and exits 13, its launcher says its own `make verify` runs here limited on a shared host, a real launch runs here limited and records the run in an ignored file with one entry per key, a failing command is recorded as failed, and its own launcher tests pass with nothing skipped. A generated project's config-reads gate passes with nothing skipped, keel's rendered files reading config only through the loader or an allowlist entry; a direct read the project adds is red naming `make gate-baseline`, the real scripts/record_gate_baseline.py records it (a second run writes the same bytes, and a second rogue reader at the same `_commit` is refused, the file left), the gate then passes warning of it, and once `expiring_tier.expires` has passed it is red. A default project sets every config/project.json key scripts/config_loader.py declares, so resolving them writes no `[using default]` or `[not set]` line, and deleting each defaulted key writes exactly one `[using default]` line per key, sorted. A generated project's `make canary` is a stub, exit 2, that names the template checkout, and the canary's doer, its snapshot module and its workflow do not ship. Under both frontend answers a generated project carries a null `install_sources` block and its own install-source unit and wiring tests pass with nothing skipped. Committed, a default project's lockfile gate and toolchain gate pass with nothing skipped, and a `frontend_stack: none` project's lockfile gate skips saying it has no frontend app while its toolchain gate passes; both ship scripts/check_toolchain.py. Committed, a default project's committed-secrets gate passes with nothing skipped, and an untracked `.env.production` that gives a credential variable a value turns its first test red naming the file and the key, never the value; its `make secret-scan`, with no scanner recorded, is red with exit 11 naming `make secrets-install`. Its README Quickstart commits the project before `pre-commit install` and runs `make secrets-install` before `make verify`, under every frontend answer. A suite run inside a project generated a moment ago drops `secrets` from the caller's KEEL_REQUIRED_EXTRAS, because that project has run no `make secrets-install`, so its scanner cases skip there rather than fail. A default project ships keel's `agents` block, and its own apply_refactor refuses an edit to scripts/check_structure.py and to AGENT.md with exit 2 naming the rule and leaving the file's bytes and time alone, refuses the same way a spec that names its own gate, while an edit to a tracked .py under src/ applies. The copier answer `shell` sets `shell.enabled`: a fresh project's shell targets pass saying the switch is off, or kept, the shipped `shell.no_scripts` reason; declined, they say so and pass over a shell script, and kept, a shell script beside that reason is exit 14 naming the key, and with it null `make lint-sh` judges the script with the configured linter and is red naming the linter when none is installed. Under every `ci_pipeline` answer exactly the chosen CI adapters survive `_exclude`, at least one, and the update migration retires exactly the others; the one migration that retires an adapter, keep_edited_retired, is given config/project.json's adapter paths and marker, and the answer key with the one choice that names every adapter; and a generated project ships the chosen adapters, each running config/project.json ci_pipeline.steps in order.
+summary: A committed generated project refuses a bad message through its own subject matcher and passes its own subject history gate. `copier` renders keel's root template into a new project — the manifest is tailored to the answers and declares `structure.excluded_trees` as an empty mapping, the un-chosen frontend stack is pruned, CLAUDE.md->AGENTS.md symlinks are preserved, keel's own template meta-tests are pruned, and check_structure passes; an undeclared top-level directory reds the project until it is declared and labelled. A bare `subprocess.run` reds a generated project through check_X until it passes `env=build_child_env()`, and the project's helper passes an adapter's declared credential and no planted secret. A credentialed proxy (a `#` in the password included) fails the project's doc judge by name and never by value, while a `LANGUAGE=sr_RS:sr@latin` locale list does not, until `child_env.credentialed_values` names it, and a stale entry there reds the gate. A generated project carries keel's `work_naming` block and no plan doc, so check_Z is silent until the project writes one; a slice row that is not a slice id then reds the gate and a well-formed one does not. A generated project runs its own doc-drift tests green, every skip there a template-only test naming why, and a prose slice id planted in its CONTRIBUTING.md reds them, and so does a row dropped from its settings reference or from its feature catalogue; its README names no `make new`, and its `run-web` line names Astro and its port only for the astro stack and is absent with no frontend. A REST-only project collects and passes the gRPC judge test in its own check_venv tests, and its README's `.[dev]` comment names the gRPC packages only for a gRPC answer. Under every transport answer, and without the showcase, a generated project's e2e coverage gate and its scenarios pass with nothing skipped, and a grpc project whose exemption is dropped is red naming the method. A project with a frontend carries keel's `layers.frontend.journey` keys and passes its own frontend-suite contract tests statically; its fresh tree's `make test-fe` refuses with exit 2 naming the app and `make fe-install`, and its README Quickstart runs `make fe-install` and `make fe-browsers` before `make verify`; one without has no frontend keys, its wiring test skips with a reason, `make test-fe` exits 0 silently, and its Quickstart names neither target. Under every answer set, `make eval` in a committed generated project replays its shipped eval dataset, which uses every scorer, green twice with the same report bytes and leaves what git lists alone, and the README's delete advice no longer offers evals/. Under every answer set, `make trace` in a committed generated project writes the same passing matrix twice and leaves what git lists alone, and a requirement added to its spec with no test turns `make trace` and the project's own traceability gate test red naming it. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip. A generated project passes its exit gate file with nothing skipped and holds a current exit-code table; a script ending on `sys.exit(main())` fails the gate test naming its line, an enum member added without regenerating fails `make check-exit-codes`, and `make exit-codes` run twice writes the same guide. A default project ships scripts/launch.py and scripts/long_scripts.py with keel's `launcher` block, the `none` farm, the placeholder own-hosts twin and no local file; committed, its `make long-scripts` finds no recorded runs and exits 13, its launcher says its own `make verify` runs here limited on a shared host, a real launch runs here limited and records the run in an ignored file with one entry per key, a failing command is recorded as failed, and its own launcher tests pass with nothing skipped. A generated project's config-reads gate passes with nothing skipped, keel's rendered files reading config only through the loader or an allowlist entry; a direct read the project adds is red naming `make gate-baseline`, the real scripts/record_gate_baseline.py records it (a second run writes the same bytes, and a second rogue reader at the same `_commit` is refused, the file left), the gate then passes warning of it, and once `expiring_tier.expires` has passed it is red. A default project sets every config/project.json key scripts/config_loader.py declares, so resolving them writes no `[using default]` or `[not set]` line, and deleting each defaulted key writes exactly one `[using default]` line per key, sorted. A generated project's `make canary` is a stub, exit 2, that names the template checkout, and the canary's doer, its snapshot module and its workflow do not ship. Under both frontend answers a generated project carries a null `install_sources` block and its own install-source unit and wiring tests pass with nothing skipped. Committed, a default project's lockfile gate and toolchain gate pass with nothing skipped, and a `frontend_stack: none` project's lockfile gate skips saying it has no frontend app while its toolchain gate passes; both ship scripts/check_toolchain.py. Committed, a default project's committed-secrets gate passes with nothing skipped, and an untracked `.env.production` that gives a credential variable a value turns its first test red naming the file and the key, never the value; its `make secret-scan`, with no scanner recorded, is red with exit 11 naming `make secrets-install`. Its README Quickstart commits the project before `pre-commit install` and runs `make secrets-install` before `make verify`, under every frontend answer. A suite run inside a project generated a moment ago drops `secrets` from the caller's KEEL_REQUIRED_EXTRAS, because that project has run no `make secrets-install`, so its scanner cases skip there rather than fail. A default project ships keel's `agents` block, and its own apply_refactor refuses an edit to scripts/check_structure.py and to AGENTS.md with exit 2 naming the rule and leaving the file's bytes and time alone, refuses the same way a spec that names its own gate, while an edit to a tracked .py under src/ applies. The copier answer `shell` sets `shell.enabled`: a fresh project's shell targets pass saying the switch is off, or kept, the shipped `shell.no_scripts` reason; declined, they say so and pass over a shell script, and kept, a shell script beside that reason is exit 14 naming the key, and with it null `make lint-sh` judges the script with the configured linter and is red naming the linter when none is installed. Under every `ci_pipeline` answer exactly the chosen CI adapters survive `_exclude`, at least one, and the update migration retires exactly the others; the one migration that retires an adapter, keep_edited_retired, is given config/project.json's adapter paths and marker, and the answer key with the one choice that names every adapter; and a generated project ships the chosen adapters, each running config/project.json ci_pipeline.steps in order.
 """
 
 import ast
@@ -205,7 +205,7 @@ def test_generated_project_is_tailored_and_valid(stack, tmp_path, generate):
         other = "astro" if stack == "react-vite" else "react-vite"
         assert not (dest / "src" / "frontend" / other).exists()  # un-chosen pruned
 
-    # 2. CLAUDE.md -> AGENT.md symlinks are preserved (check_I depends on it)
+    # 2. CLAUDE.md -> AGENTS.md symlinks are preserved (check_I depends on it)
     assert (dest / "tests" / "CLAUDE.md").is_symlink()
 
     # 3. copier recorded the answers so `copier update` works later
@@ -457,9 +457,9 @@ def test_generated_project_ships_the_playbooks_directory_and_its_config(
 
     folder = dest / "playbooks"
     assert (folder / "README.md").is_file()
-    assert (folder / "AGENT.md").is_file()
+    assert (folder / "AGENTS.md").is_file()
     assert (folder / "CLAUDE.md").is_symlink()
-    assert os.readlink(str(folder / "CLAUDE.md")) == "AGENT.md"
+    assert os.readlink(str(folder / "CLAUDE.md")) == "AGENTS.md"
     assert not (folder / "playbooks.lock.json").exists()
     block = json.loads((dest / "config" / "project.json").read_text())[
         "playbook_copies"
@@ -1329,10 +1329,10 @@ def _test_gate(project):
 
 
 def _label_dir(path, slug):
-    """Label a directory the way check_A and check_I hold it: README.md and AGENT.md
-    with full frontmatter (unique ids), and CLAUDE.md as a symlink to AGENT.md."""
+    """Label a directory the way check_A and check_I hold it: README.md and AGENTS.md
+    with full frontmatter (unique ids), and CLAUDE.md as a symlink to AGENTS.md."""
     path.mkdir(parents=True, exist_ok=True)
-    for name, kind in (("README.md", "readme"), ("AGENT.md", "rules")):
+    for name, kind in (("README.md", "readme"), ("AGENTS.md", "rules")):
         (path / name).write_text(
             "---\n"
             "schema: keel-doc/1\n"
@@ -1351,7 +1351,7 @@ def _label_dir(path, slug):
             "# %s\n" % (slug, kind, kind, slug, kind, slug),
             encoding="utf-8",
         )
-    os.symlink("AGENT.md", str(path / "CLAUDE.md"))
+    os.symlink("AGENTS.md", str(path / "CLAUDE.md"))
 
 
 def test_an_undeclared_top_level_directory_reds_a_generated_project_until_declared_and_labelled(
@@ -2389,7 +2389,7 @@ def test_following_src_apps_delete_advice_leaves_a_green_gate(tmp_path, generate
     """src/app/README.md tells a client-server project to delete the composition
     root. Doing exactly that must leave the structure gate and `make smoke` green:
     the README names the manifest edits (layers.app null, smoke declared empty,
-    run kept out of the effect sweep) that go with the deletion, src/app/AGENT.md
+    run kept out of the effect sweep) that go with the deletion, src/app/AGENTS.md
     names the same three. Both name docs/README.md's directory rows to remove,
     and this test applies those edits from the README's own words."""
     dest = tmp_path / "proj"
@@ -2401,7 +2401,7 @@ def test_following_src_apps_delete_advice_leaves_a_green_gate(tmp_path, generate
     )
     # The agent rules give the same advice, and an agent reads those first: a
     # bare "delete this dir" there turns the gate red when followed.
-    rules = (dest / "src" / "app" / "AGENT.md").read_text(encoding="utf-8")
+    rules = (dest / "src" / "app" / "AGENTS.md").read_text(encoding="utf-8")
     for named in (
         "layers.app",
         "empty_test_selections",
@@ -2409,7 +2409,7 @@ def test_following_src_apps_delete_advice_leaves_a_green_gate(tmp_path, generate
         "docs/README.md",
     ):
         assert named in advice.group(1), (named, advice.group(1))
-        assert named in rules, ("src/app/AGENT.md", named)
+        assert named in rules, ("src/app/AGENTS.md", named)
 
     shutil.rmtree(str(dest / "src" / "app"))
     _remove_document_index_rows(dest, "src/app")
@@ -2844,7 +2844,7 @@ def test_a_generated_project_ships_the_adapters_its_answer_chose(
 def _tree_bytes(root):
     """Every path under *root*, relative -> bytes (or the symlink's target).
 
-    Symlinks are read as links, never followed: keel ships CLAUDE.md -> AGENT.md
+    Symlinks are read as links, never followed: keel ships CLAUDE.md -> AGENTS.md
     symlinks (`_preserve_symlinks`), and comparing their TARGETS would call two
     trees identical even if one had turned a link into a regular file.
     """
@@ -4425,7 +4425,7 @@ def test_a_generated_project_refuses_an_agent_edit_to_its_judge_on_arrival(
     ran = []
     for rel, rule, edit in (
         ("scripts/check_structure.py", "agents.protected_paths.scripts", _title_edit),
-        ("AGENT.md", "agents.protected_names.AGENT.md", _title_edit),
+        ("AGENTS.md", "agents.protected_names.AGENTS.md", _title_edit),
         (
             "src/frontend/react-vite/src/App.test.tsx",
             "agents.protected_names.*.test.*",

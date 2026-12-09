@@ -316,7 +316,7 @@ def test_frontmatter_keys_is_none_without_a_closed_block(text, expected):
     "top, name, fm, governed",
     [
         ("", "README.md", None, True),
-        ("src", "AGENT.md", None, True),
+        ("src", "AGENTS.md", None, True),
         ("a/b", "CLAUDE.md", None, True),
         ("docs", "any.md", None, True),
         ("test-docs", "any.md", {}, True),

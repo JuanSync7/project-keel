@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 title: run_app — run the composition root config/project.json declares
-summary: `make run` runs this. It reads config/project.json `layers.app` and runs that module as `__main__` with the arguments it was given, so the entrypoint lives in the manifest scripts/check_structure.py check_H validates, not in the Makefile. An absent or null `layers.app` exits 2 with a message saying which, and the module's own exit code comes back unchanged. A first argument `-h`/`--help` describes this runner and runs nothing (scripts/AGENT.md); the app's own arguments go after `--` when the first of them would otherwise be read here. It writes nothing and starts no process.
+summary: `make run` runs this. It reads config/project.json `layers.app` and runs that module as `__main__` with the arguments it was given, so the entrypoint lives in the manifest scripts/check_structure.py check_H validates, not in the Makefile. An absent or null `layers.app` exits 2 with a message saying which, and the module's own exit code comes back unchanged. A first argument `-h`/`--help` describes this runner and runs nothing (scripts/AGENTS.md); the app's own arguments go after `--` when the first of them would otherwise be read here. It writes nothing and starts no process.
 
 What `layers.app` must hold is decided once, by check_structure.composition_root,
 which check_H also applies, so the gate and this runner cannot disagree about

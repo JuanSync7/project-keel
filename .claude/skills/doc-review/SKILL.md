@@ -52,7 +52,7 @@ prose written from scratch.
 ## Rules
 - Default to dry-run; only pass `--execute` after the preview is reviewed.
 - Never bypass the doer with a raw edit — the gate is the definition of done
-  (root `AGENT.md`; CONVENTIONS §17).
+  (root `AGENTS.md`; CONVENTIONS §17).
 - Pick the model with `--model <name>` from the `models/` registry; never name a
   provider here. If no model is available the doer says so and exits 0.
 - What the gate already fails on (a dead link, a roster that names a missing

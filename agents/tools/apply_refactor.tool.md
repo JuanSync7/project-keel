@@ -66,7 +66,7 @@ are mutually exclusive. Both agents keep their existing argument sets.
   on red; inspect any restore failure before another run.
 - NOT to decide *which* edit to make (that is the agent's model step) and NOT to
   gate without editing (that is `run_make_target`).
-- NOT for editing a check, a test, the Makefile, config, an ADR or an AGENT.md:
+- NOT for editing a check, a test, the Makefile, config, an ADR or an AGENTS.md:
   those are refused; propose the change to their owner instead (R-AGT-33).
 - NOT for creating a file, or editing one git does not track (git's own state,
   `.venv`, `node_modules`, an ignored file): those are refused; a person adds a

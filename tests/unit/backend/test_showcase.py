@@ -276,7 +276,7 @@ def test_features_are_nonempty_and_curated():
 def test_principles_cover_the_agent_rules_gap_and_link_out():
     principles = _sc().principles()
     slugs = [p.slug for p in principles]
-    # The biggest documented gap — the AGENT.md/CLAUDE.md mechanism — is covered.
+    # The biggest documented gap — the AGENTS.md/CLAUDE.md mechanism — is covered.
     assert "agent-rules" in slugs
     # Every principle is well-formed and points at its source section to read.
     assert all(p.title and p.essence and p.detail and p.links for p in principles)

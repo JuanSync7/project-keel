@@ -45,9 +45,9 @@ _PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 _HEX = re.compile(r"[0-9a-fA-F]{64}")
 _HELP_WORDS = ("--help", "-h")
 # The copies directory's own files besides the lock and the CLAUDE.md link
-# (_is_label_link): check_B requires a README.md and an AGENT.md in a directory.
+# (_is_label_link): check_B requires a README.md and an AGENTS.md in a directory.
 # A fixed fact of the template, not a project choice, so it is no config key.
-_LABEL_FILES = ("README.md", "AGENT.md")
+_LABEL_FILES = ("README.md", "AGENTS.md")
 
 
 class CopyRefused(ValueError):
@@ -686,7 +686,7 @@ def inventory(*, root: Path, copies_dir: str, lock_path: str) -> Inventory:
     """Hold every file and link under *copies_dir* to the lock, with no pin needed.
 
     A file or link is a finding unless the lock records it, it is the lock, it is a
-    README.md or AGENT.md, or it is the CLAUDE.md label link; any name or suffix
+    README.md or AGENTS.md, or it is the CLAUDE.md label link; any name or suffix
     is judged the same. A recorded path under a folder check_X's walk leaves
     out (check_structure.spawn_left_out_folder) is a finding, and so is a lock that cannot be read. A tree with
     no lock records nothing, so only its own files pass.
@@ -761,12 +761,12 @@ def _check_pin(
 
 def _is_label_link(child: Path) -> bool:
     """The one link the copies directory may hold: its CLAUDE.md label, which
-    check_B and check_I require to be a symlink to the sibling AGENT.md. Any
+    check_B and check_I require to be a symlink to the sibling AGENTS.md. Any
     other target, and any other link, is a playbook folder to the check."""
     return (
         child.name == "CLAUDE.md"
         and child.is_symlink()
-        and os.readlink(child) == "AGENT.md"
+        and os.readlink(child) == "AGENTS.md"
     )
 
 

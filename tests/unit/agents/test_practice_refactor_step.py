@@ -23,7 +23,7 @@ pytestmark = pytest.mark.unit
 def test_rules_name_every_public_symbol():
     from agents import practice_refactor
 
-    rules = (_ROOT / "agents/practice_refactor/AGENT.md").read_text(encoding="utf-8")
+    rules = (_ROOT / "agents/practice_refactor/AGENTS.md").read_text(encoding="utf-8")
     assert practice_refactor.__all__
     assert all(f"`{name}`" in rules for name in practice_refactor.__all__)
 

@@ -293,7 +293,7 @@ def collect(root):
             continue
         full = os.path.join(root, relpath)
         if os.path.islink(full):
-            continue  # CLAUDE.md -> AGENT.md: the target carries the date
+            continue  # CLAUDE.md -> AGENTS.md: the target carries the date
         updated = _frontmatter_updated(full)
         if updated is None:
             continue

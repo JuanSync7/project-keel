@@ -24,7 +24,7 @@ check_Q reads them. These sources never ship into a generated project.
 `config/project.json` `changelog_fragments.categories` orders the `added`,
 `changed`, `fixed` and `security` folders. Its `unsectioned` value names
 `general`, for bullets above the first category. Governance files named
-`README.md`, `AGENT.md` or `CLAUDE.md` are never entries.
+`README.md`, `AGENTS.md` or `CLAUDE.md` are never entries.
 
 Name an entry `<order>-<identity>.part`: a positive six-digit order, a hyphen,
 and 32 lowercase hexadecimal UUID digits, followed by the suffix configured

@@ -23,7 +23,7 @@ sandbox, and says so.
 
 ## Context
 
-`tests/AGENT.md` said that a unit test touches no network, disk or process,
+`tests/AGENTS.md` said that a unit test touches no network, disk or process,
 and nothing in the suite refused one that did. A unit test that reaches a live
 database changes it, and nothing stops it. keel ships its `tests/` scaffolding into every generated project,
 so a guard keel lacks, every generated project lacks too.

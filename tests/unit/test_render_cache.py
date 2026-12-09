@@ -34,8 +34,8 @@ class _Renderer:
         (dest / "answers.json").write_text(
             json.dumps(answers, sort_keys=True), encoding="utf-8"
         )
-        (dest / "AGENT.md").write_text("rules\n", encoding="utf-8")
-        os.symlink("AGENT.md", str(dest / "CLAUDE.md"))
+        (dest / "AGENTS.md").write_text("rules\n", encoding="utf-8")
+        os.symlink("AGENTS.md", str(dest / "CLAUDE.md"))
         script = dest / "docs" / "run.sh"
         script.write_text("#!/bin/sh\n", encoding="utf-8")
         script.chmod(0o750)
@@ -80,7 +80,7 @@ def test_a_copy_is_the_renders_bytes_links_and_modes(cache, tmp_path):
     copy = made.copy_into(tmp_path / "copy", {"name": "x"}, _DAY)
     assert copy == tmp_path / "copy"
     assert (copy / "CLAUDE.md").is_symlink()
-    assert os.readlink(str(copy / "CLAUDE.md")) == "AGENT.md"
+    assert os.readlink(str(copy / "CLAUDE.md")) == "AGENTS.md"
     assert _modes(copy) == _modes(fresh)
     assert (copy / "answers.json").read_bytes() == (fresh / "answers.json").read_bytes()
 

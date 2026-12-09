@@ -52,7 +52,7 @@ __all__ = [
 # not be refused over a root README.md that holds a conflict hunk on their
 # behalf, since they open it only if the walk finds it.
 PROJECT_PATHS_NOT_READ = (
-    ("AGENT.md", "a label-file basename the governed-document rule compares"),
+    ("AGENTS.md", "a label-file basename the governed-document rule compares"),
     ("CLAUDE.md", "a label-file basename the governed-document rule compares"),
     ("README.md", "a label-file basename the governed-document rule compares"),
 )
@@ -375,12 +375,12 @@ def quoted_top_level_keys(text: str, key: str) -> List[str]:
 def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
     """True when check_A judges the file *name* under the top-level directory
     *top* ("" at the root; the first segment of its relative path otherwise):
-    a README.md, AGENT.md or CLAUDE.md anywhere, any `.md` under docs/ or
+    a README.md, AGENTS.md or CLAUDE.md anywhere, any `.md` under docs/ or
     test-docs/, an `agents/` tool spec, and any other `.md` or `.md.jinja`
     whose frontmatter *fm* (None when it has no closed block) says `kind: doc`
     or carries a `form` key. The one place the rule is written: check_A and the
     stamp writer both ask it. Pure."""
-    if name in ("README.md", "AGENT.md", "CLAUDE.md"):
+    if name in ("README.md", "AGENTS.md", "CLAUDE.md"):
         return True
     if top in ("docs", "test-docs") and name.endswith(".md"):
         return True

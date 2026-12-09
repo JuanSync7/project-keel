@@ -19,7 +19,7 @@ canonical: true
 
 Code in this repo is produced by **bounded, gated loops**, not one-shot edits.
 Any agent working here follows them by default — the imperative form lives in the
-root [`AGENT.md`](../../AGENT.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §17,
+root [`AGENTS.md`](../../AGENTS.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §17,
 so an LLM reads the rules before it touches a file and doesn't need them
 re-explained each session.
 
@@ -295,7 +295,7 @@ Drive new or changed `src/` behavior from its test:
 
 1. **Red** — write or extend the mirror unit test
    (`src/<pkg>/<mod>.py` → `tests/unit/<pkg>/test_<mod>.py`, see
-   [`tests/AGENT.md`](../../tests/AGENT.md)) until it **fails for the right
+   [`tests/AGENTS.md`](../../tests/AGENTS.md)) until it **fails for the right
    reason**. The failure proves the test can detect the behavior's absence.
 2. **Green** — write the smallest change that makes it pass. Resist building more
    than the test demands.
@@ -506,7 +506,7 @@ stale case's detail names the new prompt hash. One pass:
 
 ## See also
 
-- Root [`AGENT.md`](../../AGENT.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §17 — the rules in imperative form.
+- Root [`AGENTS.md`](../../AGENTS.md) and [`CONVENTIONS.md`](../../CONVENTIONS.md) §17 — the rules in imperative form.
 - [agent-runtimes.md](agent-runtimes.md) — the executable analog: a loop as a `Plan` on a `Runtime`.
 - [deterministic-checks.md](deterministic-checks.md) — what each gate proves (and doesn't).
-- [`tests/AGENT.md`](../../tests/AGENT.md) — the test-mirror and tier rules these loops rely on.
+- [`tests/AGENTS.md`](../../tests/AGENTS.md) — the test-mirror and tier rules these loops rely on.

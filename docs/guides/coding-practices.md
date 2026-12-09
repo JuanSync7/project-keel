@@ -241,7 +241,7 @@ before any write, so a dry run is refused too. Three layers hold it:
   repo-relative path to its reason and covers everything under it (the checks
   in `scripts/`, `tests/`, `config/`, `docs/adr/`, `agents/` and more);
   `agents.protected_names` maps a file name, or a glob over one, to its reason
-  and covers each name it matches in any directory (`Makefile`, `AGENT.md`,
+  and covers each name it matches in any directory (`Makefile`, `AGENTS.md`,
   `CLAUDE.md`, `.gitignore`, the frontend tool configs, `*.test.*` and
   `*.spec.*`); `agents.editable_names` carves a name back out of a protected
   directory (`README.md`, so a roster row stays fixable; which READMEs are

@@ -253,7 +253,7 @@ failure so the reader can rerun it by hand.
 
 ## 5. How a code agent works here
 
-The process rules live in the root `AGENT.md`; these are the code-level habits
+The process rules live in the root `AGENTS.md`; these are the code-level habits
 that go with them, for any agent (or person) writing Python in this repo:
 
 1. **Read the neighborhood first.** Match the idioms of the file you are in —

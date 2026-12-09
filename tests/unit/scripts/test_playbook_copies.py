@@ -1258,10 +1258,10 @@ def test_cli_subcommand_help_needs_no_other_argument(command, capsys):
     assert "--copies-dir" in capsys.readouterr().out
 
 
-def label_files(example, target="AGENT.md"):
+def label_files(example, target="AGENTS.md"):
     folder = example.root / example.copies_dir
     (folder / "README.md").write_text("labels\n", encoding="utf-8")
-    (folder / "AGENT.md").write_text("rules\n", encoding="utf-8")
+    (folder / "AGENTS.md").write_text("rules\n", encoding="utf-8")
     (folder / "CLAUDE.md").symlink_to(target)
     return folder
 
@@ -1284,7 +1284,7 @@ def test_check_reports_a_claude_link_that_does_not_point_at_agent_md(example, ta
 def test_check_reports_any_other_symlink_in_the_copies_directory(example):
     example.sync()
     folder = label_files(example)
-    (folder / "NOTES.md").symlink_to("AGENT.md")
+    (folder / "NOTES.md").symlink_to("AGENTS.md")
     result = example.check()
     finding(result, "NOTES.md")
     assert not any("'CLAUDE.md'" in item for item in result.problems)

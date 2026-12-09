@@ -92,7 +92,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
 
 **Purpose.** The core enforcer of `CONVENTIONS.md`. Checks A–Z:
 
-- **A. Frontmatter** — every `README.md` / `AGENT.md` / `CLAUDE.md`, `docs/**`,
+- **A. Frontmatter** — every `README.md` / `AGENTS.md` / `CLAUDE.md`, `docs/**`,
   `test-docs/**` markdown, and `agents/**/*.tool.md` has the required keys with
   valid `kind` / `layer` / `status` / `visibility`; `id` is unique; a path-like
   `canonical` resolves; `deprecated` and `superseded` both require
@@ -199,7 +199,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   one error naming `layers.app.path` or `layers.app.module`. `null` declares no
   composition root, and an absent key is silent until `copier update` brings it.
 - **I. Agent-rules symlink** — every `CLAUDE.md` is a symlink to its sibling
-  `AGENT.md`, and every `AGENT.md` has that sibling (§5).
+  `AGENTS.md`, and every `AGENTS.md` has that sibling (§5).
 - **J. Owned-exception boundary** — in `src`/`models`/`runtimes`/`agents`, no
   `raise` of an exception type imported from a foreign (non-local, non-stdlib)
   module; wrap it in an owned error or waive with `# practice-ok: <reason>` (§18).
@@ -331,7 +331,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `Member` (each cell a backticked path relative to the README's directory,
   directories with a trailing `/`), every member appears exactly once and
   nothing that is not a member appears (labels and packaging — `README.md`,
-  `AGENT.md`, `CLAUDE.md`, `__init__.py`, `__pycache__` — hidden entries,
+  `AGENTS.md`, `CLAUDE.md`, `__init__.py`, `__pycache__` — hidden entries,
   ignored dirs and `.jinja` twins are not members), and a `Not for` column exists with every
   cell filled. The list, not the heading, is the switch: a listed README
   without the heading errors, and so does a README carrying the heading that
@@ -366,16 +366,16 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   registry.
 - **U. Policy documents are reachable** — a practice whose mechanism IS a
   document (`doc:<path>` in `enforced_by`) must name that document within one
-  hop of the root `AGENT.md`: named there, or named in a document named there.
+  hop of the root `AGENTS.md`: named there, or named in a document named there.
   `check_T` proves the path exists; existing is not the same as being found, and
   a rule nobody reads is unenforceable in principle. One hop rather than direct,
-  because `AGENT.md` is a rules file and not an index: an agent told to open
+  because `AGENTS.md` is a rules file and not an index: an agent told to open
   `python-style.md` is handed whatever that points at. Two hops is a treasure
   hunt, not discoverability. References count whether written as a Markdown link
   or as a plain path, and inline code counts because a backticked path is how
   this repository names a document; fenced code does not, being an illustration.
   A `doc:` path absent from the tree is `check_T`'s finding and is not reported
-  twice here. Silent without a practices registry or without a root `AGENT.md`.
+  twice here. Silent without a practices registry or without a root `AGENTS.md`.
   A non-list `enforced_by` is left to check_T's list finding. Non-string ids
   and references give grammar findings; a run reports each shared fault once.
   The live instance this closed: `docs/guides/doc-style.md` shipped as the
@@ -551,7 +551,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `config/project.json` `adr`: `project_dir` (`docs/adr`), `template_dir`
   (`docs/adr/keel`), `template_prefix` (`K-`) and `number_digits` (`4`).
   The check reads every `.md` file directly in each space except
-  `README.md`, `AGENT.md` and `CLAUDE.md`. It errors on a project-space ADR
+  `README.md`, `AGENTS.md` and `CLAUDE.md`. It errors on a project-space ADR
   named with the template prefix (the message names the template space), on
   one that is not `NNNN-<slug>.md`, on a template-space ADR that is not
   `K-NNNN-<slug>.md` (the message names the project space as where it

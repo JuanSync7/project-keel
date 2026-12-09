@@ -54,6 +54,6 @@ The user wants an *existing* codebase brought toward one **named** practice from
   and gates each one).
 - Default to dry-run; only pass `--execute` after the preview is reviewed.
 - Never bypass the doer with a raw edit — the gate is the definition of done
-  (root `AGENT.md`; CONVENTIONS §17).
+  (root `AGENTS.md`; CONVENTIONS §17).
 - Pick the model with `--model <name>` from the `models/` registry; never name a
   provider here (the doer stays vendor-agnostic).

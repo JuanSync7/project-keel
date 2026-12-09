@@ -26,7 +26,7 @@ its `- NOT` line (`check_F`), every `##`-annotated target is in `make help`
 one membership (`check_R`) — and
 `scripts/jobs/review_docs.py` proves that `updated:` is not a lie. This guide is
 itself held to that standard: `check_U` fails the build if it stops being named
-within one hop of the root `AGENT.md` (named there, or in a document named
+within one hop of the root `AGENTS.md` (named there, or in a document named
 there), because a style guide nobody is pointed at governs nothing. Everything else
 on this page is what those checks cannot decide and a reviewer, human or
 agent, holds you to. Where a rule below is gated, the gate is named; where
@@ -52,7 +52,7 @@ paragraph, and it does not do a sibling's job:
 | `kind` | Its job | Not its job |
 |---|---|---|
 | `readme` | orient: what is here, what each member is for, what it is *not* for | teach a procedure (a guide) or record a decision (an ADR) |
-| `rules` (`AGENT.md`) | the imperatives an agent follows in this directory | explain why at length (link the rule that does) |
+| `rules` (`AGENTS.md`) | the imperatives an agent follows in this directory | explain why at length (link the rule that does) |
 | `doc` | a living document whose purpose is declared by `form` | record an immutable decision (an ADR) |
 | `adr` | one decision, its context, its alternatives, at one moment — immutable once accepted | a living catalogue (supersede it; never edit the decision) |
 | `design` | a bounded-convergence record: status table, passes, decisions, corrections | ship to a generated project (keel-only design records are pruned) |

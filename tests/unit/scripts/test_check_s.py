@@ -126,7 +126,7 @@ def test_members_are_computed_from_a_directory_listing():
     directories are not members; a directory member carries a slash."""
     listing = [
         "README.md",
-        "AGENT.md",
+        "AGENTS.md",
         "CLAUDE.md",
         "__init__.py",
         "__pycache__",

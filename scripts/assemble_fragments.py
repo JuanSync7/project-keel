@@ -69,7 +69,7 @@ _CHANGELOG_KEYS = (
     ("changelog_fragments", "categories"),
     ("changelog_fragments", "unsectioned"),
 )
-_GOVERNANCE = {"README.md", "AGENT.md", "CLAUDE.md"}
+_GOVERNANCE = {"README.md", "AGENTS.md", "CLAUDE.md"}
 
 
 class FragmentError(ValueError):

@@ -2,7 +2,7 @@
 title: Integration — a document stamped by the template updates into a project that edited it
 kind: tests
 layer: n/a
-summary: The placement claim behind the frontmatter `schema:` stamp, measured against the REAL template. A toy is generated from a clone of keel whose root AGENT.md carries no stamp (the clone is stripped first, so the test keeps measuring the transition from an unstamped template after the template itself is stamped), the project edits that document's body and commits it on a later day than it was generated, and the template then adds `schema: keel-doc/1` as the first frontmatter key and moves `updated:`. A real `copier update --trust --defaults --vcs-ref HEAD` must exit 0, leave nothing unmerged and no conflict marker, keep the project's body edit, and put the stamp on line 2. A project that also edited the document's first key meets the stamp inserted directly above it: that is one hunk the resolver does not take, so the update exits 0, names the document on stderr, leaves it unmerged with the project's key and the stamp on the two sides of the markers, and merges no stamp. The document is the shipped one whose `updated:` sits nearest the top of its frontmatter (key order is not fixed), because a stamp inserted near that line is the case most likely to merge its hunk with the stamp-line hunk and leave the file conflicted for scripts/jobs/resolve_stamp_conflicts.py, which resolves only a one-line hunk. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: The placement claim behind the frontmatter `schema:` stamp, measured against the REAL template. A toy is generated from a clone of keel whose root AGENTS.md carries no stamp (the clone is stripped first, so the test keeps measuring the transition from an unstamped template after the template itself is stamped), the project edits that document's body and commits it on a later day than it was generated, and the template then adds `schema: keel-doc/1` as the first frontmatter key and moves `updated:`. A real `copier update --trust --defaults --vcs-ref HEAD` must exit 0, leave nothing unmerged and no conflict marker, keep the project's body edit, and put the stamp on line 2. A project that also edited the document's first key meets the stamp inserted directly above it: that is one hunk the resolver does not take, so the update exits 0, names the document on stderr, leaves it unmerged with the project's key and the stamp on the two sides of the markers, and merges no stamp. The document is the shipped one whose `updated:` sits nearest the top of its frontmatter (key order is not fixed), because a stamp inserted near that line is the case most likely to merge its hunk with the stamp-line hunk and leave the file conflicted for scripts/jobs/resolve_stamp_conflicts.py, which resolves only a one-line hunk. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
 """
 
 import os
@@ -43,7 +43,7 @@ _OPEN = "<" * 7
 # The shipped document whose `updated:` is nearest the top of its frontmatter
 # (line 10 of 187 documents measured), so the inserted line and the moved stamp
 # sit as close together as any shipped document puts them.
-_DOC = "AGENT.md"
+_DOC = "AGENTS.md"
 
 
 def _git(cwd, *argv):

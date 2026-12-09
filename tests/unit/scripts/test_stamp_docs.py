@@ -131,12 +131,12 @@ def test_the_twin_of_a_governed_document_is_stamped_with_it(tmp_path):
 
 
 def test_a_link_and_its_target_are_one_document_and_the_link_stays_a_link(tmp_path):
-    target = _write(tmp_path, "AGENT.md", _FM)
-    os.symlink("AGENT.md", str(tmp_path / "CLAUDE.md"))
+    target = _write(tmp_path, "AGENTS.md", _FM)
+    os.symlink("AGENTS.md", str(tmp_path / "CLAUDE.md"))
 
     assert _run(tmp_path) == ExitCode.OK
 
-    assert os.readlink(str(tmp_path / "CLAUDE.md")) == "AGENT.md"
+    assert os.readlink(str(tmp_path / "CLAUDE.md")) == "AGENTS.md"
     assert target.read_text(encoding="utf-8").count(LINE) == 1
 
 
@@ -251,7 +251,7 @@ def test_the_run_stamps_exactly_the_documents_check_a_judges(tmp_path, monkeypat
     monkeypatch.setattr(cs, "GOVERNED", [])
     for rel in (
         "README.md",
-        "AGENT.md",
+        "AGENTS.md",
         "docs/a.md",
         "docs/sub/b.md",
         "test-docs/c.md",
@@ -263,7 +263,7 @@ def test_the_run_stamps_exactly_the_documents_check_a_judges(tmp_path, monkeypat
         _write(tmp_path, rel, _FM)
     _write(tmp_path, "src/page.md", _FM.replace("kind: rules", "kind: doc"))
     _write(tmp_path, "src/form.md", _FM.replace("kind: rules", "form: guide"))
-    os.symlink("AGENT.md", str(tmp_path / "CLAUDE.md"))
+    os.symlink("AGENTS.md", str(tmp_path / "CLAUDE.md"))
 
     cs.check_A()
     judged = {os.path.realpath(str(tmp_path / rel)) for rel, _k, _o in cs.GOVERNED}

@@ -214,6 +214,6 @@ def test_deep_practice_members_already_render_without_a_traceback(reader, member
     if reader == "T":
         errs = cs._mechanism_findings(reg, set(), set(), set(), lambda _: None)
     else:
-        errs = cs._policy_reachability_findings(reg, {"AGENT.md": "", "d.md": ""})
+        errs = cs._policy_reachability_findings(reg, {"AGENTS.md": "", "d.md": ""})
     assert len(errs) <= 1, errs
     assert all("config/practices.json" in err for err in errs), errs

@@ -204,19 +204,19 @@ PRINCIPLES: tuple[Principle, ...] = (
     Principle(
         slug="agent-rules",
         title="One rule source, for humans and agents",
-        essence="`AGENT.md` is the canonical, vendor-neutral rules file; "
+        essence="`AGENTS.md` is the canonical, vendor-neutral rules file; "
         "`CLAUDE.md` is a symlink to it.",
         detail=(
-            "Every directory's rules live in `AGENT.md`, and `CLAUDE.md` is just "
+            "Every directory's rules live in `AGENTS.md`, and `CLAUDE.md` is just "
             "a symlink to its sibling — so Claude Code and any other agent tool "
-            "read exactly the rules a human does. You edit `AGENT.md`, never the "
+            "read exactly the rules a human does. You edit `AGENTS.md`, never the "
             "symlink; rules cascade from the root and a more specific directory "
             "overrides where it is stricter. The symlink is gate-checked, so the "
             "two cannot drift."
         ),
         links=(
             Link(
-                "AGENT.md is canonical",
+                "AGENTS.md is canonical",
                 "conventions#agent-rules-file-agent-md-is-canonical-claude-md-is-a-symlink",
             ),
         ),
@@ -257,7 +257,7 @@ PRINCIPLES: tuple[Principle, ...] = (
             "automation in `scripts/`, agent brains in `agents/` — each with an "
             "explicit boundary on what it must not hold. A new top-level directory "
             "is not finished until it is in the table or declared in "
-            "`config/project.json`, and carries a `README.md` and an `AGENT.md` "
+            "`config/project.json`, and carries a `README.md` and an `AGENTS.md` "
             "with valid frontmatter, which is how the tree stays self-describing."
         ),
         links=(Link("Directory taxonomy", "conventions#2-directory-taxonomy"),),

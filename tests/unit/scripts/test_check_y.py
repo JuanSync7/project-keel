@@ -64,7 +64,7 @@ def repo(tmp_path, monkeypatch):
     _adr(root / "docs/adr/keel/K-0001-theirs.md", "ADR-K-0001: Theirs")
     # Labels and non-.md files are not ADRs: never judged.
     for d in ("docs/adr", "docs/adr/keel"):
-        for name in ("README.md", "AGENT.md", "CLAUDE.md"):
+        for name in ("README.md", "AGENTS.md", "CLAUDE.md"):
             (root / d / name).write_text("# label\n", encoding="utf-8")
         (root / d / "notes.txt").write_text("not an adr\n", encoding="utf-8")
     _isolate(monkeypatch, root)

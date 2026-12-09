@@ -391,13 +391,13 @@ def _case_adr(root):
 
 
 def _case_agent_md(root):
-    _plant(root, "AGENT.md")
-    return _edit("AGENT.md"), "agents.protected_names.AGENT.md"
+    _plant(root, "AGENTS.md")
+    return _edit("AGENTS.md"), "agents.protected_names.AGENTS.md"
 
 
 def _case_claude_symlink(root):
-    _plant(root, "AGENT.md")
-    os.symlink("AGENT.md", str(root / "CLAUDE.md"))
+    _plant(root, "AGENTS.md")
+    os.symlink("AGENTS.md", str(root / "CLAUDE.md"))
     return _edit("CLAUDE.md"), "agents.protected_names.CLAUDE.md"
 
 
@@ -814,7 +814,7 @@ _UNUSABLE = {
         "agents.protected_paths",
     ),
     "blank-reason": (
-        _broken(lambda a: a["protected_names"].update({"AGENT.md": " "})),
+        _broken(lambda a: a["protected_names"].update({"AGENTS.md": " "})),
         "agents.protected_names",
     ),
     "parent-part-key": (

@@ -320,7 +320,7 @@ def plan_edits(
         resolved = os.path.relpath(real_path, real_root)
         path = os.path.join(root, resolved)
         # Judged as written and again after resolving links, and both must
-        # pass: CLAUDE.md is a symlink to AGENT.md, so a link is how an
+        # pass: CLAUDE.md is a symlink to AGENTS.md, so a link is how an
         # editable name reaches a protected file. Before the existence check,
         # so a new file under a protected directory names its rule.
         _refuse_protected(i, rel, written.parts, policy)

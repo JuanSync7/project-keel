@@ -89,7 +89,7 @@ def test_tensor_without_shape_warns(repo):
 
 
 def test_copied_agent_rules_fail(repo):
-    _write(repo, "AGENT.md", "# Rules\n")
+    _write(repo, "AGENTS.md", "# Rules\n")
     _write(repo, "CLAUDE.md", "# Copied rules\n")
     cs.check_I()
     assert len(cs.errors) == 1 and "must be a symlink" in cs.errors[0], cs.errors
@@ -143,7 +143,7 @@ def test_unreachable_policy_fails(repo):
             {"practices": [{"id": "fault", "enforced_by": ["doc:docs/policy.md"]}]}
         ),
     )
-    _write(repo, "AGENT.md", "# Rules\n")
+    _write(repo, "AGENTS.md", "# Rules\n")
     _write(repo, "docs/policy.md", "# Unreachable policy\n")
     cs.check_U()
     assert len(cs.errors) == 1 and "docs/policy.md" in cs.errors[0], cs.errors

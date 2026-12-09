@@ -6,7 +6,7 @@ summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxon
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
 Checks:
-  A. Frontmatter validity on README.md / AGENT.md / CLAUDE.md, docs/**,
+  A. Frontmatter validity on README.md / AGENTS.md / CLAUDE.md, docs/**,
      test-docs/** *.md, and agents/**/*.tool.md; a 'deprecated' or
      'superseded' document names its successor in superseded_by; every
      kind: doc Markdown source or twin carries form from FORMS, other kinds
@@ -43,7 +43,7 @@ Checks:
      WARNs (CONVENTIONS section 15).
      An optional 'runtimes' block is validated the same way (section 16)
   I. Agent-rules symlink (ERR): every CLAUDE.md is a symlink to its sibling
-     AGENT.md, and every AGENT.md has that sibling (CONVENTIONS section 5)
+     AGENTS.md, and every AGENTS.md has that sibling (CONVENTIONS section 5)
   J. No third-party exception leaks across a library boundary (ERR): a raise of
      an exception TYPE imported from a foreign (non-local, non-stdlib) module
      (coding-practices; owned-exception-boundary in config/practices.json)
@@ -101,7 +101,7 @@ Checks:
      `enforced_by` names a check letter, script, test, make target or guide
      section that exists (a closed grammar; ruff/mypy codes are accepted)
   U. Policy documents are reachable (ERR): a practice enforced BY a document
-     must sit within one hop of the root AGENT.md -- named there, or named in
+     must sit within one hop of the root AGENTS.md -- named there, or named in
      a document named there. A rule nobody reads is unenforceable in principle
   V. Writers declare their second run (ERR): a module that writes to the
      filesystem says `effect: writes` in its header and says what re-running
@@ -247,7 +247,7 @@ PROJECT_READS = (
     "pyproject.toml",
 )
 PROJECT_PATHS_NOT_READ = (
-    ("AGENT.md", "looked up by name in the Markdown walk, never opened at the root"),
+    ("AGENTS.md", "looked up by name in the Markdown walk, never opened at the root"),
     ("CLAUDE.md", "a label-file basename every directory is checked for"),
     ("README.md", "a label-file basename every directory is checked for"),
     (
@@ -941,7 +941,7 @@ def _visibility_contradictions(stated, chain=None, unwalked=None):
 
 def check_A():
     seen_ids = {}
-    seen_real = set()  # dedupe symlink + target (CLAUDE.md -> AGENT.md)
+    seen_real = set()  # dedupe symlink + target (CLAUDE.md -> AGENTS.md)
     doc_count = 0
     # A file is judged at the path build_corpus keeps for it, by served_chain:
     # the node and the chain the corpus serves.
@@ -2245,32 +2245,32 @@ def _profile_flag_findings(profiles, defined):
 
 
 def check_I():
-    """ERROR when CLAUDE.md is not a symlink to its sibling AGENT.md.
+    """ERROR when CLAUDE.md is not a symlink to its sibling AGENTS.md.
 
-    CONVENTIONS section 5: AGENT.md is the canonical, vendor-neutral agent-rules
+    CONVENTIONS section 5: AGENTS.md is the canonical, vendor-neutral agent-rules
     file; CLAUDE.md is a symlink to it so every agent tool reads one source. A
     regular-file CLAUDE.md is a copy that drifts silently -- require the link.
-    Also flag an AGENT.md with no CLAUDE.md sibling (rules an agent can't find).
+    Also flag an AGENTS.md with no CLAUDE.md sibling (rules an agent can't find).
     """
     for dirpath, _, filenames in walk(ROOT):
-        has_agent = "AGENT.md" in filenames
+        has_agent = "AGENTS.md" in filenames
         if "CLAUDE.md" in filenames:
             claude = os.path.join(dirpath, "CLAUDE.md")
             if not os.path.islink(claude):
                 err(
-                    "%s: must be a symlink to the sibling AGENT.md, not a "
+                    "%s: must be a symlink to the sibling AGENTS.md, not a "
                     "regular file (CONVENTIONS section 5)" % rel(claude)
                 )
-            elif os.readlink(claude) != "AGENT.md":
+            elif os.readlink(claude) != "AGENTS.md":
                 err(
-                    "%s: symlink target '%s' must be exactly 'AGENT.md' "
+                    "%s: symlink target '%s' must be exactly 'AGENTS.md' "
                     "(a relative sibling link)" % (rel(claude), os.readlink(claude))
                 )
-            elif not os.path.isfile(os.path.join(dirpath, "AGENT.md")):
-                err("%s: symlink target AGENT.md does not exist" % rel(claude))
+            elif not os.path.isfile(os.path.join(dirpath, "AGENTS.md")):
+                err("%s: symlink target AGENTS.md does not exist" % rel(claude))
         elif has_agent:
             err(
-                "%s/AGENT.md: has no sibling CLAUDE.md symlink "
+                "%s/AGENTS.md: has no sibling CLAUDE.md symlink "
                 "(CONVENTIONS section 5)" % rel(dirpath)
             )
 
@@ -5003,7 +5003,7 @@ def _changelog_heading_findings(files, manifest):
 def check_Q():
     """ERROR on dead references or a changelog outside its configured heading grammar.
     Walks every citing file, registers its text under every name it has
-    (CLAUDE.md and the AGENT.md it links to both resolve), reads references
+    (CLAUDE.md and the AGENTS.md it links to both resolve), reads references
     from each real file once (under its alphabetically first name), and
     records every path the walk saw so a link to a directory or a non-text
     file resolves without reading it."""
@@ -5312,7 +5312,7 @@ def check_R():
 _ROSTER_HEADING = "What ships here"
 _ROSTER_BOILERPLATE = {
     "README.md",
-    "AGENT.md",
+    "AGENTS.md",
     "CLAUDE.md",
     "__init__.py",
     "__pycache__",
@@ -5745,16 +5745,16 @@ def check_T():
 # and check_T proves that path exists -- but existing is not the same as being
 # found. docs/guides/doc-style.md shipped as the canonical statement of how
 # documentation is written here, cited by four practices, and was reachable from
-# nothing an agent reads by default: not the root AGENT.md, not a document
-# AGENT.md names, not a gate message. The rule was unenforceable in principle.
+# nothing an agent reads by default: not the root AGENTS.md, not a document
+# AGENTS.md names, not a gate message. The rule was unenforceable in principle.
 #
-# So: every `doc:` mechanism must sit within ONE HOP of the root AGENT.md, the
+# So: every `doc:` mechanism must sit within ONE HOP of the root AGENTS.md, the
 # file always in an agent's context. Named there, or named in a document named
-# there. One hop rather than direct, because AGENT.md is a rules file and not an
+# there. One hop rather than direct, because AGENTS.md is a rules file and not an
 # index -- an agent told to open python-style.md is handed whatever it points at.
 # Two hops is not discoverability, it is a treasure hunt.
 
-_AGENT_RULES = "AGENT.md"
+_AGENT_RULES = "AGENTS.md"
 # A repository-relative markdown path as the house writes one, usually inside
 # backticks. Bounded so `see foo.md.` and `a/b.md)` still yield the path.
 _POLICY_PATH = re.compile(r"(?<![\w./-])([A-Za-z0-9_][\w./-]*\.md)(?![\w/])")
@@ -5792,7 +5792,7 @@ def _policy_reachability_findings(practices, docs):
     """practices: the registry dict; docs: {relpath: text} for every markdown file.
     -> error strings, one per unreachable document (not one per citing practice:
     the fix is a single edit). Silent without a registry, without any `doc:`
-    mechanism, or without a root AGENT.md to measure from. A `doc:` path that is
+    mechanism, or without a root AGENTS.md to measure from. A `doc:` path that is
     not in the tree is check_T's finding, never reported twice here."""
     entries = practices.get("practices") if isinstance(practices, dict) else None
     if not isinstance(entries, list) or _AGENT_RULES not in docs:
@@ -5852,7 +5852,7 @@ def _policy_reachability_findings(practices, docs):
 
 def check_U():
     """ERROR when a practice's `doc:` mechanism is more than one hop from the
-    root AGENT.md. Silent without a practices registry or without AGENT.md."""
+    root AGENTS.md. Silent without a practices registry or without AGENTS.md."""
     practices = _load_practices()
     if not practices:
         return
@@ -8401,7 +8401,7 @@ _ADR_KEYS = (
 )
 # The label files a directory carries (check_B's pair plus the README): never
 # an ADR, whatever directory they label.
-_ADR_LABELS = ("README.md", "AGENT.md", "CLAUDE.md")
+_ADR_LABELS = ("README.md", "AGENTS.md", "CLAUDE.md")
 # A slug is lower-case words joined by single hyphens: the grammar every ADR
 # file name keel and its two measured downstream projects use already has.
 _ADR_SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"

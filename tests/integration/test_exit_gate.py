@@ -613,7 +613,7 @@ def entry_findings(tree, relpath, quiet_names, *, exercises_helper=False):
 
 
 def _mirror_test(relpath):
-    """The unit test that mirrors the script at *relpath* (tests/AGENT.md)."""
+    """The unit test that mirrors the script at *relpath* (tests/AGENTS.md)."""
     directory, name = os.path.split(relpath)
     return "tests/unit/%s/test_%s" % (directory, name)
 
