@@ -1,0 +1,1 @@
+| `scripts/jobs/keep_edited_retired.py --carry` | string, repeatable | `[]` | `OLD:NEW` | `scripts/jobs/keep_edited_retired.py` | A file the template renamed: an edited `OLD` the job kept moves to `NEW` beside it, replacing the template's `NEW`, and the update names it on stderr. | the agent-rules rename: copier.yml's `_migrations` passes `AGENT.md:AGENTS.md` | always |
