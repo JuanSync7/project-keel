@@ -961,7 +961,7 @@ def test_the_helper_a_bats_test_a_template_and_an_excluded_path_are_not_judged(
 ):
     manifest = dict(_GOOD_MANIFEST, shell={"excluded_paths": {"vendor": "vendored"}})
     _manifest(repo, manifest)
-    _shell(repo, "scripts/exit_codes.sh", "#!/bin/sh\nEXIT_SUCCESS=0\n")
+    _shell(repo, "scripts/exit_codes.sh", "#!/bin/sh\nEXIT_OK=0\n")
     _shell(repo, "tests/s.bats", "#!/usr/bin/env bats\n@test x { true; }\n")
     _shell(repo, "vendor/v.sh", "#!/bin/sh\necho hi\n")
     _shell(repo, "scripts/s.sh.jinja", "#!/bin/sh\necho hi\n")

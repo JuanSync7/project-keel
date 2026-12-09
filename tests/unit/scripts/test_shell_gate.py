@@ -387,7 +387,7 @@ def test_the_generated_helper_is_never_judged_and_needs_no_exclusion(
     empty and it present a project with no script of its own still gives the
     zero-scripts answer, never CONFIG for a stale `shell.no_scripts`."""
     project.shell(no_scripts=_REASON)
-    project.write(shell_gate.HELPER_SH, "#!/bin/sh\nEXIT_SUCCESS=0\n")
+    project.write(shell_gate.HELPER_SH, "#!/bin/sh\nEXIT_OK=0\n")
     project.commit_all()
     assert project.run(mode) == ExitCode.OK
     assert project.calls() == []
@@ -395,7 +395,7 @@ def test_the_generated_helper_is_never_judged_and_needs_no_exclusion(
 
 
 def test_the_generated_helper_is_not_handed_to_a_tool_beside_a_script(project):
-    project.write(shell_gate.HELPER_SH, "#!/bin/sh\nEXIT_SUCCESS=0\n")
+    project.write(shell_gate.HELPER_SH, "#!/bin/sh\nEXIT_OK=0\n")
     project.write("scripts/build.sh", "echo build\n")
     project.commit_all()
     assert project.run("lint") == ExitCode.OK
