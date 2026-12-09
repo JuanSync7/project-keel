@@ -2,7 +2,7 @@
 title: Unit — keep_edited_retired (the rule that says a retired file was edited)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group imports this same function, so the guard and the audit cannot disagree.
+summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group imports this same function, so the guard and the audit cannot disagree. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only onto a regular file HEAD holds no entry for, and with one `os.replace`; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
 """
 
 import sys
@@ -139,3 +139,90 @@ def test_a_refusal_names_the_finish_command_under_an_update(
         assert conflict_guard.finish_rerun(finish) in err, err
     else:
         assert "finish_update" not in err, err
+
+
+def _carry_project(tmp_path):
+    project = tmp_path / "project"
+    (project / "a").mkdir(parents=True)
+    (project / "a/AGENT.md").write_text("old\n")
+    (project / "a/AGENTS.md").write_text("new\n")
+    return project
+
+
+@pytest.mark.parametrize("edited", [True, False], ids=["edited", "not-judged"])
+def test_carry_moves_only_a_file_judged_edited_and_retired(
+    tmp_path, monkeypatch, edited
+):
+    project = _carry_project(tmp_path)
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
+
+    carried, refused, failures = ker.carry(
+        str(project), [("a/AGENT.md", "why", edited)], {"AGENT.md": "AGENTS.md"}
+    )
+
+    assert failures == []
+    if edited:
+        assert carried == [("a/AGENT.md", "a/AGENTS.md")] and refused == {}
+        assert (project / "a/AGENTS.md").read_text() == "old\n"
+        assert not (project / "a/AGENT.md").exists()
+    else:
+        assert carried == [] and list(refused) == ["a/AGENT.md"]
+        assert (project / "a/AGENT.md").read_text() == "old\n"
+        assert (project / "a/AGENTS.md").read_text() == "new\n"
+
+
+def test_carry_refuses_a_target_that_head_holds(tmp_path, monkeypatch):
+    project = _carry_project(tmp_path)
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {"a/AGENTS.md": ("100644", "x")})
+
+    carried, refused, failures = ker.carry(
+        str(project), [("a/AGENT.md", "why", True)], {"AGENT.md": "AGENTS.md"}
+    )
+
+    assert carried == [] and failures == []
+    assert "already holds" in refused["a/AGENT.md"]
+    assert (project / "a/AGENTS.md").read_text() == "new\n"
+
+
+def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
+    tmp_path, monkeypatch
+):
+    project = _carry_project(tmp_path)
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
+
+    def broken(src, dst):
+        raise OSError("disk says no")
+
+    monkeypatch.setattr(ker.os, "replace", broken)
+
+    carried, refused, failures = ker.carry(
+        str(project), [("a/AGENT.md", "why", True)], {"AGENT.md": "AGENTS.md"}
+    )
+
+    assert carried == [] and refused == {}
+    assert len(failures) == 1
+    assert "disk says no" in failures[0]
+    assert "it is at a/AGENT.md" in failures[0] and "by hand" in failures[0]
+    assert (project / "a/AGENT.md").read_text() == "old\n"
+    assert (project / "a/AGENTS.md").read_text() == "new\n"
+
+
+def test_a_failed_carry_exits_2_and_its_next_step_is_the_move_not_a_git_restore(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        ker, "judge", lambda *a, **k: ([("a/AGENT.md", "why", True)], [], [])
+    )
+    monkeypatch.setattr(
+        ker, "carry", lambda *a, **k: ([], {}, ["a/AGENT.md: cannot carry it"])
+    )
+
+    status = ker.main(
+        ["--template", str(tmp_path), "--from", "HEAD", "--carry", "AGENT.md:AGENTS.md"]
+    )
+
+    err = capsys.readouterr().err
+    assert status != ExitCode.OK
+    assert "restore each" not in err, err
+    assert "move the text of each file named as not carried" in err, err

@@ -3,7 +3,7 @@
 title: keep_edited_retired — puts back a file the template retired but the project edited
 kind: script
 layer: n/a
-summary: Copier's first `after` migration on update. copier's `_remove_old_files` deletes every file the old render had and the new one lacks before any migration runs, whether the project edited it or not (measured on copier 9.17), so an edit to a file the template retired or moved -- an ADR that became docs/adr/keel/K-NNNN-<slug>.md -- would be lost without a word. This job lists the files the update deleted (`git diff-index --name-only --diff-filter=D HEAD` in the project, read-only: plumbing that writes no index, `--no-optional-locks`, filters off through review_docs' `git_argv`) and compares each one's HEAD bytes with the template's blob at `--from` (the commit the project was generated from). `is_edited` calls a copy unedited only when the two differ in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span`; an edited copy is put back from HEAD with HEAD's mode (an executable, a symlink) and named on stderr with its successor in the template where a rename says so. A file the template renders from `<path>.jinja` is judged against that twin rendered (jinja2's sandbox, strict undefined) with the answers file HEAD holds (`--answers`); one that will not render is put back and named, and so is a path the template does not hold at `--from`. Each `--retire NAME:PATH` is a CI adapter the `ci_pipeline` answer declines, judged in the same run by the same verdict, so one file never gets two: removed when it is byte-equal to keel's render, else kept with one stderr line that says whether it carries the `--marker` line filled with NAME (or that it is not a regular file), why it is kept, and that CI runs it beside the chosen adapter until `git rm PATH`. Each `--carry OLD:NEW` is a file the template renamed: a kept copy named OLD moves to NEW beside it and replaces the template's NEW (the project's text wins; stderr says to diff it against the update's), so a rules edit follows the agent-rules file's rename. Which adapters the old render held is read from the `--answer-key` value in HEAD's answers file (copier commits nothing before the migrations run, so HEAD holds the old answer; `--answer-all` names the value that chose every adapter): a path copier did not delete whose adapter that value did not choose is the project's own file and is neither removed nor named, even byte-equal to keel's; the kept line says the answer "no longer chooses" NAME only when copier deleted the path or the old value chose it, and "does not choose" it when the answers cannot say. The index is never written. An unresolvable `--from` or a git failure puts back every deleted file and exits 2, because without a base nothing may stay deleted. scripts/audit_project.py's `retired` group imports `is_edited`, so the guard and the audit cannot disagree. It runs before the other answer-driven `rm` migrations, which still win, and before the restamp, which stays last. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Copier's first `after` migration on update. copier's `_remove_old_files` deletes every file the old render had and the new one lacks before any migration runs, whether the project edited it or not (measured on copier 9.17), so an edit to a file the template retired or moved -- an ADR that became docs/adr/keel/K-NNNN-<slug>.md -- would be lost without a word. This job lists the files the update deleted (`git diff-index --name-only --diff-filter=D HEAD` in the project, read-only: plumbing that writes no index, `--no-optional-locks`, filters off through review_docs' `git_argv`) and compares each one's HEAD bytes with the template's blob at `--from` (the commit the project was generated from). `is_edited` calls a copy unedited only when the two differ in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span`; an edited copy is put back from HEAD with HEAD's mode (an executable, a symlink) and named on stderr with its successor in the template where a rename says so. A file the template renders from `<path>.jinja` is judged against that twin rendered (jinja2's sandbox, strict undefined) with the answers file HEAD holds (`--answers`); one that will not render is put back and named, and so is a path the template does not hold at `--from`. Each `--retire NAME:PATH` is a CI adapter the `ci_pipeline` answer declines, judged in the same run by the same verdict, so one file never gets two: removed when it is byte-equal to keel's render, else kept with one stderr line that says whether it carries the `--marker` line filled with NAME (or that it is not a regular file), why it is kept, and that CI runs it beside the chosen adapter until `git rm PATH`. Each `--carry OLD:NEW` is a file the template renamed. A kept copy named OLD moves to NEW beside it with one `os.replace`, which keeps its mode and replaces the template's NEW (the project's text wins; stderr says to diff it against the update's), only when the job judged it edited and retired (that verdict is the third field of a kept entry, not a match on the reason text), NEW is a regular file on disk, and HEAD holds no entry at NEW's path (a NEW the project committed is its own). Any other kept copy stays at OLD and its `kept` line says why it was not carried and that the hand step is to move its text into NEW and remove OLD; that is not a failure and the exit status is as without `--carry`. An OSError from the move is a failure (exit 2) that names the file at OLD and the same hand step; the job does not retry it. Which adapters the old render held is read from the `--answer-key` value in HEAD's answers file (copier commits nothing before the migrations run, so HEAD holds the old answer; `--answer-all` names the value that chose every adapter): a path copier did not delete whose adapter that value did not choose is the project's own file and is neither removed nor named, even byte-equal to keel's; the kept line says the answer "no longer chooses" NAME only when copier deleted the path or the old value chose it, and "does not choose" it when the answers cannot say. The index is never written. An unresolvable `--from` or a git failure puts back every deleted file and exits 2, because without a base nothing may stay deleted. scripts/audit_project.py's `retired` group imports `is_edited`, so the guard and the audit cannot disagree. It runs before the other answer-driven `rm` migrations, which still win, and before the restamp, which stays last. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_edited_retired_files.py
@@ -222,21 +222,6 @@ def _restore(project, rel, mode, data):
         raise
 
 
-def _write_atomic(path, data, mode=0o644):
-    """Write *data* to *path* through a temporary file and os.replace, so a
-    reader never sees half a file; an existing *path* is replaced."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".keep-")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.chmod(tmp, mode)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.lexists(tmp):
-            os.unlink(tmp)
-        raise
-
-
 def _carry_map(values):
     """{old basename: new basename} from each `--carry OLD:NEW`; GuardError for
     a value that is not two distinct bare file names."""
@@ -252,31 +237,56 @@ def _carry_map(values):
     return pairs
 
 
+def _refusal(project, full, target, newrel):
+    """Why the file at *full* may not be carried to *target* (relative path
+    *newrel*), or None when it may. Reads only; raises GuardError when git
+    cannot say what HEAD holds."""
+    if os.path.islink(full) or not os.path.isfile(full):
+        return "it is not a regular file"
+    if os.path.islink(target) or not os.path.isfile(target):
+        return "%s is not a regular file on disk" % newrel
+    if _tree(project, "HEAD", [newrel], full_tree=False):
+        return "the project already holds its own %s" % newrel
+    return None
+
+
 def carry(project, kept, pairs):
-    """(carried, failures): each kept regular file whose name is a key of *pairs*
-    moves to the value's name beside it, replacing the template's file of that
-    name, so a project's edit follows a rename the template made. A kept link is
-    a failure, not carried: the file is not text the project wrote."""
-    carried, failures = [], []
-    for rel, _reason in kept:
+    """(carried, refused, failures) for the kept files whose name is a key of
+    *pairs*. A kept entry is (path, reason, edited_retired). One that the job
+    judged edited-and-retired moves to the value's name beside it, replacing the
+    template's file of that name, with one os.replace, so it keeps its mode and
+    nothing is read back. It is *refused*, {path: why}, and stays where it was
+    put back, when it was not judged edited-and-retired, when it or the target
+    is not a regular file, or when HEAD holds an entry at the target (the
+    project's own file). A refusal is not a failure. *failures* are the
+    messages for a move or a read of HEAD that failed; the file is at its old
+    name then too."""
+    carried, refused, failures = [], {}, []
+    for rel, _reason, edited in kept:
         new = pairs.get(os.path.basename(rel))
         if new is None:
             continue
         full = os.path.join(project, *rel.split("/"))
-        target = os.path.join(os.path.dirname(full), new)
+        newrel = rel.rsplit("/", 1)[0] + "/" + new if "/" in rel else new
         try:
-            if os.path.islink(full) or not os.path.isfile(full):
-                raise GuardError("it is not a regular file, so it was left in place")
-            confined_path(project, target)
-            with open(full, "rb") as fh:
-                data = fh.read()
-            _write_atomic(confined_path(project, target), data)
-            os.unlink(full)
+            parent = confined_path(project, os.path.dirname(full))
+            target = os.path.join(parent, new)
+            if not edited:
+                refused[rel] = "the job could not judge that the project edited it"
+                continue
+            why = _refusal(project, full, target, newrel)
+            if why is not None:
+                refused[rel] = why
+                continue
+            os.replace(os.path.join(parent, os.path.basename(full)), target)
         except (GuardError, OSError, PathEscape) as e:
-            failures.append("%s: cannot carry it to %s: %s" % (rel, new, e))
+            failures.append(
+                "%s: cannot carry it to %s: %s; it is at %s, so move its text "
+                "into %s by hand, then remove %s" % (rel, new, e, rel, newrel, rel)
+            )
             continue
-        carried.append((rel, os.path.relpath(target, project).replace(os.sep, "/")))
-    return carried, failures
+        carried.append((rel, newrel))
+    return carried, refused, failures
 
 
 def _restore_all(project, paths):
@@ -308,8 +318,9 @@ def judge(
     answer_key=None,
     answer_all=None,
 ):
-    """(kept, stays_deleted, failures): each judged path either kept with a
-    reason, left deleted (or removed), or a failure message. The paths judged
+    """(kept, stays_deleted, failures): each judged path either kept as
+    (path, reason, edited_retired), the last True only for the verdict "the
+    project edited it and the template retired it", or left deleted (or removed), or a failure message. The paths judged
     are the ones the update deleted plus each path of *retire* ({path: adapter
     name}, the files the answers retire) still on disk, less one whose adapter
     the old answer (*answer_key* in HEAD's answers) provably did not choose;
@@ -497,6 +508,7 @@ def _judge(project, src, ref, paths, on_disk, retire, marker, answers_rel, choic
     successors = _successors(src, base)
     kept, gone, failed = [], [], []
     for rel in worklist:
+        edited_retired = False
         full = os.path.join(project, *rel.split("/"))
         parent = confined_path(project, os.path.dirname(full))
         full = (
@@ -522,6 +534,7 @@ def _judge(project, src, ref, paths, on_disk, retire, marker, answers_rel, choic
                             choice[0],
                             chose[rel],
                         ),
+                        False,
                     )
                 )
                 continue
@@ -569,6 +582,7 @@ def _judge(project, src, ref, paths, on_disk, retire, marker, answers_rel, choic
                 "edited it cannot be judged" % (rel + _TEMPLATE_SUFFIX)
             )
         else:
+            edited_retired = True
             new = successors.get(rel)
             reason = "the project edited it and the template retired it%s" % (
                 " (now %s)" % new if new else ""
@@ -579,7 +593,7 @@ def _judge(project, src, ref, paths, on_disk, retire, marker, answers_rel, choic
             except (GuardError, OSError) as e:
                 failed.append("%s: %s" % (rel, e))
                 continue
-        kept.append((rel, reason))
+        kept.append((rel, reason, edited_retired))
     return kept, gone, failed
 
 
@@ -650,8 +664,10 @@ def main(argv=None):
         action="append",
         default=[],
         metavar="OLD:NEW",
-        help="a file the template renamed: a kept copy named OLD moves to NEW "
-        "beside it, replacing the template's NEW",
+        help="a file the template renamed: a kept copy named OLD that the job "
+        "judged edited and retired moves to NEW beside it, replacing the "
+        "template's NEW, when NEW is a regular file the project's HEAD holds "
+        "no entry for; any other copy stays at OLD, named with the hand step",
     )
     parser.add_argument(
         conflict_guard.FINISH_FLAG,
@@ -696,10 +712,21 @@ def main(argv=None):
             "fix what it names, then %s"
             % conflict_guard.next_run(args.finish_with, "finish the update"),
         )
-    carried, carry_failed = carry(project, kept, pairs)
-    failed = failed + carry_failed
+    carried, refused, carry_failed = carry(project, kept, pairs)
     moved = dict(carried)
-    for rel, reason in kept:
+    for rel, reason, _edited in kept:
+        if rel in refused:
+            reason = (
+                "%s; not carried to %s: %s; move its text into %s by hand, "
+                "then remove %s"
+                % (
+                    reason,
+                    pairs[os.path.basename(rel)],
+                    refused[rel],
+                    pairs[os.path.basename(rel)],
+                    rel,
+                )
+            )
         if rel in moved:
             sys.stderr.write(
                 "carried %s to %s: the project edited it, so its text replaces "
@@ -709,22 +736,35 @@ def main(argv=None):
             )
             continue
         sys.stderr.write("kept %s: %s\n" % (rel, reason))
-    for message in failed:
+    for message in failed + carry_failed:
         sys.stderr.write("keep_edited_retired: %s\n" % message)
     if not args.quiet:
-        total = len(kept) + len(gone) + len(failed)
+        failed_all = failed + carry_failed
+        total = len(kept) + len(gone) + len(failed_all)
         sys.stdout.write(
             "keep_edited_retired: %d judged, %d kept, %d left deleted, "
-            "%d failed\n" % (total, len(kept), len(gone), len(failed))
+            "%d failed\n" % (total, len(kept), len(gone), len(failed_all))
         )
-    if not failed:
+    if not failed and not carry_failed:
         return ExitCode.OK
+    steps = []
+    if failed:
+        steps.append("restore each file named as not put back from git by hand")
+    if carry_failed:
+        steps.append(
+            "move the text of each file named as not carried into its new name "
+            "by hand (it is at its old name) and remove the old one"
+        )
     return report(
         ExitCode.USAGE,
-        "keep_edited_retired: an edited file the update deleted was not put back",
-        "%d file(s), each named above" % len(failed),
-        "restore each from git by hand, then %s"
-        % conflict_guard.next_run(args.finish_with, "finish the update"),
+        "keep_edited_retired: an edited file the update deleted was not put back "
+        "or not carried",
+        "%d file(s), each named above" % (len(failed) + len(carry_failed)),
+        "%s, then %s"
+        % (
+            "; ".join(steps),
+            conflict_guard.next_run(args.finish_with, "finish the update"),
+        ),
     )
 
 

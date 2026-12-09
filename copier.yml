@@ -477,7 +477,9 @@ _migrations:
   # rendered at `--from` (a `.jinja` twin rendered with `--answers` read from
   # HEAD), else keeps it and says why on stderr. `--carry AGENT.md:AGENTS.md`
   # moves an edited AGENT.md it kept to AGENTS.md beside it (the rename of the
-  # agent-rules file), so the project's rules edit follows the new name.
+  # agent-rules file), so the project's rules edit follows the new name, only
+  # where the project's HEAD held no AGENTS.md of its own there; any other kept
+  # AGENT.md stays and is named with the hand step.
   # One run judges every file once,
   # so the file copier deleted and the file the answer retires get one verdict.
   # `--answer-key` lets it read the old answer from HEAD's answers file, so an
