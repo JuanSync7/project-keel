@@ -42,8 +42,9 @@ Checks:
      an undeclared leftover stack/transport dir
      WARNs (CONVENTIONS section 15).
      An optional 'runtimes' block is validated the same way (section 16)
-  I. Agent-rules symlink (ERR): every CLAUDE.md is a symlink to its sibling
-     AGENTS.md, and every AGENTS.md has that sibling (CONVENTIONS section 5)
+  I. Agent-rules import (ERR): every CLAUDE.md is a regular file holding exactly
+     @AGENTS.md and a newline, beside an AGENTS.md, and every AGENTS.md has that
+     CLAUDE.md (CONVENTIONS section 5)
   J. No third-party exception leaks across a library boundary (ERR): a raise of
      an exception TYPE imported from a foreign (non-local, non-stdlib) module
      (coding-practices; owned-exception-boundary in config/practices.json)
@@ -5027,7 +5028,7 @@ def _changelog_heading_findings(files, manifest):
 def check_Q():
     """ERROR on dead references or a changelog outside its configured heading grammar.
     Walks every citing file, registers its text under every name it has
-    (CLAUDE.md and the AGENTS.md it links to both resolve), reads references
+    (a name that is a link and the file it links to both resolve), reads references
     from each real file once (under its alphabetically first name), and
     records every path the walk saw so a link to a directory or a non-text
     file resolves without reading it."""

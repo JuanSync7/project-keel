@@ -46,7 +46,7 @@ _GUARD = (
 
 
 def _label(root, name):
-    """A directory with the README.md / AGENTS.md / CLAUDE.md -> AGENTS.md trio,
+    """A directory with the README.md / AGENTS.md / CLAUDE.md (the one-line import) trio,
     each with the full frontmatter check_A requires."""
     d = root / name
     d.mkdir(parents=True, exist_ok=True)

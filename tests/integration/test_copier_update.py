@@ -2,7 +2,7 @@
 title: Integration — `copier update` carries template improvements downstream
 kind: tests
 layer: n/a
-summary: The upgrade channel ADR-K-0004 chose copier for, exercised end to end against the REAL template — clone keel into a scratch dir, generate a project, commit it, evolve the clone, then `copier update`. Proves new template files arrive, a re-answered `ci_pipeline` retires the keel adapter it declines and delivers the one it chooses, a repeated answer changes nothing, and a CI file the project wrote without keel's marker survives a declining answer byte-identical, and when no answer ever chose it the update names it nowhere, a declined adapter (github or gitlab) is removed when unedited and kept with one stderr line naming `git rm` when edited, and a ci.yml from before the marker line is kept when edited, its line saying it predates the marker, and silently removed when not, while a no-op update leaves the tree clean under every `ci_pipeline` answer; template edits land, the project's own edits survive, the `.gitignore` divergence twin holds, `_commit` advances and `_src_path` stays resolvable. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip.
+summary: The upgrade channel ADR-K-0004 chose copier for, exercised end to end against the REAL template — clone keel into a scratch dir, generate a project, commit it, evolve the clone, then `copier update`. Proves new template files arrive, a re-answered `ci_pipeline` retires the keel adapter it declines and delivers the one it chooses, a repeated answer changes nothing, and a CI file the project wrote without keel's marker survives a declining answer byte-identical, and when no answer ever chose it the update names it nowhere, a declined adapter (github or gitlab) is removed when unedited and kept with one stderr line naming `git rm` when edited, and a ci.yml from before the marker line is kept when edited, its line saying it predates the marker, and silently removed when not, while a no-op update leaves the tree clean under every `ci_pipeline` answer; template edits land, the project's own edits survive, the `.gitignore` divergence twin holds, `_commit` advances and `_src_path` stays resolvable. A project generated while every rules file was AGENT.md behind a CLAUDE.md link keeps its edits to the root and a nested AGENT.md in the AGENTS.md beside it, has each carried file named on stderr, ends with regular one-line CLAUDE.md files and passes its own structure gate. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip.
 """
 
 import datetime
@@ -1233,12 +1233,13 @@ def test_a_real_update_resolves_a_stamp_only_conflict_and_keeps_a_content_one(
 
 
 _RULES_EDIT = "\nA rule this project wrote into its own agent-rules file.\n"
+_NESTED_RULES = "docs/AGENT.md"
 
 
 @pytest.fixture(scope="module")
 def renamed_rules(tmp_path_factory):
     """A project generated while the rules file was AGENT.md and CLAUDE.md a
-    symlink to it, the project's edit to that file, then `copier update` to a
+    symlink to it, the project's edit to two of them (the root's and one below it), then `copier update` to a
     template that names the file AGENTS.md and holds CLAUDE.md as a regular
     one-line import. Yields the project directory and the update's stderr."""
     mp = pytest.MonkeyPatch()
@@ -1252,11 +1253,18 @@ def renamed_rules(tmp_path_factory):
         update_epoch, _ = doc_stamps.epoch_after_newest_stamp(template, days=2)
         new_head = _git("rev-parse", "HEAD", cwd=template).strip()
 
-        # the template as it was: AGENT.md, and CLAUDE.md a link to it
-        _git("mv", "AGENTS.md", "AGENT.md", cwd=template)
-        _git("rm", "-q", "--cached", "CLAUDE.md", cwd=template)
-        (template / "CLAUDE.md").unlink()
-        (template / "CLAUDE.md").symlink_to("AGENT.md")
+        # the template as it was: AGENT.md everywhere, and each CLAUDE.md a link to it
+        rules = [
+            line
+            for line in _git("ls-files", cwd=template).splitlines()
+            if line.endswith("AGENTS.md")
+        ]
+        for name in rules:
+            old_name = name[: -len("AGENTS.md")] + "AGENT.md"
+            _git("mv", name, old_name, cwd=template)
+            link = template / (name[: -len("AGENTS.md")] + "CLAUDE.md")
+            link.unlink()
+            link.symlink_to("AGENT.md")
         _git("add", "-A", cwd=template)
         _git("commit", "--quiet", "-m", "the old rules file name", cwd=template)
 
@@ -1274,39 +1282,58 @@ def renamed_rules(tmp_path_factory):
             _git("init", "--quiet", "-b", "main", cwd=project)
             _git("add", "-A", cwd=project)
             _git("commit", "--quiet", "-m", "generated from keel", cwd=project)
-            old = project / "AGENT.md"
-            old.write_text(old.read_text() + _RULES_EDIT)
+            for name in ("AGENT.md", _NESTED_RULES):
+                old = project / name
+                old.write_text(old.read_text() + _RULES_EDIT)
             _git("add", "-A", cwd=project)
             _git("commit", "--quiet", "-m", "my rules", cwd=project)
 
         # the template as it is now
-        _git("checkout", new_head, "--", "AGENTS.md", "CLAUDE.md", cwd=template)
-        _git("rm", "-q", "AGENT.md", cwd=template)
+        for name in rules:
+            old_name = name[: -len("AGENTS.md")] + "AGENT.md"
+            claude = name[: -len("AGENTS.md")] + "CLAUDE.md"
+            _git("rm", "-q", "-f", old_name, claude, cwd=template)
+            _git("checkout", new_head, "--", name, claude, cwd=template)
         _git("commit", "--quiet", "-m", "the new rules file name", cwd=template)
 
         with doc_stamps.pinned_day(update_epoch):
-            copier.run_update(
-                str(project),
-                defaults=True,
-                overwrite=True,
-                vcs_ref="HEAD",
-                unsafe=True,
-                quiet=True,
-            )
-        yield project
+            stderr = _update_stderr(project, work)
+        yield project, stderr
     finally:
         mp.undo()
 
 
 def test_an_update_carries_an_edited_rules_file_to_its_new_name(renamed_rules):
-    """The project's edit to AGENT.md survives in AGENTS.md and no AGENT.md is left."""
-    assert not (renamed_rules / "AGENT.md").exists()
-    assert _RULES_EDIT in (renamed_rules / "AGENTS.md").read_text()
+    """The project's edit to the root and to a nested AGENT.md survives in the
+    AGENTS.md beside it, and no AGENT.md is left anywhere."""
+    project, _stderr = renamed_rules
+    assert list(project.rglob("AGENT.md")) == []
+    for name in ("AGENTS.md", _NESTED_RULES.replace("AGENT.md", "AGENTS.md")):
+        assert _RULES_EDIT in (project / name).read_text()
 
 
-def test_an_update_replaces_the_claude_md_link_with_the_one_line_import(renamed_rules):
-    """CLAUDE.md ends as a regular file holding the import, not a link, and no
-    AGENT.md is written through the old link."""
-    claude = renamed_rules / "CLAUDE.md"
-    assert not claude.is_symlink()
-    assert claude.read_bytes() == b"@AGENTS.md\n"
+def test_an_update_names_each_carried_rules_file_on_stderr(renamed_rules):
+    """An unedited AGENT.md is renamed without a word; an edited one is named."""
+    _project, stderr = renamed_rules
+    assert stderr.count("carried ") == 2
+    assert "carried AGENT.md to AGENTS.md" in stderr
+    assert "carried %s" % _NESTED_RULES in stderr
+
+
+def test_an_update_replaces_every_claude_md_link_with_the_one_line_import(
+    renamed_rules,
+):
+    """Each CLAUDE.md ends as a regular file holding the import, not a link, and
+    no AGENT.md is written through an old link."""
+    project, _stderr = renamed_rules
+    stubs = list(project.rglob("CLAUDE.md"))
+    assert len(stubs) > 10
+    for claude in stubs:
+        assert not claude.is_symlink(), claude
+        assert claude.read_bytes() == b"@AGENTS.md\n", claude
+
+
+def test_an_updated_project_still_passes_its_own_structure_gate(renamed_rules):
+    project, _stderr = renamed_rules
+    rc, out = _structure_rc(project)
+    assert rc == 0, out
