@@ -929,7 +929,8 @@ version rather than a bare commit:
   edited to `AGENTS.md` and names it on stderr, only where the project had no
   entry of its own at that `AGENTS.md`, the `AGENTS.md` on disk differs from what the
   template renders there, or from the edited text, in nothing but its frontmatter
-  `updated:` value (the one thing the carry can destroy), and the `AGENT.md` is not
+  `updated:` value (the only bytes of that `AGENTS.md` the carry removes that
+  neither of the two holds are that value), and the `AGENT.md` is not
   in a directory reached through a link (otherwise it keeps the `AGENT.md` and names it with
   the `AGENTS.md` path beside it and the hand step), and replaces each `CLAUDE.md`
   symlink keel rendered with the one-line file. It leaves a directory the
