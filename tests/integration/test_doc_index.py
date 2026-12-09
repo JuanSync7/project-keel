@@ -9,6 +9,7 @@ import posixpath
 from pathlib import Path
 from urllib.parse import unquote
 
+import corpus_level
 import pytest
 from test_doc_drift import (
     _TEMPLATE_ONLY,
@@ -37,6 +38,8 @@ def index_report(root, files=None):
     for source in sorted(files):
         destination = source.removesuffix(".jinja")
         if not destination.endswith(".md") or match(destination):
+            continue
+        if corpus_level.is_import_stub(posixpath.basename(destination)):
             continue
         if not source.endswith(".jinja") and source + ".jinja" in files:
             continue

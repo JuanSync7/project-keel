@@ -61,9 +61,9 @@ def test_a_policy_two_hops_away_errors():
         "docs/guides/c.md": "# C\n",
     }
     errs = _find(_registry("doc:docs/guides/c.md"), docs)
-    assert len(errs) == 1 and "docs/guides/c.md" in errs[0] and "AGENTS.md" in errs[0], (
-        errs
-    )
+    assert (
+        len(errs) == 1 and "docs/guides/c.md" in errs[0] and "AGENTS.md" in errs[0]
+    ), errs
 
 
 def test_a_policy_nothing_names_errors_naming_the_practice_and_the_remedy():
