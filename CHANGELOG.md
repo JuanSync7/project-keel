@@ -927,8 +927,9 @@ version rather than a bare commit:
   or frontmatter: point it at `AGENTS.md`. `copier update` renames each
   `AGENT.md` the project left as keel rendered it, carries one the project
   edited to `AGENTS.md` and names it on stderr, only where the project had no
-  `AGENTS.md` of its own there (otherwise it keeps the `AGENT.md` and names it
-  with the hand step), and replaces each `CLAUDE.md`
+  entry of its own at that `AGENTS.md` and the `AGENT.md` is not in a directory
+  reached through a link (otherwise it keeps the `AGENT.md` and names it with
+  the `AGENTS.md` path beside it and the hand step), and replaces each `CLAUDE.md`
   symlink keel rendered with the one-line file. It leaves a directory the
   project added, such as its own `agents/<name>/`, as it was: there, rename
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
