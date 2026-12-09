@@ -907,16 +907,18 @@ version rather than a bare commit:
   The numbers, the meanings and the what-to-do-next texts are unchanged, and
   there is no alias for the old names. A Python script of an adopting project
   that still says `ExitCode.SUCCESS` or `ExitCode.FAILURE` raises
-  `AttributeError` at that line. A shell script gets no message that names
-  the old variable: it is unset and expands to nothing, so the script ends
-  with a status it did not mean. Under bash, the quoted `exit "$EXIT_FAILURE"`
-  and `exit_fail "$EXIT_FAILURE" ...` end 2, and the unquoted
-  `exit $EXIT_FAILURE` ends with the status of the command before it, which
-  can be 0. Search the project's own scripts for the four old names before
-  running them, and replace `ExitCode.SUCCESS` with `ExitCode.OK`,
-  `ExitCode.FAILURE` with `ExitCode.FAILED`, `$EXIT_SUCCESS` with
-  `$EXIT_OK` and `$EXIT_FAILURE` with `$EXIT_FAILED`, in the
-  `${EXIT_...}` spelling too.
+  `AttributeError` at that line. What a shell script that still names
+  `$EXIT_SUCCESS` or `$EXIT_FAILURE` does depends on the script; each case
+  here was run under bash with the old variable unset. Under `set -u` the
+  shell stops the script with a message that names the variable. Without
+  `set -u` the variable expands to nothing and no message names it: the
+  quoted `exit "$EXIT_FAILURE"` and `exit_fail "$EXIT_FAILURE" ...` end 2,
+  and the unquoted `exit $EXIT_FAILURE` ends with the status of the command
+  before it, which can be 0. Search the project's own scripts for the four
+  old names before running them, and replace `ExitCode.SUCCESS` with
+  `ExitCode.OK`, `ExitCode.FAILURE` with `ExitCode.FAILED`,
+  `$EXIT_SUCCESS` with `$EXIT_OK` and `$EXIT_FAILURE` with
+  `$EXIT_FAILED`, in the `${EXIT_...}` spelling too.
 - BREAKING: the agent-rules file is `AGENTS.md`, not `AGENT.md`, and every
   `CLAUDE.md` is a regular file holding exactly `@AGENTS.md` and a newline,
   never a symlink; check_I fails any other `CLAUDE.md`, a `CLAUDE.md` with no
