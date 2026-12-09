@@ -2,9 +2,10 @@
 title: Unit — keep_edited_retired (the rule that says a retired file was edited)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group imports this same function, so the guard and the audit cannot disagree. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only onto a regular file HEAD holds no entry for, and with one `os.replace`; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
+summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group imports this same function, so the guard and the audit cannot disagree. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for, and with one `os.replace`; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -154,7 +155,7 @@ def test_carry_moves_only_a_file_judged_edited_and_retired(
     tmp_path, monkeypatch, edited
 ):
     project = _carry_project(tmp_path)
-    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: False)
 
     carried, refused, failures = ker.carry(
         str(project), [("a/AGENT.md", "why", edited)], {"AGENT.md": "AGENTS.md"}
@@ -167,28 +168,57 @@ def test_carry_moves_only_a_file_judged_edited_and_retired(
         assert not (project / "a/AGENT.md").exists()
     else:
         assert carried == [] and list(refused) == ["a/AGENT.md"]
+        assert refused["a/AGENT.md"][0] == "a/AGENTS.md"
         assert (project / "a/AGENT.md").read_text() == "old\n"
         assert (project / "a/AGENTS.md").read_text() == "new\n"
 
 
 def test_carry_refuses_a_target_that_head_holds(tmp_path, monkeypatch):
     project = _carry_project(tmp_path)
-    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {"a/AGENTS.md": ("100644", "x")})
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: True)
 
     carried, refused, failures = ker.carry(
         str(project), [("a/AGENT.md", "why", True)], {"AGENT.md": "AGENTS.md"}
     )
 
     assert carried == [] and failures == []
-    assert "already holds" in refused["a/AGENT.md"]
+    destination, why = refused["a/AGENT.md"]
+    assert destination == "a/AGENTS.md"
+    assert "already holds" in why
     assert (project / "a/AGENTS.md").read_text() == "new\n"
+
+
+def test_carry_refuses_a_directory_reached_through_a_link_and_a_root_behind_one_is_fine(
+    tmp_path, monkeypatch
+):
+    project = tmp_path / "project"
+    (project / "real").mkdir(parents=True)
+    (project / "real/AGENT.md").write_text("old\n")
+    (project / "real/AGENTS.md").write_text("new\n")
+    (project / "x").mkdir()
+    (project / "x/AGENT.md").write_text("old\n")
+    (project / "x/AGENTS.md").write_text("new\n")
+    os.symlink("real", str(project / "a"))
+    door = tmp_path / "door"
+    os.symlink(str(project), str(door))
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: False)
+    kept = [("a/AGENT.md", "why", True), ("x/AGENT.md", "why", True)]
+
+    carried, refused, failures = ker.carry(str(door), kept, {"AGENT.md": "AGENTS.md"})
+
+    assert failures == []
+    assert carried == [("x/AGENT.md", "x/AGENTS.md")]
+    assert refused == {
+        "a/AGENT.md": ("a/AGENTS.md", "its directory is reached through a link")
+    }
+    assert (project / "real/AGENTS.md").read_text() == "new\n"
 
 
 def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
     tmp_path, monkeypatch
 ):
     project = _carry_project(tmp_path)
-    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: False)
 
     def broken(src, dst):
         raise OSError("disk says no")
@@ -202,6 +232,7 @@ def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
     assert carried == [] and refused == {}
     assert len(failures) == 1
     assert "disk says no" in failures[0]
+    assert "cannot carry it to a/AGENTS.md" in failures[0]
     assert "it is at a/AGENT.md" in failures[0] and "by hand" in failures[0]
     assert (project / "a/AGENT.md").read_text() == "old\n"
     assert (project / "a/AGENTS.md").read_text() == "new\n"

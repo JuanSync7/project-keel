@@ -478,8 +478,9 @@ _migrations:
   # HEAD), else keeps it and says why on stderr. `--carry AGENT.md:AGENTS.md`
   # moves an edited AGENT.md it kept to AGENTS.md beside it (the rename of the
   # agent-rules file), so the project's rules edit follows the new name, only
-  # where the project's HEAD held no AGENTS.md of its own there; any other kept
-  # AGENT.md stays and is named with the hand step.
+  # where the project's HEAD held no entry of any kind at that AGENTS.md and the
+  # AGENT.md's directory is not reached through a link; any other kept AGENT.md
+  # stays and is named with its own AGENTS.md path and the hand step.
   # One run judges every file once,
   # so the file copier deleted and the file the answer retires get one verdict.
   # `--answer-key` lets it read the old answer from HEAD's answers file, so an

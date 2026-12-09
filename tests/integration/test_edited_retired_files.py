@@ -2,10 +2,11 @@
 title: Integration — keep_edited_retired restores a retired file the project edited
 kind: tests
 layer: n/a
-summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` moves a kept OLD to NEW, keeping OLD's mode, only when the job judged OLD edited and retired, NEW is a regular file on disk and HEAD holds no entry at NEW; a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link and an OLD the job could not judge each stay at OLD, named with the hand step, and exit 0; a second run changes no byte.
+summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` moves a kept OLD to NEW, keeping OLD's mode, only when the job judged OLD edited and retired, OLD's directory is not reached through a link, NEW is a regular file on disk and HEAD holds no entry of any kind at NEW (a file, a link, a submodule or a directory); a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link, an OLD in a directory reached through a link (a committed file behind that link is never replaced) and an OLD the job could not judge each stay at OLD, and the `kept` line names the destination's own relative path (a/AGENTS.md for a/AGENT.md, never the root file's name) twice and the hand step, and exit 0; a project root reached through a link still carries; a second run changes no byte.
 """
 
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -544,7 +545,11 @@ def test_a_carry_never_replaces_a_new_file_the_project_committed_itself(tmp_path
     assert r.returncode == 0, r.stdout + r.stderr
     assert (project / "a/AGENTS.md").read_text() == own
     assert (project / "a/AGENT.md").read_text() == _RULES_V1 + "Ours.\n"
-    assert "kept a/AGENT.md" in r.stderr and "by hand" in r.stderr, r.stderr
+    assert "kept a/AGENT.md" in r.stderr, r.stderr
+    assert "not carried to a/AGENTS.md: the project already holds" in r.stderr
+    assert (
+        "move its text into a/AGENTS.md by hand, then remove a/AGENT.md" in r.stderr
+    ), r.stderr
     assert "carried " not in r.stderr.replace("not carried", ""), r.stderr
 
 
@@ -559,7 +564,9 @@ def test_a_new_file_that_is_a_link_to_the_old_one_is_not_left_dangling(tmp_path)
     assert os.readlink(str(project / "a/AGENTS.md")) == "AGENT.md"
     assert (project / "a/AGENT.md").read_text() == _RULES_V1 + "Ours.\n"
     assert "carried " not in r.stderr.replace("not carried", ""), r.stderr
-    assert "by hand" in r.stderr, r.stderr
+    assert (
+        "move its text into a/AGENTS.md by hand, then remove a/AGENT.md" in r.stderr
+    ), r.stderr
 
 
 def test_a_file_the_job_could_not_judge_is_kept_not_carried_and_not_called_edited(
@@ -577,7 +584,10 @@ def test_a_file_the_job_could_not_judge_is_kept_not_carried_and_not_called_edite
     assert (project / "c/AGENTS.md").read_text() == "at the new name\n"
     assert "carried c/AGENT.md to" not in r.stderr.replace("not carried", ""), r.stderr
     assert "the project edited it, so" not in r.stderr.split("kept c/AGENT.md")[1]
-    assert "cannot be judged" in r.stderr and "by hand" in r.stderr, r.stderr
+    assert "cannot be judged" in r.stderr, r.stderr
+    assert (
+        "move its text into c/AGENTS.md by hand, then remove c/AGENT.md" in r.stderr
+    ), r.stderr
 
 
 def test_a_new_path_that_is_a_directory_leaves_the_old_file_and_exits_0(tmp_path):
@@ -591,7 +601,10 @@ def test_a_new_path_that_is_a_directory_leaves_the_old_file_and_exits_0(tmp_path
     assert (project / "a/AGENT.md").read_text() == _RULES_V1 + "Ours.\n"
     assert (project / "a/AGENTS.md").is_dir()
     assert "restore each from git" not in r.stderr, r.stderr
-    assert "kept a/AGENT.md" in r.stderr and "by hand" in r.stderr, r.stderr
+    assert "kept a/AGENT.md" in r.stderr, r.stderr
+    assert (
+        "move its text into a/AGENTS.md by hand, then remove a/AGENT.md" in r.stderr
+    ), r.stderr
 
 
 def test_an_executable_old_file_stays_executable_after_the_carry(tmp_path):
@@ -616,4 +629,84 @@ def test_an_old_file_that_is_a_link_is_kept_and_not_carried(tmp_path):
     assert os.readlink(str(project / "a/AGENT.md")) == "elsewhere.md"
     assert (project / "a/AGENTS.md").read_text() == _RULES_V2
     assert "carried " not in r.stderr.replace("not carried", ""), r.stderr
-    assert "by hand" in r.stderr, r.stderr
+    assert (
+        "move its text into a/AGENTS.md by hand, then remove a/AGENT.md" in r.stderr
+    ), r.stderr
+
+
+def test_a_file_in_a_directory_reached_through_a_link_is_not_carried_over_a_committed_file(
+    tmp_path,
+):
+    template, project, env = _rename_setup(tmp_path)
+    own = "the project's own, committed\n"
+    (project / "real").mkdir()
+    (project / "real/AGENTS.md").write_text(own, encoding="utf-8")
+    _git(project, env, "add", "real/AGENTS.md")
+    _git(project, env, "commit", "-qm", "own real/AGENTS.md")
+    shutil.rmtree(str(project / "a"))
+    os.symlink("real", str(project / "a"))
+
+    r = _carry(project, env, template, "AGENT.md:AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "real/AGENTS.md").read_text() == own
+    assert "carried " not in r.stderr.replace("not carried", ""), r.stderr
+    assert "not carried to a/AGENTS.md: its directory is reached through a link" in (
+        r.stderr
+    ), r.stderr
+    assert (
+        "move its text into a/AGENTS.md by hand, then remove a/AGENT.md" in r.stderr
+    ), r.stderr
+
+
+def test_a_git_link_at_the_new_path_counts_as_an_entry_the_project_holds(tmp_path):
+    template, project, env = _rename_setup(tmp_path)
+    sha = _git(project, env, "rev-parse", "HEAD").strip()
+    _git(
+        project,
+        env,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        "160000," + sha + ",a/AGENTS.md",
+    )
+    _git(project, env, "commit", "-qm", "a gitlink at the new name")
+
+    r = _carry(project, env, template, "AGENT.md:AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V2
+    assert (project / "a/AGENT.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert "not carried to a/AGENTS.md: the project already holds its own" in (
+        r.stderr
+    ), r.stderr
+    assert "carried " not in r.stderr.replace("not carried", ""), r.stderr
+
+
+def test_a_refused_nested_carry_names_its_own_destination_not_the_root_file(tmp_path):
+    template, project, env = _rename_setup(tmp_path)
+    (project / "a/AGENTS.md").write_text("the project's own AGENTS\n", encoding="utf-8")
+    _git(project, env, "add", "a/AGENTS.md")
+    _git(project, env, "commit", "-qm", "own AGENTS.md")
+
+    r = _carry(project, env, template, "AGENT.md:AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    line = [x for x in r.stderr.splitlines() if x.startswith("kept a/AGENT.md")][0]
+    assert "not carried to a/AGENTS.md:" in line, line
+    assert "move its text into a/AGENTS.md by hand, then remove a/AGENT.md" in line, (
+        line
+    )
+    assert "into AGENTS.md" not in line and "to AGENTS.md" not in line, line
+
+
+def test_a_project_root_reached_through_a_link_still_carries(tmp_path):
+    template, project, env = _rename_setup(tmp_path)
+    door = tmp_path / "door"
+    os.symlink(str(project), str(door))
+
+    r = _carry(door, env, template, "AGENT.md:AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
