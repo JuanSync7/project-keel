@@ -217,7 +217,7 @@ PRINCIPLES: tuple[Principle, ...] = (
         links=(
             Link(
                 "AGENTS.md is canonical",
-                "conventions#agent-rules-file-agent-md-is-canonical-claude-md-is-a-symlink",
+                "conventions#agent-rules-file-agents-md-is-canonical-claude-md-imports-it",
             ),
         ),
     ),
