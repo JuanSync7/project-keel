@@ -2,7 +2,7 @@
 title: Unit — keep_edited_retired (the rule that says a retired file was edited)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group imports this same function, so the guard and the audit cannot disagree. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for, and with one `os.replace`; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
+summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group imports this same function, so the guard and the audit cannot disagree. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file (that stamp value is the one thing a carry can destroy), and with one `os.replace`; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
 """
 
 import os
@@ -156,9 +156,13 @@ def test_carry_moves_only_a_file_judged_edited_and_retired(
 ):
     project = _carry_project(tmp_path)
     monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: False)
+    monkeypatch.setattr(ker, "_not_the_templates", lambda *a, **k: None)
 
     carried, refused, failures = ker.carry(
-        str(project), [("a/AGENT.md", "why", edited)], {"AGENT.md": "AGENTS.md"}
+        str(project),
+        [("a/AGENT.md", "why", edited)],
+        {"AGENT.md": "AGENTS.md"},
+        str(project),
     )
 
     assert failures == []
@@ -178,7 +182,10 @@ def test_carry_refuses_a_target_that_head_holds(tmp_path, monkeypatch):
     monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: True)
 
     carried, refused, failures = ker.carry(
-        str(project), [("a/AGENT.md", "why", True)], {"AGENT.md": "AGENTS.md"}
+        str(project),
+        [("a/AGENT.md", "why", True)],
+        {"AGENT.md": "AGENTS.md"},
+        str(project),
     )
 
     assert carried == [] and failures == []
@@ -186,6 +193,64 @@ def test_carry_refuses_a_target_that_head_holds(tmp_path, monkeypatch):
     assert destination == "a/AGENTS.md"
     assert "already holds" in why
     assert (project / "a/AGENTS.md").read_text() == "new\n"
+
+
+def test_carry_refuses_a_target_the_template_did_not_write(tmp_path, monkeypatch):
+    project = _carry_project(tmp_path)
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: False)
+    monkeypatch.setattr(
+        ker,
+        "_not_the_templates",
+        lambda *a, **k: "a/AGENTS.md is not what the template",
+    )
+
+    carried, refused, failures = ker.carry(
+        str(project),
+        [("a/AGENT.md", "why", True)],
+        {"AGENT.md": "AGENTS.md"},
+        str(project),
+    )
+
+    assert carried == [] and failures == []
+    assert refused["a/AGENT.md"] == (
+        "a/AGENTS.md",
+        "a/AGENTS.md is not what the template",
+    )
+    assert (project / "a/AGENTS.md").read_text() == "new\n"
+    assert (project / "a/AGENT.md").read_text() == "old\n"
+
+
+def test_the_template_check_passes_a_blob_a_rendered_twin_and_the_carried_bytes(
+    tmp_path, monkeypatch
+):
+    project = _carry_project(tmp_path)
+    full, target = str(project / "a/AGENT.md"), str(project / "a/AGENTS.md")
+    blob = {"a/AGENTS.md": ("100644", "sha")}
+    twin = {"a/AGENTS.md.jinja": ("100644", "sha")}
+    monkeypatch.setattr(ker, "_head_answers", lambda *a: {"who": "new"})
+    monkeypatch.setattr(
+        ker, "_blob", lambda root, sha: b"new\n" if root == "T" else b""
+    )
+
+    def check():
+        return ker._not_the_templates(
+            str(project), "T", full, target, "a/AGENTS.md", "x"
+        )
+
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: blob)
+    assert check() is None
+    monkeypatch.setattr(ker, "_blob", lambda root, sha: b"{{ who }}\n")
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: twin)
+    assert check() is None
+    monkeypatch.setattr(ker, "_blob", lambda root, sha: b"{{ nobody }}\n")
+    assert "would not render" in check()
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
+    assert "holds no a/AGENTS.md" in check()
+    monkeypatch.setattr(ker, "_blob", lambda root, sha: b"other\n")
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: blob)
+    assert "is not what the template wrote" in check()
+    (project / "a/AGENTS.md").write_text("old\n")
+    assert check() is None
 
 
 def test_carry_refuses_a_directory_reached_through_a_link_and_a_root_behind_one_is_fine(
@@ -202,9 +267,12 @@ def test_carry_refuses_a_directory_reached_through_a_link_and_a_root_behind_one_
     door = tmp_path / "door"
     os.symlink(str(project), str(door))
     monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: False)
+    monkeypatch.setattr(ker, "_not_the_templates", lambda *a, **k: None)
     kept = [("a/AGENT.md", "why", True), ("x/AGENT.md", "why", True)]
 
-    carried, refused, failures = ker.carry(str(door), kept, {"AGENT.md": "AGENTS.md"})
+    carried, refused, failures = ker.carry(
+        str(door), kept, {"AGENT.md": "AGENTS.md"}, str(door)
+    )
 
     assert failures == []
     assert carried == [("x/AGENT.md", "x/AGENTS.md")]
@@ -219,6 +287,7 @@ def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
 ):
     project = _carry_project(tmp_path)
     monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: False)
+    monkeypatch.setattr(ker, "_not_the_templates", lambda *a, **k: None)
 
     def broken(src, dst):
         raise OSError("disk says no")
@@ -226,7 +295,10 @@ def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
     monkeypatch.setattr(ker.os, "replace", broken)
 
     carried, refused, failures = ker.carry(
-        str(project), [("a/AGENT.md", "why", True)], {"AGENT.md": "AGENTS.md"}
+        str(project),
+        [("a/AGENT.md", "why", True)],
+        {"AGENT.md": "AGENTS.md"},
+        str(project),
     )
 
     assert carried == [] and refused == {}
