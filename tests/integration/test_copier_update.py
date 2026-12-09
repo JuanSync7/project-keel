@@ -1230,3 +1230,83 @@ def test_a_real_update_resolves_a_stamp_only_conflict_and_keeps_a_content_one(
         index.stat().st_mtime_ns,
     )
     assert after == before
+
+
+_RULES_EDIT = "\nA rule this project wrote into its own agent-rules file.\n"
+
+
+@pytest.fixture(scope="module")
+def renamed_rules(tmp_path_factory):
+    """A project generated while the rules file was AGENT.md and CLAUDE.md a
+    symlink to it, the project's edit to that file, then `copier update` to a
+    template that names the file AGENTS.md and holds CLAUDE.md as a regular
+    one-line import. Yields the project directory and the update's stderr."""
+    mp = pytest.MonkeyPatch()
+    work = tmp_path_factory.mktemp("copier_rules_rename")
+    for var, value in hermetic_git.git_env_vars(work).items():
+        mp.setenv(var, value)
+    mp.setenv("COPIER_CACHE_DIR", str(work / "copier-cache"))
+    try:
+        template = _clone_template(work / "template", work)
+        generated_epoch, _ = doc_stamps.epoch_after_newest_stamp(template, days=1)
+        update_epoch, _ = doc_stamps.epoch_after_newest_stamp(template, days=2)
+        new_head = _git("rev-parse", "HEAD", cwd=template).strip()
+
+        # the template as it was: AGENT.md, and CLAUDE.md a link to it
+        _git("mv", "AGENTS.md", "AGENT.md", cwd=template)
+        _git("rm", "-q", "--cached", "CLAUDE.md", cwd=template)
+        (template / "CLAUDE.md").unlink()
+        (template / "CLAUDE.md").symlink_to("AGENT.md")
+        _git("add", "-A", cwd=template)
+        _git("commit", "--quiet", "-m", "the old rules file name", cwd=template)
+
+        project = work / "proj"
+        with doc_stamps.pinned_day(generated_epoch):
+            copier.run_copy(
+                str(template),
+                str(project),
+                data={"project_name": "demo_proj", "frontend_stack": "none"},
+                defaults=True,
+                vcs_ref="HEAD",
+                unsafe=True,
+                quiet=True,
+            )
+            _git("init", "--quiet", "-b", "main", cwd=project)
+            _git("add", "-A", cwd=project)
+            _git("commit", "--quiet", "-m", "generated from keel", cwd=project)
+            old = project / "AGENT.md"
+            old.write_text(old.read_text() + _RULES_EDIT)
+            _git("add", "-A", cwd=project)
+            _git("commit", "--quiet", "-m", "my rules", cwd=project)
+
+        # the template as it is now
+        _git("checkout", new_head, "--", "AGENTS.md", "CLAUDE.md", cwd=template)
+        _git("rm", "-q", "AGENT.md", cwd=template)
+        _git("commit", "--quiet", "-m", "the new rules file name", cwd=template)
+
+        with doc_stamps.pinned_day(update_epoch):
+            copier.run_update(
+                str(project),
+                defaults=True,
+                overwrite=True,
+                vcs_ref="HEAD",
+                unsafe=True,
+                quiet=True,
+            )
+        yield project
+    finally:
+        mp.undo()
+
+
+def test_an_update_carries_an_edited_rules_file_to_its_new_name(renamed_rules):
+    """The project's edit to AGENT.md survives in AGENTS.md and no AGENT.md is left."""
+    assert not (renamed_rules / "AGENT.md").exists()
+    assert _RULES_EDIT in (renamed_rules / "AGENTS.md").read_text()
+
+
+def test_an_update_replaces_the_claude_md_link_with_the_one_line_import(renamed_rules):
+    """CLAUDE.md ends as a regular file holding the import, not a link, and no
+    AGENT.md is written through the old link."""
+    claude = renamed_rules / "CLAUDE.md"
+    assert not claude.is_symlink()
+    assert claude.read_bytes() == b"@AGENTS.md\n"

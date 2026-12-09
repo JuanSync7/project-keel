@@ -425,3 +425,93 @@ def test_an_empty_retire_retires_nothing_and_a_malformed_one_exits_2(tmp_path):
     r = _retire(project, env, template, "ci.yml")
     assert r.returncode == 2 and "'ci.yml' is not NAME:PATH" in r.stderr, r.stderr
     assert (project / "ci.yml").exists()
+
+
+_RULES_V1 = "# Rules\n\nCLAUDE.md is a symlink to it.\n"
+_RULES_V2 = "# Rules\n\nCLAUDE.md imports it.\n"
+
+
+def _rename_setup(tmp_path):
+    """(template, project, env): the template renames AGENT.md to AGENTS.md at
+    v2; the project edited the AGENT.md of one directory, left the other as
+    keel rendered it, and the update has deleted both and written the new
+    AGENTS.md of each, as copier does."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    env = hermetic_git.git_env(work)
+    template = tmp_path / "template"
+    template.mkdir()
+    _git(template, env, "init", "-q", "-b", "main")
+    _write(template, {"a/AGENT.md": _RULES_V1, "b/AGENT.md": _RULES_V1})
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", "v1")
+    _git(template, env, "tag", "v1")
+    for d in ("a", "b"):
+        _git(template, env, "mv", d + "/AGENT.md", d + "/AGENTS.md")
+        (template / d / "AGENTS.md").write_text(_RULES_V2, encoding="utf-8")
+    _git(template, env, "commit", "-qam", "v2")
+    project = tmp_path / "project"
+    project.mkdir()
+    _git(project, env, "init", "-q", "-b", "main")
+    _write(project, {"a/AGENT.md": _RULES_V1 + "Ours.\n", "b/AGENT.md": _RULES_V1})
+    _git(project, env, "add", "-A")
+    _git(project, env, "commit", "-qm", "generated at v1, then edited")
+    for d in ("a", "b"):
+        os.unlink(str(project / d / "AGENT.md"))
+        (project / d / "AGENTS.md").write_text(_RULES_V2, encoding="utf-8")
+    return template, project, env
+
+
+def _carry(project, env, template, *carry, quiet=False):
+    argv = ["--template", str(template), "--from", "v1"] + (
+        ["--quiet"] if quiet else []
+    )
+    argv.extend("--carry=" + value for value in carry)
+    return _guard(project, env, *argv)
+
+
+def test_an_edited_rules_file_is_carried_to_its_new_name_and_a_rerun_changes_nothing(
+    tmp_path,
+):
+    template, project, env = _rename_setup(tmp_path)
+
+    r = _carry(project, env, template, "AGENT.md:AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert not (project / "a/AGENT.md").exists()
+    assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
+    # Left as keel rendered it: the template's new file stands, nothing said.
+    assert (project / "b/AGENTS.md").read_text() == _RULES_V2
+    assert not (project / "b/AGENT.md").exists()
+    assert "b/" not in r.stderr, r.stderr
+
+    first = _state(project)
+    again = _carry(project, env, template, "AGENT.md:AGENTS.md", quiet=True)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert _state(project) == first, "a second run changed the tree"
+
+
+def test_without_carry_an_edited_rules_file_stays_at_its_old_name(tmp_path):
+    template, project, env = _rename_setup(tmp_path)
+
+    r = _guard(project, env, "--template", str(template), "--from", "v1")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "a/AGENT.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V2
+    assert "kept a/AGENT.md: the project edited it" in r.stderr, r.stderr
+
+
+@pytest.mark.parametrize(
+    "value", ["AGENT.md", "AGENT.md:AGENT.md", ":AGENTS.md", "a/AGENT.md:AGENTS.md"]
+)
+def test_a_malformed_carry_exits_2_and_changes_nothing(tmp_path, value):
+    template, project, env = _rename_setup(tmp_path)
+    before = _state(project)
+
+    r = _carry(project, env, template, value)
+
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "--carry" in r.stderr, r.stderr
+    assert _state(project) == before
