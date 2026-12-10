@@ -823,9 +823,9 @@ _INVENTORY = {
         "walks a generated project",
     ),
     "tests/integration/test_copier_update.py": (
-        3,
+        5,
         "not-source",
-        "lists a generated project for reject files",
+        "lists a generated project for reject files, AGENT.md and CLAUDE.md",
     ),
     "tests/integration/test_corpus_completeness.py": (
         1,
