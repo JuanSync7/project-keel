@@ -57,7 +57,7 @@ def _copier_yml():
 def _script_jobs():
     """(id, kind, raw argv) for each copier.yml `_tasks` entry and `_migrations`
     command that hands a script to an interpreter, in copier's order. A string
-    command (an `rm`) reads no project file, so it is no job of this test."""
+    command reads no project file, so it is no job of this test."""
     if not (_ROOT / "copier.yml").is_file():
         return []
     data = _copier_yml()
@@ -67,7 +67,12 @@ def _script_jobs():
     for n, (kind, command) in enumerate(entries):
         if not isinstance(command, list):
             continue
-        scripts = [w for w in command if str(w).endswith(".py")]
+        # A path after `--prune` is data for keep_edited_retired, never a script.
+        scripts = [
+            w
+            for i, w in enumerate(command)
+            if str(w).endswith(".py") and not (i and command[i - 1] == "--prune")
+        ]
         assert len(scripts) == 1, "a list job names one script: %r" % command
         stem = posixpath.splitext(posixpath.basename(scripts[0]))[0]
         jobs.append(("%s-%d-%s" % (kind, n, stem), kind, command))
@@ -108,7 +113,11 @@ def _render(command, project):
 
 
 def _entry(project, argv):
-    (script,) = [w for w in argv if w.endswith(".py")]
+    (script,) = [
+        w
+        for i, w in enumerate(argv)
+        if w.endswith(".py") and not (i and argv[i - 1] == "--prune")
+    ]
     return project / script
 
 
@@ -697,6 +706,13 @@ def _worklist(rel):
     return name.endswith((".md", ".md.jinja"))
 
 
+def _pruned(rel, argv):
+    """A file at or under a path the job was told to `--prune`: it opens each
+    to judge it, so the path on its command line explains the open."""
+    paths = [argv[i + 1] for i, word in enumerate(argv[:-1]) if word == "--prune"]
+    return any(rel == p or rel.startswith(p + "/") for p in paths)
+
+
 def _bytecode_of(rel, modules):
     head, name = posixpath.split(rel)
     if posixpath.basename(head) != "__pycache__" or not name.endswith(".pyc"):
@@ -741,5 +757,6 @@ def test_every_file_a_job_opens_is_imported_declared_or_worklist(
         and rel not in reads
         and not _bytecode_of(rel, modules)
         and not _worklist(rel)
+        and not _pruned(rel, argv)
     )
     assert unexplained == [], unexplained

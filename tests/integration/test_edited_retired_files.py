@@ -2,7 +2,7 @@
 title: Integration — keep_edited_retired restores a retired file the project edited
 kind: tests
 layer: n/a
-summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` moves a kept OLD to NEW, keeping OLD's mode, only when the job judged OLD edited and retired, OLD's directory is not reached through a link, NEW is a regular file on disk and HEAD holds no entry of any kind at NEW (a file, a link, a submodule or a directory), and NEW differs, in nothing but the frontmatter `updated:` value, from what the template being applied (the --template checkout's HEAD) renders there or from OLD (copier's restamp moves that value; the only bytes of NEW a carry removes that neither of the two holds are that value; a rerun after a carry still carries; a NEW that differs from OLD in any other byte keeps its bytes and is refused when it is untracked and differs from that render in any other byte, when the template holds no file for it, and when its `.jinja` twin will not render); a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link, an OLD in a directory reached through a link (a committed file behind that link is never replaced) and an OLD the job could not judge each stay at OLD, and the `kept` line names the destination's own relative path (a/AGENTS.md for a/AGENT.md, never the root file's name) twice and the hand step, and exit 0; a project root reached through a link still carries; a second run changes no byte.
+summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` moves a kept OLD to NEW, keeping OLD's mode, only when the job judged OLD edited and retired, OLD's directory is not reached through a link, NEW is a regular file on disk and HEAD holds no entry of any kind at NEW (a file, a link, a submodule or a directory), and NEW differs, in nothing but the frontmatter `updated:` value, from what the template being applied (the --template checkout's HEAD) renders there or from OLD (copier's restamp moves that value; the only bytes of NEW a carry removes that neither of the two holds are that value; a rerun after a carry still carries; a NEW that differs from OLD in any other byte keeps its bytes and is refused when it is untracked and differs from that render in any other byte, when the template holds no file for it, and when its `.jinja` twin will not render); a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link, an OLD in a directory reached through a link (a committed file behind that link is never replaced) and an OLD the job could not judge each stay at OLD, and the `kept` line names the destination's own relative path (a/AGENTS.md for a/AGENT.md, never the root file's name) twice and the hand step, and exit 0; a project root reached through a link still carries; a second run changes no byte. A `--prune PATH` removes a file under it only when the template at --from rendered it (its blob, or its `.jinja` twin with `--answers`) and the project left it, then the directories that leaves empty; the project's own file, an edited one and one the template did not hold stay, each named once with the reason and `git rm`, a link is kept and never followed, a second run changes no byte, an unresolvable ref removes nothing and exits 2, a path outside the project exits 2, and an empty value prunes nothing.
 """
 
 import os
@@ -889,11 +889,11 @@ def test_a_pruned_directory_loses_only_the_files_the_template_rendered(tmp_path)
     r = _prune(project, env, template, "d")
     assert r.returncode == 0, r.stdout + r.stderr
     left = sorted(
-        os.path.relpath(os.path.join(p, n), str(project / "d"))
-        for p, _dirs, names in os.walk(str(project / "d"))
-        for n in names
+        rel
+        for rel, (_mode, body) in _state(project).items()
+        if rel.startswith("d/") and body is not None
     )
-    assert left == ["edited.txt", "sub/mine.txt"], left
+    assert left == ["d/edited.txt", "d/sub/mine.txt"], left
     lines = r.stderr.strip().splitlines()
     assert len(lines) == 2, r.stderr
     assert lines[0].startswith("kept d/edited.txt: the project edited it"), lines[0]
@@ -977,3 +977,18 @@ def test_an_empty_prune_prunes_nothing(tmp_path):
     r = _prune(project, env, template, "")
     assert r.returncode == 0, r.stdout + r.stderr
     assert _state(project) == before
+
+
+def test_a_prune_run_after_a_carry_does_not_put_the_carried_file_back(tmp_path):
+    """copier runs one prune migration per retired path after the first
+    migration, which carried. A `--prune` run alone must not judge the files
+    copier deleted again: it would find the carried AGENT.md still deleted at
+    HEAD and put it back beside the AGENTS.md it was moved to."""
+    template, project, env = _rename_setup(tmp_path)
+    r = _carry(project, env, template, "AGENT.md:AGENTS.md", quiet=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    first = _state(project)
+    r = _prune(project, env, template, "never/there.txt")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stderr == "", r.stderr
+    assert _state(project) == first

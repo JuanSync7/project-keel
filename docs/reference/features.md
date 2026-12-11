@@ -9,7 +9,7 @@ owner: TBD
 summary: Every feature keel ships, with what it does and why, how to run it, the settings it reads, where it stops and what it is not for, the guide that explains it, and which projects receive it. The rows of the shapes the tree declares are derived-equal to the tree by tests/integration/test_reference_drift.py.
 id: docs-reference-features
 created: 2026-10-09
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -166,7 +166,7 @@ holds a conflict hunk.
 
 | Feature | What it does and why | How to run | Settings | Limits / not for | Deep doc | Ships |
 |---------|----------------------|------------|----------|------------------|----------|-------|
-| `scripts/jobs/keep_edited_retired.py` | Restores a file the update deleted that the project had edited, because copier deletes a retired file before any migration runs. | runs under `copier update` | — | Restores edited files only; an unedited retired file stays deleted. Escaping writes exit 2; mutations use the confined resolved path. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
+| `scripts/jobs/keep_edited_retired.py` | Restores a file the update deleted that the project had edited, because copier deletes a retired file before any migration runs. | runs under `copier update` | — | Restores edited files only; an unedited retired file stays deleted. `--prune` removes only a file the template rendered and the project left; it keeps and names every other. Escaping writes exit 2; mutations use the confined resolved path. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
 | `scripts/jobs/declare_no_app.py` | Declares `layers.app` `null` when the update brings a composition root the project deleted. | runs under `copier update` | [`layers.app`](settings.md#configprojectjson) | Acts only when the path is absent and the old manifest had no `layers.app`. Escaping writes exit 2; mutations use the confined resolved path. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
 | `scripts/jobs/resolve_stamp_conflicts.py` | Resolves a conflict in a document's `updated:` stamp, where both sides touched the file. | runs under `copier update` | — | Resolves the stamp line only; any other hunk stays for you. Escaping writes exit 2; mutations use the confined resolved path. | [generate-and-upgrade.md](../guides/generate-and-upgrade.md) | always |
 | `scripts/jobs/restamp_docs.py` | Sets a stale `updated:` to today, so a fresh render passes the freshness rule. | runs under `copier copy` and `copier update`; `make restamp-docs` | [`scripts/jobs/restamp_docs.py --today`](settings.md#command-line-flags) | Changes no byte but the stamp. Escaping writes exit 2; mutations use the confined resolved path. | [idempotency.md](../guides/idempotency.md) | always |

@@ -1223,6 +1223,15 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- `copier update` no longer removes a file the previous render did not write. Each
+  retirement migration now runs `scripts/jobs/keep_edited_retired.py --prune`: a
+  file under a retired path is removed only when the template rendered it and the
+  project left it as written, a retired directory loses its template files one by
+  one and the empty directories they leave, and every other file (a pages workflow
+  the project wrote under `frontend_stack: none`, a file it added under
+  `src/frontend`, a file it edited) stays and is named on stderr with its reason
+  and `git rm <path>`. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template
+  never held, now stay when the showcase is declined: run `git rm` on them.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
