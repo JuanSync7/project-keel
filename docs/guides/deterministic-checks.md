@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -131,7 +131,10 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   declared project-checks directory holds at least one module (section 1's
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
-  defining `__all__`.
+  whose `__all__` is one literal list or tuple of strings, each name bound in
+  the module and listed once. The syntax tree decides, so a comment or a string
+  that holds the word does not pass; `scripts/standard_checks.py` runs the same
+  rule on any repository.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
   subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`

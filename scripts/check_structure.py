@@ -18,7 +18,10 @@ Checks:
      reads through a link). structure.project_checks is absent, null or a
      declared name, and a declared project-checks dir holds at least one
      module
-  C. Each src/ directory containing *.py is a package: __init__.py with __all__
+  C. Each src/ directory containing *.py is a package: __init__.py whose
+     __all__ is one literal list or tuple of strings, each name bound and
+     listed once, judged from the syntax tree by standard_checks.judge_init
+     (the same function scripts/standard_checks.py runs on any repository)
   D. The __init__ boundary: no absolute import of another package's _private module,
      no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a
      private submodule from outside pkg. A .py file any check cannot parse is
@@ -211,6 +214,7 @@ import git_tree  # noqa: E402
 import markdown_html_data  # noqa: E402
 import run_date  # noqa: E402
 import shell_gate  # noqa: E402
+import standard_checks  # noqa: E402
 from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's readers
     IMPORT_STUB_NAME,
     IMPORT_STUB_TEXT,
@@ -1240,13 +1244,18 @@ def check_C():
         init = os.path.join(dirpath, "__init__.py")
         try:
             with open(init, encoding="utf-8-sig") as fh:
-                if "__all__" not in fh.read():
-                    err(
-                        "%s: __init__.py defines no __all__ (public API surface)"
-                        % rel(init)
-                    )
+                source = fh.read()
         except UNREADABLE as e:
             err("%s: cannot read (%s)" % (rel(init), e))
+            continue
+        try:
+            found = standard_checks.judge_init(source, dirpath)
+        except (SyntaxError, ValueError):
+            # check_D already reports a .py file nothing can parse, and on the
+            # hook interpreter a newer syntax is a WARN there, not an error here.
+            continue
+        for line, message in found:
+            err("%s:%d: %s" % (rel(init), line, message))
 
 
 def _private_segment(dotted):

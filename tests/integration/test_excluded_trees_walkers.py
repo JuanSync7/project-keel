@@ -751,6 +751,11 @@ _INVENTORY = {
         "not-source",
         "reads /proc, which is process state and not a source tree",
     ),
+    "scripts/standard_checks.py": (
+        1,
+        "not-source",
+        "python_files walks the repository the caller names with --root, which has no config/project.json to declare an excluded tree in, and skips a dot or cache folder; a keel checkout is judged through check_structure.walk by check_C",
+    ),
     "scripts/traceability.py": (
         1,
         "reader",
