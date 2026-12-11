@@ -1063,3 +1063,33 @@ def test_an_empty_field_line_after_a_requirement_closed_is_not_judged(tmp_path):
     )
     policy = _policy(_ROWS)
     tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["Notes\n-----", "Notes\n=====", "  ## Notes", "# Notes", "## Notes", "Notes\n--"],
+    ids=ascii,
+)
+@pytest.mark.parametrize("line", ["- Rationale: why", "- AC-1: moved."])
+def test_a_sibling_heading_of_any_form_closes_the_open_requirement(
+    tmp_path, heading, line
+):
+    body = _fields(why=None) + "\n" + heading + "\n\n" + line + "\n"
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + body)
+    policy = _policy(_ROWS)
+    if line.startswith("- AC-"):
+        with pytest.raises(tr.TraceError, match="outside any requirement"):
+            tr.read_specs(str(tmp_path), policy)
+        return
+    catalogue = tr.read_specs(str(tmp_path), policy)
+    assert "Rationale" not in catalogue.requirements["REQ-0001"].fields
+    with pytest.raises(tr.TraceError, match="no `- Rationale:"):
+        tr.check_fields(catalogue, policy)
+
+
+def test_a_deeper_heading_of_any_form_stays_inside_the_requirement(tmp_path):
+    for heading in ("  ### Notes", "### Notes"):
+        body = _fields(why=None) + "\n" + heading + "\n\n- Rationale: why\n"
+        _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + body)
+        policy = _policy(_ROWS)
+        tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)

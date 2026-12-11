@@ -767,7 +767,9 @@ def _spec_requirements(
                 _refuse_a_heading_that_hides_an_id(
                     title, plain=plain, prefixes=policy.prefixes
                 )
-                if plain and open_req is not None and level <= open_level:
+                # Any heading form _heading reads closes a section the same
+                # way, so a field or criterion below it is not credited above.
+                if open_req is not None and level <= open_level:
                     open_req = None
                 continue
             if open_req is not None and level <= open_level:
