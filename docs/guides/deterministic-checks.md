@@ -835,7 +835,11 @@ and a route the app serves that its OpenAPI document cannot list (a websocket,
 a mount, a plain Starlette route, a route hidden from the schema, wherever it
 is defined) are each red. The last is an allowlist over the routes the app
 loads, walked in a child: only an API route in the schema, or a documentation
-route the app's own settings name, passes. Every rule
+route the framework itself added (told by the route's endpoint, not by the app's
+docs settings), passes. The walk's (method, path) pairs are also compared with
+the operations of the OpenAPI document the gate reads, and a route served but
+not listed, or listed but not served, is red, so an app that rewrites its own
+document cannot hide a route from the gate. Every rule
 has a fault-injection twin in the same module.
 
 **What it does not prove.** That a scenario asserts anything meaningful: the

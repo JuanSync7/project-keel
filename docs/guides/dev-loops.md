@@ -378,7 +378,8 @@ transport serves is named by no scenario. A scenario names one with
 the code, as config/project.json `e2e.sources` says per transport: `openapi`
 runs the REST app's exporter (`e2e.openapi_exporter`) and reads its
 OpenAPI document, after a child walks every route the app serves and fails
-one the document cannot list (anything but an API route in the schema, bar
+one the document cannot list, or whose method and path the document leaves out, and
+an operation the document lists that no route serves (anything but an API route in the schema, bar
 the documentation routes FastAPI itself added, told by the route's endpoint and not by the app's docs settings), `mcp-stdio` asks each `__main__`-guarded MCP server for
 `tools/list` over its stdio, `proto` reads each `.proto` service's `rpc`
 lines, and `none` declares a transport with no endpoint of its own. An HTTP app

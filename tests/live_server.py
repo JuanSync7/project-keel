@@ -515,6 +515,9 @@ def _walk_fastapi_openapi(app_dir_path, app, *, factory=False, document=False):
             {
                 "type": "%s.%s" % (kind.__module__, kind.__qualname__),
                 "api": isinstance(original, routing.APIRoute),
+                "methods": sorted(getattr(original, "methods", None) or [])
+                if isinstance(original, routing.APIRoute)
+                else [],
                 "path": getattr(leaf, "path", None),
                 "in_schema": in_schema if isinstance(in_schema, bool) else None,
                 "framework_docs": _is_framework_docs(getattr(leaf, "endpoint", None)),

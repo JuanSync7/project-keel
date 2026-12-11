@@ -2,7 +2,7 @@
 title: Integration — every endpoint an enabled transport serves is named by an e2e scenario or exempt with a reason
 kind: tests
 layer: n/a
-summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read or that applies to no test pytest collects, an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge.
+summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list, or that it leaves out although the walk saw it served, and an operation it lists that no route serves (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read or that applies to no test pytest collects, an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge.
 """
 
 import ast
@@ -200,6 +200,48 @@ def unlisted_route_errors(walk):
     return errors
 
 
+def document_mismatch_errors(walk, document):
+    """One error per (method, path) the walk saw an API route serve that the
+    OpenAPI *document* does not list, and per operation the document lists that
+    no route serves. Derivation reads the app's own document, which an app may
+    cache (a route registered after `app.openapi()` is never in it) or rewrite,
+    so the document alone cannot say what the app serves."""
+    paths = document.get("paths") if isinstance(document, dict) else None
+    if not isinstance(paths, dict):
+        return ["the OpenAPI document has no `paths` object"]
+    listed = {
+        (key.upper(), path)
+        for path, item in paths.items()
+        if isinstance(item, dict)
+        for key in item
+        if key in _HTTP_METHODS
+    }
+    errors, served = [], {}
+    for route in walk.get("routes") or []:
+        if not (route.get("api") and route.get("in_schema") is True):
+            continue
+        where = route.get("where") or "<no source>"
+        if not route.get("methods"):
+            errors.append(
+                "%s: route `%s` was walked with no methods, so it cannot be "
+                "compared with the OpenAPI document" % (where, route.get("path"))
+            )
+        for method in route.get("methods") or []:
+            served.setdefault((method.upper(), route.get("path")), where)
+    for method, path in sorted(set(served) - listed):
+        errors.append(
+            "%s: route `%s %s` is served but the OpenAPI document does not list "
+            "it: it was registered after the document was built, or the app "
+            "rewrites the document" % (served[(method, path)], method, path)
+        )
+    errors.extend(
+        "the OpenAPI document lists `%s %s` but the app serves no such route"
+        % (method, path)
+        for method, path in sorted(listed - set(served))
+    )
+    return errors
+
+
 def derive_openapi(root, rest_dir, e2e):
     """`rest <METHOD> <path>` for every operation in the app's OpenAPI document,
     which the transport's own exporter writes as a child process."""
@@ -246,6 +288,9 @@ def derive_openapi(root, rest_dir, e2e):
                 % (_rel(root, exporter), proc.stderr.strip())
             )
         document = json.loads(out.read_text(encoding="utf-8"))
+    errors = document_mismatch_errors(walk, document)
+    if errors:
+        raise GateError("\n".join(errors))
     return document_endpoints("rest", document)
 
 
@@ -331,6 +376,9 @@ def _derive_fastapi_openapi_app(root, name, entry, e2e):
     document = walk.get("document")
     if not isinstance(document, dict):
         raise GateError("the route walk of %s returned no OpenAPI document" % name)
+    errors = document_mismatch_errors(walk, document)
+    if errors:
+        raise GateError("\n".join(errors))
     return document_endpoints(name, document)
 
 
@@ -1585,6 +1633,60 @@ def test_an_app_module_named_like_an_imported_module_is_refused(tmp_path):
     message = str(caught.value)
     assert "json" in message and "clashes" in message, message
     assert "second" in message, message
+
+
+_APP_TRIMMED_DOCUMENT = (
+    _APP_FASTAPI
+    + "\n_made = app.openapi\n\n\ndef _trimmed() -> dict:\n"
+    "    document = _made()\n    document['paths'].pop('/two')\n"
+    "    return document\n\n\napp.openapi = _trimmed\n"
+)
+_APP_PADDED_DOCUMENT = (
+    _APP_FASTAPI
+    + "\n_made = app.openapi\n\n\ndef _padded() -> dict:\n"
+    "    document = _made()\n    document['paths']['/ghost'] = {'get': {}}\n"
+    "    return document\n\n\napp.openapi = _padded\n"
+)
+
+
+@pytest.mark.parametrize(
+    "source, finding",
+    [
+        (_APP_TRIMMED_DOCUMENT, "route `POST /two` is served but the OpenAPI document"),
+        (_APP_PADDED_DOCUMENT, "lists `GET /ghost` but the app serves no such route"),
+    ],
+    ids=["served-but-left-out-of-the-document", "listed-but-not-served"],
+)
+def test_a_served_route_and_its_document_that_disagree_are_red(
+    tmp_path, source, finding
+):
+    # Derivation reads the app's own OpenAPI document, which an app may cache
+    # or rewrite (the installed FastAPI drops its cache when a route is added,
+    # so the plants rewrite the document), so what the walk saw served is
+    # compared with what it lists.
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": source})
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    message = str(caught.value)
+    assert finding in message, message
+    assert message.count("\n") == 0, message  # exactly one finding
+
+
+def test_the_rest_apps_document_that_leaves_out_a_served_route_is_red(tmp_path):
+    optional_deps.importorskip("fastapi", extra="transport")
+    rest = load_config(_ROOT)[1]["available"]["rest"]
+    shadow = _shadow_root(tmp_path, rest)
+    with open(str(shadow / rest / "app.py"), "a", encoding="utf-8") as fh:
+        fh.write(
+            "\n_made = app.openapi\n\n\ndef _trimmed() -> dict:\n"
+            "    document = _made()\n    document['paths'].pop('/health')\n"
+            "    return document\n\n\napp.openapi = _trimmed\n"
+        )
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(shadow, "rest")
+    message = str(caught.value)
+    assert "route `GET /health` is served but the OpenAPI document" in message, message
 
 
 def test_a_marker_naming_an_undeclared_app_is_red(tmp_path, collect_rule):
