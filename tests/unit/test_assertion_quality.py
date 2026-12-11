@@ -955,8 +955,6 @@ def test_policy_refuses_a_bad_value_naming_the_key(tmp_path, key, value):
         "True",
         "1",
         "'message'",
-        "x == y == y",
-        "x <= x < y",
         "a[0] == a[0]",
         "a[1:] >= a[1:]",
         "(True, 'msg')",
@@ -975,6 +973,98 @@ def test_statically_true_expressions_are_tautologies(tmp_path, expression):
     )
     assert count == 1
     assert [finding.kind for finding in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "x == x and y == y",
+        "(x == x) or flag",
+        "flag or x == x",
+        "not (x != x)",
+        "not (x < x)",
+        "not (x is not x)",
+        "not not (x == x)",
+        "(x != x) or (y == y)",
+        "not (x != x) and (y <= y)",
+        "x == x and True",
+        "True and x == x",
+        "a[0] == a[0] and not (a[1] > a[1])",
+        "(x == x and y == y) or flag",
+        "not (x == x and flag) or x == x",
+        "x == x == x and y >= y",
+    ],
+)
+def test_a_self_comparison_inside_a_boolean_operation_is_a_tautology(
+    tmp_path, expression
+):
+    count, findings = _scan(
+        tmp_path,
+        {_TEST: f"def test_a(x, y, a, flag):\n    assert {expression}\n"},
+    )
+    assert count == 1
+    assert [finding.kind for finding in findings] == [aq.TAUTOLOGY]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "flag and x == x",
+        "x == x and flag",
+        "x != x",
+        "not (x == x)",
+        "x == x and y != y",
+        "not (x == x) or flag",
+        "x == x and f() == f()",
+        "x in x and y in y",
+        "not (x != x) and flag",
+        "(x == x or flag) and y",
+    ],
+)
+def test_a_boolean_operation_with_an_operand_that_can_fail_stays_real(
+    tmp_path, expression
+):
+    source = f"def test_a(x, y, flag, f):\n    assert {expression}\n"
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "x == y == y",
+        "x == x == y",
+        "y == x == x",
+        "x <= y <= y",
+        "x == x == y and flag",
+        "x <= x < y",
+        "not (x == y == y)",
+        "x == x != x == y",
+    ],
+)
+def test_a_comparison_chain_with_a_pair_that_can_fail_stays_real(tmp_path, expression):
+    source = f"def test_a(x, y, flag):\n    assert {expression}\n"
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "method, argument",
+    [
+        ("assertTrue", "x == x and y == y"),
+        ("assertFalse", "x != x or y != y"),
+        ("assertTrue", "not (x != x)"),
+    ],
+)
+def test_unittest_assertions_share_the_boolean_operation_judge(
+    tmp_path, method, argument
+):
+    source = (
+        "import unittest\nclass Checks(unittest.TestCase):\n"
+        "    def test_a(self, x=1, y=2):\n"
+        f"        self.{method}({argument})\n"
+    )
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [f.kind for f in findings] == [aq.TAUTOLOGY]
 
 
 @pytest.mark.parametrize("expression", ["x or False", "True and x", "[]", "f() == f()"])

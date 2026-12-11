@@ -1059,6 +1059,14 @@ some other ending. It does not see a held name spelled in pieces (`r""c`,
 it first, as one in a function body can, or that a compound command piped
 on (`{ rc=$?; } | cat`) runs outside the main shell. The hand-written
 table below the generated region is compared with nothing.
+`tests/root_config_cli.py` finds the scripts whose parsed `--root` reaches the config loader, so `tests/integration/test_exit_codes_cli.py` holds each one to a refusal of a root that is not a directory.
+Discovery refuses reader calls it cannot follow from a lambda, class or nested def, even when another path reads the root.
+Its callable grammar also refuses calls on call results, calls through lambda bindings, and calls to functions returning a lambda or nested def, without requiring a known reader behind them.
+`config/project.json` `tests.root_config.excused` maps an excused scope (`<file>:<function>`, or `<file>:<module>`) to exactly `{reason, sites}`.
+The non-blank reason explains why the call cannot be followed and how the parsed root is honoured.
+The positive integer `sites` is the exact number of distinct unfollowed source calls in that scope; reaching one call through several script entries counts it once.
+`derive` fails a count that is too low or too high, including a stale entry with no refused call.
+The config loader refuses malformed entries, including string-only excuses and boolean counts.
 
 **Run.** `make check-exit-codes` · `make exit-codes` · `pytest tests/integration/test_exit_gate.py`
 
@@ -1118,8 +1126,9 @@ the letters A to Z are taken; `make test` runs them.
 - `tests/integration/test_assertion_quality_gate.py` reads every test function
   under config/project.json `test_quality.assertions.roots` through
   `tests/assertion_quality.py` and reports its file, line and function.
-  It fails a test with no assertion, any tautology in its body or a reachable
-  helper, or a handler in its body that only passes, continues or holds `...`.
+  It fails a test with no assertion, a tautology of a form the expression judge
+  below recognises in its body or a reachable helper, or a handler in its body
+  that only passes, continues or holds `...`.
   A real assertion elsewhere never cancels a tautology.
   The expression judge detects truthy literals, non-empty collection literals,
   boolean expressions decided true by a constant operand, and truthy constant
@@ -1129,9 +1138,21 @@ the letters A to Z are taken; `make test` runs them.
   It bounds intermediate integer sizes, collection lengths, powers, shifts and
   repetitions; unsupported, invalid or over-bound operations stay unknown.
   Known false expressions remain real failing checks.
-  When truth is unknown, structurally identical adjacent operands compared by
-  `==`, `is`, `<=` or `>=` are tautologies if neither operand contains a call.
+  Structurally identical adjacent operands, neither containing a call, decide a
+  pair: `==`, `is`, `<=` and `>=` make it true, and `!=`, `is not`, `<` and
+  `>` make it false. A chain is true only when every pair is true and false when
+  any pair is false, so `x == y == y` stays a real check.
+  The judge reads a value as equal to itself, so `x == x` and `not (x != x)`
+  are tautologies although a float NaN fails them; a test of NaN asserts
+  `math.isnan(x)`.
+  Boolean operations and `not` fold over that truth as they fold over constants,
+  so `x == x and y == y`, `(x == x) or flag` and `not (x != x)` are tautologies
+  and `flag and x == x` and `x != x` stay real checks.
   Membership (`in`) is not reflexive.
+  The judge is a recogniser of the vacuous forms listed above, not a proof that
+  an assertion can fail: an expression it cannot decide counts as a real
+  assertion, among them a walrus, `all()` or `any()` over a generator, `x in [x]`
+  and `x or not x`. They are queued, not built.
   An assertion is an `assert`, a `pytest.fail` call, a call of a method named
   `assert_*`, or `assert<Upper...>` / `fail` on a receiver of a
   `unittest.TestCase` subclass (including aliases and local inheritance).

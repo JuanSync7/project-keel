@@ -752,6 +752,18 @@ def _is_any_reason_map(value: Any) -> bool:
     return isinstance(value, dict) and all(_is_nonempty_str(v) for v in value.values())
 
 
+def _root_config_excuses(value: Any) -> bool:
+    return all(
+        _is_nonempty_str(scope)
+        and isinstance(entry, dict)
+        and set(entry) == {"reason", "sites"}
+        and _is_nonempty_str(entry["reason"])
+        and _is_int(entry["sites"])
+        and entry["sites"] > 0
+        for scope, entry in value.items()
+    )
+
+
 def _is_nonempty_map(value: Any) -> bool:
     # Only the count is judged here: a consumer that echoes no hostile entry
     # checks each entry's reason itself, since a refused entry is named.
@@ -2051,6 +2063,17 @@ KEYS = tuple(
                 NONE,
                 "what a test of each tier marker may reach on the network, "
                 "writes and stores axes",
+            ),
+            _row(
+                ("tests", "root_config", "excused"),
+                "object",
+                {},
+                "per scope tests/root_config_cli.py cannot follow, its reason "
+                "and exact call count; empty: every such call is refused",
+                accepts=(
+                    _root_config_excuses,
+                    "scope entries with a non-blank reason and positive integer sites count",
+                ),
             ),
             _row(
                 ("tests", "ship_set"),
