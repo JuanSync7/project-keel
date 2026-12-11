@@ -1615,7 +1615,7 @@ _TRACE_GATE_TEST = "test_every_requirement_is_covered_or_a_documented_gap"
 
 
 def _unnamed_requirement(project, block):
-    """Append to the project's first spec a requirement no test names, built
+    """Append to the project's first spec a well-formed requirement no test names, built
     from the project's own first id-prefix row; returns the id."""
     row = block["id_prefixes"][0]
     planted = "%s%s" % (row["prefix"], "9" * row["digits"])
@@ -1626,7 +1626,12 @@ def _unnamed_requirement(project, block):
     )
     assert specs, "the generated project ships no spec -- zero items"
     with specs[0].open("a", encoding="utf-8") as fh:
-        fh.write("\n## %s A requirement no test names\n\nPlanted.\n" % planted)
+        fh.write(
+            "\n## %s A requirement no test names\n\n"
+            "- Status: implemented\n"
+            "- EARS: The tracer shall report an uncovered requirement.\n"
+            "- Rationale: Exercise the uncovered requirement verdict.\n" % planted
+        )
     return planted
 
 

@@ -929,6 +929,62 @@ def test_a_requirement_without_a_field_is_refused_and_told_what_to_write(
     assert "no " in text, text
 
 
+def _command_tree(tmp_path):
+    import config_loader
+
+    manifest = config_loader.read(str(_ROOT), tr.MANIFEST)
+    block = manifest[tr.BLOCK]
+    config = tmp_path / tr.MANIFEST
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps(manifest), encoding="utf-8")
+    schema = tmp_path / block["matrix_schema"]
+    schema.parent.mkdir(parents=True, exist_ok=True)
+    schema.write_text(json.dumps(_schema()), encoding="utf-8")
+    (tmp_path / ".gitignore").write_text(
+        block["matrix_path"] + "\n" + block["matrix_path"] + ".tmp\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    _spec(tmp_path, "f.md", "# Feature\n")
+    _tests(tmp_path, {"tests/test_other.py": "def test_other():\n    assert True\n"})
+    return block
+
+
+@pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="the unnamed-requirement fixture belongs to the copier template",
+)
+def test_the_unnamed_requirement_fixture_produces_an_uncovered_matrix(tmp_path):
+    import test_copier_generation
+    import trace_requirements
+
+    block = _command_tree(tmp_path)
+    planted = test_copier_generation._unnamed_requirement(tmp_path, block)
+    status = trace_requirements.main(["--root", str(tmp_path)])
+    matrix = json.loads((tmp_path / block["matrix_path"]).read_text("utf-8"))
+    assert matrix["result"] == "fail", matrix
+    assert status == trace_requirements.ExitCode.FAILED
+    assert [
+        (u["id"], u["verdict"]) for r in matrix["requirements"] for u in r["units"]
+    ] == [(planted, "uncovered")]
+
+
+def test_a_requirement_without_fields_produces_a_refused_matrix(tmp_path, capsys):
+    import trace_requirements
+
+    block = _command_tree(tmp_path)
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\nPlanted.\n")
+    status = trace_requirements.main(["--root", str(tmp_path)])
+    matrix = json.loads((tmp_path / block["matrix_path"]).read_text("utf-8"))
+    assert status == trace_requirements.ExitCode.USAGE
+    assert matrix["result"] == "refused", matrix
+    assert matrix["requirements"] == [] and matrix["findings"] == [], matrix
+    stderr = capsys.readouterr().err
+    assert "REQ-0001" in stderr, stderr
+    for label in ("EARS", "Status", "Rationale"):
+        assert "no `- %s:" % label in stderr, stderr
+
+
 def test_the_refusal_says_the_status_words_and_the_ears_forms(tmp_path):
     policy = _policy(_ROWS)
     with pytest.raises(tr.TraceError) as caught:
@@ -1011,7 +1067,10 @@ def test_a_field_line_outside_a_requirement_defines_nothing(tmp_path):
         tmp_path, "f.md", "- Status: not a field here\n\n## REQ-0001 A\n\n" + _fields()
     )
     policy = _policy(_ROWS)
-    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+    catalogue = tr.read_specs(str(tmp_path), policy)
+    tr.check_fields(catalogue, policy)
+    assert list(catalogue.requirements) == ["REQ-0001"]
+    assert catalogue.requirements["REQ-0001"].fields["Status"] == "implemented"
 
 
 def test_a_fenced_field_line_defines_nothing(tmp_path):
@@ -1053,7 +1112,13 @@ def test_an_empty_field_line_outside_a_requirement_is_not_judged(tmp_path):
         "## REQ-0001 A\n\n" + _fields(),
     )
     policy = _policy(_ROWS)
-    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+    catalogue = tr.read_specs(str(tmp_path), policy)
+    tr.check_fields(catalogue, policy)
+    assert catalogue.requirements["REQ-0001"].fields == {
+        "EARS": _STATEMENTS["ubiquitous"],
+        "Status": "implemented",
+        "Rationale": "Callers need it.",
+    }
 
 
 def test_an_empty_field_line_after_a_requirement_closed_is_not_judged(tmp_path):
@@ -1063,7 +1128,9 @@ def test_an_empty_field_line_after_a_requirement_closed_is_not_judged(tmp_path):
         "## REQ-0001 A\n\n" + _fields() + "\n## Notes\n\n- Status:\n",
     )
     policy = _policy(_ROWS)
-    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+    catalogue = tr.read_specs(str(tmp_path), policy)
+    tr.check_fields(catalogue, policy)
+    assert catalogue.requirements["REQ-0001"].fields["Status"] == "implemented"
 
 
 @pytest.mark.parametrize(
@@ -1093,7 +1160,9 @@ def test_a_deeper_heading_of_any_form_stays_inside_the_requirement(tmp_path):
         body = _fields(why=None) + "\n" + heading + "\n\n- Rationale: why\n"
         _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + body)
         policy = _policy(_ROWS)
-        tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+        catalogue = tr.read_specs(str(tmp_path), policy)
+        tr.check_fields(catalogue, policy)
+        assert catalogue.requirements["REQ-0001"].fields["Rationale"] == "why"
 
 
 # ------------------------------------------- the review's three reproductions
