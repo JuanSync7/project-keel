@@ -1337,3 +1337,56 @@ def test_an_updated_project_still_passes_its_own_structure_gate(renamed_rules):
     project, _stderr = renamed_rules
     rc, out = _structure_rc(project)
     assert rc == 0, out
+
+
+_OWN_PAGES = b"name: our own pages\non: push\njobs: {}\n"
+_OWN_FILES = {
+    ".github/workflows/pages.yml": _OWN_PAGES,
+    "src/frontend/notes.txt": b"the project's own notes\n",
+    "docs/design/keel-hardening-plan.md": b"# our own plan\n",
+    "tests/integration/test_copier_update.py": b"# our own test\n",
+}
+
+
+@pytest.fixture(scope="module")
+def own_paths(tmp_path_factory):
+    """A project generated with frontend_stack none that wrote, at paths a
+    retirement migration names, files of its own, then updated with the same
+    answer. Yields the project."""
+    mp = pytest.MonkeyPatch()
+    work = tmp_path_factory.mktemp("copier_own_paths")
+    for var, value in hermetic_git.git_env_vars(work).items():
+        mp.setenv(var, value)
+    mp.setenv("COPIER_CACHE_DIR", str(work / "copier-cache"))
+    try:
+        template = _clone_template(work / "template", work)
+        project = work / "proj"
+        copier.run_copy(
+            str(template),
+            str(project),
+            data={"project_name": "demo_proj", "frontend_stack": "none"},
+            defaults=True,
+            vcs_ref="HEAD",
+            unsafe=True,
+            quiet=True,
+        )
+        _git("init", "--quiet", "-b", "main", cwd=project)
+        _git("add", "-A", cwd=project)
+        _git("commit", "--quiet", "-m", "generated from keel", cwd=project)
+        for rel, body in _OWN_FILES.items():
+            (project / rel).parent.mkdir(parents=True, exist_ok=True)
+            (project / rel).write_bytes(body)
+        _git("add", "-A", cwd=project)
+        _git("commit", "--quiet", "-m", "our own files", cwd=project)
+        _update(project, frontend_stack="none")
+        yield project
+    finally:
+        mp.undo()
+
+
+@pytest.mark.parametrize("rel", sorted(_OWN_FILES))
+def test_an_update_keeps_a_file_the_project_wrote_at_a_retired_path(own_paths, rel):
+    """A retirement removes a path only when the previous render wrote it and
+    the project left it: the answer `frontend_stack: none` never wrote these,
+    so an update with the same answer leaves each byte as the project wrote it."""
+    assert (own_paths / rel).read_bytes() == _OWN_FILES[rel]

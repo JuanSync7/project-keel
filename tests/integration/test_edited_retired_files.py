@@ -830,3 +830,150 @@ def test_a_rerun_carries_when_new_holds_the_old_text_with_a_moved_stamp(tmp_path
     assert not (project / "a/AGENT.md").exists()
     assert (project / "a/AGENTS.md").read_text() == ours
     assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
+
+
+# --- `--prune PATH`: a retirement removes only what the previous render owned ---
+
+_PRUNE_V1 = {
+    "d/a.txt": "template a\n",
+    "d/sub/b.txt": "template b\n",
+    "d/c.txt.jinja": "c of {{ project_name }}\n",
+    "d/edited.txt": "template edited\n",
+    "pages.yml": "# keel's pages workflow\n",
+}
+
+
+def _prune_setup(tmp_path, project_files, answers="project_name: demo\n"):
+    """(template, project, env): a template tagged v1 holding _PRUNE_V1 and a
+    committed project holding *project_files* and the answers file."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    env = hermetic_git.git_env(work)
+    template = tmp_path / "template"
+    template.mkdir()
+    _git(template, env, "init", "-q", "-b", "main")
+    _write(template, _PRUNE_V1)
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", "v1")
+    _git(template, env, "tag", "v1")
+    project = tmp_path / "project"
+    project.mkdir()
+    _git(project, env, "init", "-q", "-b", "main")
+    _write(project, dict(project_files, **{".answers.yml": answers}))
+    _git(project, env, "add", "-A")
+    _git(project, env, "commit", "-qm", "generated at v1")
+    return template, project, env
+
+
+def _prune(project, env, template, *paths, ref="v1"):
+    argv = ["--template", str(template), "--from", ref, "--answers", ".answers.yml"]
+    for value in paths:
+        argv += ["--prune", value]
+    return _guard(project, env, *argv)
+
+
+_RENDERED = {
+    "d/a.txt": "template a\n",
+    "d/sub/b.txt": "template b\n",
+    "d/c.txt": "c of demo\n",
+    "d/edited.txt": "template edited\n",
+}
+
+
+def test_a_pruned_directory_loses_only_the_files_the_template_rendered(tmp_path):
+    """Each file keel rendered and the project left is removed one by one, and
+    so is the directory it leaves empty; the project's own file under it and
+    the file it edited stay, each named once with the reason."""
+    files = dict(_RENDERED, **{"d/edited.txt": "ours\n", "d/sub/mine.txt": "ours\n"})
+    template, project, env = _prune_setup(tmp_path, files)
+    r = _prune(project, env, template, "d")
+    assert r.returncode == 0, r.stdout + r.stderr
+    left = sorted(
+        os.path.relpath(os.path.join(p, n), str(project / "d"))
+        for p, _dirs, names in os.walk(str(project / "d"))
+        for n in names
+    )
+    assert left == ["edited.txt", "sub/mine.txt"], left
+    lines = r.stderr.strip().splitlines()
+    assert len(lines) == 2, r.stderr
+    assert lines[0].startswith("kept d/edited.txt: the project edited it"), lines[0]
+    assert lines[1].startswith("kept d/sub/mine.txt: "), lines[1]
+    assert "held no d/sub/mine.txt at v1" in lines[1], lines[1]
+    assert "git rm" in lines[1], lines[1]
+
+
+def test_a_pruned_directory_nothing_of_the_project_is_in_goes_away_whole(tmp_path):
+    template, project, env = _prune_setup(tmp_path, _RENDERED)
+    for _ in range(2):  # the second run is a fixed point
+        r = _prune(project, env, template, "d")
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert r.stderr == "", r.stderr
+        assert not (project / "d").exists()
+    assert (project / ".answers.yml").is_file()
+
+
+def test_a_pruned_file_the_project_wrote_itself_is_kept_and_named(tmp_path):
+    """The project generated without keel's pages workflow and wrote its own at
+    the same path: an update with the same answer must not delete it."""
+    template, project, env = _prune_setup(tmp_path, {"pages.yml": "# ours\n"})
+    r = _prune(project, env, template, "pages.yml")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "pages.yml").read_text() == "# ours\n"
+    assert r.stderr.startswith("kept pages.yml: the project edited it"), r.stderr
+    assert len(r.stderr.strip().splitlines()) == 1, r.stderr
+
+
+def test_a_pruned_file_as_the_template_rendered_it_is_removed(tmp_path):
+    template, project, env = _prune_setup(
+        tmp_path, {"pages.yml": _PRUNE_V1["pages.yml"]}
+    )
+    r = _prune(project, env, template, "pages.yml", "never/there.txt")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (project / "pages.yml").exists()
+    assert r.stderr == "", r.stderr
+
+
+def test_a_link_in_a_pruned_path_is_kept_and_never_followed(tmp_path):
+    """A link is not a file keel wrote, and what it points at is not the
+    update's to judge: neither the link nor the target's files are touched."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "a.txt").write_text(_PRUNE_V1["d/a.txt"])
+    template, project, env = _prune_setup(tmp_path, {"d/a.txt": _PRUNE_V1["d/a.txt"]})
+    os.symlink(str(outside), str(project / "d" / "lnk"))
+    os.symlink(str(outside / "a.txt"), str(project / "d" / "file-lnk"))
+    os.symlink(str(outside), str(project / "whole"))
+    r = _prune(project, env, template, "d", "whole")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (outside / "a.txt").read_text() == _PRUNE_V1["d/a.txt"]
+    for rel in ("d/lnk", "d/file-lnk", "whole"):
+        assert os.path.islink(str(project / rel)), rel
+        assert "kept %s: " % rel in r.stderr, r.stderr
+    assert not (project / "d" / "a.txt").exists()
+
+
+def test_a_prune_the_job_cannot_judge_keeps_every_file(tmp_path):
+    """An unresolvable --from is a failure that leaves the tree as it was."""
+    template, project, env = _prune_setup(tmp_path, _RENDERED)
+    before = _state(project)
+    r = _prune(project, env, template, "d", ref="no-such-ref")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert _state(project) == before
+
+
+@pytest.mark.parametrize("value", ["/etc", "../x", "d/../../x", "."])
+def test_a_prune_path_that_leaves_the_project_exits_2(tmp_path, value):
+    template, project, env = _prune_setup(tmp_path, _RENDERED)
+    before = _state(project)
+    r = _prune(project, env, template, value)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert value in r.stderr, r.stderr
+    assert _state(project) == before
+
+
+def test_an_empty_prune_prunes_nothing(tmp_path):
+    template, project, env = _prune_setup(tmp_path, _RENDERED)
+    before = _state(project)
+    r = _prune(project, env, template, "")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _state(project) == before
