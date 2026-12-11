@@ -95,23 +95,7 @@ the gate runner needs to know that a target leaves the tree alone.
    (`MAKEFILES`, `MAKEFLAGS`, `SHELL` and the like), `WRITE_GUARD` and the
    unattended variables can never be gate variables, so a caller cannot load an
    unlabelled makefile, empty the guard, or smuggle a sub-make through a recipe
-   that expands the value. The one gate variable that names the interpreter a
-   recipe runs through (`PY`, which the Makefile owns) is also identified
-   before make runs, because a one-word path such as `/usr/bin/true` passes
-   the format rule and would make every `$(PY)` recipe exit 0 without running
-   Python. The runner resolves the value (a bare name on the PATH make gets,
-   anything else from the project root), runs it once with a fixed argument
-   list (`-I -S -c` and a probe that prints its version and its executable)
-   under the allowlisted environment and a timeout, and refuses with
-   ExitCode.CONFIG unless it exits 0 with that answer, reports a version at or
-   above the floor `pyproject.toml` `requires-python` sets, and reports an
-   executable whose real path is the resolved file's. A wrapper or shim that
-   starts another Python therefore fails the last test; the caller names the
-   interpreter it starts. This defends against a program that is not a
-   Python, by mistake or by a hasty default. It does not defend against an
-   interpreter that lies about itself on purpose, a Python whose own code skips
-   the work, or another gate variable that names a program: those stay with the
-   tree snapshot. It passes
+   that expands the value. It passes
    `make_targets.gate_runner_var=1` last, so `$(WRITE_GUARD)` refuses whatever
    the caller supplied. It snapshots what git sees before and after, each
    path's porcelain status and content, and a green run that changed either is

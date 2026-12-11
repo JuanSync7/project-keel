@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -351,6 +351,35 @@ Why these guardrails:
   `make_targets.gate_timeout_seconds` (`14400`); on that timeout or an
   interrupt the runner ends every process in make's session, so no test server
   or copier run outlives the pass.
+
+The gate runner identifies an explicit or inherited `PY` before make runs.
+It first admits the target by its effect label, then snapshots the tree, then
+runs the interpreter probe, so a refused target runs no caller-named program.
+The final snapshot includes changes made by a probe even when identification
+fails and make never starts.
+
+A bare interpreter name resolves on the allowlisted PATH make receives.
+A value containing a slash resolves from the project root.
+The fixed probe (`-I -S -c` and code that prints the version and executable)
+runs under the allowlisted environment with a 10-second timeout and a
+4096-byte combined output cap.
+It uses the same `scripts/resource_limits.py` session supervisor as make.
+On timeout or interruption the supervisor ends the session with TERM, then
+KILL after `make_targets.gate_stop_grace_seconds`, and releases its output.
+A descendant left in the session after the probe exits is ended and reported.
+A process that leaves the session and holds output open is reported with an
+instruction to end it; the supervisor does not signal outside its session.
+
+Identification requires exit 0, the version and executable answer, a version
+at or above `pyproject.toml`'s `requires-python` floor, and an executable whose
+real path equals the candidate's.
+Failure refuses make with ExitCode.CONFIG.
+A forwarding wrapper or shim, including one from pyenv, is refused with an
+instruction to name the interpreter it starts; a symlink to Python is accepted.
+The probe identifies an interpreter; it does not authenticate a program that
+deliberately lies about itself or prove what its later code executes.
+Other gate variables that name programs have only the tree snapshot as a
+backstop, which sees only what git lists.
 
 When you want this loop to run unattended (a program, not you, driving it), encode
 it as a durable `Plan` and let a `Runtime` checkpoint and resume it — see
