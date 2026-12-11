@@ -1223,6 +1223,7 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- `tests/source_tree.py` `env_reads`, the finder behind the config-reads gate, now finds a read of an environment variable through `getenv` imported from `os` (also `getenvb` and the `key=` keyword), `... not in os.environ`, `environ` or `environb` imported from `os` under any name, and a name assigned from `os.environ`. It found only `os.environ`, `environ`, `<anything>.getenv(...)` and `... in environ` before, so the gate passed a direct read of a declared variable in those spellings. If the gate now reports one, read the variable through `scripts/config_loader.py`; a name held in a variable and an environ handed on as an argument are still not seen.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
