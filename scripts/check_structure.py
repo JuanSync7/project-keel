@@ -2894,7 +2894,7 @@ def check_L():
 # quote/comment/multi-line-aware TOML scanner for the selects and flags, which it
 # anchors to lines for the `# practice-ok` waiver; every spelling of a ruff ignore
 # (per-file-ignores in any form, extend-, legacy keys, ignore) is read from the
-# PARSED file where tomllib or tomli exists, and warned unverified where not.
+# PARSED file where tomllib or tomli exists, and an error where neither does.
 
 _FLAG_RE = re.compile(r"^(true|false)\b")
 
