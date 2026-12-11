@@ -47,9 +47,11 @@ PY_ROOTS := $(wildcard $(CODE_ROOTS))
 # `.IGNORE: <target>` rule ignores that target's errors WITHOUT touching
 # MAKEFLAGS (measured: the write ran, exit 0), so no clause can see it, and
 # check_W refuses any .IGNORE rule instead.
+# `override` keeps `make -e` and MAKEFLAGS=e from letting an environment
+# WRITE_GUARD replace the guard (tests/integration/test_write_guard.py).
 # Keel's one [write] target is gate-baseline; a project that adds one inherits
 # the guard.
-WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '$@': make is ignoring recipe errors (-i, --ignore-errors or .IGNORE), so a failing guard could not stop this [write] target; run it without that flag (docs/adr/keel/K-0011-make-target-effect-labels.md)))@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing '$@': a [write] target never runs under CI or a Ralph loop (docs/adr/keel/K-0011-make-target-effect-labels.md)" >&2; exit 1; fi
+override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '$@': make is ignoring recipe errors (-i, --ignore-errors or .IGNORE), so a failing guard could not stop this [write] target; run it without that flag (docs/adr/keel/K-0011-make-target-effect-labels.md)))@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing '$@': a [write] target never runs under CI or a Ralph loop (docs/adr/keel/K-0011-make-target-effect-labels.md)" >&2; exit 1; fi
 
 .PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
         lint lint-py lint-fe fmt fmt-check typecheck typecheck-py typecheck-fe \

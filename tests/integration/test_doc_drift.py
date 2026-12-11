@@ -3591,3 +3591,14 @@ def test_forbidden_match_then_backtrack_refuses_within_deadline(tmp_path: Path) 
             timeout=0.5,
         )
     assert time.monotonic() - started < 5
+
+
+def test_gate_interpreter_usage_stays_out_of_the_accepted_adr() -> None:
+    """The interpreter rule is usage guidance added after the accepted decision."""
+    adr = (_ROOT / "docs/adr/keel/K-0011-make-target-effect-labels.md").read_text(
+        encoding="utf-8"
+    )
+    decision = adr.split("## Decision\n", 1)[1].split("## Consequences\n", 1)[0]
+    assert "requires-python" not in decision
+    guide = (_ROOT / "docs/guides/dev-loops.md").read_text(encoding="utf-8")
+    assert "requires-python" in guide and "-I -S -c" in guide

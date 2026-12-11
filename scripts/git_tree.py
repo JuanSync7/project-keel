@@ -2,7 +2,7 @@
 title: git_tree — what git lists, and a digest of it
 kind: script
 layer: n/a
-summary: The one definition of "what git lists" in a work tree. tree_snapshot records HEAD's commit and branch. It records the index entries of paths `git status` lists, alongside their status, working content and mode, and nested repository identity. changed_paths returns its sorted path keys without tree-identity keys. snapshot_changes names differences between snapshots with paths and readable identity labels. snapshot_digest reduces the whole snapshot to one `sha256:` value over its canonical JSON. candidate_files lists what a commit could carry (every tracked or staged path and every untracked path git does not ignore, sorted), the one definition of that set, and staged_blob gives the bytes the index holds for one path, or None for no entry, a submodule or a symlink, whose blob is its target's path and not file content. tracked_at_or_under and ignored_among answer, for a list of paths in one git child each, which hold a tracked file at or under them and which git ignores (a name ending in `/` asked as a directory). staged_paths lists what the index stages for the next commit, deletions left out as pre-commit leaves them out, and with repo_context=True reads the index a hook's GIT_INDEX_FILE names. is_ignored answers whether git would list a path that may not exist yet, tracked answers which of the given paths git tracks, and head_commit names HEAD's sha or None when there is no commit. in_head says whether HEAD's commit holds a path, so a file deleted from the work tree or the index still counts as committed. log_commits lists the commits `git log` walks for a list of options, so a scan of that range can tell it walked none. A git command that does not answer has three causes, and only two of them mean "no git": NoGitError is raised when git is not installed (the spawn finds no program) or when no repository exists at or above the directory, with NoRepositoryError (a NoGitError subclass) identifying confirmed repository absence, and GitFailedError, which is not a NoGitError, when git ran and failed for any other reason or could not be started, carrying git's exit status and its stderr cut to STDERR_MAX characters. git exits 128 for "not a git repository" and for a repository it cannot read alike, so the two are told apart on disk, never by the text of stderr: repository_kind answers WORK_TREE, BARE or NO_REPOSITORY: it first checks the starting directory for a bare repository's own files (HEAD, objects, refs and no `.git`), then walks up from the directory for a `.git` entry (a work tree) and stops where git's own discovery stops (a directory GIT_CEILING_DIRECTORIES names, and a filesystem boundary), and with none found asks git `rev-parse --is-bare-repository`; git refusing a directory that holds a bare repository's own files (HEAD, objects, refs) is a GitFailedError, never none. inside_a_repository is true for either repository kind, and a caller that needs a work tree asks repository_kind and refuses a bare repository (BareRepositoryError, a GitFailedError). head_commit is None for a HEAD that names a branch which does not exist (`symbolic-ref`, then `show-ref --verify`) and raises GitFailedError for every other failure, because `rev-parse --verify -q` exits 1 silently for an unreadable object store as it does for no commit. A caller that treats NoGitError as "nothing is tracked here" must let GitFailedError stop it: an unreadable repository is unknown, not absent. through_symlink names the project-relative paths that reach their file through a symlink, which needs no git and lets a caller reject every symlink, including internal ones. git runs with the allowlisted environment from scripts/child_env.py, git's repository context left out except where staged_paths is asked for it, and with the developer's global excludes file switched off. Stdlib and 3.6-safe, so scripts/gate_evidence.py can import it under the old interpreter. It decides nothing about which gates run or pass (scripts/run_make_target.py and scripts/gate_evidence.py do), and it writes nothing. confined_path resolves targets and every existing parent with lstat/readlink, permits internal symlinks and missing destinations, and raises PathEscape for escapes, loops or unreadable ancestors. It judges the path at call time; a link swapped before the write is not caught.
+summary: The one definition of "what git lists" in a work tree. tree_snapshot records HEAD's commit and branch. It records the index entries of paths `git status` lists, alongside their status, working content and mode, and nested repository identity, and the working mode of every tracked path whatever its status (a clean gitlink holds its nested repository's snapshot digest instead). changed_paths returns its sorted path keys without tree-identity keys. snapshot_changes names differences between snapshots with paths and readable identity labels. snapshot_digest reduces the whole snapshot to one `sha256:` value over its canonical JSON. candidate_files lists what a commit could carry (every tracked or staged path and every untracked path git does not ignore, sorted), the one definition of that set, and staged_blob gives the bytes the index holds for one path, or None for no entry, a submodule or a symlink, whose blob is its target's path and not file content. tracked_at_or_under and ignored_among answer, for a list of paths in one git child each, which hold a tracked file at or under them and which git ignores (a name ending in `/` asked as a directory). staged_paths lists what the index stages for the next commit, deletions left out as pre-commit leaves them out, and with repo_context=True reads the index a hook's GIT_INDEX_FILE names. is_ignored answers whether git would list a path that may not exist yet, tracked answers which of the given paths git tracks, and head_commit names HEAD's sha or None when there is no commit. in_head says whether HEAD's commit holds a path, so a file deleted from the work tree or the index still counts as committed. log_commits lists the commits `git log` walks for a list of options, so a scan of that range can tell it walked none. A git command that does not answer has three causes, and only two of them mean "no git": NoGitError is raised when git is not installed (the spawn finds no program) or when no repository exists at or above the directory, with NoRepositoryError (a NoGitError subclass) identifying confirmed repository absence, and GitFailedError, which is not a NoGitError, when git ran and failed for any other reason or could not be started, carrying git's exit status and its stderr cut to STDERR_MAX characters. git exits 128 for "not a git repository" and for a repository it cannot read alike, so the two are told apart on disk, never by the text of stderr: repository_kind answers WORK_TREE, BARE or NO_REPOSITORY: it first checks the starting directory for a bare repository's own files (HEAD, objects, refs and no `.git`), then walks up from the directory for a `.git` entry (a work tree) and stops where git's own discovery stops (a directory GIT_CEILING_DIRECTORIES names, and a filesystem boundary), and with none found asks git `rev-parse --is-bare-repository`; git refusing a directory that holds a bare repository's own files (HEAD, objects, refs) is a GitFailedError, never none. inside_a_repository is true for either repository kind, and a caller that needs a work tree asks repository_kind and refuses a bare repository (BareRepositoryError, a GitFailedError). head_commit is None for a HEAD that names a branch which does not exist (`symbolic-ref`, then `show-ref --verify`) and raises GitFailedError for every other failure, because `rev-parse --verify -q` exits 1 silently for an unreadable object store as it does for no commit. A caller that treats NoGitError as "nothing is tracked here" must let GitFailedError stop it: an unreadable repository is unknown, not absent. through_symlink names the project-relative paths that reach their file through a symlink, which needs no git and lets a caller reject every symlink, including internal ones. git runs with the allowlisted environment from scripts/child_env.py, git's repository context left out except where staged_paths is asked for it, and with the developer's global excludes file switched off. Stdlib and 3.6-safe, so scripts/gate_evidence.py can import it under the old interpreter. It decides nothing about which gates run or pass (scripts/run_make_target.py and scripts/gate_evidence.py do), and it writes nothing. confined_path resolves targets and every existing parent with lstat/readlink, permits internal symlinks and missing destinations, and raises PathEscape for escapes, loops or unreadable ancestors. It judges the path at call time; a link swapped before the write is not caught.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -66,6 +66,11 @@ _CROSS_FILESYSTEM = "GIT_DISCOVERY_ACROSS_FILESYSTEM"
 _IDENTITY_PREFIX = "\0"
 _HEAD_KEY = _IDENTITY_PREFIX + "HEAD"
 _BRANCH_KEY = _IDENTITY_PREFIX + "HEAD branch"
+# One key per tracked path, whatever git status says of it: its working mode, or
+# for a gitlink the nested repository's own snapshot digest. Under the identity
+# prefix, so changed_paths never lists a clean path; snapshot_changes names it.
+_MODE_PREFIX = _IDENTITY_PREFIX + "mode "
+_GITLINK_MODE = "160000"
 
 
 class NoGitError(Exception):
@@ -331,6 +336,13 @@ def _working_state(path):
     return "%s|mode:%o" % (content, os.lstat(path).st_mode)
 
 
+def _lstat_mode(path):
+    try:
+        return "mode:%o" % os.lstat(path).st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return "absent"
+
+
 def tree_snapshot(root):
     """Map HEAD identity and every path git status lists to their states.
 
@@ -340,6 +352,12 @@ def tree_snapshot(root):
     A nested repository or gitlink with a work tree carries its own snapshot
     digest, including HEAD's commit and branch and listed state.
     An uninitialised gitlink retains its index identity when git status lists its path.
+    Every tracked path also has a key `\\0mode <path>` holding its lstat mode
+    whatever git status says of it (a clean file going 0644 to 0600 is no change
+    git can name, and core.filemode=false hides the executable bit), so
+    changed_paths leaves it out and snapshot_changes names the path. A clean
+    gitlink holds its nested repository's own snapshot digest there instead:
+    its HEAD, its branch, its listed state and its tracked modes.
     Ignored paths are excluded. Identity keys start with NUL,
     which no repository path can contain: `\\0HEAD` names HEAD's commit or the
     explicit `unborn` marker.
@@ -397,11 +415,23 @@ def tree_snapshot(root):
             0, "git status omitted # branch.oid; HEAD identity is unknown"
         )
     index = {}
+    tracked_modes = {}
     raw_index = _git(top, "ls-files", "--stage", "-z")
     for entry in raw_index.decode("utf-8", "surrogateescape").split("\0"):
         state, tab, path = entry.partition("\t")
-        if tab and path in codes:
+        if not tab:
+            continue
+        if path in codes:
             index.setdefault(path, []).append(state)
+        tracked_modes[path] = state.split(" ", 1)[0]
+    for path, mode in sorted(tracked_modes.items()):
+        full = os.path.join(top, path)
+        if mode == _GITLINK_MODE:
+            # A gitlink git status lists already carries this state in its own key.
+            if path not in codes:
+                snap[_MODE_PREFIX + path] = "gitlink|" + _working_state(full)
+        else:
+            snap[_MODE_PREFIX + path] = _lstat_mode(full)
     for path in sorted(codes):
         snap[path] = "%s|%s|index:%s" % (
             codes[path],
@@ -419,12 +449,20 @@ def changed_paths(snap):
 def snapshot_changes(before, after):
     """Sorted changed paths and readable tree-identity labels, without the NUL prefix.
 
-    Identity labels are (HEAD commit) and (HEAD branch). Path names are kept as written.
+    Identity labels are (HEAD commit) and (HEAD branch). Path names are kept as
+    written; a path whose mode key and listed state both differ is named once.
     """
     keys = set(before) | set(after)
     changed = (key for key in keys if before.get(key) != after.get(key))
     labels = {_HEAD_KEY: "(HEAD commit)", _BRANCH_KEY: "(HEAD branch)"}
-    return sorted(labels.get(key, key) for key in changed)
+    named = set()
+    for key in changed:
+        # str.removeprefix is 3.9; this module must import under 3.6.
+        head, sep, rest = key.partition(_MODE_PREFIX)
+        if sep and not head:
+            key = rest
+        named.add(labels.get(key, key))
+    return sorted(named)
 
 
 def snapshot_digest(snap):

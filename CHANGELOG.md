@@ -1257,6 +1257,12 @@ version rather than a bare commit:
   directory your `.gitignore` lists, or add the ignore line.
 - `runtimes.FileCheckpointer` refuses a run key with a character outside `a-z0-9._-` (upper case included), an empty one or one over 128 characters with a `ValueError` that says what to pass. It used to rewrite each such character to `_`, so the keys `a b` and `a_b` shared one snapshot file (and `Job` and `job` are one file on a case-insensitive filesystem, and a key past the file-name limit failed later with an OS error): saving one overwrote the other and clearing one removed both. A project that passes its own `run_key` with another character renames it; the agents' own keys are inside the alphabet.
 - A failed git call is no longer read as "no git repository". The freshness judge (`review_docs.py --strict`), the restamp job, the update finisher and the project interpreter launcher now tell a repository git cannot read (a corrupt index, a directory git refuses as unsafe, a malformed config) from a directory in no repository: the first ends exit 2 naming git's message, where the judge used to print "freshness unverified" and exit 0. A directory in no repository behaves as before.
+- **The gate runner refuses a `PY` that is not a Python.** A one-word path such as
+  `/usr/bin/true` passed the format rule, so every recipe run through `$(PY)`
+  exited 0 without running anything and the runner reported ok. It now runs the
+  value once with a fixed probe and refuses it (exit 14) unless it reports a
+  version at or above the `requires-python` floor and its own executable. Name
+  the interpreter itself, not a wrapper that starts another one.
 - The end-to-end gate no longer exempts a route of the REST app because its path is the app's `docs_url`. A project's own route at `/docs` in an app built with `FastAPI(openapi_url=None)`, which serves no documentation route yet keeps a default `docs_url`, passed with no scenario; the gate now exempts a route only when its endpoint is one FastAPI's own `setup` made.
 - `make check-openapi`, `make check-aad`, the REST server (`serve.py`) and the showcase jobs
   (`build_llms_txt.py`, `export_showcase_static.py`) no longer read every `ImportError` as
@@ -1281,6 +1287,13 @@ version rather than a bare commit:
   errors and nonempty parents after failed child listings fail with the directory
   named. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template never held,
   stay when the showcase is declined: run `git rm` on them.
+- **The gate runner sees a mode change of a path git calls clean.** A tracked
+  file going from 0644 to 0600, or an executable bit under
+  `core.filemode=false`, left the tree snapshot equal, so a gate that did it
+  passed the unchanged-tree check. The snapshot now records every tracked
+  path's working mode, and a clean submodule's own snapshot digest (its HEAD,
+  branch, listed state and modes). It costs about 20 ms more on a 1800-file
+  repository.
 - Optional imports reject dotted children of plain modules as project failures and search
   every namespace package location without executing package code. A blocked submodule
   whose file exists is a failure, not an absent optional dependency. The showcase jobs
@@ -1298,6 +1311,18 @@ version rather than a bare commit:
 - A bare repository (including one nested in a checkout), an object store git cannot read and a failing git inside `make audit-project` are no longer read as "no repository" or an unborn HEAD. `git_tree.head_commit` returns None for an unborn branch, when git is not installed or when there is no repository, so strict freshness and `restamp_docs.py` no longer treat every committed document as modified over history they could not read; a bare repository is refused with a message instead of passing as "freshness unverified"; and `audit_project.py` exits 2 naming the directory when git fails in the template checkout or where the project is in a repository, instead of listing freshness as not checked and exiting 0. Template revision lookups accept only a silent exit 1 as an absent revision; other lookup, describe, change-list and commit-count failures refuse the audit.
 - The end-to-end gate compares the (method, path) pairs the walk saw the app serve with the operations of the OpenAPI document it reads, for the REST app and for each app in `e2e.apps`. A route the app serves that its document leaves out, because the app customises or caches the document, and an operation the document lists that no route serves, are each a finding naming the route; before, only the document was read.
 - The endpoint inventory enters app lifespan before walking routes or reading a declared app’s OpenAPI document, reports startup failures, refuses linked app modules and dotted parent packages outside their declared directory before importing them, and compares converter routes using the framework’s normalized paths. The development-loop guide states that paths answered by middleware are outside the inventory.
+- **`make -e` cannot empty `WRITE_GUARD`.** The Makefile assigned the guard
+  with a plain `=`, so `make -e` or `MAKEFLAGS=e` let an environment
+  `WRITE_GUARD` replace it and a `[write]` target ran under CI or a gate run.
+  It is now defined with `override`. A project that defines its own guard
+  should do the same.
+- **Gate interpreter probes follow admission and snapshotting.** Refused
+  targets run no caller-named interpreter. The probe shares make's session
+  supervisor, with bounded output and cleanup on interruption or timeout;
+  leaked descendants fail identification. The unchanged-tree check includes
+  probe changes even when make never starts. Interpreter usage guidance lives
+  in the development-loop guide; the accepted effect-label ADR retains its
+  decision text.
 - The model adapters no longer let text the far side controls carry a credential
   out. A reply from `openai-compatible` or `claude-code-headless` has the value
   of each variable `models.credential_env` declares for it replaced by

@@ -2,7 +2,7 @@
 title: Unit — git_tree (what git lists, shared by the gate runner and the evidence writer)
 kind: tests
 layer: n/a
-summary: tree_snapshot lists every path git status reports under a work tree (modified and untracked) and never an ignored one, each joined to its index entries, working content and mode, and nested repository identity; HEAD's commit and branch distinguish clean tree identities, and changed_paths excludes identity keys; tracked answers which of the given paths git tracks, matching each name literally; in_head says whether HEAD's commit holds a path, still true after `rm` and `git rm --cached`, false with no commit, NoGitError with no repository; snapshot_digest is a stable sha256 over that snapshot and changes when one byte of a listed file changes; candidate_files lists the files a commit could carry (tracked, staged, and untracked but not ignored, a force-added ignored file included), sorted, staged_paths lists what the next commit adds or changes, sorted, a staged deletion left out, and reads the index GIT_INDEX_FILE names only when asked for git's repository context; and staged_blob gives the index copy of a path or None; outside a work tree each raises NoGitError, whose NoRepositoryError subclass distinguishes confirmed repository absence from a missing git program, and scripts/run_make_target.py re-exports the same class rather than defining a second one. Runs real git in a tmp_path repository under the hermetic git environment.
+summary: tree_snapshot lists every path git status reports under a work tree (modified and untracked) and never an ignored one, each joined to its index entries, working content and mode, and nested repository identity; HEAD's commit and branch distinguish clean tree identities, and changed_paths excludes identity keys; tracked answers which of the given paths git tracks, matching each name literally; in_head says whether HEAD's commit holds a path, still true after `rm` and `git rm --cached`, false with no commit, NoGitError with no repository; snapshot_digest is a stable sha256 over that snapshot and changes when one byte of a listed file changes; candidate_files lists the files a commit could carry (tracked, staged, and untracked but not ignored, a force-added ignored file included), sorted, staged_paths lists what the next commit adds or changes, sorted, a staged deletion left out, and reads the index GIT_INDEX_FILE names only when asked for git's repository context; and staged_blob gives the index copy of a path or None; outside a work tree each raises NoGitError, whose NoRepositoryError subclass distinguishes confirmed repository absence from a missing git program, and scripts/run_make_target.py re-exports the same class rather than defining a second one. Runs real git in a tmp_path repository under the hermetic git environment. Every tracked path's lstat mode is recorded whatever its status: a clean file going 0644 to 0600, an executable bit under core.filemode=false and a mode change inside a clean gitlink each change the snapshot, snapshot_changes names the path once, changed_paths still lists only what git status lists, and a clean gitlink holds its nested repository's snapshot digest.
 """
 
 import os
@@ -45,6 +45,10 @@ def test_git_tree_documents_one_complete_repository_failure_contract(path, prefi
         "GitFailedError",
         "BareRepositoryError",
         "repository_kind",
+        "tree_snapshot",
+        "snapshot_digest",
+        "working mode of every tracked path",
+        "clean gitlink",
     ):
         assert name in descriptions[0], (path, name)
 
@@ -876,3 +880,98 @@ def test_ignored_among_asks_once_and_reads_a_name_with_a_slash_as_a_directory(
     lone.mkdir()
     with pytest.raises(git_tree.NoGitError):
         git_tree.ignored_among(str(lone), ["x/"])
+
+
+# --- KEEL-TREEMODE-1: a mode change of a path git calls clean -------------------
+
+
+def test_a_clean_tracked_file_losing_its_group_bits_is_a_changed_snapshot(repo):
+    """0644 -> 0600 is no change git status can name, so the gate runner's
+    unchanged-tree check read it as none."""
+    path = repo / "tracked.txt"
+    path.chmod(0o644)
+    before = git_tree.tree_snapshot(str(repo))
+    path.chmod(0o600)
+    after = git_tree.tree_snapshot(str(repo))
+    assert git_tree.changed_paths(after) == [], "git lists nothing here"
+    assert after != before
+    assert git_tree.snapshot_changes(before, after) == ["tracked.txt"]
+    assert git_tree.snapshot_digest(after) != git_tree.snapshot_digest(before)
+
+
+def test_the_executable_bit_is_seen_when_git_is_told_to_ignore_it(repo, tmp_path):
+    env = hermetic_git.git_env(tmp_path / "work")
+    _git(repo, env, "config", "core.filemode", "false")
+    path = repo / "tracked.txt"
+    path.chmod(0o644)
+    before = git_tree.tree_snapshot(str(repo))
+    path.chmod(0o755)
+    after = git_tree.tree_snapshot(str(repo))
+    assert git_tree.changed_paths(after) == []
+    assert git_tree.snapshot_changes(before, after) == ["tracked.txt"]
+
+
+def test_every_tracked_path_carries_its_mode_whatever_its_status(repo):
+    """Clean, modified and deleted tracked paths are all recorded; a listed
+    path's name is not repeated in the changed list."""
+    (repo / "other.txt").write_text("x\n", encoding="utf-8")
+    env = hermetic_git.git_env(repo.parent / "work")
+    _git(repo, env, "add", "other.txt")
+    _git(repo, env, "commit", "-q", "-m", "two")
+    before = git_tree.tree_snapshot(str(repo))
+    (repo / "tracked.txt").write_text("edited\n", encoding="utf-8")
+    (repo / "tracked.txt").chmod(0o600)
+    (repo / "other.txt").unlink()
+    after = git_tree.tree_snapshot(str(repo))
+    assert git_tree.snapshot_changes(before, after) == ["other.txt", "tracked.txt"]
+    assert git_tree.changed_paths(after) == ["other.txt", "tracked.txt"]
+
+
+def test_a_clean_tree_has_the_same_snapshot_twice_with_modes_recorded(repo):
+    first = git_tree.tree_snapshot(str(repo))
+    assert git_tree.tree_snapshot(str(repo)) == first
+    assert git_tree.snapshot_changes(first, first) == []
+    assert any("tracked.txt" in key for key in first if key.startswith("\0")), first
+
+
+def _with_clean_submodule(repo, tmp_path):
+    """A gitlink at sub/ whose own repository is clean and committed."""
+    env = hermetic_git.git_env(tmp_path / "work")
+    sub = repo / "sub"
+    sub.mkdir()
+    _git(sub, env, "init", "-q")
+    (sub / "inner.txt").write_text("inner\n", encoding="utf-8")
+    _git(sub, env, "add", "-A")
+    _git(sub, env, "commit", "-q", "-m", "inner")
+    _git(repo, env, "add", "sub")
+    _git(repo, env, "commit", "-q", "-m", "link")
+    return sub, env
+
+
+def test_a_clean_submodule_contributes_its_own_head_and_tree(repo, tmp_path):
+    sub, _env = _with_clean_submodule(repo, tmp_path)
+    snap = git_tree.tree_snapshot(str(repo))
+    assert git_tree.changed_paths(snap) == [], snap
+    assert any(
+        key.startswith("\0") and key.endswith("sub") and "repo:sha256:" in value
+        for key, value in snap.items()
+    ), snap
+
+
+def test_a_mode_change_inside_a_clean_submodule_is_a_changed_snapshot(repo, tmp_path):
+    sub, _env = _with_clean_submodule(repo, tmp_path)
+    (sub / "inner.txt").chmod(0o644)
+    before = git_tree.tree_snapshot(str(repo))
+    (sub / "inner.txt").chmod(0o600)
+    after = git_tree.tree_snapshot(str(repo))
+    assert git_tree.changed_paths(after) == []
+    assert git_tree.snapshot_changes(before, after) == ["sub"]
+
+
+def test_a_new_commit_inside_a_clean_submodule_is_a_changed_snapshot(repo, tmp_path):
+    sub, env = _with_clean_submodule(repo, tmp_path)
+    before = git_tree.tree_snapshot(str(repo))
+    _git(sub, env, "commit", "--allow-empty", "-q", "-m", "move")
+    after = git_tree.tree_snapshot(str(repo))
+    assert after != before
+    assert "sub" in git_tree.snapshot_changes(before, after)

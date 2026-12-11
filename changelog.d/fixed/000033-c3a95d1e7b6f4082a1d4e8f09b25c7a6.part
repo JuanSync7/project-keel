@@ -1,0 +1,5 @@
+- **`make -e` cannot empty `WRITE_GUARD`.** The Makefile assigned the guard
+  with a plain `=`, so `make -e` or `MAKEFLAGS=e` let an environment
+  `WRITE_GUARD` replace it and a `[write]` target ran under CI or a gate run.
+  It is now defined with `override`. A project that defines its own guard
+  should do the same.
