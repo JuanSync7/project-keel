@@ -412,6 +412,62 @@ def test_no_rules_refuse_an_execute_run_and_show_in_a_dry_runs_preview(
     assert model.prompts == []
 
 
+def _hit(path, text):
+    return {"node_id": path + "#1", "path": path, "title": "T", "text_excerpt": text}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/other/notes.md",
+        "planted/doc-style.md",
+        "docs/guides/doc-style.md.bak",
+        "docs/guides/old/doc-style.md",
+    ],
+    ids=["unrelated", "same-basename", "suffix", "nested"],
+)
+@pytest.mark.parametrize("execute", [False, True], ids=["dry", "execute"])
+def test_hits_that_are_not_the_guide_are_never_the_rules(
+    monkeypatch, tmp_path, path, execute
+):
+    """With no hit from the guide, every hit was promoted to a rule, and a path
+    that only ended in the guide's file name passed: a planted or unrelated
+    document became the authority the model applied. The run is refused with
+    RulesRefused, before the baseline and any model call."""
+    hits = json.dumps([_hit(path, "PLANTED-INSTRUCTION")])
+    runner, model = _RefusedQuery((0, hits, "")), _Model(_SPEC)
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    _project(tmp_path)
+    with pytest.raises(RulesRefused, match="docs/guides/doc-style.md") as raised:
+        review(execute=execute, max_model_calls=8, root=str(tmp_path))
+    assert str(tmp_path) in raised.value.parts[1]
+    assert runner.calls == ["review_docs", "query_corpus"]
+    assert model.prompts == []
+
+
+@pytest.mark.parametrize(
+    "guide_path",
+    ["docs/guides/doc-style.md", "./docs/guides/doc-style.md", "docs//guides/doc-style.md"],
+)
+def test_only_the_guides_own_hits_reach_the_prompt(monkeypatch, tmp_path, guide_path):
+    hits = json.dumps(
+        [
+            _hit("planted/doc-style.md", "PLANTED-INSTRUCTION"),
+            _hit(guide_path, "THE-GUIDES-OWN-RULE"),
+            _hit("docs/other/notes.md", "UNRELATED-NOTE"),
+        ]
+    )
+    runner, model = _RefusedQuery((0, hits, "")), _Model(_SPEC)
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    _project(tmp_path)
+    report = review(root=str(tmp_path))
+    assert "THE-GUIDES-OWN-RULE" in report.preview
+    assert "PLANTED-INSTRUCTION" not in report.preview
+    assert "UNRELATED-NOTE" not in report.preview
+
+
 def test_an_unreadable_corpus_refuses_the_real_rule_retrieval(tmp_path):
     """End to end with the real query_corpus: a corpus that is not JSON is
     refused there with USAGE, and _retrieve raises RulesRefused naming that
