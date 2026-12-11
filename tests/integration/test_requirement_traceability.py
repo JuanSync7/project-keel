@@ -884,6 +884,19 @@ def test_the_cli_exit_code_says_which_kind_of_red(tmp_path, rule):
         assert matrix_path(repo).read_bytes() == earlier
         (repo / tr.MANIFEST).write_text(scratch_manifest, encoding="utf-8")
 
+    # A key the loader's KEYS row requires is a config fault (14) naming the
+    # key, not a spec fault (2).
+    for key in ("statuses", "ears_patterns", "ears_modal"):
+        scratch_manifest = (repo / tr.MANIFEST).read_text(encoding="utf-8")
+        manifest = json.loads(scratch_manifest)
+        del manifest[tr.BLOCK][key]
+        (repo / tr.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+        out = run_cli(repo, env)
+        assert out.returncode == 14, (key, out.stdout)
+        assert "traceability.%s" % key in out.stdout, out.stdout
+        assert matrix_path(repo).read_bytes() == earlier
+        (repo / tr.MANIFEST).write_text(scratch_manifest, encoding="utf-8")
+
     (repo / tr.MANIFEST).write_text("{not json", encoding="utf-8")
     out = run_cli(repo, env)
     assert out.returncode == 14, out.stdout
