@@ -683,7 +683,10 @@ the routes (the `api/` rules). `--check` exits 1 if the committed file is stale.
 script (no `--check`).
 
 **Run.** `python api/rest_fastapi/export_openapi.py [--check]` · `make check-openapi`
-Skips gracefully (exit 0) when FastAPI is absent.
+When FastAPI is absent, `--check` returns FAILED (exit 1) and names the extra
+to install if the manifest enables REST, or NOTHING_JUDGED (exit 13) if it does
+not. An unreadable manifest returns CONFIG (exit 14). Write mode returns
+FAILED (exit 1) when FastAPI is absent.
 
 ### 4. AAD schema drift — `scripts/agent_surface/generate_aad_schema.py --check`
 

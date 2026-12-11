@@ -1,0 +1,6 @@
+- Optional imports reject dotted children of plain modules as project failures and search
+  every namespace package location without executing package code. A blocked submodule
+  whose file exists is a failure, not an absent optional dependency. The showcase jobs
+  therefore fail when a plain module shadows their backend package. The OpenAPI and AAD
+  tests use temporary manifests with explicit Python floors, independent of Copier answers;
+  the OpenAPI guide states the nonzero statuses when FastAPI is absent.
