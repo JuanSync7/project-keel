@@ -131,10 +131,20 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   declared project-checks directory holds at least one module (section 1's
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
-  whose `__all__` is one literal list or tuple of strings, each name bound in
-  the module on every path and listed once. The syntax tree decides, so a comment or a string
-  that holds the word does not pass; `scripts/standard_checks.py` runs the same
-  rule on any repository.
+  whose `__all__` is one literal list or tuple of strings, each name bound by a plain
+  top-level statement (an import, def, class or assignment with a value) and listed
+  once. The syntax tree decides, so a comment or a string that holds the word does
+  not pass. A name the tree cannot show bound is a finding that says "cannot be
+  judged" and names the fix (bind it by a plain top-level statement, or remove it
+  from `__all__`), never a pass and never a claim that it is unbound: one bound only
+  inside an if, try, loop, with or match, or by a walrus, or the target of a del or
+  of `except ... as`, and every name when the module holds a star import, a module
+  `__getattr__`, a call to exec or eval, or a store into globals(), vars(),
+  locals() or sys.modules. A name that nothing in the module binds is the one
+  "does not bind" finding. `__all__` itself is judged only when it is assigned
+  once, directly in the module body; any other reference to it there, or a function
+  that declares it `global`, cannot be judged. `scripts/standard_checks.py` runs
+  the same rule on any repository.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
   subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`
