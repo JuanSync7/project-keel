@@ -1,9 +1,13 @@
-- `copier update` no longer removes a file the previous render did not write. Each
-  retirement migration now runs `scripts/jobs/keep_edited_retired.py --prune`: a
-  file under a retired path is removed only when the template rendered it and the
-  project left it as written, a retired directory loses its template files one by
-  one and the empty directories they leave, and every other file (a pages workflow
-  the project wrote under `frontend_stack: none`, a file it added under
-  `src/frontend`, a file it edited) stays and is named on stderr with its reason
-  and `git rm <path>`. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template
-  never held, now stay when the showcase is declined: run `git rm` on them.
+- Retirement migrations run `scripts/jobs/keep_edited_retired.py --prune`: a
+  file under a retired path is removed only when its bytes (discounting the
+  frontmatter `updated:` value) and HEAD's git mode equal what the template at
+  `--from` would render. A `.jinja` twin rendered with HEAD's answers takes
+  precedence over its plain sibling; a twin that cannot render keeps the file.
+  Mode-only edits are kept and named, including files copier already deleted.
+  Old exclusions are not evaluated: a project-made file identical in bytes and
+  mode to the template's render is removed too, even under `frontend_stack: none`;
+  it can be restored from the template. Other files stay and are named on stderr
+  with their reason and `git rm <path>`. Empty directories are removed; listing
+  errors and nonempty parents after failed child listings fail with the directory
+  named. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template never held,
+  stay when the showcase is declined: run `git rm` on them.
