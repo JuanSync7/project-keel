@@ -215,7 +215,13 @@ def _fresh_id(repo, criterion=None):
 
 def _requirement_no_test_names(repo, rule):
     new = _fresh_id(repo)
-    _append(_specs(repo)[0], "\n## %s A requirement nobody tests\n" % new)
+    _append(
+        _specs(repo)[0],
+        "\n## %s A requirement nobody tests\n\n"
+        "- EARS: The scratch shall have a requirement nobody tests.\n"
+        "- Status: proposed\n"
+        "- Rationale: A planted fault.\n" % new,
+    )
     return [("uncovered", new)]
 
 
@@ -733,6 +739,56 @@ def _unlisted_prefix_in_a_spec(repo):
     return "ZZUNLISTED-0001"
 
 
+def _spec_line(repo, label):
+    """(spec path, its lines, the index of the first line of field *label*)."""
+    path = _specs(repo)[0]
+    lines = path.read_text(encoding="utf-8").split("\n")
+    return (
+        path,
+        lines,
+        next(i for i, text in enumerate(lines) if text.startswith("- %s:" % label)),
+    )
+
+
+def _field_missing(label):
+    def fault(repo):
+        path, lines, at = _spec_line(repo, label)
+        del lines[at]
+        path.write_text("\n".join(lines), encoding="utf-8")
+        return "- %s: <text>" % label
+
+    fault.__name__ = "_a_requirement_without_%s" % label.lower()
+    return fault
+
+
+def _field_repeated(repo):
+    path, lines, at = _spec_line(repo, "Status")
+    lines.insert(at + 1, "- Status: accepted")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return "the Status line of"
+
+
+def _field_empty(repo):
+    path, lines, at = _spec_line(repo, "Rationale")
+    lines[at] = "- Rationale:"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return "the Rationale line has no text"
+
+
+def _status_outside_the_vocabulary(repo):
+    path, lines, at = _spec_line(repo, "Status")
+    lines[at] = "- Status: finished"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return "outside the vocabulary"
+
+
+def _sentence_that_matches_no_ears_pattern(repo):
+    path, lines, at = _spec_line(repo, "EARS")
+    lines[at] = "- EARS: The example feature returns a Thing."
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return "matches no pattern"
+
+
 def _test_file_that_does_not_parse(repo):
     _append(_test_file(repo), "\ndef (:\n")
     return _test_file(repo).name
@@ -770,6 +826,13 @@ def _ini_does_not_configure(repo):
         _schema_without_a_cap,
         _specs_root_missing,
         _ini_does_not_configure,
+        _field_missing("EARS"),
+        _field_missing("Status"),
+        _field_missing("Rationale"),
+        _field_repeated,
+        _field_empty,
+        _status_outside_the_vocabulary,
+        _sentence_that_matches_no_ears_pattern,
     ],
     ids=lambda f: f.__name__.lstrip("_"),
 )
@@ -818,6 +881,19 @@ def test_the_cli_exit_code_says_which_kind_of_red(tmp_path, rule):
         out = run_cli(repo, env)
         assert out.returncode == 2, out.stdout
         assert "traceability." in out.stdout and "may still stand" in out.stdout
+        assert matrix_path(repo).read_bytes() == earlier
+        (repo / tr.MANIFEST).write_text(scratch_manifest, encoding="utf-8")
+
+    # A key the loader's KEYS row requires is a config fault (14) naming the
+    # key, not a spec fault (2).
+    for key in ("statuses", "ears_patterns", "ears_modal"):
+        scratch_manifest = (repo / tr.MANIFEST).read_text(encoding="utf-8")
+        manifest = json.loads(scratch_manifest)
+        del manifest[tr.BLOCK][key]
+        (repo / tr.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+        out = run_cli(repo, env)
+        assert out.returncode == 14, (key, out.stdout)
+        assert "traceability.%s" % key in out.stdout, out.stdout
         assert matrix_path(repo).read_bytes() == earlier
         (repo / tr.MANIFEST).write_text(scratch_manifest, encoding="utf-8")
 

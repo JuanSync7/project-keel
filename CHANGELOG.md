@@ -938,6 +938,35 @@ version rather than a bare commit:
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
   one-line file by hand. check_I names each `CLAUDE.md` that is still a
   symlink.
+- BREAKING: every requirement in a spec now carries three field lines, and
+  `make trace` exits 2, naming the file, line, requirement and field, for one
+  that lacks any of them (requirement wording follows the owner's rule: EARS
+  sentence, status, rationale; the id and title are the heading, the criteria
+  stay `- AC-<n>:` lines, and the test link stays `@pytest.mark.req`). Below
+  each requirement heading in your `docs/specs/*.md`, add, at the left margin,
+  `- EARS: <sentence>`, `- Status: <word>` and `- Rationale: <text>`. The
+  sentence is one of config/project.json `traceability.ears_patterns`
+  (`The <system> shall <response>`, `When <trigger>, the <system> shall
+  <response>`, `While <state>, the <system> shall <response>`, `If
+  <condition>, then the <system> shall <response>` or `Where <feature>, the
+  <system> shall <response>`), the status is one of `traceability.statuses`
+  (`proposed`, `accepted`, `implemented`, `withdrawn`), and none has a
+  default. `copier update` adds the three keys to the `traceability` block (resolve
+  the hunk if you edited that block) and brings the shipped
+  `docs/specs/example-feature.md` if you did not edit it; a requirement of
+  your own is edited by hand. docs/specs/README.md gives the grammar.
+- BREAKING: a heading in a `kind: spec` document is an ATX heading only
+  (`## REQ-0001 Title`), and `make trace` exits 2, naming the file and line,
+  for a line of only `=` or only `-` (up to three spaces of indent) directly
+  under a text line, because a renderer reads it as a heading underline or as a
+  break and the gate cannot tell which. A heading written as text with `---`
+  or `===` under it, and a break glued to the line above it, are both refused.
+  Hand step: rewrite each underlined heading in your `docs/specs/*.md` as
+  `## Title` (`#` for a `===` underline), and put a blank line before a
+  `---` that is a break. A `kind` other than `spec` is not held to this. A
+  missing or mistyped `traceability.statuses`, `traceability.ears_patterns` or
+  `traceability.ears_modal` now exits 14 (a config fault, with the loader's
+  line) instead of 2. docs/specs/README.md gives the grammar.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1223,6 +1252,11 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- Requirement field tests assert the parsed results so generated projects pass
+  the assertion-quality gate. Copier's unnamed-requirement fixture includes
+  Status, EARS and Rationale lines so it tests an uncovered unit (`fail`),
+  while a separate command test pins missing fields to `refused`. The audit's
+  pre-field-project arrival pin includes the three field vocabulary keys.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

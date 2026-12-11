@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -880,7 +880,10 @@ by `make check-all`, so it has no row in the table above. It fails when a
 requirement a spec states is named by no test and excused by no gap. It reads
 every `kind: spec` document under config/project.json `traceability.specs_root`
 (`docs/specs`): a heading whose first word is an id defines a requirement, and
-a `- AC-<n>: <text>` line below it defines a numbered criterion. It reads
+a `- AC-<n>: <text>` line below it defines a numbered criterion. It refuses a
+requirement with no `- EARS:`, `- Status:` or `- Rationale:` line, a status
+outside `traceability.statuses` and a sentence that matches no
+`traceability.ears_patterns` row. It reads
 every `@pytest.mark.req("<id>")` call, the marker `traceability.marker` names,
 from the test files pytest collects under `traceability.tests_root` (`tests`),
 and counts a marker only on a definition pytest collects: not one a later

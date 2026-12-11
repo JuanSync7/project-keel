@@ -287,6 +287,10 @@ def _is_list_of_str(value: object) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
+def _is_list_of_object(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(v, dict) for v in value)
+
+
 def _is_object(value: object) -> bool:
     return isinstance(value, dict)
 
@@ -315,6 +319,7 @@ _BASE_TYPES = (
     ("number", _is_number, "a number"),
     ("bool", _is_bool, "true or false"),
     ("list_of_str", _is_list_of_str, "a list of strings"),
+    ("list_of_object", _is_list_of_object, "a list of objects"),
     ("object", _is_object, "an object"),
     (
         "repo_path",
@@ -2033,6 +2038,28 @@ KEYS = tuple(
                     _ship_set_paths,
                     "relative test_*.py module paths without whitespace or globs",
                 ),
+            ),
+            _row(
+                ("traceability", "statuses"),
+                "list_of_str",
+                NONE,
+                "the closed list of words a requirement's `- Status:` line may "
+                "hold; scripts/traceability.py load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "ears_patterns"),
+                "list_of_object",
+                NONE,
+                "the EARS sentence patterns, one object per row with pattern, "
+                "opener and separator; scripts/traceability.py load_policy "
+                "judges each row",
+            ),
+            _row(
+                ("traceability", "ears_modal"),
+                "nonempty_str",
+                NONE,
+                "the word every EARS sentence puts between its system and its "
+                "response; scripts/traceability.py load_policy judges it",
             ),
             _row(
                 ("tests", "scratch_root"),

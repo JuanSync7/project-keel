@@ -1032,7 +1032,10 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     KEEL-VOCAB-1, and the
     `audit_project` and `reference_fragments` blocks a generated project
     carries so its config loader stays silent, and the `packaged_child_env`
-    block of the packaged copy of the child-environment helper, arrive too. The audit
+    block of the packaged copy of the child-environment helper, and
+    `traceability.statuses`, `traceability.ears_modal` and
+    `traceability.ears_patterns`, the requirement field vocabularies the
+    trace command reads, arrive too. The audit
     reports exactly those keys as
     arrivals and the list as changed, owes no X error, and a real
     update leaves the run date block as the template ships it with its
@@ -1112,6 +1115,9 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "tests",
         "tool_spec",
         "toolchain",
+        "traceability.statuses",
+        "traceability.ears_modal",
+        "traceability.ears_patterns",
         "transports.extras",
         "transports.grpc",
         "transports.serve",

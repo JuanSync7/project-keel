@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -1220,8 +1220,10 @@ govern *how you work*; their executable analog — a loop a program runs unatten
   surface; name it by scenario, not by a source file.
 - **Requirement traceability.** A requirement a `kind: spec` document states
   is named by a test or is a documented gap. A requirement is a heading that
-  opens with an id (`REQ-0001`), and a numbered criterion is a
-  `- AC-<n>: <text>` line below it. A test names its unit with
+  opens with an id (`REQ-0001`; an ATX heading, since a line of only `=` or `-`
+  directly under text is refused), carries an `- EARS:` sentence, a `- Status:`
+  word and a `- Rationale:` line (a requirement without one is refused), and a
+  numbered criterion is a `- AC-<n>: <text>` line below it. A test names its unit with
   `@pytest.mark.req("REQ-0001#AC-1")`. A bare requirement id never covers a
   requirement that has numbered criteria.
 - **Run the ship set every round.** In a template checkout, a fix or review

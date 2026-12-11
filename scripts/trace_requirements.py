@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import io
 import json
 import os
 import sys
@@ -91,6 +92,20 @@ class _Unwritable(Exception):
 
 def _load_policy(root: str) -> traceability.Policy:
     manifest = config_loader.read(root, traceability.MANIFEST)
+    # The KEYS rows say a key exists and what JSON type it has; a fault there
+    # is a config fault (the loader's own lines), and load_policy judges what
+    # the values hold. The lines are in the exception, so none is written here.
+    config_loader.resolve(
+        manifest,
+        config_loader.rows(
+            *(
+                (traceability.BLOCK, key)
+                for key in ("statuses", "ears_patterns", "ears_modal")
+            )
+        ),
+        traceability.MANIFEST,
+        stream=io.StringIO(),
+    )
     return traceability.load_policy(manifest)
 
 

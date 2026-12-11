@@ -4179,11 +4179,12 @@ _MD_LINK = re.compile(
     r"!?\[[^\]]*\]\(\s*(?:<([^>]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
 )
 _URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-_ATX_HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*$")
-# CommonMark's full ATX form: up to three spaces of indent and an empty
-# heading. Only _markdown_headings reads it; check_Z and traceability.py
-# count depth from column 0 through _ATX_HEADING, so widening that one
-# would give an indented heading depth 0 there.
+_ATX_HEADING = re.compile(r"^#{1,6}(?:\s+(.*?))?\s*$")
+# CommonMark's full ATX form: up to three spaces of indent, empty heading
+# included (_ATX_HEADING reads the empty one too, at column 0). _markdown_headings
+# and traceability.py read it; check_Z counts depth from column 0 through
+# _ATX_HEADING, so widening that one to indent would give an indented
+# heading depth 0 there.
 _ATX_HEADING_ANY = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*?))?[ \t]*$")
 _SETEXT_UNDERLINE = re.compile(r"^ {0,3}(=+|-+)\s*$")
 _HTML_ANCHOR = re.compile(r"""<a\s+(?:id|name)=["']([^"']+)["']""")
