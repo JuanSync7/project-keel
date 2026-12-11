@@ -1093,3 +1093,43 @@ def test_a_deeper_heading_of_any_form_stays_inside_the_requirement(tmp_path):
         _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + body)
         policy = _policy(_ROWS)
         tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+
+
+# ------------------------------------------- the review's three reproductions
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "While enabled, when input arrives, the parser shall respond.",
+        "When a name is given, if the name is empty, the parser shall respond.",
+        "Where a value is given, while the parser is closed, the parser shall refuse.",
+        "While when input arrives, the parser shall respond.",
+        "If the name is empty, where a value is given, then the parser shall raise.",
+    ],
+    ids=ascii,
+)
+def test_a_sentence_that_combines_two_patterns_matches_none(sentence):
+    assert tr.ears_pattern(sentence, _policy(_ROWS)) is None
+
+
+def test_the_combined_rule_comes_from_the_configured_openers():
+    # With the event row gone, "when" opens nothing, so it is only a word.
+    shipped = _shipped()
+    rows = [r for r in shipped["ears_patterns"] if r["pattern"] != "event-driven"]
+    policy = _policy(_ROWS, ears_patterns=rows)
+    sentence = "While enabled, when input arrives, the parser shall respond."
+    assert tr.ears_pattern(sentence, policy) == "state-driven"
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "When the user asks if it is on, the parser shall respond.",
+        "While the door is open, the parser is idle, the parser shall wait.",
+        "When the name is given, the parser shall return a Thing, if it can.",
+    ],
+    ids=ascii,
+)
+def test_an_opener_word_inside_a_condition_is_not_a_second_pattern(sentence):
+    assert tr.ears_pattern(sentence, _policy(_ROWS)) is not None

@@ -1031,16 +1031,41 @@ def judge(
     )
 
 
+def _lead(separator: str | None) -> str:
+    """The punctuation a separator opens with (`,` of `, the `): where a
+    condition's clauses are cut, so a clause opening with another pattern's
+    opener is found."""
+    text = (separator or "").strip()
+    end = 0
+    while end < len(text) and not text[end].isalnum():
+        end += 1
+    return text[:end]
+
+
 def ears_pattern(sentence: str, policy: Policy) -> str | None:
     """The name of the first `traceability.ears_patterns` row *sentence*
     matches, else None. A sentence matches a row when it opens with the row's
     opener and a space; when the row has a separator, a condition then sits
     before the first separator that leaves a response, and the rest reads
-    `<system> <modal> <response>` with each part non-blank."""
+    `<system> <modal> <response>` with each part non-blank. A condition that
+    opens with the opener of a row that has a separator, or holds a clause
+    after a separator's punctuation that does, combines two patterns and
+    matches none."""
 
     def clause(text: str) -> bool:
         system, found, response = text.partition(" %s " % policy.modal)
         return bool(found) and bool(system.strip()) and bool(response.strip())
+
+    openers = tuple(r.opener.casefold() + " " for r in policy.ears if r.separator)
+    leads = tuple(_lead(r.separator) for r in policy.ears if r.separator)
+
+    def combined(condition: str) -> bool:
+        """True when *condition* itself opens with, or after a separator's
+        punctuation holds, another conditional row's opener."""
+        parts = [condition]
+        for lead in {lead for lead in leads if lead}:
+            parts = [piece for part in parts for piece in part.split(lead)]
+        return any(p.strip().casefold().startswith(openers) for p in parts)
 
     for row in policy.ears:
         head = row.opener + " "
@@ -1053,7 +1078,11 @@ def ears_pattern(sentence: str, policy: Policy) -> str | None:
             continue
         at = rest.find(row.separator)
         while at >= 0:
-            if rest[:at].strip() and clause(rest[at + len(row.separator) :]):
+            if (
+                rest[:at].strip()
+                and not combined(rest[:at])
+                and clause(rest[at + len(row.separator) :])
+            ):
                 return row.name
             at = rest.find(row.separator, at + 1)
     return None

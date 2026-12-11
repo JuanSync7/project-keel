@@ -74,8 +74,10 @@ A requirement is a heading whose first word is an id:
   | optional-feature | `Where <feature>, the <system> shall <response>` |
 
   The match is on the opener, the separator and the modal word, each with text
-  before and after it; a sentence that combines two patterns (`While ...,
-  when ...`) matches none, so split it into two requirements.
+  before and after it. A sentence that combines two patterns matches none, so
+  split it into two requirements: a condition that opens with the opener of a
+  pattern that has a separator, or has a comma-separated clause that does
+  (`While enabled, when input arrives, the ...`), is such a sentence.
 - **The status** is one word of config/project.json `traceability.statuses`:
   `proposed` (written, not agreed), `accepted` (agreed, not built),
   `implemented` (built, and a test names it) or `withdrawn` (no longer wanted;
