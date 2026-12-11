@@ -19,14 +19,14 @@ Checks:
      declared name, and a declared project-checks dir holds at least one
      module
   C. Each src/ directory containing *.py is a package: an __init__.py that assigns
-     __all__ at module level, read from the syntax tree (a `+=` or an in-place
-     method call on it is an ERR: neither this check nor check_E follows it)
+     __all__ once at module level (plain or annotated, with a value). Any other
+     occurrence at any depth is an ERR; check_E refuses that export declaration
   D. The __init__ boundary: no absolute import of another package's _private module,
      no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a
      private submodule from outside pkg. A .py file any check cannot parse is
      one ERR, unless this interpreter is
      older than layers.backend.python's floor: then the run prints one WARN
-     counting the files `make check` judges instead
+     counting the files and naming check_C among the checks not run for them
   E. Authored coverage (ERR): every __all__-exported symbol defined in-file
      has a docstring — the corpus's symbol summaries (WARN until ADR-K-0008)
   F. Tool specs governed (ERR) + accountability: config/project.json
@@ -53,7 +53,9 @@ Checks:
   K. Frozen-config gate (ERR): a class carrying the DECLARED marker
      (tokens.config_marker, "# practice: frozen-config") must be provably
      immutable (frozen dataclass / NamedTuple / attrs-frozen); else wrap or waive
-     with "# practice-ok". Keyed on the marker, never a *Config name suffix (§18)
+     with "# practice-ok". Imported proof names must be bound exactly once across
+     all scopes; a second binding is refused with its line. Keyed on the marker,
+     never a *Config name suffix (§18)
   L. Naked-tensor domain gate (WARN): only when the cuda profile is enabled
      (project.json practices.profiles), a function parameter annotated with a
      bare tensor base type (tokens.tensor_base_types) and no shape comment WARNs.
@@ -688,6 +690,7 @@ def _parse_deferral_note():
     spec = proj["layers"]["backend"]["python"]
     return (
         "%d Python file(s) were not judged: Python %d.%d cannot parse them, and "
+        "checks that read Python (including check_C) were not run for these files; "
         "config/project.json layers.backend.python asks for %s -- `make check-all` "
         "and `make verify` refuse this interpreter and judge them under one that "
         "meets it (%s)"
@@ -1248,48 +1251,32 @@ def check_B():
         )
 
 
-# The methods that change a list in place: an `__all__` they alter is no longer
-# the one literal the exports reader (_exported_names) sees.
-_ALL_MUTATORS = (
-    "append",
-    "clear",
-    "extend",
-    "insert",
-    "pop",
-    "remove",
-    "reverse",
-    "sort",
-)
-
-
 def _all_assignment(tree):
-    """(assigned, changed) for a module's top-level `__all__`, read from the
-    syntax tree: *assigned* is True for `__all__ = ...` or an annotated
-    assignment that has a value; *changed* is [(line, how)] for each `__all__ +=`
-    and each in-place method call on it (_ALL_MUTATORS). A word in a docstring, a
-    comment, a string, a function or class body or another name is none of these."""
-    assigned, changed = False, []
+    """(assignment, refused_line) for one direct top-level `__all__` assignment.
+    Any other occurrence at any depth refuses the module's export declaration.
+    Comments, string contents and attributes on other objects are not names."""
+    occurrences = []
+    for node in ast.walk(tree):
+        names = [node.id] if isinstance(node, ast.Name) else _bound_names(node)
+        occurrences.extend(node for name in names if name == "__all__")
+    occurrences.sort(key=lambda node: (node.lineno, node.col_offset))
+    if not occurrences:
+        return None, None
+    if len(occurrences) != 1:
+        return None, occurrences[1].lineno
+    occurrence = occurrences[0]
     for node in tree.body:
-        targets = []
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets = [node.target]
-        elif isinstance(node, ast.AugAssign):
-            if _is_name(node.target, "__all__"):
-                changed.append((node.lineno, "`+=`"))
-            continue
-        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-            func = node.value.func
-            if (
-                isinstance(func, ast.Attribute)
-                and func.attr in _ALL_MUTATORS
-                and _is_name(func.value, "__all__")
-            ):
-                changed.append((node.lineno, "`.%s(...)`" % func.attr))
-            continue
-        assigned = assigned or any(_is_name(t, "__all__") for t in targets)
-    return assigned, changed
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and node.targets[0] is occurrence
+        ) or (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and node.target is occurrence
+        ):
+            return node, None
+    return None, occurrence.lineno
 
 
 def _is_name(node, name):
@@ -1313,15 +1300,14 @@ def check_C():
         parsed = _parse_python(init)
         if parsed is None:
             continue  # _parse_python has said why: an unreadable or unparseable file
-        assigned, changed = _all_assignment(parsed[1])
-        for line, how in changed:
+        assigned, refused_line = _all_assignment(parsed[1])
+        if refused_line is not None:
             err(
-                "%s:%d: __init__.py changes __all__ with %s, which check_C cannot "
-                "judge and the exports reader of check_E and the corpus does not "
-                "follow -- write the whole list as one assignment"
-                % (rel(init), line, how)
+                "%s:%d: check_C cannot judge exports: __all__ must occur exactly "
+                "once, as one plain top-level assignment -- write the whole list "
+                "as one assignment" % (rel(init), refused_line)
             )
-        if not assigned and not changed:
+        elif assigned is None:
             err("%s: __init__.py defines no __all__ (public API surface)" % rel(init))
 
 
@@ -1455,35 +1441,19 @@ def check_D():
 
 
 def _exported_names(tree):
-    """Return the string elements of a top-level __all__ literal, or []."""
+    """String elements of the sole top-level __all__ literal, or []."""
+    assignment, refused_line = _all_assignment(tree)
+    if assignment is None or refused_line is not None:
+        return []
+    if not isinstance(assignment.value, (ast.List, ast.Tuple)):
+        return []
     out = []
-    for node in tree.body:
-        # An annotated `__all__: list[str] = [...]` is an AnnAssign, not an
-        # Assign — matching only Assign made annotated exports invisible to
-        # this reader (and identically to its twin), found by a mutation check
-        # in the ADR-K-0008 pass. Both readers changed together; the parity is
-        # pinned by tests/unit/scripts/test_check_corpus.py::
-        # test_exported_names_parity_with_the_corpus_reader. Deliberately a
-        # top-level LITERAL reader: `__all__ +=` / .extend / conditional forms
-        # are invisible (zero occurrences in-tree; recorded as deferred in the
-        # hardening plan).
-        targets = []
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets = [node.target]
-        for t in targets:
-            if (
-                isinstance(t, ast.Name)
-                and t.id == "__all__"
-                and isinstance(node.value, (ast.List, ast.Tuple))
-            ):
-                for elt in node.value.elts:
-                    val = getattr(elt, "s", None)  # 3.6 ast.Str
-                    if val is None and isinstance(elt, ast.Constant):
-                        val = elt.value  # 3.8+ ast.Constant
-                    if isinstance(val, str):
-                        out.append(val)
+    for elt in assignment.value.elts:
+        val = getattr(elt, "s", None)  # 3.6 ast.Str
+        if val is None and isinstance(elt, ast.Constant):
+            val = elt.value  # 3.8+ ast.Constant
+        if isinstance(val, str):
+            out.append(val)
     return out
 
 
@@ -2738,10 +2708,47 @@ def _class_is_marked(node, marker_cols, lines):
     return marker_cols.get(above) == getattr(node, "col_offset", 0)
 
 
-def _binding_map(tree):
+def _bound_names(node):
+    """Names bound or invalidated by one AST node, including string fields."""
+    if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        return [node.id]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [node.name]
+    if isinstance(node, ast.Import):
+        return [a.asname or a.name.split(".")[0] for a in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [a.asname or a.name for a in node.names]
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, ast.ExceptHandler) and isinstance(node.name, str):
+        return [node.name]
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return node.names
+    # Match captures are string fields rather than Store names; class names
+    # keep this gate importable on the oldest supported hook interpreter.
+    if node.__class__.__name__ in ("MatchAs", "MatchStar"):
+        return [node.name] if node.name else []
+    if node.__class__.__name__ == "MatchMapping":
+        return [node.rest] if node.rest else []
+    return []
+
+
+def _binding_lines(tree):
+    """Every binding's line, by name, in source order across all scopes."""
+    out = {}
+    for node in ast.walk(tree):
+        for name in _bound_names(node):
+            out.setdefault(name, []).append(node.lineno)
+    return {name: sorted(lines) for name, lines in out.items()}
+
+
+def _binding_map(tree, binding_lines=None):
     """bound-name -> (module_top, original_attr) for absolute imports, so an alias
     like `from dataclasses import dataclass as dc` resolves to ('dataclasses',
-    'dataclass'). Relative imports are local and intentionally omitted."""
+    'dataclass'). Relative imports and names bound more than once anywhere in
+    the module are intentionally omitted."""
+    if binding_lines is None:
+        binding_lines = _binding_lines(tree)
     out = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
@@ -2752,7 +2759,9 @@ def _binding_map(tree):
             for a in node.names:
                 top = a.name.split(".")[0]
                 out[a.asname or top] = (top, a.name.split(".")[-1])
-    return out
+    return {
+        name: origin for name, origin in out.items() if len(binding_lines[name]) == 1
+    }
 
 
 def _from_origin(expr, binding, modules, names):
@@ -2761,8 +2770,7 @@ def _from_origin(expr, binding, modules, names):
     file's own imports: a bare name its `from` import binds to that module, or an
     attribute of a name an `import` binds to that module. A name the file only
     defines, or imports from anywhere else, is not proof of what it claims to be.
-    _binding_map is flat over the file, so a later redefinition of an imported
-    name is not seen."""
+    _binding_map refuses every name bound more than once in the file."""
     if isinstance(expr, ast.Name):
         bound = binding.get(expr.id)
         # top == orig is the module itself (`import attrs`), never a name in it.
@@ -2842,14 +2850,16 @@ def _span_pragma(lo, hi, pragma):
     return any(lo <= ln <= hi for ln in pragma)
 
 
-def _frozen_config_violations(tree, text, marker, pragma):
+def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     """(class_kw_line, class_name) for every class DECLARED frozen-config by the
-    exact marker that is not provably immutable and not waived. Pure: no I/O."""
+    exact marker that is not provably immutable and not waived. No I/O.
+    Optional reasons maps class lines to binding-refusal details."""
     marker_cols = _exact_marker_lines(text, marker)
     if not marker_cols:
         return []
     lines = text.split("\n")
-    binding = _binding_map(tree)
+    binding_lines = _binding_lines(tree)
+    binding = _binding_map(tree, binding_lines)
     out = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
@@ -2863,6 +2873,19 @@ def _frozen_config_violations(tree, text, marker, pragma):
         if _is_immutable_config(node, binding):
             continue
         out.append((kw, node.name))
+        if reasons is not None:
+            used = set()
+            for expr in list(node.decorator_list) + list(node.bases):
+                base = expr.func if isinstance(expr, ast.Call) else expr
+                if isinstance(base, ast.Attribute):
+                    base = base.value
+                if isinstance(base, ast.Name):
+                    used.add(base.id)
+            reasons[kw] = "; ".join(
+                "name '%s' is rebound at line %d" % (name, binding_lines[name][1])
+                for name in sorted(used)
+                if len(binding_lines.get(name, [])) > 1
+            )
     return out
 
 
@@ -2892,12 +2915,16 @@ def check_K():
                     continue
                 text, tree = parsed
                 pragma = _practice_ok_lines(text)
-                for line, name in _frozen_config_violations(tree, text, marker, pragma):
+                reasons = {}
+                for line, name in _frozen_config_violations(
+                    tree, text, marker, pragma, reasons
+                ):
+                    reason = "; " + reasons[line] if reasons[line] else ""
                     err(
                         "%s:%d: class '%s' declares `# %s` but is not provably "
                         "immutable - use a frozen dataclass / NamedTuple / attrs "
-                        "frozen, or add `# practice-ok: <reason>`"
-                        % (rel(full), line, name, _shown(marker))
+                        "frozen, or add `# practice-ok: <reason>`%s"
+                        % (rel(full), line, name, _shown(marker), reason)
                     )
 
 
