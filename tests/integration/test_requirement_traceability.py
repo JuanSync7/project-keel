@@ -761,6 +761,20 @@ def _field_missing(label):
     return fault
 
 
+def _field_repeated(repo):
+    path, lines, at = _spec_line(repo, "Status")
+    lines.insert(at + 1, "- Status: accepted")
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return "the Status line of"
+
+
+def _field_empty(repo):
+    path, lines, at = _spec_line(repo, "Rationale")
+    lines[at] = "- Rationale:"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return "the Rationale line has no text"
+
+
 def _status_outside_the_vocabulary(repo):
     path, lines, at = _spec_line(repo, "Status")
     lines[at] = "- Status: finished"
@@ -815,6 +829,8 @@ def _ini_does_not_configure(repo):
         _field_missing("EARS"),
         _field_missing("Status"),
         _field_missing("Rationale"),
+        _field_repeated,
+        _field_empty,
         _status_outside_the_vocabulary,
         _sentence_that_matches_no_ears_pattern,
     ],
