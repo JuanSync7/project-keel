@@ -1223,6 +1223,7 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- The assertion-quality gate finds a self-comparison inside a boolean operation: `assert x == x and y == y`, `assert (x == x) or flag` and `assert not (x != x)` now fail as tautologies, as the bare `assert x == x` already did. A test whose only assertion has one of those forms fails the gate; the fix is to assert a value the test computed.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

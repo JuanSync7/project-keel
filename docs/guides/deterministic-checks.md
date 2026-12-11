@@ -1070,8 +1070,12 @@ the letters A to Z are taken; `make test` runs them.
   It bounds intermediate integer sizes, collection lengths, powers, shifts and
   repetitions; unsupported, invalid or over-bound operations stay unknown.
   Known false expressions remain real failing checks.
-  When truth is unknown, structurally identical adjacent operands compared by
-  `==`, `is`, `<=` or `>=` are tautologies if neither operand contains a call.
+  Structurally identical adjacent operands, neither containing a call, decide a
+  comparison: `==`, `is`, `<=` and `>=` make it true, and `!=`, `is not`, `<`
+  and `>` make it false and end a chain.
+  Boolean operations and `not` fold over that truth as they fold over constants,
+  so `x == x and y == y`, `(x == x) or flag` and `not (x != x)` are tautologies
+  and `flag and x == x` and `x != x` stay real checks.
   Membership (`in`) is not reflexive.
   An assertion is an `assert`, a `pytest.fail` call, a call of a method named
   `assert_*`, or `assert<Upper...>` / `fail` on a receiver of a
