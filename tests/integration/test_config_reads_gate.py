@@ -621,7 +621,6 @@ def test_a_planted_direct_read_is_red(tmp_path, text, line, rule):
         "subprocess.run(['git', 'cat-file', 'blob', 'HEAD:config/project.json'])\n",
         "print('config/project.json is the manifest')\n",
         "import os\nh = os.environ.get('HOME')\n",
-        "import os\ndef f(name):\n    return os.environ.get(name)\n",
         "import os\n"
         "def f(root):\n"
         "    path = os.path.join(root, 'config', 'project.json')\n"
@@ -650,7 +649,6 @@ def test_a_planted_direct_read_is_red(tmp_path, text, line, rule):
         "a git cat-file blob",
         "a message naming the path",
         "an undeclared variable",
-        "a variable named by a parameter",
         "a name rebound to another path",
         "a helper never handed a config path",
         "another module's constant naming another file",
@@ -660,6 +658,72 @@ def test_a_planted_direct_read_is_red(tmp_path, text, line, rule):
 )
 def test_a_read_that_is_no_direct_config_read_is_not_a_finding(tmp_path, text):
     assert _findings(tmp_path, text) == []
+
+
+@pytest.mark.parametrize(
+    "text, line, kind",
+    [
+        (
+            "import os\ndef f(name):\n    return os.environ.get(name)\n",
+            3,
+            "dynamic-key",
+        ),
+        ("import os\nenv = dict(os.environ)\n", 2, "whole-environment"),
+        (
+            "import os\nimport subprocess\nsubprocess.run('x', env=os.environ)\n",
+            3,
+            "handoff",
+        ),
+    ],
+    ids=["a name held in a parameter", "a copy of the environment", "a handoff"],
+)
+def test_an_environment_read_no_name_can_be_read_from_is_a_finding(
+    tmp_path, text, line, kind
+):
+    found = _findings(tmp_path, text)
+    assert len(found) == 1, found
+    assert found[0].startswith("src/mod.py:%d: " % line), found
+    assert "reads the environment unjudged (%s)" % kind in found[0], found
+    assert "config_reads.allowed" in found[0], found
+
+
+def _gate_root(tmp_path, monkeypatch, text, allowed):
+    """A copy of keel's manifest, with *allowed* as its excuses, holding one
+    source file *text*, set as the tree the gate judges."""
+    root = _project(tmp_path, text)
+    manifest = config_loader.read(str(_ROOT))
+    manifest[_BLOCK]["allowed"] = allowed
+    (root / "config").mkdir()
+    (root / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    # copier.yml marks the template, where every finding is red.
+    (root / "copier.yml").write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", root)
+    monkeypatch.setattr(sys.modules[__name__], "_RESULT", {})
+    return root
+
+
+_GENERIC = "import os\ndef f(name):\n    return os.environ.get(name)\n"
+
+
+def test_an_unjudged_site_is_red_unless_its_file_is_excused(tmp_path, monkeypatch):
+    _gate_root(tmp_path, monkeypatch, _GENERIC, {})
+    red = _unexcused(": reads the environment unjudged", _ENV_CHECK)
+    assert len(red) == 1 and red[0].startswith("src/mod.py:3: "), red
+    _gate_root(
+        tmp_path / "again",
+        monkeypatch,
+        _GENERIC,
+        {"src/mod.py": "builds a child's environment from a name it is handed"},
+    )
+    assert _unexcused(": reads the environment unjudged", _ENV_CHECK) == []
+
+
+def test_the_variable_test_judges_an_unjudged_site_too(tmp_path, monkeypatch):
+    _gate_root(tmp_path, monkeypatch, _GENERIC, {})
+    with pytest.raises(AssertionError, match="reads the environment unjudged"):
+        test_no_code_root_reads_a_declared_variable_outside_the_loader()
 
 
 def test_a_stale_or_unreasoned_allowlist_entry_is_red(tmp_path):
