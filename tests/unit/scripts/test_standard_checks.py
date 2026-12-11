@@ -5,6 +5,8 @@ layer: n/a
 summary: The R-CODE-12 rule, proven on planted trees under tmp_path in both shapes, a keel-shaped tree (src/<pkg>/ with AGENTS.md and config/project.json beside it) and a tree with no keel file at all. Each fault the old substring read let through, __all__ only in a comment or in a string, a computed list, a name that is not bound and a name listed twice, fails the runner with its own line, and a clean package passes; on the keel-shaped tree check_structure check_C reports the same line, because it calls the same function. A run over no Python file and a run over Python with no __init__.py each exit 13 with their own message, and a root that is missing or leaves the repository exits 2.
 """
 
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -222,3 +224,61 @@ def test_roots_default_to_the_repository_root(tmp_path, capsys):
     _bare(tmp_path, _CLEAN)
     assert sc.main(["--root", str(tmp_path)]) == ExitCode.OK
     assert "1 __init__.py file(s)" in capsys.readouterr().out
+
+
+def _unreadable(path):
+    """Make *path* unreadable and return its old mode, to restore in a finally."""
+    mode = stat.S_IMODE(path.stat().st_mode)
+    path.chmod(0)
+    return mode
+
+
+_NOT_ROOT = pytest.mark.skipif(
+    os.geteuid() == 0,
+    reason="root reads a mode-0 folder, so the unreadable-path case cannot be planted",
+)
+
+
+@_NOT_ROOT
+def test_an_unreadable_folder_is_could_not_judge_never_a_pass(tmp_path, capsys):
+    roots = _bare(tmp_path, _CLEAN)
+    _put(tmp_path, "lib/secret/__init__.py", "__all__ = ['ghost']\n")
+    hidden = tmp_path / "lib" / "secret"
+    mode = _unreadable(hidden)
+    try:
+        code, out, err = _run(tmp_path, roots, capsys)
+    finally:
+        hidden.chmod(mode)
+    assert code == ExitCode.NOTHING_JUDGED, (out, err)
+    assert "lib/secret" in out and "could not read" in out, out
+    assert "none failing" not in out, out
+    assert "could not judge" in err, err
+
+
+@_NOT_ROOT
+def test_an_unreadable_init_is_could_not_judge_never_a_pass(tmp_path, capsys):
+    roots = _bare(tmp_path, _CLEAN)
+    _put(tmp_path, "lib/other/__init__.py", _CLEAN)
+    target = tmp_path / "lib" / "other" / "__init__.py"
+    mode = _unreadable(target)
+    try:
+        code, out, err = _run(tmp_path, roots, capsys)
+    finally:
+        target.chmod(mode)
+    assert code == ExitCode.NOTHING_JUDGED, (out, err)
+    assert "lib/other/__init__.py" in out and "could not read" in out, out
+    assert "none failing" not in out, out
+
+
+@_NOT_ROOT
+def test_a_finding_still_fails_the_run_beside_an_unreadable_folder(tmp_path, capsys):
+    roots = _bare(tmp_path, _FAULTS["unbound"][0])
+    _put(tmp_path, "lib/secret/__init__.py", _CLEAN)
+    hidden = tmp_path / "lib" / "secret"
+    mode = _unreadable(hidden)
+    try:
+        code, out, err = _run(tmp_path, roots, capsys)
+    finally:
+        hidden.chmod(mode)
+    assert code == ExitCode.FAILED, (out, err)
+    assert "does not bind" in out and "lib/secret" in out, out

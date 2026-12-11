@@ -3,7 +3,7 @@
 title: standard_checks — vault code standards that run on any repository
 kind: script
 layer: n/a
-summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a method call or item assignment), a name listed twice, and a listed name the module does not bind (a def, class, import, assignment, loop or with target, or a submodule file or folder beside it; a star import leaves a name it cannot prove unbound a finding of its own). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
+summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a method call or item assignment), a name listed twice, and a listed name the module does not bind (a def, class, import, assignment, loop or with target, or a submodule file or folder beside it; a star import leaves a name it cannot prove unbound a finding of its own). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
 effect: read-only
 """
 
@@ -197,11 +197,20 @@ def judge_init(source, package_dir=None):
     return sorted(found)
 
 
-def python_files(base):
+def python_files(base, unreadable=None):
     """Every .py file under *base*, sorted, without following a link into a
-    folder and without a folder whose name starts with a dot or is __pycache__."""
+    folder and without a folder whose name starts with a dot or is __pycache__.
+
+    A folder the walk cannot list is appended to *unreadable* as (path, error)
+    when a list is given, because a folder that vanishes from the scan would let
+    the run read as a pass over code nobody judged."""
+
+    def _note(exc):
+        if unreadable is not None:
+            unreadable.append((exc.filename or base, exc))
+
     out = []
-    for dirpath, dirnames, filenames in os.walk(base):
+    for dirpath, dirnames, filenames in os.walk(base, onerror=_note):
         dirnames[:] = sorted(
             d for d in dirnames if not d.startswith(".") and d != _PRUNED_NAME
         )
@@ -216,33 +225,47 @@ def find_inits(files):
     return [f for f in files if os.path.basename(f) == "__init__.py"]
 
 
+def _rel(path, root):
+    return os.path.relpath(path, root).replace(os.sep, "/")
+
+
 def _findings_for(path, root):
-    rel = os.path.relpath(path, root).replace(os.sep, "/")
+    """(findings, unjudged) for one `__init__.py`: a file that cannot be read
+    is unjudged, since nothing was learned about it; one that cannot be parsed
+    is a finding."""
+    rel = _rel(path, root)
     try:
         with open(path, encoding="utf-8-sig") as fh:
             source = fh.read()
     except (OSError, UnicodeDecodeError) as exc:
-        return [(rel, 1, "cannot read (%s)" % exc)]
+        return [], [(rel, "could not read (%s)" % exc)]
     try:
         pairs = judge_init(source, os.path.dirname(path))
     except (SyntaxError, ValueError) as exc:
-        return [(rel, 1, "cannot parse (%s)" % exc)]
-    return [(rel, line, message) for line, message in pairs]
+        return [(rel, 1, "cannot parse (%s)" % exc)], []
+    return [(rel, line, message) for line, message in pairs], []
 
 
 def judge_roots(root, roots):
     """Walk each of *roots* (paths under *root*) and judge every `__init__.py`.
 
     Return (python file count, `__init__.py` count, findings as (path, line,
-    message))."""
+    message), unjudged as (path, reason)). A folder or file the run could not
+    read is unjudged, never absent."""
     files: List[str] = []
+    unreadable: List[Tuple[str, BaseException]] = []
     for base in roots:
-        files.extend(python_files(base))
+        files.extend(python_files(base, unreadable))
     inits = find_inits(sorted(set(files)))
     findings = []
+    unjudged = [
+        (_rel(path, root), "could not read (%s)" % exc) for path, exc in unreadable
+    ]
     for path in inits:
-        findings.extend(_findings_for(path, root))
-    return len(set(files)), len(inits), findings
+        found, skipped = _findings_for(path, root)
+        findings.extend(found)
+        unjudged.extend(skipped)
+    return len(set(files)), len(inits), findings, sorted(set(unjudged))
 
 
 def _resolve_roots(root, names):
@@ -300,7 +323,26 @@ def main(argv: Optional[Sequence[str]] = None):
             problem,
             "pass --roots folders inside --root",
         )
-    python_count, init_count, findings = judge_roots(root, bases)
+    python_count, init_count, findings, unjudged = judge_roots(root, bases)
+    for text in _iter_lines(findings):
+        print(text)
+    for path, reason in unjudged:
+        print("%s: %s" % (path, reason))
+    if findings:
+        return _helper.report(
+            _helper.ExitCode.FAILED,
+            "standard_checks: %s failed" % RULE,
+            "%d finding(s) in %d __init__.py file(s), and %d path(s) could not be read"
+            % (len(findings), init_count, len(unjudged)),
+            "fix each line printed above, then run it again",
+        )
+    if unjudged:
+        return _helper.report(
+            _helper.ExitCode.NOTHING_JUDGED,
+            "standard_checks: could not judge %d path(s)" % len(unjudged),
+            "the folders and files printed above could not be read",
+            "make them readable by this user, then run it again",
+        )
     if python_count == 0:
         return _helper.report(
             _helper.ExitCode.NOTHING_JUDGED,
@@ -315,15 +357,6 @@ def main(argv: Optional[Sequence[str]] = None):
             % python_count,
             "under %s" % " ".join(args.roots),
             "pass --roots the folders that hold the packages",
-        )
-    for text in _iter_lines(findings):
-        print(text)
-    if findings:
-        return _helper.report(
-            _helper.ExitCode.FAILED,
-            "standard_checks: %s failed" % RULE,
-            "%d finding(s) in %d __init__.py file(s)" % (len(findings), init_count),
-            "fix each line printed above, then run it again",
         )
     print("%s: %d __init__.py file(s) judged, none failing" % (RULE, init_count))
     return _helper.ExitCode.OK
