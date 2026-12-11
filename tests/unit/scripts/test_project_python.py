@@ -244,6 +244,9 @@ def test_a_repository_git_cannot_read_is_not_reported_as_no_work_tree(project):
 
 
 def test_a_directory_in_no_repository_is_still_no_work_tree(tmp_path):
+    # Compatibility test, green before and after: it holds the "no repository"
+    # message in place beside the failed-read test above, which is the one that
+    # discriminates.
     bare = tmp_path / "plain"
     bare.mkdir()
     result = subprocess.run(

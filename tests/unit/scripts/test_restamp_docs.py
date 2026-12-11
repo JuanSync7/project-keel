@@ -1025,6 +1025,47 @@ def test_the_no_git_walk_never_restamps_the_import_file(tmp_path, monkeypatch):
     assert "2026-09-02" in (tmp_path / "README.md").read_text(encoding="utf-8")
 
 
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+def test_an_unreadable_object_store_is_refused_not_read_as_an_unborn_head(
+    tmp_path, monkeypatch, capsys, mode
+):
+    """Read as unborn, every committed document counted as modified and was
+    restamped: the object store git cannot read must stop the writer first."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    doc = repo / "docs" / "a.md"
+    doc.write_text(_doc("2026-01-01"), encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    _forget_head_commit(repo)
+    before = doc.read_bytes()
+
+    rc = restamp_docs.main(mode + ["--root", str(repo), "--today", "2026-09-02"])
+
+    err = capsys.readouterr().err
+    assert rc == ExitCode.USAGE, err
+    assert doc.read_bytes() == before
+
+
 @pytest.mark.parametrize("mode", [[], ["--check"]])
 def test_a_repository_git_cannot_read_is_refused_not_read_as_empty(
     tmp_path, monkeypatch, capsys, mode

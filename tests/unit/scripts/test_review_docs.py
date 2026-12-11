@@ -856,8 +856,10 @@ def test_modified_paths_is_none_outside_a_repository(tmp_path):
 
 
 def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch):
-    """`git log` exits 128 before the first commit; that is "never committed",
-    not an unreadable repository."""
+    """Compatibility test, green before and after the unborn-HEAD proof: it
+    guards the one case where `rev-parse --verify` status 1 is still "no
+    commit". `git log` exits 128 before the first commit; that is "never
+    committed", not an unreadable repository."""
     work = tmp_path / "gitwork"
     work.mkdir()
     for key, value in hermetic_git.git_env_vars(work).items():
@@ -872,6 +874,7 @@ def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch)
 
 
 def test_collect_is_none_outside_a_repository(tmp_path):
+    # Compatibility test, green before and after: no repository stays "absent".
     assert review_docs.collect(str(tmp_path)) is None
 
 
@@ -898,6 +901,8 @@ def test_a_repository_git_cannot_read_is_a_failure_not_an_absent_one(
 
 
 def test_a_failed_log_call_is_not_a_document_never_committed(repo, monkeypatch):
+    # Compatibility test for `collect`'s own handling of a failing `log`; the
+    # unreadable object store itself is the next test.
     real = review_docs.git_output
 
     def failing_log(root, *args):
@@ -917,6 +922,62 @@ def test_strict_on_a_broken_repository_exits_usage_and_does_not_skip(repo, capsy
     assert rc == ExitCode.USAGE, seen
     assert "freshness unverified" not in seen.out + seen.err
     assert "git could not be read" in seen.err
+
+
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+def test_collect_of_an_unreadable_object_store_is_a_failure_not_all_modified(repo):
+    """`rev-parse --verify -q HEAD^{commit}` exits 1, silently, for a HEAD whose
+    commit git cannot read; read as "unborn" it marked every document modified
+    and skipped `git log`, so strict freshness passed over unread history."""
+    _forget_head_commit(repo)
+    with pytest.raises(git_tree.GitFailedError):
+        review_docs.collect(str(repo))
+
+
+def test_strict_on_an_unreadable_object_store_exits_usage(repo, capsys):
+    _forget_head_commit(repo)
+    rc = review_docs.main(["--root", str(repo), "--strict", "--today", "2026-10-06"])
+    seen = capsys.readouterr()
+    assert rc == ExitCode.USAGE, seen
+    assert "freshness unverified" not in seen.out + seen.err
+
+
+def _bare_directory(top):
+    top.mkdir()
+    (top / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (top / "objects").mkdir()
+    (top / "refs").mkdir()
+    (top / "a.md").write_text(_DOC % ("a", "a"), encoding="utf-8")
+    return top
+
+
+def test_a_bare_repository_is_refused_not_read_as_no_repository(
+    tmp_path, monkeypatch, capsys
+):
+    """A bare repository has no `.git` entry, so the walk for one found none and
+    strict freshness printed "unverified" and exited 0 over it."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    top = _bare_directory(tmp_path / "bare.git")
+    with pytest.raises(git_tree.BareRepositoryError):
+        review_docs.collect(str(top))
+    rc = review_docs.main(["--root", str(top), "--strict", "--today", "2026-10-06"])
+    seen = capsys.readouterr()
+    assert rc == ExitCode.USAGE, seen
+    assert "bare repository" in seen.err
+    assert "freshness unverified" not in seen.out + seen.err
 
 
 def test_strict_without_a_repository_still_skips_with_exit_zero(tmp_path, capsys):

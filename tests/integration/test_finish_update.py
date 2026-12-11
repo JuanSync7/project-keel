@@ -235,6 +235,9 @@ def test_a_repository_git_cannot_read_is_not_called_a_missing_work_tree(tmp_path
 
 
 def test_a_directory_in_no_repository_is_still_not_a_work_tree(tmp_path):
+    # Compatibility test, green before and after: it holds the "no repository"
+    # message in place beside the failed-read test above, which is the one that
+    # discriminates.
     _template, project, env = _make(tmp_path)
     shutil.rmtree(str(project / ".git"))
     env = dict(env, GIT_CEILING_DIRECTORIES=str(tmp_path))

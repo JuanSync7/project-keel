@@ -1718,6 +1718,76 @@ def test_a_symlink_leaving_dest_is_never_written_through(tmp_path, template, cap
     assert _scratch_left(tmp_path) == []
 
 
+def _git_fault_dest(tmp_path, template, fault):
+    """A committed DEST whose git is then broken by *fault* (a function of the
+    DEST directory); the fault is built in the test's own tmp tree."""
+    dest = _dest(tmp_path, template)
+    _commit_dest(dest)
+    fault(dest)
+    return dest
+
+
+def _corrupt_index(dest):
+    (dest / ".git" / "index").write_bytes(b"not an index\n")
+
+
+def _malformed_config(dest):
+    with open(str(dest / ".git" / "config"), "a", encoding="utf-8") as fh:
+        fh.write("[broken\n")
+
+
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+def _objects_gone(dest):
+    _forget_head_commit(dest)
+
+
+def _bare(dest):
+    # The bare layout by hand: DEST's own `config/` directory is where a bare
+    # repository keeps its `config` file, so `git init --bare` cannot run here.
+    shutil.rmtree(str(dest / ".git"))
+    (dest / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (dest / "objects").mkdir()
+    (dest / "refs").mkdir()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [_corrupt_index, _malformed_config, _objects_gone, _bare],
+    ids=["corrupt-index", "malformed-config", "unreadable-objects", "bare-repository"],
+)
+@pytest.mark.parametrize("with_base", [False, True], ids=["no-base", "base"])
+def test_a_git_that_failed_in_a_repository_is_a_refusal_never_not_checked(
+    tmp_path, template, capsys, fault, with_base
+):
+    """A git failure where DEST is in a repository is exit 2 naming DEST, never
+    a zero exit with freshness listed as not checked; that list is for what is
+    legitimately absent (no git, no repository)."""
+    if with_base:
+        sha = _template_commits(template, {"a.txt": "a\n"}, {"a.txt": "b\n"})
+        dest = _dest(tmp_path, template, commit=sha)
+        _commit_dest(dest)
+        fault(dest)
+    else:
+        dest = _git_fault_dest(tmp_path, template, fault)
+    code, out, err = _run([str(dest), "--today", TODAY, "--json"], capsys)
+    assert code == 2, (out, err)
+    assert out == ""
+    assert dest.name in err and "git" in err, err
+
+
 def test_not_checked_section_is_always_present(tmp_path, template, capsys):
     dest = _dest(tmp_path, template)
     _code, text, _err = _run([str(dest), "--today", TODAY], capsys)

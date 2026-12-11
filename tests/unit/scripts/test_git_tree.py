@@ -5,6 +5,7 @@ layer: n/a
 summary: tree_snapshot lists every path git status reports under a work tree (modified and untracked) and never an ignored one, each joined to its index entries, working content and mode, and nested repository identity; HEAD's commit and branch distinguish clean tree identities, and changed_paths excludes identity keys; tracked answers which of the given paths git tracks, matching each name literally; in_head says whether HEAD's commit holds a path, still true after `rm` and `git rm --cached`, false with no commit, NoGitError with no repository; snapshot_digest is a stable sha256 over that snapshot and changes when one byte of a listed file changes; candidate_files lists the files a commit could carry (tracked, staged, and untracked but not ignored, a force-added ignored file included), sorted, staged_paths lists what the next commit adds or changes, sorted, a staged deletion left out, and reads the index GIT_INDEX_FILE names only when asked for git's repository context; and staged_blob gives the index copy of a path or None; outside a work tree each raises NoGitError, and scripts/run_make_target.py re-exports the same class rather than defining a second one. Runs real git in a tmp_path repository under the hermetic git environment.
 """
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -431,6 +432,48 @@ def test_head_commit_is_the_sha_or_none(repo, tmp_path):
     assert git_tree.head_commit(str(empty)) is None
 
 
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+def test_head_commit_of_an_unreadable_object_store_is_GitFailedError(repo, tmp_path):
+    """`rev-parse --verify -q` exits 1, silently, for a HEAD that names no
+    commit and for an object store git cannot read alike, so only a HEAD that
+    provably names a ref which does not exist is unborn. Here the ref exists and
+    its objects are gone: the commit is unknown, not absent."""
+    _forget_head_commit(repo)
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        git_tree.head_commit(str(repo))
+    assert not isinstance(caught.value, git_tree.NoGitError)
+
+
+def test_head_commit_of_a_detached_head_it_cannot_read_is_GitFailedError(
+    repo, tmp_path
+):
+    """A detached HEAD names no ref, so it cannot be an unborn branch."""
+    (repo / ".git" / "HEAD").write_text("%s\n" % ("0" * 40), encoding="utf-8")
+    with pytest.raises(git_tree.GitFailedError):
+        git_tree.head_commit(str(repo))
+
+
+def test_head_commit_of_an_unborn_branch_with_other_branches_is_none(repo, tmp_path):
+    """Unborn is a HEAD that names a ref that does not exist, whatever other
+    refs hold."""
+    env = hermetic_git.git_env(tmp_path / "work")
+    _git(repo, env, "symbolic-ref", "HEAD", "refs/heads/not-yet")
+    assert git_tree.head_commit(str(repo)) is None
+
+
 def test_in_head_names_what_the_head_commit_holds(repo, tmp_path):
     """A committed path is in HEAD after `rm` and after `git rm --cached`; a
     staged new path, an absent one and a `*` pattern are not; a repository
@@ -663,6 +706,40 @@ def test_inside_a_repository_does_not_cross_a_filesystem(repo, monkeypatch):
     # Told to cross filesystems, git would find it, so the walk must too.
     crossing = {"GIT_DISCOVERY_ACROSS_FILESYSTEM": "1"}
     assert git_tree.inside_a_repository(str(deep), crossing) is True
+
+
+def _bare(tmp_path):
+    bare = tmp_path / "bare.git"
+    bare.mkdir()
+    (tmp_path / "work").mkdir(exist_ok=True)
+    _git(bare, hermetic_git.git_env(tmp_path / "work"), "init", "-q", "--bare")
+    return bare
+
+
+def test_repository_kind_tells_a_work_tree_a_bare_repository_and_none(
+    repo, tmp_path, monkeypatch
+):
+    """A bare repository has no `.git` entry (HEAD, objects and refs sit at its
+    root), so the walk for one reads it as no repository; git is asked, and
+    answers three ways."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    bare = _bare(tmp_path)
+    lone = tmp_path / "lone"
+    lone.mkdir()
+    assert git_tree.repository_kind(str(repo)) == git_tree.WORK_TREE
+    assert git_tree.repository_kind(str(bare)) == git_tree.BARE
+    assert git_tree.repository_kind(str(lone)) == git_tree.NO_REPOSITORY
+    # A bare repository is a repository: a failure inside it is git failing.
+    assert git_tree.inside_a_repository(str(bare)) is True
+    assert git_tree.inside_a_repository(str(lone)) is False
+
+
+def test_a_bare_repository_is_GitFailedError_never_NoGitError(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    bare = _bare(tmp_path)
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        git_tree.candidate_files(str(bare))
+    assert not isinstance(caught.value, git_tree.NoGitError)
 
 
 def test_the_gate_runner_re_exports_both_git_errors():
