@@ -44,6 +44,16 @@ _REBUILD_SCHEMA = {
 }
 
 
+def _validate_arguments(args: dict, schema: dict) -> None:
+    """Refuse supplied arguments whose exact types differ from the schema."""
+    types = {"boolean": bool, "string": str}
+    for name, property_schema in schema["properties"].items():
+        if name in args and type(args[name]) is not types[property_schema["type"]]:
+            raise ValueError(
+                "invalid arguments: %s must be %s" % (name, property_schema["type"])
+            )
+
+
 def _run_doer(root: str, args: list, limits_root: str | None = None) -> tuple:
     """Invoke a jobs doer via its CLI with the running interpreter and the
     allowlisted environment, held to *limits_root*'s agents.tool_timeout_seconds
@@ -87,8 +97,9 @@ def build_action_server(
     tree = root or str(_ROOT)
 
     def rebuild_index(args: dict) -> dict:
+        _validate_arguments(args, _REBUILD_SCHEMA)
         out = args.get("out", "wiki/INDEX.md")
-        execute = bool(args.get("execute", False))
+        execute = args.get("execute", False)
         # Always compute the would-be index (read-only, no write) for a byte count.
         rc, content, err = _run_doer(tree, ["--out", "-"], limits_root)
         if rc != 0:
