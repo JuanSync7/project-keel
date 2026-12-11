@@ -2,7 +2,7 @@
 title: optional_import — an absent optional dependency told apart from the project's own import failure
 kind: script
 layer: n/a
-summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is one of the declared optional modules and the import system itself proves the module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a sys.modules entry that blocks it, or no file or directory for a dotted component below a package that exists. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure and the loader says on stderr why. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
+summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is one of the declared optional modules and the import system itself proves the module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure and the loader says on stderr why. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
 effect: read-only
 """
 
@@ -57,19 +57,6 @@ def _declared_floor(root):
     return None
 
 
-def _child(locations, name):
-    """The search locations of component *name* below the package whose
-    locations are *locations* (an empty list for a plain module), or None when
-    no file or directory of that name is there. Nothing is imported."""
-    for location in locations or ():
-        if os.path.isdir(os.path.join(location, name)):
-            return [os.path.join(location, name)]
-        for suffix in importlib.machinery.all_suffixes():
-            if os.path.isfile(os.path.join(location, name + suffix)):
-                return []
-    return None
-
-
 def _absent(name):
     """True only when the import system proves *name* is not there. Anything
     it cannot read (a module in sys.modules with no spec) is not proven."""
@@ -82,15 +69,18 @@ def _absent(name):
         return True
     locations = spec.submodule_search_locations
     for count in range(2, len(parts) + 1):
+        if locations is None:
+            return False
         dotted = ".".join(parts[:count])
-        if dotted in sys.modules:
-            if sys.modules[dotted] is None:
-                return True
+        if sys.modules.get(dotted) is not None:
             locations = getattr(sys.modules[dotted], "__path__", None)
             continue
-        locations = _child(locations, parts[count - 1])
-        if locations is None:
+        # A component name needs no imported parent; PathFinder preserves all
+        # namespace locations and package/module precedence without running code.
+        spec = importlib.machinery.PathFinder.find_spec(parts[count - 1], locations)
+        if spec is None:
             return True
+        locations = spec.submodule_search_locations
     return False
 
 
