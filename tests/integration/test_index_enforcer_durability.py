@@ -299,9 +299,13 @@ def test_a_saved_fill_is_not_resumed_under_another_root(tmp_path, monkeypatch):
 
     monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Crashy())
     monkeypatch.setattr(_BRAIN + "._run", _fake_run)
-    asked = dict(
-        execute=True, fix_gaps=True, run_key="job", checkpointer=store, max_model_calls=3
-    )
+    asked = {
+        "execute": True,
+        "fix_gaps": True,
+        "run_key": "job",
+        "checkpointer": store,
+        "max_model_calls": 3,
+    }
     with pytest.raises(RuntimeError, match="crash mid-fill"):
         enforce(root=str(one), **asked)
     kept = Path(store.where("job")).read_bytes()

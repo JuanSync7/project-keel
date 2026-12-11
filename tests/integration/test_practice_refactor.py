@@ -766,16 +766,16 @@ def test_a_saved_run_is_not_resumed_by_another_request(
             raise RuntimeError("crash on the first chunk")
 
     _patch(monkeypatch, runner, _Crashy())
-    asked = dict(
-        practice="precise-container-types",
-        gate="check-docs",
-        max_nodes=8,
-        execute=True,
-        max_model_calls=8,
-        root=str(tmp_path),
-        runtime=engine,
-        run_key="job",
-    )
+    asked = {
+        "practice": "precise-container-types",
+        "gate": "check-docs",
+        "max_nodes": 8,
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+        "run_key": "job",
+    }
     with pytest.raises(RuntimeError, match="crash on the first chunk"):
         refactor(**asked)
     snapshot = tmp_path / "wiki" / ".runtime" / "job.json"

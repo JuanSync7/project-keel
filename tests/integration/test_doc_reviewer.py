@@ -448,7 +448,11 @@ def test_hits_that_are_not_the_guide_are_never_the_rules(
 
 @pytest.mark.parametrize(
     "guide_path",
-    ["docs/guides/doc-style.md", "./docs/guides/doc-style.md", "docs//guides/doc-style.md"],
+    [
+        "docs/guides/doc-style.md",
+        "./docs/guides/doc-style.md",
+        "docs//guides/doc-style.md",
+    ],
 )
 def test_only_the_guides_own_hits_reach_the_prompt(monkeypatch, tmp_path, guide_path):
     hits = json.dumps(
@@ -528,13 +532,13 @@ def test_a_saved_review_is_not_resumed_by_another_request(
             raise RuntimeError("crash on the first chunk")
 
     monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: _Crashy())
-    asked = dict(
-        execute=True,
-        max_model_calls=8,
-        root=str(root),
-        gate="check-docs",
-        max_chunks=8,
-    )
+    asked = {
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(root),
+        "gate": "check-docs",
+        "max_chunks": 8,
+    }
     with pytest.raises(RuntimeError, match="crash on the first chunk"):
         review(**asked)
     snapshot = root / "wiki" / ".runtime" / "doc_reviewer.json"
