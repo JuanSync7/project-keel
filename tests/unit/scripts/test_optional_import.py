@@ -44,7 +44,14 @@ def test_a_declared_module_that_is_not_installed_is_the_hosts_gap(tmp_path):
         ModuleNotFoundError("No module named 'fastapi'"),
         ValueError("fastapi"),
     ],
-    ids=["symbol", "plain-import-error", "submodule", "other-module", "no-name", "other"],
+    ids=[
+        "symbol",
+        "plain-import-error",
+        "submodule",
+        "other-module",
+        "no-name",
+        "other",
+    ],
 )
 def test_everything_else_is_the_projects_own_failure(tmp_path, exc):
     assert oi.environment_gap(exc, DECLARED, _project(tmp_path)) is None
