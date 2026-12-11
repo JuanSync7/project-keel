@@ -2,9 +2,10 @@
 title: Unit — check_structure check_C (package boundary and __all__)
 kind: tests
 layer: n/a
-summary: check_C errors for a directory under src/ that holds Python files and no __init__.py, and for an __init__.py that does not assign __all__ at module level, judged from the syntax tree so the word in a docstring, a comment, a string or an unrelated name passes nothing. A plain or annotated assignment passes. A += or an extend, append or remove call on __all__ is an error that says the check cannot judge it, because the exports reader that check_E and the corpus builder share follows neither, and an annotation with no value is no assignment. A file that does not parse is one error, and a clean tree stays clean.
+summary: check_C requires a package boundary and one direct top-level __all__ assignment. The whole-module AST rejects any other occurrence with a cannot-judge diagnostic and its line, including nested uses and annotation-only declarations. Comments and string contents are not occurrences. Interpreter deferrals name check_C and remain warnings.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -61,9 +62,6 @@ def test_a_module_level_assignment_of_all_passes(tmp_path, init_text):
         "# __all__ lives in the other file\nX = 1\n",
         'NOTE = "__all__ = [1]"\nX = 1\n',
         "__all___extra = 1\n",
-        "__all__: list\n",
-        "def f():\n    __all__ = ['X']\n",
-        "class K:\n    __all__ = ['X']\n",
         "x.__all__ = ['X']\n",
     ],
     ids=[
@@ -71,9 +69,6 @@ def test_a_module_level_assignment_of_all_passes(tmp_path, init_text):
         "comment",
         "string",
         "other-name",
-        "annotation-only",
-        "inside-function",
-        "inside-class",
         "attribute",
     ],
 )
@@ -116,3 +111,65 @@ def test_a_package_with_python_files_and_no_init_is_still_an_error(tmp_path):
     (package / "mod.py").write_text("X = 1\n", encoding="utf-8")
     errs = [m for _l, _t, m in cs.run_checks(str(tmp_path), project_checks=False)]
     assert len(errs) == 1 and "no __init__.py" in errs[0], errs
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "if True:\n    __all__.extend(['undocumented'])\n",
+        "def f():\n    __all__.append('undocumented')\n",
+        "class C:\n    __all__ = []\n",
+        "__all__ = ['other']\n",
+        "exports = __all__\n",
+        "del __all__\n",
+        "def __all__(): pass\n",
+        "from other import exports as __all__\n",
+        "def f(__all__): pass\n",
+        "def f():\n    global __all__\n",
+    ],
+)
+def test_all_must_occur_once_even_in_nested_code(tmp_path, tail):
+    errs = _judge(tmp_path, "__all__ = []\n" + tail)
+    assert len(errs) == 1, errs
+    assert "cannot judge" in errs[0], errs
+    assert (
+        "__all__ must occur exactly once, as one plain top-level assignment" in errs[0]
+    )
+    assert "src/pkg/__init__.py:2:" in errs[0] or "src/pkg/__init__.py:3:" in errs[0]
+
+
+def test_old_interpreter_deferral_names_check_c_without_an_error(tmp_path):
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "project.json").write_text(
+        json.dumps({"layers": {"backend": {"python": ">=99.0"}}}), encoding="utf-8"
+    )
+    errs = _judge(tmp_path, "type Public[T] = list[T\n")
+    assert len(errs) == 1, errs
+    assert cs.errors == []
+    assert "src/pkg/__init__.py" in errs[0] and "check_C" in errs[0], errs
+    assert cs.main(["--root", str(tmp_path)]) == cs.exit_codes.ExitCode.OK
+
+
+@pytest.mark.parametrize(
+    "init_text",
+    [
+        "if True:\n    __all__ = []\n",
+        "__all__ = other = []\n",
+        "(__all__,) = ([],)\n",
+        "from other import __all__\n",
+        "def __all__(): pass\n",
+        "__all__: list\n",
+        "def f():\n    __all__ = ['X']\n",
+        "class K:\n    __all__ = ['X']\n",
+    ],
+)
+def test_a_single_occurrence_outside_a_plain_assignment_cannot_be_judged(
+    tmp_path, init_text
+):
+    errs = _judge(tmp_path, init_text)
+    assert len(errs) == 1, errs
+    assert "cannot judge" in errs[0], errs
+    assert (
+        "__all__ must occur exactly once, as one plain top-level assignment" in errs[0]
+    )

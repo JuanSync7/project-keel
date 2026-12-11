@@ -325,3 +325,43 @@ def test_a_name_that_does_not_resolve_to_a_supported_origin_is_not_proof(src):
 )
 def test_a_name_that_resolves_to_a_supported_origin_is_proof(src):
     assert _viol(src) == []
+
+
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        "def seal(cls): return cls\n",
+        "async def seal(cls): return cls\n",
+        "class seal: pass\n",
+        "seal = identity\n",
+        "seal: object\n",
+        "seal += other\n",
+        "seal, other = pair\n",
+        "for seal in values: pass\n",
+        "async def f():\n    async for seal in values: pass\n",
+        "with context() as seal: pass\n",
+        "try: pass\nexcept Exception as seal: pass\n",
+        "if (seal := other): pass\n",
+        "def f():\n    global seal\n",
+        "def f(seal): pass\n",
+        "def f():\n    seal = other\n",
+        "from attrs import frozen as seal\n",
+        "import attrs as seal\n",
+        "del seal\n",
+        "match value:\n    case {'key': seal}: pass\n",
+    ],
+)
+@pytest.mark.parametrize("after", [False, True], ids=["before-class", "after-class"])
+def test_an_imported_frozen_name_bound_twice_is_not_proof(rebinding, after):
+    declaration = "# practice: frozen-config\n@seal\nclass Settings: pass\n"
+    src = "from attrs import frozen as seal\n"
+    src += declaration + rebinding if after else rebinding + declaration
+    assert _names(src) == ["Settings"]
+
+
+def test_module_alias_rebinding_is_not_proof():
+    src = (
+        "import attrs as a\na = other\n# practice: frozen-config\n"
+        "@a.frozen\nclass Settings: pass\n"
+    )
+    assert _names(src) == ["Settings"]
