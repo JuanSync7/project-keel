@@ -10,7 +10,7 @@ tags: [agent, documentation, review, rosters, freshness]
 summary: Reviews the documentation against docs/guides/doc-style.md — the deterministic findings first, then one judged edit per chunk, each gated on make check-docs with journalled restoration attempted on red.
 id: agents-doc-reviewer
 created: 2026-09-02
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -45,7 +45,7 @@ edit spec, or `None` for a decline. The eval harness (`evals/_doers.py`) drives 
 and reports the candidate chunks plus the prompt it *would* send, calling no model
 and writing nothing; `review(execute=True)` proposes and applies the gated edits
 in a durable per-chunk loop that resumes after a crash. An unavailable model is a
-stated skip in its callers (`ModelUnavailable`, `models/`).
+stated skip in its callers (`ModelUnavailable`, `models/`). The model call is text-only by construction, not by the prompt's say-so: the `claude-code-headless` adapter passes the CLI no tool, ignores its settings, hooks and MCP servers and runs it in an empty directory (`models/README.md`), so `propose` cannot run a command or write a file whatever the host's Claude Code settings hold.
 
 A finding is sent to a model only when `wiki/corpus.json` has a node for its
 file and `config_loader.is_served` keeps every such node at the project's

@@ -938,6 +938,13 @@ version rather than a bare commit:
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
   one-line file by hand. check_I names each `CLAUDE.md` that is still a
   symlink.
+- The `claude-code-headless` model backend starts the Claude Code CLI text-only:
+  no built-in tool, no user, project or local settings file, no hook, plugin,
+  skill or MCP server, no permission prompt, no saved session, and an empty
+  temporary working directory, so what the model may do no longer depends on the
+  settings the CLI finds on the host. A project that relied on that CLI reading
+  its own `.claude/` settings, tools or MCP servers during a model call loses
+  that; run such work as an agent session, not through `get_model`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
