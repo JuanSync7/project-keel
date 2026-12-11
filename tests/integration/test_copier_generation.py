@@ -22,6 +22,7 @@ import ci_adapters
 import doc_stamps
 import hermetic_git
 import optional_deps
+from requirement_fixture import unnamed_requirement
 
 # The optional 'template' extra. CI installs it and declares it required, so a missing
 # copier is a HARD collection error there — these tests silently skipping in CI is the
@@ -1614,27 +1615,6 @@ _TRACE_GATE = "tests/integration/test_requirement_traceability.py"
 _TRACE_GATE_TEST = "test_every_requirement_is_covered_or_a_documented_gap"
 
 
-def _unnamed_requirement(project, block):
-    """Append to the project's first spec a well-formed requirement no test names, built
-    from the project's own first id-prefix row; returns the id."""
-    row = block["id_prefixes"][0]
-    planted = "%s%s" % (row["prefix"], "9" * row["digits"])
-    specs = sorted(
-        path
-        for path in (project / block["specs_root"]).rglob("*.md")
-        if (check_structure.parse_frontmatter(str(path)) or {}).get("kind") == "spec"
-    )
-    assert specs, "the generated project ships no spec -- zero items"
-    with specs[0].open("a", encoding="utf-8") as fh:
-        fh.write(
-            "\n## %s A requirement no test names\n\n"
-            "- Status: implemented\n"
-            "- EARS: The tracer shall report an uncovered requirement.\n"
-            "- Rationale: Exercise the uncovered requirement verdict.\n" % planted
-        )
-    return planted
-
-
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
 @pytest.mark.parametrize(
     "answers",
@@ -1691,7 +1671,7 @@ def test_a_generated_project_traces_its_requirements(tmp_path, answers, generate
     assert units, "the matrix judges no requirement -- zero items"
     assert {u["verdict"] for u in units} == {"covered"}, units
 
-    planted = _unnamed_requirement(dest, block)
+    planted = unnamed_requirement(dest, block)
     red = _make_in(dest, "trace")
     assert red.returncode != 0, red.stdout[-3000:]
     assert planted in red.stderr, red.stderr[-3000:]
@@ -1734,7 +1714,7 @@ def test_the_traceability_gate_test_runs_and_judges_a_generated_project(
     assert "SKIPPED" not in ran.stdout, ran.stdout[-6000:]
     assert "%s PASSED" % _TRACE_GATE_TEST in ran.stdout, ran.stdout[-6000:]
 
-    planted = _unnamed_requirement(dest, block)
+    planted = unnamed_requirement(dest, block)
     red = _trace_gate(dest)
     assert red.returncode == 1, red.stdout[-6000:] + red.stderr[-2000:]
     assert "%s FAILED" % _TRACE_GATE_TEST in red.stdout, red.stdout[-6000:]

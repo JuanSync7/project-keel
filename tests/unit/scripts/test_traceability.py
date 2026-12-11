@@ -955,11 +955,12 @@ def _command_tree(tmp_path):
     reason="the unnamed-requirement fixture belongs to the copier template",
 )
 def test_the_unnamed_requirement_fixture_produces_an_uncovered_matrix(tmp_path):
-    import test_copier_generation
     import trace_requirements
 
+    from requirement_fixture import unnamed_requirement
+
     block = _command_tree(tmp_path)
-    planted = test_copier_generation._unnamed_requirement(tmp_path, block)
+    planted = unnamed_requirement(tmp_path, block)
     status = trace_requirements.main(["--root", str(tmp_path)])
     matrix = json.loads((tmp_path / block["matrix_path"]).read_text("utf-8"))
     assert matrix["result"] == "fail", matrix
