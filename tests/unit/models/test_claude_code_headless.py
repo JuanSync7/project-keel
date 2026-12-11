@@ -110,9 +110,15 @@ def test_the_cli_child_gets_the_allowlist_plus_this_adapters_credentials(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "key-one")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret-two")
     monkeypatch.setenv("KEEL_PLANTED_SECRET", "planted-three")
-    cli = _cli(tmp_path, "print(json.dumps(dict(os.environ)))")
+    # The reply is redacted, so the child says whether it holds the value
+    # instead of echoing it.
+    cli = _cli(
+        tmp_path,
+        "env = dict(os.environ); env['ANTHROPIC_API_KEY'] = "
+        "env['ANTHROPIC_API_KEY'] == 'key-one'; print(json.dumps(env))",
+    )
     env = json.loads(get_model("claude-code-headless", binary=cli).run("q"))
-    assert env["ANTHROPIC_API_KEY"] == "key-one" and env["PATH"] == os.environ["PATH"]
+    assert env["ANTHROPIC_API_KEY"] is True and env["PATH"] == os.environ["PATH"]
     assert "AWS_SECRET_ACCESS_KEY" not in env and "KEEL_PLANTED_SECRET" not in env
 
 
@@ -132,9 +138,7 @@ def test_the_credential_never_leaves_the_adapter_in_an_error_or_a_reply(
     assert "key-canary-9" not in str(caught.value) and "<hidden>" in str(caught.value)
     (tmp_path / "ok").mkdir()
     echoing = _cli(tmp_path / "ok", "print('echo ' + os.environ['ANTHROPIC_API_KEY'])")
-    assert (
-        get_model("claude-code-headless", binary=echoing).run("q") == "echo <hidden>"
-    )
+    assert get_model("claude-code-headless", binary=echoing).run("q") == "echo <hidden>"
 
 
 def test_a_cli_past_its_time_limit_is_ended_and_broken_not_absent(

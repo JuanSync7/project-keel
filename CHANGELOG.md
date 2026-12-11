@@ -1230,6 +1230,17 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- The model adapters no longer let text the far side controls carry a credential
+  out. A reply from `openai-compatible` or `claude-code-headless` has the value
+  of each variable `models.credential_env` declares for it replaced by
+  `<hidden>` (`models.redact`, `models.declared_secrets`); an unexpected reply is
+  described by its type and member count and no longer by its member names; an
+  HTTP error status is a `RuntimeError` naming the endpoint and the code, no
+  longer the `urllib.error.HTTPError` with the server's reason phrase, so a
+  caller that caught `HTTPError` from the adapter catches `RuntimeError`
+  instead; the CLI's stderr in an error is redacted and cut to 500 characters;
+  and a live eval run applies the same step to the reply a scorer quotes and a
+  candidate records.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

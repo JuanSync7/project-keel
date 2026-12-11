@@ -2,7 +2,7 @@
 title: Claude Code headless backend
 layer: backend
 public_api: no
-summary: Runs a prompt via the Claude Code CLI in headless mode, text-only by construction: the argv disables every built-in tool (`--tools ""`), ignores user, project and local settings files (`--restricted`), hooks, plugins, skills and CLAUDE.md (`--safe-mode`) and MCP servers (`--strict-mcp-config`), denies any permission prompt (`--permission-prompts none`) and saves no session, and the child's working directory is an empty temporary directory removed after the call, so what the model may do is decided here and never by the settings the CLI finds; the CLI's help documents no flag that caps turns, and with no tool a call is one turn. It runs through scripts/resource_limits.py run_bounded, with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py). The CLI runs in a session of its own for at most `models.timeout_seconds.claude-code-headless` seconds, with at most `models.max_reply_bytes` bytes on each stream (models/limits.py); past either its whole session is sent SIGKILL and the call is ChildTimedOut or ChildOutputTooLarge, both RuntimeError naming the key. A missing binary is ModelUnavailable (absent); a non-zero exit is RuntimeError (broken); a broken allowlist is ChildEnvError, never ModelUnavailable.
+summary: Runs a prompt via the Claude Code CLI in headless mode, text-only by construction: the argv disables every built-in tool (`--tools ""`), ignores user, project and local settings files (`--restricted`), hooks, plugins, skills and CLAUDE.md (`--safe-mode`) and MCP servers (`--strict-mcp-config`), denies any permission prompt (`--permission-prompts none`) and saves no session, and the child's working directory is an empty temporary directory removed after the call, so what the model may do is decided here and never by the settings the CLI finds; the CLI's help documents no flag that caps turns, and with no tool a call is one turn. The credential value the child was handed is replaced by `<hidden>` in its stderr, of which an error carries the first 500 characters, and in its stdout before either leaves (models/redaction.py). It runs through scripts/resource_limits.py run_bounded, with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py). The CLI runs in a session of its own for at most `models.timeout_seconds.claude-code-headless` seconds, with at most `models.max_reply_bytes` bytes on each stream (models/limits.py); past either its whole session is sent SIGKILL and the call is ChildTimedOut or ChildOutputTooLarge, both RuntimeError naming the key. A missing binary is ModelUnavailable (absent); a non-zero exit is RuntimeError (broken); a broken allowlist is ChildEnvError, never ModelUnavailable.
 """
 
 from __future__ import annotations
@@ -13,8 +13,13 @@ from scripts.resource_limits import run_bounded
 
 from .contracts import ModelBackend, ModelUnavailable
 from .limits import max_reply_bytes, timeout_seconds
+from .redaction import declared_secrets, redact
 
 __all__ = ["ClaudeCodeHeadless"]
+
+# How much of a failing CLI's stderr an error carries: enough to name the
+# failure, short enough that one stack trace cannot fill a report.
+_STDERR_CHARS = 500
 
 # What makes a call text-only, one flag per line of the CLI's own `--help`. The
 # flags are fixed here and not configurable: the calling agent's prompt says it
@@ -89,5 +94,12 @@ class ClaudeCodeHeadless(ModelBackend):
             raise ModelUnavailable(f"cannot start {self.binary!r}: {exc}") from exc
         if proc.returncode != 0:
             # Present but failing: the run itself is the defect. Not swallowed.
-            raise RuntimeError(f"claude headless failed: {proc.stderr.strip()}")
-        return proc.stdout.strip()
+            # The CLI's stderr is text the far side shaped and may echo the
+            # credential it was handed: cut before it is bounded, so a value
+            # split by the bound cannot survive as a prefix.
+            shown = redact(proc.stderr.strip(), declared_secrets(self.name))
+            raise RuntimeError(
+                "claude headless failed (exit %d): %s"
+                % (proc.returncode, shown[:_STDERR_CHARS])
+            )
+        return redact(proc.stdout.strip(), declared_secrets(self.name))
