@@ -17,6 +17,7 @@ import copy
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -309,7 +310,7 @@ def render_configs(reader, answers, *, paths=None):
 
     A `<path><suffix>` twin is rendered with jinja2 under StrictUndefined; a
     plain file is copied verbatim, as copier copies it. TOML paths yield the
-    existing structure scanner's dotted assignments; JSON paths yield data.
+    structure parser's component-tuple assignments; JSON paths yield data.
     Every copier.yml
     question absent from the answers is given its default, rendered in
     copier.yml order, so a derived (`when: false`) value such as project_slug
@@ -1348,6 +1349,14 @@ def _retired(dest, base_sha, tree, after_root):
     return found
 
 
+def _toml_setting(parts):
+    """A dotted TOML path that preserves quoted components containing dots."""
+    return ".".join(
+        part if re.fullmatch(r"[A-Za-z0-9_-]+", part) else json.dumps(part)
+        for part in parts
+    )
+
+
 def _drift(dest, answers, base_sha):
     """Recorded revision, commits behind HEAD, and absent rendered settings.
 
@@ -1359,6 +1368,11 @@ def _drift(dest, answers, base_sha):
     tables = config_loader.resolve(
         config_loader.read(TEMPLATE), config_loader.rows(key), MANIFEST, environ={}
     )[key]
+    prefixes = [check_structure._canonical_key(table) for table in tables]
+    if not all(prefixes):
+        raise config_loader.WrongValue(
+            MANIFEST, ["audit_project.settings_tables must contain TOML key paths"]
+        )
     behind = None
     if base_sha is not None:
         code, out, err = _git(TEMPLATE, "rev-list", "--count", base_sha + "..HEAD")
@@ -1390,12 +1404,16 @@ def _drift(dest, answers, base_sha):
             "tier": "warning",
             "kind": "missing-setting",
             "file": "pyproject.toml",
-            "key": setting,
-            "message": "pyproject.toml: missing template setting %s" % setting,
+            "key": _toml_setting(setting),
+            "message": "pyproject.toml: missing template setting %s"
+            % _toml_setting(setting),
         }
         for setting in sorted(expected)
         if setting not in present
-        and any(setting.startswith(table + ".") for table in tables)
+        and any(
+            len(setting) > len(prefix) and setting[: len(prefix)] == prefix
+            for prefix in prefixes
+        )
     )
     return found
 

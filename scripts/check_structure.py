@@ -662,22 +662,31 @@ def _parse_python(full):
             text = fh.read()
         return text, ast.parse(text, filename=full)
     except SyntaxError as e:
-        floor = _declared_python_floor()
-        if floor is _REFUSED:
-            return None
-        if floor is not None and sys.version_info[:2] < floor:
-            _PARSE_DEFERRED.add(rel(full).replace(os.sep, "/"))
-            return None
         failure = e
     except UNREADABLE as e:
         failure = e
+    _python_parse_failure(full, failure)
+    return None
+
+
+def _python_parse_failure(full, failure):
+    """Report one parse or symbol-analysis refusal, deferring on an old interpreter."""
+    if isinstance(failure, SyntaxError):
+        floor = _declared_python_floor()
+        if floor is _REFUSED:
+            return
+        if floor is not None and sys.version_info[:2] < floor:
+            _PARSE_DEFERRED.add(rel(full).replace(os.sep, "/"))
+            return
     if full not in _PARSE_REPORTED:
         _PARSE_REPORTED.add(full)
+        line = getattr(failure, "lineno", None)
+        location = "%s:%d" % (rel(full), line) if line is not None else rel(full)
         err(
             "%s: cannot be parsed under Python %d.%d (%s), so no check that reads "
             "Python judges it -- fix it until `%s -m py_compile %s` accepts it"
             % (
-                rel(full),
+                location,
                 sys.version_info[0],
                 sys.version_info[1],
                 failure,
@@ -685,7 +694,6 @@ def _parse_python(full):
                 rel(full),
             )
         )
-    return None
 
 
 def _parse_deferral_note():
@@ -1309,7 +1317,11 @@ def check_C():
                 "as one assignment" % (rel(init), refused_line)
             )
             continue
-        found = standard_checks.judge_init(parsed[0], dirpath)
+        try:
+            found = standard_checks.judge_init(parsed[0], dirpath)
+        except SyntaxError as e:
+            _python_parse_failure(init, e)
+            continue
         for line, message in found:
             err("%s:%d: %s" % (rel(init), line, message))
 

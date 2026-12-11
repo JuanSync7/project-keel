@@ -432,7 +432,9 @@ def test_drift_tables_are_configurable_and_missing_file_lists_all_settings(
     assert [f["key"] for f in missing] == ["tool.build.a", "tool.build.z"]
 
 
-@pytest.mark.parametrize("tables", [[], [""], "tool.pytest.ini_options"])
+@pytest.mark.parametrize(
+    "tables", [[], [""], ["tool..build"], "tool.pytest.ini_options"]
+)
 def test_drift_zero_or_invalid_tables_fail_loudly(tmp_path, template, tables, capsys):
     (template / "config" / "project.json").write_text(
         json.dumps({"audit_project": {"settings_tables": tables}}), encoding="utf-8"
@@ -441,6 +443,28 @@ def test_drift_zero_or_invalid_tables_fail_loudly(tmp_path, template, tables, ca
     code, _out, err = _run([str(dest), "--today", TODAY], capsys)
     assert code == ap.exit_codes.ExitCode.CONFIG
     assert "audit_project.settings_tables" in err
+
+
+def test_drift_preserves_quoted_key_components(tmp_path, template):
+    (template / "config" / "project.json").write_text(
+        json.dumps({"audit_project": {"settings_tables": ['tool."build.options"']}}),
+        encoding="utf-8",
+    )
+    (template / "pyproject.toml").write_text(
+        '[tool."build.options"]\n"a.b" = 1\na.b = 2\n'
+        "[tool.build.options]\nignored = 3\n",
+        encoding="utf-8",
+    )
+    dest = _dest(tmp_path, template)
+    (dest / "pyproject.toml").write_text(
+        '[tool."build.options"]\n"a.b" = 9\n', encoding="utf-8"
+    )
+    missing = [
+        f
+        for f in ap._drift(str(dest), {"_commit": "unknown"}, None)
+        if f["kind"] == "missing-setting"
+    ]
+    assert [f["key"] for f in missing] == ['tool."build.options".a.b']
 
 
 def _scratch_left(tmp_path):

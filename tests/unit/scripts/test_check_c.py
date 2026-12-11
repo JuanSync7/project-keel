@@ -111,6 +111,20 @@ def test_an_init_that_does_not_parse_is_one_error_naming_the_file(tmp_path):
     assert "src/pkg/__init__.py" in errs[0] and "cannot be parsed" in errs[0], errs
 
 
+@pytest.mark.parametrize(
+    "source, line",
+    [
+        ("def f(a, a): pass\n__all__ = ['f']\n", 1),
+        ("def f():\n    nonlocal missing\n__all__ = ['f']\n", 2),
+    ],
+)
+def test_an_init_refused_by_symbol_analysis_is_one_parse_error(tmp_path, source, line):
+    errs = _judge(tmp_path, source)
+    assert len(errs) == 1, errs
+    assert "src/pkg/__init__.py:%d:" % line in errs[0], errs
+    assert "cannot be parsed" in errs[0], errs
+
+
 def test_a_package_with_python_files_and_no_init_is_still_an_error(tmp_path):
     package = tmp_path / "src" / "pkg"
     package.mkdir(parents=True)
