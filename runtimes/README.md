@@ -73,6 +73,9 @@ commit points where a crash loses work); snapshotting after `read-only` steps
 too is a harmless over-approximation that simply lets a resume skip re-running
 cheap steps. Use `MemoryCheckpointer` for in-process pauses/tests and
 `FileCheckpointer` for crash recovery across processes (state must be JSON-able).
+A `FileCheckpointer` key is its file name, so a key with a character outside
+`A-Za-z0-9._-` is refused with a `ValueError` that says what to pass, never
+rewritten onto the file of another key.
 
 ## Engines are interchangeable (the vendor stays in one file)
 

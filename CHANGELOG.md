@@ -1223,6 +1223,7 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- `runtimes.FileCheckpointer` refuses a run key with a character outside `A-Za-z0-9._-` (or an empty one) with a `ValueError` that says what to pass. It used to rewrite each such character to `_`, so the keys `a b` and `a_b` shared one snapshot file: saving one overwrote the other and clearing one removed both. A project that passes its own `run_key` with another character renames it; the agents' own keys are inside the alphabet.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
