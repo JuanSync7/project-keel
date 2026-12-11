@@ -25,17 +25,16 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(_HERE)), "script
 import optional_import  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
-# The ONLY reasons this check may no-op: one of these third-party modules is not
-# installed on this host, or the host interpreter is older than the project's
-# declared floor and cannot parse the app (the documented old pre-commit
-# `python3`). scripts/optional_import.py decides that from the exception's
-# `name` and the floor, never from its message. Both mean nothing is KNOWN about
-# the contract, so a hook on an arbitrary host stays out of the way. Anything else
-# means the check RAN and the app is broken — a duplicate operation id, a bad
-# response_model, a NameError, or an ImportError or SyntaxError raised by the
-# project's own files — and the committed contract is unverifiable. Laundering
-# that into a green `--check` is the silent-green class: this sits inside
-# `make verify` and ships verbatim into every generated project.
+# These are the only two environment gaps the check recognises: one of these
+# third-party modules is absent (the import system proves it), or the host
+# interpreter is older than the project's declared floor and cannot parse the
+# app (the documented old pre-commit `python3`). Neither is a pass: nothing was
+# compared, so scripts/optional_import.py unrun_lines words the line non-zero.
+# Anything else means the check RAN and the app is broken, an ImportError or
+# SyntaxError raised by the project's own files included, and the committed
+# contract is unverifiable. Laundering either into a green `--check` is the
+# silent-green class: this sits inside `make verify` and ships verbatim into
+# every generated project.
 _OPTIONAL_MODULES = ("fastapi", "pydantic")
 _ROOT = os.path.dirname(os.path.dirname(_HERE))
 
@@ -54,7 +53,7 @@ def main(argv=None) -> int:
 
     The committed file is the published REST contract; keep it generated from
     the live app so it cannot silently drift from the routes (api/ rules).
-    Requires FastAPI (the project interpreter); --check is a no-op when absent.
+    Requires FastAPI (the project interpreter); --check exits non-zero when it cannot run.
     """
     ap = argparse.ArgumentParser(
         description="Export the FastAPI OpenAPI schema to openapi.json"
@@ -86,11 +85,22 @@ def main(argv=None) -> int:
                 "fix the app; do not edit openapi.json",
             )
         # This host cannot run the check at all (old interpreter / FastAPI
-        # absent). For --check that is a no-op; a real `make check-openapi` runs
-        # under the project interpreter, where it is not.
+        # absent). That is not a pass: nothing was compared, so the status is
+        # never 0 (scripts/optional_import.py unrun_lines says which).
         if opts.check:
-            sys.stderr.write("OpenAPI check skipped (%s)\n" % gap)
-            return ExitCode.OK
+            verdict, what, on, nxt = optional_import.unrun_lines(
+                "the OpenAPI check", gap, _ROOT, "rest"
+            )
+            return report(
+                ExitCode.NOTHING_JUDGED
+                if verdict == "nothing_judged"
+                else ExitCode.CONFIG
+                if verdict == "config"
+                else ExitCode.FAILED,
+                what,
+                on,
+                nxt,
+            )
         return report(
             ExitCode.FAILED,
             "OpenAPI cannot be generated",

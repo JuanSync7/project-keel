@@ -1804,6 +1804,14 @@ KEYS = tuple(
                 accepts=(_at_least_one, "a value >= 1"),
             ),
             _row(
+                ("layers", "backend", "python"),
+                "nonempty_str",
+                NONE,
+                "the Python version specifier the backend supports, whose first "
+                "clause's lower bound is the oldest interpreter that must parse "
+                "the project's own files",
+            ),
+            _row(
                 ("structure", "excluded_trees"),
                 "object",
                 {},

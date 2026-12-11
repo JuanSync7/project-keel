@@ -63,7 +63,7 @@ def main(argv=None):
         # Absent is the module `uvicorn` itself missing; uvicorn present with one
         # of its own dependencies gone is a broken install, and "not installed"
         # would send the operator to reinstall what is there.
-        if optional_import.environment_gap(exc, ("uvicorn",), _ROOT) is None:
+        if optional_import.absent_module(exc, ("uvicorn",)) is None:
             return report(
                 ExitCode.FAILED,
                 "uvicorn is installed but failed to import",

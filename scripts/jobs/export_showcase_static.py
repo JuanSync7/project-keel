@@ -98,7 +98,7 @@ def main(argv=None) -> int:
     try:
         from backend.showcase import load_showcase, to_jsonable
     except ImportError as exc:
-        if optional_import.environment_gap(exc, _SHOWCASE_MODULES, args.root) is None:
+        if optional_import.absent_module(exc, _SHOWCASE_MODULES) is None:
             return report(
                 ExitCode.FAILED,
                 "export_showcase_static: the showcase domain failed to import",
