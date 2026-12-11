@@ -45,6 +45,80 @@ _WHERE = "config/project.json"
 _SENTINEL = "tok-SENTINEL"
 
 
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--output=/outside-project",
+        "--output",
+        "--pretty=raw",
+        "--format=%s",
+        "--patch",
+        "--full-history",
+        "--all=refs/heads/main",
+        "--branches=main",
+        "--max-count=-1",
+        "--max-count=1x",
+        "--max-count=２",
+        "-n",
+        "-n-1",
+        "--since=",
+        "--until=",
+        "--author=",
+        "--committer=",
+        "--since=last week",
+        "--all\n--output=/outside-project",
+        "--",
+        "-main..HEAD",
+        "",
+    ],
+)
+def test_history_log_options_refuse_tokens_outside_the_closed_grammar(option):
+    path = ("secrets", "scanner", "history_log_opts")
+    with pytest.raises(WrongValue, match="history_log_opts"):
+        resolve(
+            {"secrets": {"scanner": {"history_log_opts": [option]}}},
+            config_loader.rows(path),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--all",
+        "--branches",
+        "--tags",
+        "--remotes",
+        "--first-parent",
+        "--no-merges",
+        "--max-count=0",
+        "--max-count=123",
+        "-n0",
+        "-n123",
+        "--since=2026-01-01",
+        "--until=yesterday",
+        "--author=nobody-wrote-this",
+        "--committer=alice",
+        "HEAD",
+        "HEAD~3",
+        "refs/heads/topic-with-hyphens",
+        "v1.0..HEAD",
+    ],
+)
+def test_history_log_options_keep_supported_filters_and_revisions(option):
+    path = ("secrets", "scanner", "history_log_opts")
+    got = resolve(
+        {"secrets": {"scanner": {"history_log_opts": ["--all", option]}}},
+        config_loader.rows(path),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    )
+    assert got[path] == ["--all", option]
+
+
 def test_compile_pattern_accepts_keels_character_bound() -> None:
     pattern = "x" * 65536
     compiled = config_loader.compile_pattern(pattern, "patterns.example", _WHERE)

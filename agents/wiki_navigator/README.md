@@ -10,7 +10,7 @@ tags: [agent, wiki, retrieval, qa]
 summary: Answers questions from the wiki corpus with citations and provenance.
 id: agents-wiki-navigator-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -24,6 +24,8 @@ An example agent that answers a question by traversing the wiki corpus the
 entity/keyword links) with the read-only `query_corpus` tool, then synthesizes
 an answer via `models/` -- citing every source.
 
+Retrieval passes the question after `--`, so leading hyphens (including
+`--help`) are query text.
 Retrieval reads a successful query's stdout through `scripts/tool_reports.py`
 `read_report(..., container=list)`.
 Blank, non-JSON, too deeply nested or wrong-shaped output raises the shared

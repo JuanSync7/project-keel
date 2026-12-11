@@ -1309,6 +1309,18 @@ The scanner runs in three places, each running the one recorded program
 | `make verify` | `make secret-scan`: `scripts/scan_secrets.py --history` | every commit `secrets.scanner.history_log_opts` (`--all`) reaches |
 | CI | `make secrets-install`, then `make secret-scan`, before `make test` | the same, over the full-history checkout |
 
+`scripts/config_loader.py` validates `secrets.scanner.history_log_opts` as a
+non-empty list of whitespace-free tokens from this closed set:
+`--all`, `--branches`, `--tags`, `--remotes`, `--first-parent`, `--no-merges`,
+`--max-count=<digits>`, `-n<digits>`, `--since=<value>`, `--until=<value>`,
+`--author=<value>`, `--committer=<value>`, or a ref or `<ref>..<ref>` range
+whose first character is not `-`.
+Digits are ASCII and filter values are non-empty.
+The scanner returns exit 14 (`CONFIG`) for any other token before starting
+a child process, including file-writing options such as `--output=...`.
+A supported filter or revision that Git refuses returns exit 2 (`USAGE`).
+Options that reach no commit return exit 13 (`NOTHING_JUDGED`).
+
 The adapter fixes the scanner's flags in code, because each one closes a way
 past it: `--redact`, so no report holds a value; `--ignore-gitleaks-allow`,
 so an inline allow comment in the file under judgement excuses nothing; an

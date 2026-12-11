@@ -30,6 +30,26 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+def test_unsafe_history_option_is_config_before_any_child_runs(monkeypatch, capsys):
+    monkeypatch.setattr(
+        config_loader,
+        "read",
+        lambda root: {
+            "secrets": {"scanner": {"history_log_opts": ["--output=/outside-project"]}}
+        },
+    )
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("unsafe history options reached a child process")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert scan_secrets.main(["--history"], root=str(_ROOT)) == ExitCode.CONFIG
+    assert calls == []
+    assert "history_log_opts" in capsys.readouterr().err
+
+
 def test_record_parent_symlink_cannot_escape_project(project, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()

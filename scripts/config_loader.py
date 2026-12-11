@@ -558,10 +558,17 @@ def _scanner_exit_code(value: Any) -> bool:
     return bool(3 <= value <= 125)
 
 
+_HISTORY_LOG_TOKEN = re.compile(
+    r"(?:--(?:all|branches|tags|remotes|first-parent|no-merges)"
+    r"|--max-count=[0-9]+|-n[0-9]+"
+    r"|--(?:since|until|author|committer)=\S+|[^\s-]\S*)"
+)
+
+
 def _log_options(value: Any) -> bool:
-    # The scanner splits its git log options on single spaces, so an option
-    # holding whitespace would reach git as two words.
-    return bool(value) and all(v and v.split() == [v] for v in value)
+    # Both git and the scanner receive these tokens; arbitrary git options
+    # can write files, and whitespace splits a scanner token into arguments.
+    return bool(value) and all(_HISTORY_LOG_TOKEN.fullmatch(v) for v in value)
 
 
 def _extra_names(value: Any) -> bool:
@@ -1700,7 +1707,12 @@ KEYS = tuple(
                 "the git log options the history scan passes the scanner",
                 accepts=(
                     _log_options,
-                    "a non-empty list of options, none blank or holding whitespace",
+                    "a non-empty list of whitespace-free tokens: --all, --branches, "
+                    "--tags, --remotes, --first-parent, --no-merges, "
+                    "--max-count=<digits>, -n<digits>, --since=<value>, "
+                    "--until=<value>, --author=<value>, --committer=<value>, "
+                    "or a ref or ref..ref range not starting with '-' "
+                    "(digits are ASCII; values are non-empty)",
                 ),
             ),
             _row(
