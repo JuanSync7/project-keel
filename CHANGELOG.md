@@ -938,16 +938,10 @@ version rather than a bare commit:
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
   one-line file by hand. check_I names each `CLAUDE.md` that is still a
   symlink.
-- check_W judges every definition of `WRITE_GUARD` in the Makefile and every
-  makefile it includes, not the first one it finds. A later `WRITE_GUARD = :`,
-  a target-specific or pattern-specific assignment, an `override`, `+=`, `!=`,
-  a `define` block, an `undefine` or an `$(eval)` that would disarm the guard
-  is now an error naming its file and line, and a makefile the check cannot read
-  is an error rather than a silent pass. A project whose Makefile redefines the
-  guard on purpose must keep one plain `WRITE_GUARD = ...` definition that opens
-  with the make-errors clause and tests every `make_targets.unattended_vars`
-  name; a second plain definition is accepted only when it is itself a sound
-  guard.
+- BREAKING: check_W judges every definition of `WRITE_GUARD` in every walked
+  makefile. WRITE_GUARD must be defined exactly once as
+  `override WRITE_GUARD = ...` (or `:=`), outside every conditional branch.
+  A second definition is refused even when its value is a sound guard.
 - check_M reads every spelling of a ruff ignore from the parsed `pyproject.toml`,
   not only the `[tool.ruff.lint.per-file-ignores]` table. A per-file ignore
   written as an inline table, a dotted key, `extend-per-file-ignores` or one of
@@ -959,23 +953,35 @@ version rather than a bare commit:
   pre-commit one): run `make check` under Python 3.11 or install `tomli`. A
   project that already carries such an ignore declares it in
   `config/practices.json` or waives it on its line.
-- check_W holds a makefile to what its reader models, and the write guard to
+- BREAKING: check_W holds a makefile to what its reader models, and the write guard to
   one definition. A recipe after a `;` on an annotated rule line, a
   `.RECIPEPREFIX` assignment, an `include` named through a variable or wildcard
   (check_P reports it too, as an error where it was a warning) and a
   `WRITE_GUARD` definition inside an `if` block are errors naming their line.
+  Any eval call, target-specific variable assignment, double-colon rule or
+  target with two recipes is also an error. Pattern rules require a
+  `make_targets.pattern_rule_exempt` entry keyed by `makefile:target`, with a
+  nonblank `reason` and positive pinned `count`; stale counts are errors.
+  Blanket `define` refusal is pending because the template uses one.
+  The gate runner refuses when its makefile walk or grammar checks report any
+  diagnostic, including an unread include, before starting make.
   `WRITE_GUARD` must be defined exactly once as `override WRITE_GUARD = ...` (or
   `:=`): a plain or `?=` definition can be replaced by a value on make's
   command line or under `make -e`. A project whose Makefile defines the guard
   without `override` adds the word; one that needs an `include $(VAR)` names
   the file literally.
-- check_M refuses a `ruff.toml` or `.ruff.toml` anywhere in the tree and an
+- BREAKING: check_M refuses a `ruff.toml` or `.ruff.toml` anywhere in the tree and an
   `extend` key in `[tool.ruff]`, because ruff would apply a configuration the
   check does not judge: keep ruff's settings in `pyproject.toml`. A per-file
   ignore with no `rulesets.ruff.per_file_ignores` declaration is an error, and
   so is a declaration of the wrong type (it used to stop the run with a
   traceback). A waiver or key spelled with quotes or spaces in the TOML is read
   as the same key.
+  A tracked nested `pyproject.toml` with a real `tool.ruff` table is refused too.
+  TOML key paths retain their parsed components, so `["tool.ruff.lint"]` cannot
+  stand in for `[tool.ruff.lint]`. A tracked Python file with a file-level
+  `# ruff: noqa` comment must match the declared `rulesets.ruff.per_file_ignores`
+  paths; comments are read with `tokenize`, leaving string contents alone.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
