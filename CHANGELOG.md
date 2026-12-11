@@ -1241,6 +1241,12 @@ version rather than a bare commit:
   check exits non-zero and names the file and line. A generated project whose app did not
   import and whose `--check` was green will go red until that file is fixed.
   `scripts/optional_import.py` is the shared judge.
+- Optional imports reject dotted children of plain modules as project failures and search
+  every namespace package location without executing package code. A blocked submodule
+  whose file exists is a failure, not an absent optional dependency. The showcase jobs
+  therefore fail when a plain module shadows their backend package. The OpenAPI and AAD
+  tests use temporary manifests with explicit Python floors, independent of Copier answers;
+  the OpenAPI guide states the nonzero statuses when FastAPI is absent.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
