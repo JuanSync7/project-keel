@@ -326,7 +326,7 @@ _ROWS = {
     ),
     # UNBOUND: nothing in the module binds it, and nothing hides names
     "not bound": (_TAIL, {"x": "unbound"}),
-    "bare annotation": ("x: int\n" + _TAIL, {"x": "unbound"}),
+    "bare annotation": ("x: int\n" + _TAIL, _CANNOT),
     "bound only in a function": ("def f():\n    x = 1\n" + _TAIL, {"x": "unbound"}),
     "bound only in a class": ("class K:\n    x = 1\n" + _TAIL, {"x": "unbound"}),
     "bound only in a lambda parameter": ("f = lambda x: x\n" + _TAIL, {"x": "unbound"}),
@@ -506,17 +506,18 @@ _ALL_ROWS = {
         '__all__ = ["f"]\ndef f(): pass\ndef rebind():\n    global __all__\n    __all__ = ["g"]\n',
         _ALL_CANNOT,
     ),
+    # a def or class body counts only when it declares `global __all__`
     "function that mutates it with no global": (
         '__all__ = ["f"]\ndef f(): pass\ndef late():\n    __all__.append("g")\n',
-        _ALL_CANNOT,
+        {},
     ),
     "lambda that reads it": (
         '__all__ = ["f"]\ndef f(): pass\nk = lambda: __all__\n',
-        _ALL_CANNOT,
+        {},
     ),
     "class body that reads it": (
         '__all__ = ["f"]\ndef f(): pass\nclass K:\n    n = len(__all__)\n',
-        _ALL_CANNOT,
+        {},
     ),
     # not the module's __all__: a local, a parameter, a comprehension target
     "claim 6: comprehension target": (

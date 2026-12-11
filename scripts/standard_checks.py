@@ -3,13 +3,14 @@
 title: standard_checks — vault code standards that run on any repository
 kind: script
 layer: n/a
-summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a mutating list method, an item or slice assignment or a del of an item, where merely reading it, as in `__all__.count(x)`, is not a change; only a store at module scope counts, so an `__all__` local to a function or class is not the module's), a name listed twice, and a listed name the module does not bind on every path (a def, class, import, assignment or with target, or a submodule file or folder beside it, reached by following if, try, loop and with blocks; a bare annotation binds nothing, del unbinds, the body of `if False:` or `if TYPE_CHECKING:` never runs, a name bound on only some paths, as by a try whose except binds nothing, is its own finding, and no other condition is folded; a star import or a module-level `__getattr__` makes a name it cannot prove bound a finding of its own, "cannot be judged", and not a claim that the name is unbound). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
+summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a list or tuple literal of string literals, a name listed twice, and a listed name the module does not bind. It gives each listed name one of three verdicts and no more. Bound: a plain statement directly in the module body binds it (an import, def, class, or assignment with a value; an if or try or loop or with block does not count, `if TYPE_CHECKING:` included) and nothing can unbind it. Unbound: no statement anywhere in the module binds it and nothing hides names. Cannot be judged, a finding that says to bind the name by a plain top-level statement or remove it from `__all__`: the name is bound only inside a compound statement, by a walrus or by a function that says `global`, or it is the target of a del or of `except ... as`, or the module holds a source of names the tree cannot show (a star import, a module `__getattr__`, a call to exec or eval, a store into globals(), vars(), locals() or sys.modules, a setattr on the module). `__all__` itself is judged only when it is assigned once, directly in the module body; any other reference to the module's `__all__` (an augmented assignment, an attribute or subscript, a del, a second assignment, a read, an import or def of that name, a function that declares it global) cannot be judged and is reported at its line, while a local, a parameter or a comprehension target of that name is not the module's, as symtable says; a submodule file or folder beside the `__init__.py` counts as bound. check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
 effect: read-only
 """
 
 import argparse
 import ast
 import os
+import symtable
 import sys
 from typing import Iterator, List, Optional, Sequence, Set, Tuple
 
@@ -32,7 +33,6 @@ RULE = "R-CODE-12"
 
 _PRUNED_NAME = "__pycache__"
 _DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-_BLOCK_FIELDS = ("body", "orelse", "finalbody")
 
 
 def _string_of(node):
@@ -55,157 +55,6 @@ def _target_names(target, out):
         _target_names(target.value, out)
 
 
-def _is_dead_test(test):
-    """True for the two conditions the tree can honestly call never true at run
-    time: the literal False, and TYPE_CHECKING bare or as an attribute. No other
-    condition is folded, so `if True:` and `if not TYPE_CHECKING:` are branches."""
-    if isinstance(test, ast.Name):
-        return test.id == "TYPE_CHECKING"
-    if isinstance(test, ast.Attribute):
-        return test.attr == "TYPE_CHECKING"
-    return _constant_of(test) is False
-
-
-def _constant_of(node):
-    """The value of a True, False or None literal (3.6 NameConstant, 3.8+ Constant)."""
-    kind = node.__class__.__name__
-    if kind in ("Constant", "NameConstant"):
-        return node.value
-    return _UNKNOWN
-
-
-_UNKNOWN = object()
-
-
-def _names_of(targets):
-    out: Set[str] = set()
-    for target in targets:
-        _target_names(target, out)
-    return out
-
-
-def _flow(statements, must, may):
-    """Follow *statements* in order and return (must, may, star, ends).
-
-    *must* holds the names bound on every path that reaches the end, *may* those
-    bound on at least one, *star* is True when a star import is met, and *ends*
-    is True when every path leaves by raising. A bare annotation binds nothing,
-    del unbinds, a def or class body is not entered, and an if, try, loop or with
-    block is followed. A name in *may* only is bound on some paths."""
-    must = set(must)
-    may = set(may)
-    star = False
-    for stmt in statements:
-        if isinstance(stmt, ast.Raise):
-            return must, may, star, True
-        if isinstance(stmt, _DEFINITIONS):
-            must.add(stmt.name)
-            may.add(stmt.name)
-        elif isinstance(stmt, ast.Import):
-            names = {a.asname or a.name.split(".")[0] for a in stmt.names}
-            must |= names
-            may |= names
-        elif isinstance(stmt, ast.ImportFrom):
-            names = set()
-            for alias in stmt.names:
-                if alias.name == "*":
-                    star = True
-                else:
-                    names.add(alias.asname or alias.name)
-            must |= names
-            may |= names
-        elif isinstance(stmt, ast.Assign):
-            names = _names_of(stmt.targets)
-            must |= names
-            may |= names
-        elif isinstance(stmt, ast.AnnAssign):
-            if stmt.value is not None:
-                names = _names_of([stmt.target])
-                must |= names
-                may |= names
-        elif isinstance(stmt, ast.AugAssign):
-            names = _names_of([stmt.target])
-            must |= names
-            may |= names
-        elif isinstance(stmt, ast.Delete):
-            gone = _names_of(stmt.targets)
-            must -= gone
-            may -= gone
-        elif isinstance(stmt, ast.If):
-            must, may, s, ends = _branch(stmt, must, may)
-            star = star or s
-            if ends:
-                return must, may, star, True
-        elif isinstance(stmt, ast.Try):
-            must, may, s, ends = _try(stmt, must, may)
-            star = star or s
-            if ends:
-                return must, may, star, True
-        elif isinstance(stmt, (ast.With, ast.AsyncWith)):
-            names = _names_of(
-                [i.optional_vars for i in stmt.items if i.optional_vars is not None]
-            )
-            must, may, s, ends = _flow(stmt.body, must | names, may | names)
-            star = star or s
-            if ends:
-                return must, may, star, True
-        else:
-            # a loop body may run zero times, and any other block (a match, a
-            # try-star) is not followed path by path: what it binds is "some paths"
-            if isinstance(stmt, (ast.For, ast.AsyncFor)):
-                may |= _names_of([stmt.target])
-            blocks = [getattr(stmt, f, None) or [] for f in _BLOCK_FIELDS]
-            blocks += [h.body for h in getattr(stmt, "handlers", None) or []]
-            blocks += [c.body for c in getattr(stmt, "cases", None) or []]
-            for block in blocks:
-                _, inner_may, s, _ = _flow(block, must, may)
-                may |= inner_may
-                star = star or s
-    return must, may, star, False
-
-
-def _branch(stmt, must, may):
-    """The state after an if: a body that cannot run is skipped, and a name is
-    bound on every path only when each branch that continues binds it."""
-    if _is_dead_test(stmt.test):
-        return _flow(stmt.orelse, must, may)
-    live = []
-    star = False
-    ends_all = True
-    may_out = set(may)
-    for block in (stmt.body, stmt.orelse):
-        b_must, b_may, s, ends = _flow(block, must, may)
-        star = star or s
-        may_out |= b_may
-        if not ends:
-            ends_all = False
-            live.append(b_must)
-    must_out = set.intersection(*live) if live else set(must)
-    return must_out, may_out, star, ends_all
-
-
-def _try(stmt, must, may):
-    """The state after a try: the body, then its else, runs through one path and
-    each handler is another, entered from the state before the body because the
-    body may have failed anywhere; the finally block follows them all."""
-    body_must, body_may, star, body_ends = _flow(stmt.body, must, may)
-    if stmt.orelse and not body_ends:
-        body_must, body_may, s, body_ends = _flow(stmt.orelse, body_must, body_may)
-        star = star or s
-    live = [] if body_ends else [body_must]
-    may_out = set(body_may)
-    for handler in stmt.handlers:
-        h_must, h_may, s, ends = _flow(handler.body, must, may | body_may)
-        star = star or s
-        may_out |= h_may
-        if not ends:
-            live.append(h_must)
-    ends_all = not live
-    must_out = set.intersection(*live) if live else set(must)
-    must_out, may_out, s, f_ends = _flow(stmt.finalbody, must_out, may_out)
-    return must_out, may_out, star or s, ends_all or f_ends
-
-
 def _beside(package_dir, name):
     """True when *name* is a submodule file or package folder of *package_dir*."""
     if not package_dir or not name.isidentifier():
@@ -219,48 +68,213 @@ def _is_all(node):
     return isinstance(node, ast.Name) and node.id == "__all__"
 
 
-# the list methods that change a list in place; any other attribute of __all__ reads
-_MUTATORS = frozenset(
-    ("append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse")
+_NAMESPACE_CALLS = frozenset(("globals", "vars", "locals"))
+_NAMESPACE_EDITS = frozenset(
+    ("update", "setdefault", "pop", "popitem", "clear", "__setitem__", "__delitem__")
 )
-
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
-
-
-def _walk(node, *, into_scopes):
-    """Every node under *node*. A def, class or lambda is skipped whole when
-    *into_scopes* is False, so only module-scope nodes come out; when True it is
-    entered unless it binds its own `__all__`, which is then not the module's."""
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, _SCOPES) and not (
-            into_scopes and not _binds_locally(child)
-        ):
-            continue
-        yield child
-        yield from _walk(child, into_scopes=into_scopes)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+_NAMED_EXPR = getattr(ast, "NamedExpr", ())
 
 
-def _binds_locally(scope):
-    """True when *scope* stores `__all__` as its own name and does not declare
-    it `global`, so a store or a method call there never reaches the module."""
-    own = list(_walk(scope, into_scopes=False))
-    declared = any(isinstance(n, ast.Global) and "__all__" in n.names for n in own)
-    stored = any(_is_all(n) and isinstance(n.ctx, (ast.Store, ast.Del)) for n in own)
-    return stored and not declared
-
-
-def _literal_defs(tree):
-    """The top-level plain or annotated assignments whose target is __all__."""
-    return [
-        stmt
-        for stmt in tree.body
-        if (isinstance(stmt, ast.Assign) and any(_is_all(t) for t in stmt.targets))
-        or (
-            isinstance(stmt, ast.AnnAssign)
-            and stmt.value is not None
-            and _is_all(stmt.target)
+def _outer_parts(node):
+    """The children of a def, class, lambda or comprehension that run in the scope
+    around it (decorators, defaults, bases, the first iterable, and any walrus,
+    which binds in the enclosing scope), or None for any other node."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        args = node.args
+        found = list(getattr(node, "decorator_list", ())) + list(args.defaults)
+        return found + [d for d in args.kw_defaults if d is not None]
+    if isinstance(node, ast.ClassDef):
+        return (
+            list(node.decorator_list)
+            + list(node.bases)
+            + [k.value for k in node.keywords]
         )
+    if isinstance(node, _COMPREHENSIONS):
+        walrus = [n for n in ast.walk(node) if isinstance(n, _NAMED_EXPR)]
+        return [node.generators[0].iter] + walrus
+    return None
+
+
+def _module_nodes(node):
+    """Every node that runs in the module's own scope, the node itself first.
+    The body of a def, class, lambda or comprehension runs in a scope of its own
+    and is left to symtable, which answers which names it shares with the module."""
+    yield node
+    parts = _outer_parts(node)
+    for child in ast.iter_child_nodes(node) if parts is None else parts:
+        yield from _module_nodes(child)
+
+
+def _declared(node):
+    """The names a statement binds by its own syntax rather than by a Name target:
+    an import, a def or class, an except handler, a match capture."""
+    if isinstance(node, ast.Import):
+        return {a.asname or a.name.split(".")[0] for a in node.names}
+    if isinstance(node, ast.ImportFrom):
+        return {a.asname or a.name for a in node.names if a.name != "*"}
+    kind = node.__class__.__name__
+    if kind in ("MatchAs", "MatchStar", "ExceptHandler") or isinstance(
+        node, _DEFINITIONS
+    ):
+        return {node.name} if node.name else set()
+    if kind == "MatchMapping" and node.rest:
+        return {node.rest}
+    return set()
+
+
+def _plain_binds(stmt):
+    """The names an unconditional statement directly in the module body binds."""
+    if isinstance(stmt, ast.Assign):
+        out = set()
+        for target in stmt.targets:
+            _target_names(target, out)
+        return out
+    if isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+        out = set()
+        _target_names(stmt.target, out)
+        return out
+    if isinstance(stmt, (ast.Import, ast.ImportFrom) + _DEFINITIONS):
+        return _declared(stmt)
+    return set()
+
+
+def _tables(table):
+    for child in table.get_children():
+        yield child
+        yield from _tables(child)
+
+
+def _is_namespace(node):
+    """True for globals(), vars(), locals() and sys.modules, and a module taken
+    from sys.modules: the objects through which a module's names can be edited."""
+    if isinstance(node, ast.Call):
+        return isinstance(node.func, ast.Name) and node.func.id in _NAMESPACE_CALLS
+    if isinstance(node, ast.Subscript):
+        node = node.value
+    return isinstance(node, ast.Attribute) and node.attr == "modules"
+
+
+def _hides_names(node):
+    """The reason a node can supply or remove a module name the tree cannot show,
+    or None."""
+    if isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names):
+        return "a star import"
+    if isinstance(node, ast.Call):
+        func = node.func
+        named = func.id if isinstance(func, ast.Name) else None
+        if named in ("exec", "eval"):
+            return "a call to %s" % named
+        if named == "setattr" and node.args and _is_namespace(node.args[0]):
+            return "a setattr on the module"
+        edits = isinstance(func, ast.Attribute) and func.attr in _NAMESPACE_EDITS
+        if edits and _is_namespace(func.value):
+            return "an edit of the module namespace"
+    stores = isinstance(node, (ast.Subscript, ast.Attribute)) and isinstance(
+        node.ctx, (ast.Store, ast.Del)
+    )
+    if stores and _is_namespace(node.value):
+        return "a store into the module namespace"
+    return None
+
+
+def _all_references(tree, nodes, table):
+    """The lines of every reference to the module's `__all__` other than its one
+    assignment, and that assignment's statement and target (None when there is not exactly one).
+
+    A def, class or lambda that does not declare `global __all__` has its own name
+    or reads the module's without changing what it is bound to, and symtable says
+    which it is, so a parameter or a local of that name is not the module's."""
+    targets = []
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign):
+            targets.extend((t, stmt) for t in stmt.targets if _is_all(t))
+        elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+            targets.extend([(stmt.target, stmt)] if _is_all(stmt.target) else [])
+    allowed, owner = targets[0] if len(targets) == 1 else (None, None)
+    # a bare annotation `__all__: list` binds nothing and reads nothing
+    bare = {
+        id(n.target) for n in nodes if isinstance(n, ast.AnnAssign) and n.value is None
+    }
+    lines = [
+        n.lineno for n in nodes if _is_all(n) and n is not allowed and id(n) not in bare
     ]
+    lines += [
+        n.lineno
+        for n in nodes
+        if (isinstance(n, ast.Global) and "__all__" in n.names)
+        or "__all__" in _declared(n)
+    ]
+    for scope in _tables(table):
+        try:
+            declared = scope.lookup("__all__").is_declared_global()
+        except KeyError:
+            continue
+        if declared:
+            lines.append(scope.get_lineno())
+    return owner, allowed, sorted(lines)
+
+
+def _cannot(line, text, why):
+    return (
+        line,
+        "__all__ lists %r, which cannot be judged: %s; bind %r by a plain "
+        "top-level statement, or remove it from __all__" % (text, why, text),
+    )
+
+
+def _verdicts(tree, nodes, table, names, package_dir):
+    """A finding per listed name that is not bound. A name is bound when a plain
+    statement directly in the module body binds it and nothing can unbind it, and
+    unbound when nothing in the module binds it and nothing hides names; any other
+    name cannot be judged, and says why."""
+    plain = set()
+    for stmt in tree.body:
+        plain |= _plain_binds(stmt)
+    unbinds = {
+        n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Del)
+    }
+    unbinds |= {n.name for n in nodes if isinstance(n, ast.ExceptHandler) and n.name}
+    bound_somewhere = set()
+    for scope in _tables(table):
+        # a function that says `global x` and binds or deletes x reaches the module
+        bound_somewhere |= {
+            s.get_name()
+            for s in scope.get_symbols()
+            if s.is_declared_global()
+            and (s.is_assigned() or s.is_imported() or s.is_namespace())
+        }
+    unbinds |= bound_somewhere
+    bound_somewhere |= {
+        s.get_name()
+        for s in table.get_symbols()
+        if s.is_assigned() or s.is_imported() or s.is_namespace()
+    }
+    hidden = sorted({r for r in map(_hides_names, ast.walk(tree)) if r})
+    if "__getattr__" in bound_somewhere:
+        hidden.append("a module-level __getattr__")
+    found = []
+    for line, text in names:
+        if text in plain and text not in unbinds:
+            continue
+        if _beside(package_dir, text):
+            continue
+        if text in unbinds:
+            why = "a del, an except-as or a function's global can unbind it"
+        elif hidden:
+            why = "%s may supply it at run time" % ", ".join(hidden)
+        elif text in bound_somewhere:
+            why = (
+                "no plain top-level statement binds it (a bare annotation binds "
+                "nothing; a compound statement, a walrus or a function may)"
+            )
+        else:
+            found.append(
+                (line, "__all__ lists %r, which this module does not bind" % text)
+            )
+            continue
+        found.append(_cannot(line, text, why))
+    return found
 
 
 def judge_init(source, package_dir=None):
@@ -270,55 +284,25 @@ def judge_init(source, package_dir=None):
     listed submodule counts as bound. Raises SyntaxError or ValueError for text
     that does not parse: a caller reports that its own way."""
     tree = ast.parse(source)
-    # a bare annotation `__all__: list` binds nothing, so it is not a write
-    bare = {
-        id(n.target)
-        for n in _walk(tree, into_scopes=False)
-        if isinstance(n, ast.AnnAssign) and n.value is None
-    }
-    stores = [
-        n
-        for n in _walk(tree, into_scopes=False)
-        if _is_all(n) and isinstance(n.ctx, (ast.Store, ast.Del)) and id(n) not in bare
-    ]
-    module_stores = {id(n) for n in stores} | bare
-    changes = [
-        n
-        for n in _walk(tree, into_scopes=True)
-        if (isinstance(n, ast.Attribute) and _is_all(n.value) and n.attr in _MUTATORS)
-        or (
-            isinstance(n, ast.Subscript)
-            and _is_all(n.value)
-            and isinstance(n.ctx, (ast.Store, ast.Del))
-        )
-        # a def that says `global __all__` and stores it rebinds the module's
-        or (
-            _is_all(n)
-            and isinstance(n.ctx, (ast.Store, ast.Del))
-            and id(n) not in module_stores
-        )
-    ]
-    found: List[Tuple[int, str]] = []
-    found.extend(
-        (node.lineno, "__all__ is changed after it is written, and it is one literal")
-        for node in changes
-    )
-    defs = _literal_defs(tree)
-    if not stores and not changes:
+    table = symtable.symtable(source, "<__init__>", "exec")
+    nodes = list(_module_nodes(tree))
+    stmt, allowed, lines = _all_references(tree, nodes, table)
+    if stmt is None and not lines:
         return [(1, "defines no __all__ (public API surface)")]
-    if len(stores) != 1 or len(defs) != 1:
-        line = min([n.lineno for n in stores] or [1])
-        found.append(
+    if lines:
+        return [
             (
                 line,
-                "__all__ is not one top-level assignment (assigned twice, built, or inside a block)",
+                "__all__ cannot be judged: it is referenced here other than by its "
+                "one assignment, a plain top-level list or tuple of strings; write "
+                "it once there and take the other reference out",
             )
-        )
-        return sorted(found)
-    value = defs[0].value
+            for line in lines
+        ]
+    value = stmt.value
     if not isinstance(value, (ast.List, ast.Tuple)):
-        found.append((defs[0].lineno, "__all__ is not a list or tuple literal"))
-        return sorted(found)
+        return [(stmt.lineno, "__all__ is not a list or tuple literal")]
+    found: List[Tuple[int, str]] = []
     names = []
     for elt in value.elts:
         text = _string_of(elt)
@@ -333,42 +317,7 @@ def judge_init(source, package_dir=None):
         if text in seen:
             found.append((line, "__all__ lists %r twice" % text))
         seen.add(text)
-    bound, sometimes, star, _ = _flow(tree.body, set(), set())
-    dynamic = "__getattr__" in sometimes
-    for line, text in names:
-        if text in bound or _beside(package_dir, text):
-            continue
-        if text in sometimes:
-            found.append(
-                (
-                    line,
-                    "__all__ lists %r, which this module binds on only some paths "
-                    "(a branch, an except that binds nothing): bind it on every path"
-                    % text,
-                )
-            )
-        elif star:
-            found.append(
-                (
-                    line,
-                    "__all__ lists %r, which cannot be judged: a star import makes "
-                    "the names this module binds unknowable from the syntax tree, so "
-                    "import the name explicitly" % text,
-                )
-            )
-        elif dynamic:
-            found.append(
-                (
-                    line,
-                    "__all__ lists %r, which cannot be judged: a module-level "
-                    "__getattr__ may serve it at run time, and the syntax tree "
-                    "cannot show that, so bind the name explicitly" % text,
-                )
-            )
-        else:
-            found.append(
-                (line, "__all__ lists %r, which this module does not bind" % text)
-            )
+    found.extend(_verdicts(tree, nodes, table, names, package_dir))
     return sorted(found)
 
 
