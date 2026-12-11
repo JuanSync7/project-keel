@@ -7,9 +7,11 @@ summary: A directory name alone does not own an installed import; modules, regul
 
 import ast
 import os
+from pathlib import Path
 
 import pytest
 
+import optional_deps
 import source_tree as st
 
 pytestmark = pytest.mark.unit
@@ -88,246 +90,150 @@ def test_unreadable_directory_evidence_refuses_naming_the_head(tmp_path, monkeyp
         st.unresolved_imports(tmp_path, ["caller.py"], [""])
 
 
-# --- env_scan: every spelling of an environment read ---------------------------------
+# --- env_scan: closed literal grammar ----------------------------------------------
+
+
+def test_optional_dependency_policy_exposes_its_literal_environment_key():
+    assert optional_deps.ENV_VAR == "KEEL_REQUIRED_EXTRAS"
+    names, unjudged = st.python_env_reads(Path(optional_deps.__file__))
+    assert names == {"KEEL_REQUIRED_EXTRAS"}
+    assert unjudged == []
 
 
 def _scan(source):
-    reads, unjudged = st.env_scan(ast.parse(source))
-    return reads, unjudged
+    return st.env_scan(ast.parse(source))
 
 
-def _reads(source):
-    return [name for _line, name in _scan(source)[0]]
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "ENV['A']",
+        "ENV.get('A')",
+        "ENV.get('A', None)",
+        "ENV.pop('A')",
+        "ENV.pop('A', None)",
+        "ENV.setdefault('A')",
+        "ENV.setdefault('A', 'x')",
+        "'A' in ENV",
+        "ENV['A'] = 'x'",
+        "del ENV['A']",
+    ],
+)
+@pytest.mark.parametrize(
+    "prefix, mapping",
+    [
+        ("import os", "os.environ"),
+        ("import os as o", "o.environ"),
+        ("from os import environ", "environ"),
+        ("from os import environ as E", "E"),
+    ],
+)
+def test_judged_mapping_shapes(expression, prefix, mapping):
+    assert _scan(prefix + "\n" + expression.replace("ENV", mapping)) == ([(2, "A")], [])
 
 
-def _unjudged(source):
-    return _scan(source)[1]
+@pytest.mark.parametrize("arguments", ["'A'", "'A', None"])
+@pytest.mark.parametrize(
+    "prefix, getter",
+    [
+        ("import os", "os.getenv"),
+        ("import os as o", "o.getenv"),
+        ("from os import getenv", "getenv"),
+        ("from os import getenv as g", "g"),
+    ],
+)
+def test_judged_getter_shapes(arguments, prefix, getter):
+    assert _scan(prefix + "\n" + getter + "(" + arguments + ")") == ([(2, "A")], [])
+
+
+@pytest.mark.parametrize(
+    "source, sites",
+    [
+        # The four reviewer following holes are refused at the source reference.
+        ("import os\nattr = input()\ngetattr(os, attr)['A']", [(3, "handoff")]),
+        ("import os\nclass C:\n    e = os.environ\nC.e['A']", [(3, "handoff")]),
+        (
+            "import os\nK = 'B'\nclass C:\n    x = os.environ[K]\n    K = 'A'",
+            [(4, "dynamic-key")],
+        ),
+        (
+            "import os\ndef f(environ):\n    environ = os.environ\n    return environ['A']",
+            [(3, "handoff")],
+        ),
+        ("import os\nos.environ[key]", [(2, "dynamic-key")]),
+        ("import os\nos.environ.get(key)", [(2, "dynamic-key")]),
+        ("import os\nos.getenv(key)", [(2, "dynamic-key")]),
+        ("import os\nkey in os.environ", [(2, "dynamic-key")]),
+        ("import os\n'A' not in os.environ", [(2, "dynamic-key")]),
+        ("import os\nK = 'A'\nos.environ[K]", [(3, "dynamic-key")]),
+        ("import os\nos.environ[b'A']", [(2, "dynamic-key")]),
+        ("import os\nos.getenv(key='A')", [(2, "dynamic-key")]),
+        ("import os\nos.environ.get(*args)", [(2, "dynamic-key")]),
+        ("import os\nos.environ.get('A', **kw)", [(2, "dynamic-key")]),
+        ("import os\nos.environ['A'] += 'x'", [(2, "dynamic-key")]),
+        ("import os\nos.environb[b'A']", [(2, "handoff")]),
+        ("import os\nos.getenvb(b'A')", [(2, "handoff")]),
+        ("import os\nos.putenv('A', 'x')", [(2, "handoff")]),
+        ("import os\nos.unsetenv('A')", [(2, "handoff")]),
+        ("import os\ngetattr(os, 'environ')['A']", [(2, "handoff")]),
+        ("import os\ngetattr(os, 'path')", [(2, "handoff")]),
+        ("import os\ne = os.environ\ne['A']", [(2, "handoff")]),
+        ("import os\ng = os.getenv\ng('A')", [(2, "handoff")]),
+        ("import os\ne, g = os.environ, os.getenv", [(2, "handoff"), (2, "handoff")]),
+        ("import os\nf(os.environ)", [(2, "handoff")]),
+        ("import os\nf(os.getenv)", [(2, "handoff")]),
+        ("import os\nf(os.environ.get)", [(2, "handoff")]),
+        ("import os\ndef f():\n    return os.environ", [(3, "handoff")]),
+        ("import os\nos.environ", [(2, "handoff")]),
+        ("import os\nos.environ.copy()", [(2, "whole-environment")]),
+        ("import os\nos.environ.items()", [(2, "whole-environment")]),
+        ("import os\nos.environ.keys()", [(2, "whole-environment")]),
+        ("import os\nos.environ.values()", [(2, "whole-environment")]),
+        ("import os\nos.environ.update(A='1')", [(2, "whole-environment")]),
+        ("import os\nos.environ.clear()", [(2, "whole-environment")]),
+        ("import os\ndict(os.environ)", [(2, "whole-environment")]),
+        ("import os\nfor k in os.environ:\n    pass", [(2, "whole-environment")]),
+        ("import os\n[k for k in os.environ]", [(2, "whole-environment")]),
+        ("import os\n{**os.environ}", [(2, "whole-environment")]),
+        ("import os\nos.environ | {}", [(2, "whole-environment")]),
+        ("import os\nos.environ == {}", [(2, "whole-environment")]),
+        ("def f():\n    import os as o\n    return o.environ['A']", [(3, "handoff")]),
+        ("from os import environb as E\nE[b'A']", [(2, "handoff")]),
+        ("import os as o\no = other\no.environ['A']", [(3, "handoff")]),
+        ("from os import environ as E\nE = {}\nE['A']", [(3, "handoff")]),
+    ],
+)
+def test_unjudged_shapes(source, sites):
+    assert _scan(source) == ([], sites)
 
 
 @pytest.mark.parametrize(
     "source",
     [
-        "import os\nos.environ['A']",
-        "import os\nos.environ.get('A')",
-        "import os\nos.environ.pop('A', None)",
-        "import os\nos.environ.setdefault('A', 'x')",
-        "import os\n'A' in os.environ",
-        "import os\n'A' not in os.environ",
-        "import os\nos.getenv('A')",
-        "import os\nos.getenv(key='A')",
-        "from os import getenv\ngetenv('A')",
-        "from os import getenv as g\ng('A')",
-        "from os import getenv as g\ng(key='A')",
-        "from os import environ\nenviron['A']",
-        "from os import environ as E\nE['A']",
-        "from os import environ as E\nE.get('A')",
-        "from os import environ as E\n'A' not in E",
-        "import os\ne = os.environ\ne.get('A')",
-        "import os\ne = os.environ\nf = e\nf['A']",
-        "from os import environ\ne = environ\n'A' in e",
-        "import os\nOTHER = os.environ\nOTHER['A']",
-        "import os\nos.environb[b'A']",
-        "import os\nos.getenvb(b'A')",
-        "from os import environb\nb = environb\nb.get(b'A')",
-        "def f():\n    from os import environ as E\n    return E['A']",
-        "import os\nNAME = 'A'\nos.environ[NAME]",
-        "import os\nNAME = 'A'\nos.environ.get(NAME)",
-        # a getter held in a name
-        "import os\ng = os.getenv\ng('A')",
-        "import os\ng = os.getenvb\ng(b'A')",
-        "import os\ng = os.environ.get\ng('A')",
-        "from os import getenv\ng = getenv\nh = g\nh('A')",
-        # a mapping or getter unpacked from a tuple
-        "import os\n(e,) = (os.environ,)\ne['A']",
-        "import os\ne, g = os.environ, os.getenv\ng('A')",
-        "import os\n[e] = [os.environ]\ne['A']",
-        # a name given to getattr as a constant
-        "import os\ngetattr(os, 'environ').get('A')",
-        "import os\ngetattr(os, 'environ')['A']",
-        "import os\ngetattr(os, 'getenv')('A')",
-        "import os\ne = getattr(os, 'environ')\n'A' in e",
-        "import os\ngetattr(os.environ, 'get')('A')",
-        # the module imported under another name, or inside a function
-        "import os as o\no.environ['A']",
-        "def f():\n    import os\n    return os.getenv('A')",
-        # a constant held in the function that reads it
-        "import os\ndef f():\n    N = 'A'\n    return os.environ[N]",
-        # an alias made in one scope and read in a nested one
-        "import os\ndef f():\n    e = os.environ\n    def g():\n        return e['A']\n    return g",
-        # a name declared global
-        "import os\ndef f():\n    global e\n    e = os.environ\ndef g():\n    return e['A']",
-        # a parameter called environ or getenv is the one handed in
         "def f(environ):\n    return environ['A']",
         "def f(getenv):\n    return getenv('A')",
         "f = lambda environ: environ.get('A')",
-        "def f(environ):\n    return g(environ), dict(environ)\n    environ['A']",
-        # an augmented subscript reads before it writes
-        "import os\nos.environ['A'] += 'x'",
-    ],
-)
-def test_env_scan_finds_every_spelling_of_a_read(source):
-    assert _reads(source) == ["A"]
-    assert _unjudged(source) == []
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "import os\nos.environ['A'] = 'x'",
-        "import os\ndel os.environ['A']",
-        "import os\ngetenv = lambda k: k\nx = 1",
-        "environ = {}\nx = 1",
-        "from os import environ\nenviron.update(B='1')",
-        "from os import environ\nenviron.clear()",
-        "e = {'A': 1}\ne['A']",
-        "other = {'A': 1}\n'A' in other",
-        # a name that is only called environ or getenv
-        "def f():\n    environ = {}\n    return environ['A']",
-        "getenv = lambda k: k\ngetenv('A')",
-        "class C:\n    environ = {}\n    x = environ['A']",
-        # an alias of the environment made in one scope is not one in another
-        "import os\ndef f():\n    e = os.environ\n    return 1\ndef g(e):\n    return e['A']",
-        "import os\ne = os.environ\ndef g():\n    e = {}\n    return e['A']",
-        "import os\ndef f():\n    g = os.getenv\ndef h(g):\n    return g('A')",
-        # an import in one function does not bind the name in another
-        "def f():\n    from os import environ\ndef g():\n    return environ['A']",
-        # a class body's name is not visible to its methods
-        "import os\nclass C:\n    e = os.environ\n    def m(self, e):\n        return e['A']",
-        # an attribute that is not the os module's
-        "def f(self):\n    return self.environ['A']",
+        "environ = {}\nenviron['A']",
+        "getenv = lambda key: key\ngetenv('A')",
         "import config\nconfig.environ['A']",
+        "def f(self):\n    return self.environ['A']",
     ],
 )
-def test_env_scan_does_not_invent_a_read(source):
+def test_unrelated_names_are_not_environment_references(source):
     assert _scan(source) == ([], [])
 
 
-def test_an_alias_of_something_else_is_not_environ():
-    assert _reads("import os\ne = os.path\ne['A']") == []
-    assert _reads("e = {}\nf = e\nf['A']") == []
+def test_literal_empty_key_is_judged():
+    assert _scan("import os\nos.environ['']") == ([(2, "")], [])
 
 
-@pytest.mark.parametrize(
-    "source, line",
-    [
-        ("import os\ndef f(name):\n    return os.environ.get(name)", 3),
-        ("import os\ndef f(name):\n    return os.environ[name]", 3),
-        ("import os\ndef f(name):\n    return name in os.environ", 3),
-        ("import os\ndef f(name):\n    return os.getenv(name)", 3),
-        ("import os\ndef f(name):\n    return os.getenv(key=name)", 3),
-        ("import os\ndef f(name):\n    return os.environ.pop(name, None)", 3),
-        ("import os\ndef f(*a):\n    return os.environ.get(*a)", 3),
-        ("import os\nos.environ.get('A' + 'B')", 2),
-        ("def f(environ, n):\n    return environ[n]", 2),
-        ("def f(environ, n):\n    return n in environ", 2),
-        ("def f(getenv, n):\n    return getenv(n)", 2),
-        ("def f(environ, n):\n    return environ.get(n)", 2),
-        ("import os\nfor k in ('A', 'B'):\n    os.environ[k]", 3),
-        ("import os\nNAME = 'A'\nNAME = 'B'\nos.environ[NAME]", 4),
-        ("import os\nfrom m import NAME\nos.environ[NAME]", 3),
-        # a name held in a name that is rebound is no constant
-        ("import os\ndef f(n):\n    N = n\n    return os.environ[N]", 4),
-        # the raw bytes of a name that is not UTF-8 have no spelling
-        ("import os\nos.environb[b'\\xff']", 2),
-        ("import os\ng = os.getenv\ng()", 3),
-        ("import os\ng = os.getenv\ndef f(name):\n    return g(name)", 4),
-    ],
-)
-def test_a_name_the_finder_cannot_spell_is_an_unjudged_site(source, line):
-    assert _reads(source) == []
-    assert _unjudged(source) == [(line, "dynamic-key")]
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "import os\nos.environ | {}",
-        "import os\n{} | os.environ",
-        "import os\ndict(os.environ)",
-        "import os\ndict(os.environ, A='1')",
-        "import os\nlist(os.environ)",
-        "import os\nsorted(os.environ)",
-        "import os\nos.environ.copy()",
-        "import os\nos.environ.items()",
-        "import os\nos.environ.keys()",
-        "import os\nos.environ.values()",
-        "import os\nfor k in os.environ:\n    pass",
-        "import os\n[k for k in os.environ]",
-        "import os\n{**os.environ}",
-        "import os\n[*os.environ]",
-        "import os\nf(*os.environ)",
-        "from os import environ\ndict(environ)",
-        "import os\ne = os.environ\ne.copy()",
-        "import os\ne = os.environ\nfor k in e:\n    pass",
-        "import os\nos.environb.copy()",
-        "import os\ngetattr(os.environ, 'copy')()",
-        "import os\nos.environ == {}",
-        "import os\nlen(os.environ)",
-    ],
-)
-def test_a_whole_environment_read_is_an_unjudged_site(source):
-    reads, unjudged = _scan(source)
-    assert reads == []
-    assert [kind for _line, kind in unjudged] == ["whole-environment"], unjudged
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "import os\ndef f(e):\n    pass\nf(os.environ)",
-        "import os\ndef f(env=None):\n    pass\nf(env=os.environ)",
-        "import os\nf(**os.environ)",
-        "import os\nsubprocess.run(['x'], env=os.environ)",
-        "import os\ndef f():\n    return os.environ",
-        "import os\nclass C:\n    def __init__(self):\n        self.env = os.environ",
-        "import os\ne = os.environ or {}\ne['A']",
-        "import os\ne = os.environ if x else {}\ne['A']",
-        "import os\nx = [os.environ]",
-        "import os\nx = {'k': os.environ}",
-        "import os\ndef f(env=os.environ):\n    pass",
-        "import os\nmap(os.getenv, ['A'])",
-        "import os\nf(os.getenv)",
-        "import os\nself.get = os.getenv",
-        "import os\nf(os.environ.get)",
-        "from os import environ\nf(environ)",
-        "import os\n(e, f) = (os.environ, 1, 2)\ne['A']",
-        "import os\ne, = os.environ\n",
-        "import os\ndef f(**kw):\n    pass\nf(env=os.environ)",
-        "import os\nprint(os.environ)",
-        "import os\nbool(os.environ) or not os.environ",
-    ],
-)
-def test_an_environment_handed_on_is_an_unjudged_site(source):
-    reads, unjudged = _scan(source)
-    assert reads == []
-    assert unjudged, source
-    assert {kind for _line, kind in unjudged} <= {"handoff", "whole-environment"}
-    assert "handoff" in {kind for _line, kind in unjudged}, unjudged
-
-
-def test_the_lines_of_a_read_and_of_an_unjudged_site_are_sorted():
-    source = (
-        "import os\n"
-        "def f(n):\n"
-        "    os.environ[n]\n"
-        "    os.environ['B']\n"
-        "    dict(os.environ)\n"
-        "    os.getenv('A')\n"
-    )
-    reads, unjudged = _scan(source)
-    assert reads == [(4, "B"), (6, "A")]
-    assert unjudged == [(3, "dynamic-key"), (5, "whole-environment")]
-
-
-def test_python_env_reads_returns_the_names_and_the_unjudged_sites(tmp_path):
+def test_python_env_reads_returns_names_and_sites(tmp_path):
     path = tmp_path / "m.py"
     path.write_text(
-        "import os\n"
-        "def f(n):\n"
-        "    return os.environ.get(n), os.environ.get('A')\n"
-        "dict(os.environ)\n",
+        "import os\nos.environ[key]\nos.getenv('A')\ndict(os.environ)\n",
         encoding="utf-8",
     )
-    names, unjudged = st.python_env_reads(path)
-    assert names == {"A"}
-    assert unjudged == [(3, "dynamic-key"), (4, "whole-environment")]
+    assert st.python_env_reads(path) == (
+        {"A"},
+        [(2, "dynamic-key"), (4, "whole-environment")],
+    )

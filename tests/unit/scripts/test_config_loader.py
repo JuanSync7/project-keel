@@ -1902,3 +1902,37 @@ def test_bare_and_joined_keep_printable_unicode_and_punctuation():
     text = "café/東京 'quoted' \\path"
     assert config_loader.shown(text, bare=True) == text
     assert config_loader.joined([text, "next"]) == text + ", next"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "legacy reason",
+        {"reason": "why"},
+        {"reason": "why", "sites": True},
+        {"reason": "why", "sites": -1},
+        {"reason": "why", "sites": 0},
+        {"reason": "", "sites": 1},
+        {"reason": "why", "sites": 1, "extra": 2},
+    ],
+)
+def test_generic_environment_exceptions_require_reason_and_positive_site_count(entry):
+    with pytest.raises(WrongValue, match=r"config_reads.generic"):
+        resolve(
+            {"config_reads": {"generic": {"src/a.py": entry}}},
+            config_loader.rows(("config_reads", "generic")),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+def test_generic_environment_exception_accepts_counted_sites():
+    value = {"src/a.py": {"reason": "builds env", "sites": 2}}
+    assert resolve(
+        {"config_reads": {"generic": value}},
+        config_loader.rows(("config_reads", "generic")),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    ) == {("config_reads", "generic"): value}

@@ -824,11 +824,9 @@ def env_readers(root, manifest):
 
 
 def env_unjudged(root, manifest):
-    """One line per use of the environment, in a code root's non-test Python,
-    that no variable name can be read from, unless its file is the loader or is
-    in config/project.json `config_reads.generic`: such a use reads variables
-    this section's rows cannot be checked against, so it is excused with a
-    reason or it is a finding."""
+    """Each unjudged environment site outside the loader or an exact counted
+    config_reads.generic exception. A changed count exposes every site; a
+    stale code-root exception with zero sites is a finding too."""
     excused = (manifest.get("config_reads") or {}).get("generic") or {}
     roots = [r for r in cs.CODE_ROOTS if (Path(root) / r).is_dir()]
     found = []
@@ -836,13 +834,22 @@ def env_unjudged(root, manifest):
         if _TEST_MODULE.match(path.name):
             continue
         rel = path.relative_to(root).as_posix()
-        if rel == _LOADER or rel in excused:
+        if rel == _LOADER:
             continue
         _names, unjudged = st.python_env_reads(path)
+        entry = excused.get(rel)
+        if entry is not None and len(unjudged) == entry["sites"]:
+            continue
+        if entry is not None and not unjudged:
+            found.append(
+                "%s:0: has 0 unjudged sites, expected %d; delete the generic entry"
+                % (rel, entry["sites"])
+            )
         found += [
             "%s:%d: reads the environment unjudged (%s); read the variable through "
             "scripts/config_loader.py env, naming it, or excuse the file in "
-            "config/project.json config_reads.generic with a reason" % (rel, line, kind)
+            "config/project.json config_reads.generic with reason and sites"
+            % (rel, line, kind)
             for line, kind in unjudged
         ]
     return found
@@ -2045,7 +2052,11 @@ def test_an_unjudged_use_of_the_environment_is_a_finding_unless_its_file_is_excu
     assert len(found) == 1, found
     assert found[0].startswith("scripts/child.py:2: "), found
     assert "whole-environment" in found[0], found
-    excused = {"config_reads": {"generic": {"scripts/child.py": "builds an env"}}}
+    excused = {
+        "config_reads": {
+            "generic": {"scripts/child.py": {"reason": "builds an env", "sites": 1}}
+        }
+    }
     assert env_unjudged(tmp_path, excused) == []
 
 
@@ -2512,3 +2523,20 @@ def test_every_settings_link_lands_on_a_heading(features, settings):
         dict(r, Settings="`some.key`") if r["key"] == victim else r for r in rows
     ]
     assert len(settings_link_findings(doc, unlinked, settings_rel, anchors)) == 1
+
+
+@pytest.mark.parametrize("sites", [1, 3])
+def test_settings_generic_site_count_drift_is_red(tmp_path, sites):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "child.py").write_text(
+        "import os\nos.environ[first]\nos.environ[second]\n", encoding="utf-8"
+    )
+    manifest = {
+        "config_reads": {
+            "generic": {"scripts/child.py": {"reason": "builds env", "sites": sites}}
+        }
+    }
+    found = env_unjudged(tmp_path, manifest)
+    assert len(found) == 2, found
+    assert "scripts/child.py:2:" in found[0]
+    assert "scripts/child.py:3:" in found[1]
