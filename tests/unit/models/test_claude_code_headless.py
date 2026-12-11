@@ -107,7 +107,7 @@ def test_the_cli_child_gets_the_allowlist_plus_this_adapters_credentials(
     monkeypatch, tmp_path
 ):
     _limits(monkeypatch)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "key-one")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key-one-long")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret-two")
     monkeypatch.setenv("KEEL_PLANTED_SECRET", "planted-three")
     # The reply is redacted, so the child says whether it holds the value
@@ -115,7 +115,7 @@ def test_the_cli_child_gets_the_allowlist_plus_this_adapters_credentials(
     cli = _cli(
         tmp_path,
         "env = dict(os.environ); env['ANTHROPIC_API_KEY'] = "
-        "env['ANTHROPIC_API_KEY'] == 'key-one'; print(json.dumps(env))",
+        "env['ANTHROPIC_API_KEY'] == 'key-one-long'; print(json.dumps(env))",
     )
     env = json.loads(get_model("claude-code-headless", binary=cli).run("q"))
     assert env["ANTHROPIC_API_KEY"] is True and env["PATH"] == os.environ["PATH"]
@@ -198,3 +198,34 @@ def test_a_broken_allowlist_is_loud_and_not_unavailable(monkeypatch, tmp_path):
 
 def test_unavailable_is_a_runtime_error_so_old_callers_still_catch_it():
     assert issubclass(ModelUnavailable, RuntimeError)
+
+
+def test_explicit_relative_binary_resolves_before_changing_cwd(monkeypatch):
+    from types import SimpleNamespace
+
+    caller = Path.cwd()
+    seen = []
+
+    def run(cmd, *args, **kwargs):
+        seen.append((cmd[0], kwargs["cwd"]))
+        return SimpleNamespace(returncode=0, stdout="ACK", stderr="")
+
+    monkeypatch.setattr(mod, "run_bounded", run)
+    assert get_model("claude-code-headless", binary="./bin/claude").run("q") == "ACK"
+    assert seen[0][0] == str(caller / "bin/claude")
+    assert seen[0][1] != str(caller)
+
+
+@pytest.mark.parametrize("reply", [{"echo": "sk-content-canary"}, None, 7])
+def test_non_text_cli_stdout_is_refused_without_content(monkeypatch, reply):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        mod,
+        "run_bounded",
+        lambda *a, **k: SimpleNamespace(returncode=0, stdout=reply, stderr=""),
+    )
+    with pytest.raises(
+        RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
+    ):
+        get_model("claude-code-headless").run("hi")

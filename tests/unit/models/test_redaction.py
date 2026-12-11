@@ -2,7 +2,7 @@
 title: Unit — credential redaction at the model adapter boundary
 kind: tests
 layer: backend
-summary: Mirrors models/redaction.py. `redact` replaces every occurrence of each secret with `<hidden>`, longest first so one value inside another leaves no remainder, ignores an empty secret, and returns text with no secret in it unchanged; `declared_secrets` is the value of each variable config/project.json `models.credential_env` declares for an adapter, read through scripts/config_loader.py `env`, and nothing for an adapter that declares none or a variable that is unset.
+summary: Mirrors models/redaction.py. `redact` replaces every occurrence of each secret with `<hidden>`, longest first so one value inside another leaves no remainder, ignores an empty secret, and returns text with no secret in it unchanged; `declared_secrets` is the value of each variable config/project.json `models.credential_env` declares for an adapter, read through scripts/config_loader.py `env`, and nothing for an adapter that declares none or a variable that is unset; short non-empty declared values are refused. Percent-encoded and standard/urlsafe base64 forms are redacted; a replacement returns the string subclass RedactedText, which a second redaction preserves.
 """
 
 import sys
@@ -42,3 +42,44 @@ def test_declared_secrets_are_the_values_the_manifest_names_for_the_adapter(
     monkeypatch.delenv("OPENAI_API_KEY")
     assert declared_secrets("openai-compatible") == ()
     assert declared_secrets("no-such-adapter") == ()
+
+
+@pytest.mark.parametrize("encoding", ["percent", "base64", "urlsafe-base64"])
+def test_encoded_credentials_are_redacted(encoding):
+    import base64
+    from urllib.parse import quote
+
+    secret = "sk-\u00ff\u00ff?+/canary"
+    encoded = {
+        "percent": quote(secret, safe=""),
+        "base64": base64.b64encode(secret.encode()).decode("ascii"),
+        "urlsafe-base64": base64.urlsafe_b64encode(secret.encode()).decode("ascii"),
+    }[encoding]
+    assert redact("echo " + encoded, (secret,)) == "echo " + HIDDEN
+
+
+@pytest.mark.parametrize("length", [1, 7])
+def test_short_declared_credentials_are_refused_by_variable_name(monkeypatch, length):
+    from scripts.config_loader import ConfigError
+
+    monkeypatch.setenv("OPENAI_API_KEY", "x" * length)
+    with pytest.raises(ConfigError) as caught:
+        declared_secrets("openai-compatible")
+    assert "OPENAI_API_KEY" in str(caught.value)
+    assert "8 characters" in str(caught.value)
+
+
+def test_eight_character_declared_credential_is_accepted(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "12345678")
+    assert declared_secrets("openai-compatible") == ("12345678",)
+
+
+def test_redaction_marks_replacements_and_preserves_the_marker_on_rerun():
+    from models import RedactedText
+
+    hidden = redact("credential-canary", ("credential-canary",))
+    assert isinstance(hidden, RedactedText)
+    assert isinstance(redact(hidden, ()), RedactedText)
+    assert not isinstance(
+        redact("literal <hidden>", ("credential-canary",)), RedactedText
+    )

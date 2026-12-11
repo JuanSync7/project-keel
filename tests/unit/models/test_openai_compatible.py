@@ -91,13 +91,13 @@ def test_the_credential_is_read_through_the_config_loader(monkeypatch):
         "openai-compatible", base_url=_URL, transport=_captured_transport(captured)
     )
     backend.run("hi")
-    assert asked == ["OPENAI_API_KEY"], asked
+    assert asked == ["OPENAI_API_KEY", "OPENAI_API_KEY"], asked
     assert captured["headers"]["Authorization"] == "Bearer sk-through-the-loader"
 
 
 def test_base_url_trailing_slash_is_normalised(monkeypatch):
     allowing(monkeypatch, "llm.example")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     captured: dict = {}
     backend = get_model(
         "openai-compatible",
@@ -125,7 +125,7 @@ def test_missing_api_key_means_no_auth_header(monkeypatch):
 
 def test_optional_params_pass_through(monkeypatch):
     allowing(monkeypatch, "llm.example")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     captured: dict = {}
     backend = get_model(
         "openai-compatible", base_url=_URL, transport=_captured_transport(captured)
@@ -137,7 +137,7 @@ def test_optional_params_pass_through(monkeypatch):
 
 def test_unexpected_response_shape_raises(monkeypatch):
     allowing(monkeypatch, "llm.example")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
 
     def bad_transport(url, payload, headers, timeout):
         return {"error": {"message": "nope"}}  # no 'choices'
@@ -162,7 +162,7 @@ def test_an_unreachable_endpoint_is_unavailable(monkeypatch):
     monkeypatch.setattr(mod, "_urlopen", refuse)
     with pytest.raises(ModelUnavailable) as caught:
         mod._post_json("http://localhost:1/v1/chat/completions", {}, {}, 1.0, 1 << 20)
-    assert "connection refused" in str(caught.value)
+    assert str(caught.value) == "http://localhost:1: URLError"
 
 
 def test_an_endpoint_that_answers_with_an_error_is_broken_not_absent(monkeypatch):
@@ -739,7 +739,7 @@ def test_a_reply_past_the_cap_is_refused_before_it_is_all_read(monkeypatch):
         mod._post_json(_URL + "/chat/completions", {}, {}, 1.0, 100)
     assert not isinstance(caught.value, ModelUnavailable)
     message = str(caught.value)
-    assert "100 bytes" in message and "models.max_reply_bytes" in message
+    assert message == "https://llm.example: _ReplyTooLarge"
     assert "https://llm.example" in message and "xxx" not in message
     assert body.served == 101
 
@@ -751,5 +751,48 @@ def test_the_reply_cap_defaults_to_models_max_reply_bytes(monkeypatch):
     monkeypatch.setattr(mod, "max_reply_bytes", lambda root=None: 5)
     monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: _Body(b'{"a": 1}'))
     backend = get_model(_ADAPTER, base_url=_URL)
-    with pytest.raises(RuntimeError, match="more than 5 bytes"):
+    with pytest.raises(RuntimeError, match="^https://llm.example: _ReplyTooLarge$"):
         backend.run("q")
+
+
+@pytest.mark.parametrize(
+    "kind", ["bad-status", "incomplete-read", "os-error", "url-error", "type-error"]
+)
+def test_transport_failures_have_only_safe_fields(monkeypatch, kind):
+    import http.client
+    import urllib.error
+
+    from models import openai_compatible as mod
+
+    secret = "sk-transport-canary"
+    raised = {
+        "bad-status": http.client.BadStatusLine(secret),
+        "incomplete-read": http.client.IncompleteRead(secret.encode(), 90),
+        "os-error": OSError(secret),
+        "url-error": urllib.error.URLError(secret),
+        "type-error": TypeError(secret),
+    }[kind]
+
+    def refuse(req, timeout):
+        raise raised
+
+    monkeypatch.setattr(mod, "_urlopen", refuse)
+    with pytest.raises(RuntimeError) as caught:
+        mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 100)
+    assert str(caught.value) == "https://llm.example:8443: " + type(raised).__name__
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "reply", [{"echo": "sk-content-canary"}, ["sk-content-canary"], None, 7]
+)
+def test_non_text_completion_is_refused_without_content(monkeypatch, reply):
+    allowing(monkeypatch, "llm.example")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-content-canary")
+    backend = get_model(
+        _ADAPTER, base_url=_URL, transport=_captured_transport({}, reply=reply)
+    )
+    with pytest.raises(
+        RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
+    ):
+        backend.run("hi")
