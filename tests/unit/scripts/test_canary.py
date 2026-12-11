@@ -708,13 +708,15 @@ def test_the_unmerged_listing_that_is_a_link_to_a_sibling_is_not_truncated(
     class Planting(FakeTool):
         def __call__(self, args, cwd, log):
             status, where = FakeTool.__call__(self, args, cwd, log)
-            if args[0] == "copy":
+            if args[0] == "copy" and os.path.basename(args[-1]) == "alpha-update":
                 (scratch / "all-update" / "alpha-update.unmerged").symlink_to(
                     "../kept-project/x"
                 )
             return status, where
 
     code = canary.main(["--path", "update"], runner=_runner(copier=Planting()))
-    capsys.readouterr()
+    caught = capsys.readouterr()
     assert kept.read_bytes() == b"a failed project kept for reading"
-    assert code != ExitCode.OK
+    assert code == ExitCode.CONFIG, caught
+    assert "canary" in caught.err and "unmerged" in caught.err
+    assert "Traceback" not in caught.err
