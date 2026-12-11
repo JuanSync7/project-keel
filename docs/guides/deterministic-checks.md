@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -1050,6 +1050,13 @@ the letters A to Z are taken; `make test` runs them.
   with `from mod import NAME`) and a helper of the same module. A file that
   still reads directly is excused only by a `config_reads.allowed` entry with
   a reason; a stale entry is red, and the test's `_CEILING` caps the count.
+  It also fails a use of the environment no variable name can be read from: a
+  key held in a name, a copy or view of the whole environment, or the
+  environment or its getter handed to a call, stored or returned. Only a
+  `config_reads.generic` entry with a reason excuses one, never an `allowed`
+  entry, and `generic` excuses nothing else; its count is capped by
+  `_GENERIC_CEILING`. A name is followed in the scope that binds it, so a local
+  called `environ` that is a plain dict is no environment.
   In the template repository, which holds `copier.yml`, a finding is red; in a
   generated project, the three finding tests judge through
   `scripts/expiring_tier.py` as `config-reads-file`, `config-reads-variable` and

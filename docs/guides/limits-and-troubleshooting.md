@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -260,8 +260,10 @@ a decision on whether it should fail instead.
   `from mod import NAME`), and a helper of the same module. A path handed in
   as a parameter, an attribute of a module imported inside a function or
   relatively, a function of another module that opens what it is given, a
-  method called through an object, a variable name the code holds in a
-  variable, and a read through `subprocess` or `importlib` all pass. In a
+  method called through an object, and a read through `subprocess` or
+  `importlib` all pass. A key the code holds in a variable, a copy of the whole
+  environment, and the environment handed to a call are findings of their own,
+  excused only by a `config_reads.generic` entry with a reason. In a
   generated project its two finding tests judge through
   `scripts/expiring_tier.py`: a direct read under config/project.json
   `config_reads.roots` that `expiring_tier.baseline` records warns until

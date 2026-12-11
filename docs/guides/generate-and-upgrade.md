@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -522,7 +522,11 @@ the config/project.json `config_reads` block. You may meet it three ways.
    read is red until `make gate-baseline` records it, and then warns until
    `expiring_tier.expires`. Move such a reader onto the loader before that day:
    `read` the file, then pass `resolve` your own `Key` rows, built with the
-   type set `TYPES` and the default in the row.
+   type set `TYPES` and the default in the row. The same test fails a use of
+   the environment no variable name can be read from, such as a key held in a
+   variable, a copy of the whole environment, or the environment handed to a
+   call, under the same rule; a file that does it on purpose goes in
+   `config_reads.generic` with a reason.
 
 [ADR-K-0022](../adr/keel/K-0022-one-config-loader.md) is the accepted decision.
 
