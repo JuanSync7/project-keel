@@ -504,6 +504,131 @@ def test_a_guard_line_with_a_harmless_prefix_passes(repo, line):
     )
 
 
+# --- every definition of the guard is judged, not the first -------------------
+# make uses the last assignment, and a target-specific or \`override\` one beats
+# it for the targets it names, so a guard that is sound where it first appears
+# can be disarmed by a later line in the same file or in an included makefile.
+
+_LATE = "check: ## [local] c\n\tc\n"
+
+
+@pytest.mark.parametrize(
+    "late",
+    [
+        "WRITE_GUARD = :\n",
+        "WRITE_GUARD =\n",
+        "WRITE_GUARD := :\n",
+        "WRITE_GUARD ::= :\n",
+        "WRITE_GUARD ?= :\n",
+        "WRITE_GUARD += :\n",
+        "WRITE_GUARD != true\n",
+        "override WRITE_GUARD = :\n",
+        "export WRITE_GUARD = :\n",
+        "check: WRITE_GUARD := :\n",
+        "check: override WRITE_GUARD = :\n",
+        "%: WRITE_GUARD = :\n",
+        "a b: export WRITE_GUARD += :\n",
+        "undefine WRITE_GUARD\n",
+        "override undefine WRITE_GUARD\n",
+        "define WRITE_GUARD\n:\nendef\n",
+        "ifdef CI\nWRITE_GUARD = :\nendif\n",
+        "WRITE_GUARD \\\n= :\n",
+        "$(eval WRITE_GUARD = :)\n",
+        "MAKEFLAGS += WRITE_GUARD=:\n",
+    ],
+    ids=[
+        "equals-empty-colon",
+        "equals-empty",
+        "simple",
+        "posix-simple",
+        "conditional",
+        "append",
+        "shell",
+        "override",
+        "export",
+        "target-specific",
+        "target-specific-override",
+        "pattern-specific",
+        "multi-target-append",
+        "undefine",
+        "override-undefine",
+        "define-block",
+        "inside-a-conditional",
+        "continued-name",
+        "eval",
+        "makeflags",
+    ],
+)
+def test_a_later_definition_of_the_guard_that_is_not_the_guard_errors(repo, late):
+    """The guard is sound at line 1; the line after it must not undo that, in
+    whichever form make would read it."""
+    errs, _ = _run(repo, _GUARD + late + _LATE)
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:2:") and "WRITE_GUARD" in errs[0], errs
+
+
+def test_a_definition_in_an_included_makefile_errors(repo):
+    errs, _ = _run(
+        repo,
+        _GUARD + "include more.mk\n" + _LATE,
+        more_mk="WRITE_GUARD = :\n",
+    )
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("more.mk:1:") and "WRITE_GUARD" in errs[0], errs
+
+
+def test_a_definition_before_the_sound_one_errors_too(repo):
+    errs, _ = _run(repo, "WRITE_GUARD = :\n" + _GUARD + _LATE)
+    assert len(errs) >= 1 and all("WRITE_GUARD" in e for e in errs), errs
+    assert errs[0].startswith("Makefile:1:"), errs
+
+
+def test_a_second_definition_that_is_itself_sound_passes(repo):
+    """The check fails what is not the guard; a repeated sound guard is one."""
+    assert _run(repo, _GUARD + _GUARD + _LATE) == ([], [])
+
+
+def test_a_makefile_that_cannot_be_read_is_an_error_not_a_pass(repo):
+    """An override could sit in a file the walk could not read, so the check
+    cannot call the guard sound: it says which file and what to do."""
+    _write(repo, _GUARD + "include more.mk\n" + _LATE)
+    (repo / "more.mk").write_bytes(b"\xff\xfe WRITE_GUARD = :\n")
+    cs.check_W()
+    assert any("more.mk" in e for e in cs.errors), cs.errors
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# WRITE_GUARD = :\n",
+        "X_WRITE_GUARD = :\n",
+        "WRITE_GUARD_NOTE = :\n",
+        "check: ## [local] c\n\tWRITE_GUARD=: true\n",
+        "define OTHER\nWRITE_GUARD = :\nendef\n",
+        "X = $(WRITE_GUARD)\n",
+        "export WRITE_GUARD\n",
+    ],
+    ids=[
+        "comment",
+        "longer-name",
+        "name-prefix",
+        "recipe-shell-prefix",
+        "inside-another-define",
+        "a-reference",
+        "bare-export",
+    ],
+)
+def test_text_that_is_not_a_definition_of_the_guard_passes(repo, text):
+    assert _run(repo, _GUARD + text + _LATE) == ([], [])
+
+
+def test_a_guard_given_as_a_continued_name_does_not_crash_the_gate(repo):
+    """The unfolded text matched where the raw text did not, and the line number
+    was read off a missing match."""
+    guard = _GUARD.replace("WRITE_GUARD = ", "WRITE_GUARD \\\n= ", 1)
+    assert _run(repo, guard + _LATE) == ([], [])
+
+
 @pytest.mark.parametrize(
     "guard",
     [
