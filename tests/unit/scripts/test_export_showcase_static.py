@@ -254,6 +254,16 @@ def test_a_backend_module_shadowing_its_package_is_a_failure(own_backend, capsys
     assert "backend/__init__.py:2" in err and "skipped" not in err, err
 
 
+def test_a_plain_backend_module_is_a_failure(own_backend, capsys):
+    (own_backend / "backend.py").write_text("")
+    out = own_backend / "site"
+    rc = export.main(["--root", str(own_backend), "--out-dir", str(out)])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "backend.showcase" in err and "skipped" not in err, err
+    assert not out.exists()
+
+
 def test_a_showcase_that_fails_to_import_is_a_failure_naming_its_file(
     tmp_path, monkeypatch, capsys
 ):
@@ -269,11 +279,13 @@ def test_a_showcase_that_fails_to_import_is_a_failure_naming_its_file(
     assert re.search(r"export_showcase_static\.py:\d+", err), err
 
 
-def test_a_project_without_the_showcase_domain_skips_and_says_so(
-    tmp_path, monkeypatch, capsys
-):
-    monkeypatch.setitem(sys.modules, "backend.showcase", None)
-    rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+def test_a_project_without_the_showcase_domain_skips_and_says_so(own_backend, capsys):
+    package = own_backend / "backend"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    rc = export.main(
+        ["--root", str(own_backend), "--out-dir", str(own_backend / "site")]
+    )
     assert rc is ExitCode.OK
     err = capsys.readouterr().err
     assert "skipped" in err and "backend.showcase" in err, err

@@ -36,6 +36,7 @@ import exit_code_table  # noqa: E402
 import review_docs  # noqa: E402
 import traceability  # noqa: E402
 from child_env import build_child_env  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 from scripts.bounded_match import match_spans  # noqa: E402
 from test_e2e_coverage import EXEMPT_KEY  # noqa: E402
 
@@ -3213,6 +3214,14 @@ def test_dropping_a_waivers_row_reds_it_though_the_guide_names_it_elsewhere(
         del lines[rows[0]]
         findings = waiver_findings(guide, "\n".join(lines), waivers)
         assert len(findings) == 1 and waiver in findings[0], (waiver, findings)
+
+
+def test_the_openapi_guide_states_the_status_when_fastapi_is_absent(markdown):
+    text = markdown["docs/guides/deterministic-checks.md"]
+    section = text.split("### 3. OpenAPI drift", 1)[1].split("### 4.", 1)[0]
+    assert "exit 0" not in section
+    for status in (ExitCode.FAILED, ExitCode.NOTHING_JUDGED, ExitCode.CONFIG):
+        assert "%s (exit %d)" % (status.name, status.value) in section
 
 
 def test_the_limits_guide_names_every_gate_exit_code(entry, markdown):

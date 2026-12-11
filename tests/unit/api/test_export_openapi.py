@@ -5,6 +5,7 @@ layer: n/a
 summary: The OpenAPI drift guard never exits 0 for a contract it did not compare. A genuine breakage in the app (a duplicate operation id, a bad response_model, a NameError or an ImportError in the import graph) is a failure naming its file. A FastAPI or pydantic that is absent, or an interpreter older than the project's floor, is a failure naming the extra to install when the manifest enables the REST transport, and the nothing-judged status when it does not; a package that is installed is never read as absent. Pins both in --check and write modes, mirroring tests/unit/scripts/test_generate_aad_schema.py.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -126,17 +127,30 @@ def test_an_installed_package_is_never_read_as_absent(monkeypatch, capsys):
     assert rc is ExitCode.FAILED and "raised at" in err, err
 
 
-def test_a_syntax_error_below_the_floor_is_not_ok_either(monkeypatch, capsys):
+@pytest.mark.parametrize("floor", [(3, 11), (3, 12)])
+def test_a_syntax_error_below_the_floor_is_not_ok_either(
+    tmp_path, monkeypatch, capsys, floor
+):
     """The old pre-commit python3 cannot parse the app, so nothing is known
     about the contract: the line names the interpreter and the floor, and the
     status is not 0. A supported interpreter that cannot parse names the file."""
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(
+            {
+                "layers": {"backend": {"python": ">=%d.%d" % floor}},
+                "transports": {"enabled": ["rest"], "extras": {"rest": "transport"}},
+            }
+        )
+    )
+    monkeypatch.setattr(eo, "_ROOT", str(tmp_path))
     exc = SyntaxError("invalid syntax", ("app.py", 12, 1, "x =", 12, 4))
     monkeypatch.setattr(eo, "_spec", _raise(exc))
     monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 6))
     assert eo.main(["--check"]) is ExitCode.FAILED
     err = capsys.readouterr().err
-    assert "3.6" in err and "3.10" in err, err
-    monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 11))
+    assert "3.6" in err and "%d.%d" % floor in err, err
+    monkeypatch.setattr(optional_import, "_interpreter", lambda: floor)
     assert eo.main(["--check"]) is ExitCode.FAILED
     assert "app.py:12" in capsys.readouterr().err
 

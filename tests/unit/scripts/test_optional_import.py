@@ -2,7 +2,7 @@
 title: Unit — optional_import tells an absent optional module from the project's own failure
 kind: tests
 layer: n/a
-summary: A module is absent only when the import system says so (no spec for its top-level name, a blocked sys.modules entry, or no file or directory for a dotted component below a package that exists), never from the exception's text or from its name alone: a module that exists, a module shadowing its package and a package whose __init__ raises the absent name are the project's own failure. environment_gap adds a SyntaxError under an interpreter older than the declared floor, which is read through the config loader's KEYS row, and an unreadable floor leaves it a failure. enabled_extra names the extra an enabled transport owes. failure_site names the file and line the exception came from.
+summary: A module is absent only when the import system says so (no spec for its top-level name, a blocked top-level sys.modules entry, or no file or directory for a dotted component in any search location below real packages), never from the exception's text or from its name alone: a module that exists, a module shadowing its package and a package whose __init__ raises the absent name are the project's own failure. environment_gap adds a SyntaxError under an interpreter older than the declared floor, which is read through the config loader's KEYS row, and an unreadable floor leaves it a failure. enabled_extra names the extra an enabled transport owes. failure_site names the file and line the exception came from.
 """
 
 import importlib
@@ -96,16 +96,37 @@ def test_a_submodule_is_judged_by_its_file_below_the_package(tree):
 def test_nothing_is_below_a_plain_module(tree):
     (tree / "keel_plain.py").write_text("")
     assert not _absent("keel_plain")
-    assert _absent("keel_plain.sub")
+    assert not _absent("keel_plain.sub")
 
 
-def test_a_blocked_submodule_is_absent_though_its_file_exists(tree, monkeypatch):
+def test_a_plain_module_below_a_package_is_not_an_absent_parent(tree):
+    package = tree / "keel_nested"
+    package.mkdir()
+    (package / "__init__.py").write_text("raise ImportError('never imported')\n")
+    (package / "plain.py").write_text("")
+    assert not _absent("keel_nested.plain.sub")
+
+
+@pytest.mark.parametrize("present_at", ["first", "second"])
+def test_all_namespace_locations_are_searched(tree, monkeypatch, present_at):
+    for location in ("second", "first"):
+        branch = tree / location / "keel_namespace" / "branch"
+        branch.mkdir(parents=True)
+        if location == present_at:
+            (branch / "present.py").write_text("")
+        monkeypatch.syspath_prepend(str(tree / location))
+    assert not _absent("keel_namespace.branch.present")
+    assert _absent("keel_namespace.branch.missing")
+    assert "keel_namespace" not in sys.modules
+
+
+def test_a_blocked_submodule_whose_file_exists_is_not_absent(tree, monkeypatch):
     package = tree / "keel_blocked"
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "sub.py").write_text("")
     monkeypatch.setitem(sys.modules, "keel_blocked.sub", None)
-    assert _absent("keel_blocked.sub")
+    assert not _absent("keel_blocked.sub")
 
 
 def test_a_module_whose_spec_cannot_be_read_is_not_proven_absent(monkeypatch):

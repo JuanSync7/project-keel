@@ -5,6 +5,7 @@ layer: n/a
 summary: The AAD-schema drift guard never exits 0 for a schema it did not compare. A genuine breakage in the descriptor model is a failure naming its file; an absent pydantic or FastAPI, or an interpreter older than the project's floor, is a failure naming the extra to install when the manifest enables the REST transport, and the nothing-judged status when it does not; an installed package is never read as absent. Pins both in --check and write modes.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -123,19 +124,32 @@ def test_write_mode_still_fails_when_deps_are_absent(monkeypatch, tmp_path, exc)
     assert gas.main(["--out", str(tmp_path / "s.json")]) != 0
 
 
-def test_a_syntax_error_below_the_floor_is_not_ok_either(monkeypatch, capsys):
+@pytest.mark.parametrize("floor", [(3, 11), (3, 12)])
+def test_a_syntax_error_below_the_floor_is_not_ok_either(
+    tmp_path, monkeypatch, capsys, floor
+):
     """The old pre-commit python3 cannot parse the adapter, so nothing is known
     about the schema: the line names the interpreter and the floor and the
     status is not 0. A supported interpreter that cannot parse names the file."""
     import optional_import
 
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(
+            {
+                "layers": {"backend": {"python": ">=%d.%d" % floor}},
+                "transports": {"enabled": ["rest"], "extras": {"rest": "transport"}},
+            }
+        )
+    )
+    monkeypatch.setattr(gas, "_ROOT", str(tmp_path))
     exc = SyntaxError("invalid syntax", ("descriptor.py", 7, 1, "x =", 7, 4))
     monkeypatch.setattr(gas, "_schema", _raise(exc))
     monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 6))
     assert gas.main(["--check"]) is ExitCode.FAILED
     err = capsys.readouterr().err
-    assert "3.6" in err and "3.10" in err, err
-    monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 11))
+    assert "3.6" in err and "%d.%d" % floor in err, err
+    monkeypatch.setattr(optional_import, "_interpreter", lambda: floor)
     assert gas.main(["--check"]) is ExitCode.FAILED
     assert "descriptor.py:7" in capsys.readouterr().err
 
