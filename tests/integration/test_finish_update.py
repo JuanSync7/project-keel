@@ -8,6 +8,7 @@ summary: scripts/jobs/finish_update.py run in a synthetic git project whose HEAD
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -220,6 +221,26 @@ def test_a_template_flag_replaces_an_unresolvable_src_path(tmp_path):
     r = _finish(project, env, "--template", str(template))
     assert r.returncode == 0, r.stdout + r.stderr
     assert _read(project, "out/b.txt") == "sweet\n"
+
+
+def test_a_repository_git_cannot_read_is_not_called_a_missing_work_tree(tmp_path):
+    """A malformed .git/config made git fail; the job said "not a git work
+    tree", the message for a directory in no repository."""
+    _template, project, env = _make(tmp_path)
+    (project / ".git" / "config").write_text("[core\n\tbroken", encoding="utf-8")
+    r = _finish(project, env)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "not a git work tree" not in r.stderr, r.stderr
+    assert "git rev-parse" in r.stderr, r.stderr
+
+
+def test_a_directory_in_no_repository_is_still_not_a_work_tree(tmp_path):
+    _template, project, env = _make(tmp_path)
+    shutil.rmtree(str(project / ".git"))
+    env = dict(env, GIT_CEILING_DIRECTORIES=str(tmp_path))
+    r = _finish(project, env)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "not a git work tree" in r.stderr, r.stderr
 
 
 def test_no_update_in_progress_changes_nothing(tmp_path):

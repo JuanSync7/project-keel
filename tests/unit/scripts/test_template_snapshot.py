@@ -227,3 +227,15 @@ def test_internal_parent_link_and_missing_target(
     result, skipped = ts.snapshot_working_tree(str(template), str(scratch), {})
     assert Path(result) == snap and not skipped
     assert (snap / "docs/kept.md").read_bytes() == b"committed\n"
+
+
+def test_a_template_git_cannot_read_is_a_snapshot_error_not_a_clean_tree(
+    template, tmp_path, monkeypatch
+):
+    def unreadable(_root):
+        raise ts.git_tree.GitFailedError(128, "index file corrupt")
+
+    monkeypatch.setattr(ts, "_child", lambda *args: "")
+    monkeypatch.setattr(ts.review_docs, "modified_paths", unreadable)
+    with pytest.raises(ts.SnapshotError, match="could not list"):
+        ts.snapshot_working_tree(str(template), str(tmp_path / "scratch"), {})

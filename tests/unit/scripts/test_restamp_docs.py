@@ -1023,3 +1023,32 @@ def test_the_no_git_walk_never_restamps_the_import_file(tmp_path, monkeypatch):
     assert restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"]) == 0
     assert stub.read_bytes() == b"@AGENTS.md\n"
     assert "2026-09-02" in (tmp_path / "README.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+def test_a_repository_git_cannot_read_is_refused_not_read_as_empty(
+    tmp_path, monkeypatch, capsys, mode
+):
+    """A corrupt index used to give an empty worklist (exit 0) or, through the
+    no-git walk, a restamp of every file."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    doc = repo / "docs" / "a.md"
+    doc.write_text(_doc("2026-01-01"), encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    doc.write_text(_doc("2026-01-01", tail="  # edited"), encoding="utf-8")
+    (repo / ".git" / "index").write_bytes(b"not an index\n")
+    before = doc.read_bytes()
+
+    rc = restamp_docs.main(mode + ["--root", str(repo), "--today", "2026-09-02"])
+
+    err = capsys.readouterr().err
+    assert rc == ExitCode.USAGE, err
+    assert "git could not be read" in err
+    assert doc.read_bytes() == before

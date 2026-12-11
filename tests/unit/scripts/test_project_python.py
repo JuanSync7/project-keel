@@ -232,3 +232,28 @@ def test_launcher_and_transitive_script_imports_parse_on_python36():
         _ROOT / "scripts/exit_codes.py",
         *entries,
     } <= checked
+
+
+def test_a_repository_git_cannot_read_is_not_reported_as_no_work_tree(project):
+    root, _ = project
+    (root / ".git" / "config").write_text("[core\n\tbroken", encoding="utf-8")
+    result = _run(root, "script.py")
+    assert result.returncode == ExitCode.USAGE
+    assert "no work tree" not in result.stderr
+    assert "git failed in a repository" in result.stderr
+
+
+def test_a_directory_in_no_repository_is_still_no_work_tree(tmp_path):
+    bare = tmp_path / "plain"
+    bare.mkdir()
+    result = subprocess.run(
+        [sys.executable, str(_LAUNCHER), "script.py"],
+        cwd=bare,
+        env=build_child_env(extra={"GIT_CEILING_DIRECTORIES": str(tmp_path)}),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=_TIMEOUT,
+    )
+    assert result.returncode == ExitCode.USAGE
+    assert "no work tree" in result.stderr
