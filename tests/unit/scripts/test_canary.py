@@ -655,3 +655,66 @@ def test_an_answers_output_that_is_a_link_to_a_sibling_project_is_refused_not_tr
     assert kept.read_bytes() == b"a failed project kept for reading"
     assert code == ExitCode.CONFIG
     assert "alpha.yml" in err
+
+
+def _plant_during_snapshot(monkeypatch, entry, target, directory):
+    """A link at *entry* of the run directory that appears after the run
+    directory was recreated, as the snapshot step could leave one."""
+    original = canary.snapshot_working_tree
+
+    def snapshot(template, scratch, extra, **kwargs):
+        result = original(template, scratch, extra, **kwargs)
+        (Path(scratch) / entry).symlink_to(target, target_is_directory=directory)
+        return result
+
+    monkeypatch.setattr(canary, "snapshot_working_tree", snapshot)
+
+
+@pytest.mark.parametrize("entry", ["alpha-fresh", "alpha-fresh.log"])
+def test_a_project_or_log_entry_that_is_a_link_to_a_sibling_is_refused_not_acted_on(
+    root, monkeypatch, capsys, entry
+):
+    """The project of a passing run is removed whole and its log is appended
+    to: both must be the entry the run owns, not what a link there reaches."""
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "kept-project").mkdir(parents=True)
+    kept = scratch / "kept-project" / "x"
+    kept.write_bytes(b"a failed project kept for reading")
+    directory = entry == "alpha-fresh"
+    _plant_during_snapshot(
+        monkeypatch,
+        entry,
+        "../kept-project" if directory else "../kept-project/x",
+        directory,
+    )
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    err = capsys.readouterr().err
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert (scratch / "kept-project").is_dir()
+    assert code == ExitCode.CONFIG
+    assert entry in err
+
+
+def test_the_unmerged_listing_that_is_a_link_to_a_sibling_is_not_truncated(
+    root, capsys
+):
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "kept-project").mkdir(parents=True)
+    kept = scratch / "kept-project" / "x"
+    kept.write_bytes(b"a failed project kept for reading")
+
+    class Planting(FakeTool):
+        def __call__(self, args, cwd, log):
+            status, where = FakeTool.__call__(self, args, cwd, log)
+            if args[0] == "copy":
+                (scratch / "all-update" / "alpha-update.unmerged").symlink_to(
+                    "../kept-project/x"
+                )
+            return status, where
+
+    code = canary.main(["--path", "update"], runner=_runner(copier=Planting()))
+    capsys.readouterr()
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert code != ExitCode.OK
