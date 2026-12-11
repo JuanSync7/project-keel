@@ -1650,14 +1650,12 @@ def test_an_app_module_named_like_an_imported_module_is_refused(tmp_path):
 
 
 _APP_TRIMMED_DOCUMENT = (
-    _APP_FASTAPI
-    + "\n_made = app.openapi\n\n\ndef _trimmed() -> dict:\n"
+    _APP_FASTAPI + "\n_made = app.openapi\n\n\ndef _trimmed() -> dict:\n"
     "    document = _made()\n    document['paths'].pop('/two')\n"
     "    return document\n\n\napp.openapi = _trimmed\n"
 )
 _APP_PADDED_DOCUMENT = (
-    _APP_FASTAPI
-    + "\n_made = app.openapi\n\n\ndef _padded() -> dict:\n"
+    _APP_FASTAPI + "\n_made = app.openapi\n\n\ndef _padded() -> dict:\n"
     "    document = _made()\n    document['paths']['/ghost'] = {'get': {}}\n"
     "    return document\n\n\napp.openapi = _padded\n"
 )
