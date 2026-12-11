@@ -9,7 +9,7 @@ owner: TBD
 summary: Every setting keel reads, with its type, default, valid values, reader, effect, what it is not for, and which projects receive it. The rows are derived-equal to the code by tests/integration/test_reference_drift.py.
 id: docs-reference-settings
 created: 2026-10-09
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -573,6 +573,8 @@ source of a literal default; `—` means the flag has no default.
 | `scripts/playbook_copies.py --pins` | string | — | a JSON file mapping ids to digest and files | `scripts/playbook_copies.py` | `check` only: the pins to hold the lock to. Required unless `--config` is given. | `--config`, which reads the pins from `playbook_copies.pins` | always |
 | `scripts/child_env_copy.py --check` | switch | — | `true` when given | `scripts/child_env_copy.py` | Write nothing; exit 1 naming each file of the packaged copy that is missing, stale or extra. | choosing the directory: `packaged_child_env.path` | always |
 | `scripts/jobs/keep_edited_retired.py --carry` | string, repeatable | `[]` | `OLD:NEW` | `scripts/jobs/keep_edited_retired.py` | A file the template renamed: an `OLD` the job judged edited and retired moves to `NEW` beside it, replacing `NEW`, and the update names it on stderr; it moves only when the directory of `OLD` is not reached through a link, `NEW` is a regular file, the project's HEAD holds no entry of any kind at `NEW`, and `NEW` on disk differs, in nothing but the frontmatter `updated:` value, from what the `--template` checkout's HEAD renders there (its blob, or its `.jinja` twin rendered with `--answers`) or from `OLD` (the only bytes of `NEW` a carry removes that neither of the two holds are that value), and any other `OLD` stays and is named with the path of its own `NEW` and the hand step. | the agent-rules rename: copier.yml's `_migrations` passes `AGENT.md:AGENTS.md` | always |
+| `scripts/standard_checks.py --root` | string | `'.'` | a folder | `scripts/standard_checks.py` | The repository to judge. It needs no `config/project.json`; a path that is not a folder exits 2. | the code roots: `scripts/standard_checks.py --roots` | always |
+| `scripts/standard_checks.py --roots` | string, one or more | `['.']` | folders inside `--root` | `scripts/standard_checks.py` | The code roots to walk, each without following a link and without a folder whose name starts with a dot or is `__pycache__`. A root that is missing or leaves the repository exits 2. | the repository: `scripts/standard_checks.py --root` | always |
 
 ## Illustrative examples
 
