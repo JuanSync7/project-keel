@@ -1257,6 +1257,10 @@ version rather than a bare commit:
   Status, EARS and Rationale lines so it tests an uncovered unit (`fail`),
   while a separate command test pins missing fields to `refused`. The audit's
   pre-field-project arrival pin includes the three field vocabulary keys.
+- Traceability tests share a plain requirement fixture builder, keeping the
+  unit suite independent of the Copier renderer module and the configured
+  ship set equal to the renderer modules.
+
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
