@@ -1593,6 +1593,12 @@ KEYS = tuple(
                 "the JSON schema that owns a module header's keys and its "
                 "effect and rerun words",
             ),
+            _row(
+                ("make_targets", "pattern_rule_exempt"),
+                "object",
+                {},
+                "pattern rules excused from effect judgement: makefile:target maps to a nonblank reason and positive pinned count; stale counts are refused",
+            ),
             # 4 h: a full `make verify` took 3 h 12 min (11 520 s) on the
             # slowest host keel runs on (2026-10); 4 h leaves a quarter more,
             # so a slow run that is progressing is not ended as a hang.
