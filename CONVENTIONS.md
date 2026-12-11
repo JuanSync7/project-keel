@@ -152,9 +152,16 @@ readers check the file now:
   before each model call;
 - the doc reviewer, for each finding's file and for the style rules it
   retrieves through `query_corpus.py`;
-- the showcase's node detail and markdown body, which reads the file, and
-  through them the static export's node pages and each body in
-  `/llms-full.txt`.
+- the showcase (`src/backend/showcase`), through every accessor: node detail
+  and its neighbour refs, the markdown body, search, the doc tree, the counts,
+  both llms files, and the links of the curated features and principles (a
+  link whose target is not served now is dropped and its entry kept), and
+  through them the static export. It takes the `README.md` chain the corpus
+  build ranks a node by, the `README.md` of every directory a link reaches
+  the file from included, and keeps a parsed level only while the SHA-256 of
+  the file and of each `README.md` on that chain is the one it was read
+  under; a `README.md` that is a directory, a dangling link or unreadable
+  serves nothing.
 
 These five readers, `query_corpus.py` and the three agents with the MCP
 server, read a corpus only with the files of the checkout that keeps it. A
@@ -171,11 +178,7 @@ the checkout out from the path as written and never resolves a symlink, so a
 `wiki/` or a `corpus.json` linked into another checkout is still the corpus of
 the checkout that holds the link (`tests/unit/scripts/test_corpus_level.py`).
 
-The rest act on the corpus as built, and still list a reclassified node's
-title and summary until `make site-data` rebuilds it: the showcase's doc tree,
-search, counts and the neighbour refs in a served node's detail; the
-`/llms.txt` index; the heading and path `/llms-full.txt` prints above a
-withheld body; and the static export's `tree.json`. The index enforcer
+The rest act on the corpus as built. The index enforcer
 (`agents/index_enforcer/_brain.py`) fills only a gap `config_loader.is_served`
 serves on the levels of the corpus its report step loaded, and never asks
 `stated_now`. A fresh run on a clean tree runs `scripts/jobs/build_corpus.py`

@@ -55,7 +55,8 @@ def _project(root, served=None):
     nodes = bc.build_corpus(str(root))["nodes"]
     (root / "wiki").mkdir()
     (root / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     hidden = sorted(n["node_id"] for n in nodes if n["visibility"] == "confidential")
     assert hidden, "the scratch corpus must hold a confidential node"

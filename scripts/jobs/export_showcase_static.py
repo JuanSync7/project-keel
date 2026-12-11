@@ -182,7 +182,17 @@ def main(argv=None) -> int:
             "set corpus.served_visibilities to members of %s, then rerun; nothing was written"
             % ", ".join(config_loader.VISIBILITY_ORDER),
         )
-    sc = load_showcase(args.root, served_visibilities=served)
+    try:
+        sc = load_showcase(args.root, served_visibilities=served)
+    except config_loader.ConfigError as exc:
+        # An unreadable or unusable corpus, or one with no record of what its
+        # build left out, cannot be judged: nothing is written.
+        return report(
+            ExitCode.CONFIG,
+            "%s: the corpus cannot be judged" % WHO,
+            "; ".join(exc.lines) or exc.path,
+            "rebuild the corpus with scripts/jobs/build_corpus.py, then rerun; nothing was written",
+        )
 
     def write_json(path: str, obj: object) -> None:
         """Write to the destination returned by the batch preflight."""
@@ -213,16 +223,21 @@ def main(argv=None) -> int:
     with open(os.path.join(args.root, "wiki", "corpus.json"), encoding="utf-8") as fh:
         corpus = json.load(fh)
     nodes: dict = {}
-    for n in corpus.get("nodes", []):
-        nid = n.get("node_id")
-        detail = sc.node(nid)
-        # None for a node outside corpus.served_visibilities too: the read model
-        # never holds one, so a hidden node is absent from the snapshot.
-        if detail is None:
-            continue
-        payload = to_jsonable(detail)
-        payload["markdown"] = sc.markdown(nid)  # renderable body, baked in
-        nodes[nid] = payload
+    # One reading of the tree for every node: each node is judged by the level
+    # its file states now, and a walk of the tree per node is quadratic
+    # (about 2.5 minutes over this repo's corpus, measured).
+    with sc.reading():
+        for n in corpus.get("nodes", []):
+            nid = n.get("node_id")
+            detail = sc.node(nid)
+            # None for a node outside corpus.served_visibilities too: the read
+            # model never holds one, so a hidden node is absent from the
+            # snapshot.
+            if detail is None:
+                continue
+            payload = to_jsonable(detail)
+            payload["markdown"] = sc.markdown(nid)  # renderable body, baked in
+            nodes[nid] = payload
     write_json(os.path.join(api, "wiki", "nodes.json"), nodes)
 
     # 3) Agent front door, colocated with the deployed site so it resolves under

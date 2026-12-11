@@ -1610,6 +1610,26 @@ version rather than a bare commit:
   The default `none` without a dependency keeps `/ask` public for development;
   the descriptor and health endpoints remain public.
 
+- **A document reclassified after the corpus was built is named by no showcase
+  route.** The node route and the markdown body already asked the level the
+  file states now. Search, the wiki tree, a served node's parent, children and
+  related refs, the overview counts, `/llms.txt`, the headings of
+  `/llms-full.txt` and the links of the curated features and principles read
+  the corpus as it was cut at load, so a file made stricter, unreadable or
+  deleted since kept its title, path and summary on an unauthenticated API
+  until `make site-data` rebuilt the corpus. Every accessor of `Showcase`
+  (`src/backend/showcase`) now asks the same check,
+  `config_loader.is_served_now`, over the `README.md` chain the corpus build
+  ranks the node by (a directory a link reaches the file from counts), and a
+  level that cannot be read serves nothing, a `README.md` that is a
+  directory, a dangling link or unreadable included. A curated link to a node
+  that is not served is dropped and its entry kept. A level is kept only
+  while the SHA-256 of the file and of each `README.md` on its chain is
+  unchanged, never by size or times, and the router reloads on the content of
+  its config files, so narrowing `corpus.served_visibilities` takes effect
+  with the file's modification time set back. The static export reads the
+  same model; existing projects must run `make site-data` once to write the
+  build's `leave_out` record, as the following breaking change describes.
 - Durable doc reviews bind their cached rules to a SHA-256 digest of the style guide's current bytes and recheck its corpus and on-disk visibility on resume. A changed, unreadable or unserved `docs/guides/doc-style.md` raises `ResumeRefused`, naming the guide and checkpoint to remove, before cached rules reach a model. Practice refactors read their registry through `scripts/config_loader.py`: a missing, unreadable or malformed registry raises a configuration error instead of hashing as an unregistered practice, and the CLI reports CONFIG through `report` (USAGE for merge conflicts).
 - **Action tool arguments require their declared types (KEEL-MCPBOOL-1).**
   `mcp/action_server.py` rejects a non-boolean `execute` or a non-string `out`
@@ -1643,6 +1663,23 @@ version rather than a bare commit:
   Explicitly relative CLI binary paths resolve against the caller's directory
   before the CLI enters its empty working directory.
 
+- **BREAKING: The live showcase ranks a file by the build's chain and serves the bytes it
+  judged.** The live walk entered the trees the corpus build leaves out
+  (`structure.excluded_trees`), so under a `corpus.served_visibilities` with a
+  gap (such as `public` and `restricted`) a README.md in such a tree could
+  make a file the build hides read as served. `build_corpus.py` now records
+  those trees as `leave_out` in `wiki/corpus.json` and the view walks the tree
+  exactly as the build did (one function, `corpus_level.chain_walk`, for
+  both); a corpus with nodes and no usable record is refused, the router
+  answering 500 and the export and llms jobs exiting 14, until it is rebuilt.
+  A node's markdown body, `/llms-full.txt` and the static export are made of
+  the bytes the level was judged from, read once, so a file replaced between
+  the judgement and a second open of its path cannot be served. A search with
+  no term answers empty before the tree is read. `showcase=false` now also
+  prunes `tests/integration/test_showcase_live_levels.py`, and a test in the
+  template holds every test that imports a pruned module to the prune.
+  **Hand step for existing projects:** run the site-data build, `make site-data`,
+  once after updating to write the record before serving or exporting the site.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

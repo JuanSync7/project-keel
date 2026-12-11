@@ -2,7 +2,7 @@
 title: Integration — showcase REST API
 kind: tests
 layer: backend
-summary: The FastAPI showcase router serves overview/features/checks/wiki/search over the live repo. Over a scratch project it serves no node outside corpus.served_visibilities, and a config the loader refuses answers 500 on every request, including one that replaces a config whose model was already loaded, so that model is never reused; a document reclassified on disk after the corpus was built, or made unreadable, is answered as unknown by the node route and its body is on no route, though the router's cached model answers.
+summary: The FastAPI showcase router serves overview/features/checks/wiki/search over the live repo. Over a scratch project it serves no node outside corpus.served_visibilities, and a config the loader refuses answers 500 on every request, including one that replaces a config whose model was already loaded, so that model is never reused; a document reclassified on disk after the corpus was built, or made unreadable, is answered as unknown by the node route and its body is on no route, and its title, path and summary are on no route either (search, tree, a served node's refs, llms.txt, overview counts), though the router's cached model answers.
 """
 
 import json
@@ -153,7 +153,8 @@ def _scratch_client(root, nodes):
 
     (root / "wiki").mkdir(exist_ok=True)
     (root / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     scratch = FastAPI()
     scratch.include_router(build_showcase_router(str(root)))
@@ -321,7 +322,8 @@ def test_a_refused_served_level_serves_nothing(tmp_path):
 
     (tmp_path / "wiki").mkdir(exist_ok=True)
     (tmp_path / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     scratch = FastAPI()
     scratch.include_router(build_showcase_router(str(tmp_path)))
@@ -330,7 +332,7 @@ def test_a_refused_served_level_serves_nothing(tmp_path):
 
 
 def test_a_refused_config_after_a_served_one_leaves_no_model_to_reuse(tmp_path):
-    """The router caches its model by the watched files' mtimes. A config
+    """The router caches its model by the watched files' content. A config
     that serves the confidential doc loads, then one the loader refuses
     replaces it: every request after answers 500, the second one included,
     so the model loaded under the earlier config is never reused."""
@@ -343,7 +345,8 @@ def test_a_refused_config_after_a_served_one_leaves_no_model_to_reuse(tmp_path):
     nodes, _hidden = _visibility_tree(tmp_path, served=every)
     (tmp_path / "wiki").mkdir(exist_ok=True)
     (tmp_path / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     scratch = FastAPI()
     scratch.include_router(build_showcase_router(str(tmp_path)))
@@ -382,3 +385,72 @@ def test_a_doc_reclassified_after_the_build_is_not_served(tmp_path, how):
         assert r.status_code == 404, node_id
     for page in ("/llms-full.txt", "/llms.txt"):
         assert _CODEWORD not in scratch.get(page).text, page
+
+
+def _every_route_text(client):
+    """Each route that returns a title, path, summary or link of a corpus
+    node, as the text it answers: the search, the tree, the neighbours the
+    anchor names, llms.txt and llms-full.txt."""
+    pages = {
+        "search by title": client.get("/api/search", params={"q": "pubguide"}),
+        "search by summary": client.get("/api/search", params={"q": CODEWORD_QUERY}),
+        "tree": client.get("/api/wiki/tree"),
+        "anchor node": client.get("/api/wiki/node", params={"id": "anchor"}),
+        "llms.txt": client.get("/llms.txt"),
+        "llms-full.txt": client.get("/llms-full.txt"),
+    }
+    for name, r in pages.items():
+        assert r.status_code == 200, name
+    return {name: r.text for name, r in pages.items()}
+
+
+CODEWORD_QUERY = "codeword zebra"
+
+
+@pytest.mark.parametrize("how", reclassify.HOWS)
+def test_a_doc_reclassified_after_the_build_is_named_by_no_route(tmp_path, how):
+    """The corpus says `docs/pubguide.md` is public and the anchor doc links
+    to it; the file then states a stricter level, or none that can be read.
+    The cached model is the one answering, yet no route that returns a
+    title, path, summary or link of a corpus node names the guide or its
+    section, and the overview counts it no more: the level is asked of the
+    file on every read, by every accessor, not by the node route alone."""
+    nodes = reclassify.anchored_project(tmp_path, _CODEWORD)
+    scratch = _scratch_client(tmp_path, nodes)
+    before = _every_route_text(scratch)
+    for name in ("search by title", "search by summary", "tree", "anchor node"):
+        assert "pubguide" in before[name].lower(), name  # the probe can see it
+    assert scratch.get("/api/overview").json()["stats"]["docs"] == 2
+    reclassify.reclassify(tmp_path / reclassify.GUIDE, how)
+    for name, text in _every_route_text(scratch).items():
+        assert "pubguide" not in text.lower(), name
+        assert _CODEWORD not in text, name
+    overview = scratch.get("/api/overview").json()["stats"]
+    assert (overview["docs"], overview["sections"]) == (1, 0)
+    anchor = scratch.get("/api/wiki/node", params={"id": "anchor"}).json()
+    assert (anchor["related"], anchor["children"]) == ([], [])
+
+
+def test_a_level_rewritten_with_the_same_size_and_mtime_is_read_again(tmp_path):
+    """The model keeps each file's level until the file changes. A writer that
+    rewrites `public` as `secret`, a word of the same length outside the
+    vocabulary, and sets the old modification time back leaves the size and
+    mtime as they were; the change time still moves, so the level is read
+    again and the node is named by no route."""
+    import os
+
+    nodes = reclassify.anchored_project(tmp_path, _CODEWORD)
+    scratch = _scratch_client(tmp_path, nodes)
+    assert "pubguide" in scratch.get("/api/search", params={"q": "pubguide"}).text
+    guide = tmp_path / reclassify.GUIDE
+    seen = guide.stat()
+    guide.write_text(
+        guide.read_text(encoding="utf-8").replace(
+            "visibility: public\n", "visibility: secret\n"
+        ),
+        encoding="utf-8",
+    )
+    os.utime(guide, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+    assert guide.stat().st_size == seen.st_size
+    assert guide.stat().st_mtime_ns == seen.st_mtime_ns
+    assert "pubguide" not in scratch.get("/api/search", params={"q": "pubguide"}).text

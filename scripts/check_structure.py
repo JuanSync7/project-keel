@@ -234,6 +234,7 @@ from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's reader
     read_readme,
     readme_chain,
     readmes_upward,
+    served_chain,
     split_frontmatter,
 )
 
@@ -892,14 +893,20 @@ def sorted_walk(root):
 
 
 def walked_paths(root):
-    """{real path: every path sorted_walk reaches it by, in walk order} for
-    every file under *root*: the paths served_chain ranks one real file by."""
-    walked = {}
-    for dirpath, _, filenames in sorted_walk(root):
-        for f in filenames:
-            full = os.path.join(dirpath, f)
-            walked.setdefault(os.path.realpath(full), []).append(full)
-    return walked
+    """{real path: every path the walk of *root* reaches it by, in walk order}
+    for every file under *root*: the paths served_chain ranks one real file by.
+    The walk is corpus_level.chain_walk with the directories the checkout
+    leaves out, the one a live reader of the chain makes with the set the
+    corpus records of it."""
+    return corpus_level.chain_walk(root, left_out_dirs(root))
+
+
+def left_out_dirs(root):
+    """The real paths of the directories the walk of *root* never enters
+    (changed_cache.left_out_trees of the checkout *root* belongs to), which
+    build_corpus records in the corpus it writes. () for a manifest it cannot
+    read, as walk."""
+    return _left_out_dirs(_checkout_of(root))
 
 
 def kept_markdown(walked):
@@ -917,22 +924,6 @@ def kept_markdown(walked):
         if named:
             kept[real] = named[0]
     return kept
-
-
-def served_chain(path, root, walked):
-    """The README.md paths a file at *path* is served by: readme_chain of
-    every path in *walked* (walked_paths of *root*) to the same real file,
-    and of *path* itself, in walk order, each once. Each readme_chain holds
-    the real file's own chain too, so the strictest level on this chain is
-    the strictest of every chain that reaches the file: no directory name,
-    and so no sort order, decides which chain is left out. build_corpus
-    ranks a node by it and check_A judges the file by it."""
-    chain = []
-    for reached in walked.get(os.path.realpath(path), []) + [path]:
-        for readme in readme_chain(reached, root):
-            if readme not in chain:
-                chain.append(readme)
-    return chain
 
 
 def _relative_chain(path):
@@ -986,6 +977,7 @@ def check_A():
     seen_ids = {}
     seen_real = set()  # dedupe a file reached by a link and by its target
     doc_count = 0
+    file_count = 0
     # A file is judged at the path build_corpus keeps for it, by served_chain:
     # the node and the chain the corpus serves.
     walked = walked_paths(ROOT)
@@ -997,6 +989,7 @@ def check_A():
     judged = []  # the served path of every governed file, in walk order
     stated = {}  # the served path -> the visibility its frontmatter states
     for dirpath, _, filenames in sorted_walk(ROOT):
+        file_count += len(filenames)
         top = rel(dirpath).split(os.sep)[0]
         for f in filenames:
             if not f.endswith((".md", ".md.jinja")):
@@ -1035,7 +1028,7 @@ def check_A():
 
     # With no walked files there is no document population to judge; callers
     # such as audit_project report that empty scan separately.
-    if walked and os.path.isdir(os.path.join(ROOT, "docs")) and doc_count == 0:
+    if file_count and os.path.isdir(os.path.join(ROOT, "docs")) and doc_count == 0:
         err(
             "docs/:1: form check judged zero kind: doc documents; allowed form values: %s"
             % ", ".join(sorted(FORMS))
