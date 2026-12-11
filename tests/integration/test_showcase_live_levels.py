@@ -30,6 +30,7 @@ sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import build_corpus  # noqa: E402
+import build_llms_txt  # noqa: E402
 import export_showcase_static  # noqa: E402
 from showcase_api import build_showcase_router  # noqa: E402
 
@@ -381,8 +382,9 @@ def test_the_build_records_the_trees_it_left_out_and_the_view_walks_the_same(
         "repeat",
     ],
 )
+@pytest.mark.parametrize("surface", ["router", "static", "llms"])
 def test_a_corpus_that_does_not_record_what_its_build_left_out_serves_nothing(
-    tmp_path, record
+    tmp_path, record, surface
 ):
     """The recorded set is what makes the live walk the build's walk. A corpus
     with nodes whose record is absent (one built before the record existed) or
@@ -404,16 +406,28 @@ def test_a_corpus_that_does_not_record_what_its_build_left_out_serves_nothing(
     path.write_text(json.dumps(corpus), encoding="utf-8")
     with pytest.raises(config_loader.ConfigUnreadable, match=r"corpus\.json.*rebuild"):
         load_showcase(str(root), served_visibilities={"public", "internal"})
-    client = _client(root)
-    for route in ("/api/wiki/tree", "/api/overview", "/llms.txt"):
-        assert client.get(route).status_code == 500, route
-    out = root / "export"
-    assert (
-        export_showcase_static.main(["--root", str(root), "--out-dir", str(out)]) != 0
-    )
-    assert not out.exists()
+    if surface == "router":
+        client = _client(root)
+        for route in ("/api/wiki/tree", "/api/overview", "/llms.txt"):
+            assert client.get(route).status_code == 500, route
+    else:
+        job = {"static": export_showcase_static, "llms": build_llms_txt}[surface]
+        out = root / job.__name__
+        before = {
+            p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()
+        }
+        assert job.main(["--root", str(root), "--out-dir", str(out)]) == 14
+        assert not out.exists()
+        assert {
+            p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()
+        } == before
     path.write_text(good, encoding="utf-8")
-    assert client.get("/api/wiki/tree").status_code == 200
+    if surface == "router":
+        assert client.get("/api/wiki/tree").status_code == 200
+    else:
+        assert load_showcase(
+            str(root), served_visibilities={"public", "internal"}
+        ).node(GUIDE_ID)
 
 
 def test_every_node_of_this_repos_corpus_has_the_chain_the_build_ranked_it_by():
@@ -458,7 +472,7 @@ def test_every_node_of_this_repos_corpus_has_the_chain_the_build_ranked_it_by():
         assert not unserved, (level, unserved[:5])
 
 
-@pytest.mark.parametrize("surface", ["markdown", "llms-full"])
+@pytest.mark.parametrize("surface", ["markdown", "llms-full", "static"])
 def test_a_body_is_the_bytes_that_were_judged_never_a_second_read_of_the_path(
     tmp_path, monkeypatch, surface
 ):
@@ -469,17 +483,30 @@ def test_a_body_is_the_bytes_that_were_judged_never_a_second_read_of_the_path(
     replacement; the next request judges the replacement and serves nothing."""
     from scripts import config_loader
 
-    from backend.showcase import load_showcase
+    from backend.showcase import Showcase, load_showcase
 
     root = _project(tmp_path)
     sc = load_showcase(str(root), served_visibilities={"public", "internal"})
     guide = root / GUIDE
     real = config_loader.is_served_now
     swapped = []
+    armed = surface != "static"
+
+    # Metadata is exported before bodies; arm at the public node accessor so
+    # the replacement tests the snapshot shared by node detail and markdown.
+    real_node = Showcase.node
+
+    def exporting_node(self, node_id):
+        nonlocal armed
+        armed = True
+        return real_node(self, node_id)
+
+    if surface == "static":
+        monkeypatch.setattr(Showcase, "node", exporting_node)
 
     def judging(node, served, stated):
         result = real(node, served, stated)
-        if node["node_id"] == GUIDE_ID and result and not swapped:
+        if armed and node["node_id"] == GUIDE_ID and result and not swapped:
             swapped.append(1)
             guide.write_text(
                 guide.read_text(encoding="utf-8")
@@ -490,7 +517,24 @@ def test_a_body_is_the_bytes_that_were_judged_never_a_second_read_of_the_path(
         return result
 
     monkeypatch.setattr(config_loader, "is_served_now", judging)
-    ask = (lambda: sc.markdown(GUIDE_ID)) if surface == "markdown" else sc.llms_full
+
+    def exported():
+        out = root / "export"
+        assert (
+            export_showcase_static.main(["--root", str(root), "--out-dir", str(out)])
+            == 0
+        )
+        nodes = json.loads((out / "api/wiki/nodes.json").read_text(encoding="utf-8"))
+        assert "CODEWORD-HIDDEN" not in "\n".join(
+            (out / name).read_text(encoding="utf-8") for name in EXPORTED
+        )
+        return "\n".join(node["markdown"] for node in nodes.values())
+
+    ask = {
+        "markdown": lambda: sc.markdown(GUIDE_ID),
+        "llms-full": sc.llms_full,
+        "static": exported,
+    }[surface]
     body = ask()
     assert swapped, "the guide was never judged served: the probe is vacuous"
     assert _CODEWORD in body
