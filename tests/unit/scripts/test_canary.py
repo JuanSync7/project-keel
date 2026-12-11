@@ -634,3 +634,24 @@ def test_a_cleanup_entry_that_is_a_link_inside_the_scratch_root_is_refused_not_f
     code = canary.main(["--path", "fresh"], runner=_runner())
     assert kept.read_bytes() == b"a failed project kept for reading"
     assert code == ExitCode.CONFIG
+
+
+def test_an_answers_output_that_is_a_link_to_a_sibling_project_is_refused_not_truncated(
+    root, capsys
+):
+    """The old run directory is removed before the answers file is written, so a
+    destination saved as the link's resolved target would be opened for writing
+    after the link is gone: it must be the entry the run owns, and a link there
+    is refused."""
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "all-fresh").mkdir(parents=True)
+    (scratch / "kept-project").mkdir()
+    kept = scratch / "kept-project" / "answers.yml"
+    kept.write_bytes(b"a failed project kept for reading")
+    (scratch / "all-fresh" / "alpha.yml").symlink_to("../kept-project/answers.yml")
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    err = capsys.readouterr().err
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert code == ExitCode.CONFIG
+    assert "alpha.yml" in err
