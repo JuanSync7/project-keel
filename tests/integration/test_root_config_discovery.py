@@ -647,16 +647,91 @@ _PLAN_SCRIPT = (
     + "load(args.root)\nplan()\n"
 )
 _PLAN_SITE = "scripts/cli.py:plan"
+_PLAN_EXCUSES = {
+    _PLAN_SITE: {"reason": "the root arrives at run time", "sites": 1},
+    "scripts/cli.py:<module>": {"reason": "plan returns a lambda", "sites": 1},
+}
+
+
+@pytest.mark.parametrize("sites", [1, 3])
+def test_an_excuse_count_must_match_in_both_directions(tmp_path, sites):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _PLAN_SCRIPT.replace(
+            "return lambda state: load(state)",
+            "return lambda state: (load(state), load(state))",
+        ),
+    )
+    excuses = {
+        **_PLAN_EXCUSES,
+        _PLAN_SITE: {"reason": "the root arrives at run time", "sites": sites},
+    }
+    with pytest.raises(
+        AssertionError, match=r"scripts/cli\.py:plan.*found 2.*excused %d" % sites
+    ):
+        root_config_cli.derive(tmp_path, ["scripts/"], excuses)
+
+
+def test_live_discovery_uses_every_counted_excuse_and_covers_both_launchers():
+    import root_config_cli
+    import source_tree
+
+    excuses = root_config_cli.excused_sites(_ROOT)
+    found = root_config_cli.derive(
+        _ROOT, source_tree.import_layers(_ROOT)["search_roots"], excuses
+    )
+    assert {"launch.py", "long_scripts.py"} <= found.scripts
+    assert found.excused == excuses
+
+
+def test_two_successive_unfollowed_calls_are_refused(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root):\n    config_loader.read(root)\n"
+        + "def deferred(root):\n    return lambda: load(root)\n"
+        + "run = lambda: deferred(args.root)()\nrun()\nload(args.root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:11:.*unfollowable"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+@pytest.mark.parametrize(
+    "body, line",
+    [
+        ("factory()()\n", 7),
+        ("run = lambda: 1\nrun()\n", 8),
+        ("def factory():\n    return lambda: 1\nfactory()\n", 9),
+        (
+            "def factory():\n    def inner():\n        return 1\n"
+            "    return inner\nalias = factory\nalias()\n",
+            12,
+        ),
+    ],
+)
+def test_unfollowable_callable_grammar_is_refused_without_a_known_reader(
+    tmp_path, body, line
+):
+    import root_config_cli
+
+    _script(tmp_path, _DECLARATION + body)
+    with pytest.raises(
+        AssertionError, match=r"scripts/cli\.py:%d:.*unfollowable" % line
+    ):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
 
 
 def test_an_excused_site_passes_and_is_reported_as_excused(tmp_path):
     import root_config_cli
 
     _script(tmp_path, _PLAN_SCRIPT)
-    reason = "the root travels in the run's state dictionary"
-    found = root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: reason})
+    found = root_config_cli.derive(tmp_path, ["scripts/"], _PLAN_EXCUSES)
     assert found.scripts == {"cli.py"}
-    assert found.excused == {_PLAN_SITE: reason}
+    assert found.excused == _PLAN_EXCUSES
 
 
 def test_an_excuse_for_a_site_nothing_refuses_is_stale(tmp_path):
@@ -664,7 +739,7 @@ def test_an_excuse_for_a_site_nothing_refuses_is_stale(tmp_path):
 
     _script(tmp_path, _DECLARATION + "config_loader.read(args.root)\n")
     with pytest.raises(AssertionError, match=r"scripts/cli\.py:plan.*stale"):
-        root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: "a reason"})
+        root_config_cli.derive(tmp_path, ["scripts/"], _PLAN_EXCUSES)
 
 
 @pytest.mark.parametrize("reason", ["", "   ", None])
@@ -673,7 +748,9 @@ def test_an_excuse_with_a_blank_reason_fails(tmp_path, reason):
 
     _script(tmp_path, _PLAN_SCRIPT)
     with pytest.raises(AssertionError, match=r"scripts/cli\.py:plan.*needs a reason"):
-        root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: reason})
+        root_config_cli.derive(
+            tmp_path, ["scripts/"], {_PLAN_SITE: {"reason": reason, "sites": 1}}
+        )
 
 
 def test_an_excuse_covers_only_the_scope_it_names(tmp_path):
@@ -681,7 +758,7 @@ def test_an_excuse_covers_only_the_scope_it_names(tmp_path):
 
     _script(tmp_path, _PLAN_SCRIPT.replace("plan", "other"))
     with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
-        root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: "a reason"})
+        root_config_cli.derive(tmp_path, ["scripts/"], _PLAN_EXCUSES)
 
 
 @pytest.mark.parametrize(

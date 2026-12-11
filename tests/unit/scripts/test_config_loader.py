@@ -968,6 +968,47 @@ def test_a_seconds_limit_at_timeout_max_is_kept(path, value):
     assert got == {path: value}
 
 
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "old reason",
+        {"reason": "", "sites": 1},
+        {"reason": "   ", "sites": 1},
+        {"reason": "a reason"},
+        {"reason": "a reason", "sites": 0},
+        {"reason": "a reason", "sites": -1},
+        {"reason": "a reason", "sites": True},
+        {"reason": "a reason", "sites": "1"},
+        {"reason": "a reason", "sites": 1, "extra": 1},
+    ],
+)
+def test_root_config_excuses_require_a_reason_and_positive_site_count(entry):
+    path = ("tests", "root_config", "excused")
+    with pytest.raises(WrongValue, match=r"tests\.root_config\.excused"):
+        resolve(
+            _nested(path, {"scripts/cli.py:plan": entry}),
+            config_loader.rows(path),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+@pytest.mark.parametrize(
+    "value", [{}, {"scripts/cli.py:plan": {"reason": "why", "sites": 2}}]
+)
+def test_root_config_excuses_accept_counted_entries_and_the_empty_map(value):
+    path = ("tests", "root_config", "excused")
+    got = resolve(
+        _nested(path, value),
+        config_loader.rows(path),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    )
+    assert got[path] == value
+
+
 def test_a_refused_map_names_each_entry_it_refuses():
     path = ("models", "timeout_seconds")
     with pytest.raises(WrongValue) as exc:
