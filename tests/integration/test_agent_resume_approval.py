@@ -209,6 +209,9 @@ def _save_refactor_run(root, chunks, model):
     identity = {
         "root": str(root),
         "practice": _PRACTICE,
+        # The scratch project has no config/practices.json row for the practice,
+        # which digests as the canonical JSON `null`.
+        "practice definition": hashlib.sha256(b"null").hexdigest(),
         "gate": "verify",
         "max_nodes": chunks,
         "execute": True,

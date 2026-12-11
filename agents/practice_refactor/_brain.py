@@ -2,11 +2,12 @@
 title: Practice refactor brain
 layer: backend
 public_api: no
-summary: Plan: walk the corpus KG -> gate a green baseline -> (propose -> apply+gate+rollback) one chunk per step; on a durable Runtime. An execute run needs its approved count of model calls: every call goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved run is continued only by the request that made it: the snapshot records the root, practice, gate, chunk bound and execute flag, and a resume under any other raises runtimes.ResumeRefused naming the field before any step, in either runtime. Every tool child runs through scripts/resource_limits.py run_tool, held to the refactored root's config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`, the root whose make_targets gate keys the gate runner it starts reads, so the time limit is checked against that runner's own limit: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. The walk and proposal use the served levels of the checkout whose corpus is read. The walk keeps a chunk only when config_loader.is_served keeps its corpus node and config_loader.is_served_now keeps the level its file states on disk now (scripts/corpus_level.py stated_now), and the propose step asks that level again, so a file reclassified after the corpus was built, or one whose level cannot be read, never reaches a prompt. refactor is given a root or a corpus, never both, and scripts/corpus_level.py checkout derives the other before any step (this checkout when neither; a relative path is the caller's directory's), raising NotACheckout for both, for an empty root, for a corpus that is not some checkout's wiki/corpus.json, or for a corpus that does not exist; the walk hands query_corpus that root alone as `--root`, so it reads the root's own corpus; a walk query_corpus refuses raises WalkRefused, a RuntimeError carrying report()'s three parts, before the baseline gate or any model call. The apply doer recovers interrupted targets before the next spec; recovered paths are logged, and journal_conflict or lock_busy stops the loop for inspection or retry. Blank, non-JSON, too deeply nested or wrong-shaped walk, baseline and apply reports raise the shared scripts/tool_reports.py ToolReportUnreadable, before baseline, proposal or the next chunk respectively; readable nonzero baseline and apply reports keep their verdicts.
+summary: Plan: walk the corpus KG -> gate a green baseline -> (propose -> apply+gate+rollback) one chunk per step; on a durable Runtime. An execute run needs its approved count of model calls: every call goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved run is continued only by the request that made it: the snapshot records the root, practice, a SHA-256 digest of the practice's config/practices.json definition as resolved at the start (field `practice definition`), gate, chunk bound and execute flag, and a resume under any other raises runtimes.ResumeRefused naming the field before any step, in either runtime. Every tool child runs through scripts/resource_limits.py run_tool, held to the refactored root's config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`, the root whose make_targets gate keys the gate runner it starts reads, so the time limit is checked against that runner's own limit: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. The walk and proposal use the served levels of the checkout whose corpus is read. The walk keeps a chunk only when config_loader.is_served keeps its corpus node and config_loader.is_served_now keeps the level its file states on disk now (scripts/corpus_level.py stated_now), and the propose step asks that level again, so a file reclassified after the corpus was built, or one whose level cannot be read, never reaches a prompt. refactor is given a root or a corpus, never both, and scripts/corpus_level.py checkout derives the other before any step (this checkout when neither; a relative path is the caller's directory's), raising NotACheckout for both, for an empty root, for a corpus that is not some checkout's wiki/corpus.json, or for a corpus that does not exist; the walk hands query_corpus that root alone as `--root`, so it reads the root's own corpus; a walk query_corpus refuses raises WalkRefused, a RuntimeError carrying report()'s three parts, before the baseline gate or any model call. The apply doer recovers interrupted targets before the next spec; recovered paths are logged, and journal_conflict or lock_busy stops the loop for inspection or retry. Blank, non-JSON, too deeply nested or wrong-shaped walk, baseline and apply reports raise the shared scripts/tool_reports.py ToolReportUnreadable, before baseline, proposal or the next chunk respectively; readable nonzero baseline and apply reports keep their verdicts.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -120,6 +121,15 @@ def _load_practice(corpus_root, practice):
         if row.get("id") == practice:
             return row
     return None
+
+
+def _definition_digest(pdef):
+    """SHA-256 of the canonical JSON of a practice's registry row (None, a
+    practice the registry does not hold, digests as JSON null), so a changed
+    definition, or one added or removed since the run began, is a different
+    digest."""
+    canonical = json.dumps(pdef, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _practice_query(practice, pdef):
@@ -493,8 +503,9 @@ def refactor(
     that count, so the call past it raises ``models.CallCapReached``. A saved
     run is resumed only on the same model and with no more chunks left than
     that count; otherwise ``models.RunNotApproved`` is raised before any step.
-    It is resumed only by the request that made it (the root, ``practice``,
-    ``gate``, ``max_nodes`` and ``execute``); under another,
+    It is resumed only by the request that made it (the root, ``practice``, a
+    digest of that practice's ``config/practices.json`` definition, ``gate``,
+    ``max_nodes`` and ``execute``); under another,
     ``runtimes.ResumeRefused`` names the differing field before any step and
     the snapshot is kept.
 
@@ -526,9 +537,14 @@ def refactor(
         "execute": execute,
     }
     # The request a snapshot is resumed for: a resume under another is refused.
+    # The walk caches the practice's definition in the snapshot, so the id alone
+    # would let a resume continue under text config/practices.json no longer
+    # holds; its digest, resolved now, binds the resume to the text the run began
+    # with. The tree's own state is not bound: the run's edits change it.
     identity = {
         "root": root,
         "practice": practice,
+        "practice definition": _definition_digest(_load_practice(root, practice)),
         "gate": gate,
         "max_nodes": max_nodes,
         "execute": execute,
