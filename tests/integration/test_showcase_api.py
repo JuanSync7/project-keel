@@ -2,7 +2,7 @@
 title: Integration — showcase REST API
 kind: tests
 layer: backend
-summary: The FastAPI showcase router serves overview/features/checks/wiki/search over the live repo. Over a scratch project it serves no node outside corpus.served_visibilities, and a config the loader refuses answers 500 on every request, including one that replaces a config whose model was already loaded, so that model is never reused; a document reclassified on disk after the corpus was built, or made unreadable, is answered as unknown by the node route and its body is on no route, though the router's cached model answers.
+summary: The FastAPI showcase router serves overview/features/checks/wiki/search over the live repo. Over a scratch project it serves no node outside corpus.served_visibilities, and a config the loader refuses answers 500 on every request, including one that replaces a config whose model was already loaded, so that model is never reused; a document reclassified on disk after the corpus was built, or made unreadable, is answered as unknown by the node route and its body is on no route, and its title, path and summary are on no route either (search, tree, a served node's refs, llms.txt, overview counts), though the router's cached model answers.
 """
 
 import json
@@ -382,3 +382,66 @@ def test_a_doc_reclassified_after_the_build_is_not_served(tmp_path, how):
         assert r.status_code == 404, node_id
     for page in ("/llms-full.txt", "/llms.txt"):
         assert _CODEWORD not in scratch.get(page).text, page
+
+
+def _anchored_project(root):
+    """public_project plus `notes/anchor.md`, a public doc beside no README of the guide's directory, whose corpus row
+    links to, and is the parent of, the guide's node: the refs a served node
+    carries to a node that is reclassified later."""
+    (root / "notes").mkdir(parents=True, exist_ok=True)
+    (root / "notes" / "anchor.md").write_text(
+        "---\ntitle: Anchor\nkind: guide\nsummary: About the anchor.\n"
+        "id: anchor\nowner: alice\nvisibility: public\n---\n# Anchor\n",
+        encoding="utf-8",
+    )
+    nodes = reclassify.public_project(root, _CODEWORD)
+    anchor = next(n for n in nodes if n["node_id"] == "anchor")
+    anchor["links"] = [{"to": "pubguide", "kind": "mentions"}]
+    anchor["children"] = ["pubguide"]
+    guide = next(n for n in nodes if n["node_id"] == "pubguide")
+    guide["parent"] = "anchor"
+    return nodes
+
+
+def _every_route_text(client):
+    """Each route that returns a title, path, summary or link of a corpus
+    node, as the text it answers: the search, the tree, the neighbours the
+    anchor names, llms.txt and llms-full.txt."""
+    pages = {
+        "search by title": client.get("/api/search", params={"q": "pubguide"}),
+        "search by summary": client.get("/api/search", params={"q": CODEWORD_QUERY}),
+        "tree": client.get("/api/wiki/tree"),
+        "anchor node": client.get("/api/wiki/node", params={"id": "anchor"}),
+        "llms.txt": client.get("/llms.txt"),
+        "llms-full.txt": client.get("/llms-full.txt"),
+    }
+    for name, r in pages.items():
+        assert r.status_code == 200, name
+    return {name: r.text for name, r in pages.items()}
+
+
+CODEWORD_QUERY = "codeword zebra"
+
+
+@pytest.mark.parametrize("how", reclassify.HOWS)
+def test_a_doc_reclassified_after_the_build_is_named_by_no_route(tmp_path, how):
+    """The corpus says `docs/pubguide.md` is public and the anchor doc links
+    to it; the file then states a stricter level, or none that can be read.
+    The cached model is the one answering, yet no route that returns a
+    title, path, summary or link of a corpus node names the guide or its
+    section, and the overview counts it no more: the level is asked of the
+    file on every read, by every accessor, not by the node route alone."""
+    nodes = _anchored_project(tmp_path)
+    scratch = _scratch_client(tmp_path, nodes)
+    before = _every_route_text(scratch)
+    for name in ("search by title", "search by summary", "tree", "anchor node"):
+        assert "pubguide" in before[name].lower(), name  # the probe can see it
+    assert scratch.get("/api/overview").json()["stats"]["docs"] == 2
+    reclassify.reclassify(tmp_path / reclassify.GUIDE, how)
+    for name, text in _every_route_text(scratch).items():
+        assert "pubguide" not in text.lower(), name
+        assert _CODEWORD not in text, name
+    overview = scratch.get("/api/overview").json()["stats"]
+    assert (overview["docs"], overview["sections"]) == (1, 0)
+    anchor = scratch.get("/api/wiki/node", params={"id": "anchor"}).json()
+    assert (anchor["related"], anchor["children"]) == ([], [])
