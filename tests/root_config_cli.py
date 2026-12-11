@@ -2,7 +2,7 @@
 title: Test helper — discover scripts whose parsed checkout reaches the config loader
 kind: tests
 layer: n/a
-summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read. Unresolved loader roots fail with file and line; coverage comparisons refuse missing, stale and empty cases.
+summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read, merging every assignment before a use. A loader root it cannot resolve fails with file and line: an expression it does not model, an expanded call to a helper, a reader helper called from a class, lambda or nested def when no other path reads the root, and a binding by augmented assignment, loop, with or walrus. Coverage comparisons refuse missing, stale and empty cases.
 """
 
 import ast
@@ -15,6 +15,7 @@ _ROOT = "parsed root"
 _NAMESPACE = "parsed arguments"
 _FIXED = "fixed value"
 _UNKNOWN = "unresolved root"
+_LOADER_MODULE = "config_loader"
 _PATH_CALLS = {
     "str",
     "Path",
@@ -37,6 +38,43 @@ def _dotted(node):
     return ""
 
 
+def _unmodeled(target):
+    """An expression no walk resolves, standing for a binding it does not model."""
+    return ast.Name(id="<unmodeled binding>", ctx=ast.Load(), lineno=target.lineno)
+
+
+def _names(target):
+    if isinstance(target, (ast.Tuple, ast.List)):
+        for part in target.elts:
+            yield from _names(part)
+    elif isinstance(target, ast.Starred):
+        yield from _names(target.value)
+    else:
+        yield target
+
+
+def _other_targets(item):
+    """Targets a statement binds other than by plain or annotated assignment."""
+    if isinstance(item, ast.AugAssign):
+        return [item.target]
+    if isinstance(item, (ast.For, ast.AsyncFor)):
+        return list(_names(item.target))
+    if isinstance(item, ast.NamedExpr):
+        return [item.target]
+    if isinstance(item, ast.withitem) and item.optional_vars is not None:
+        return list(_names(item.optional_vars))
+    return []
+
+
+def _literal_arguments(call):
+    """True when every argument of *call* is built from constants alone."""
+    return all(
+        isinstance(node, (ast.Constant, ast.Load))
+        for expression in call.args + [kw.value for kw in call.keywords]
+        for node in ast.walk(expression)
+    )
+
+
 def _merge(values):
     if _UNKNOWN in values:
         return _UNKNOWN
@@ -55,6 +93,7 @@ class _Discovery:
         self.scopes = {}
         self.edges = {}
         self.readers = set()
+        self.unfollowed = []
         self.destinations = {"root"}
 
     def scope(self, key):
@@ -84,16 +123,18 @@ class _Discovery:
         # Fixture trees need no copy of the loader: its import is the terminal
         # operation being recognized, rather than code to execute or inspect.
         for item in list(st.scope_nodes(tree)) + list(st.scope_nodes(node)):
+            # The loader is named by its last dotted component, so a package
+            # prefix or a relative import does not hide it.
             if isinstance(item, ast.Import):
                 for alias in item.names:
-                    if alias.name in {"config_loader", "scripts.config_loader"}:
+                    if alias.name.split(".")[-1] == _LOADER_MODULE:
                         imports[alias.asname or alias.name] = (_LOADER[0], None)
-            if isinstance(item, ast.ImportFrom) and item.module in {
-                "config_loader",
-                "scripts.config_loader",
-            }:
+            if isinstance(item, ast.ImportFrom):
                 for alias in item.names:
-                    imports[alias.asname or alias.name] = (_LOADER[0], alias.name)
+                    if (item.module or "").split(".")[-1] == _LOADER_MODULE:
+                        imports[alias.asname or alias.name] = (_LOADER[0], alias.name)
+                    elif alias.name == _LOADER_MODULE:
+                        imports[alias.asname or alias.name] = (_LOADER[0], None)
         assignments = []
         nodes = list(st.scope_nodes(node))
         for item in nodes:
@@ -101,6 +142,12 @@ class _Discovery:
                 assignments.extend((target, item.value) for target in item.targets)
             elif isinstance(item, ast.AnnAssign) and item.value is not None:
                 assignments.append((item.target, item.value))
+            else:
+                # A binding the walk does not model must not leave an earlier
+                # assignment of the same name standing as the only one.
+                assignments.extend(
+                    (target, _unmodeled(target)) for target in _other_targets(item)
+                )
         result = (node, imports, assignments, nodes)
         self.scopes[key] = result
         return result
@@ -111,15 +158,18 @@ class _Discovery:
             return None
         assignments = self.scope(key)[2]
         before = expression.lineno if before is None else before
-        for target, value in reversed(assignments):
+        found = []
+        for target, value in assignments:
             if target.lineno >= before:
                 continue
             if _dotted(target) == spelling:
-                return key, value, None
-            if isinstance(target, (ast.Tuple, ast.List)):
+                found.append((key, value, None))
+            elif isinstance(target, (ast.Tuple, ast.List)):
                 for index, part in enumerate(target.elts):
                     if _dotted(part) == spelling:
-                        return key, value, index
+                        found.append((key, value, index))
+        if found:
+            return found
         if key[1]:
             args = self.scope(key)[0].args
             if spelling in {
@@ -135,9 +185,15 @@ class _Discovery:
         if not spelling or token in seen:
             return None
         seen = seen | {token}
-        binding = self.binding(key, expression)
-        if binding is not None and binding[2] is None:
-            return self.symbol(binding[0], binding[1], seen)
+        bindings = self.binding(key, expression)
+        if bindings is not None and all(b[2] is None for b in bindings):
+            found = {self.symbol(b[0], b[1], seen) for b in bindings}
+            if len(found) > 1:
+                raise AssertionError(
+                    "%s:%d: cannot resolve %s, which is bound to different functions"
+                    % (key[0], expression.lineno, spelling)
+                )
+            return found.pop()
         imports = self.scope(key)[1]
         parts = spelling.split(".")
         for size in range(len(parts), 0, -1):
@@ -181,13 +237,20 @@ class _Discovery:
                 key[1] and isinstance(node, ast.FunctionDef)
             ):
                 for child in ast.walk(node):
-                    if (
-                        isinstance(child, ast.Call)
-                        and self.symbol(key, child.func) == _LOADER
-                    ):
+                    if not isinstance(child, ast.Call):
+                        continue
+                    callee = self.symbol(key, child.func)
+                    if callee == _LOADER:
                         raise AssertionError(
                             "%s:%d: cannot resolve config loader root in %s"
                             % (key[0], child.lineno, type(node).__name__)
+                        )
+                    if callee is not None:
+                        # Whether the callee reads the loader is known only
+                        # once every edge is; script() judges these then.
+                        self.graph(callee)
+                        self.unfollowed.append(
+                            (key, child, callee, type(node).__name__)
                         )
             if not isinstance(node, ast.Call):
                 continue
@@ -212,17 +275,20 @@ class _Discovery:
         if token in seen:
             return _UNKNOWN
         seen = seen | {token}
-        binding = self.binding(key, node)
-        if binding is not None:
-            owner, expression, index = binding
-            value = self.value(owner, expression, parameters, seen)
-            if index is not None:
-                return (
-                    value[index]
-                    if isinstance(value, tuple) and index < len(value)
-                    else _UNKNOWN
-                )
-            return value
+        bindings = self.binding(key, node)
+        if bindings is not None:
+            values = []
+            for owner, expression, index in bindings:
+                value = self.value(owner, expression, parameters, seen)
+                if index is not None:
+                    value = (
+                        value[index]
+                        if isinstance(value, tuple) and index < len(value)
+                        else _UNKNOWN
+                    )
+                values.append(value)
+            # Every assignment before the use may be the one that ran.
+            return values[0] if len(values) == 1 else _merge(values)
         if isinstance(node, ast.Constant):
             return _FIXED
         if isinstance(node, ast.Name):
@@ -291,10 +357,28 @@ class _Discovery:
             for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True)
             if default is not None
         )
+        # A starred argument or a keyword expansion supplies names this walk
+        # cannot read, so a parameter it may fill is unresolved, not defaulted.
+        star = next(
+            (i for i, arg in enumerate(call.args) if isinstance(arg, ast.Starred)),
+            None,
+        )
+
+        def past_star(index):
+            return star is not None and index >= star
+
+        expanded = any(kw.arg is None for kw in call.keywords)
+        named = {kw.arg for kw in call.keywords}
         for index, arg in enumerate(positional):
-            expression = self.argument(call, index, arg.arg)
+            expression = (
+                next((kw.value for kw in call.keywords if kw.arg == arg.arg), None)
+                if past_star(index)
+                else self.argument(call, index, arg.arg)
+            )
             if expression is not None:
                 result[arg.arg] = self.value(key, expression, parameters, seen)
+            elif past_star(index) or (expanded and arg.arg not in named):
+                result[arg.arg] = _UNKNOWN
             elif arg.arg in defaults:
                 result[arg.arg] = self.value(
                     (target[0], ""), defaults[arg.arg], {}, seen
@@ -305,6 +389,8 @@ class _Discovery:
             expression = self.argument(call, len(call.args), arg.arg)
             if expression is not None:
                 result[arg.arg] = self.value(key, expression, parameters, seen)
+            elif expanded:
+                result[arg.arg] = _UNKNOWN
             elif arg.arg in defaults:
                 result[arg.arg] = self.value(
                     (target[0], ""), defaults[arg.arg], {}, seen
@@ -383,7 +469,32 @@ class _Discovery:
                 if any(target in self.readers for _call, target in edges)
             )
             changed = len(self.readers) != before
-        return any(self.reads_root(key, {}) for key in entries)
+        if any(self.reads_root(key, {}) for key in entries):
+            return True
+        # Absence is claimed only when no call the walk could not follow might
+        # carry the root: a read found elsewhere stands, a missing one does not.
+        reachable, pending = set(), list(entries)
+        while pending:
+            key = pending.pop()
+            if key not in reachable:
+                reachable.add(key)
+                pending.extend(target for _call, target in self.edges.get(key, ()))
+        for key, call, callee, kind in self.unfollowed:
+            # Names in a class, lambda or nested def are not this scope's, so
+            # only literal arguments are judged here, as the callee reads them.
+            if (
+                key in reachable
+                and callee in self.readers
+                and (
+                    not _literal_arguments(call)
+                    or self.reads_root(callee, self.parameters(key, call, callee, {}))
+                )
+            ):
+                raise AssertionError(
+                    "%s:%d: cannot resolve config loader root in %s"
+                    % (key[0], call.lineno, kind)
+                )
+        return False
 
 
 def derive_scripts(root, search_roots):

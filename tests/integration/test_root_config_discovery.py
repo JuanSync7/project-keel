@@ -495,9 +495,7 @@ def test_a_reader_helper_called_from_an_unfollowed_scope_fails_with_file_and_lin
 
     _script(
         tmp_path,
-        _DECLARATION
-        + "def load(root):\n    config_loader.read(root)\n"
-        + caller,
+        _DECLARATION + "def load(root):\n    config_loader.read(root)\n" + caller,
     )
     with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
         root_config_cli.derive_scripts(tmp_path, ["scripts/"])
@@ -539,9 +537,7 @@ def test_a_helper_called_from_a_class_that_reads_no_root_is_not_refused(tmp_path
         "from pkg.scripts import config_loader as cl",
     ],
 )
-def test_a_loader_module_imported_under_any_spelling_is_followed(
-    tmp_path, import_line
-):
+def test_a_loader_module_imported_under_any_spelling_is_followed(tmp_path, import_line):
     import root_config_cli
 
     _script(
@@ -550,3 +546,52 @@ def test_a_loader_module_imported_under_any_spelling_is_followed(
         + "cl.read(args.root)\n",
     )
     assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
+def test_a_read_found_on_a_followed_path_stands_beside_an_unfollowed_reader_call(
+    tmp_path,
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root):\n    config_loader.read(root)\n"
+        + "go = lambda state: load(state)\nload(args.root)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        "for root in ('/a', '/b'):\n    pass\n",
+        "root += '/sub'\n",
+        "with open('x') as root:\n    pass\n",
+        "(root := transform(1))\n",
+    ],
+)
+def test_a_binding_the_walk_does_not_model_fails_with_file_and_line(
+    tmp_path, rebinding
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION + "root = args.root\n" + rebinding + "config_loader.read(root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_positional_after_a_starred_argument_is_unresolved(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(first, root='/fixed'):\n    config_loader.read(root)\n"
+        + "load(*[1], args.root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:8:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])

@@ -1224,6 +1224,7 @@ version rather than a bare commit:
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
 - The assertion-quality gate finds a self-comparison inside a boolean operation: `assert x == x and y == y`, `assert (x == x) or flag` and `assert not (x != x)` now fail as tautologies, as the bare `assert x == x` already did. A test whose only assertion has one of those forms fails the gate; the fix is to assert a value the test computed.
+- The checkout-config discovery helper fails with file and line on four forms it used to resolve silently to "not derived": a root assigned more than once before its use, a starred or `**` call to a helper whose parameter has a default, a reader helper called from a class, lambda or nested def when no followed path reads the root, and the loader imported as `from scripts import config_loader`. The first of those now keeps the parsed root: `root = args.root` then `if root is None: root = os.getcwd()` is derived. A project script written in one of the refused forms fails the discovery test until its read is moved to a form the helper follows.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
