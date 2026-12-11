@@ -663,7 +663,7 @@ def _item_column(text: str, indent: int) -> int:
     return indent + width + (gap if 0 < gap <= _CODE_INDENT else 1)
 
 
-def _opens_item(text: str, interrupts: bool) -> bool:
+def _opens_item(text: str, *, interrupts: bool) -> bool:
     """True when *text* opens a list item. Under a paragraph or a container's
     paragraph (*interrupts*) an empty item, or an ordered one that does not
     start at 1, is plain text instead."""
@@ -733,8 +733,12 @@ def _headings(lines: Sequence[str], start: int) -> dict[int, tuple[int, str, boo
         elif text.startswith(">"):
             paragraph, lazy, item = [], True, None
             continue
-        elif _opens_item(text, interrupts):
-            paragraph, lazy, item = [], bool(text[1:].strip()), _item_column(text, indent)
+        elif _opens_item(text, interrupts=interrupts):
+            paragraph, lazy, item = (
+                [],
+                bool(text[1:].strip()),
+                _item_column(text, indent),
+            )
             continue
         elif lazy:
             continue

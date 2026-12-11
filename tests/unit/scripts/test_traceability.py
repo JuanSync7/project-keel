@@ -1259,7 +1259,9 @@ def test_a_line_right_under_a_field_item_is_its_lazy_continuation(tmp_path, bloc
 
 
 def test_a_criterion_under_an_empty_heading_is_outside_every_requirement(tmp_path):
-    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields() + "\n##\n\n- AC-1: x.\n")
+    _spec(
+        tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields() + "\n##\n\n- AC-1: x.\n"
+    )
     with pytest.raises(tr.TraceError, match="outside any requirement"):
         tr.read_specs(str(tmp_path), _policy(_ROWS))
 
