@@ -12,17 +12,18 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
+sys.path.insert(0, str(_ROOT / "scripts"))
 
 import export_openapi as eo  # noqa: E402
+import optional_import  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
 # The environment cannot run the check: nothing is known about the contract, so a
 # pre-commit hook on an arbitrary host must stay out of the way.
 ENVIRONMENT = [
-    ImportError("No module named 'fastapi'"),
-    ModuleNotFoundError("No module named 'fastapi'"),
-    SyntaxError("invalid syntax (app.py, line 12)"),
+    ModuleNotFoundError("No module named 'fastapi'", name="fastapi"),
+    ModuleNotFoundError("No module named 'pydantic'", name="pydantic"),
 ]
 
 # The environment ran the check and the APP is broken. Every one of these means
@@ -35,6 +36,15 @@ DEFECT = [
     RuntimeError("route registration failed"),
     KeyError("paths"),
     NameError("name 'Thing' is not defined"),
+    # The project's own import graph failed: the check ran, found the app
+    # broken, and must say so (KEEL-IMPORTSKIP-1). None of these is a declared
+    # optional module missing from the host.
+    ImportError("cannot import name 'project_identity' from 'backend'", name="backend"),
+    ImportError("cannot import name 'FastAPI' from 'fastapi'", name="fastapi"),
+    ModuleNotFoundError("No module named 'backend.shared'", name="backend.shared"),
+    ModuleNotFoundError("No module named 'fastapi.nothing'", name="fastapi.nothing"),
+    ModuleNotFoundError("No module named 'fastapi' (mentioned in text only)"),
+    SyntaxError("invalid syntax", ("app.py", 12, 1, "x =", 12, 4)),
 ]
 
 
@@ -82,6 +92,31 @@ def test_check_skips_when_the_environment_cannot_run_it(monkeypatch, capsys, exc
     err = capsys.readouterr().err
     assert rc == 0, err
     assert "skip" in err.lower(), err
+
+
+def test_a_syntax_error_is_a_skip_only_below_the_declared_floor(monkeypatch, capsys):
+    """The documented old pre-commit python3 cannot parse the app; a supported
+    interpreter that cannot is the project's defect."""
+    exc = SyntaxError("invalid syntax", ("app.py", 12, 1, "x =", 12, 4))
+    monkeypatch.setattr(eo, "_spec", _raise(exc))
+    monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 6))
+    assert eo.main(["--check"]) == 0
+    assert "skip" in capsys.readouterr().err.lower()
+    monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 11))
+    assert eo.main(["--check"]) != 0
+    assert "app.py" in capsys.readouterr().err
+
+
+def test_the_failure_names_the_file_the_import_failed_in(monkeypatch, capsys):
+    """An import failure inside the project names the file, so the fix starts
+    there instead of at the skip line."""
+    try:
+        exec(compile("import not_a_real_module_for_the_test", "backend_x.py", "exec"))
+    except ModuleNotFoundError as exc:
+        err = exc
+    monkeypatch.setattr(eo, "_spec", _raise(err))
+    assert eo.main(["--check"]) != 0
+    assert "not_a_real_module_for_the_test" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("exc", ENVIRONMENT, ids=_ids(ENVIRONMENT))

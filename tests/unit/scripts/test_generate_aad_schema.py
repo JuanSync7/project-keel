@@ -20,9 +20,7 @@ pytestmark = pytest.mark.unit
 # The environment cannot run the check: nothing is known about the schema, so a
 # pre-commit hook on an arbitrary host must stay out of the way.
 ENVIRONMENT = [
-    ImportError("No module named 'pydantic'"),
-    ModuleNotFoundError("No module named 'pydantic'"),
-    SyntaxError("future feature annotations is not defined (descriptor.py, line 7)"),
+    ModuleNotFoundError("No module named 'pydantic'", name="pydantic"),
 ]
 
 # The environment ran the check and the MODEL is broken. Every one of these means
@@ -34,6 +32,13 @@ DEFECT = [
     ValueError("invalid field default"),
     RuntimeError("pydantic core panicked"),
     KeyError("title"),
+    # The project's own import graph failed (KEEL-IMPORTSKIP-1): none of these
+    # is the declared optional module missing from the host.
+    ImportError("cannot import name 'AadDescriptor' from 'aad'", name="aad"),
+    ImportError("cannot import name 'BaseModel' from 'pydantic'", name="pydantic"),
+    ModuleNotFoundError("No module named 'aad.router'", name="aad.router"),
+    ModuleNotFoundError("No module named 'pydantic' (mentioned in text only)"),
+    SyntaxError("invalid syntax", ("descriptor.py", 7, 1, "x =", 7, 4)),
 ]
 
 
@@ -87,6 +92,21 @@ def test_write_mode_still_fails_when_deps_are_absent(monkeypatch, tmp_path, exc)
     never silently write nothing."""
     monkeypatch.setattr(gas, "_schema", _raise(exc))
     assert gas.main(["--out", str(tmp_path / "s.json")]) != 0
+
+
+def test_a_syntax_error_is_a_skip_only_below_the_declared_floor(monkeypatch, capsys):
+    """The documented old pre-commit python3 cannot parse the adapter; a
+    supported interpreter that cannot is the project's defect."""
+    import optional_import
+
+    exc = SyntaxError("invalid syntax", ("descriptor.py", 7, 1, "x =", 7, 4))
+    monkeypatch.setattr(gas, "_schema", _raise(exc))
+    monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 6))
+    assert gas.main(["--check"]) == 0
+    assert "skip" in capsys.readouterr().err.lower()
+    monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 11))
+    assert gas.main(["--check"]) != 0
+    assert "descriptor.py" in capsys.readouterr().err
 
 
 # --- the happy paths stay exactly as they were -------------------------------

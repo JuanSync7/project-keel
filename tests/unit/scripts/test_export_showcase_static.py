@@ -7,6 +7,7 @@ summary: scripts/jobs/export_showcase_static.py writes the showcase API and the 
 
 import json
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -195,3 +196,26 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
     assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) == ExitCode.OK
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / "overview.json").is_file()
+
+
+def test_a_showcase_that_fails_to_import_is_a_failure_naming_its_file(
+    tmp_path, monkeypatch, capsys
+):
+    """An ImportError raised inside the showcase domain is the project's own
+    failure (KEEL-IMPORTSKIP-1), not a showcase the project left out."""
+    broken = types.ModuleType("backend.showcase")
+    monkeypatch.setitem(sys.modules, "backend.showcase", broken)
+    rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "load_showcase" in err and "skipped" not in err, err
+
+
+def test_a_project_without_the_showcase_domain_skips_and_says_so(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setitem(sys.modules, "backend.showcase", None)
+    rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    assert rc is ExitCode.OK
+    err = capsys.readouterr().err
+    assert "skipped" in err and "backend.showcase" in err, err

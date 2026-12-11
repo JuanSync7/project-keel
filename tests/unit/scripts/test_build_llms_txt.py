@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -180,3 +181,26 @@ def test_explicit_outside_root(escaped, monkeypatch):
     (root / "config" / "project.json").write_text("{}", encoding="utf-8")
     assert llms.main(["--root", str(root), "--out-dir", str(outside)]) == ExitCode.OK
     assert (outside / "llms-full.txt").is_file()
+
+
+def test_a_showcase_that_fails_to_import_is_a_failure_naming_its_file(
+    tmp_path, monkeypatch, capsys
+):
+    """An ImportError raised inside the showcase domain is the project's own
+    failure (KEEL-IMPORTSKIP-1), not a showcase the project left out."""
+    broken = types.ModuleType("backend.showcase")
+    monkeypatch.setitem(sys.modules, "backend.showcase", broken)
+    rc = llms.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "load_showcase" in err and "skipped" not in err, err
+
+
+def test_a_project_without_the_showcase_domain_skips_and_says_so(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setitem(sys.modules, "backend.showcase", None)
+    rc = llms.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    assert rc is ExitCode.OK
+    err = capsys.readouterr().err
+    assert "skipped" in err and "backend.showcase" in err, err
