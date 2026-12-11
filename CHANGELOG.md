@@ -948,6 +948,18 @@ version rather than a bare commit:
   with the make-errors clause and tests every `make_targets.unattended_vars`
   name; a second plain definition is accepted only when it is itself a sound
   guard.
+- check_M reads every spelling of a ruff ignore from the parsed `pyproject.toml`,
+  not only the `[tool.ruff.lint.per-file-ignores]` table. A per-file ignore
+  written as an inline table, a dotted key, `extend-per-file-ignores` or one of
+  ruff's legacy top-level keys must now be declared in
+  `rulesets.ruff.per_file_ignores` like the table form, and an `ignore` or
+  `extend-ignore` code that reaches a declared `extend_select` family is an
+  error unless a `# practice-ok` sits on its line. A `pyproject.toml` that does
+  not parse is an error. On an interpreter with no TOML reader (the 3.6
+  pre-commit one) check_M judges the table form as before and warns that the
+  other spellings are unverified; `make check` judges them. A project that
+  already carries such an ignore declares it in `config/practices.json` or
+  waives it on its line.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
