@@ -188,3 +188,4 @@ REST for another transport, is a new thin adapter, not a rewrite.
 - `tests/unit/backend/test_showcase.py` — the read model, in-memory (no disk).
 - `tests/integration/test_showcase_repo.py` — `load_showcase` over the real repo.
 - `tests/integration/test_showcase_api.py` — the REST router via `TestClient`.
+- `tests/integration/test_showcase_live_levels.py` — every route and export file stops naming a node whose file or README.md chain now states a level the project does not serve.
