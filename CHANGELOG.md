@@ -938,6 +938,23 @@ version rather than a bare commit:
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
   one-line file by hand. check_I names each `CLAUDE.md` that is still a
   symlink.
+- BREAKING: every requirement in a spec now carries three field lines, and
+  `make trace` exits 2, naming the file, line, requirement and field, for one
+  that lacks any of them (requirement wording follows the owner's rule: EARS
+  sentence, status, rationale; the id and title are the heading, the criteria
+  stay `- AC-<n>:` lines, and the test link stays `@pytest.mark.req`). Below
+  each requirement heading in your `docs/specs/*.md`, add, at the left margin,
+  `- EARS: <sentence>`, `- Status: <word>` and `- Rationale: <text>`. The
+  sentence is one of config/project.json `traceability.ears_patterns`
+  (`The <system> shall <response>`, `When <trigger>, the <system> shall
+  <response>`, `While <state>, the <system> shall <response>`, `If
+  <condition>, then the <system> shall <response>` or `Where <feature>, the
+  <system> shall <response>`), the status is one of `traceability.statuses`
+  (`proposed`, `accepted`, `implemented`, `withdrawn`), and none has a
+  default. `copier update` adds the three keys to the `traceability` block (resolve
+  the hunk if you edited that block) and brings the shipped
+  `docs/specs/example-feature.md` if you did not edit it; a requirement of
+  your own is edited by hand. docs/specs/README.md gives the grammar.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
