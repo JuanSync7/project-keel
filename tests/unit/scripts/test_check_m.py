@@ -397,7 +397,7 @@ def test_without_a_toml_reader_the_other_spellings_are_unverified_not_passed(
     """3.6 pre-commit has no TOML reader: the table form is still judged from
     its lines, and the forms that need a parser come back as one warning that
     names what was not checked, never as silence."""
-    monkeypatch.setattr(cs, "_toml_parser", lambda: None)
+    monkeypatch.setattr(cs, "_toml_reader", lambda: None)
     errs, warns_ = _find_forms(
         _HEAD + '[tool.ruff.lint.per-file-ignores]\n"**/*.py" = ["B904"]\n'
     )

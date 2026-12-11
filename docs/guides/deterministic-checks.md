@@ -217,14 +217,22 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
 - **M. Ruleset parity** — `pyproject.toml` must not silently loosen the lint/type
   policy declared in `config/practices.json` `rulesets`: every ruff
   `extend_select` family is selected, every mypy flag is enforced, no `deferred`
-  (policy-off) family is selected. Reads `pyproject.toml` as text (no `tomllib`
-  on 3.6); multi-line arrays, dotted-key/header forms, `# practice-ok` all handled.
+  (policy-off) family is selected. Reads the selects and flags from `pyproject.toml`
+  as text (3.6-safe); multi-line arrays, dotted-key/header forms, `# practice-ok`
+  all handled. Every ruff ignore is read from the parsed file (`tomllib`, or
+  `tomli` on 3.10), whatever its spelling.
   An absent `pyproject.toml` is an error while `rulesets` is declared, since
   copier never prunes it.
   Also enforces two declarations that would otherwise have no consumer: every ruff
-  `per-file-ignores` pattern must be declared in `rulesets.ruff.per_file_ignores`
-  (one `"**/*.py"` line could otherwise silence a family corpus-wide), and every
-  `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
+  per-file ignore must be declared in `rulesets.ruff.per_file_ignores`
+  (one `"**/*.py"` line could otherwise silence a family corpus-wide) whether it
+  is written as a table, an inline table, a dotted key, `extend-per-file-ignores`
+  or one of ruff's legacy top-level keys; an `ignore` or `extend-ignore` code
+  that reaches a declared `extend_select` family (under it, over it, or `ALL`)
+  is an error unless waived on its line; a pyproject that does not parse is an
+  error; and on an interpreter with no TOML reader (the 3.6 pre-commit one) only
+  the table form is judged and one warning names the spellings left unverified.
+  Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
   the twelve components `--strict` expands to, `warn_unreachable` — or of
   `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module.
   The bound is deliberate and worth knowing: keys outside that set
