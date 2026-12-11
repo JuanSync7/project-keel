@@ -1393,7 +1393,7 @@ def test_a_write_that_fails_leaves_the_earlier_copy_whole(example, monkeypatch):
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(os, "fsync", full)
-    with pytest.raises(OSError):
+    with pytest.raises(copies.CopyRefused, match="No space left"):
         example.sync()
     assert earlier.read_bytes() == b"the earlier copy\n"
     assert not [p for p in example.root.rglob(".atomic-*")]

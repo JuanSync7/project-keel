@@ -1,0 +1,1 @@
+- The gate baseline writer, the index rebuild job, the static showcase export and the playbook copy sync publish each file through `scripts/atomic_write.py`, so a kill or a full disk mid-write leaves the earlier file whole instead of an empty or partial one that a rerun could not read.
