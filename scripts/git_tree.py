@@ -131,7 +131,7 @@ def confined_path(root: str, path: str) -> str:
         raise PathEscape(str(exc)) from exc
 
 
-def confined_entry(root: str, path: str, refuse_link: bool = False) -> str:
+def confined_entry(root: str, path: str, *, refuse_link: bool = False) -> str:
     """Return the directory entry *path* names: its parent resolved and
     confined to root, its last component kept as spelled.
 

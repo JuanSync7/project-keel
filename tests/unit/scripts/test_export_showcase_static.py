@@ -217,4 +217,4 @@ def test_a_write_that_fails_leaves_the_earlier_output_whole(
         code = None
     assert code != ExitCode.OK
     assert earlier.read_bytes() == b"the earlier output\n"
-    assert not [p for p in (tmp_path / "site").rglob(".atomic-*")]
+    assert not list((tmp_path / "site").rglob(".atomic-*"))

@@ -100,8 +100,12 @@ def test_confined_entry_keeps_the_leaf_lexical_and_resolves_its_parent(tmp_path)
     got = git_tree.confined_entry(str(root), "dirlink/alias")
     assert got == str(root / "actual" / "alias")
     assert git_tree.confined_entry(str(root), "alias") == str(root / "alias")
-    assert git_tree.confined_entry(str(root), str(root / "alias")) == str(root / "alias")
-    assert git_tree.confined_entry(str(root), "missing/new") == str(root / "missing/new")
+    assert git_tree.confined_entry(str(root), str(root / "alias")) == str(
+        root / "alias"
+    )
+    assert git_tree.confined_entry(str(root), "missing/new") == str(
+        root / "missing/new"
+    )
 
 
 @pytest.mark.parametrize("spelling", [".", "..", "", "actual/.", "actual/..", "root"])

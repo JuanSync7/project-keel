@@ -1396,4 +1396,4 @@ def test_a_write_that_fails_leaves_the_earlier_copy_whole(example, monkeypatch):
     with pytest.raises(copies.CopyRefused, match="No space left"):
         example.sync()
     assert earlier.read_bytes() == b"the earlier copy\n"
-    assert not [p for p in example.root.rglob(".atomic-*")]
+    assert not list(example.root.rglob(".atomic-*"))

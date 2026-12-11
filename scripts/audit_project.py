@@ -39,7 +39,7 @@ import restamp_docs  # noqa: E402
 import review_docs  # noqa: E402
 import template_snapshot  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
-from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 # The template checkout whose gates judge DEST: the one this file ships in.
 TEMPLATE = os.path.dirname(_SCRIPTS)

@@ -29,8 +29,8 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import config_loader  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
+from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
 
