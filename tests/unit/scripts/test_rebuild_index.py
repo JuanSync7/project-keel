@@ -3,6 +3,7 @@ title: Confined rebuild_index mutations
 summary: External sentinel preservation, usable internal links and explicit output policy.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -51,3 +52,21 @@ def test_explicit_outside_root(escaped, monkeypatch):
         job.main(["--root", str(root), "--out", str(outside / "INDEX.md")])
         == ExitCode.OK
     )
+
+
+def test_a_write_that_fails_leaves_the_earlier_index_whole(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "INDEX.md").write_bytes(b"the earlier index\n")
+
+    def full(_fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    try:
+        code = job.main(["--root", str(root), "--out", "INDEX.md"])
+    except OSError:
+        code = None
+    assert code != ExitCode.OK
+    assert (root / "INDEX.md").read_bytes() == b"the earlier index\n"
+    assert sorted(p.name for p in root.iterdir()) == ["INDEX.md"]

@@ -6,6 +6,7 @@ summary: scripts/jobs/export_showcase_static.py writes the showcase API and the 
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -195,3 +196,25 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
     assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) == ExitCode.OK
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / "overview.json").is_file()
+
+
+@pytest.mark.parametrize("name", ["api/overview.json", "llms.txt"])
+def test_a_write_that_fails_leaves_the_earlier_output_whole(
+    tmp_path, monkeypatch, name
+):
+    _project(tmp_path)
+    assert export.main(["--root", str(tmp_path), "--out-dir", "site"]) == ExitCode.OK
+    earlier = tmp_path / "site" / name
+    earlier.write_bytes(b"the earlier output\n")
+
+    def full(_fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    try:
+        code = export.main(["--root", str(tmp_path), "--out-dir", "site"])
+    except OSError:
+        code = None
+    assert code != ExitCode.OK
+    assert earlier.read_bytes() == b"the earlier output\n"
+    assert not [p for p in (tmp_path / "site").rglob(".atomic-*")]

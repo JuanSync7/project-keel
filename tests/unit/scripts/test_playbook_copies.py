@@ -1381,3 +1381,19 @@ def test_cli_config_the_loader_refuses_is_a_config_exit(example, capsys):
     code = copies.main(["check", "--root", str(example.root), "--config"])
     assert code is ExitCode.CONFIG
     assert "project.json" in capsys.readouterr().err
+
+
+def test_a_write_that_fails_leaves_the_earlier_copy_whole(example, monkeypatch):
+    example.sync()
+    name = example.files[0]
+    earlier = example.destination / name
+    earlier.write_bytes(b"the earlier copy\n")
+
+    def full(_fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError):
+        example.sync()
+    assert earlier.read_bytes() == b"the earlier copy\n"
+    assert not [p for p in example.root.rglob(".atomic-*")]
