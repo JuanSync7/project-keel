@@ -107,6 +107,8 @@ _WRAPPERS = "*_`~[]()<>\"'"
 _CLOSERS = ".,:;!?"
 # The deepest indentation at which CommonMark still reads `#` as a heading.
 _HEADING_INDENT_MAX = 3
+# The optional closing run of `#` marks of an ATX heading is not its text.
+_CLOSING_HASHES = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
 
 _BLOCK_KEYS = (
     "id_prefixes",
@@ -652,15 +654,11 @@ def _heading(lines: Sequence[str], index: int) -> tuple[int, str, bool] | None:
     three spaces and for a setext heading (a text line with a line of `=` or
     `-` under it), which a renderer shows as headings just the same."""
     line = lines[index]
-    plain = cs._ATX_HEADING.fullmatch(line)
-    if plain is not None:
-        return len(line) - len(line.lstrip("#")), plain.group(1), True
-    inner = line.lstrip(" ")
-    indent = len(line) - len(inner)
-    if 0 < indent <= _HEADING_INDENT_MAX:
-        indented = cs._ATX_HEADING.fullmatch(inner)
-        if indented is not None:
-            return len(inner) - len(inner.lstrip("#")), indented.group(1), False
+    atx = cs._ATX_HEADING_ANY.fullmatch(line)
+    if atx is not None:
+        marker = line.lstrip(" ")
+        text = _CLOSING_HASHES.sub("", atx.group(1) or "")
+        return len(marker) - len(marker.lstrip("#")), text, line[:1] == "#"
     below = lines[index + 1] if index + 1 < len(lines) else ""
     # A list item with a rule under it stays a list item, so a criterion line
     # is never mistaken for a heading's text.

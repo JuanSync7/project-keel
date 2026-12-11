@@ -1133,3 +1133,71 @@ def test_the_combined_rule_comes_from_the_configured_openers():
 )
 def test_an_opener_word_inside_a_condition_is_not_a_second_pattern(sentence):
     assert tr.ears_pattern(sentence, _policy(_ROWS)) is not None
+
+
+# ------------------------------------------- where a requirement's section ends
+#
+# The boundary is a Markdown block reader, so the table below is the class: every
+# heading form, and every block form that can sit above a `---` or `===`.
+# A setext underline closes a heading only under a paragraph line at the left
+# margin; a quote line, a list item (with its continuation lines), a table row,
+# an indented code line, a blank line, a heading, a break or a fence above it
+# leaves the underline a break or plain text.
+
+_CLOSES = [
+    # ATX headings at or above the requirement's level, in every written form
+    "## Notes",
+    "# Notes",
+    "  ## Notes",
+    "   ## Notes",
+    "## Notes ##",
+    "##",
+    "# ",
+    "##\t",
+    "##  ",
+    "  ##",
+    "## ##",
+    "##\tNotes",
+]
+_STAYS = [
+    # a deeper heading of any form is inside the section
+    "### Notes",
+    "  ### Notes",
+    "### Notes\n---",
+    "### Notes\n===",
+    # not a heading at all
+    "#hashtag",
+    "####### seven",
+    "    ## Notes",
+    "\t## Notes",
+    "```\n## Notes\n```",
+    "```\ntext\n```\n---",
+    "<!-- ## Notes -->",
+]
+
+
+def _owner_of_rationale(tmp_path, block, gap="\n"):
+    """REQ-0001 when its section still holds the Rationale line written under
+    *block*, else None; the document must read either way."""
+    body = _fields(why=None) + gap + block + "\n\n- Rationale: why\n"
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + body)
+    found = tr.read_specs(str(tmp_path), _policy(_ROWS)).requirements["REQ-0001"]
+    return "REQ-0001" if "Rationale" in found.fields else None
+
+
+@pytest.mark.parametrize("block", _CLOSES, ids=ascii)
+def test_a_heading_closes_the_requirement_section(tmp_path, block):
+    assert _owner_of_rationale(tmp_path, block) is None
+
+
+@pytest.mark.parametrize("block", _STAYS, ids=ascii)
+def test_a_block_that_is_no_heading_leaves_the_requirement_section_open(
+    tmp_path, block
+):
+    assert _owner_of_rationale(tmp_path, block) == "REQ-0001"
+
+
+def test_a_criterion_under_an_empty_heading_is_outside_every_requirement(tmp_path):
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields() + "\n##\n\n- AC-1: x.\n")
+    with pytest.raises(tr.TraceError, match="outside any requirement"):
+        tr.read_specs(str(tmp_path), _policy(_ROWS))
