@@ -265,6 +265,20 @@ def _one_node_corpus(tmp_path):
     return str(path)
 
 
+@pytest.mark.parametrize("question", ["--help", "--root=elsewhere", "-alpha"])
+def test_option_shaped_question_is_retrieved_as_text(tmp_path, question):
+    path = Path(_one_node_corpus(tmp_path))
+    corpus = json.loads(path.read_text("utf-8"))
+    corpus["nodes"][0].update(title=question, tags=[question.lstrip("-")])
+    path.write_text(json.dumps(corpus), "utf-8")
+
+    got = answer(question, corpus=str(path))
+
+    assert got.dry_run
+    assert [citation.node_id for citation in got.citations] == ["docs/a.md"]
+    assert "# Question\n" + question + "\n" in got.text
+
+
 def test_an_execute_answer_builds_its_backend_with_the_factory_it_is_given(tmp_path):
     built, seen = [], _Seen("Alpha ingests events [docs/a.md].")
 
