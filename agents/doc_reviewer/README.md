@@ -46,10 +46,17 @@ and reports the candidate chunks plus the prompt it *would* send, calling no mod
 and writing nothing; `review(execute=True)` proposes and applies the gated edits
 in a durable per-chunk loop that resumes after a crash. An unavailable model is a
 stated skip in its callers (`ModelUnavailable`, `models/`). A saved review
-resumes only for the request that made it: its root, `gate`, `max_chunks` and
+resumes only for the request that made it: its root, a SHA-256 digest of the
+current bytes of `docs/guides/doc-style.md`, `gate`, `max_chunks` and
 `execute` are recorded with the snapshot, and a resume under another raises
 `runtimes.ResumeRefused` naming the field, before any step, with the snapshot
 kept; `scripts/doc_review.py` ends it with exit 2 through `report`.
+Before a resume uses cached rules, it checks the guide's visibility against
+the corpus, the current served levels and its level on disk with the same
+`_withhold` check used for findings. An unserved or unreadable guide, or a
+changed byte digest, raises `runtimes.ResumeRefused`, naming the guide and
+the checkpoint to remove to start afresh. A resume never retrieves replacement
+rules silently. `tests/integration/test_doc_reviewer.py` holds these cases.
 
 A finding is sent to a model only when `wiki/corpus.json` has a node for its
 file and `config_loader.is_served` keeps every such node at the project's

@@ -53,6 +53,12 @@ snapshot, and a resume under
 another raises `runtimes.ResumeRefused` naming the field, before any step, with
 the snapshot kept; `scripts/refactor_practice.py` ends it with exit 2 through
 `report`. `tests/integration/test_practice_refactor.py` holds the case.
+The registry is read through `scripts/config_loader.py` under the requested
+root. Only a found row or a valid registry with no matching row (`None`) can
+be digested. A missing, unreadable or malformed registry raises `ConfigError`
+before any step or cached definition is used; `scripts/refactor_practice.py`
+reports it through `report` as exit CONFIG (USAGE for merge conflicts).
+`tests/integration/test_practice_refactor.py` holds the read and parse failures.
 
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`
