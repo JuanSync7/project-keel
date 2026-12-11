@@ -166,9 +166,9 @@ def _edit_reason(node):
         return "a reference to %s" % node.id
     if isinstance(node, ast.Call):
         func = node.func
-        if isinstance(func, ast.Name) and func.id in ("setattr", "delattr"):
-            if node.args and _is_namespace(node.args[0]):
-                return "a %s on the module" % func.id
+        setting = isinstance(func, ast.Name) and func.id in ("setattr", "delattr")
+        if setting and node.args and _is_namespace(node.args[0]):
+            return "a %s on the module" % func.id
         edits = isinstance(func, ast.Attribute) and func.attr in _NAMESPACE_EDITS
         if edits and _is_namespace(func.value):
             return "an edit of sys.modules"
