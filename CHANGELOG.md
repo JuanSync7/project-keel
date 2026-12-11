@@ -1223,6 +1223,17 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- **A `tests.cache_dir` that names source is no longer skipped by the gates.**
+  Every walk of the checkout used to leave the configured cache directory out
+  on its spelling alone, so a value naming a tracked directory such as `src`,
+  or a link that leads back to the checkout, made the gates judge none of its
+  files. The cache now gets the judgement a `structure.excluded_trees` entry
+  gets: it is left out only when it is not the checkout, git tracks nothing at
+  or under it and git ignores it. The structure check (check_H) names
+  `tests.cache_dir` when it is refused, and a refused cache is walked. In a
+  checkout inside no git work tree, such as a fresh render, the cache is walked
+  and nothing is reported. If `check_H` now refuses your cache, point it at a
+  directory your `.gitignore` lists, or add the ignore line.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

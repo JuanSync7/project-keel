@@ -807,9 +807,12 @@ def test_modified_paths_below_the_repository_top_are_root_relative(repo):
     assert {r[0] for r in records if r[3]} == {"docs/a.md"}
 
 
-def _commit_cache_docs(top, *, declare=True):
+def _commit_cache_docs(top, *, declare=True, ignore=False):
     """A tracked document in a folder named loop-cache at the top and one in
-    another folder of the same name; the manifest declares the top one."""
+    another folder of the same name; the manifest declares the top one. With
+    *ignore* git ignores the top one, so only the other is committed."""
+    if ignore:
+        (top / ".gitignore").write_text("/loop-cache/\n", encoding="utf-8")
     if declare:
         manifest = top / "config" / "project.json"
         manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -825,13 +828,23 @@ def _commit_cache_docs(top, *, declare=True):
 
 
 def test_collect_leaves_out_the_declared_loop_cache_by_its_real_path(repo):
-    """check_structure's walk never enters tests.cache_dir, so the judge must not
-    hold a document in it to a stamp the gate never reads; another folder of the
-    same name is still judged."""
-    _commit_cache_docs(repo)
+    """check_structure's walk never enters a tests.cache_dir git ignores, so the
+    judge must not hold a document in it to a stamp the gate never reads;
+    another folder of the same name is still judged."""
+    _commit_cache_docs(repo, ignore=True)
+    (repo / "loop-cache").mkdir(exist_ok=True)
+    (repo / "loop-cache/README.md").write_text(_DOC % ("c", "c"), encoding="utf-8")
     paths = {r[0] for r in review_docs.collect(str(repo))}
     assert "loop-cache/README.md" not in paths
     assert "pkg/loop-cache/README.md" in paths
+
+
+def test_collect_judges_a_declared_cache_git_tracks_files_in(repo):
+    """A cache naming a directory with tracked files is refused by the one
+    judgement every walk shares, so its documents are judged."""
+    _commit_cache_docs(repo)
+    paths = {r[0] for r in review_docs.collect(str(repo))}
+    assert {"loop-cache/README.md", "pkg/loop-cache/README.md"} <= paths
 
 
 def test_collect_judges_a_cache_folder_the_manifest_does_not_declare(repo):

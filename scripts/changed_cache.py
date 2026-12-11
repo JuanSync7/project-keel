@@ -1,6 +1,6 @@
 """
 title: Changed-tests cache and left-out trees — path shape and git refusals
-summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, a directory when present, no git). cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared valid cache plus each excluded_trees entry that git tracks nothing under and ignores (absent allowed), asked in two git children for all entries, and the refused entries with why, none of which is left out. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
+summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, a directory when present, no git); the cache also refuses to be the checkout itself or a link to it. cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared cache and each excluded_trees entry that is a valid shape, that git tracks nothing under and ignores (absent allowed), asked in two git children for all of them, and the refused ones with why (the cache under CACHE_NAME), none of which is left out. A cache in a checkout inside no git work tree is not left out and not refused. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
 """
 
 # The evidence writer reaches this module through check_structure even under
@@ -14,6 +14,7 @@ import config_loader
 import git_tree
 
 __all__ = [
+    "CACHE_NAME",
     "LeftOut",
     "cache_path",
     "cache_shape",
@@ -24,6 +25,11 @@ __all__ = [
 _CACHE_KEY = ("tests", "cache_dir")
 _TREES_KEY = ("structure", "excluded_trees")
 _TREES_NAME = "structure.excluded_trees"
+_CACHE_NAME = "tests.cache_dir"
+
+# The name under which left_out_trees reports a refused tests.cache_dir in
+# LeftOut.refused, where an excluded_trees entry would show its own path.
+CACHE_NAME = _CACHE_NAME
 
 # The directories a walk of a checkout leaves out, as absolute confined paths,
 # and each declared tree a walk refused with the reason: an entry in *refused*
@@ -62,7 +68,11 @@ def _cache_parts(root, manifest):
     path = config_loader.resolve(
         manifest, config_loader.rows(_CACHE_KEY), config_loader.CONFIG_FILE
     )[_CACHE_KEY]
-    return path, shape_of_tree_path(root, path, "tests.cache_dir")
+    confined = shape_of_tree_path(root, path, _CACHE_NAME)
+    # A link that leads back to the checkout makes the whole tree "the cache".
+    if confined == os.path.realpath(root):
+        raise ValueError("%s resolves to the checkout itself" % _CACHE_NAME)
+    return path, confined
 
 
 def cache_shape(root, manifest=None):
@@ -75,15 +85,15 @@ def cache_shape(root, manifest=None):
 
 
 def _declared_cache(root, manifest):
-    """The confined tests.cache_dir *manifest* declares, or None: only a
-    declared one (the default names no folder to skip) and only one whose
-    shape is valid, since check_H reports an invalid one and a walker must keep
-    it visible."""
+    """(declared name, confined directory) of the tests.cache_dir *manifest*
+    declares, or None: only a declared one (the default names no folder to
+    skip) and only one whose shape is valid, since check_H reports an invalid
+    one and a walker must keep it visible."""
     tests = manifest.get("tests") if isinstance(manifest, dict) else None
     if not isinstance(tests, dict) or "cache_dir" not in tests:
         return None
     try:
-        return cache_shape(root, manifest)
+        return _cache_parts(root, manifest)
     except (config_loader.ConfigError, ValueError):  # noqa: DROP001 -- check_H reports the refusal; an invalid path stays visible to walkers
         return None
 
@@ -125,7 +135,9 @@ def _judged_by_git(root, shaped):
     it and ignores it, asked as a directory so an absent one answers too: both
     the declared name and where its links lead are asked, in one git child for
     what is tracked and one for what is ignored, however many entries there
-    are. Git unable to answer refuses every entry."""
+    are. Git unable to answer refuses every entry. The third value is True only
+    when the checkout is in no git work tree at all, so the caller can tell
+    "git is not there" from "git is there and said no"."""
     real = os.path.realpath(root)
     names = {
         entry: {entry, os.path.relpath(confined, real).replace(os.sep, "/")}
@@ -140,13 +152,13 @@ def _judged_by_git(root, shaped):
             "the checkout is not inside a git work tree, or git is not installed, "
             "so nothing shows the tree is untracked and ignored (%s)"
         ) % exc
-        return {}, [(entry, why) for entry in sorted(shaped)]
+        return {}, [(entry, why) for entry in sorted(shaped)], True
     except git_tree.GitFailedError as exc:
         why = "git could not say whether the tree is tracked and ignored (%s)" % exc
-        return {}, [(entry, why) for entry in sorted(shaped)]
+        return {}, [(entry, why) for entry in sorted(shaped)], False
     except child_env.ChildEnvError as exc:
         why = "no git child may start, so nothing shows the tree is ignored (%s)" % exc
-        return {}, [(entry, why) for entry in sorted(shaped)]
+        return {}, [(entry, why) for entry in sorted(shaped)], False
     accepted, refused = {}, []
     for entry in sorted(shaped):
         if names[entry] & tracked:
@@ -155,7 +167,7 @@ def _judged_by_git(root, shaped):
             refused.append((entry, "git does not ignore it"))
         else:
             accepted[entry] = shaped[entry]
-    return accepted, refused
+    return accepted, refused, False
 
 
 def left_out_trees(root, manifest=None):
@@ -163,12 +175,16 @@ def left_out_trees(root, manifest=None):
     out: LeftOut(dirs, refused).
 
     dirs holds the absolute confined paths, sorted: the declared tests.cache_dir
-    when its shape is valid, and every structure.excluded_trees entry that
-    passed. An entry passes when its shape is the cache's, its reason is a
-    non-blank string, git tracks nothing at or under it, and git ignores it.
-    An absent path passes, since an ignored tree is absent in a fresh clone.
-    refused holds (entry, why) for each entry that failed, and a refused entry
-    leaves nothing out. An empty or absent mapping reads no git at all. A root
+    and every structure.excluded_trees entry that passed. Both get one
+    judgement: the shape is valid and is not the checkout itself, git tracks
+    nothing at or under it, and git ignores it (an entry also needs a
+    non-blank reason). An absent path passes, since an ignored tree is absent
+    in a fresh clone.
+    refused holds (entry, why) for each one that failed, the cache under
+    CACHE_NAME, and a refused one leaves nothing out. A cache in a checkout that
+    is in no git work tree is neither left out nor refused: nothing there can be
+    tracked, and a render has no repository yet, but the tree stays walked.
+    An empty mapping and no declared cache read no git at all. A root
     with no manifest declares nothing; one that cannot be read raises, as it
     does for every other reader of it.
     """
@@ -177,15 +193,21 @@ def left_out_trees(root, manifest=None):
             manifest = config_loader.read(root)
         except config_loader.ConfigAbsent:  # noqa: DROP001 -- a root with no manifest declares nothing to leave out
             return LeftOut((), ())
-    dirs = []
     cache = _declared_cache(root, manifest)
-    if cache is not None:
-        dirs.append(cache)
     shaped, refused = _declared_trees(root, manifest)
-    if shaped:
-        accepted, failed = _judged_by_git(root, shaped)
-        dirs.extend(accepted.values())
-        refused.extend(failed)
+    asked = dict(shaped)
+    if cache is not None:
+        asked[cache[0]] = cache[1]
+    if not asked:
+        return LeftOut((), tuple(refused))
+    accepted, failed, no_git = _judged_by_git(root, asked)
+    why_not = dict(failed)
+    dirs = [accepted[entry] for entry in shaped if entry in accepted]
+    refused.extend((entry, why_not[entry]) for entry in shaped if entry in why_not)
+    if cache is not None and cache[0] in accepted:
+        dirs.append(cache[1])
+    elif cache is not None and not no_git:
+        refused.append((CACHE_NAME, "%s: %s" % (cache[0], why_not[cache[0]])))
     return LeftOut(tuple(sorted(set(dirs))), tuple(refused))
 
 

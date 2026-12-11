@@ -2052,6 +2052,13 @@ def check_H():
     # left out of nothing, so the tree it names is judged until the entry is
     # fixed or removed.
     for entry, why in changed_cache.left_out_trees(ROOT, manifest).refused:
+        if entry == changed_cache.CACHE_NAME:
+            err(
+                "config/project.json: tests.cache_dir refused (%s) -- name a "
+                "checkout-relative directory git ignores and tracks nothing under"
+                % _shown(why)
+            )
+            continue
         err(
             "config/project.json: structure.excluded_trees entry %s refused (%s) -- "
             "name a checkout-relative directory git ignores and tracks nothing "
