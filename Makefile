@@ -141,9 +141,9 @@ check: ## [local] Validate structure + frontmatter (3.6-safe)
 check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-child-env-copy check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
 check-corpus: check-python ## [local] Corpus integrity + build determinism (needs the project interpreter)
 	$(PY) scripts/jobs/check_corpus.py
-check-openapi: ## [local] Committed openapi.json in sync with the app (skips if FastAPI absent)
+check-openapi: ## [local] Committed openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
 	$(PY) api/rest_fastapi/export_openapi.py --check
-check-aad: ## [local] Committed AAD schema in sync with the model (skips if pydantic absent)
+check-aad: ## [local] Committed AAD schema in sync with the model (fails naming the extra if pydantic is absent)
 	$(PY) scripts/agent_surface/generate_aad_schema.py --check
 check-cdmon: ## [local] cdmon code-doc drift (a stated skip until cdmon and config/cdmon/cdmon.yaml exist)
 	$(PY) scripts/cdmon_sync.py --check

@@ -54,9 +54,15 @@ host), so the checks split in two:
   f-strings/`from __future__ import annotations`, so it parses under 3.6.
 - **Project-interpreter (≥3.10 / app deps)** — the corpus jobs (need ≥3.7) and
   the contract checks (need FastAPI/pydantic). They run in **CI** (Python 3.11)
-  and locally under your venv. The contract checks **skip gracefully** (exit 0
-  with a note) when their dependency is absent, so they are safe in pre-commit
-  too; the corpus check is CI-only because it imports the ≥3.7 corpus builder.
+  and locally under your venv. A contract check that cannot run (FastAPI or
+  pydantic absent, or an interpreter older than `layers.backend.python`) is
+  never exit 0: with the REST transport in `transports.enabled` it fails and
+  names the extra in `transports.extras` to install, and with the transport
+  not enabled it exits `NOTHING_JUDGED`. An import error raised by the
+  project's own files is a failure that names the file and line
+  (`scripts/optional_import.py` asks the import system whether the module is
+  absent; the exception's text or name alone never decides); the corpus check
+  is CI-only because it imports the ≥3.7 corpus builder.
 
 `make check` only runs the 3.6-safe set; `make check-all`/`make verify` run
 everything and therefore expect the project interpreter.
@@ -677,7 +683,10 @@ the routes (the `api/` rules). `--check` exits 1 if the committed file is stale.
 script (no `--check`).
 
 **Run.** `python api/rest_fastapi/export_openapi.py [--check]` · `make check-openapi`
-Skips gracefully (exit 0) when FastAPI is absent.
+When FastAPI is absent, `--check` returns FAILED (exit 1) and names the extra
+to install if the manifest enables REST, or NOTHING_JUDGED (exit 13) if it does
+not. An unreadable manifest returns CONFIG (exit 14). Write mode returns
+FAILED (exit 1) when FastAPI is absent.
 
 ### 4. AAD schema drift — `scripts/agent_surface/generate_aad_schema.py --check`
 
@@ -686,7 +695,8 @@ Skips gracefully (exit 0) when FastAPI is absent.
 model (CONVENTIONS §14), so the published contract can't drift from the code.
 
 **Run.** `python scripts/agent_surface/generate_aad_schema.py [--check]` ·
-`make check-aad` — skips gracefully when pydantic is absent.
+`make check-aad` — fails naming the extra to install when pydantic is absent and
+the REST transport is enabled.
 
 ### 5. Code-doc drift — `scripts/cdmon_sync.py --check`
 
@@ -1747,8 +1757,8 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 |---------|-------|
 | `commit-subject` | `python3 scripts/commit_subject.py --message-file`, with the message path appended by pre-commit at `commit-msg` |
 | `structure` | `python3 scripts/check_structure.py` |
-| `openapi` | `python3 api/rest_fastapi/export_openapi.py --check` (skips if FastAPI absent) |
-| `aad-schema` | `python3 scripts/agent_surface/generate_aad_schema.py --check` (skips if pydantic absent) |
+| `openapi` | `python3 api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent) |
+| `aad-schema` | `python3 scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent) |
 | `cdmon` | `python3 scripts/cdmon_sync.py --check` (a stated skip until cdmon and its config exist) |
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
@@ -1989,7 +1999,9 @@ new script with its own make target.
 
 1. Write the doer in `scripts/` (or `scripts/jobs/` for unattended jobs).
    Stdlib-only + 3.6-safe if it must run in pre-commit; otherwise it may use
-   the project interpreter and **skip gracefully** when a dependency is absent.
+   the project interpreter; when a dependency is absent a `--check` ends
+   through `optional_import.unrun_lines` (a failure naming the extra, or
+   `NOTHING_JUDGED`), never exit 0.
 2. Give it `--help` and a `--check` mode if it guards a committed artifact.
 3. Add a `make` target and, if it should gate commits, a `.pre-commit-config.yaml`
    hook and/or a CI step. New projects generated with `copier` get the file

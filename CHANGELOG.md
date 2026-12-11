@@ -947,6 +947,14 @@ version rather than a bare commit:
   its own `.claude/` settings, tools or MCP servers during a model call loses
   that; run such work as an agent session, not through `get_model`.
 - BREAKING: a saved agent run is resumed only by the request that made it. The runtime contract takes `identity=`, the fields of the request (the root, the practice and a digest of its `config/practices.json` definition, the gate, the bound, the authorisation flags), a checkpointer records it in every snapshot, and `Runtime.run` refuses a resume, in both runtimes, as `runtimes.ResumeRefused` naming the differing field when the identity differs, when the snapshot records none or when the resume names none. Before, `models.approve_resume` checked only the model and the calls left, so a snapshot left by one practice under one gate was resumed by a request for another and ran for the old one under the new one's name; `practice_refactor`, `doc_reviewer` and `index_enforcer` now declare their fields (the index enforcer's `execute` and `fix_gaps` are judged earlier, by `models.approve_same_flags`, and refuse as `models.RunNotApproved`, not `ResumeRefused`), and the three CLIs end a refusal with exit 2. A project that calls `Runtime.run` with `resume=` passes the same `identity=` on both calls; a snapshot written before this change is refused, so remove it (`wiki/.runtime/`) to start afresh.
+- `make check-openapi` and `make check-aad` no longer exit 0 when they could not run
+  (FastAPI or pydantic absent, or an interpreter older than `layers.backend.python`). With
+  `rest` in `transports.enabled` they fail and name the `transports.extras` extra to
+  install; with it not enabled they exit `NOTHING_JUDGED` (13). The pre-commit `openapi` and
+  `aad-schema` hooks on a host whose `python3` is older than the floor therefore fail
+  instead of passing: run them under the project interpreter. A test of an optional
+  surface skips only when its module is absent; a module that is there and fails to import
+  now raises. `layers.backend.python` is a declared `KEYS` row, read through the loader.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1250,6 +1258,16 @@ version rather than a bare commit:
 - `runtimes.FileCheckpointer` refuses a run key with a character outside `a-z0-9._-` (upper case included), an empty one or one over 128 characters with a `ValueError` that says what to pass. It used to rewrite each such character to `_`, so the keys `a b` and `a_b` shared one snapshot file (and `Job` and `job` are one file on a case-insensitive filesystem, and a key past the file-name limit failed later with an OS error): saving one overwrote the other and clearing one removed both. A project that passes its own `run_key` with another character renames it; the agents' own keys are inside the alphabet.
 - A failed git call is no longer read as "no git repository". The freshness judge (`review_docs.py --strict`), the restamp job, the update finisher and the project interpreter launcher now tell a repository git cannot read (a corrupt index, a directory git refuses as unsafe, a malformed config) from a directory in no repository: the first ends exit 2 naming git's message, where the judge used to print "freshness unverified" and exit 0. A directory in no repository behaves as before.
 - The end-to-end gate no longer exempts a route of the REST app because its path is the app's `docs_url`. A project's own route at `/docs` in an app built with `FastAPI(openapi_url=None)`, which serves no documentation route yet keeps a default `docs_url`, passed with no scenario; the gate now exempts a route only when its endpoint is one FastAPI's own `setup` made.
+- `make check-openapi`, `make check-aad`, the REST server (`serve.py`) and the showcase jobs
+  (`build_llms_txt.py`, `export_showcase_static.py`) no longer read every `ImportError` as
+  a dependency that is not installed. A module is absent only when the import system says
+  so: a `ModuleNotFoundError` that names a declared optional module (`fastapi`, `pydantic`,
+  `uvicorn`, `backend.showcase`) and no spec or file for it, never the exception's text or
+  name alone. A module that exists but fails to import, one that shadows its package and a
+  package whose `__init__` raises the absent name are the project's own failure: the
+  check exits non-zero and names the file and line. A generated project whose app did not
+  import and whose `--check` was green will go red until that file is fixed.
+  `scripts/optional_import.py` is the shared judge.
 - Retirement migrations run `scripts/jobs/keep_edited_retired.py --prune`: a
   file under a retired path is removed only when its bytes (discounting the
   frontmatter `updated:` value) and HEAD's git mode equal what the template at
@@ -1263,6 +1281,12 @@ version rather than a bare commit:
   errors and nonempty parents after failed child listings fail with the directory
   named. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template never held,
   stay when the showcase is declined: run `git rm` on them.
+- Optional imports reject dotted children of plain modules as project failures and search
+  every namespace package location without executing package code. A blocked submodule
+  whose file exists is a failure, not an absent optional dependency. The showcase jobs
+  therefore fail when a plain module shadows their backend package. The OpenAPI and AAD
+  tests use temporary manifests with explicit Python floors, independent of Copier answers;
+  the OpenAPI guide states the nonzero statuses when FastAPI is absent.
 - The doc reviewer sends the model only the style guide's own corpus nodes as its rules. A node counts only when its path, as the corpus stores it, is exactly `docs/guides/doc-style.md` (a `..`, a leading `./` or a backslash in a POSIX file name is another file); before, a hit whose path merely ended in `doc-style.md` passed, and when no hit came from the guide every hit became a rule, so an unrelated or planted document was the authority the model applied. A retrieval with hits but none from the guide now raises `RulesRefused`, in a dry run and an execute run alike, before the baseline gate and any model call.
 - `scripts/jobs/finish_update.py`, the command a refused update names, takes its
   template from the `_src_path` HEAD's `.copier-answers.yml` records and runs

@@ -562,8 +562,8 @@ and holds their conflict and duplicate-key paths to this contract.
 
 | Script | Exit |
 |--------|------|
-| `api/rest_fastapi/export_openapi.py` | 0, 1 |
-| `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2 |
+| `api/rest_fastapi/export_openapi.py` | 0, 1, 13, 14 |
+| `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2, 13, 14 |
 | `scripts/assemble_fragments.py` | 0, 1, 2, 14 |
 | `scripts/cdmon_sync.py` | 0, 2, 14, passes through |
 | `scripts/check_python_version.py` | 0, 1 |

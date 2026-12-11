@@ -29,8 +29,14 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import config_loader  # noqa: E402
+import optional_import  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
+
+# The showcase domain is product-specific: a project that left it out (or has no
+# backend package) lacks exactly these modules. An ImportError raised by anything
+# else, the domain's own files included, is a failure, not an absence.
+_SHOWCASE_MODULES = ("backend.showcase", "backend")
 
 
 def _declared_frontend_public(root: str) -> str | None:
@@ -92,8 +98,20 @@ def main(argv=None) -> int:
     try:
         from backend.showcase import load_showcase, to_jsonable
     except ImportError as exc:
-        # The showcase domain is product-specific; without it there is nothing to
-        # snapshot. Skip gracefully (like the optional contract checks) rather than fail.
+        if optional_import.absent_module(exc, _SHOWCASE_MODULES) is None:
+            return report(
+                ExitCode.FAILED,
+                "export_showcase_static: the showcase domain failed to import",
+                "%s: %s (raised at %s)"
+                % (
+                    type(exc).__name__,
+                    exc,
+                    optional_import.failure_site(exc, args.root),
+                ),
+                "fix that file; the job skips only when backend.showcase is absent",
+            )
+        # Without the domain there is nothing to snapshot. Skip gracefully (like the
+        # optional contract checks) rather than fail.
         sys.stderr.write(
             "export_showcase_static skipped (backend.showcase unavailable: %s)\n" % exc
         )

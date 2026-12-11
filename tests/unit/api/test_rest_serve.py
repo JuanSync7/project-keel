@@ -176,3 +176,26 @@ def test_symlinked_entry_restores_modules(
         _run_symlinked_entry(serve, tmp_path, case_patch, capsys, reload)
 
     assert sys.modules.get("schemas") is before, "schemas"
+
+
+def test_a_missing_uvicorn_is_backend_absent_naming_it(monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    assert _load_serve(_SERVE).main(["--port", "8123"]) is ExitCode.BACKEND_ABSENT
+    assert "uvicorn is not installed" in capsys.readouterr().err
+
+
+def test_a_uvicorn_that_fails_inside_is_a_failure_not_an_absence(
+    tmp_path, monkeypatch, capsys
+):
+    """uvicorn is present and one of its own dependencies is broken: reporting
+    it as not installed sends the operator to reinstall what is there
+    (KEEL-IMPORTSKIP-1)."""
+    package = tmp_path / "uvicorn"
+    package.mkdir()
+    (package / "__init__.py").write_text("import a_dependency_that_is_gone\n")
+    monkeypatch.delitem(sys.modules, "uvicorn", raising=False)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    rc = _load_serve(_SERVE).main(["--port", "8123"])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "not installed" not in err and "__init__.py" in err, err

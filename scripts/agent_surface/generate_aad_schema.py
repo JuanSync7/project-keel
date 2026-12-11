@@ -22,17 +22,21 @@ _OUT = os.path.join("config", "agent_surface", "aad-v1.0.schema.json")
 sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
 import config_loader  # noqa: E402
+import optional_import  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
-# The ONLY reasons this check may no-op: the host interpreter cannot parse the
-# adapter (SyntaxError — the documented old pre-commit `python3`), or pydantic /
-# the adapter is not installed (ImportError, which ModuleNotFoundError extends).
-# Both mean nothing is KNOWN about the schema, so a hook on an arbitrary host
-# stays out of the way. Anything else means the check RAN and the model is
-# broken — `make agent-surface-schema` would fail too — and must not be laundered
-# into a green --check. See docs/guides/deterministic-checks.md (adding a check).
-_ENVIRONMENT_CANNOT_RUN = (ImportError, SyntaxError)
+# These are the only two environment gaps the check recognises: one of these
+# third-party modules is absent (the import system proves it; the adapter's
+# router needs fastapi, its model pydantic), or the host interpreter is older
+# than the project's declared floor and cannot parse the adapter (the documented
+# old pre-commit `python3`). Neither is a pass: nothing was compared, so
+# scripts/optional_import.py unrun_lines words the line non-zero. Anything else
+# means the check RAN and the model is broken (`make agent-surface-schema` would
+# fail too, and so does an ImportError or SyntaxError raised by the project's own
+# files) and must not be laundered into a green --check. See
+# docs/guides/deterministic-checks.md (adding a check).
+_OPTIONAL_MODULES = ("fastapi", "pydantic")
 
 
 def _schema() -> dict:
@@ -69,32 +73,44 @@ def main(argv=None) -> int:
 
     try:
         text = json.dumps(_schema(), indent=2, sort_keys=True) + "\n"
-    except _ENVIRONMENT_CANNOT_RUN as exc:
+    except Exception as exc:  # noqa: BLE001 — judged below, never swallowed
+        gap = optional_import.environment_gap(exc, _OPTIONAL_MODULES, _ROOT)
+        if gap is None:
+            # The environment DID run it and building the schema failed, so the
+            # committed contract is unverifiable. Reporting 0 here would make the
+            # drift guard green while checking nothing; report the failure in BOTH
+            # modes instead. Deliberately broad: any new pydantic/model failure
+            # mode must land in this branch, never in the skip below.
+            return report(
+                ExitCode.FAILED,
+                "AAD schema cannot be built from the model",
+                "%s: %s (raised at %s)"
+                % (type(exc).__name__, exc, optional_import.failure_site(exc, _ROOT)),
+                "fix the model in api/rest_fastapi/aad; do not edit the schema",
+            )
         # This host cannot run the check at all (old interpreter / pydantic
-        # absent). For --check that is a no-op, like cdmon when not installed;
-        # a real `make agent-surface-schema` runs under the project interpreter.
-        detail = "%s: %s" % (type(exc).__name__, exc)
+        # absent). That is not a pass: nothing was compared, so the status is
+        # never 0 (scripts/optional_import.py unrun_lines says which).
         if opts.check:
-            sys.stderr.write("AAD schema check skipped (%s)\n" % detail)
-            return ExitCode.OK
+            verdict, what, on, nxt = optional_import.unrun_lines(
+                "the AAD schema check", gap, _ROOT, "rest"
+            )
+            return report(
+                ExitCode.NOTHING_JUDGED
+                if verdict == "nothing_judged"
+                else ExitCode.CONFIG
+                if verdict == "config"
+                else ExitCode.FAILED,
+                what,
+                on,
+                nxt,
+            )
         return report(
             ExitCode.FAILED,
             "AAD schema cannot be generated",
-            detail,
+            gap,
             "run it under the project interpreter, with the project's "
             "dependencies installed",
-        )
-    except Exception as exc:  # noqa: BLE001 — the model itself is broken
-        # The environment DID run it and building the schema failed, so the
-        # committed contract is unverifiable. Reporting 0 here would make the
-        # drift guard green while checking nothing; report the failure in BOTH
-        # modes instead. Deliberately broad: any new pydantic/model failure mode
-        # must land in this branch, never in the skip above.
-        return report(
-            ExitCode.FAILED,
-            "AAD schema cannot be built from the model",
-            "%s: %s" % (type(exc).__name__, exc),
-            "fix the model in api/rest_fastapi/aad; do not edit the schema",
         )
     try:
         boundary = os.path.dirname(opts.out) if os.path.isabs(opts.out) else _ROOT
