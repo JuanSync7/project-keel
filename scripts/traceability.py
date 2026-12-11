@@ -739,16 +739,16 @@ def _spec_requirements(
         heading = _heading(lines, number - 1)
         try:
             if heading is None:
-                labelled = parse_field_line(line)
+                # Outside a requirement a field-like line is an ordinary list
+                # item, so it is not even parsed: an empty one defines nothing.
+                labelled = parse_field_line(line) if open_req is not None else None
                 if labelled is not None:
-                    # Outside a requirement it is an ordinary list item.
-                    if open_req is not None:
-                        if labelled[0] in texts[open_req]:
-                            raise TraceError(
-                                "the %s line of %s is defined twice"
-                                % (labelled[0], open_req)
-                            )
-                        texts[open_req][labelled[0]] = labelled[1]
+                    if labelled[0] in texts[open_req]:
+                        raise TraceError(
+                            "the %s line of %s is defined twice"
+                            % (labelled[0], open_req)
+                        )
+                    texts[open_req][labelled[0]] = labelled[1]
                     continue
                 criterion = parse_criterion_line(line)
                 if criterion is None:

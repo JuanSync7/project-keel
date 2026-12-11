@@ -1039,3 +1039,27 @@ def test_the_field_vocabularies_are_refused_by_their_dotted_key_when_wrong():
         _refused(dict(shipped, ears_patterns=bad), "ears_patterns")
     for bad in ("", " ", "two words", 3, None):
         _refused(dict(shipped, ears_modal=bad), "ears_modal")
+
+
+# ------------------------------------------- the review's reproductions
+
+
+def test_an_empty_field_line_outside_a_requirement_is_not_judged(tmp_path):
+    _spec(
+        tmp_path,
+        "f.md",
+        "# Background\n\n- Status:\n- EARS:\n- Rationale:x\n\n"
+        "## REQ-0001 A\n\n" + _fields(),
+    )
+    policy = _policy(_ROWS)
+    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+
+
+def test_an_empty_field_line_after_a_requirement_closed_is_not_judged(tmp_path):
+    _spec(
+        tmp_path,
+        "f.md",
+        "## REQ-0001 A\n\n" + _fields() + "\n## Notes\n\n- Status:\n",
+    )
+    policy = _policy(_ROWS)
+    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
