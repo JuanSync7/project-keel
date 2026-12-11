@@ -276,11 +276,9 @@ def test_features_are_nonempty_and_curated():
 def _linked_sc():
     """A Showcase whose corpus holds a public doc for every id the curated
     features and principles link to, so each link has a node to point at."""
-    from backend.showcase import _data
+    from backend.showcase import FEATURES, PRINCIPLES
 
-    hrefs = sorted(
-        {ln.href for f in (*_data.FEATURES, *_data.PRINCIPLES) for ln in f.links}
-    )
+    hrefs = sorted({ln.href for f in (*FEATURES, *PRINCIPLES) for ln in f.links})
     nodes = [
         {
             "node_id": h,
@@ -788,7 +786,7 @@ def test_a_curated_link_whose_target_is_not_served_is_dropped_and_its_entry_stay
     by id. A link to a node the view does not serve (absent from the corpus,
     or at a level outside the served ones) is dropped, never returned
     unfiltered; the entry and its text stay."""
-    from backend.showcase import _data
+    from backend.showcase import FEATURES, PRINCIPLES
 
     full = _linked_sc()
     assert all(f.links for f in full.features() if f.slug == "edge-adapters")
@@ -806,7 +804,7 @@ def test_a_curated_link_whose_target_is_not_served_is_dropped_and_its_entry_stay
     )
     for sc in (hidden, _sc()):
         feats, principles = sc.features(), sc.principles()
-        assert [f.slug for f in feats] == [f.slug for f in _data.FEATURES]
-        assert [p.slug for p in principles] == [p.slug for p in _data.PRINCIPLES]
+        assert [f.slug for f in feats] == [f.slug for f in FEATURES]
+        assert [p.slug for p in principles] == [p.slug for p in PRINCIPLES]
         assert not [ln for f in (*feats, *principles) for ln in f.links]
         assert all(f.title and f.summary for f in feats)
