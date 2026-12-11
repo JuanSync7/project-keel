@@ -48,9 +48,21 @@ class _Reading:
     nodes (a README.md on every chain, a module and its symbols) is read
     once."""
 
-    def __init__(self) -> None:
+    def __init__(self, root: str) -> None:
+        self._root = root
+        self._walked: dict[str, list[str]] | None = None
         self.states: dict[str, tuple[str, str]] = {}
         self.levels: dict[str | None, list[str | None] | None] = {}
+
+    def walked(self) -> dict[str, list[str]]:
+        """Every path the tree reaches each real file by, walked once per
+        reading: the paths corpus_level.served_chain ranks a file by, so a
+        README.md that reaches a file only through a link is on its chain."""
+        if self._walked is None:
+            self._walked = corpus_level.walked_paths(
+                corpus_level.sorted_tree(self._root)
+            )
+        return self._walked
 
     def state(self, name: str) -> tuple[str, str]:
         if name not in self.states:
@@ -70,7 +82,8 @@ class Showcase:
     ``corpus.served_visibilities`` as the caller resolved it: the corpus is
     cut to those levels once, here, so no accessor can name a node at another.
     With a ``root``, every accessor also asks the level the node's file
-    states on disk now (``config_loader.is_served_now``), so a file
+    states on disk now (``config_loader.is_served_now``) over the README.md
+    chain the corpus build ranks it by, links included, so a file
     reclassified after the corpus was built is neither shown nor read, and
     no title, path, summary, link or count of it is returned by any route.
     A level that cannot be read serves nothing. With no ``root`` the model
@@ -116,7 +129,7 @@ class Showcase:
         if getattr(self._tls, "reading", None) is not None:
             yield
             return
-        self._tls.reading = _Reading()
+        self._tls.reading = _Reading(self._root)
         try:
             yield
         finally:
@@ -146,12 +159,21 @@ class Showcase:
         # state (a directory, a dangling link, an unreadable name) it is
         # worked out again, and stated_now serves nothing for it. It is kept
         # only if the bytes are the same after it was worked out as before.
+        # The chain is the one the corpus build ranks the node by
+        # (corpus_level.served_chain): the README.md of every directory a
+        # link reaches the file from counts too, so reclassifying one of
+        # them is seen. The walk that finds those links is repeated on each
+        # reading, never kept: a link added later changes the chain. It skips
+        # only WALK_SKIP_DIRS and not the checkout's configured excluded
+        # trees, so it sees at least every path the build does, and a chain
+        # is never shorter than the build's.
         if not path:
             return corpus_level.stated_now(self._root, path)
         if path in reading.levels:
             return reading.levels[path]
         full = os.path.join(self._root, path)
-        names = [full, *corpus_level.readme_chain(full, self._root)]
+        walked = reading.walked()
+        names = [full, *corpus_level.served_chain(full, self._root, walked)]
         key = tuple((name, reading.state(name)) for name in names)
         keepable = key[0][1][0] == corpus_level.CONTENT_READ and all(
             state[0] in (corpus_level.CONTENT_READ, corpus_level.CONTENT_ABSENT)
@@ -161,7 +183,7 @@ class Showcase:
         if keepable and kept is not None and kept[0] == key:
             now = kept[1]
         else:
-            now = corpus_level.stated_now(self._root, path)
+            now = corpus_level.stated_now(self._root, path, walked)
             if keepable and key == tuple(
                 (name, corpus_level.content_state(name)) for name in names
             ):

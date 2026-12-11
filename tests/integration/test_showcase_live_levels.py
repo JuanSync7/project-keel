@@ -2,7 +2,7 @@
 title: Integration — the showcase asks the live tree on every read
 kind: tests
 layer: backend
-summary: Over a scratch project whose guide the corpus says is public, every route of the showcase router stops naming the guide and its section, however what the file or a README.md on its chain states changes after the corpus build and after the router answered once. The case table crosses each surface (overview counts, tree, search by title and by body, the node, its section, a served node's refs, llms.txt, llms-full.txt) with each change: the level rewritten in the file, in its own directory's README.md, in an ancestor's, in the README.md of a directory a link reaches the file from, the file deleted, unreadable or replaced by a directory, a README.md replaced by a directory, by bytes that are not UTF-8 or by a dangling link, a README.md added as a dangling link where none was, and an equal-length rewrite whose modification time is set back. A filesystem whose timestamps do not tick is simulated by an os.stat that freezes the file's times, so a level kept by file metadata would serve the old answer.
+summary: Over a scratch project whose guide the corpus says is public, every route of the showcase router stops naming the guide and its section, however what the file or a README.md on its chain states changes after the corpus build and after the router answered once. The case table crosses each surface (overview counts, tree, search by title and by body, the node, its section, a served node's refs, llms.txt, llms-full.txt) with each change: the level rewritten in the file, in its own directory's README.md, in an ancestor's, in the README.md of a directory a link reaches the file from (also as a dangling link, and as an equal-length rewrite), the file deleted, unreadable or replaced by a directory, a README.md replaced by a directory, by bytes that are not UTF-8 or by a dangling link, a README.md added as a dangling link where none was, and an equal-length rewrite whose modification time is set back. A filesystem whose timestamps do not tick is simulated by an os.stat that freezes the file's times, so a level kept by file metadata would serve the old answer.
 """
 
 import json
@@ -140,6 +140,15 @@ CHANGES = {
     ),
     "new README dangling link": lambda r: _replace_by_dangling_link(
         r / "docs/README.md"
+    ),
+    "alias README": lambda r: (r / "z/README.md").write_text(
+        _readme("confidential"), encoding="utf-8"
+    ),
+    "alias README dangling link": lambda r: _replace_by_dangling_link(
+        r / "z/README.md"
+    ),
+    "same-size alias README level": lambda r: _rewrite_same_stamp(
+        r / "z/README.md", "visibility: public\n", "visibility: secret\n"
     ),
     "same-size own level": lambda r: _rewrite_same_stamp(
         r / GUIDE, "visibility: public\n", "visibility: secret\n"

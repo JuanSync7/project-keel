@@ -2,7 +2,7 @@
 title: corpus_level — the levels a file states, read the way the corpus build reads them, and the checkout a corpus is read in
 kind: script
 layer: n/a
-summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (it starts with three dashes, whatever else the first line holds), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. `served_chain(path, root, walked)` adds the chain of every other path the walk reaches the same real file by (`walked_paths` of a `sorted_tree` walk, or of the gate's own), the chain build_corpus ranks a node by and a reader that checks a file now must take too. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `content_state(path)` is the digest or the distinct non-reading state of a name, the key a reader of the live tree keeps what it derived from a file under. `stated_now(root, relpath)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain, or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
+summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (it starts with three dashes, whatever else the first line holds), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. `served_chain(path, root, walked)` adds the chain of every other path the walk reaches the same real file by (`walked_paths` of a `sorted_tree` walk, or of the gate's own), the chain build_corpus ranks a node by and a reader that checks a file now must take too. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `content_state(path)` is the digest or the distinct non-reading state of a name, the key a reader of the live tree keeps what it derived from a file under. `stated_now(root, relpath, walked)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain (its served_chain when *walked* is given), or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
 effect: read-only
 """
 
@@ -598,7 +598,11 @@ def served_chain(path: str, root: str, walked: Dict[str, List[str]]) -> List[str
     return chain
 
 
-def stated_now(root: str, relpath: Optional[str]) -> Optional[List[Optional[str]]]:
+def stated_now(
+    root: str,
+    relpath: Optional[str],
+    walked: Optional[Dict[str, List[str]]] = None,
+) -> Optional[List[Optional[str]]]:
     """The level the file at *relpath* under *root* states itself on disk
     now (None for none), followed by the level each README.md on its
     readme_chain states, read by read_readme and nearest first, or None when
@@ -606,8 +610,10 @@ def stated_now(root: str, relpath: Optional[str]) -> Optional[List[Optional[str]
     Markdown file with no frontmatter, a Python file that does not parse or
     has no docstring, or a file of any other kind. None is never a level, so
     a reader that gets it serves nothing. The corpus also ranks a node by the
-    chain of every other path the walk reaches its file by (check_structure
-    served_chain); this reads the one path the corpus keeps."""
+    chain of every other path the walk reaches its file by (served_chain):
+    given *walked* (walked_paths of *root*), so does this; without it this
+    reads the one path the corpus keeps, and a README.md that reaches the
+    file only through a link is not read."""
     if not relpath:
         return None
     path = os.path.join(root, relpath)
@@ -633,7 +639,11 @@ def stated_now(root: str, relpath: Optional[str]) -> Optional[List[Optional[str]
     else:
         return None
     levels = [own]  # type: List[Optional[str]]
-    for readme in readme_chain(path, root):
+    if walked is None:
+        chain = readme_chain(path, root)
+    else:
+        chain = served_chain(path, root, walked)
+    for readme in chain:
         fm, _ = read_readme(readme)
         if fm is not None:
             levels.append(fm.get("visibility"))

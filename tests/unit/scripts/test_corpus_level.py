@@ -647,3 +647,22 @@ def test_content_state_follows_the_bytes_not_the_times(tmp_path):
     now = os.stat(path)
     assert (now.st_size, now.st_mtime_ns) == (seen.st_size, seen.st_mtime_ns)
     assert corpus_level.content_state(path) != before
+
+
+def test_stated_now_given_the_walked_paths_reads_the_readme_of_a_linking_directory(
+    tmp_path,
+):
+    _write(tmp_path, "a/doc.md", "---\ntitle: D\nvisibility: public\n---\n# D\n")
+    _write(tmp_path, "z/README.md", "---\ntitle: Z\nvisibility: confidential\n---\n")
+    os.symlink(str(tmp_path / "a" / "doc.md"), str(tmp_path / "z" / "alias.md"))
+    root = str(tmp_path)
+    walked = corpus_level.walked_paths(corpus_level.sorted_tree(root))
+    assert corpus_level.stated_now(root, "a/doc.md") == ["public"]
+    assert corpus_level.stated_now(root, "a/doc.md", walked) == [
+        "public",
+        "confidential",
+    ]
+    # The build ranks the node by this chain, so the two agree.
+    nodes = build_corpus.build_corpus(root)["nodes"]
+    guide = next(n for n in nodes if n["path"] == "a/doc.md")
+    assert guide["visibility"] == "confidential"
