@@ -1050,13 +1050,18 @@ the letters A to Z are taken; `make test` runs them.
   with `from mod import NAME`) and a helper of the same module. A file that
   still reads directly is excused only by a `config_reads.allowed` entry with
   a reason; a stale entry is red, and the test's `_CEILING` caps the count.
-  It also fails a use of the environment no variable name can be read from: a
-  key held in a name, a copy or view of the whole environment, or the
-  environment or its getter handed to a call, stored or returned. Only a
-  `config_reads.generic` entry with a reason excuses one, never an `allowed`
-  entry, and `generic` excuses nothing else; its count is capped by
-  `_GENERIC_CEILING`. A name is followed in the scope that binds it, so a local
-  called `environ` that is a plain dict is no environment.
+  Environment operations are judged only for literal text keys: subscript
+  load, assignment or delete; get, pop, setdefault or getenv with an optional
+  positional default; and literal membership with `in`. Only module-top
+  imports of os, environ or getenv under their own names or a single alias
+  bound once qualify. Assignments, constants, class attributes and parameters
+  are not followed. A parameter merely called environ or getenv is unrelated.
+  Every other reference is unjudged, including byte APIs, putenv/unsetenv,
+  getattr(os, anything), dynamic keys, copies, iteration and handoffs.
+  A `config_reads.generic` entry is `{"reason": "why", "sites": 1}`.
+  Both gates excuse only the exact count of sites; any difference exposes
+  every reference. `_GENERIC_CEILING` bounds files and
+  `_GENERIC_SITE_CEILING` bounds sites. `allowed` never excuses these sites.
   In the template repository, which holds `copier.yml`, a finding is red; in a
   generated project, the three finding tests judge through
   `scripts/expiring_tier.py` as `config-reads-file`, `config-reads-variable` and

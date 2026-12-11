@@ -520,7 +520,9 @@ the config/project.json `config_reads` block. You may meet it three ways.
    the environment no variable name can be read from, such as a key held in a
    variable, a copy of the whole environment, or the environment handed to a
    call, under the same rule; a file that does it on purpose goes in
-   `config_reads.generic` with a reason.
+   `config_reads.generic` as `{"reason": "why", "sites": 1}`.
+   `sites` is the exact positive count of unjudged environment references.
+   A changed count exposes every site in both the config-read and settings-reference gates.
 
 [ADR-K-0022](../adr/keel/K-0022-one-config-loader.md) is the accepted decision.
 

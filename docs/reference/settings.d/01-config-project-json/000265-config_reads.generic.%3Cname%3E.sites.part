@@ -1,0 +1,1 @@
+| `config_reads.generic.<name>.sites` | integer | per-file count | positive integer equal to the number of unjudged references in the file | `scripts/config_loader.py`; both environment gates | A count difference exposes every unjudged reference, including multiple references on one line. | naming a variable for a judged read: `scripts/config_loader.py` `env` | always |

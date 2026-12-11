@@ -263,7 +263,11 @@ a decision on whether it should fail instead.
   method called through an object, and a read through `subprocess` or
   `importlib` all pass. A key the code holds in a variable, a copy of the whole
   environment, and the environment handed to a call are findings of their own,
-  excused only by a `config_reads.generic` entry with a reason. In a
+  excused only by a `config_reads.generic` entry with a non-blank `reason`
+  and the exact positive `sites` count. Both the config-read and settings-reference
+  gates expose every site when the count differs. The environment grammar
+  judges literal text keys only; it follows no assignments, constants, class
+  attributes or parameters. In a
   generated project its two finding tests judge through
   `scripts/expiring_tier.py`: a direct read under config/project.json
   `config_reads.roots` that `expiring_tier.baseline` records warns until
