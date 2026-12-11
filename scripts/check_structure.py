@@ -2501,6 +2501,18 @@ def _stdlib_exc_modules():
     if isinstance(tokens, dict):
         mods = tokens.get("stdlib_exception_modules")
         if isinstance(mods, list) and mods:
+            bad = [i for i, m in enumerate(mods) if not isinstance(m, str)]
+            if bad:
+                # A refusal, reported once: set() of an unhashable member raises, and
+                # a member that is no module name would be judged as one.
+                if "stdlib_exception_modules" not in _READ_REPORTED:
+                    _READ_REPORTED.add("stdlib_exception_modules")
+                    err(
+                        "config/practices.json: tokens.stdlib_exception_modules "
+                        "member %d is a %s, not a string -- write each member as "
+                        "a module name" % (bad[0], type(mods[bad[0]]).__name__)
+                    )
+                return None
             return set(mods)
     return set(_STDLIB_EXC_FALLBACK)
 
@@ -5346,15 +5358,24 @@ def _catalogue_parity_findings(catalogue, makefile, precommit, tree):
                 % (_CATALOGUE_DOC, len(row), len(header), " | ".join(row))
             )
             continue
-        m = _BACKTICKED.search(row[script_col])
-        if not m:
+        # The first backticked span that holds a word: whitespace between two
+        # backticks names nothing.
+        words = next(
+            (
+                span.split()
+                for span in _BACKTICKED.findall(row[script_col])
+                if span.split()
+            ),
+            None,
+        )
+        if words is None:
             errs.append(
                 "%s: a checks-table row names no script in backticks in its Script "
                 "column (row: %s) -- name the script it catalogues"
                 % (_CATALOGUE_DOC, " | ".join(row))
             )
             continue
-        script, tier = m.group(1).split()[0], row[tier_col]
+        script, tier = words[0], row[tier_col]
         if tier not in _GATE_TIERS:
             errs.append(
                 "%s: the Gate? cell for %s is '%s', not one of %s -- pick the tier "
@@ -9841,7 +9862,12 @@ def run_checks(root, *, project_checks=True):
     module runs against fresh `errors`/`warnings` lists, so a project check that
     empties them hides nothing and what it reports through err()/warn() is its
     own finding. scripts/audit_project.py passes
-    False: a project check is the audited project's code."""
+    False: a project check is the audited project's code.
+
+    A check that raises is one error under its letter that names the exception
+    and says the check did not complete; the findings it made first are kept and
+    the remaining checks run. A ConfigError is not a crash: it is the loader's
+    refusal, and it propagates to main."""
     global ROOT, errors, warnings, GOVERNED, _CONFIG_READ, _READ_REPORTED
     global _PROJECT_CHECKS, _PARSE_REPORTED, _PARSE_DEFERRED
     global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS
@@ -9859,7 +9885,17 @@ def run_checks(root, *, project_checks=True):
     found = []
     for letter, check in CHECKS:
         n_err, n_warn = len(errors), len(warnings)
-        check()
+        try:
+            check()
+        except config_loader.ConfigError:
+            raise  # the loader's refusal: main reports it and exits for it
+        except Exception as exc:  # noqa: BLE001 -- the crash is reported as an error finding; one check's crash must not end the run
+            err(
+                "check_%s raised %s -- this check did not complete, so every "
+                "finding it would have reported after this point is missing; fix "
+                "the crash, or the input that causes it, and run it again"
+                % (letter, _shown("%s: %s" % (type(exc).__name__, exc)))
+            )
         # Warnings first within a letter: a check emits both kinds interleaved,
         # but no consumer reads the order across tiers, only within one.
         found.extend((letter, "warning", m) for m in warnings[n_warn:])
