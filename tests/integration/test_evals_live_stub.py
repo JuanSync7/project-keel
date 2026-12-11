@@ -305,10 +305,11 @@ def test_a_redirect_is_refused_and_the_credential_never_reaches_the_second_serve
             first_seen = list(first.seen)
         second_seen = list(second.seen)
     message = str(info.value)
-    assert "redirect" in message and str(status) in message, message
+    assert message == "%s: HTTPError (HTTP %d)" % (first[0], status), message
     # The only origin the message names is the endpoint that answered; a
     # substring test could pass on a port that shares a prefix.
-    assert re.findall(r"[a-z]+://[^\s/`'\"(),]+", message) == [first[0]], message
+    origins = [o.rstrip(":") for o in re.findall(r"[a-z]+://[^\s/`'\"(),]+", message)]
+    assert origins == [first[0]], message
     assert target not in message, message
     assert "/chat/completions" not in message and canary not in message, message
     assert info.value.__cause__ is None and info.value.__suppress_context__

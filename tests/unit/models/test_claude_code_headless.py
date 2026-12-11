@@ -2,7 +2,7 @@
 title: Unit — Claude Code headless backend (absent vs broken, and bounded)
 kind: tests
 layer: backend
-summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI; a binary that is not on PATH is ModelUnavailable (absent — a caller may skip), a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
+summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI; a binary that is not on PATH is ModelUnavailable (absent — a caller may skip), a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The credential value the child was handed is replaced by `<hidden>` in the CLI's stderr and stdout before either leaves the adapter. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
 """
 
 import json
@@ -65,20 +65,80 @@ def test_a_clean_run_returns_the_stripped_answer_and_the_command_is_headless(
     _limits(monkeypatch)
     cli = _cli(tmp_path, "print('  ' + json.dumps(args) + ' ')")
     answer = get_model("claude-code-headless", model="m1", binary=cli).run("q")
-    assert json.loads(answer) == ["-p", "q", "--model", "m1"]
+    assert json.loads(answer)[:4] == ["-p", "q", "--model", "m1"]
+
+
+def _argv(tmp_path, monkeypatch):
+    _limits(monkeypatch)
+    cli = _cli(tmp_path, "print(json.dumps(args))")
+    return json.loads(get_model("claude-code-headless", binary=cli).run("q"))
+
+
+def test_the_cli_is_text_only_by_construction(monkeypatch, tmp_path):
+    """The model may not read, write or run anything because the invocation
+    says so, not because of whatever settings the CLI finds on the host."""
+    argv = _argv(tmp_path, monkeypatch)
+    assert argv[argv.index("--tools") + 1] == ""  # no built-in tool at all
+    assert argv[argv.index("--permission-prompts") + 1] == "none"
+    for flag in (
+        "--restricted",  # ignores user, project and local settings files
+        "--safe-mode",  # no hooks, plugins, skills or CLAUDE.md
+        "--strict-mcp-config",  # no MCP server, none configured with it
+        "--no-session-persistence",
+    ):
+        assert flag in argv
+
+
+def test_the_cli_runs_in_an_empty_directory_that_is_removed_after(
+    monkeypatch, tmp_path
+):
+    _limits(monkeypatch)
+    cli = _cli(
+        tmp_path,
+        "print(json.dumps([os.getcwd(), os.listdir(os.getcwd())]))",
+    )
+    where, listing = json.loads(get_model("claude-code-headless", binary=cli).run("q"))
+    assert listing == []
+    assert Path(where) != Path.cwd() and Path(where) != _ROOT
+    assert not Path(where).exists()
 
 
 def test_the_cli_child_gets_the_allowlist_plus_this_adapters_credentials(
     monkeypatch, tmp_path
 ):
     _limits(monkeypatch)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
-    monkeypatch.setenv("KEEL_PLANTED_SECRET", "p")
-    cli = _cli(tmp_path, "print(json.dumps(dict(os.environ)))")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key-one-long")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret-two")
+    monkeypatch.setenv("KEEL_PLANTED_SECRET", "planted-three")
+    # The reply is redacted, so the child says whether it holds the value
+    # instead of echoing it.
+    cli = _cli(
+        tmp_path,
+        "env = dict(os.environ); env['ANTHROPIC_API_KEY'] = "
+        "env['ANTHROPIC_API_KEY'] == 'key-one-long'; print(json.dumps(env))",
+    )
     env = json.loads(get_model("claude-code-headless", binary=cli).run("q"))
-    assert env["ANTHROPIC_API_KEY"] == "k" and env["PATH"] == os.environ["PATH"]
+    assert env["ANTHROPIC_API_KEY"] is True and env["PATH"] == os.environ["PATH"]
     assert "AWS_SECRET_ACCESS_KEY" not in env and "KEEL_PLANTED_SECRET" not in env
+
+
+def test_the_credential_never_leaves_the_adapter_in_an_error_or_a_reply(
+    monkeypatch, tmp_path
+):
+    """The CLI's stderr and stdout are text the far side shaped: the credential
+    value the adapter handed the child is replaced before either leaves."""
+    _limits(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key-canary-9")
+    broken = _cli(
+        tmp_path,
+        "sys.stderr.write('rejected ' + os.environ['ANTHROPIC_API_KEY']); sys.exit(2)",
+    )
+    with pytest.raises(RuntimeError) as caught:
+        get_model("claude-code-headless", binary=broken).run("q")
+    assert "key-canary-9" not in str(caught.value) and "<hidden>" in str(caught.value)
+    (tmp_path / "ok").mkdir()
+    echoing = _cli(tmp_path / "ok", "print('echo ' + os.environ['ANTHROPIC_API_KEY'])")
+    assert get_model("claude-code-headless", binary=echoing).run("q") == "echo <hidden>"
 
 
 def test_a_cli_past_its_time_limit_is_ended_and_broken_not_absent(
@@ -138,3 +198,34 @@ def test_a_broken_allowlist_is_loud_and_not_unavailable(monkeypatch, tmp_path):
 
 def test_unavailable_is_a_runtime_error_so_old_callers_still_catch_it():
     assert issubclass(ModelUnavailable, RuntimeError)
+
+
+def test_explicit_relative_binary_resolves_before_changing_cwd(monkeypatch):
+    from types import SimpleNamespace
+
+    caller = Path.cwd()
+    seen = []
+
+    def run(cmd, *args, **kwargs):
+        seen.append((cmd[0], kwargs["cwd"]))
+        return SimpleNamespace(returncode=0, stdout="ACK", stderr="")
+
+    monkeypatch.setattr(mod, "run_bounded", run)
+    assert get_model("claude-code-headless", binary="./bin/claude").run("q") == "ACK"
+    assert seen[0][0] == str(caller / "bin/claude")
+    assert seen[0][1] != str(caller)
+
+
+@pytest.mark.parametrize("reply", [{"echo": "sk-content-canary"}, None, 7])
+def test_non_text_cli_stdout_is_refused_without_content(monkeypatch, reply):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        mod,
+        "run_bounded",
+        lambda *a, **k: SimpleNamespace(returncode=0, stdout=reply, stderr=""),
+    )
+    with pytest.raises(
+        RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
+    ):
+        get_model("claude-code-headless").run("hi")

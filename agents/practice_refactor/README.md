@@ -33,7 +33,7 @@ never reaches a prompt; the propose step asks the file's level again. It gates a
 through `apply_refactor` — which gates on `make verify` and attempts to restore
 planned files one at a time on red. A failed restore is `RollbackError`, naming
 every unrestored file; startup replays interrupted targets from the durable journal. So the agent **cannot mark a chunk done unless it satisfies
-the very rule the gate encodes**.
+the very rule the gate encodes**. The model call is text-only by construction, not by the prompt's say-so: the `claude-code-headless` adapter passes the CLI no tool, ignores its settings, hooks and MCP servers and runs it in an empty directory (`models/README.md`), so `propose` cannot run a command or write a file whatever the host's Claude Code settings hold.
 
 It is thin: policy + prompt only. The real work lives in `scripts/` doers,
 invoked as **tools** (per the specs in `agents/tools/`, declared in `tools.md`);

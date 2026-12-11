@@ -939,6 +939,13 @@ version rather than a bare commit:
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
   one-line file by hand. check_I names each `CLAUDE.md` that is still a
   symlink.
+- The `claude-code-headless` model backend starts the Claude Code CLI text-only:
+  no built-in tool, no user, project or local settings file, no hook, plugin,
+  skill or MCP server, no permission prompt, no saved session, and an empty
+  temporary working directory, so what the model may do no longer depends on the
+  settings the CLI finds on the host. A project that relied on that CLI reading
+  its own `.claude/` settings, tools or MCP servers during a model call loses
+  that; run such work as an agent session, not through `get_model`.
 - BREAKING: a saved agent run is resumed only by the request that made it. The runtime contract takes `identity=`, the fields of the request (the root, the practice and a digest of its `config/practices.json` definition, the gate, the bound, the authorisation flags), a checkpointer records it in every snapshot, and `Runtime.run` refuses a resume, in both runtimes, as `runtimes.ResumeRefused` naming the differing field when the identity differs, when the snapshot records none or when the resume names none. Before, `models.approve_resume` checked only the model and the calls left, so a snapshot left by one practice under one gate was resumed by a request for another and ran for the old one under the new one's name; `practice_refactor`, `doc_reviewer` and `index_enforcer` now declare their fields (the index enforcer's `execute` and `fix_gaps` are judged earlier, by `models.approve_same_flags`, and refuse as `models.RunNotApproved`, not `ResumeRefused`), and the three CLIs end a refusal with exit 2. A project that calls `Runtime.run` with `resume=` passes the same `identity=` on both calls; a snapshot written before this change is refused, so remove it (`wiki/.runtime/`) to start afresh.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
@@ -1250,6 +1257,17 @@ version rather than a bare commit:
   needs `--template`.
 - The end-to-end gate compares the (method, path) pairs the walk saw the app serve with the operations of the OpenAPI document it reads, for the REST app and for each app in `e2e.apps`. A route the app serves that its document leaves out, because the app customises or caches the document, and an operation the document lists that no route serves, are each a finding naming the route; before, only the document was read.
 - The endpoint inventory enters app lifespan before walking routes or reading a declared app’s OpenAPI document, reports startup failures, refuses linked app modules and dotted parent packages outside their declared directory before importing them, and compares converter routes using the framework’s normalized paths. The development-loop guide states that paths answered by middleware are outside the inventory.
+- The model adapters no longer let text the far side controls carry a credential
+  out. A reply from `openai-compatible` or `claude-code-headless` has the value
+  of each variable `models.credential_env` declares for it replaced by
+  `<hidden>` (`models.redact`, `models.declared_secrets`); an unexpected reply is
+  described by its type and member count and no longer by its member names; an
+  HTTP error status is a `RuntimeError` naming the endpoint and the code, no
+  longer the `urllib.error.HTTPError` with the server's reason phrase, so a
+  caller that caught `HTTPError` from the adapter catches `RuntimeError`
+  instead; the CLI's stderr in an error is redacted and cut to 500 characters;
+  and a live eval run applies the same step to the reply a scorer quotes and a
+  candidate records.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -1488,6 +1506,16 @@ version rather than a bare commit:
   supported filters or revisions. The default `["--all"]` is supported.
   Wiki questions follow `--` in the query tool arguments, so `--help`
   and other leading-hyphen questions are retrieved as text.
+
+- **Credential-bearing model replies are never judged after redaction.**
+  HTTP transport failures expose only the endpoint, exception class and status;
+  adapters refuse non-text replies by type name. Live evals mark replies with
+  any credential replacement unjudged and fail the run while retaining redacted
+  candidates. Redaction covers literal, percent-encoded and standard/urlsafe
+  base64 forms; other re-encodings are not covered. Non-empty declared
+  credentials shorter than eight characters are refused by variable name.
+  Explicitly relative CLI binary paths resolve against the caller's directory
+  before the CLI enters its empty working directory.
 
 ## [0.3.0] — 2026-10-15
 

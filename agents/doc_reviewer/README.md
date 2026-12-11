@@ -45,7 +45,8 @@ edit spec, or `None` for a decline. The eval harness (`evals/_doers.py`) drives 
 and reports the candidate chunks plus the prompt it *would* send, calling no model
 and writing nothing; `review(execute=True)` proposes and applies the gated edits
 in a durable per-chunk loop that resumes after a crash. An unavailable model is a
-stated skip in its callers (`ModelUnavailable`, `models/`). A saved review
+stated skip in its callers (`ModelUnavailable`, `models/`). The model call is text-only by construction, not by the prompt's say-so: the `claude-code-headless` adapter passes the CLI no tool, ignores its settings, hooks and MCP servers and runs it in an empty directory (`models/README.md`), so `propose` cannot run a command or write a file whatever the host's Claude Code settings hold.
+A saved review
 resumes only for the request that made it: its root, a SHA-256 digest of the
 current bytes of `docs/guides/doc-style.md`, `gate`, `max_chunks` and
 `execute` are recorded with the snapshot, and a resume under another raises

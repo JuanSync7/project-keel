@@ -2,7 +2,7 @@
 title: Unit — OpenAI-compatible model backend
 kind: tests
 layer: backend
-summary: The adapter builds a correct chat-completions request and parses the reply, with no network. It refuses at construction an `api_key_env` config/project.json `models.credential_env` does not declare for it and a `base_url` that is not an http or https URL with a host and no user part, query or fragment, naming the argument and never a value. It describes an unexpected response body by its keys without quoting it, and names an endpoint in an error by scheme, host and port, never by its path. It requests the URL rebuilt from the parts it checked, and a refusal by urllib or a reply that is not JSON keeps neither the path nor the body. It sends the credential only to a base_url whose host and port config/project.json `models.allowed_hosts.openai-compatible` lists exactly (an entry with no port only on the scheme's default port; no prefix, suffix, subdomain, trailing dot, numeric respelling, IPv4-mapped address or zone id), refusing every other one before any request and before the credential variable is read, with a message naming the key and the entry to add and never the path or the key. It sends http only to a loopback address literal (127.0.0.0/8 or ::1), refusing a listed name, localhost included with the address to write instead, a private or unspecified address and a numeric respelling, before the credential variable is read and with the same message whether it is set or not, naming the scheme and host and never the path or the key; https to any listed host is unaffected. The default base_url is refused until listed, and base_url is read-only after the check.
+summary: The adapter builds a correct chat-completions request and parses the reply, with no network. It refuses at construction an `api_key_env` config/project.json `models.credential_env` does not declare for it and a `base_url` that is not an http or https URL with a host and no user part, query or fragment, naming the argument and never a value. It describes an unexpected response body by what it is and how many members it has, never a member's name or content, replaces the credential's value in a reply with `<hidden>`, refuses an error status without the server's reason phrase, and names an endpoint in an error by scheme, host and port, never by its path. It requests the URL rebuilt from the parts it checked, and a refusal by urllib or a reply that is not JSON keeps neither the path nor the body. It sends the credential only to a base_url whose host and port config/project.json `models.allowed_hosts.openai-compatible` lists exactly (an entry with no port only on the scheme's default port; no prefix, suffix, subdomain, trailing dot, numeric respelling, IPv4-mapped address or zone id), refusing every other one before any request and before the credential variable is read, with a message naming the key and the entry to add and never the path or the key. It sends http only to a loopback address literal (127.0.0.0/8 or ::1), refusing a listed name, localhost included with the address to write instead, a private or unspecified address and a numeric respelling, before the credential variable is read and with the same message whether it is set or not, naming the scheme and host and never the path or the key; https to any listed host is unaffected. The default base_url is refused until listed, and base_url is read-only after the check.
 """
 
 import sys
@@ -91,13 +91,13 @@ def test_the_credential_is_read_through_the_config_loader(monkeypatch):
         "openai-compatible", base_url=_URL, transport=_captured_transport(captured)
     )
     backend.run("hi")
-    assert asked == ["OPENAI_API_KEY"], asked
+    assert asked == ["OPENAI_API_KEY", "OPENAI_API_KEY"], asked
     assert captured["headers"]["Authorization"] == "Bearer sk-through-the-loader"
 
 
 def test_base_url_trailing_slash_is_normalised(monkeypatch):
     allowing(monkeypatch, "llm.example")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     captured: dict = {}
     backend = get_model(
         "openai-compatible",
@@ -125,7 +125,7 @@ def test_missing_api_key_means_no_auth_header(monkeypatch):
 
 def test_optional_params_pass_through(monkeypatch):
     allowing(monkeypatch, "llm.example")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
     captured: dict = {}
     backend = get_model(
         "openai-compatible", base_url=_URL, transport=_captured_transport(captured)
@@ -137,7 +137,7 @@ def test_optional_params_pass_through(monkeypatch):
 
 def test_unexpected_response_shape_raises(monkeypatch):
     allowing(monkeypatch, "llm.example")
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-x")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
 
     def bad_transport(url, payload, headers, timeout):
         return {"error": {"message": "nope"}}  # no 'choices'
@@ -162,7 +162,7 @@ def test_an_unreachable_endpoint_is_unavailable(monkeypatch):
     monkeypatch.setattr(mod, "_urlopen", refuse)
     with pytest.raises(ModelUnavailable) as caught:
         mod._post_json("http://localhost:1/v1/chat/completions", {}, {}, 1.0, 1 << 20)
-    assert "connection refused" in str(caught.value)
+    assert str(caught.value) == "http://localhost:1: URLError"
 
 
 def test_an_endpoint_that_answers_with_an_error_is_broken_not_absent(monkeypatch):
@@ -176,11 +176,26 @@ def test_an_endpoint_that_answers_with_an_error_is_broken_not_absent(monkeypatch
         raise urllib.error.HTTPError(req.full_url, 500, "boom", {}, None)
 
     monkeypatch.setattr(mod, "_urlopen", fail)
-    with pytest.raises(urllib.error.HTTPError):
-        mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0, 1 << 20)
-    with pytest.raises(Exception) as caught:
+    with pytest.raises(RuntimeError) as caught:
         mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0, 1 << 20)
     assert not isinstance(caught.value, ModelUnavailable)
+    assert "500" in str(caught.value)
+
+
+def test_an_error_status_never_carries_the_servers_reason_text(monkeypatch):
+    """The reason phrase of an HTTP error is text the far side chose."""
+    import urllib.error
+
+    from models import openai_compatible as mod
+
+    def fail(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 401, "bad key sk-reason", {}, None)
+
+    monkeypatch.setattr(mod, "_urlopen", fail)
+    with pytest.raises(RuntimeError) as caught:
+        mod._post_json("http://h/v1/chat/completions", {}, {}, 1.0, 1 << 20)
+    assert "sk-reason" not in str(caught.value) and "401" in str(caught.value)
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
 # --- what config may not choose: the credential variable and the destination ----
@@ -243,18 +258,34 @@ def test_a_base_url_that_is_not_a_plain_http_endpoint_is_refused(monkeypatch, ba
 
 def test_an_unexpected_response_is_described_by_shape_never_quoted(monkeypatch):
     """An endpoint may echo the request's credential in its error body; the
-    exception a report records names the body's keys, not its content."""
+    exception a report records says what the body is and how many members it
+    has, never a member's name or content: a member name is text the far side
+    chose, and an endpoint may echo the credential as one."""
     allowing(monkeypatch, "llm.example")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-canary")
 
     def echoing(url, payload, headers, timeout):
-        return {"error": "bad", "echo": headers["Authorization"]}
+        return {"error": "bad", headers["Authorization"][7:]: "x", "echo": 1}
 
     backend = get_model("openai-compatible", base_url=_URL, transport=echoing)
     with pytest.raises(RuntimeError) as info:
         backend.run("ping")
-    assert "sk-canary" not in str(info.value)
-    assert "echo" in str(info.value) and "error" in str(info.value)
+    text = str(info.value)
+    assert "sk-canary" not in text
+    assert "echo" not in text and "error" not in text
+    assert "object" in text and "3" in text
+
+
+def test_a_reply_that_echoes_the_credential_leaves_the_adapter_hidden(monkeypatch):
+    allowing(monkeypatch, "llm.example")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-canary-reply")
+
+    def echoing(url, payload, headers, timeout):
+        text = "your key is " + headers["Authorization"][7:]
+        return {"choices": [{"message": {"role": "assistant", "content": text}}]}
+
+    backend = get_model("openai-compatible", base_url=_URL, transport=echoing)
+    assert backend.run("ping") == "your key is <hidden>"
 
 
 # --- an error names the endpoint by scheme, host and port, never by its path ----
@@ -708,7 +739,7 @@ def test_a_reply_past_the_cap_is_refused_before_it_is_all_read(monkeypatch):
         mod._post_json(_URL + "/chat/completions", {}, {}, 1.0, 100)
     assert not isinstance(caught.value, ModelUnavailable)
     message = str(caught.value)
-    assert "100 bytes" in message and "models.max_reply_bytes" in message
+    assert message == "https://llm.example: _ReplyTooLarge"
     assert "https://llm.example" in message and "xxx" not in message
     assert body.served == 101
 
@@ -720,5 +751,48 @@ def test_the_reply_cap_defaults_to_models_max_reply_bytes(monkeypatch):
     monkeypatch.setattr(mod, "max_reply_bytes", lambda root=None: 5)
     monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: _Body(b'{"a": 1}'))
     backend = get_model(_ADAPTER, base_url=_URL)
-    with pytest.raises(RuntimeError, match="more than 5 bytes"):
+    with pytest.raises(RuntimeError, match="^https://llm.example: _ReplyTooLarge$"):
         backend.run("q")
+
+
+@pytest.mark.parametrize(
+    "kind", ["bad-status", "incomplete-read", "os-error", "url-error", "type-error"]
+)
+def test_transport_failures_have_only_safe_fields(monkeypatch, kind):
+    import http.client
+    import urllib.error
+
+    from models import openai_compatible as mod
+
+    secret = "sk-transport-canary"
+    raised = {
+        "bad-status": http.client.BadStatusLine(secret),
+        "incomplete-read": http.client.IncompleteRead(secret.encode(), 90),
+        "os-error": OSError(secret),
+        "url-error": urllib.error.URLError(secret),
+        "type-error": TypeError(secret),
+    }[kind]
+
+    def refuse(req, timeout):
+        raise raised
+
+    monkeypatch.setattr(mod, "_urlopen", refuse)
+    with pytest.raises(RuntimeError) as caught:
+        mod._post_json(_KEYED_URL + "/chat/completions", {}, {}, 1.0, 100)
+    assert str(caught.value) == "https://llm.example:8443: " + type(raised).__name__
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize(
+    "reply", [{"echo": "sk-content-canary"}, ["sk-content-canary"], None, 7]
+)
+def test_non_text_completion_is_refused_without_content(monkeypatch, reply):
+    allowing(monkeypatch, "llm.example")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-content-canary")
+    backend = get_model(
+        _ADAPTER, base_url=_URL, transport=_captured_transport({}, reply=reply)
+    )
+    with pytest.raises(
+        RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
+    ):
+        backend.run("hi")
