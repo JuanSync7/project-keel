@@ -2,7 +2,7 @@
 title: Integration — keep_edited_retired restores a retired file the project edited
 kind: tests
 layer: n/a
-summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` moves a kept OLD to NEW, keeping OLD's mode, only when the job judged OLD edited and retired, OLD's directory is not reached through a link, NEW is a regular file on disk and HEAD holds no entry of any kind at NEW (a file, a link, a submodule or a directory), and NEW differs, in nothing but the frontmatter `updated:` value, from what the template being applied (the --template checkout's HEAD) renders there or from OLD (copier's restamp moves that value; the only bytes of NEW a carry removes that neither of the two holds are that value; a rerun after a carry still carries; a NEW that differs from OLD in any other byte keeps its bytes and is refused when it is untracked and differs from that render in any other byte, when the template holds no file for it, and when its `.jinja` twin will not render); a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link, an OLD in a directory reached through a link (a committed file behind that link is never replaced) and an OLD the job could not judge each stay at OLD, and the `kept` line names the destination's own relative path (a/AGENTS.md for a/AGENT.md, never the root file's name) twice and the hand step, and exit 0; a project root reached through a link still carries; a second run changes no byte. A `--prune PATH` removes a file under it only when the template at --from rendered it (its blob, or its `.jinja` twin with `--answers`) and the project left it, then the directories that leaves empty; the project's own file, an edited one and one the template did not hold stay, each named once with the reason and `git rm`, a link is kept and never followed, a second run changes no byte, an unresolvable ref removes nothing and exits 2, a path outside the project exits 2, and an empty value prunes nothing.
+summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` moves a kept OLD to NEW, keeping OLD's mode, only when the job judged OLD edited and retired, OLD's directory is not reached through a link, NEW is a regular file on disk and HEAD holds no entry of any kind at NEW (a file, a link, a submodule or a directory), and NEW differs, in nothing but the frontmatter `updated:` value, from what the template being applied (the --template checkout's HEAD) renders there or from OLD (copier's restamp moves that value; the only bytes of NEW a carry removes that neither of the two holds are that value; a rerun after a carry still carries; a NEW that differs from OLD in any other byte keeps its bytes and is refused when it is untracked and differs from that render in any other byte, when the template holds no file for it, and when its `.jinja` twin will not render); a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link, an OLD in a directory reached through a link (a committed file behind that link is never replaced) and an OLD the job could not judge each stay at OLD, and the `kept` line names the destination's own relative path (a/AGENTS.md for a/AGENT.md, never the root file's name) twice and the hand step, and exit 0; a project root reached through a link still carries; a second run changes no byte. A `--prune PATH` removes a file under it only when bytes (discounting `updated:`) and HEAD's git mode match what the template at --from would render (a `.jinja` twin with `--answers` takes precedence over its plain sibling), then the directories that leaves empty; files with differing bytes or mode and ones the template did not hold stay, each named once with the reason and `git rm`; old exclusions are not evaluated, so an identical project-made file is removed too; a link is kept and never followed, a second run changes no byte, an unresolvable ref removes nothing and exits 2, a path outside the project exits 2, and an empty value prunes nothing.
 """
 
 import os
@@ -832,7 +832,7 @@ def test_a_rerun_carries_when_new_holds_the_old_text_with_a_moved_stamp(tmp_path
     assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
 
 
-# --- `--prune PATH`: a retirement removes only what the previous render owned ---
+# --- `--prune PATH`: compare with the render, without evaluating old exclusions ---
 
 _PRUNE_V1 = {
     "d/a.txt": "template a\n",
@@ -914,7 +914,7 @@ def test_a_pruned_directory_nothing_of_the_project_is_in_goes_away_whole(tmp_pat
 
 def test_a_pruned_file_the_project_wrote_itself_is_kept_and_named(tmp_path):
     """The project generated without keel's pages workflow and wrote its own at
-    the same path: an update with the same answer must not delete it."""
+    the same path with differing bytes: it is kept and named."""
     template, project, env = _prune_setup(tmp_path, {"pages.yml": "# ours\n"})
     r = _prune(project, env, template, "pages.yml")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -931,6 +931,104 @@ def test_a_pruned_file_as_the_template_rendered_it_is_removed(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (project / "pages.yml").exists()
     assert r.stderr == "", r.stderr
+
+
+@pytest.mark.parametrize("action", ["prune", "deleted", "retire"])
+@pytest.mark.parametrize("template_mode, head_mode", [(0o644, 0o755), (0o755, 0o644)])
+@pytest.mark.parametrize("rel", ["d/a.txt", "d/c.txt"])
+def test_a_retired_file_with_only_a_committed_mode_edit_is_kept(
+    tmp_path, action, template_mode, head_mode, rel
+):
+    template, project, env = _prune_setup(
+        tmp_path, _RENDERED, answers="project_name: demo\nci_pipeline: both\n"
+    )
+    source = rel + ".jinja" if rel == "d/c.txt" else rel
+    os.chmod(template / source, template_mode)
+    _git(template, env, "add", source)
+    _git(template, env, "commit", "--allow-empty", "-qm", "template mode")
+    os.chmod(project / rel, head_mode)
+    _git(project, env, "add", rel)
+    _git(project, env, "commit", "--allow-empty", "-qm", "project mode")
+    # The worktree mode disagrees with HEAD: the verdict must use git's mode.
+    os.chmod(project / rel, template_mode)
+    if action == "deleted":
+        (project / rel).unlink()
+        r = _guard(
+            project,
+            env,
+            "--template",
+            str(template),
+            "--from",
+            "HEAD",
+            "--answers",
+            ".answers.yml",
+        )
+    elif action == "retire":
+        r = _guard(
+            project,
+            env,
+            "--template",
+            str(template),
+            "--from",
+            "HEAD",
+            "--answers",
+            ".answers.yml",
+            "--retire",
+            "hub:" + rel,
+            "--marker",
+            _MARKER,
+            "--answer-key",
+            "ci_pipeline",
+            "--answer-all",
+            "both",
+        )
+    else:
+        r = _prune(project, env, template, "d", ref="HEAD")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / rel).is_file(), r.stdout + r.stderr
+    assert (project / rel).read_text() == _RENDERED[rel]
+    line = next(
+        line for line in r.stderr.splitlines() if line.startswith("kept " + rel)
+    )
+    assert "mode" in line and "changed" in line, line
+    if action == "deleted":
+        assert stat.S_IMODE((project / rel).stat().st_mode) == head_mode
+
+
+@pytest.mark.parametrize("content", ["plain", "rendered", "undefined"])
+def test_a_jinja_twin_is_the_only_retirement_baseline(tmp_path, content):
+    project_text = "a of demo\n" if content == "rendered" else _PRUNE_V1["d/a.txt"]
+    template, project, env = _prune_setup(tmp_path, {"d/a.txt": project_text})
+    twin = "a of {{ project_name }}\n" if content != "undefined" else "{{ missing }}\n"
+    _write(template, {"d/a.txt.jinja": twin})
+    # The plain sibling's mode must not be used for the rendered twin either.
+    os.chmod(template / "d/a.txt", 0o755)
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", "rendered twin wins")
+    r = _prune(project, env, template, "d", ref="HEAD")
+    assert r.returncode == 0, r.stdout + r.stderr
+    if content == "rendered":
+        assert not (project / "d/a.txt").exists(), r.stderr
+    else:
+        assert (project / "d/a.txt").read_text() == project_text, r.stdout + r.stderr
+        assert "kept d/a.txt:" in r.stderr
+        if content == "undefined":
+            assert "would not render" in r.stderr
+
+
+def test_a_project_made_identical_excluded_file_is_removed_as_documented(tmp_path):
+    template, project, env = _prune_setup(
+        tmp_path,
+        {"pages.yml": _PRUNE_V1["pages.yml"]},
+        answers="frontend_stack: none\n",
+    )
+    r = _prune(project, env, template, "pages.yml")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (project / "pages.yml").exists()
+    assert r.stderr == ""
+    guide = (_ROOT / "docs/guides/generate-and-upgrade.md").read_text()
+    assert "project-made file" in guide
+    assert "old exclusions" in guide
 
 
 def test_a_link_in_a_pruned_path_is_kept_and_never_followed(tmp_path):

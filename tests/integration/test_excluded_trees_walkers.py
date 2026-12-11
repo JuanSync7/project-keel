@@ -734,7 +734,7 @@ _INVENTORY = {
     "scripts/jobs/keep_edited_retired.py": (
         1,
         "not-source",
-        "_walk_files lists every entry under one path an answer retires, and removes each file the template rendered; the project's own and edited files are kept and named, never left out",
+        "_walk_files lists every entry under one path an answer retires; prune compares bytes and HEAD git mode against the template render without evaluating old exclusions, keeping and naming differing files rather than leaving them out",
     ),
     "scripts/jobs/rebuild_index.py": (
         1,
