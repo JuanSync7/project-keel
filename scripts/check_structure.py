@@ -4300,13 +4300,19 @@ def _help_parity_findings(makefiles):
     return errs, warns
 
 
+def _include_sites(text):
+    """[(lineno, directive, name)] for every include line, one entry per named
+    file."""
+    return [
+        (text.count("\n", 0, m.start(1)) + 1, m.group(1), name)
+        for m in _INCLUDE_LINE.finditer(text)
+        for name in m.group(2).split()
+    ]
+
+
 def _includes(text):
     """[(directive, name)] for every include line, one entry per named file."""
-    return [
-        (directive, name)
-        for directive, names in _INCLUDE_LINE.findall(text)
-        for name in names.split()
-    ]
+    return [(directive, name) for _, directive, name in _include_sites(text)]
 
 
 def check_P():
@@ -4315,10 +4321,11 @@ def check_P():
     `include`/`-include`/`sinclude` line names (walk_makefiles: what
     `$(MAKEFILE_LIST)` holds), so an annotation in an included makefile is held
     to the same promise. An include named through a variable or a wildcard is
-    not expanded here and is a WARN; an absent optional include is make's own
-    'if present' and silent. Silent when there is no Makefile or no `help`
-    target. check_W walks the same makefiles and leaves their reporting here."""
-    makefiles = walk_makefiles(ROOT, warn, err)
+    not expanded here, so the makefile it names goes unread: an ERROR naming the
+    line; an absent optional include is make's own 'if present' and silent.
+    Silent when there is no Makefile or no `help` target. check_W walks the
+    same makefiles and reports an unexpandable include in its own words too."""
+    makefiles = walk_makefiles(ROOT, warn, err, err)
     errs, warns_ = _help_parity_findings(makefiles)
     for m in errs:
         err(m)
@@ -6732,7 +6739,27 @@ def _recursions(cmd):
     return targets, unresolved
 
 
-def make_target_rules(text, specials=None):
+# `.RECIPEPREFIX = >` (or :=, ?=, += ...) changes the character that opens a recipe
+# line, so a reader that looks for a tab sees no recipe after it.
+_RECIPEPREFIX_ASSIGN = re.compile(r"\.RECIPEPREFIX\s*(?:::?|[?+!])?=")
+
+
+def _inline_recipe(body):
+    """True when a rule line's text after its colon (a comment already cut off)
+    holds a `;` outside any `$(...)` or `${...}` reference: make reads what follows
+    it as the first line of the recipe."""
+    depth = 0
+    for ch in body:
+        if ch in "({":
+            depth += 1
+        elif ch in ")}":
+            depth = max(0, depth - 1)
+        elif ch == ";" and not depth:
+            return True
+    return False
+
+
+def make_target_rules(text, specials=None, unmodelled=None):
     """Every explicit rule in one makefile's text, as MakeRule records in order.
 
     Reads what make reads: `\\`-continuations joined (lineno is the rule's first
@@ -6742,17 +6769,21 @@ def make_target_rules(text, specials=None):
     (None without one); prereqs drops order-only `|` and moves `$`-references to
     unresolved; recursions are the goals of `$(MAKE)` calls in the recipe.
     A list passed as specials receives (name, lineno) for each dotted special
-    target the records skip."""
-    lines = text.split("\n")
-    rules, current, define_depth, i = [], [], 0, 0
-    while i < len(lines):
-        start = i
-        line = lines[i]
-        while line.endswith("\\") and i + 1 < len(lines):
-            i += 1
-            line = line[:-1].rstrip(" \t") + " " + lines[i].lstrip(" \t")
-        i += 1
+    target the records skip. A list passed as unmodelled receives (lineno, kind,
+    name) for each construct this reader does not model and a gate must not pass
+    in silence: kind "recipeprefix" for a `.RECIPEPREFIX` assignment (which moves
+    where a recipe starts), kind "inline" for an annotated rule whose recipe
+    follows a `;` on the rule line (name is its first target)."""
+    rules, current, define_depth = [], [], 0
+    for first, line in _logical_lines(text):
+        start = first - 1
         stripped = line.strip()
+        if (
+            unmodelled is not None
+            and not line.startswith("\t")
+            and _RECIPEPREFIX_ASSIGN.search(_strip_make_comment(line))
+        ):
+            unmodelled.append((start + 1, "recipeprefix", ""))
         if define_depth:
             if re.match(r"^\s*(?:override\s+|export\s+)?define\b", line):
                 define_depth += 1
@@ -6802,6 +6833,8 @@ def make_target_rules(text, specials=None):
         ):
             current = []
             continue
+        if unmodelled is not None and help_ is not None and _inline_recipe(body):
+            unmodelled.append((start + 1, "inline", names[0]))
         prereqs, unresolved = [], []
         for word in _make_words(body):
             if word == "|":
@@ -6841,14 +6874,17 @@ def make_target_rules(text, specials=None):
     ]
 
 
-def walk_makefiles(root, warn_, err_=None):
+def walk_makefiles(root, warn_, err_=None, opaque_=None):
     """[(relpath, text)]: `Makefile` under root, then every makefile an
     `include`/`-include`/`sinclude` line names, depth-first in the order make
     reads them (what `$(MAKEFILE_LIST)` holds). An include named through a
     variable or wildcard, and a required include naming no file, go to warn_;
-    an unreadable makefile goes to err_ (default warn_). An absent optional
-    include is make's own 'if present' and is silent. [] without a Makefile."""
+    an unreadable makefile goes to err_ (default warn_). An include named through
+    a variable or wildcard goes to opaque_ (default warn_) with its line. An
+    absent optional include is make's own 'if present' and is silent. []
+    without a Makefile."""
     err_ = err_ or warn_
+    opaque_ = opaque_ or warn_
     out, seen = [], set()
 
     def visit(relpath):
@@ -6856,12 +6892,13 @@ def walk_makefiles(root, warn_, err_=None):
         if text is None:
             return
         out.append((relpath, text))
-        for directive, name in _includes(text):
+        for lineno, directive, name in _include_sites(text):
             if _MAKE_VAR.search(name) or any(ch in name for ch in "*?["):
-                warn_(
-                    "%s: `%s %s` names its makefile through a variable or wildcard "
-                    "this gate does not expand, so that makefile is unverified -- "
-                    "its targets go unchecked" % (relpath, directive, name)
+                opaque_(
+                    "%s:%d: `%s %s` names its makefile through a variable or "
+                    "wildcard this gate does not expand, so that makefile is "
+                    "unverified -- its targets go unchecked; name the file "
+                    "literally" % (relpath, lineno, directive, name)
                 )
                 continue
             inc_rel = posixpath.normpath(name)
@@ -7328,7 +7365,11 @@ def _strip_make_comment(value):
     return value if m is None else value[: m.start()].rstrip()
 
 
-_GuardDef = collections.namedtuple("_GuardDef", "relpath lineno plain form value")
+_GuardDef = collections.namedtuple(
+    "_GuardDef", "relpath lineno plain form value conditional override op"
+)
+_CONDITIONAL_OPEN = re.compile(r"^\s*(?:ifeq|ifneq|ifdef|ifndef)\b")
+_CONDITIONAL_CLOSE = re.compile(r"^\s*endif\b")
 
 
 def _logical_lines(text):
@@ -7342,7 +7383,7 @@ def _logical_lines(text):
         else:
             buf += raw.lstrip(" \t")
         if buf.endswith("\\"):
-            buf = buf[:-1] + " "
+            buf = buf[:-1].rstrip(" \t") + " "
             continue
         out.append((start, buf))
         buf = None
@@ -7373,7 +7414,7 @@ def _guard_definitions(makefiles):
     is shell and a `define` block's body is text, so neither holds a definition."""
     out = []
     for relpath, text in makefiles:
-        in_define, in_rule = 0, False
+        in_define, in_rule, depth = 0, False, 0
         for lineno, line in _logical_lines(text):
             if in_define:
                 if _DEFINE_OPEN.match(line):
@@ -7387,20 +7428,30 @@ def _guard_definitions(makefiles):
             if not head.strip():
                 continue
             assign = _GUARD_ASSIGN.search(head)
+            where = (relpath, lineno)
+            inside = depth > 0
             if _GUARD_DEFINE.match(head):
                 out.append(
                     _GuardDef(
-                        relpath,
-                        lineno,
+                        *where,
                         plain=False,
                         form="a multi-line `define`",
                         value="",
+                        conditional=inside,
+                        override=False,
+                        op="",
                     )
                 )
             elif _GUARD_UNDEFINE.match(head):
                 out.append(
                     _GuardDef(
-                        relpath, lineno, plain=False, form="an `undefine`", value=""
+                        *where,
+                        plain=False,
+                        form="an `undefine`",
+                        value="",
+                        conditional=inside,
+                        override=False,
+                        op="",
                     )
                 )
             elif assign:
@@ -7408,13 +7459,33 @@ def _guard_definitions(makefiles):
                 if _GUARD_PLAIN_LEAD.match(lead) and op in _GUARD_PLAIN_OPS:
                     value = head[assign.end() :].strip()
                     out.append(
-                        _GuardDef(relpath, lineno, plain=True, form="", value=value)
+                        _GuardDef(
+                            *where,
+                            plain=True,
+                            form="",
+                            value=value,
+                            conditional=inside,
+                            override="override" in lead.split(),
+                            op=op,
+                        )
                     )
                 else:
                     form = _guard_form(lead, op + "=")
                     out.append(
-                        _GuardDef(relpath, lineno, plain=False, form=form, value="")
+                        _GuardDef(
+                            *where,
+                            plain=False,
+                            form=form,
+                            value="",
+                            conditional=inside,
+                            override=False,
+                            op=op,
+                        )
                     )
+            if _CONDITIONAL_OPEN.match(head):
+                depth += 1
+            elif _CONDITIONAL_CLOSE.match(head):
+                depth = max(0, depth - 1)
             if _DEFINE_OPEN.match(head):
                 in_define = 1
             if not (_CONDITIONAL.match(head) or line.startswith("\t")):
@@ -7518,9 +7589,30 @@ def _guard_findings(makefiles, unattended):
     if not definitions:
         return None, []
     errs = []
-    for d in definitions:
+    for number, d in enumerate(definitions):
         where = "%s:%d" % (d.relpath, d.lineno)
-        if d.plain:
+        if d.plain and d.conditional:
+            errs.append(
+                "%s: %s is defined inside a conditional block, so whether it "
+                "exists depends on a branch this gate does not evaluate and a "
+                "definition in the branch make skips would pass as the guard -- "
+                "define it once, outside every `if` block" % (where, _GUARD_NAME)
+            )
+        elif d.plain and (not d.override or d.op == "?"):
+            errs.append(
+                "%s: %s is not defined with `override` (or is a `?=`), so a value "
+                "on make's command line, or in the environment under `make -e`, "
+                "replaces it and a [write] target may run under CI -- write "
+                "`override %s = ...` (or `:=`)" % (where, _GUARD_NAME, _GUARD_NAME)
+            )
+        elif d.plain and number:
+            errs.append(
+                "%s: %s is defined more than once (first at %s:%d); it must be "
+                "defined exactly once, so one line is the guard -- delete this "
+                "one"
+                % (where, _GUARD_NAME, definitions[0].relpath, definitions[0].lineno)
+            )
+        elif d.plain:
             errs.extend(_guard_value_findings(where, d.value, unattended))
         else:
             errs.append(
@@ -7628,14 +7720,38 @@ def _area_findings(makefiles, by_file, area_dir):
     return errs
 
 
+def _unmodelled_errors(relpath, unmodelled):
+    """errs for the constructs make_target_rules reports it does not model: each
+    could hide a recipe, a label or the guard from the judgements built on it."""
+    errs = []
+    for lineno, kind, name in unmodelled:
+        if kind == "recipeprefix":
+            errs.append(
+                "%s:%d: `.RECIPEPREFIX` moves the character that opens a recipe "
+                "line, and this gate reads only tab-indented recipes, so every "
+                "recipe after it is unjudged -- delete the assignment and indent "
+                "recipes with a tab" % (relpath, lineno)
+            )
+        else:
+            errs.append(
+                "%s:%d: `%s` has a recipe after a `;` on its rule line, which "
+                "this gate does not read as a recipe, so its label and guard are "
+                "unjudged -- move the recipe to its own tab-indented line"
+                % (relpath, lineno, name)
+            )
+    return errs
+
+
 def _effect_findings(makefiles, policy):
     """(errs, warns) for check_W over [(relpath, text)] under one valid policy."""
     errs, warns, run_once = [], [], set()
     by_file, first = {}, {}
     for relpath, text in makefiles:
-        for rule in make_target_rules(text):
+        unmodelled = []
+        for rule in make_target_rules(text, None, unmodelled):
             by_file.setdefault(relpath, []).append(rule)
             first.setdefault(rule.target, (relpath, rule))
+        errs.extend(_unmodelled_errors(relpath, unmodelled))
     index = _rule_index(makefiles)
     labels_of = {}
     for relpath, _ in makefiles:
@@ -7850,6 +7966,9 @@ def check_W():
         lambda m: err(
             m + " -- check_W cannot see whether it assigns WRITE_GUARD; make it "
             "readable UTF-8 or remove the include"
+        ),
+        lambda m: err(
+            m + " -- check_W cannot see whether that makefile assigns WRITE_GUARD"
         ),
     )
     errs, warns_ = _effect_findings(makefiles, policy)

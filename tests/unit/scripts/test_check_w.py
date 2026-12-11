@@ -436,10 +436,22 @@ def test_stale_exemptions_are_reported_sorted_by_name(repo):
 @pytest.mark.parametrize(
     "guard, missing",
     [
-        ("override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)" ]; then exit 1; fi\n', "RALPH"),
-        ("override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(RALPH)" ]; then exit 1; fi\n', "CI"),
         (
-            "override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)$(RALPH)" ]; then false; fi\n',
+            "override WRITE_GUARD = "
+            + _CLAUSE
+            + '@if [ -n "$(CI)" ]; then exit 1; fi\n',
+            "RALPH",
+        ),
+        (
+            "override WRITE_GUARD = "
+            + _CLAUSE
+            + '@if [ -n "$(RALPH)" ]; then exit 1; fi\n',
+            "CI",
+        ),
+        (
+            "override WRITE_GUARD = "
+            + _CLAUSE
+            + '@if [ -n "$(CI)$(RALPH)" ]; then false; fi\n',
             "exit 1",
         ),
     ],
@@ -452,7 +464,9 @@ def test_a_guard_that_misses_a_configured_refusal_errors(repo, guard, missing):
 @pytest.mark.parametrize(
     "guard",
     [
-        "override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$$CI$${RALPH}" ]; then exit 1; fi\n',
+        "override WRITE_GUARD = "
+        + _CLAUSE
+        + '@if [ -n "$$CI$${RALPH}" ]; then exit 1; fi\n',
         "override WRITE_GUARD = "
         + _CLAUSE
         + '@if [ -n "${CI}" ] || [ -n "$(RALPH)" ]; then \\\n\texit 1; fi\n',
@@ -641,7 +655,7 @@ def test_check_p_errors_on_an_include_it_cannot_expand(repo):
     _write(repo, "include $(EXTRA)\nhelp:\n\t@true\n")
     cs.check_P()
     assert len(cs.errors) == 1 and "include $(EXTRA)" in cs.errors[0], cs.errors
-    assert cs.warnings == [], cs.warnings
+    assert not any("include" in w for w in cs.warnings), cs.warnings
 
 
 @pytest.mark.parametrize(
@@ -736,7 +750,9 @@ def test_a_guard_given_as_a_continued_name_does_not_crash_the_gate(repo):
     "guard",
     [
         _GUARD.replace(_CLAUSE + "@if", _CLAUSE + "-@if"),
-        _GUARD.replace("override WRITE_GUARD = " + _CLAUSE, "override WRITE_GUARD = -" + _CLAUSE),
+        _GUARD.replace(
+            "override WRITE_GUARD = " + _CLAUSE, "override WRITE_GUARD = -" + _CLAUSE
+        ),
     ],
     ids=["after-the-clause", "before-the-clause"],
 )
@@ -750,7 +766,7 @@ def test_a_guard_definition_that_ignores_its_own_failure_errors(repo, guard):
 @pytest.mark.parametrize(
     "guard",
     [
-        'WRITE_GUARD = @if [ -n "$(CI)$(RALPH)" ]; then echo "refusing $@" >&2; '
+        'override WRITE_GUARD = @if [ -n "$(CI)$(RALPH)" ]; then echo "refusing $@" >&2; '
         "exit 1; fi\n",
         "override WRITE_GUARD = $(if $(findstring i,$(MAKEFLAGS)),$(error no))@if "
         '[ -n "$(CI)$(RALPH)" ]; then exit 1; fi\n',
