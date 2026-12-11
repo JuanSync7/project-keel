@@ -55,6 +55,26 @@ def _no_gate_vars_in_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _interpreters_are_not_probed(monkeypatch):
+    """The cases below pass a PY that names no file (`/opt/py/bin/python3`) to
+    judge the argv the runner builds; the interpreter probe has its own section
+    at the end of this file, which puts the real one back."""
+    monkeypatch.setattr(
+        rmt,
+        "_probe_python",
+        lambda path, root: ((3, 99, 0), os.path.realpath(path)),
+        raising=False,
+    )
+
+
+@pytest.fixture
+def real_probe(monkeypatch):
+    """The runner's own probe, for the cases that run a real interpreter."""
+    monkeypatch.undo()
+    monkeypatch.delenv("PY", raising=False)
+
+
 @pytest.fixture
 def proj(tmp_path):
     (tmp_path / "config").mkdir()
@@ -2068,3 +2088,119 @@ def test_a_tree_identity_change_uses_a_readable_label(
     assert res["changed"] == [identity]
     assert "\0" not in res["output"]
     assert res["output"].endswith(identity + "\n")
+
+
+# --- a PY the gate cannot identify as a Python is refused -------------------------------
+# KEEL-GATEPY-1: the format rule admits /usr/bin/true, a program that exits 0
+# without running anything, so every recipe driven through $(PY) would pass.
+
+
+def _no_make(cmd, cwd, timeout):
+    raise AssertionError("a refused interpreter must never reach make")
+
+
+def _script(path, body):
+    path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    path.chmod(0o755)
+    return str(path)
+
+
+def _refused_py(proj, value, *, environ=False, monkeypatch=None):
+    if environ:
+        monkeypatch.setenv("PY", value)
+    return rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=[] if environ else ["PY=" + value],
+        runner=_no_make,
+        snapshot=_snaps({}, {}),
+    )
+
+
+def test_a_program_that_is_not_python_is_refused_before_make(proj, real_probe):
+    res = _refused_py(proj, "/usr/bin/true")
+    assert res["ok"] is False and res["returncode"] is None
+    assert res["refused"] and "PY" in res["refused"], res
+    assert "/usr/bin/true" not in res["output"]
+
+
+def test_the_environments_py_is_judged_the_same_way(proj, real_probe, monkeypatch):
+    res = _refused_py(proj, "/usr/bin/true", environ=True, monkeypatch=monkeypatch)
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_bare_name_is_resolved_on_the_path_before_it_is_judged(proj, real_probe):
+    res = _refused_py(proj, "true")
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_name_no_file_answers_to_is_refused(proj, real_probe):
+    res = _refused_py(proj, "no-such-interpreter-here")
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_script_that_claims_to_be_python_by_a_wrong_executable_is_refused(
+    proj, real_probe, tmp_path
+):
+    liar = _script(
+        tmp_path / "liar",
+        'echo \'[[3, 99, 0], "/somewhere/else/python3"]\'\n',
+    )
+    res = _refused_py(proj, liar)
+    assert res["refused"] and "executable" in res["refused"], res
+
+
+def test_a_program_that_never_answers_is_refused(proj, real_probe, tmp_path, monkeypatch):
+    monkeypatch.setattr(rmt, "_PROBE_TIMEOUT_SECONDS", 1, raising=False)
+    slow = _script(tmp_path / "slow", "sleep 30\n")
+    res = _refused_py(proj, slow)
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_python_below_the_floor_is_refused(proj, real_probe):
+    (proj / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=99.0"\n', encoding="utf-8"
+    )
+    res = _refused_py(proj, sys.executable)
+    assert res["refused"] and "99.0" in res["refused"], res
+
+
+def test_a_real_python_through_a_link_is_accepted(proj, real_probe, tmp_path):
+    link = tmp_path / "py"
+    link.symlink_to(sys.executable)
+    runner = _fake(0)
+    res = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["PY=" + str(link)],
+        runner=runner,
+        snapshot=_snaps({}, {}),
+    )
+    assert res["refused"] is None and res["ok"] is True, res
+    assert runner.calls[0][0][2] == "PY=" + str(link)
+
+
+def test_a_refused_interpreter_exits_with_config_from_main(
+    proj, real_probe, capsys
+):
+    code = rmt.main(
+        ["check", "--dir", str(proj), "--make-arg", "PY=/usr/bin/true"]
+    )
+    assert code == rmt.ExitCode.CONFIG
+    assert "/usr/bin/true" not in capsys.readouterr().err
+
+
+def test_a_non_interpreter_variable_is_not_probed(proj, real_probe):
+    policy = dict(_POLICY, gate_vars=["PY", "TOOL"])
+    (proj / "config" / "project.json").write_text(
+        json.dumps({"make_targets": policy}), encoding="utf-8"
+    )
+    runner = _fake(0)
+    res = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["TOOL=/usr/bin/true"],
+        runner=runner,
+        snapshot=_snaps({}, {}),
+    )
+    assert res["refused"] is None, res
