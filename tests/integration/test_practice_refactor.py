@@ -793,6 +793,67 @@ def test_a_saved_run_is_not_resumed_by_another_request(
         refactor(**asked)
 
 
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+def test_a_saved_run_is_not_resumed_under_another_definition_of_its_practice(
+    engine, tmp_path, monkeypatch
+):
+    """The walk caches the practice's definition in the snapshot, so a resume
+    after config/practices.json changed that practice's text continued under
+    the old text with no refusal. The identity holds a digest of the definition
+    as resolved at the start; a resume under another is refused naming
+    "practice definition", before any tool runs, and the snapshot is kept."""
+    import runtimes
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    _files(tmp_path)
+    registry = tmp_path / "config" / "practices.json"
+
+    def define(text):
+        registry.write_text(
+            json.dumps(
+                {"practices": [{"id": "precise-container-types", "summary": text}]}
+            )
+        )
+
+    define("annotate containers with their element types")
+    runner, calls = _Runner(), {"n": 0}
+
+    class _Crashy:
+        name = "crashy"
+
+        def run(self, prompt):
+            calls["n"] += 1
+            raise RuntimeError("crash on the first chunk")
+
+    _patch(monkeypatch, runner, _Crashy())
+    asked = {
+        "practice": "precise-container-types",
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+        "run_key": "job",
+    }
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+    snapshot = tmp_path / "wiki" / ".runtime" / "job.json"
+    kept = snapshot.read_bytes()
+    seen = list(runner.calls)
+
+    define("annotate nothing at all")
+    with pytest.raises(runtimes.ResumeRefused, match="practice definition") as raised:
+        refactor(**asked)
+
+    assert "job.json" in raised.value.parts[1]
+    assert runner.calls == seen and calls["n"] == 1
+    assert snapshot.read_bytes() == kept
+    # the unchanged definition still resumes (and crashes again, in the model)
+    define("annotate containers with their element types")
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+
+
 def test_cli_entrypoint_dry_run_reports_candidates_as_json(
     tmp_path, monkeypatch, capsys
 ):

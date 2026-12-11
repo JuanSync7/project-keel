@@ -89,32 +89,41 @@ def test_file_checkpointer_survives_a_crash_and_resumes(tmp_path):
 
 @pytest.mark.parametrize(
     "one, other",
-    [("a b", "a_b"), ("a/b", "a_b"), ("a:b", "a?b"), ("x", "x.json")],
-    ids=["space", "slash", "punctuation", "suffix"],
+    [
+        ("a_b", "a b"),
+        ("a_b", "a/b"),
+        ("a_b", "a:b"),
+        ("x", "x.json"),
+        ("job", "Job"),
+    ],
+    ids=["space", "slash", "punctuation", "suffix", "case"],
 )
 def test_two_distinct_keys_never_share_a_snapshot_file(tmp_path, one, other):
     """The key was rewritten to a safe name, so "a b" and "a_b" were one file:
-    saving one overwrote the other and clearing one removed both. A key either
-    names a file of its own or is refused; it never lands on another's."""
+    saving one overwrote the other and clearing one removed both; "Job" and
+    "job" are one file on a case-insensitive filesystem. The first key is a valid
+    one and must save, so the test cannot pass when both saves raise; the
+    second either is refused or names a file of its own."""
     cp = FileCheckpointer(str(tmp_path / "ckpt"))
     snap_one = {"cursor": "s1", "state": {"who": "one"}, "trace": []}
     snap_other = {"cursor": "s2", "state": {"who": "other"}, "trace": []}
-    saved = []
-    for key, snap in ((one, snap_one), (other, snap_other)):
-        try:
-            cp.save(key, snap)
-        except ValueError:
-            continue  # refused: nothing written under any other key's name
-        saved.append((key, snap))
-    for key, snap in saved:
-        assert cp.load(key) == snap
-    if len(saved) == 2:
-        assert cp.where(one) != cp.where(other)
-        cp.clear(one)
-        assert cp.load(other) == snap_other
+    cp.save(one, snap_one)
+    assert cp.load(one) == snap_one
+    try:
+        cp.save(other, snap_other)
+    except ValueError:
+        # refused: nothing written under the first key's name
+        assert cp.load(one) == snap_one
+        return
+    assert cp.where(one).lower() != cp.where(other).lower()
+    assert cp.load(one) == snap_one and cp.load(other) == snap_other
+    cp.clear(one)
+    assert cp.load(other) == snap_other
 
 
-@pytest.mark.parametrize("key", ["a b", "a/b", "../x", "", "a\x00b", "é"])
+@pytest.mark.parametrize(
+    "key", ["a b", "a/b", "../x", "", "a\x00b", "é", "Job", "A_b-C", "x" * 129]
+)
 def test_a_key_outside_the_safe_alphabet_is_refused_saying_what_to_pass(tmp_path, key):
     cp = FileCheckpointer(str(tmp_path / "ckpt"))
     for call in (
@@ -131,7 +140,7 @@ def test_a_key_outside_the_safe_alphabet_is_refused_saying_what_to_pass(tmp_path
     assert not (tmp_path / "ckpt" / (rewritten + ".json")).exists()
 
 
-@pytest.mark.parametrize("key", ["job", "practice_refactor", "run-1.2", "A_b-C"])
+@pytest.mark.parametrize("key", ["job", "practice_refactor", "run-1.2", "x" * 128])
 def test_a_key_in_the_safe_alphabet_names_its_own_file(tmp_path, key):
     cp = FileCheckpointer(str(tmp_path / "ckpt"))
     cp.save(key, {"cursor": "s", "state": {}, "trace": []})

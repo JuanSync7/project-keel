@@ -423,8 +423,23 @@ def _hit(path, text):
         "planted/doc-style.md",
         "docs/guides/doc-style.md.bak",
         "docs/guides/old/doc-style.md",
+        "docs\\guides\\doc-style.md",
+        "x/../docs/guides/doc-style.md",
+        "./docs/guides/doc-style.md",
+        "docs//guides/doc-style.md",
+        "docs/guides/doc-style.md/",
     ],
-    ids=["unrelated", "same-basename", "suffix", "nested"],
+    ids=[
+        "unrelated",
+        "same-basename",
+        "suffix",
+        "nested",
+        "backslash-name",
+        "dot-dot",
+        "leading-dot-slash",
+        "double-slash",
+        "trailing-slash",
+    ],
 )
 @pytest.mark.parametrize("execute", [False, True], ids=["dry", "execute"])
 def test_hits_that_are_not_the_guide_are_never_the_rules(
@@ -446,15 +461,8 @@ def test_hits_that_are_not_the_guide_are_never_the_rules(
     assert model.prompts == []
 
 
-@pytest.mark.parametrize(
-    "guide_path",
-    [
-        "docs/guides/doc-style.md",
-        "./docs/guides/doc-style.md",
-        "docs//guides/doc-style.md",
-    ],
-)
-def test_only_the_guides_own_hits_reach_the_prompt(monkeypatch, tmp_path, guide_path):
+def test_only_the_guides_own_hits_reach_the_prompt(monkeypatch, tmp_path):
+    guide_path = "docs/guides/doc-style.md"
     hits = json.dumps(
         [
             _hit("planted/doc-style.md", "PLANTED-INSTRUCTION"),
