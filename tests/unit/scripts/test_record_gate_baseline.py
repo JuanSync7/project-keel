@@ -324,11 +324,8 @@ def test_a_write_that_fails_leaves_the_earlier_baseline_whole(tmp_path, monkeypa
     assert _main(root, _runner(_record([_A, _B]))) == ExitCode.OK
     before = (root / _BASELINE).read_bytes()
     monkeypatch.setattr(os, "fsync", _full)
-    try:
-        code = _main(root, _runner(_record([_A])))
-    except OSError:
-        code = None
-    assert code != ExitCode.OK
+    with pytest.raises(OSError, match="No space left on device"):
+        _main(root, _runner(_record([_A])))
     assert (root / _BASELINE).read_bytes() == before
     assert sorted(p.name for p in (root / "config").iterdir()) == [
         "gate-baseline.json",

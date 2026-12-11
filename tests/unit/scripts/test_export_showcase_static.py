@@ -306,11 +306,8 @@ def test_a_write_that_fails_leaves_the_earlier_output_whole(
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(os, "fsync", full)
-    try:
-        code = export.main(["--root", str(tmp_path), "--out-dir", "site"])
-    except OSError:
-        code = None
-    assert code != ExitCode.OK
+    with pytest.raises(OSError, match="No space left on device"):
+        export.main(["--root", str(tmp_path), "--out-dir", "site"])
     assert earlier.read_bytes() == b"the earlier output\n"
     assert not list((tmp_path / "site").rglob(".atomic-*"))
 

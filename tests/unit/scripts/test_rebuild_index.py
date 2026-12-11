@@ -63,11 +63,8 @@ def test_a_write_that_fails_leaves_the_earlier_index_whole(tmp_path, monkeypatch
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(os, "fsync", full)
-    try:
-        code = job.main(["--root", str(root), "--out", "INDEX.md"])
-    except OSError:
-        code = None
-    assert code != ExitCode.OK
+    with pytest.raises(OSError, match="No space left on device"):
+        job.main(["--root", str(root), "--out", "INDEX.md"])
     assert (root / "INDEX.md").read_bytes() == b"the earlier index\n"
     assert sorted(p.name for p in root.iterdir()) == ["INDEX.md"]
 
