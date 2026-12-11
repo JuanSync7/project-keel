@@ -1449,6 +1449,22 @@ version rather than a bare commit:
   its config files, so narrowing `corpus.served_visibilities` takes effect
   with the file's modification time set back. A generated project needs no
   step; the static export reads the same model.
+- **The live showcase ranks a file by the build's chain and serves the bytes it
+  judged.** The live walk entered the trees the corpus build leaves out
+  (`structure.excluded_trees`), so under a `corpus.served_visibilities` with a
+  gap (such as `public` and `restricted`) a README.md in such a tree could
+  make a file the build hides read as served. `build_corpus.py` now records
+  those trees as `leave_out` in `wiki/corpus.json` and the view walks the tree
+  exactly as the build did (one function, `corpus_level.chain_walk`, for
+  both); a corpus with nodes and no usable record is refused, the router
+  answering 500 and the export and llms jobs exiting 14, until it is rebuilt.
+  A node's markdown body, `/llms-full.txt` and the static export are made of
+  the bytes the level was judged from, read once, so a file replaced between
+  the judgement and a second open of its path cannot be served. A search with
+  no term answers empty before the tree is read. `showcase=false` now also
+  prunes `tests/integration/test_showcase_live_levels.py`, and a test in the
+  template holds every test that imports a pruned module to the prune. Run
+  `make site-data` once in an existing project to write the record.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

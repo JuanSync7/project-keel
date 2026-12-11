@@ -80,12 +80,22 @@ loaded. A curated entry whose link is dropped stays, without that link: its
 text is the project's own prose, and a link to a page that answers 404 helps
 no one. The level is judged over the `README.md` chain the corpus build ranks
 the node by, which includes the `README.md` of every directory a link reaches
-the file from, so reclassifying that one is seen. Each read takes the SHA-256
+the file from, so reclassifying that one is seen. The view makes that walk over
+the tree the build walked: `build_corpus.py` records the directories it left
+out (`structure.excluded_trees` entries git ignores, and `tests.cache_dir`) as
+`leave_out` in `wiki/corpus.json`, the live walk skips exactly those, and a
+corpus with nodes and no usable `leave_out` is refused (the router answers
+500, each job exits 14, nothing is written) until `make site-data` rebuilds it.
+Un-excluding a tree, or git tracking a file under one, is seen only after that
+rebuild. Each read takes the SHA-256
 of the file and of each `README.md` on the chain and parses again only when
 one differs; size and times are never consulted, since a rewrite of the same
 length inside one timestamp tick leaves them as they were. A `README.md` that
 is a directory, a dangling link or unreadable serves nothing, as does a file
-in any of those states. One request reads the tree once (a walk of every
+in any of those states. A body is the bytes the judgement was made on, read
+once and never from a second open of the path, so a file replaced between the
+two cannot be served; a judgement is a snapshot, and a `README.md` on the chain
+that tightens after it is seen by the next request. One request reads the tree once (a walk of every
 file, about 0.03 s over this repo), and the static export holds one reading
 for all its nodes. The router reloads when the SHA-256 of
 `config/project.json`, `config/practices.json` or `wiki/corpus.json` changes

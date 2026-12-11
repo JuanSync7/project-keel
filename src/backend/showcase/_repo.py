@@ -2,7 +2,7 @@
 title: Showcase repository facade
 layer: backend
 public_api: yes
-summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond the decoder's limit and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value.
+summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond the decoder's limit and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value, as does a corpus with nodes and no usable `leave_out` record of the trees its build left out, which the live walk needs to rank a node by the build's chain; a node file is read once and its body is those bytes.
 """
 
 from __future__ import annotations
@@ -45,25 +45,27 @@ _UNNUMBERED_ROW = 9999
 
 
 class _Reading:
-    """What one reading of the tree has found: each name's content_state and
-    each node file's level stated now, by path, so a file shared by many
-    nodes (a README.md on every chain, a module and its symbols) is read
-    once."""
+    """What one reading of the tree has found: each name's content_state, and
+    for each node file the bytes read once and the level they state now, by
+    path, so a file shared by many nodes (a README.md on every chain, a module
+    and its symbols) is read once."""
 
-    def __init__(self, root: str) -> None:
+    def __init__(self, root: str, leave_out: tuple[str, ...]) -> None:
         self._root = root
+        self._leave_out = leave_out
         self._walked: dict[str, list[str]] | None = None
         self.states: dict[str, tuple[str, str]] = {}
-        self.levels: dict[str | None, list[str | None] | None] = {}
+        # path -> (level stated now by the bytes read, the text of those bytes)
+        self.found: dict[str | None, tuple[list[str | None] | None, str | None]] = {}
 
     def walked(self) -> dict[str, list[str]]:
         """Every path the tree reaches each real file by, walked once per
-        reading: the paths corpus_level.served_chain ranks a file by, so a
-        README.md that reaches a file only through a link is on its chain."""
+        reading, with the build's own set of left-out directories
+        (corpus_level.chain_walk): the paths corpus_level.served_chain ranks a
+        file by, so a README.md that reaches a file only through a link is on
+        its chain and one in a tree the build left out is not."""
         if self._walked is None:
-            self._walked = corpus_level.walked_paths(
-                corpus_level.sorted_tree(self._root)
-            )
+            self._walked = corpus_level.chain_walk(self._root, self._leave_out)
         return self._walked
 
     def state(self, name: str) -> tuple[str, str]:
@@ -88,8 +90,13 @@ class Showcase:
     chain the corpus build ranks it by, links included, so a file
     reclassified after the corpus was built is neither shown nor read, and
     no title, path, summary, link or count of it is returned by any route.
-    A level that cannot be read serves nothing. With no ``root`` the model
-    reads no file, so the corpus level is the only one.
+    The chain is made over the tree the build walked: the corpus records the
+    directories its walk left out (``leave_out``), and a corpus with nodes
+    and no usable record raises ConfigUnreadable naming the rebuild. A level
+    that cannot be read serves nothing. A judgement is a snapshot of the
+    bytes read once and served from that read: a README.md on the chain that
+    tightens after it is seen by the next request. With no ``root`` the
+    model reads no file, so the corpus level is the only one.
     """
 
     def __init__(
@@ -105,13 +112,14 @@ class Showcase:
     ) -> None:
         self._name = name
         self._project = project or {}
+        self._leave_out = _recorded_leave_out(root, corpus or {})
         self._corpus = _query.served(corpus or {"nodes": []}, served_visibilities)
         self._practices = practices or {}
         self._present = present_scripts
         self._root = root
         self._served = frozenset(served_visibilities)
         self._by_id = {n["node_id"]: n for n in self._corpus.get("nodes", [])}
-        # path -> (key, level stated now), see _stated_now.
+        # path -> (key, level stated now), see _judge.
         self._levels: dict[
             str,
             tuple[
@@ -131,7 +139,7 @@ class Showcase:
         if getattr(self._tls, "reading", None) is not None:
             yield
             return
-        self._tls.reading = _Reading(self._root)
+        self._tls.reading = _Reading(self._root, self._leave_out)
         try:
             yield
         finally:
@@ -144,40 +152,52 @@ class Showcase:
         if not self._root:
             return True
         with self.reading():
-            now = self._stated_now(n.get("path"), self._tls.reading)
+            now, _ = self._judge(n.get("path"), self._tls.reading)
         return config_loader.is_served_now(n, self._served, now)
 
-    def _stated_now(
+    def _judge(
         self, path: str | None, reading: _Reading
-    ) -> list[str | None] | None:
+    ) -> tuple[list[str | None] | None, str | None]:
+        # (the level the file states now, the text of the bytes that stated
+        # it): the file is read once, judged from those bytes and the text
+        # decoded from them is what a body is made of, so the path is never
+        # opened a second time between a judgement and what it serves. A level
+        # that cannot be read has no text.
+        #
         # Parsing every Python file's docstring on each request costs about a
         # second over this repo's own corpus (measured), so the parsed level
-        # is kept, keyed on what the file and each README.md on its chain
-        # hold: their bytes' digests, read again on every judgement. Never on
-        # size or times: a rewrite of the same length inside one timestamp
-        # tick leaves both as they were, and an absent README.md and a
-        # dangling one stat alike. A level is kept only when the file reads
-        # and every README.md on its chain reads or is absent; for any other
-        # state (a directory, a dangling link, an unreadable name) it is
-        # worked out again, and stated_now serves nothing for it. It is kept
-        # only if the bytes are the same after it was worked out as before.
+        # is kept, keyed on the digest of the file's bytes and of each
+        # README.md on its chain, read again on every judgement. Never on size
+        # or times: a rewrite of the same length inside one timestamp tick
+        # leaves both as they were, and an absent README.md and a dangling one
+        # stat alike. A level is kept only when every README.md on its chain
+        # reads or is absent; for any other state (a directory, a dangling
+        # link, an unreadable name) it is worked out again, and stated_in
+        # serves nothing for it. It is kept only if the READMEs are the same
+        # after it was worked out as before.
         # The chain is the one the corpus build ranks the node by
-        # (corpus_level.served_chain): the README.md of every directory a
-        # link reaches the file from counts too, so reclassifying one of
-        # them is seen. The walk that finds those links is repeated on each
-        # reading, never kept: a link added later changes the chain. It skips
-        # only WALK_SKIP_DIRS and not the checkout's configured excluded
-        # trees, so it sees at least every path the build does, and a chain
-        # is never shorter than the build's.
+        # (corpus_level.served_chain over corpus_level.chain_walk with the
+        # directories the build left out): the README.md of every directory a
+        # link reaches the file from counts too, so reclassifying one of them
+        # is seen. The walk that finds those links is repeated on each
+        # reading, never kept: a link added later changes the chain.
         if not path:
-            return corpus_level.stated_now(self._root, path)
-        if path in reading.levels:
-            return reading.levels[path]
+            return None, None
+        if path in reading.found:
+            return reading.found[path]
         full = os.path.join(self._root, path)
+        try:
+            with open(full, "rb") as fh:
+                data = fh.read()
+        except (OSError, ValueError):  # noqa: DROP001 -- a file that cannot be read states no level, so it serves nothing
+            reading.found[path] = (None, None)
+            return reading.found[path]
         walked = reading.walked()
         names = [full, *corpus_level.served_chain(full, self._root, walked)]
-        key = tuple((name, reading.state(name)) for name in names)
-        keepable = key[0][1][0] == corpus_level.CONTENT_READ and all(
+        key = ((full, corpus_level.content_state_of(data)),) + tuple(
+            (name, reading.state(name)) for name in names[1:]
+        )
+        keepable = all(
             state[0] in (corpus_level.CONTENT_READ, corpus_level.CONTENT_ABSENT)
             for _, state in key[1:]
         )
@@ -185,13 +205,19 @@ class Showcase:
         if keepable and kept is not None and kept[0] == key:
             now = kept[1]
         else:
-            now = corpus_level.stated_now(self._root, path, walked)
-            if keepable and key == tuple(
-                (name, corpus_level.content_state(name)) for name in names
+            now = corpus_level.stated_in(self._root, path, data, walked)
+            if keepable and key[1:] == tuple(
+                (name, corpus_level.content_state(name)) for name in names[1:]
             ):
                 self._levels[path] = (key, now)
-        reading.levels[path] = now
-        return now
+        text = None
+        if now is not None:
+            try:
+                text = corpus_level.decode_text(data)
+            except ValueError:  # noqa: DROP001 -- bytes that are not UTF-8 state no level, so now is None above
+                text = None
+        reading.found[path] = (now, text)
+        return reading.found[path]
 
     def _live(self) -> dict[str, Any]:
         """The corpus cut to the nodes served now: the one view every accessor
@@ -403,20 +429,20 @@ class Showcase:
         "" for an unknown node and for a node whose file now states a level
         outside the served ones or none that can be read, a file that cannot
         be read included; a Showcase with no root reads no file and returns
-        the corpus excerpt.
+        the corpus excerpt. The file is read once: the body is made of the
+        bytes the judgement was made on, so a file replaced after the
+        judgement is judged anew by the next request and never served by this
+        one.
         """
         n = self._by_id.get(node_id)
-        with self.reading():
-            if n is None or not self._served_now(n):
-                return ""
+        if n is None:
+            return ""
         if not self._root:
             return str(n.get("text_excerpt", ""))
-        path = os.path.join(self._root, n.get("path", ""))
-        try:
-            with open(path, encoding="utf-8") as fh:
-                text = fh.read()
-        except OSError:
-            return str(n.get("text_excerpt", ""))
+        with self.reading():
+            now, text = self._judge(n.get("path"), self._tls.reading)
+        if text is None or not config_loader.is_served_now(n, self._served, now):
+            return ""
         kind = n.get("kind")
         if kind == "doc":
             return _content.strip_frontmatter(text)
@@ -451,6 +477,29 @@ class Showcase:
                 for ref in g.docs
             ]
             return _llms.render_full(self.overview(), docs)
+
+
+def _recorded_leave_out(root: str, corpus: dict[str, Any]) -> tuple[str, ...]:
+    """The real paths of the directories the corpus build's walk left out, from
+    the corpus's own record of them: the live walk makes the build's walk from
+    it, so a node is ranked by the chain the build ranked it by. A reader below
+    scripts/ cannot ask git which trees the checkout leaves out. With no root
+    no file is read and nothing is walked; a corpus with no node judges
+    nothing; any other corpus with no usable record cannot be judged, and
+    raises ConfigUnreadable naming the rebuild."""
+    if not root or not corpus.get("nodes"):
+        return ()
+    try:
+        return corpus_level.leave_out_from_record(root, corpus.get("leave_out"))
+    except ValueError as exc:
+        raise config_loader.ConfigUnreadable(
+            "wiki/corpus.json",
+            [
+                "wiki/corpus.json: its `leave_out` record is missing or unusable "
+                "(%s); rebuild the corpus with scripts/jobs/build_corpus.py "
+                "(make site-data)" % exc
+            ],
+        ) from exc
 
 
 def _read_json(path: str) -> dict[str, Any]:

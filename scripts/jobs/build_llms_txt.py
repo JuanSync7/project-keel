@@ -82,7 +82,17 @@ def main(argv=None) -> int:
             "set corpus.served_visibilities to members of %s, then rerun; nothing was written"
             % ", ".join(config_loader.VISIBILITY_ORDER),
         )
-    sc = load_showcase(args.root, served_visibilities=served)
+    try:
+        sc = load_showcase(args.root, served_visibilities=served)
+    except config_loader.ConfigError as exc:
+        # An unreadable or unusable corpus, or one with no record of what its
+        # build left out, cannot be judged: nothing is written.
+        return report(
+            ExitCode.CONFIG,
+            "%s: the corpus cannot be judged" % WHO,
+            "; ".join(exc.lines) or exc.path,
+            "rebuild the corpus with scripts/jobs/build_corpus.py, then rerun; nothing was written",
+        )
     out_dir = (
         args.out_dir
         if os.path.isabs(args.out_dir)
