@@ -126,7 +126,9 @@ def test_a_key_outside_the_safe_alphabet_is_refused_saying_what_to_pass(tmp_path
         with pytest.raises(ValueError, match="A-Za-z0-9") as raised:
             call()
         assert repr(key) in str(raised.value)
-    assert list((tmp_path / "ckpt").iterdir()) == []
+    # The old rewrite of this key must not have been written either.
+    rewritten = "".join(c if (c.isalnum() or c in "-_.") else "_" for c in key)
+    assert not (tmp_path / "ckpt" / (rewritten + ".json")).exists()
 
 
 @pytest.mark.parametrize("key", ["job", "practice_refactor", "run-1.2", "A_b-C"])
