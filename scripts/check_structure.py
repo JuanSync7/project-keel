@@ -2981,6 +2981,30 @@ def _toml_practice_ok_lines(text):
     return out
 
 
+def _canonical_key(key):
+    """A TOML key or table header as one dotted string: split on the dots outside
+    quotes, each part stripped and unquoted, so `tool."ruff".lint`,
+    `tool . ruff . lint` and `tool.ruff.lint` are one key, as TOML makes them.
+    A part that itself holds a dot (a glob) keeps it, which no lookup minds: each
+    asks for a known prefix and reads the rest whole."""
+    parts, cur, quote = [], "", None
+    for ch in key:
+        if quote:
+            cur += ch
+            if ch == quote:
+                quote = None
+        elif ch in "\"'":
+            cur += ch
+            quote = ch
+        elif ch == ".":
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    return ".".join(_toml_unquote(p) for p in parts)
+
+
 def _toml_targets(text):
     """{fully-qualified dotted key: [(start_lineno, rhs_text, span_lines)]}. The
     current table header is prepended to each key, so `[tool.ruff.lint]` + bare
@@ -3009,7 +3033,7 @@ def _toml_targets(text):
             i += 1
             continue
         if s.startswith("[") and s.endswith("]") and "=" not in s:
-            cur_table = (
+            cur_table = _canonical_key(
                 s[1:-1].strip().strip("[]").strip()
             )  # [[x]] array-of-tables -> x
             i += 1
@@ -3018,7 +3042,7 @@ def _toml_targets(text):
             i += 1
             continue
         key, rhs = s.split("=", 1)
-        key, rhs = key.strip(), rhs.strip()
+        key, rhs = _canonical_key(key), rhs.strip()
         full = (cur_table + "." + key) if cur_table else key
         span = {ln}
         depth = bdelta.get(ln, 0)
@@ -3174,6 +3198,48 @@ def _toml_table_blocks(text, name):
     return blocks
 
 
+def _declaration_errors(ruff, mypy):
+    """errs for a rulesets declaration of the wrong type: a list of names where
+    a list of names is read, a map of code lists where one is. The checks below
+    skip a value of the wrong type rather than crash on it, so this is where it
+    is said out loud."""
+    errs = []
+
+    def wrong(where, wanted, value):
+        errs.append(
+            "config/practices.json: %s must be %s, found %s -- fix the "
+            "declaration; check_M cannot judge a policy it cannot read"
+            % (
+                where,
+                wanted,
+                "a string, %s" % _quoted(value)
+                if isinstance(value, str)
+                else "a " + type(value).__name__,
+            )
+        )
+
+    for key in ("extend_select",):
+        value = ruff.get(key)
+        if value is not None and not _is_name_list(value):
+            wrong("rulesets.ruff." + key, "a list of strings", value)
+    value = ruff.get("per_file_ignores")
+    if value is not None:
+        if not isinstance(value, dict):
+            wrong("rulesets.ruff.per_file_ignores", "a map of pattern to codes", value)
+        else:
+            for pattern, codes in sorted(_declared_map(value).items()):
+                if not _is_name_list(codes):
+                    wrong(
+                        "rulesets.ruff.per_file_ignores." + _shown(pattern),
+                        "a list of strings",
+                        codes,
+                    )
+    value = mypy.get("flags")
+    if value is not None and not _is_name_list(value):
+        wrong("rulesets.mypy.flags", "a list of strings", value)
+    return errs
+
+
 def _ruleset_parity_findings(practices, text):
     """(errors, warnings) proving pyproject `text` doesn't loosen the declared
     policy in `practices`. Pure: no I/O, so it is unit-testable directly."""
@@ -3183,6 +3249,7 @@ def _ruleset_parity_findings(practices, text):
         return errs, warns_
     ruff = rules.get("ruff") if isinstance(rules.get("ruff"), dict) else {}
     mypy = rules.get("mypy") if isinstance(rules.get("mypy"), dict) else {}
+    errs.extend(_declaration_errors(ruff, mypy))
     extend = ruff.get("extend_select")
     deferred = ruff.get("deferred")
     flags = mypy.get("flags")
@@ -3280,7 +3347,7 @@ def _carve_out_findings(pattern, codes, declared, where):
             "undeclared carve-out silences the gate. Declare it or "
             "`# practice-ok`." % (_shown(pattern), where)
         ]
-    allowed = set(declared[pattern] or [])
+    allowed = set(declared[pattern] if _is_name_list(declared[pattern]) else [])
     extra = sorted(c for c in codes if c not in allowed)
     if extra:
         return [
@@ -3304,9 +3371,7 @@ def _per_file_ignore_findings(ruff, assigns, pragma):
     only mirror it. Widening an EXISTING pattern's code list is the same
     loosening as inventing a pattern, so both are errors.
     """
-    declared = _declared_map(ruff.get("per_file_ignores"))
-    if declared is None:
-        return []  # not declared at all -> nothing claimed, nothing proven
+    declared = _declared_map(ruff.get("per_file_ignores")) or {}
     out = []
     for full, entries in sorted(assigns.items()):
         if not full.startswith(_PFI_PREFIX):
@@ -3400,10 +3465,19 @@ def _ruff_ignore_findings(ruff, data, assigns, pragma):
     if not isinstance(table, dict):
         return []
     out = []
-    declared = _declared_map(ruff.get("per_file_ignores"))
+    if "extend" in table:
+        out.append(
+            "pyproject.toml: [tool.ruff] extend pulls in another configuration "
+            "file, which check_M does not read -- the policy is judged in "
+            "pyproject.toml only; write its settings into pyproject.toml and "
+            "drop the key"
+        )
+    # No declaration allows no carve-out: each per-file ignore present is judged
+    # against an empty map, so it is an error, not a thing nobody claimed.
+    declared = _declared_map(ruff.get("per_file_ignores")) or {}
     for path in _RUFF_PFI_KEYS:
         value = _toml_path(table, path)
-        if declared is None or not isinstance(value, dict):
+        if not isinstance(value, dict):
             continue
         dotted = ".".join(("tool", "ruff") + path)
         for pattern in sorted(value):
@@ -3415,7 +3489,12 @@ def _ruff_ignore_findings(ruff, data, assigns, pragma):
                     pattern, [c for c in codes if isinstance(c, str)], declared, dotted
                 )
             )
-    families = [f for f in (ruff.get("extend_select") or []) if isinstance(f, str)]
+    selected = ruff.get("extend_select")
+    families = (
+        [f for f in selected if isinstance(f, str)]
+        if isinstance(selected, list)
+        else []
+    )
     for path in _RUFF_IGNORE_KEYS:
         value = _toml_path(table, path)
         if not isinstance(value, list):
@@ -3445,19 +3524,18 @@ def _ruff_ignore_findings(ruff, data, assigns, pragma):
 def _ruff_ignore_parity(ruff, text, assigns, pragma):
     """(errs, warns) for ruff's ignores in pyproject `text`: from the parsed file
     when this interpreter has a TOML reader; without one, the table form from its
-    lines plus one warning that names the spellings not judged, so unknown never
-    reads as clean. A file that does not parse is an error: ruff would refuse it
-    too, and this check cannot judge what it cannot read."""
+    lines plus one error that names what to do, so unknown never reads as clean
+    and never as a warning. A file that does not parse is an error: ruff would
+    refuse it too, and this check cannot judge what it cannot read."""
     reader = _toml_reader()
     if reader is None:
-        return _per_file_ignore_findings(ruff, assigns, pragma), [
-            "pyproject.toml: ruff per-file-ignores written as an inline table, as "
-            "extend-per-file-ignores or as the legacy top-level keys, and "
-            "`ignore` / `extend-ignore` over a declared family, are unverified on "
-            "this interpreter (no tomllib or tomli to parse the file); only the "
-            "table form was judged -- `make check` runs this check where a "
-            "reader exists"
-        ]
+        return _per_file_ignore_findings(ruff, assigns, pragma) + [
+            "pyproject.toml: cannot verify ignores without a TOML reader: run "
+            "under Python >= 3.11 or install tomli (ruff per-file-ignores as an "
+            "inline table, extend-per-file-ignores or the legacy top-level keys, "
+            "and `ignore` / `extend-ignore` over a declared family, need the "
+            "parsed file; only the table form was judged here)"
+        ], []
     try:
         data = reader.loads(text)
     except ValueError as exc:
@@ -3734,6 +3812,10 @@ def _required_settings():
     return required
 
 
+# The two names ruff reads a configuration from besides pyproject.toml.
+_RUFF_CONFIG_FILES = ("ruff.toml", ".ruff.toml")
+
+
 def check_M():
     """Ruleset parity: pyproject.toml must not silently loosen the lint/type
     policy declared as DATA in config/practices.json rulesets. Errs on a declared
@@ -3745,9 +3827,12 @@ def check_M():
     there. Every spelling of a ruff ignore -- per-file-ignores as a table, inline
     table or dotted key, the extend- twin, the legacy top-level keys, and
     ignore / extend-ignore over a declared family -- is read from the parsed
-    file; a file that does not parse is an error, and an interpreter with no
-    TOML reader warns that those spellings went unjudged. Waivable with
-    `# practice-ok`."""
+    file; a file that does not parse is an error, and so is an interpreter with
+    no TOML reader. A per-file ignore with no per_file_ignores declaration is an
+    error, a declaration of the wrong type is an error, and so is any
+    ruff.toml or .ruff.toml in the tree and an `extend` key in [tool.ruff]:
+    ruff would read a configuration this check does not judge. Waivable with
+    `# practice-ok`, except those last two."""
     practices = _load_practices()
     if practices is None:
         return
@@ -3762,6 +3847,16 @@ def check_M():
             "project)"
         )
         return
+    for dirpath, _dirs, names in sorted_walk(ROOT):
+        for name in names:
+            if name in _RUFF_CONFIG_FILES:
+                err(
+                    "%s: ruff reads this file and not pyproject.toml for the "
+                    "files under it, so the policy check_M judges would not be "
+                    "the policy ruff applies; the policy is judged in "
+                    "pyproject.toml only -- delete it and keep ruff's settings "
+                    "in pyproject.toml" % rel(os.path.join(dirpath, name))
+                )
     text = _read_text(path, err)  # present but unreadable -> parity unprovable
     if text is None:
         return
