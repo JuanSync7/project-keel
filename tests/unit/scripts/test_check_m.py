@@ -256,6 +256,161 @@ def test_per_file_ignores_undeclared_is_waivable():
     assert _find_pfi(toml, {}) == []
 
 
+# --- one carve-out, every spelling ruff accepts -----------------------------
+# ruff reads a per-file ignore from [lint.per-file-ignores] as a table, an inline
+# table or dotted keys, from [lint.extend-per-file-ignores], from the legacy
+# top-level keys, and a family off from lint.ignore / lint.extend-ignore. The
+# declaration binds each; reading only the table form left the rest open.
+
+_HEAD = '[tool.ruff.lint]\nextend-select = ["B", "I"]\n'
+_DECLARED = {"tests/*": ["S101"]}
+
+
+def _find_forms(text, declared=None):
+    rules = {
+        "ruff": {
+            "extend_select": ["B", "I"],
+            "per_file_ignores": _DECLARED if declared is None else declared,
+        },
+        "mypy": {},
+    }
+    errs, warns_ = cs._ruleset_parity_findings({"rulesets": rules}, text)
+    return errs, warns_
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _HEAD + 'per-file-ignores = {"**/*.py" = ["B904", "BLE001"]}\n',
+        _HEAD + 'per-file-ignores."**/*.py" = ["B904"]\n',
+        _HEAD + '"per-file-ignores" = {"**/*.py" = ["B904"]}\n',
+        _HEAD + '[tool.ruff.lint.extend-per-file-ignores]\n"**/*.py" = ["B904"]\n',
+        _HEAD + 'extend-per-file-ignores = {"**/*.py" = ["B904"]}\n',
+        _HEAD + '[tool.ruff.per-file-ignores]\n"**/*.py" = ["B904"]\n',
+        _HEAD + '[tool.ruff.extend-per-file-ignores]\n"**/*.py" = ["B904"]\n',
+        _HEAD + '[tool.ruff]\nper-file-ignores = {"**/*.py" = ["B904"]}\n',
+        'tool.ruff.lint.extend-select = ["B", "I"]\n'
+        'tool.ruff.lint.per-file-ignores = {"**/*.py" = ["B904"]}\n',
+        _HEAD + '[tool."ruff"."lint"."per-file-ignores"]\n"**/*.py" = ["B904"]\n',
+        _HEAD + '[tool.ruff.lint.per-file-ignores]\n"**/*.py" = ["B904"]\n',
+    ],
+    ids=[
+        "inline-table",
+        "dotted-key",
+        "quoted-key",
+        "extend-table",
+        "extend-inline",
+        "legacy-table",
+        "legacy-extend-table",
+        "legacy-inline",
+        "root-dotted-inline",
+        "quoted-header",
+        "table-control",
+    ],
+)
+def test_an_undeclared_carve_out_errors_in_every_spelling(text):
+    errs, _ = _find_forms(text)
+    assert any("**/*.py" in e and "not declared" in e for e in errs), errs
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _HEAD + 'per-file-ignores = {"tests/*" = ["S101", "B904"]}\n',
+        _HEAD
+        + '[tool.ruff.lint.extend-per-file-ignores]\n"tests/*" = ["S101", "B904"]\n',
+        _HEAD + '[tool.ruff.per-file-ignores]\n"tests/*" = ["B904"]\n',
+    ],
+    ids=["inline-table", "extend-table", "legacy-table"],
+)
+def test_an_undeclared_code_on_a_declared_pattern_errors_in_every_spelling(text):
+    errs, _ = _find_forms(text)
+    assert any("B904" in e and "does not declare" in e for e in errs), errs
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _HEAD + 'ignore = ["B", "I"]\n',
+        _HEAD + 'extend-ignore = ["B904"]\n',
+        _HEAD + 'ignore = ["BLE001"]\n',
+        _HEAD + 'ignore = ["ALL"]\n',
+        _HEAD + '[tool.ruff]\nignore = ["I001"]\n',
+        _HEAD + '[tool.ruff]\nextend-ignore = ["B"]\n',
+        'tool.ruff.lint.extend-select = ["B", "I"]\ntool.ruff.lint.ignore = ["B"]\n',
+    ],
+    ids=[
+        "family",
+        "extend-ignore",
+        "family-prefix-member",
+        "all",
+        "legacy-ignore",
+        "legacy-extend-ignore",
+        "root-dotted",
+    ],
+)
+def test_ignoring_a_declared_family_errors(text):
+    errs, _ = _find_forms(text)
+    assert any("ignore" in e and "declared" in e for e in errs), errs
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _HEAD + 'ignore = ["E501"]\n',
+        _HEAD + 'extend-ignore = ["D100", "S101"]\n',
+        _HEAD + 'per-file-ignores = {"tests/*" = ["S101"]}\n',
+        _HEAD + '[tool.ruff.lint.extend-per-file-ignores]\n"tests/*" = ["S101"]\n',
+        _HEAD + '[tool.ruff.per-file-ignores]\n"tests/*" = ["S101"]\n',
+        _HEAD + 'per-file-ignores."tests/*" = ["S101"]\n',
+        _HEAD + 'ignore = ["B"]  # practice-ok: reason\n',
+        _HEAD + 'per-file-ignores = {"**/*.py" = ["B904"]}  # practice-ok: reason\n',
+    ],
+    ids=[
+        "unrelated-family",
+        "unrelated-codes",
+        "declared-inline",
+        "declared-extend",
+        "declared-legacy",
+        "declared-dotted",
+        "waived-ignore",
+        "waived-inline",
+    ],
+)
+def test_a_declared_or_waived_or_unrelated_ignore_passes(text):
+    assert _find_forms(text) == ([], [])
+
+
+def test_an_undeclared_inline_carve_out_errors_even_when_nothing_is_declared_for_it():
+    """Declaring no per_file_ignores at all still judges lint.ignore, which no
+    declaration could excuse."""
+    errs, _ = cs._ruleset_parity_findings(
+        {"rulesets": {"ruff": {"extend_select": ["B"]}, "mypy": {}}},
+        '[tool.ruff.lint]\nextend-select = ["B"]\nignore = ["B"]\n',
+    )
+    assert any("ignore" in e for e in errs), errs
+
+
+def test_without_a_toml_reader_the_other_spellings_are_unverified_not_passed(
+    monkeypatch,
+):
+    """3.6 pre-commit has no TOML reader: the table form is still judged from
+    its lines, and the forms that need a parser come back as one warning that
+    names what was not checked, never as silence."""
+    monkeypatch.setattr(cs, "_toml_parser", lambda: None)
+    errs, warns_ = _find_forms(
+        _HEAD + '[tool.ruff.lint.per-file-ignores]\n"**/*.py" = ["B904"]\n'
+    )
+    assert any("**/*.py" in e for e in errs), errs
+    assert len(warns_) == 1 and "unverified" in warns_[0], warns_
+    assert "ignore" in warns_[0] and "make check" in warns_[0], warns_
+
+
+def test_a_pyproject_that_does_not_parse_is_an_error_not_a_pass():
+    errs, _ = _find_forms(_HEAD + 'ignore = ["B"\n')
+    assert any("does not parse" in e for e in errs), errs
+
+
 # --- blind spot 2: [[tool.mypy.overrides]] was invisible ---------------------
 # _toml_targets normalises every array-of-tables block to the single dotted key
 # `tool.mypy.overrides.<flag>`, so all blocks aliased onto one entry and
