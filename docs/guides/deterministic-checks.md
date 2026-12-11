@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -424,7 +424,13 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   closed, so it stops make under `-i`, `--ignore-errors` or a bare `.IGNORE:`,
   where the shell's `exit 1` is ignored and the write runs; it must then test
   exactly the `make_targets.unattended_vars` names, carry no `-` prefix before
-  or after that clause, and `exit 1`. Any `.IGNORE` rule in a makefile make
+  or after that clause, and `exit 1`. Every definition of `WRITE_GUARD` in any
+  makefile make reads is judged, not the first: make runs the last assignment,
+  and a target-specific one for the targets it names, so a second plain
+  definition must itself be a sound guard, and every other form (a `target:`
+  or `%:` assignment, `+=`, `!=`, a `define` block, an `undefine`, an `$(eval)`)
+  is an error as not the guard. A makefile the walk cannot read is an error too,
+  since it could hold such a line. Any `.IGNORE` rule in a makefile make
   reads is an error: `.IGNORE: <target>` ignores that target's errors without
   touching `MAKEFLAGS`, so the clause cannot see it. A target annotated on two rules must carry
   one label on both, since make merges them. The `make_targets` block

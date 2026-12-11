@@ -564,7 +564,8 @@ def test_a_later_definition_of_the_guard_that_is_not_the_guard_errors(repo, late
     whichever form make would read it."""
     errs, _ = _run(repo, _GUARD + late + _LATE)
     assert len(errs) == 1, errs
-    assert errs[0].startswith("Makefile:2:") and "WRITE_GUARD" in errs[0], errs
+    at = 2 + next(i for i, ln in enumerate(late.splitlines()) if "WRITE_GUARD" in ln)
+    assert errs[0].startswith("Makefile:%d:" % at) and "WRITE_GUARD" in errs[0], errs
 
 
 def test_a_definition_in_an_included_makefile_errors(repo):

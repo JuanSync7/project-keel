@@ -6365,9 +6365,27 @@ _GUARD_CALLS = ("$(WRITE_GUARD)", "${WRITE_GUARD}")
 # (measured: `make look RALPH=1` -> `refusing look`, rc 2). The `$$` pairs in
 # front are make's escape for a literal `$`, so `$$(WRITE_GUARD)` is text.
 _GUARD_REF = re.compile(r"(?:^|[^$])(?:\$\$)*\$(?:\(WRITE_GUARD\)|\{WRITE_GUARD\})")
-_GUARD_DEF = re.compile(
-    r"^\s*(?:override\s+)?WRITE_GUARD\s*[:?]?=\s*(.*?)\s*$", re.MULTILINE
+# An assignment to the guard in any form make accepts: `=`, `:=`, `::=`, `:::=`,
+# `?=`, `+=` or `!=`, after whatever opens the line (an `override`, an `export`, a
+# `target:` list, a `$(eval `). The name is not preceded by a character that
+# would make it part of a longer name or a reference, so `X_WRITE_GUARD = 1` and
+# `$(WRITE_GUARD)` are not assignments.
+_GUARD_ASSIGN = re.compile(
+    r"(?<![A-Za-z0-9_$({.\-])WRITE_GUARD\s*(?P<op>(?::{1,3}|[?+!])?)="
 )
+# What may stand before the name for the line to be the plain definition: make's
+# `override` and `export` keywords, and nothing else (no target list).
+_GUARD_PLAIN_LEAD = re.compile(r"^\s*(?:(?:override|export)\s+)*$")
+# The operators that give the guard its value as written; `+=` and `!=` build or
+# compute it, so what the line says is not what make runs.
+_GUARD_PLAIN_OPS = ("", ":", "::", ":::", "?")
+_GUARD_DEFINE = re.compile(r"^\s*(?:(?:override|export)\s+)*define\s+WRITE_GUARD\b")
+_GUARD_UNDEFINE = re.compile(
+    r"^\s*(?:override\s+)?undefine\s+(?:[^#]*\s)?WRITE_GUARD\b"
+)
+_DEFINE_OPEN = re.compile(r"^\s*(?:(?:override|export)\s+)*define\b")
+_ENDEF = re.compile(r"^\s*endef\b")
+_CONDITIONAL = re.compile(r"^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif)\b")
 _GUARD_EXIT = re.compile(r"\bexit\s+1\b")
 # make strips `@`, `-`, `+` and blanks from the front of a recipe line, after
 # expansion; `-` makes it carry on past a failure, so a guard behind one refuses
@@ -7142,94 +7160,209 @@ def _strip_make_comment(value):
     return value if m is None else value[: m.start()].rstrip()
 
 
-def _guard_findings(makefiles, unattended):
-    """(defined_in or None, errs) for the WRITE_GUARD definition.
+_GuardDef = collections.namedtuple("_GuardDef", "relpath lineno plain form value")
 
-    The guard must open with _GUARD_IGNORE_CLAUSE, closed, so it refuses when
+
+def _logical_lines(text):
+    """[(first line number, text)]: each line with its backslash continuations
+    joined, as make reads it."""
+    out, buf, start = [], None, 0
+    for n, raw in enumerate(text.split("\n"), 1):
+        raw = raw.rstrip("\r")
+        if buf is None:
+            buf, start = raw, n
+        else:
+            buf += raw.lstrip(" \t")
+        if buf.endswith("\\"):
+            buf = buf[:-1] + " "
+            continue
+        out.append((start, buf))
+        buf = None
+    if buf is not None:
+        out.append((start, buf))
+    return out
+
+
+def _guard_form(lead, op):
+    """A phrase for the shape of a non-plain assignment to the guard."""
+    if ":" in lead:
+        return "a target- or pattern-specific assignment"
+    if "eval" in lead:
+        return "an `$(eval)`"
+    if _GUARD_PLAIN_LEAD.match(lead):
+        return "a `%s` assignment" % op
+    return "an assignment (`%s`) after `%s`" % (op, lead.strip())
+
+
+def _guard_definitions(makefiles):
+    """Every line in any makefile that assigns, defines or undefines WRITE_GUARD,
+    in the order make reads them, as _GuardDef rows. `plain` is true for the one
+    shape whose value this check can judge: `WRITE_GUARD = value` (or `:=`,
+    `::=`, `?=`, with an `override` or `export` before it) at the start of a line.
+    Every other shape -- a target- or pattern-specific assignment, `+=`, `!=`, a
+    `define` block, an `undefine`, an `$(eval)`, a MAKEFLAGS value -- changes the
+    guard in a way no one-line reading covers, and `form` names it. A recipe line
+    is shell and a `define` block's body is text, so neither holds a definition."""
+    out = []
+    for relpath, text in makefiles:
+        in_define, in_rule = 0, False
+        for lineno, line in _logical_lines(text):
+            if in_define:
+                if _DEFINE_OPEN.match(line):
+                    in_define += 1
+                elif _ENDEF.match(line):
+                    in_define -= 1
+                continue
+            if line.startswith("\t") and in_rule:
+                continue
+            head = _strip_make_comment(line)
+            if not head.strip():
+                continue
+            assign = _GUARD_ASSIGN.search(head)
+            if _GUARD_DEFINE.match(head):
+                out.append(
+                    _GuardDef(
+                        relpath,
+                        lineno,
+                        plain=False,
+                        form="a multi-line `define`",
+                        value="",
+                    )
+                )
+            elif _GUARD_UNDEFINE.match(head):
+                out.append(
+                    _GuardDef(
+                        relpath, lineno, plain=False, form="an `undefine`", value=""
+                    )
+                )
+            elif assign:
+                lead, op = head[: assign.start()], assign.group("op")
+                if _GUARD_PLAIN_LEAD.match(lead) and op in _GUARD_PLAIN_OPS:
+                    value = head[assign.end() :].strip()
+                    out.append(
+                        _GuardDef(relpath, lineno, plain=True, form="", value=value)
+                    )
+                else:
+                    form = _guard_form(lead, op + "=")
+                    out.append(
+                        _GuardDef(relpath, lineno, plain=False, form=form, value="")
+                    )
+            if _DEFINE_OPEN.match(head):
+                in_define = 1
+            if not (_CONDITIONAL.match(head) or line.startswith("\t")):
+                in_rule = bool(_RULE_HEAD.match(head.strip()))
+    return out
+
+
+def _guard_value_findings(where, defined, unattended):
+    """errs for the value of one plain WRITE_GUARD definition, at most one: the
+    first thing wrong with it.
+
+    The value must open with _GUARD_IGNORE_CLAUSE, closed, so it refuses when
     make ignores recipe errors; after that it must test every configured
     unattended variable and `exit 1`, must not carry a `-` before or after the
     clause (make strips the prefix after expansion and would ignore its
     failure), and its condition -- the text before `then`, or before `exit 1`
     without one -- may test no variable the config omits, so the Makefile and
     config/project.json name the same set in both directions."""
-    for relpath, text in makefiles:
-        m = _GUARD_DEF.search(_UNFOLD.sub(" ", text))
-        if not m:
-            continue
-        at = _GUARD_DEF.search(text)
-        where = "%s:%d" % (relpath, text.count("\n", 0, at.start(1)) + 1)
-        defined = _strip_make_comment(m.group(1))
-        lead = _RECIPE_PREFIX.match(defined).group(0)
-        rest = defined[len(lead) :]
-        if not rest.startswith(_GUARD_IGNORE_CLAUSE):
-            return relpath, [
-                "%s: %s does not refuse when make ignores recipe errors (-i, "
-                "--ignore-errors or .IGNORE), where the shell's `exit 1` is ignored "
-                "and the [write] recipe runs; open its definition with "
-                "%s...) as the root Makefile does"
-                % (where, _GUARD_NAME, _GUARD_IGNORE_CLAUSE)
-            ]
-        depth, close = 0, None
-        for i, ch in enumerate(rest):
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-                if depth == 0:
-                    close = i
-                    break
-        if close is None:
-            return relpath, [
-                "%s: %s opens its make-errors clause with `$(if` but the clause "
-                "never closes, so make reads the whole guard as its argument -- "
-                "balance its parentheses" % (where, _GUARD_NAME)
-            ]
-        after = rest[close + 1 :]
-        body = lead + after
-        # The clause expands to nothing, so make sees `lead` and `after` as one
-        # recipe-line prefix: a `-` on either side lands on the `exit 1`.
-        if "-" in _RECIPE_PREFIX.match(body).group(0):
-            return relpath, [
-                "%s: `%s` opens with a `-` prefix, so make ignores its `exit 1` and "
-                "a [write] recipe runs under CI and gate runs anyway -- drop the `-`"
-                % (relpath, _GUARD_NAME)
-            ]
-        cut = _GUARD_THEN.search(body) or _GUARD_EXIT.search(body)
-        condition = body if cut is None else body[: cut.start()]
-        tested = sorted(
-            {next(g for g in ref.groups() if g) for ref in _VAR_REF.finditer(condition)}
+    lead = _RECIPE_PREFIX.match(defined).group(0)
+    rest = defined[len(lead) :]
+    if not rest.startswith(_GUARD_IGNORE_CLAUSE):
+        return [
+            "%s: %s does not refuse when make ignores recipe errors (-i, "
+            "--ignore-errors or .IGNORE), where the shell's `exit 1` is ignored "
+            "and the [write] recipe runs; open its definition with "
+            "%s...) as the root Makefile does"
+            % (where, _GUARD_NAME, _GUARD_IGNORE_CLAUSE)
+        ]
+    depth, close = 0, None
+    for i, ch in enumerate(rest):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                close = i
+                break
+    if close is None:
+        return [
+            "%s: %s opens its make-errors clause with `$(if` but the clause "
+            "never closes, so make reads the whole guard as its argument -- "
+            "balance its parentheses" % (where, _GUARD_NAME)
+        ]
+    after = rest[close + 1 :]
+    body = lead + after
+    # The clause expands to nothing, so make sees `lead` and `after` as one
+    # recipe-line prefix: a `-` on either side lands on the `exit 1`.
+    if "-" in _RECIPE_PREFIX.match(body).group(0):
+        return [
+            "%s: `%s` opens with a `-` prefix, so make ignores its `exit 1` and "
+            "a [write] recipe runs under CI and gate runs anyway -- drop the `-`"
+            % (where, _GUARD_NAME)
+        ]
+    cut = _GUARD_THEN.search(body) or _GUARD_EXIT.search(body)
+    condition = body if cut is None else body[: cut.start()]
+    tested = sorted(
+        {next(g for g in ref.groups() if g) for ref in _VAR_REF.finditer(condition)}
+    )
+    extra = [v for v in tested if v not in unattended]
+    if extra:
+        return [
+            "%s: `%s` tests %s, which make_targets.unattended_vars omits, so no "
+            "gate run or test exercises it -- add it to config/project.json or "
+            "drop it from the guard"
+            % (where, _GUARD_NAME, ", ".join("`%s`" % v for v in extra))
+        ]
+    missing = []
+    for var in unattended:
+        # Escape here so callers need no identifier precondition to keep
+        # a configured name from changing the regex's meaning.
+        literal = re.escape(var)
+        spellings = (
+            r"\$\(%s\)" % literal,
+            r"\$\{%s\}" % literal,
+            r"\$\$%s(?![A-Za-z0-9_])" % literal,
+            r"\$\$\{%s\}" % literal,
         )
-        extra = [v for v in tested if v not in unattended]
-        if extra:
-            return relpath, [
-                "%s: `%s` tests %s, which make_targets.unattended_vars omits, so no "
-                "gate run or test exercises it -- add it to config/project.json or "
-                "drop it from the guard"
-                % (relpath, _GUARD_NAME, ", ".join("`%s`" % v for v in extra))
-            ]
-        missing = []
-        for var in unattended:
-            # Escape here so callers need no identifier precondition to keep
-            # a configured name from changing the regex's meaning.
-            literal = re.escape(var)
-            spellings = (
-                r"\$\(%s\)" % literal,
-                r"\$\{%s\}" % literal,
-                r"\$\$%s(?![A-Za-z0-9_])" % literal,
-                r"\$\$\{%s\}" % literal,
+        if not any(re.search(s, body) for s in spellings):
+            missing.append(var)
+    if not _GUARD_EXIT.search(body):
+        missing.append("exit 1")
+    if missing:
+        return [
+            "%s: `%s` must test every make_targets.unattended_vars entry and "
+            "`exit 1`, so a [write] target refuses under CI and gate runs; it "
+            "misses %s" % (where, _GUARD_NAME, ", ".join(missing))
+        ]
+    return []
+
+
+def _guard_findings(makefiles, unattended):
+    """(defined_in or None, errs) for every definition of WRITE_GUARD.
+
+    make uses the last assignment, and a target-specific or `override` one beats
+    it for the targets it names, so the guard is only as sound as every line that
+    assigns it: each plain definition is judged by _guard_value_findings, and
+    each other form (a target-specific assignment, `+=`, `!=`, a `define` block,
+    an `undefine`, an `$(eval)`) is an error, because it is not the guard.
+    defined_in is the file of the first definition."""
+    definitions = _guard_definitions(makefiles)
+    if not definitions:
+        return None, []
+    errs = []
+    for d in definitions:
+        where = "%s:%d" % (d.relpath, d.lineno)
+        if d.plain:
+            errs.extend(_guard_value_findings(where, d.value, unattended))
+        else:
+            errs.append(
+                "%s: %s assigns %s, which is not the guard: make runs the last "
+                "assignment, or this one for the targets it names, so a [write] "
+                "target may run under CI and gate runs with no refusal -- delete "
+                "the line, and keep one plain `%s = ...` definition"
+                % (where, _GUARD_NAME, d.form, _GUARD_NAME)
             )
-            if not any(re.search(s, body) for s in spellings):
-                missing.append(var)
-        if not _GUARD_EXIT.search(body):
-            missing.append("exit 1")
-        if missing:
-            return relpath, [
-                "%s: `%s` must test every make_targets.unattended_vars entry and "
-                "`exit 1`, so a [write] target refuses under CI and gate runs; it "
-                "misses %s" % (relpath, _GUARD_NAME, ", ".join(missing))
-            ]
-        return relpath, []
-    return None, []
+    return definitions[0].relpath, errs
 
 
 def _ignore_findings(makefiles):
@@ -7521,7 +7654,10 @@ def check_W():
     `$(WRITE_GUARD)` or opens with it behind a `-`, a labelled non-[write]
     recipe calls the guard, an exemption is stale, the guard misses a configured unattended variable, tests one
     the config omits, ignores its own failure, or does not open with the clause
-    that refuses under -i, any makefile holds a `.IGNORE` rule, the
+    that refuses under -i, any makefile assigns, appends to, overrides,
+    defines or undefines `WRITE_GUARD` in a form that is not the guard (every
+    definition is judged, not the first), a makefile cannot be read, any makefile
+    holds a `.IGNORE` rule, the
     make_targets policy is malformed or stale, or (with
     areas on) an area makefile breaks its header, prefix or include. WARN where
     a recursion or an unlabelled recipe hides an effect. Silent without a
@@ -7538,7 +7674,16 @@ def check_W():
         err("config/project.json: " + m)
     if policy is None:
         return
-    makefiles = walk_makefiles(ROOT, lambda _m: None, lambda _m: None)
+    # A makefile this walk cannot read could hold a second WRITE_GUARD or an
+    # effect label, so it is an error here: the check cannot call the guard sound.
+    makefiles = walk_makefiles(
+        ROOT,
+        lambda _m: None,
+        lambda m: err(
+            m + " -- check_W cannot see whether it assigns WRITE_GUARD; make it "
+            "readable UTF-8 or remove the include"
+        ),
+    )
     errs, warns_ = _effect_findings(makefiles, policy)
     for m in errs:
         err(m)
