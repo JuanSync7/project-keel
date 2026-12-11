@@ -1223,6 +1223,7 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- `scripts/git_tree.py` `confined_entry` confines a path's parent and keeps its last component as spelled, for a delete, replace or write that must act on the entry itself. The release canary no longer removes the scratch root, or a sibling project, through a link where it expects a run or cleanup directory (it refuses with exit 14), the template snapshot replaces a path HEAD tracks as a link instead of overwriting the link's target, and the audit's copied answers file is removed as itself.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
