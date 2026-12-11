@@ -73,8 +73,10 @@ before the baseline gate and any model call. An execute run raises it as well
 when the retrieval finds no node at all, which `[]` from a checkout with no
 corpus, or from a corpus with no node for the rule query, means; so no model is
 asked for edits with an empty rules section. A dry run calls no model, so it
-goes on and its preview shows the empty section. Only a node whose normalised
-path is `docs/guides/doc-style.md` is a rule; a hit from any other path,
+goes on and its preview shows the empty section. Only a node whose path, as
+the corpus stores it, is exactly `docs/guides/doc-style.md` is a rule (a path that
+reaches the guide through `..`, a leading `./` or a backslash in a POSIX file name is
+another file); a hit from any other path,
 a document that merely shares the file name included, is dropped, and a
 retrieval whose hits include none of the guide raises `RulesRefused` in a dry
 run and an execute run alike. `scripts/doc_review.py` ends a
