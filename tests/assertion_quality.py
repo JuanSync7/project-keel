@@ -471,23 +471,26 @@ def _is_tautology(test: ast.expr) -> bool:
 
 
 def _self_comparison(test: ast.Compare) -> Optional[bool]:
-    """Truth of a comparison from an operand pair that is one expression with
-    no call in it: False when a pair compared by `!=`, `<`, `>` or `is not`
-    fails, else True when a pair compared by `==`, `is`, `<=` or `>=`
-    holds, else None. A pair that fails ends the chain, so it decides first."""
+    """Truth of a comparison from its operand pairs: False when a pair that is
+    one expression with no call in it, compared by `!=`, `<`, `>` or `is not`,
+    fails, since a failing pair decides a chain whatever the others are; True
+    only when every pair is such an expression compared by `==`, `is`, `<=`
+    or `>=`, so it holds; else None, because a pair this judge cannot decide
+    may fail."""
     operands = [test.left] + test.comparators
-    held = False
+    holds = []
     for left, op, right in zip(operands[:-1], test.ops, operands[1:], strict=True):
         if any(
             isinstance(node, ast.Call)
             for expr in (left, right)
             for node in ast.walk(expr)
         ) or ast.dump(left) != ast.dump(right):
+            holds.append(False)
             continue
         if isinstance(op, _ALWAYS_FALSE):
             return False
-        held = held or isinstance(op, _ALWAYS_TRUE)
-    return True if held else None
+        holds.append(isinstance(op, _ALWAYS_TRUE))
+    return True if all(holds) else None
 
 
 def _literal(expr: ast.expr) -> Any:
