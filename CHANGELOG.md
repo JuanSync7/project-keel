@@ -1447,9 +1447,10 @@ version rather than a bare commit:
   while the SHA-256 of the file and of each `README.md` on its chain is
   unchanged, never by size or times, and the router reloads on the content of
   its config files, so narrowing `corpus.served_visibilities` takes effect
-  with the file's modification time set back. A generated project needs no
-  step; the static export reads the same model.
-- **The live showcase ranks a file by the build's chain and serves the bytes it
+  with the file's modification time set back. The static export reads the
+  same model; existing projects must run `make site-data` once to write the
+  build's `leave_out` record, as the following breaking change describes.
+- **BREAKING: The live showcase ranks a file by the build's chain and serves the bytes it
   judged.** The live walk entered the trees the corpus build leaves out
   (`structure.excluded_trees`), so under a `corpus.served_visibilities` with a
   gap (such as `public` and `restricted`) a README.md in such a tree could
@@ -1463,8 +1464,9 @@ version rather than a bare commit:
   the judgement and a second open of its path cannot be served. A search with
   no term answers empty before the tree is read. `showcase=false` now also
   prunes `tests/integration/test_showcase_live_levels.py`, and a test in the
-  template holds every test that imports a pruned module to the prune. Run
-  `make site-data` once in an existing project to write the record.
+  template holds every test that imports a pruned module to the prune.
+  **Hand step for existing projects:** run the site-data build, `make site-data`,
+  once after updating to write the record before serving or exporting the site.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
