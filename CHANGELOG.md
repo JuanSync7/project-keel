@@ -1229,6 +1229,13 @@ version rather than a bare commit:
   value once with a fixed probe and refuses it (exit 14) unless it reports a
   version at or above the `requires-python` floor and its own executable. Name
   the interpreter itself, not a wrapper that starts another one.
+- **The gate runner sees a mode change of a path git calls clean.** A tracked
+  file going from 0644 to 0600, or an executable bit under
+  `core.filemode=false`, left the tree snapshot equal, so a gate that did it
+  passed the unchanged-tree check. The snapshot now records every tracked
+  path's working mode, and a clean submodule's own snapshot digest (its HEAD,
+  branch, listed state and modes). It costs about 20 ms more on a 1800-file
+  repository.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
