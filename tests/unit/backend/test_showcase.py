@@ -273,8 +273,38 @@ def test_features_are_nonempty_and_curated():
     assert all(f.title and f.summary for f in feats)
 
 
+def _linked_sc():
+    """A Showcase whose corpus holds a public doc for every id the curated
+    features and principles link to, so each link has a node to point at."""
+    from backend.showcase import _data
+
+    hrefs = sorted(
+        {ln.href for f in (*_data.FEATURES, *_data.PRINCIPLES) for ln in f.links}
+    )
+    nodes = [
+        {
+            "node_id": h,
+            "kind": "doc",
+            "title": h,
+            "path": "docs/%s.md" % i,
+            "summary": "",
+            "visibility": "public",
+            "children": [],
+            "links": [],
+            "parent": None,
+        }
+        for i, h in enumerate(hrefs)
+    ]
+    return Showcase(
+        name="demoproj",
+        project=_project(),
+        corpus={"schema_version": 1, "nodes": nodes},
+        served_visibilities=_SERVED,
+    )
+
+
 def test_principles_cover_the_agent_rules_gap_and_link_out():
-    principles = _sc().principles()
+    principles = _linked_sc().principles()
     slugs = [p.slug for p in principles]
     # The biggest documented gap — the AGENTS.md/CLAUDE.md mechanism — is covered.
     assert "agent-rules" in slugs
@@ -287,7 +317,7 @@ def test_principles_cover_the_agent_rules_gap_and_link_out():
 def test_edge_adapters_feature_links_to_the_new_capabilities():
     """The MCP/model/scheduled additions are surfaced as a curated feature that
     points at their corpus docs (link integrity is asserted live in integration)."""
-    feats = {f.slug: f for f in _sc().features()}
+    feats = {f.slug: f for f in _linked_sc().features()}
     assert "edge-adapters" in feats
     hrefs = {ln.href for ln in feats["edge-adapters"].links}
     assert {"mcp-readme", "models-readme"} <= hrefs
@@ -296,7 +326,7 @@ def test_edge_adapters_feature_links_to_the_new_capabilities():
 def test_coding_practices_feature_links_to_the_guide():
     """The coding-practices work is surfaced as a curated feature pointing at its
     guide (link integrity is asserted live against the corpus in e2e)."""
-    feats = {f.slug: f for f in _sc().features()}
+    feats = {f.slug: f for f in _linked_sc().features()}
     assert "coding-practices" in feats
     hrefs = {ln.href for ln in feats["coding-practices"].links}
     assert "docs-guides-coding-practices" in hrefs
@@ -751,3 +781,32 @@ def test_no_showcase_module_lists_a_public_name_twice():
         module = importlib.import_module("backend.showcase.%s" % name)
         listed = list(getattr(module, "__all__", ()))
         assert len(listed) == len(set(listed)), (name, listed)
+
+
+def test_a_curated_link_whose_target_is_not_served_is_dropped_and_its_entry_stays():
+    """The features and principles are curated prose that links to corpus nodes
+    by id. A link to a node the view does not serve (absent from the corpus,
+    or at a level outside the served ones) is dropped, never returned
+    unfiltered; the entry and its text stay."""
+    from backend.showcase import _data
+
+    full = _linked_sc()
+    assert all(f.links for f in full.features() if f.slug == "edge-adapters")
+    hidden = Showcase(
+        name="demoproj",
+        project=_project(),
+        corpus={
+            "schema_version": 1,
+            "nodes": [
+                {**n, "visibility": "confidential"}
+                for n in _linked_sc()._corpus["nodes"]
+            ],
+        },
+        served_visibilities=_SERVED,
+    )
+    for sc in (hidden, _sc()):
+        feats, principles = sc.features(), sc.principles()
+        assert [f.slug for f in feats] == [f.slug for f in _data.FEATURES]
+        assert [p.slug for p in principles] == [p.slug for p in _data.PRINCIPLES]
+        assert not [ln for f in (*feats, *principles) for ln in f.links]
+        assert all(f.title and f.summary for f in feats)

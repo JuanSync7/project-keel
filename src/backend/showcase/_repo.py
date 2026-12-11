@@ -12,6 +12,7 @@ import os
 import threading
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any
 
 from scripts import config_loader, corpus_level
@@ -24,6 +25,7 @@ from ._models import (
     DocGroup,
     Feature,
     Layer,
+    Link,
     ModelAdapter,
     NodeDetail,
     Overview,
@@ -200,17 +202,34 @@ class Showcase:
 
     # -- curated narrative ---------------------------------------------------
     def features(self) -> tuple[Feature, ...]:
-        """The product features for the features page."""
-        return _data.FEATURES
+        """The product features for the features page. The prose is curated;
+        each link is kept only when its target is a node served now (see
+        ``_linked``)."""
+        return tuple(replace(f, links=self._linked(f.links)) for f in _data.FEATURES)
 
     def principles(self) -> tuple[Principle, ...]:
-        """The governing conventions for the conventions page."""
-        return _data.PRINCIPLES
+        """The governing conventions for the conventions page; links as for
+        ``features``."""
+        return tuple(replace(p, links=self._linked(p.links)) for p in _data.PRINCIPLES)
+
+    def _linked(self, links: tuple[Link, ...]) -> tuple[Link, ...]:
+        # A curated link names a corpus node by id (a doc, or a section of it
+        # as `doc#anchor`), so it is a title-less pointer to a node the
+        # showcase may no longer serve: the entry's text stays, curated by the
+        # project, and a link whose target is not a node of the view served
+        # now is dropped, whether the corpus never held it, the build hid it
+        # or its file's level hides it now. Dropped, not redirected: a link to
+        # a page that answers 404 helps no one, and a stand-in would name
+        # what the view hides.
+        with self.reading():
+            return tuple(
+                ln
+                for ln in links
+                if ln.href in self._by_id and self._served_now(self._by_id[ln.href])
+            )
 
     def checks(self) -> tuple[Check, ...]:
         """The deterministic-check catalogue, each flagged present/absent on disk."""
-        from dataclasses import replace
-
         return tuple(
             replace(c, present=(c.script in self._present)) for c in _data.CHECKS
         )

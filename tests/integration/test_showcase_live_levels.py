@@ -2,7 +2,7 @@
 title: Integration — the showcase asks the live tree on every read
 kind: tests
 layer: backend
-summary: Over a scratch project whose guide the corpus says is public, every route of the showcase router stops naming the guide and its section, however what the file or a README.md on its chain states changes after the corpus build and after the router answered once. The case table crosses each surface (overview counts, tree, search by title and by body, the node, its section, a served node's refs, llms.txt, llms-full.txt) with each change: the level rewritten in the file, in its own directory's README.md, in an ancestor's, in the README.md of a directory a link reaches the file from (also as a dangling link, and as an equal-length rewrite), the file deleted, unreadable or replaced by a directory, a README.md replaced by a directory, by bytes that are not UTF-8 or by a dangling link, a README.md added as a dangling link where none was, and an equal-length rewrite whose modification time is set back. A filesystem whose timestamps do not tick is simulated by an os.stat that freezes the file's times, so a level kept by file metadata would serve the old answer.
+summary: Over a scratch project whose guide the corpus says is public, every route of the showcase router stops naming the guide and its section, however what the file or a README.md on its chain states changes after the corpus build and after the router answered once. The case table crosses each surface (overview counts, tree, search by title and by body, the node, its section, a served node's refs, features, principles, llms.txt, llms-full.txt, and each static export file that carries corpus facts) with each change: the level rewritten in the file, in its own directory's README.md, in an ancestor's, in the README.md of a directory a link reaches the file from (also as a dangling link, and as an equal-length rewrite), the file deleted, unreadable or replaced by a directory, a README.md replaced by a directory, by bytes that are not UTF-8 or by a dangling link, a README.md added as a dangling link where none was, and an equal-length rewrite whose modification time is set back. A filesystem whose timestamps do not tick is simulated by an os.stat that freezes the file's times, so a level kept by file metadata would serve the old answer.
 """
 
 import json
@@ -27,6 +27,7 @@ sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import build_corpus  # noqa: E402
+import export_showcase_static  # noqa: E402
 from showcase_api import build_showcase_router  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -189,10 +190,44 @@ def _names_guide(text, *, keys=False):
 
 
 def _get(path):
-    def surface(client):
+    def surface(client, root, phase):
         r = client.get(path)
         assert r.status_code in (200, 404), (path, r.status_code)
         return r
+
+    return surface
+
+
+# The static export's files that carry corpus facts; models, practices,
+# profiles, checks and setup read none, so no change to a node can reach them.
+EXPORTED = (
+    "api/overview.json",
+    "api/features.json",
+    "api/principles.json",
+    "api/wiki/tree.json",
+    "api/wiki/nodes.json",
+    "llms.txt",
+    "llms-full.txt",
+)
+
+
+def _exported(name):
+    """The static export's file *name*, from one export of the project per
+    phase, so each change is seen by an export run after it."""
+
+    def surface(client, root, phase):
+        out = root / ("export-" + phase)
+        if not out.exists():
+            assert (
+                export_showcase_static.main(
+                    ["--root", str(root), "--out-dir", str(out)]
+                )
+                == 0
+            )
+        text = (out / name).read_text(encoding="utf-8")
+        return types.SimpleNamespace(
+            status_code=200, text=text, json=lambda: json.loads(text)
+        )
 
     return surface
 
@@ -207,11 +242,14 @@ SURFACES = {
     "node refs": _get("/api/wiki/node?id=anchor"),
     "llms.txt": _get("/llms.txt"),
     "llms-full.txt": _get("/llms-full.txt"),
+    "features": _get("/api/features"),
+    "principles": _get("/api/principles"),
+    **{"export %s" % name: _exported(name) for name in EXPORTED},
 }
 
 
 def _leaks(surface, response, before):
-    if surface == "overview":
+    if surface in ("overview", "export api/overview.json"):
         # The guide is a doc with one section: both counts fall when it goes.
         stats, was = response.json()["stats"], before.json()["stats"]
         return (stats["docs"], stats["sections"]) >= (was["docs"], was["sections"]) or (
@@ -220,15 +258,15 @@ def _leaks(surface, response, before):
     if surface in ("node", "section"):
         # The route answers a hidden id as unknown and echoes the id asked.
         return response.status_code == 200
-    return _names_guide(response.text)
+    return _names_guide(response.text, keys=surface == "export api/wiki/nodes.json")
 
 
 def _can_see(surface, response):
-    if surface == "overview":
+    if surface in ("overview", "export api/overview.json"):
         return response.json()["stats"]["sections"] > 0
     if surface in ("node", "section"):
         return response.status_code == 200
-    return _names_guide(response.text)
+    return _names_guide(response.text, keys=surface == "export api/wiki/nodes.json")
 
 
 @pytest.fixture(scope="module")
@@ -242,11 +280,14 @@ def after(tmp_path_factory):
         if change not in made:
             root = _project(tmp_path_factory.mktemp("live"))
             client = _client(root)
-            was = {n: s(client) for n, s in SURFACES.items()}
+            was = {n: s(client, root, "before") for n, s in SURFACES.items()}
             for name, response in was.items():
                 assert _can_see(name, response), "the probe sees %s" % name
             CHANGES[change](root)
-            made[change] = (was, {n: s(client) for n, s in SURFACES.items()})
+            made[change] = (
+                was,
+                {n: s(client, root, "after") for n, s in SURFACES.items()},
+            )
         return made[change]
 
     return run
@@ -305,8 +346,9 @@ def test_a_reading_walks_the_tree_once_for_every_node_asked_inside_it(
     node is quadratic, so one `reading` shares the walk (and the bytes read)
     between the accessors called inside it, and an accessor called outside
     one opens its own."""
-    from backend.showcase import load_showcase
     from scripts import corpus_level
+
+    from backend.showcase import load_showcase
 
     root = _project(tmp_path)
     sc = load_showcase(str(root), served_visibilities={"public", "internal"})
