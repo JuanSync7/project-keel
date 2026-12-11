@@ -64,6 +64,13 @@ host), so the checks split in two:
   absent; the exception's text or name alone never decides); the corpus check
   is CI-only because it imports the ≥3.7 corpus builder.
 
+A check that raises does not end the run. It becomes one error under its letter
+that names the exception and says the check did not complete, the findings it
+made first are kept, the other checks still report, and the exit status is a
+failure. A directory that exists and cannot be listed is one error naming it,
+once per run, so the files under it are never taken for none. A refused config file is not a crash: `config_loader` reports it and the
+command exits for it, as before.
+
 `make check` only runs the 3.6-safe set; `make check-all`/`make verify` run
 everything and therefore expect the project interpreter.
 
@@ -156,11 +163,13 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `__init__.py` free of it). A name that nothing in the module binds, with
   nothing adding names, is the one "does not bind" finding. `__all__` itself is
   judged only when the name occurs exactly once in the module, at any depth, as
-  the one top-level assignment; any other occurrence (a read, a method call, a
-  class body, a function or lambda, a comprehension, a parameter or a local of that
-  name, a `global` or `nonlocal` line, an import or def of it) cannot be judged
+  the one top-level assignment, plain or annotated with a value; any other
+  occurrence (a read, a method call, a class body, a function or lambda, a
+  comprehension, a parameter or a local of that name, a `global` or `nonlocal`
+  line, an import or def of it) cannot be judged
   and is reported at its line, so a local named `__all__` is not told from the
-  module's. `scripts/standard_checks.py` runs
+  module's. Comments and string contents are not name occurrences.
+  Check E reads the same accepted assignment. `scripts/standard_checks.py` runs
   the same rule on any repository.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
@@ -183,7 +192,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   older than the floor of `config/project.json` `layers.backend.python`, as the
   pre-commit hook's host `python3` can be: newer syntax cannot be told from a
   broken file there, so the run prints one warning that counts those files and
-  names both versions; `make check-all`, and so `make verify`, which reach `check-python` first (which refuses an interpreter below the floor),
+  names both versions and check_C among the checks not run for them;
+  `make check-all`, and so `make verify`, which reach `check-python` first (which refuses an interpreter below the floor),
   judge them. `make check` runs `PY`, which is host `python3` when there is no
   `.venv`, so it can defer them too. With no floor to read, the file is the
   error. Major and minor floor parts fully match `[0-9]{1,4}` before integer
@@ -194,7 +204,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
 - **F. Tool specs governed** (error) + **accountability** (error) — valid
   `kind: tool` frontmatter with a resolvable `public_api`, a `tool_effect` from
   the enum of the owner file `config/tool_spec/tool-spec.schema.json`
-  (`tool_spec.schema`; a missing or malformed file is an error naming the key), a `tool_command` that invokes the script; and the body
+  (`tool_spec.schema`; a missing or malformed file is an error naming the key), a `tool_command` that runs the script, as its program, as the first argument after a
+  python interpreter (`python`, `python3`, `python3.N`) and its value-less flags, or as the `-m` module; a path that only appears in
+  an `echo` or another argument runs nothing; and the body
   contract of CONVENTIONS §10: the seven sections in order, `## Side effects`
   opening with the declared effect in upper case (the body and the frontmatter
   are read by different agents and must not disagree), and at least one `- NOT ...` bullet under `## When to
@@ -237,7 +249,12 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   module; wrap it in an owned error or waive with `# practice-ok: <reason>` (§18).
 - **K. Frozen-config gate** — a class carrying the declared marker
   (`config/practices.json` `tokens.config_marker`, `# practice: frozen-config`)
-  must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen).
+  must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen),
+  each recognised through the file's own import of the name from `dataclasses`,
+  `typing` or `attr`/`attrs`; a local function named `frozen` is no proof.
+  The imported name must be bound exactly once across the whole module,
+  including nested scopes; a second binding refuses the proof and the
+  diagnostic names its line.
   Keyed on the author-written marker, never a `*Config` name suffix (§18); it
   resolves aliased imports and honours the 3.6-vs-3.8 class-line model; waivable.
 - **L. Naked-tensor domain** (warn) — only when the `cuda` profile is enabled
@@ -316,7 +333,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   section a sentence does. Links are the other way round: inside fenced code,
   inline code or an HTML comment a link is a syntax illustration and is not
   read; `.jinja` twins are not read for links (their rendered links are the
-  generation tests' business). Link targets may be percent-encoded or
+  generation tests' business). A dangling symlink is no file: it is one error naming
+  it, and a link to it fails; checks R, T and V count only files that exist. Link targets may be percent-encoded or
   `<angle-bracketed>`; anchors follow GitHub's slug rule on the heading *as
   rendered* (code spans kept, link text kept, emphasis markers dropped;
   lowercase; drop all but word characters, spaces and hyphens; spaces to
@@ -366,7 +384,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `AGENTS.md`, `CLAUDE.md`, `__init__.py`, `__pycache__` — hidden entries,
   ignored dirs and `.jinja` twins are not members), and a `Not for` column exists with every
   cell filled. The list, not the heading, is the switch: a listed README
-  without the heading errors, and so does a README carrying the heading that
+  without the exact `## What ships here` section errors (a lookalike heading, or one
+  inside a code fence, is not that section), and so does a README carrying the heading that
   the list does not name, so renaming the heading cannot turn the check off;
   an absent `rosters` block lists nothing, so every roster README errors. The
   list is in `config/project.json`, which `agents.protected_paths` keeps out of

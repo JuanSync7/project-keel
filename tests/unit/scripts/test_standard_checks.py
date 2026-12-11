@@ -116,12 +116,15 @@ def test_check_c_passes_a_clean_package(tmp_path, monkeypatch):
     assert cs.errors == []
 
 
-def test_check_c_leaves_an_unparseable_init_to_check_d(tmp_path, monkeypatch):
+def test_check_c_reports_an_unparseable_init_once(tmp_path, monkeypatch):
     _keel_shaped(tmp_path, "def broken(:\n")
     monkeypatch.setattr(cs, "ROOT", str(tmp_path))
     monkeypatch.setattr(cs, "errors", [])
+    monkeypatch.setattr(cs, "_PARSE_REPORTED", set())
     cs.check_C()
-    assert cs.errors == []
+    assert len(cs.errors) == 1, cs.errors
+    assert "src/pkg/__init__.py" in cs.errors[0], cs.errors
+    assert "cannot be parsed" in cs.errors[0], cs.errors
 
 
 def test_the_runner_reports_an_unparseable_init(tmp_path, capsys):

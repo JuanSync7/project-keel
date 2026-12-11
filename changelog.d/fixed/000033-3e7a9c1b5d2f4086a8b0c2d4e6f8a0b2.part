@@ -1,0 +1,1 @@
+- `scripts/check_structure.py` reports a directory it cannot list as one error naming it, once per run, where it used to read it as empty and pass the files under it unjudged. Restore read access, or leave the directory out of the checkout.

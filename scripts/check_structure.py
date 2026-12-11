@@ -21,13 +21,16 @@ Checks:
   C. Each src/ directory containing *.py is a package: __init__.py whose
      __all__ is one literal list or tuple of strings, each name bound and
      listed once, judged from the syntax tree by standard_checks.judge_init
-     (the same function scripts/standard_checks.py runs on any repository)
+     (the same function scripts/standard_checks.py runs on any repository).
+     Assign __all__ once at module level (plain or annotated, with a value).
+     Any other occurrence at any depth is an ERR; check_E refuses that
+     export declaration
   D. The __init__ boundary: no absolute import of another package's _private module,
      no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a
      private submodule from outside pkg. A .py file any check cannot parse is
      one ERR, unless this interpreter is
      older than layers.backend.python's floor: then the run prints one WARN
-     counting the files `make check` judges instead
+     counting the files and naming check_C among the checks not run for them
   E. Authored coverage (ERR): every __all__-exported symbol defined in-file
      has a docstring — the corpus's symbol summaries (WARN until ADR-K-0008)
   F. Tool specs governed (ERR) + accountability: config/project.json
@@ -54,7 +57,9 @@ Checks:
   K. Frozen-config gate (ERR): a class carrying the DECLARED marker
      (tokens.config_marker, "# practice: frozen-config") must be provably
      immutable (frozen dataclass / NamedTuple / attrs-frozen); else wrap or waive
-     with "# practice-ok". Keyed on the marker, never a *Config name suffix (§18)
+     with "# practice-ok". Imported proof names must be bound exactly once across
+     all scopes; a second binding is refused with its line. Keyed on the marker,
+     never a *Config name suffix (§18)
   L. Naked-tensor domain gate (WARN): only when the cuda profile is enabled
      (project.json practices.profiles), a function parameter annotated with a
      bare tensor base type (tokens.tensor_base_types) and no shape comment WARNs.
@@ -421,6 +426,28 @@ def rel(p: str) -> str:
     return os.path.relpath(p, ROOT)
 
 
+def _unlistable(error):
+    """os.walk's onerror: one error naming a directory that exists and cannot
+    be listed, once per run however many checks walk it, so the files under it
+    are not taken for none. A directory that is gone or is no directory (a root
+    a check names and the tree may not have) is not an error here."""
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return
+    where = getattr(error, "filename", None)
+    key = "unlistable:" + str(where)
+    if key in _READ_REPORTED:
+        return
+    _READ_REPORTED.add(key)
+    err(
+        "%s: cannot list this directory (%s), so no check judges the files under "
+        "it -- restore read access, or leave the directory out of the checkout"
+        % (
+            rel(where) if where else "a directory",
+            getattr(error, "strerror", None) or error,
+        )
+    )
+
+
 def walk(root):
     """os.walk of *root* that never enters an IGNORE_DIRS directory nor one of
     the directories the checkout leaves out (changed_cache.left_out_trees: the
@@ -430,7 +457,7 @@ def walk(root):
     if os.path.realpath(root) in left_out:
         return
     names = {os.path.basename(path) for path in left_out}
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=_unlistable):
         dirnames[:] = [
             d
             for d in dirnames
@@ -668,6 +695,7 @@ def _parse_deferral_note():
     spec = proj["layers"]["backend"]["python"]
     return (
         "%d Python file(s) were not judged: Python %d.%d cannot parse them, and "
+        "checks that read Python (including check_C) were not run for these files; "
         "config/project.json layers.backend.python asks for %s -- `make check-all` "
         "and `make verify` refuse this interpreter and judge them under one that "
         "meets it (%s)"
@@ -1228,6 +1256,38 @@ def check_B():
         )
 
 
+def _all_assignment(tree):
+    """(assignment, refused_line) for one direct top-level `__all__` assignment.
+    Any other occurrence at any depth refuses the module's export declaration.
+    Comments, string contents and attributes on other objects are not names."""
+    occurrences = []
+    for node in ast.walk(tree):
+        names = [node.id] if isinstance(node, ast.Name) else _bound_names(node)
+        occurrences.extend(node for name in names if name == "__all__")
+    occurrences.sort(key=lambda node: (node.lineno, node.col_offset))
+    if not occurrences:
+        return None, None
+    if len(occurrences) != 1:
+        return None, occurrences[1].lineno
+    occurrence = occurrences[0]
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and node.targets[0] is occurrence
+        ) or (
+            isinstance(node, ast.AnnAssign)
+            and node.value is not None
+            and node.target is occurrence
+        ):
+            return node, None
+    return None, occurrence.lineno
+
+
+def _is_name(node, name):
+    return isinstance(node, ast.Name) and node.id == name
+
+
 def check_C():
     srcroot = os.path.join(ROOT, "src")
     if not os.path.isdir(srcroot):
@@ -1242,18 +1302,18 @@ def check_C():
             )
             continue
         init = os.path.join(dirpath, "__init__.py")
-        try:
-            with open(init, encoding="utf-8-sig") as fh:
-                source = fh.read()
-        except UNREADABLE as e:
-            err("%s: cannot read (%s)" % (rel(init), e))
+        parsed = _parse_python(init)
+        if parsed is None:
+            continue  # _parse_python has said why: an unreadable or unparseable file
+        _, refused_line = _all_assignment(parsed[1])
+        if refused_line is not None:
+            err(
+                "%s:%d: check_C cannot judge exports: __all__ must occur exactly "
+                "once, as one plain top-level assignment -- write the whole list "
+                "as one assignment" % (rel(init), refused_line)
+            )
             continue
-        try:
-            found = standard_checks.judge_init(source, dirpath)
-        except (SyntaxError, ValueError):
-            # check_D already reports a .py file nothing can parse, and on the
-            # hook interpreter a newer syntax is a WARN there, not an error here.
-            continue
+        found = standard_checks.judge_init(parsed[0], dirpath)
         for line, message in found:
             err("%s:%d: %s" % (rel(init), line, message))
 
@@ -1388,35 +1448,19 @@ def check_D():
 
 
 def _exported_names(tree):
-    """Return the string elements of a top-level __all__ literal, or []."""
+    """String elements of the sole top-level __all__ literal, or []."""
+    assignment, refused_line = _all_assignment(tree)
+    if assignment is None or refused_line is not None:
+        return []
+    if not isinstance(assignment.value, (ast.List, ast.Tuple)):
+        return []
     out = []
-    for node in tree.body:
-        # An annotated `__all__: list[str] = [...]` is an AnnAssign, not an
-        # Assign — matching only Assign made annotated exports invisible to
-        # this reader (and identically to its twin), found by a mutation check
-        # in the ADR-K-0008 pass. Both readers changed together; the parity is
-        # pinned by tests/unit/scripts/test_check_corpus.py::
-        # test_exported_names_parity_with_the_corpus_reader. Deliberately a
-        # top-level LITERAL reader: `__all__ +=` / .extend / conditional forms
-        # are invisible (zero occurrences in-tree; recorded as deferred in the
-        # hardening plan).
-        targets = []
-        if isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets = [node.target]
-        for t in targets:
-            if (
-                isinstance(t, ast.Name)
-                and t.id == "__all__"
-                and isinstance(node.value, (ast.List, ast.Tuple))
-            ):
-                for elt in node.value.elts:
-                    val = getattr(elt, "s", None)  # 3.6 ast.Str
-                    if val is None and isinstance(elt, ast.Constant):
-                        val = elt.value  # 3.8+ ast.Constant
-                    if isinstance(val, str):
-                        out.append(val)
+    for elt in assignment.value.elts:
+        val = getattr(elt, "s", None)  # 3.6 ast.Str
+        if val is None and isinstance(elt, ast.Constant):
+            val = elt.value  # 3.8+ ast.Constant
+        if isinstance(val, str):
+            out.append(val)
     return out
 
 
@@ -1652,6 +1696,58 @@ def _tool_spec_schema_problem(schema):
     return ""
 
 
+_PYTHON_PROGRAM = re.compile(r"python(\d+(\.\d+)*)?")
+# Interpreter flags that take no value, so the word after one is still the script.
+_PYTHON_FLAGS = frozenset(
+    ("-B", "-E", "-I", "-O", "-OO", "-P", "-S", "-b", "-d", "-q", "-s", "-u", "-v")
+)
+
+
+def _module_name(script):
+    """The dotted module a `python -m` names for the script path *script*, or
+    None when it is not a .py file."""
+    if not script.endswith(".py"):
+        return None
+    parts = posixpath.normpath(script)[: -len(".py")].split("/")
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts) if parts else None
+
+
+def _module_shape(script):
+    module = _module_name(script)
+    return "" if module is None else ", `python3 -m %s ...`" % _shown(module)
+
+
+def _command_runs(command, script):
+    """True when the tool_command string, split into words as a shell would,
+    runs *script* (a repo-relative path): the script is the program, or the first
+    word after a python interpreter and its value-less flags, or the module after
+    `-m`. A path that only appears as some other word's argument, in an `echo`
+    or a `-c` string, or a command that does not split, runs nothing."""
+    if not isinstance(command, str):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if not words:
+        return False
+    wanted = posixpath.normpath(script)
+    if posixpath.normpath(words[0]) == wanted:
+        return True
+    if not _PYTHON_PROGRAM.fullmatch(posixpath.basename(words[0])):
+        return False
+    rest = words[1:]
+    while rest and rest[0] in _PYTHON_FLAGS:
+        rest = rest[1:]
+    if not rest:
+        return False
+    if rest[0] == "-m":
+        return len(rest) > 1 and rest[1] == _module_name(script)
+    return posixpath.normpath(rest[0]) == wanted
+
+
 def check_F():
     """ERROR on malformed tool specs, on a refused
     accountability.default_owner, and on a tool/agent doc whose `TBD` owner has
@@ -1706,10 +1802,21 @@ def check_F():
                         % (rel(full), sorted(effects))
                     )
                 cmd = fm.get("tool_command") or ""
-                if cmd and inv and inv != "none" and inv not in cmd:
+                if cmd and inv and inv != "none" and not _command_runs(cmd, inv):
                     err(
-                        "%s: tool_command does not invoke public_api '%s'"
-                        % (rel(full), inv)
+                        "%s: tool_command %s does not invoke public_api '%s' -- "
+                        "accepted shapes: `python3 %s ...`%s, or `%s ...` as the "
+                        "program (python, python3 and python3.N are the "
+                        "interpreters; the script is the first argument that is not "
+                        "an interpreter flag)"
+                        % (
+                            rel(full),
+                            _quoted(cmd),
+                            _shown(inv),
+                            _shown(inv),
+                            _module_shape(inv),
+                            _shown(inv),
+                        )
                     )
                 text = _read_text(full, err)
                 if text is not None:
@@ -2403,6 +2510,18 @@ def _stdlib_exc_modules():
     if isinstance(tokens, dict):
         mods = tokens.get("stdlib_exception_modules")
         if isinstance(mods, list) and mods:
+            bad = [i for i, m in enumerate(mods) if not isinstance(m, str)]
+            if bad:
+                # A refusal, reported once: set() of an unhashable member raises, and
+                # a member that is no module name would be judged as one.
+                if "stdlib_exception_modules" not in _READ_REPORTED:
+                    _READ_REPORTED.add("stdlib_exception_modules")
+                    err(
+                        "config/practices.json: tokens.stdlib_exception_modules "
+                        "member %d is a %s, not a string -- write each member as "
+                        "a module name" % (bad[0], type(mods[bad[0]]).__name__)
+                    )
+                return None
             return set(mods)
     return set(_STDLIB_EXC_FALLBACK)
 
@@ -2606,10 +2725,47 @@ def _class_is_marked(node, marker_cols, lines):
     return marker_cols.get(above) == getattr(node, "col_offset", 0)
 
 
-def _binding_map(tree):
+def _bound_names(node):
+    """Names bound or invalidated by one AST node, including string fields."""
+    if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+        return [node.id]
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [node.name]
+    if isinstance(node, ast.Import):
+        return [a.asname or a.name.split(".")[0] for a in node.names]
+    if isinstance(node, ast.ImportFrom):
+        return [a.asname or a.name for a in node.names]
+    if isinstance(node, ast.arg):
+        return [node.arg]
+    if isinstance(node, ast.ExceptHandler) and isinstance(node.name, str):
+        return [node.name]
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return node.names
+    # Match captures are string fields rather than Store names; class names
+    # keep this gate importable on the oldest supported hook interpreter.
+    if node.__class__.__name__ in ("MatchAs", "MatchStar"):
+        return [node.name] if node.name else []
+    if node.__class__.__name__ == "MatchMapping":
+        return [node.rest] if node.rest else []
+    return []
+
+
+def _binding_lines(tree):
+    """Every binding's line, by name, in source order across all scopes."""
+    out = {}
+    for node in ast.walk(tree):
+        for name in _bound_names(node):
+            out.setdefault(name, []).append(node.lineno)
+    return {name: sorted(lines) for name, lines in out.items()}
+
+
+def _binding_map(tree, binding_lines=None):
     """bound-name -> (module_top, original_attr) for absolute imports, so an alias
     like `from dataclasses import dataclass as dc` resolves to ('dataclasses',
-    'dataclass'). Relative imports are local and intentionally omitted."""
+    'dataclass'). Relative imports and names bound more than once anywhere in
+    the module are intentionally omitted."""
+    if binding_lines is None:
+        binding_lines = _binding_lines(tree)
     out = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
@@ -2620,26 +2776,35 @@ def _binding_map(tree):
             for a in node.names:
                 top = a.name.split(".")[0]
                 out[a.asname or top] = (top, a.name.split(".")[-1])
-    return out
+    return {
+        name: origin for name, origin in out.items() if len(binding_lines[name]) == 1
+    }
 
 
-def _dotted_tail(node):
-    """Last attribute/name segment of a decorator or base expression
-    (attrs.frozen -> 'frozen', a bare Name -> its id)."""
-    tgt = node.func if isinstance(node, ast.Call) else node
-    if isinstance(tgt, ast.Attribute):
-        return tgt.attr
-    if isinstance(tgt, ast.Name):
-        return tgt.id
-    return None
-
-
-def _resolves_to(name, binding, want_module, want_attrs):
-    b = binding.get(name)
-    if b is None:
-        return False
-    top, orig = b
-    return top == want_module and orig in want_attrs
+def _from_origin(expr, binding, modules, names):
+    """True when *expr* (a decorator or base-class expression, its call
+    stripped by the caller) names one of *names* of one of *modules* through the
+    file's own imports: a bare name its `from` import binds to that module, or an
+    attribute of a name an `import` binds to that module. A name the file only
+    defines, or imports from anywhere else, is not proof of what it claims to be.
+    _binding_map refuses every name bound more than once in the file."""
+    if isinstance(expr, ast.Name):
+        bound = binding.get(expr.id)
+        # top == orig is the module itself (`import attrs`), never a name in it.
+        return (
+            bound is not None
+            and bound[0] in modules
+            and bound[0] != bound[1]
+            and bound[1] in names
+        )
+    if (
+        isinstance(expr, ast.Attribute)
+        and expr.attr in names
+        and isinstance(expr.value, ast.Name)
+    ):
+        bound = binding.get(expr.value.id)
+        return bound is not None and bound[0] in modules and bound[0] == bound[1]
+    return False
 
 
 def _kw_true(node):
@@ -2650,48 +2815,43 @@ def _kw_true(node):
     return False
 
 
+def _frozen_keyword(call):
+    return any(kw.arg == "frozen" and _kw_true(kw.value) for kw in call.keywords)
+
+
 def _is_frozen_dataclass(node, binding):
-    for dec in getattr(node, "decorator_list", []):
-        base = dec.func if isinstance(dec, ast.Call) else dec
-        tail = _dotted_tail(dec)
-        is_dc = False
-        if isinstance(base, ast.Name):
-            is_dc = (tail == "dataclass") or _resolves_to(
-                base.id, binding, "dataclasses", ("dataclass",)
-            )
-        elif isinstance(base, ast.Attribute):
-            is_dc = tail == "dataclass"
-        if is_dc and isinstance(dec, ast.Call):
-            for kw in dec.keywords:
-                if kw.arg == "frozen" and _kw_true(kw.value):
-                    return True
-    return False
+    return any(
+        isinstance(dec, ast.Call)
+        and _from_origin(dec.func, binding, ("dataclasses",), ("dataclass",))
+        and _frozen_keyword(dec)
+        for dec in getattr(node, "decorator_list", [])
+    )
 
 
 def _is_namedtuple(node, binding):
-    for b in getattr(node, "bases", []):
-        tail = _dotted_tail(b)
-        if isinstance(b, ast.Name):
-            if tail == "NamedTuple" or _resolves_to(
-                b.id, binding, "typing", ("NamedTuple",)
-            ):
-                return True
-        elif isinstance(b, ast.Attribute) and tail == "NamedTuple":
-            return True
-    return False
+    return any(
+        _from_origin(base, binding, ("typing",), ("NamedTuple",))
+        for base in getattr(node, "bases", [])
+    )
+
+
+_ATTRS_MODULES = ("attr", "attrs")
 
 
 def _is_attrs_frozen(node, binding):
     """@attr.frozen / @attrs.frozen / @frozen (always immutable), or
-    @attr.s(frozen=True) / @define(frozen=True) (immutable only with frozen=True)."""
+    @attr.s(frozen=True) / @define(frozen=True) (immutable only with frozen=True),
+    each resolved through the file's imports from attr or attrs."""
     for dec in getattr(node, "decorator_list", []):
-        tail = _dotted_tail(dec)
-        if tail == "frozen":
+        base = dec.func if isinstance(dec, ast.Call) else dec
+        if _from_origin(base, binding, _ATTRS_MODULES, ("frozen",)):
             return True
-        if tail in ("s", "attrs", "define") and isinstance(dec, ast.Call):
-            for kw in dec.keywords:
-                if kw.arg == "frozen" and _kw_true(kw.value):
-                    return True
+        if (
+            isinstance(dec, ast.Call)
+            and _from_origin(base, binding, _ATTRS_MODULES, ("s", "attrs", "define"))
+            and _frozen_keyword(dec)
+        ):
+            return True
     return False
 
 
@@ -2707,14 +2867,16 @@ def _span_pragma(lo, hi, pragma):
     return any(lo <= ln <= hi for ln in pragma)
 
 
-def _frozen_config_violations(tree, text, marker, pragma):
+def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     """(class_kw_line, class_name) for every class DECLARED frozen-config by the
-    exact marker that is not provably immutable and not waived. Pure: no I/O."""
+    exact marker that is not provably immutable and not waived. No I/O.
+    Optional reasons maps class lines to binding-refusal details."""
     marker_cols = _exact_marker_lines(text, marker)
     if not marker_cols:
         return []
     lines = text.split("\n")
-    binding = _binding_map(tree)
+    binding_lines = _binding_lines(tree)
+    binding = _binding_map(tree, binding_lines)
     out = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
@@ -2728,6 +2890,19 @@ def _frozen_config_violations(tree, text, marker, pragma):
         if _is_immutable_config(node, binding):
             continue
         out.append((kw, node.name))
+        if reasons is not None:
+            used = set()
+            for expr in list(node.decorator_list) + list(node.bases):
+                base = expr.func if isinstance(expr, ast.Call) else expr
+                if isinstance(base, ast.Attribute):
+                    base = base.value
+                if isinstance(base, ast.Name):
+                    used.add(base.id)
+            reasons[kw] = "; ".join(
+                "name '%s' is rebound at line %d" % (name, binding_lines[name][1])
+                for name in sorted(used)
+                if len(binding_lines.get(name, [])) > 1
+            )
     return out
 
 
@@ -2757,12 +2932,16 @@ def check_K():
                     continue
                 text, tree = parsed
                 pragma = _practice_ok_lines(text)
-                for line, name in _frozen_config_violations(tree, text, marker, pragma):
+                reasons = {}
+                for line, name in _frozen_config_violations(
+                    tree, text, marker, pragma, reasons
+                ):
+                    reason = "; " + reasons[line] if reasons[line] else ""
                     err(
                         "%s:%d: class '%s' declares `# %s` but is not provably "
                         "immutable - use a frozen dataclass / NamedTuple / attrs "
-                        "frozen, or add `# practice-ok: <reason>`"
-                        % (rel(full), line, name, _shown(marker))
+                        "frozen, or add `# practice-ok: <reason>`%s"
+                        % (rel(full), line, name, _shown(marker), reason)
                     )
 
 
@@ -5044,6 +5223,37 @@ def _changelog_heading_findings(files, manifest):
     return findings
 
 
+def _existing_files(dirpath, filenames):
+    """The names in *filenames* (a walk's listing of *dirpath*) that exist as
+    files. A name that does not, a symlink to nothing, is reported once as an
+    error, however many checks walk it, and is left out, so no inventory
+    counts a target that resolves to nothing."""
+    kept = []
+    for name in filenames:
+        full = os.path.join(dirpath, name)
+        if os.path.exists(full):
+            kept.append(name)
+            continue
+        key = "dangling:" + full
+        if key not in _READ_REPORTED:
+            _READ_REPORTED.add(key)
+            err(
+                "%s: is a dangling symlink, its target does not exist -- repoint "
+                "it or remove it" % rel(full)
+            )
+    return kept
+
+
+def _file_inventory():
+    """Every file under ROOT, root-relative and '/'-separated, that exists."""
+    tree = set()
+    for dirpath, _, filenames in walk(ROOT):
+        reldir = rel(dirpath).replace(os.sep, "/")
+        for f in _existing_files(dirpath, filenames):
+            tree.add(f if reldir == "." else reldir + "/" + f)
+    return tree
+
+
 def check_Q():
     """ERROR on dead references or a changelog outside its configured heading grammar.
     Walks every citing file, registers its text under every name it has
@@ -5056,7 +5266,7 @@ def check_Q():
         reldir = rel(dirpath).replace(os.sep, "/")
         if reldir != ".":
             tree.add(reldir)
-        for f in filenames:
+        for f in _existing_files(dirpath, filenames):
             full = os.path.join(dirpath, f)
             relp = f if reldir == "." else reldir + "/" + f
             tree.add(relp)
@@ -5214,15 +5424,24 @@ def _catalogue_parity_findings(catalogue, makefile, precommit, tree):
                 % (_CATALOGUE_DOC, len(row), len(header), " | ".join(row))
             )
             continue
-        m = _BACKTICKED.search(row[script_col])
-        if not m:
+        # The first backticked span that holds a word: whitespace between two
+        # backticks names nothing.
+        words = next(
+            (
+                span.split()
+                for span in _BACKTICKED.findall(row[script_col])
+                if span.split()
+            ),
+            None,
+        )
+        if words is None:
             errs.append(
                 "%s: a checks-table row names no script in backticks in its Script "
                 "column (row: %s) -- name the script it catalogues"
                 % (_CATALOGUE_DOC, " | ".join(row))
             )
             continue
-        script, tier = m.group(1).split()[0], row[tier_col]
+        script, tier = words[0], row[tier_col]
         if tier not in _GATE_TIERS:
             errs.append(
                 "%s: the Gate? cell for %s is '%s', not one of %s -- pick the tier "
@@ -5327,11 +5546,7 @@ def check_R():
     catalogue = _optional_text(_CATALOGUE_DOC)
     if catalogue is None:
         return
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     errs, warns_ = _catalogue_parity_findings(
         catalogue, _optional_text("Makefile"), _optional_text(_PRECOMMIT_CONFIG), tree
     )
@@ -5540,7 +5755,9 @@ def check_S():
             continue
         full = os.path.join(dirpath, "README.md")
         text = _read_text(full, err)
-        if text is None or ("## " + _ROSTER_HEADING) not in text:
+        # The section the table reader parses, never a substring: a heading with
+        # a suffix, or one inside a code fence, is no roster for either reader.
+        if text is None or _roster_table(text) is None:
             continue
         headed.add(rel(full))
         members = _roster_members(
@@ -5766,11 +5983,7 @@ def check_T():
     if not practices:
         return
     check_ids = _registered_check_ids()
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     # A refused config cannot prove a reference's target or section absent.
     tree.update(path for path in JSON_CONFIGS if _read_json_config(path) is _REFUSED)
     makefile = _optional_text("Makefile")
@@ -6261,11 +6474,7 @@ def check_V():
                 except UNREADABLE:  # noqa: DROP001 -- check_D's _parse_python reports an unreadable file over the same roots
                     continue
     check_ids = _registered_check_ids()
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     # A refused config cannot prove a reference's target or section absent.
     tree.update(path for path in JSON_CONFIGS if _read_json_config(path) is _REFUSED)
     makefile = _optional_text("Makefile")
@@ -9719,7 +9928,12 @@ def run_checks(root, *, project_checks=True):
     module runs against fresh `errors`/`warnings` lists, so a project check that
     empties them hides nothing and what it reports through err()/warn() is its
     own finding. scripts/audit_project.py passes
-    False: a project check is the audited project's code."""
+    False: a project check is the audited project's code.
+
+    A check that raises is one error under its letter that names the exception
+    and says the check did not complete; the findings it made first are kept and
+    the remaining checks run. A ConfigError is not a crash: it is the loader's
+    refusal, and it propagates to main."""
     global ROOT, errors, warnings, GOVERNED, _CONFIG_READ, _READ_REPORTED
     global _PROJECT_CHECKS, _PARSE_REPORTED, _PARSE_DEFERRED
     global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS
@@ -9737,7 +9951,17 @@ def run_checks(root, *, project_checks=True):
     found = []
     for letter, check in CHECKS:
         n_err, n_warn = len(errors), len(warnings)
-        check()
+        try:
+            check()
+        except config_loader.ConfigError:
+            raise  # the loader's refusal: main reports it and exits for it
+        except Exception as exc:  # noqa: BLE001 -- the crash is reported as an error finding; one check's crash must not end the run
+            err(
+                "check_%s raised %s -- this check did not complete, so every "
+                "finding it would have reported after this point is missing; fix "
+                "the crash, or the input that causes it, and run it again"
+                % (letter, _shown("%s: %s" % (type(exc).__name__, exc)))
+            )
         # Warnings first within a letter: a check emits both kinds interleaved,
         # but no consumer reads the order across tiers, only within one.
         found.extend((letter, "warning", m) for m in warnings[n_warn:])

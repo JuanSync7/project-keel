@@ -2,11 +2,12 @@
 title: Unit — check_structure check_Q (references and changelog grammar)
 kind: tests
 layer: n/a
-summary: check_Q errors when a document's outbound reference names nothing — a relative Markdown link (file, directory, or `#anchor`) whose target does not exist, or a `§N` section citation that no numbered heading answers. The configured changelog grammar requires one title, release headings and category headings; missing history and deeper headings fail. Rendered template text and generated-project settings pass. Links inside fenced or inline code are syntax illustrations, not references, and are not checked.
+summary: check_Q errors when a document's outbound reference names nothing — a relative Markdown link (file, directory, or `#anchor`) whose target does not exist, or a `§N` section citation that no numbered heading answers. The configured changelog grammar requires one title, release headings and category headings; missing history and deeper headings fail. Rendered template text and generated-project settings pass. Links inside fenced or inline code are syntax illustrations, not references, and are not checked. A path that is a dangling symlink is no inventory entry for checks Q, R and T: it fails as a missing target and is reported once as a dangling symlink however many of them walk it.
 """
 
 import copy
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -653,3 +654,84 @@ def test_the_guide_quotes_the_configured_changelog_headings():
     quoted += " and `%s`" % categories[-1]
     assert "`changelog.headings.categories`: %s." % quoted in prose
     assert "The shipped release texts are `%s` and" % unreleased in prose
+
+
+# --- an inventory entry is a file that exists, not a link to nothing ------------
+
+
+@pytest.fixture
+def _tree_state(monkeypatch):
+    """run_checks rebinds module state; monkeypatch restores keel's afterwards."""
+    for name in ("ROOT", "errors", "warnings", "GOVERNED"):
+        monkeypatch.setattr(cs, name, getattr(cs, name))
+    monkeypatch.setattr(cs, "_CONFIG_READ", dict(cs._CONFIG_READ))
+    monkeypatch.setattr(cs, "_READ_REPORTED", set(cs._READ_REPORTED))
+    monkeypatch.setattr(cs, "_PARSE_REPORTED", set(cs._PARSE_REPORTED))
+    monkeypatch.setattr(cs, "_CONFIG_REFUSALS", {})
+
+
+_CATALOGUE = "| Script | Gate? |\n|---|---|\n| `scripts/probe.py` | report |\n"
+
+
+def _inventory_tree(tmp_path, dangling):
+    """A tree whose README links to docs/probe.md, whose practice names
+    scripts/probe.py and whose catalogue lists scripts/probe.py; each of those
+    paths is a dangling symlink when *dangling*, else a real file."""
+    for name in ("docs", "scripts", "config"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "README.md").write_text("[probe](docs/probe.md)\n", encoding="utf-8")
+    (tmp_path / "docs" / "guides").mkdir()
+    (tmp_path / "docs" / "guides" / "deterministic-checks.md").write_text(
+        _CATALOGUE, encoding="utf-8"
+    )
+    (tmp_path / "config" / "practices.json").write_text(
+        json.dumps(
+            {"practices": [{"id": "p", "enforced_by": ["script:scripts/probe.py"]}]}
+        ),
+        encoding="utf-8",
+    )
+    for rel in ("docs/probe.md", "scripts/probe.py"):
+        path = tmp_path / rel
+        if dangling:
+            os.symlink(str(tmp_path / "nowhere" / rel), str(path))
+        else:
+            path.write_text("", encoding="utf-8")
+
+
+def _messages(tmp_path, monkeypatch, letters):
+    checks = {"Q": cs.check_Q, "R": cs.check_R, "T": cs.check_T}
+    monkeypatch.setattr(cs, "CHECKS", tuple((c, checks[c]) for c in letters))
+    return [m for _l, _t, m in cs.run_checks(str(tmp_path), project_checks=False)]
+
+
+def test_files_that_exist_are_inventory(tmp_path, monkeypatch, _tree_state):
+    _inventory_tree(tmp_path, dangling=False)
+    found = _messages(tmp_path, monkeypatch, "QRT")
+    assert not [m for m in found if "probe" in m], found
+
+
+@pytest.mark.parametrize(
+    "letter, needle",
+    [
+        ("Q", "docs/probe.md"),
+        ("R", "scripts/probe.py"),
+        ("T", "scripts/probe.py"),
+    ],
+)
+def test_a_dangling_symlink_is_no_inventory_entry(
+    tmp_path, monkeypatch, _tree_state, letter, needle
+):
+    _inventory_tree(tmp_path, dangling=True)
+    found = [m for m in _messages(tmp_path, monkeypatch, letter) if "probe" in m]
+    assert any(
+        "does not exist" in m or "dead link" in m or "no such" in m for m in found
+    ), found
+
+
+def test_a_dangling_symlink_is_reported_once_across_the_checks_that_walk_it(
+    tmp_path, monkeypatch, _tree_state
+):
+    _inventory_tree(tmp_path, dangling=True)
+    found = _messages(tmp_path, monkeypatch, "QRT")
+    mine = [m for m in found if "dangling symlink" in m and "probe.py" in m]
+    assert len(mine) == 1, found

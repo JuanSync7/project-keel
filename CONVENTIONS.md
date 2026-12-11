@@ -698,7 +698,8 @@ shared. A `kind: tool` spec (`agents/tools/<name>.tool.md`) is a **thin
 adapter** that tells any LLM agent how to invoke a `scripts/` doer — the
 tool's logic stays in the script (cross-ref §7/§9). Frontmatter:
 `public_api` (the wrapped script, validated to exist), `tool_command`
-(the exact argv), `tool_effect` (a word of the enum in
+(the exact argv, which runs that script as the program, as the first argument
+of a python interpreter, or as its `-m` module), `tool_effect` (a word of the enum in
 `config/tool_spec/tool-spec.schema.json`, the only owner of the vocabulary and
 of the keys a spec adds; `check_F` reads it through `tool_spec.schema`),
 and a real `owner`. Body sections, gated in this order (`check_F`): Command,
