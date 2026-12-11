@@ -10,7 +10,7 @@ tags: []
 summary: Model Context Protocol servers — tool gateways over the app.
 id: mcp-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -23,6 +23,11 @@ Thin MCP servers that expose `src/`/`agents/` capabilities as tools.
 Split read-only (Q&A) from state-changing (action) servers; the
 action server defaults to dry-run. No business logic here — validate,
 translate, and delegate.
+
+The action server type-checks supplied arguments against their declared types
+before calling a doer: `execute` must be a boolean and `out` must be a string.
+A wrong type returns a tool error without running the doer.
+Only `execute: true` enables writes; `false` or an omitted `execute` is a dry run.
 
 ## What ships here
 
