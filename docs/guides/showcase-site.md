@@ -72,12 +72,25 @@ redacted, and so is a corpus row with no `visibility` field (a document that
 states no level is built as `internal`, so it is served): `/api/wiki/node` answers 404
 `unknown node`, as for an id the corpus never had. A document
 reclassified after the corpus was built, or one whose level cannot be read now
-(deleted, not UTF-8, no frontmatter), is absent from every route the same way:
-the node route answers 404, and no search hit, tree entry, neighbour ref,
-count, `/llms.txt` line or `/llms-full.txt` heading names it, though the
-router keeps the model it loaded. A level is read again only when the file, or
-a `README.md` on its chain, changes inode, size, modification time or change
-time. The router reads the key on
+(deleted, a directory, not UTF-8, no frontmatter), is absent from every route
+the same way: the node route answers 404, and no search hit, tree entry,
+neighbour ref, count, curated feature or principle link, `/llms.txt` line or
+`/llms-full.txt` heading names it, though the router keeps the model it
+loaded. A curated entry whose link is dropped stays, without that link: its
+text is the project's own prose, and a link to a page that answers 404 helps
+no one. The level is judged over the `README.md` chain the corpus build ranks
+the node by, which includes the `README.md` of every directory a link reaches
+the file from, so reclassifying that one is seen. Each read takes the SHA-256
+of the file and of each `README.md` on the chain and parses again only when
+one differs; size and times are never consulted, since a rewrite of the same
+length inside one timestamp tick leaves them as they were. A `README.md` that
+is a directory, a dangling link or unreadable serves nothing, as does a file
+in any of those states. One request reads the tree once (a walk of every
+file, about 0.03 s over this repo), and the static export holds one reading
+for all its nodes. The router reloads when the SHA-256 of
+`config/project.json`, `config/practices.json` or `wiki/corpus.json` changes
+or one stops reading, so a config narrowed with its modification time set back
+is served narrowed and one that cannot be read answers 500. The router reads the key on
 each reload, and the export and llms jobs on each run, so a project that serves
 only `public` changes the key, not code. A level outside the vocabulary is a
 config fault: the router answers 500 and each job exits 14 with nothing

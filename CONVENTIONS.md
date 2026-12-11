@@ -153,8 +153,15 @@ readers check the file now:
 - the doc reviewer, for each finding's file and for the style rules it
   retrieves through `query_corpus.py`;
 - the showcase (`src/backend/showcase`), through every accessor: node detail
-  and its neighbour refs, the markdown body, search, the doc tree, the counts
-  and both llms files, and through them the static export.
+  and its neighbour refs, the markdown body, search, the doc tree, the counts,
+  both llms files, and the links of the curated features and principles (a
+  link whose target is not served now is dropped and its entry kept), and
+  through them the static export. It takes the `README.md` chain the corpus
+  build ranks a node by, the `README.md` of every directory a link reaches
+  the file from included, and keeps a parsed level only while the SHA-256 of
+  the file and of each `README.md` on that chain is the one it was read
+  under; a `README.md` that is a directory, a dangling link or unreadable
+  serves nothing.
 
 These five readers, `query_corpus.py` and the three agents with the MCP
 server, read a corpus only with the files of the checkout that keeps it. A
