@@ -942,6 +942,7 @@ def check_A():
     seen_ids = {}
     seen_real = set()  # dedupe a file reached by a link and by its target
     doc_count = 0
+    file_count = 0
     # A file is judged at the path build_corpus keeps for it, by served_chain:
     # the node and the chain the corpus serves.
     walked = walked_paths(ROOT)
@@ -953,6 +954,7 @@ def check_A():
     judged = []  # the served path of every governed file, in walk order
     stated = {}  # the served path -> the visibility its frontmatter states
     for dirpath, _, filenames in sorted_walk(ROOT):
+        file_count += len(filenames)
         top = rel(dirpath).split(os.sep)[0]
         for f in filenames:
             if not f.endswith((".md", ".md.jinja")):
@@ -991,7 +993,7 @@ def check_A():
 
     # With no walked files there is no document population to judge; callers
     # such as audit_project report that empty scan separately.
-    if walked and os.path.isdir(os.path.join(ROOT, "docs")) and doc_count == 0:
+    if file_count and os.path.isdir(os.path.join(ROOT, "docs")) and doc_count == 0:
         err(
             "docs/:1: form check judged zero kind: doc documents; allowed form values: %s"
             % ", ".join(sorted(FORMS))
