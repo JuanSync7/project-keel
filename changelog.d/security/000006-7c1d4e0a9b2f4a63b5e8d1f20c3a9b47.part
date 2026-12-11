@@ -1,4 +1,4 @@
-- **The live showcase ranks a file by the build's chain and serves the bytes it
+- **BREAKING: The live showcase ranks a file by the build's chain and serves the bytes it
   judged.** The live walk entered the trees the corpus build leaves out
   (`structure.excluded_trees`), so under a `corpus.served_visibilities` with a
   gap (such as `public` and `restricted`) a README.md in such a tree could
@@ -12,5 +12,6 @@
   the judgement and a second open of its path cannot be served. A search with
   no term answers empty before the tree is read. `showcase=false` now also
   prunes `tests/integration/test_showcase_live_levels.py`, and a test in the
-  template holds every test that imports a pruned module to the prune. Run
-  `make site-data` once in an existing project to write the record.
+  template holds every test that imports a pruned module to the prune.
+  **Hand step for existing projects:** run the site-data build, `make site-data`,
+  once after updating to write the record before serving or exporting the site.

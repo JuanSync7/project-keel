@@ -100,7 +100,9 @@ file, about 0.03 s over this repo), and the static export holds one reading
 for all its nodes. The router reloads when the SHA-256 of
 `config/project.json`, `config/practices.json` or `wiki/corpus.json` changes
 or one stops reading, so a config narrowed with its modification time set back
-is served narrowed and one that cannot be read answers 500. The router reads the key on
+is served narrowed. An unreadable `config/project.json` is refused with 500
+by the served-levels loader; an unreadable practices registry renders as empty.
+The router reads the key on
 each reload, and the export and llms jobs on each run, so a project that serves
 only `public` changes the key, not code. A level outside the vocabulary is a
 config fault: the router answers 500 and each job exits 14 with nothing

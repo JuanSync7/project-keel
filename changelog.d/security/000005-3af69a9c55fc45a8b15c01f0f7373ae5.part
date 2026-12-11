@@ -15,5 +15,6 @@
   while the SHA-256 of the file and of each `README.md` on its chain is
   unchanged, never by size or times, and the router reloads on the content of
   its config files, so narrowing `corpus.served_visibilities` takes effect
-  with the file's modification time set back. A generated project needs no
-  step; the static export reads the same model.
+  with the file's modification time set back. The static export reads the
+  same model; existing projects must run `make site-data` once to write the
+  build's `leave_out` record, as the following breaking change describes.
