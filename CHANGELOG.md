@@ -1226,6 +1226,11 @@ version rather than a bare commit:
 - `scripts/git_tree.py` `confined_entry` confines a path's parent and keeps its last component as spelled, for a delete, replace or write that must act on the entry itself. The release canary no longer removes the scratch root, or a sibling project, through a link where it expects a run or cleanup directory (it refuses with exit 14), the template snapshot replaces a path HEAD tracks as a link instead of overwriting the link's target, and the audit's copied answers file is removed as itself.
 - The gate baseline writer, the index rebuild job, the static showcase export and the playbook copy sync publish each file through `scripts/atomic_write.py`, so a kill or a full disk mid-write leaves the earlier file whole instead of an empty or partial one that a rerun could not read.
 - Each writer of one named output file (the corpus build and link jobs, the index rebuild, the `llms.txt` job, the static showcase export, the AAD schema generator, the no-app manifest job, the secret scanner's record and its installer's program and archive) refuses a link as the output itself with its usual exit instead of replacing the file the link names; a link as a parent directory inside the project is still followed. The release canary does the same for every entry it owns, so a link left in an earlier run directory can no longer redirect the next run's write into a kept project.
+- `check_V` counts calls to the public writers exported by
+  `scripts/atomic_write.py` through unaliased function or module imports.
+  A caller must declare `effect: writes` and `rerun:`; an honest header no
+  longer warns that no write is visible. Alias and wildcard imports of that
+  writer API are refused as cannot-judge.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
