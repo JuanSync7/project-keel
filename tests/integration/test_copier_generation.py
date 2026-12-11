@@ -6,6 +6,7 @@ summary: A committed generated project refuses a bad message through its own sub
 """
 
 import ast
+import fnmatch
 import json
 import os
 import random
@@ -1115,6 +1116,83 @@ def test_every_answer_driven_prune_has_a_retirement_migration():
         "retires it on update under the same condition, so a project that re-answers "
         "keeps it forever:\n"
         + "\n".join("  %s   (path: %s)" % (entry, path) for entry, path in missing)
+    )
+
+
+def _removed_module_names(prunes, condition):
+    """{import name: repo path} of every Python module or package an `_exclude`
+    entry under *condition* prunes: a file under src/ is imported by its dotted
+    path below src/, any other file by its stem (every other directory that
+    holds Python is a search root of config/project.json import_layers)."""
+    names = {}
+    for entry, path in prunes:
+        if _EXCLUDE_CONDITION.search(entry).group(1).strip() != condition:
+            continue
+        if path.startswith("src/"):
+            names[path[len("src/") :].replace("/", ".")] = path
+        elif path.endswith(".py"):
+            names[os.path.basename(path)[: -len(".py")]] = path
+    return names
+
+
+def test_a_test_that_imports_a_module_the_showcase_answer_prunes_is_pruned_with_it():
+    """`showcase=false` removes the read model, its router and its two jobs, and
+    every test file that imports one of them must go with them, in both halves
+    of the contract: `_exclude` at generation and a `_migrations` command on
+    update. A test file left behind fails to collect in the generated project,
+    and that is seen only when somebody renders with the answer and runs the
+    suite. So this reads the class from the files, not from a list: each file
+    under tests/ with an import of a pruned module is named in both halves, or
+    is a template meta-test (`tests/integration/test_copier_*.py`, pruned by
+    one glob), or guards on `<module path>".is_file()`, which is how a test that
+    imports it inside a function skips when the project declined it."""
+    cfg, prunes = _answer_driven_prunes()
+    modules = _removed_module_names(prunes, "not showcase")
+    assert {"backend.showcase", "showcase_api"} <= set(modules), (
+        "the showcase answer no longer prunes the read model or its router "
+        "(%s); re-derive this check rather than leaving it vacuous" % sorted(modules)
+    )
+    pruned = {path for entry, path in prunes if "not showcase" in entry}
+    retired = [
+        _command_text(m["command"] if isinstance(m, dict) else m)
+        for m in cfg.get("_migrations", [])
+        if "not showcase" in str(m.get("when", "") if isinstance(m, dict) else "")
+    ]
+    importer = re.compile(
+        r"^[ \t]*(?:from|import)[ \t]+(?:%s)\b"
+        % "|".join(re.escape(name) for name in sorted(modules)),
+        re.MULTILINE,
+    )
+    unpruned = []
+    seen = 0
+    for dirpath, _dirs, files in check_structure.walk(str(_ROOT / "tests")):
+        for name in sorted(files):
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, str(_ROOT)).replace(os.sep, "/")
+            text = Path(path).read_text(encoding="utf-8", errors="replace")
+            if not importer.search(text):
+                continue
+            seen += 1
+            if fnmatch.fnmatch(rel, "tests/integration/test_copier_*.py"):
+                continue
+            if any(
+                re.search(re.escape(module_path) + r"""["']\s*\)\s*\.is_file\(""", text)
+                for module_path in modules.values()
+            ):
+                continue
+            in_migration = any(
+                re.search(r"(?<![\w./-])%s(?![\w./-])" % re.escape(rel), command)
+                for command in retired
+            )
+            if rel not in pruned or not in_migration:
+                unpruned.append((rel, rel in pruned, in_migration))
+    assert seen, "no test imports a pruned module: the scan reads nothing"
+    assert not unpruned, (
+        "these tests import a module `showcase=false` removes but are not "
+        "pruned with it in copier.yml (file, in _exclude, in _migrations); "
+        "add each to both lists:\n" + "\n".join("  %s %s %s" % u for u in unpruned)
     )
 
 
