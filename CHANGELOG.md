@@ -955,11 +955,27 @@ version rather than a bare commit:
   `rulesets.ruff.per_file_ignores` like the table form, and an `ignore` or
   `extend-ignore` code that reaches a declared `extend_select` family is an
   error unless a `# practice-ok` sits on its line. A `pyproject.toml` that does
-  not parse is an error. On an interpreter with no TOML reader (the 3.6
-  pre-commit one) check_M judges the table form as before and warns that the
-  other spellings are unverified; `make check` judges them. A project that
-  already carries such an ignore declares it in `config/practices.json` or
-  waives it on its line.
+  not parse is an error, and so is an interpreter with no TOML reader (the 3.6
+  pre-commit one): run `make check` under Python 3.11 or install `tomli`. A
+  project that already carries such an ignore declares it in
+  `config/practices.json` or waives it on its line.
+- check_W holds a makefile to what its reader models, and the write guard to
+  one definition. A recipe after a `;` on an annotated rule line, a
+  `.RECIPEPREFIX` assignment, an `include` named through a variable or wildcard
+  (check_P reports it too, as an error where it was a warning) and a
+  `WRITE_GUARD` definition inside an `if` block are errors naming their line.
+  `WRITE_GUARD` must be defined exactly once as `override WRITE_GUARD = ...` (or
+  `:=`): a plain or `?=` definition can be replaced by a value on make's
+  command line or under `make -e`. A project whose Makefile defines the guard
+  without `override` adds the word; one that needs an `include $(VAR)` names
+  the file literally.
+- check_M refuses a `ruff.toml` or `.ruff.toml` anywhere in the tree and an
+  `extend` key in `[tool.ruff]`, because ruff would apply a configuration the
+  check does not judge: keep ruff's settings in `pyproject.toml`. A per-file
+  ignore with no `rulesets.ruff.per_file_ignores` declaration is an error, and
+  so is a declaration of the wrong type (it used to stop the run with a
+  traceback). A waiver or key spelled with quotes or spaces in the TOML is read
+  as the same key.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

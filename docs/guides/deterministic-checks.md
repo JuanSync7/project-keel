@@ -230,8 +230,13 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   or one of ruff's legacy top-level keys; an `ignore` or `extend-ignore` code
   that reaches a declared `extend_select` family (under it, over it, or `ALL`)
   is an error unless waived on its line; a pyproject that does not parse is an
-  error; and on an interpreter with no TOML reader (the 3.6 pre-commit one) only
-  the table form is judged and one warning names the spellings left unverified.
+  error; and an interpreter with no TOML reader (the 3.6 pre-commit one) is an
+  error that says to run under Python 3.11 or install `tomli`, because the other
+  spellings would go unjudged. A per-file ignore with no `per_file_ignores`
+  declaration is an error, as is a declaration of the wrong type, a `ruff.toml` or
+  `.ruff.toml` anywhere in the tree and an `extend` key in `[tool.ruff]`: ruff
+  would apply a configuration this check does not judge, so the policy is judged
+  in `pyproject.toml` only.
   Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
   the twelve components `--strict` expands to, `warn_unreachable` — or of
   `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module.
@@ -437,8 +442,15 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   and a target-specific one for the targets it names, so a second plain
   definition must itself be a sound guard, and every other form (a `target:`
   or `%:` assignment, `+=`, `!=`, a `define` block, an `undefine`, an `$(eval)`)
-  is an error as not the guard. A makefile the walk cannot read is an error too,
-  since it could hold such a line. Any `.IGNORE` rule in a makefile make
+  is an error as not the guard. The one accepted definition is `override
+  WRITE_GUARD = ...` (or `:=`), made once and outside every `if` block:
+  `override` is what a value on make's command line, or in the environment under
+  `make -e`, cannot replace; `?=`, a second definition and a definition inside a
+  conditional branch are errors. The reader is not make, so each construct it
+  does not model is an error naming its line: a recipe after `;` on an
+  annotated rule line, any `.RECIPEPREFIX` assignment, and an `include` named
+  through a variable or wildcard (check_P reports the include too). A makefile the
+  walk cannot read is an error too, since it could hold such a line. Any `.IGNORE` rule in a makefile make
   reads is an error: `.IGNORE: <target>` ignores that target's errors without
   touching `MAKEFLAGS`, so the clause cannot see it. A target annotated on two rules must carry
   one label on both, since make merges them. The `make_targets` block
