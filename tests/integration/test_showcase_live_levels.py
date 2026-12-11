@@ -369,6 +369,33 @@ def test_a_reading_walks_the_tree_once_for_every_node_asked_inside_it(
     assert len(walks) == len(ids)
 
 
+@pytest.mark.parametrize("query", ["", "   ", "?! -", "a 1 _"])
+def test_a_query_with_no_search_term_answers_empty_before_any_walk(
+    tmp_path, monkeypatch, query
+):
+    """A query the ranker cannot tokenise matches nothing whatever the tree
+    holds, so the empty answer comes before the walk and the hashing of the
+    whole tree that judging every node costs."""
+    from scripts import corpus_level
+
+    from backend.showcase import load_showcase
+
+    root = _project(tmp_path)
+    sc = load_showcase(str(root), served_visibilities={"public", "internal"})
+    walks = []
+    real = corpus_level.sorted_tree
+
+    def counted(*args, **kwargs):
+        walks.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(corpus_level, "sorted_tree", counted)
+    assert sc.search(query) == ()
+    assert walks == []
+    assert len(sc.search("pubguide")) == 1, "the probe: a real term does walk"
+    assert walks
+
+
 # -- the router's reload: the configuration the model was loaded under ---------
 _EVERY = '{"corpus": {"served_visibilities": ["public", "internal"]}}'
 
