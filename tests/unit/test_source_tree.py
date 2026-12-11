@@ -156,6 +156,11 @@ def _unjudged(source):
         "import os\ndef f():\n    e = os.environ\n    def g():\n        return e['A']\n    return g",
         # a name declared global
         "import os\ndef f():\n    global e\n    e = os.environ\ndef g():\n    return e['A']",
+        # a parameter called environ or getenv is the one handed in
+        "def f(environ):\n    return environ['A']",
+        "def f(getenv):\n    return getenv('A')",
+        "f = lambda environ: environ.get('A')",
+        "def f(environ):\n    return g(environ), dict(environ)\n    environ['A']",
         # an augmented subscript reads before it writes
         "import os\nos.environ['A'] += 'x'",
     ],
@@ -178,8 +183,6 @@ def test_env_scan_finds_every_spelling_of_a_read(source):
         "other = {'A': 1}\n'A' in other",
         # a name that is only called environ or getenv
         "def f():\n    environ = {}\n    return environ['A']",
-        "def f(environ):\n    return environ['A']",
-        "def f(getenv):\n    return getenv('A')",
         "getenv = lambda k: k\ngetenv('A')",
         "class C:\n    environ = {}\n    x = environ['A']",
         # an alias of the environment made in one scope is not one in another
@@ -187,7 +190,7 @@ def test_env_scan_finds_every_spelling_of_a_read(source):
         "import os\ne = os.environ\ndef g():\n    e = {}\n    return e['A']",
         "import os\ndef f():\n    g = os.getenv\ndef h(g):\n    return g('A')",
         # an import in one function does not bind the name in another
-        "def f():\n    from os import environ\ndef g(environ):\n    return environ['A']",
+        "def f():\n    from os import environ\ndef g():\n    return environ['A']",
         # a class body's name is not visible to its methods
         "import os\nclass C:\n    e = os.environ\n    def m(self, e):\n        return e['A']",
         # an attribute that is not the os module's
@@ -215,6 +218,10 @@ def test_an_alias_of_something_else_is_not_environ():
         ("import os\ndef f(name):\n    return os.environ.pop(name, None)", 3),
         ("import os\ndef f(*a):\n    return os.environ.get(*a)", 3),
         ("import os\nos.environ.get('A' + 'B')", 2),
+        ("def f(environ, n):\n    return environ[n]", 2),
+        ("def f(environ, n):\n    return n in environ", 2),
+        ("def f(getenv, n):\n    return getenv(n)", 2),
+        ("def f(environ, n):\n    return environ.get(n)", 2),
         ("import os\nfor k in ('A', 'B'):\n    os.environ[k]", 3),
         ("import os\nNAME = 'A'\nNAME = 'B'\nos.environ[NAME]", 4),
         ("import os\nfrom m import NAME\nos.environ[NAME]", 3),

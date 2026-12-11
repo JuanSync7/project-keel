@@ -1310,6 +1310,13 @@ KEYS = tuple(
                 "variable directly, mapped to the reason",
             ),
             _row(
+                ("config_reads", "generic"),
+                "object",
+                {},
+                "each file that reads the environment through a name or a mapping "
+                "no variable name can be read from, mapped to the reason",
+            ),
+            _row(
                 ("config_reads", "roots"),
                 "list_of_str",
                 NONE,
