@@ -642,10 +642,26 @@ def blank(reason):
 
 # --- environment reads -------------------------------------------------------------
 
-_ENVIRON = "environ"
-# The environ methods that read a variable by name.
+# Only these text forms have judged literal-key syntax. Bytes and mutators
+# still enter the inventory, so unsupported references cannot disappear.
+_ENV_MEMBERS = ("environ", "environb", "getenv", "getenvb", "putenv", "unsetenv")
 _ENV_CALLS = ("get", "pop", "setdefault")
-_GETENV = "getenv"
+DYNAMIC_KEY = "dynamic-key"
+WHOLE_ENVIRONMENT = "whole-environment"
+HANDOFF = "handoff"
+UNJUDGED_KINDS = (DYNAMIC_KEY, WHOLE_ENVIRONMENT, HANDOFF)
+_WHOLE_CALLS = (
+    "dict",
+    "list",
+    "set",
+    "frozenset",
+    "tuple",
+    "sorted",
+    "iter",
+    "reversed",
+    "enumerate",
+    "len",
+)
 
 
 def module_strings(tree):
@@ -663,61 +679,204 @@ def module_strings(tree):
     return out
 
 
-def is_environ(node):
-    """True for `environ` or `<anything>.environ`."""
-    return (isinstance(node, ast.Attribute) and node.attr == _ENVIRON) or (
-        isinstance(node, ast.Name) and node.id == _ENVIRON
+def _constant(node):
+    """The text of a string or bytes literal *node* as a variable name; None for
+    anything else, and for bytes that are not UTF-8: no string stands for them,
+    and one decoded with replacement characters would name another variable."""
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, str):
+            return node.value
+        if isinstance(node.value, bytes):
+            try:
+                return node.value.decode("utf-8")
+            except UnicodeDecodeError:
+                return None
+    return None
+
+
+def _env_imports(tree):
+    """Imported spellings and the subset bound once by a module-top import.
+
+    This inventory counts bindings; it never follows an assigned value.
+    A conflicting binding anywhere makes the spelling unjudged.
+    """
+    imported = {}
+    counts = {}
+    top = set(tree.body)
+    eligible = set()
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names = [node.id]
+        elif isinstance(node, ast.arg):
+            names = [node.arg]
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [node.name]
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)):
+            names = [node.name] if node.name else []
+        elif isinstance(node, ast.MatchMapping):
+            names = [node.rest] if node.rest else []
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                name = alias.asname or alias.name.split(".")[0]
+                names.append(name)
+                kind = None
+                if isinstance(node, ast.Import) and alias.name == "os":
+                    kind = "os"
+                elif (
+                    isinstance(node, ast.ImportFrom)
+                    and node.level == 0
+                    and node.module == "os"
+                    and alias.name in _ENV_MEMBERS
+                ):
+                    kind = alias.name
+                if kind is not None:
+                    imported[name] = kind
+                    if node in top and kind in ("os", "environ", "getenv"):
+                        eligible.add(name)
+        for name in names:
+            counts[name] = counts.get(name, 0) + 1
+    return imported, {name for name in eligible if counts[name] == 1}
+
+
+def _literal_key(node):
+    """A text literal only; a bound constant or bytes is outside the grammar."""
+    return (
+        node.value
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        else None
     )
 
 
+def _env_use(node, kind, parents):
+    """The literal key and site kind of one direct environment reference."""
+    parent = parents.get(node)
+    if kind == "environ" and isinstance(parent, ast.Subscript) and parent.value is node:
+        outer = parents.get(parent)
+        key = None if isinstance(outer, ast.AugAssign) else _literal_key(parent.slice)
+        return key, DYNAMIC_KEY
+    if kind == "environ" and isinstance(parent, ast.Compare):
+        key = None
+        if (
+            len(parent.ops) == 1
+            and isinstance(parent.ops[0], ast.In)
+            and parent.comparators[0] is node
+        ):
+            key = _literal_key(parent.left)
+        return key, DYNAMIC_KEY if any(
+            isinstance(op, (ast.In, ast.NotIn)) for op in parent.ops
+        ) else WHOLE_ENVIRONMENT
+    call = parent
+    if kind == "environ" and isinstance(parent, ast.Attribute):
+        if parent.attr not in _ENV_CALLS:
+            return None, WHOLE_ENVIRONMENT
+        call = parents.get(parent)
+        if not isinstance(call, ast.Call) or call.func is not parent:
+            return None, HANDOFF
+    elif kind != "getenv" or not isinstance(call, ast.Call) or call.func is not node:
+        if (
+            isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension))
+            and parent.iter is node
+        ):
+            return None, WHOLE_ENVIRONMENT
+        if isinstance(parent, (ast.BinOp, ast.Starred)):
+            return None, WHOLE_ENVIRONMENT
+        if isinstance(parent, ast.Dict) and any(
+            k is None and v is node
+            for k, v in zip(parent.keys, parent.values, strict=True)
+        ):
+            return None, WHOLE_ENVIRONMENT
+        if (
+            isinstance(parent, ast.Call)
+            and isinstance(parent.func, ast.Name)
+            and parent.func.id in _WHOLE_CALLS
+        ):
+            return None, WHOLE_ENVIRONMENT
+        return None, HANDOFF
+    key = None
+    if (
+        not call.keywords
+        and 1 <= len(call.args) <= 2
+        and not any(isinstance(arg, ast.Starred) for arg in call.args)
+    ):
+        key = _literal_key(call.args[0])
+    return key, DYNAMIC_KEY
+
+
 def string_of(node, constants):
-    """The string *node* spells: a literal, or a name in *constants*; else None."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
+    """The string *node* spells: a literal (bytes read as UTF-8, as `environb`
+    names are), or a name in *constants*; else None."""
+    text = _constant(node)
+    if text is not None:
+        return text
     if isinstance(node, ast.Name):
         return constants.get(node.id)
     return None
 
 
-def env_reads(tree):
-    """`(lineno, name)` for every environment variable *tree* reads by a name
-    it spells, sorted: through `environ[...]`, `environ.get/pop/setdefault(...)`,
-    `... in environ` or `getenv(...)`, the name a literal or a module-level
-    string constant. A name held in any other variable is not seen."""
-    constants = module_strings(tree)
-    found = set()
+def env_scan(tree):
+    """Sorted `(reads, unjudged)` sites under a closed literal syntax grammar.
+
+    Judged shapes are text-key subscripts (load, assignment, delete), get,
+    pop, setdefault, getenv and `"key" in environ`. Only module-top imports
+    of os/environ/getenv, under their own names or one alias bound once,
+    qualify. No assignment, constant, attribute or parameter is followed.
+    Every other environment reference, including getattr(os, anything), is
+    an unjudged site. Repeated sites on one line remain separate.
+    """
+    imported, eligible = _env_imports(tree)
+    parents = {
+        child: parent
+        for parent in ast.walk(tree)
+        for child in ast.iter_child_nodes(parent)
+    }
+    reads, unjudged = [], []
     for node in ast.walk(tree):
-        name = None
-        if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
-            if is_environ(node.value):
-                name = string_of(node.slice, constants)
+        kind, allowed = None, False
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and imported.get(node.value.id) == "os"
+            and node.attr in _ENV_MEMBERS
+        ):
+            kind = node.attr
+            allowed = node.value.id in eligible
+        elif (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and imported.get(node.id) in _ENV_MEMBERS
+        ):
+            kind = imported[node.id]
+            allowed = node.id in eligible
         elif (
             isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
             and node.args
+            and isinstance(node.args[0], ast.Name)
+            and imported.get(node.args[0].id) == "os"
         ):
-            func = node.func
-            if (
-                func.attr in _ENV_CALLS and is_environ(func.value)
-            ) or func.attr == _GETENV:
-                name = string_of(node.args[0], constants)
-        elif (
-            isinstance(node, ast.Compare)
-            and len(node.ops) == 1
-            and isinstance(node.ops[0], ast.In)
-            and is_environ(node.comparators[0])
-        ):
-            name = string_of(node.left, constants)
-        if name:
-            found.add((node.lineno, name))
-    return sorted(found)
+            kind = "getattr"
+        if kind is None:
+            continue
+        key, site_kind = (
+            _env_use(node, kind, parents)
+            if allowed and kind in ("environ", "getenv")
+            else (None, HANDOFF)
+        )
+        if key is not None:
+            reads.append((node.lineno, key))
+        else:
+            unjudged.append((node.lineno, site_kind))
+    return sorted(reads), sorted(unjudged)
 
 
 def python_env_reads(path):
-    """The names of every environment variable the file at *path* reads by a
-    name it spells (env_reads)."""
+    """`(names, unjudged)` for the file at *path*: the set of variable names
+    it reads by a name it spells, and the sorted unjudged sites (env_scan)."""
     tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-    return {name for _lineno, name in env_reads(tree)}
+    reads, unjudged = env_scan(tree)
+    return {name for _lineno, name in reads}, unjudged
 
 
 # --- config-file reads -------------------------------------------------------------
