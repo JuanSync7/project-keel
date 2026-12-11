@@ -148,6 +148,7 @@ def _files(root):
     (root / "config" / "project.json").write_text(
         json.dumps({"corpus": {"served_visibilities": ["public", "internal"]}})
     )
+    (root / "config" / "practices.json").write_text('{"practices": []}')
     for node in _NODES:
         f = root / node["path"]
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -854,6 +855,81 @@ def test_a_saved_run_is_not_resumed_under_another_definition_of_its_practice(
         refactor(**asked)
 
 
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+@pytest.mark.parametrize(
+    "broken",
+    ["missing", "directory", "json", "utf8", "duplicate", "constant"],
+)
+def test_broken_registry_cannot_resume_an_unregistered_practice(
+    engine, broken, tmp_path, monkeypatch, capsys
+):
+    """A failed registry read never hashes as a valid registry's absent row."""
+    import refactor_practice as cli
+    from scripts import config_loader
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    _files(tmp_path)
+    registry = tmp_path / "config/practices.json"
+    registry.write_text('{"practices": []}')
+    (tmp_path / "config/project.json").write_text('{"agents": {"max_model_calls": 8}}')
+    runner, calls = _Runner(), []
+
+    class Interrupted:
+        name = "interrupted"
+
+        def run(self, prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                raise RuntimeError("interrupted proposal")
+            return '{"edits": []}'
+
+    _patch(monkeypatch, runner, Interrupted())
+    asked = {
+        "practice": "unregistered-practice",
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+    }
+    with pytest.raises(RuntimeError, match="interrupted proposal"):
+        refactor(**asked)
+    snapshot = tmp_path / "wiki/.runtime/practice_refactor.json"
+    kept, seen = snapshot.read_bytes(), list(runner.calls)
+    if broken in ("missing", "directory"):
+        registry.unlink()
+        if broken == "directory":
+            registry.mkdir()
+    else:
+        registry.write_bytes(
+            {
+                "json": b"{",
+                "utf8": b"\xff",
+                "duplicate": b'{"practices": [], "practices": []}',
+                "constant": b'{"practices": [], "unused": NaN}',
+            }[broken]
+        )
+    with pytest.raises(config_loader.ConfigError) as raised:
+        refactor(**asked)
+    assert "config/practices.json" in str(raised.value)
+    assert (
+        cli.main(
+            [
+                "unregistered-practice",
+                "--execute",
+                "--root",
+                str(tmp_path),
+                "--runtime",
+                engine,
+            ]
+        )
+        == cli.exit_codes.ExitCode.CONFIG
+    )
+    assert "config/practices.json" in capsys.readouterr().err
+    assert snapshot.read_bytes() == kept
+    assert runner.calls == seen and len(calls) == 1
+
+
 def test_cli_entrypoint_dry_run_reports_candidates_as_json(
     tmp_path, monkeypatch, capsys
 ):
@@ -915,6 +991,7 @@ def test_a_doc_reclassified_after_the_build_never_reaches_a_prompt(
     a chunk a saved run queued before the change is declined at propose with
     no model call."""
     nodes = reclassify.public_project(tmp_path, _CODEWORD)
+    (tmp_path / "config/practices.json").write_text('{"practices": []}')
     runner, model = _Runner(nodes=nodes), _Recording()
     _patch(monkeypatch, runner, model)
 

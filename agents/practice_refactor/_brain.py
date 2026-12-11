@@ -2,7 +2,7 @@
 title: Practice refactor brain
 layer: backend
 public_api: no
-summary: Plan: walk the corpus KG -> gate a green baseline -> (propose -> apply+gate+rollback) one chunk per step; on a durable Runtime. An execute run needs its approved count of model calls: every call goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved run is continued only by the request that made it: the snapshot records the root, practice, a SHA-256 digest of the practice's config/practices.json definition as resolved at the start (field `practice definition`), gate, chunk bound and execute flag, and a resume under any other raises runtimes.ResumeRefused naming the field before any step, in either runtime. Every tool child runs through scripts/resource_limits.py run_tool, held to the refactored root's config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`, the root whose make_targets gate keys the gate runner it starts reads, so the time limit is checked against that runner's own limit: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. The walk and proposal use the served levels of the checkout whose corpus is read. The walk keeps a chunk only when config_loader.is_served keeps its corpus node and config_loader.is_served_now keeps the level its file states on disk now (scripts/corpus_level.py stated_now), and the propose step asks that level again, so a file reclassified after the corpus was built, or one whose level cannot be read, never reaches a prompt. refactor is given a root or a corpus, never both, and scripts/corpus_level.py checkout derives the other before any step (this checkout when neither; a relative path is the caller's directory's), raising NotACheckout for both, for an empty root, for a corpus that is not some checkout's wiki/corpus.json, or for a corpus that does not exist; the walk hands query_corpus that root alone as `--root`, so it reads the root's own corpus; a walk query_corpus refuses raises WalkRefused, a RuntimeError carrying report()'s three parts, before the baseline gate or any model call. The apply doer recovers interrupted targets before the next spec; recovered paths are logged, and journal_conflict or lock_busy stops the loop for inspection or retry. Blank, non-JSON, too deeply nested or wrong-shaped walk, baseline and apply reports raise the shared scripts/tool_reports.py ToolReportUnreadable, before baseline, proposal or the next chunk respectively; readable nonzero baseline and apply reports keep their verdicts.
+summary: Plan: walk the corpus KG -> gate a green baseline -> (propose -> apply+gate+rollback) one chunk per step; on a durable Runtime. An execute run needs its approved count of model calls: every call goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved run is continued only by the request that made it: the snapshot records the root, practice, a SHA-256 digest of the practice's config/practices.json definition as resolved at the start (field `practice definition`; config_loader reads the requested root, and a failed read or parse raises ConfigError rather than digesting as an absent row), gate, chunk bound and execute flag, and a resume under any other raises runtimes.ResumeRefused naming the field before any step, in either runtime. Every tool child runs through scripts/resource_limits.py run_tool, held to the refactored root's config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`, the root whose make_targets gate keys the gate runner it starts reads, so the time limit is checked against that runner's own limit: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. The walk and proposal use the served levels of the checkout whose corpus is read. The walk keeps a chunk only when config_loader.is_served keeps its corpus node and config_loader.is_served_now keeps the level its file states on disk now (scripts/corpus_level.py stated_now), and the propose step asks that level again, so a file reclassified after the corpus was built, or one whose level cannot be read, never reaches a prompt. refactor is given a root or a corpus, never both, and scripts/corpus_level.py checkout derives the other before any step (this checkout when neither; a relative path is the caller's directory's), raising NotACheckout for both, for an empty root, for a corpus that is not some checkout's wiki/corpus.json, or for a corpus that does not exist; the walk hands query_corpus that root alone as `--root`, so it reads the root's own corpus; a walk query_corpus refuses raises WalkRefused, a RuntimeError carrying report()'s three parts, before the baseline gate or any model call. The apply doer recovers interrupted targets before the next spec; recovered paths are logged, and journal_conflict or lock_busy stops the loop for inspection or retry. Blank, non-JSON, too deeply nested or wrong-shaped walk, baseline and apply reports raise the shared scripts/tool_reports.py ToolReportUnreadable, before baseline, proposal or the next chunk respectively; readable nonzero baseline and apply reports keep their verdicts.
 """
 
 from __future__ import annotations
@@ -91,25 +91,15 @@ def _system_prompt():
 
 
 def _load_practice(corpus_root, practice):
-    """Return the named practice's registry row (or None if unknown/unreadable).
+    """Return the named practice's registry row, or None if it is not registered.
 
-    Excessive nesting or a registry without a list of objects raises
-    ConfigUnreadable, so the caller reports the file and repair as CONFIG.
-
-    config/practices.json is DATA read by path (json.load), never imported —
-    the same way check_H reads project.json and the doers read this file.
+    A failed read or parse raises ConfigError through the shared loader.
+    A registry without a list of objects raises ConfigUnreadable, so the
+    caller reports the file and repair as CONFIG.
     """
     path = os.path.join(corpus_root, _PRACTICES)
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-    except RecursionError as exc:
-        raise config_loader.ConfigUnreadable(
-            path, ["config/practices.json is nested too deeply; repair the registry"]
-        ) from exc
-    except (OSError, ValueError):  # noqa: DROP001 -- an unreadable registry queries by the practice id, as _practice_query documents
-        return None
-    rows = data.get("practices", []) if isinstance(data, dict) else None
+    data = config_loader.read(corpus_root, _PRACTICES)
+    rows = data.get("practices")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise config_loader.ConfigUnreadable(
             path,

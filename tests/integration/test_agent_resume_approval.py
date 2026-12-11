@@ -92,6 +92,10 @@ def _served_docs(tmp_path):
     from disk only on that level."""
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text("{}")
+    (tmp_path / "config" / "practices.json").write_text('{"practices": []}')
+    guide = tmp_path / "docs/guides/doc-style.md"
+    guide.parent.mkdir(parents=True)
+    guide.write_text("---\nvisibility: internal\n---\n# Rules\n")
     for i in range(5):
         doc = tmp_path / "docs" / ("d%d.md" % i)
         doc.parent.mkdir(exist_ok=True)
@@ -108,6 +112,7 @@ def _served_docs(tmp_path):
         }
         for i in range(5)
     ]
+    nodes.append({"path": "docs/guides/doc-style.md", "visibility": "internal"})
     (tmp_path / "wiki" / "corpus.json").write_text(json.dumps({"nodes": nodes}))
 
 
@@ -174,6 +179,9 @@ def _save_doc_run(root, chunks, model):
     }
     identity = {
         "root": str(root),
+        "docs/guides/doc-style.md": hashlib.sha256(
+            (root / "docs/guides/doc-style.md").read_bytes()
+        ).hexdigest(),
         "gate": "check-docs",
         "max_chunks": chunks,
         "execute": True,

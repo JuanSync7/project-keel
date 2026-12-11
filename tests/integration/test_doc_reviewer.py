@@ -5,6 +5,7 @@ layer: backend
 summary: agents.doc_reviewer.review over patched tool and model seams (no subprocess, no model, but for one style-rule retrieval over the real query_corpus, which retrieves the guide while its file under the reviewed root is public and not once it states confidential, so a retrieval that drops `--root` is red): a dry-run gathers findings, retrieves rules, gates the baseline and writes nothing; execute proposes one edit per chunk and applies through the gated doer; a declined chunk or a red gate lands in skipped; a red baseline attempts nothing; a reply that names a gate is declined, the prompt never states the gate, and every apply is bound to its chunk's own file with `--allow`. A style-rule retrieval that query_corpus refuses raises RulesRefused naming the exit status, dry run and execute alike, with no model call, and scripts/doc_review.py reports it as exit USAGE through the exit helper, as scripts/hooks/on_stop_doc_review.py does with --execute while its dry run writes that one line and exits 0, the real query_corpus refusing a corpus that is not JSON; one that finds no node refuses an execute run the same way, and a dry run shows the empty rules section in its preview; hits none of which has the guide's normalised path refuse the run, dry run and execute alike, and beside the guide's own hit every other hit is left out of the prompt. Malformed, blank, deeply nested or wrong-shaped style-rule reports raise the shared ToolReportUnreadable before baseline and produce CLI FAILED, executing-hook FAILED and dry-hook OK with stderr. A review_docs, run_make_target or apply_refactor answer that is not a readable JSON object, or a failed review_docs, raises ToolReportUnreadable naming the tool and the root (KEEL-ERR-1), and the CLI and an executing hook report it as exit FAILED while the hook's dry run writes the one line and exits 0. A relative root reaches the corpus query as one absolute `--root`, with no `--corpus` beside it; a corpus given alone names its checkout, whose corpus both the withholding check and the query read; a root beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named that does not exist, is corpus_level.NotACheckout before any tool runs. Every tool call hands the reviewed root to the runner, so run_tool reads the tool limits, and checks them against the gate keys, of the tree the gate runner reads. The report the CLI and hook print is this report. A finding on a file the corpus places outside corpus.served_visibilities, or has no node for, or on any file when the corpus or config cannot be read, is withheld: reported with why (one CLI line each, a count in the hook's line), its text never read, and no prompt or apply made, dry run and execute alike, while a served finding beside it still goes; a chunk queued before its file left the served levels is declined at propose with no model call; a document reclassified on disk after the corpus was built, or made unreadable, is withheld the same way, its text in no prompt.
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -66,6 +67,8 @@ def _project(root, nodes=None):
     there now."""
     if nodes is None:
         nodes = {"docs/b.md": "internal", "scripts/README.md": "internal"}
+    nodes = dict(nodes)
+    nodes.setdefault("docs/guides/doc-style.md", "internal")
     (root / "config").mkdir(exist_ok=True)
     (root / "config" / "project.json").write_text("{}")
     for path, level in nodes.items():
@@ -557,6 +560,86 @@ def test_a_saved_review_is_not_resumed_by_another_request(
         review(**dict(asked, **later))
 
     assert runner.calls == seen and snapshot.read_bytes() == kept
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+@pytest.mark.parametrize("change", ["text", "disk-level", "corpus-level", "missing"])
+def test_resume_refuses_changed_or_unserved_cached_guide(
+    seams, monkeypatch, engine, change
+):
+    """Cached rules require the same guide bytes and a currently served guide."""
+    import runtimes
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    runner, model, root = seams
+    guide_path = "docs/guides/doc-style.md"
+    _project(
+        root,
+        {
+            "docs/b.md": "internal",
+            "scripts/README.md": "internal",
+            guide_path: "internal",
+        },
+    )
+    guide = root / guide_path
+    original = guide.read_bytes()
+    calls = []
+
+    def interrupted(prompt, **opts):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise RuntimeError("interrupted proposal")
+        return '{"edits": []}'
+
+    monkeypatch.setattr(model, "run", interrupted)
+    asked = {
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(root),
+        "runtime": engine,
+    }
+    with pytest.raises(RuntimeError, match="interrupted proposal"):
+        review(**asked)
+    snapshot = root / "wiki/.runtime/doc_reviewer.json"
+    kept, seen = snapshot.read_bytes(), list(runner.calls)
+    assert (
+        json.loads(kept)["identity"]["fields"][guide_path]
+        == hashlib.sha256(original).hexdigest()
+    )
+    if change == "text":
+        guide.write_bytes(original + b"\nA changed rule.\n")
+    elif change == "disk-level":
+        guide.write_bytes(original.replace(b"internal", b"confidential"))
+    elif change == "corpus-level":
+        corpus_path = root / "wiki/corpus.json"
+        corpus = json.loads(corpus_path.read_text())
+        for node in corpus["nodes"]:
+            if node["path"] == guide_path:
+                node["visibility"] = "confidential"
+        corpus_path.write_text(json.dumps(corpus))
+    else:
+        guide.unlink()
+
+    with pytest.raises(runtimes.ResumeRefused, match=guide_path) as raised:
+        review(**asked)
+    assert str(snapshot) in raised.value.parts[1]
+    assert "remove" in raised.value.parts[2] and str(snapshot) in raised.value.parts[2]
+    assert snapshot.read_bytes() == kept
+    assert runner.calls == seen and len(calls) == 1
+
+    guide.write_bytes(original)
+    _project(
+        root,
+        {
+            "docs/b.md": "internal",
+            "scripts/README.md": "internal",
+            guide_path: "internal",
+        },
+    )
+    review(**asked)
+    assert len(calls) == 3
+    assert runner.calls == seen  # accepted resume uses its cached rules, no retrieval
 
 
 def test_a_declined_chunk_is_skipped_without_touching_apply(seams, monkeypatch):

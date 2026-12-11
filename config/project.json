@@ -926,7 +926,6 @@
     "test_helpers_root": "tests",
     "roots": ["agents", "api", "demo", "evals", "mcp", "models", "runtimes", "scripts", "src"],
     "allowed": {
-      "agents/practice_refactor/_brain.py": "opens the practices registry under the corpus root its caller hands it, not this project's; it stays until a loader test covers a root an agent is handed",
       "scripts/audit_project.py": "opens the manifest of the generated project it audits, which is data under audit and not this project's configuration",
       "scripts/jobs/declare_no_app.py": "rewrites the manifest's text in place, so it reads the file as text to edit, not as configuration",
       "scripts/jobs/restamp_docs.py": "reads the manifest's raw bytes to find a merge-conflict marker before anything parses it, not a configured value",
