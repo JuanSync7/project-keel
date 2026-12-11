@@ -61,7 +61,8 @@ host), so the checks split in two:
 A check that raises does not end the run. It becomes one error under its letter
 that names the exception and says the check did not complete, the findings it
 made first are kept, the other checks still report, and the exit status is a
-failure. A refused config file is not a crash: `config_loader` reports it and the
+failure. A directory that exists and cannot be listed is one error naming it,
+once per run, so the files under it are never taken for none. A refused config file is not a crash: `config_loader` reports it and the
 command exits for it, as before.
 
 `make check` only runs the 3.6-safe set; `make check-all`/`make verify` run

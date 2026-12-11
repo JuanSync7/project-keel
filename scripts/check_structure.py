@@ -419,6 +419,28 @@ def rel(p: str) -> str:
     return os.path.relpath(p, ROOT)
 
 
+def _unlistable(error):
+    """os.walk's onerror: one error naming a directory that exists and cannot
+    be listed, once per run however many checks walk it, so the files under it
+    are not taken for none. A directory that is gone or is no directory (a root
+    a check names and the tree may not have) is not an error here."""
+    if isinstance(error, (FileNotFoundError, NotADirectoryError)):
+        return
+    where = getattr(error, "filename", None)
+    key = "unlistable:" + str(where)
+    if key in _READ_REPORTED:
+        return
+    _READ_REPORTED.add(key)
+    err(
+        "%s: cannot list this directory (%s), so no check judges the files under "
+        "it -- restore read access, or leave the directory out of the checkout"
+        % (
+            rel(where) if where else "a directory",
+            getattr(error, "strerror", None) or error,
+        )
+    )
+
+
 def walk(root):
     """os.walk of *root* that never enters an IGNORE_DIRS directory nor one of
     the directories the checkout leaves out (changed_cache.left_out_trees: the
@@ -428,7 +450,7 @@ def walk(root):
     if os.path.realpath(root) in left_out:
         return
     names = {os.path.basename(path) for path in left_out}
-    for dirpath, dirnames, filenames in os.walk(root):
+    for dirpath, dirnames, filenames in os.walk(root, onerror=_unlistable):
         dirnames[:] = [
             d
             for d in dirnames
