@@ -29,6 +29,66 @@ def _write(root, rel, text):
     f.write_text(text, encoding="utf-8")
 
 
+def test_a_left_out_tree_is_recorded_root_relative_and_read_back(tmp_path):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "c").mkdir()
+    real = os.path.realpath(str(tmp_path))
+    dirs = [os.path.join(real, "c"), os.path.join(real, "a", "b")]
+    record = corpus_level.leave_out_record(str(tmp_path), dirs)
+    assert record == ["a/b", "c"]
+    assert corpus_level.leave_out_from_record(str(tmp_path), record) == (
+        os.path.join(real, "a", "b"),
+        os.path.join(real, "c"),
+    )
+    assert corpus_level.leave_out_record(str(tmp_path), []) == []
+    assert corpus_level.leave_out_from_record(str(tmp_path), []) == ()
+
+
+def test_a_left_out_tree_outside_the_root_cannot_be_recorded(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    with pytest.raises(ValueError, match="outside"):
+        corpus_level.leave_out_record(str(root), [str(tmp_path / "elsewhere")])
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "a",
+        ["/a"],
+        ["../a"],
+        ["a/../b"],
+        ["./a"],
+        ["a//b"],
+        [""],
+        [1],
+        ["b", "a"],
+        ["a", "a"],
+        None,
+    ],
+)
+def test_a_record_that_is_not_a_sorted_list_of_relative_paths_is_refused(
+    tmp_path, record
+):
+    with pytest.raises(ValueError):
+        corpus_level.leave_out_from_record(str(tmp_path), record)
+
+
+def test_the_chain_walk_never_enters_a_left_out_tree(tmp_path):
+    _write(tmp_path, "docs/a.md", "---\ntitle: A\n---\n")
+    _write(tmp_path, "ex/README.md", "---\ntitle: E\n---\n")
+    left = (os.path.join(os.path.realpath(str(tmp_path)), "ex"),)
+    every = corpus_level.chain_walk(str(tmp_path), ())
+    kept = corpus_level.chain_walk(str(tmp_path), left)
+    assert {os.path.relpath(p, str(tmp_path)) for v in every.values() for p in v} == {
+        "docs/a.md",
+        "ex/README.md",
+    }
+    assert [os.path.relpath(p, str(tmp_path)) for v in kept.values() for p in v] == [
+        "docs/a.md"
+    ]
+
+
 def test_a_doc_states_its_own_level_then_each_readme_upward(tmp_path):
     _write(tmp_path, "README.md", "---\ntitle: R\nvisibility: internal\n---\n")
     _write(tmp_path, "docs/README.md", "---\ntitle: D\n---\n")

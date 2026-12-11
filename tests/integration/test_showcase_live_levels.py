@@ -7,6 +7,7 @@ summary: Over a scratch project whose guide the corpus says is public, every rou
 
 import json
 import os
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import optional_deps
+from hermetic_git import git_env
 
 optional_deps.importorskip("fastapi", extra="transport")  # optional transport dep
 optional_deps.importorskip("httpx", extra="dev")  # backs FastAPI's TestClient
@@ -22,6 +24,7 @@ from fastapi import FastAPI  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 _ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "src"))
 sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
@@ -45,13 +48,25 @@ def _readme(level):
     return "---\ntitle: Dir\nvisibility: %s\n---\n# Dir\n" % level
 
 
-def _project(root):
+# The configuration of the project whose build leaves a tree out: a
+# non-contiguous allow-list (a stricter level served beside the loosest, none
+# between), and one declared excluded tree, `ex/`, that git ignores.
+_EXCLUDED_CONFIG = {
+    "corpus": {"served_visibilities": ["public", "restricted"]},
+    "structure": {"excluded_trees": {"ex": "a built copy of the docs"}},
+}
+
+
+def _project(root, *, excluded=False):
     """The scratch project: a public guide under docs/deep/, a public
     README.md in its directory, one in z/ whose alias.md links to the guide,
     and a public anchor outside both that links to and is the parent of the
-    guide's node. The corpus is built and left as built."""
+    guide's node. The corpus is built and left as built. With *excluded* the
+    project is a git work tree that declares `ex/` an excluded tree (absent
+    at the build, as an ignored tree is in a fresh clone) and serves
+    `public` and `restricted` only."""
     files = {
-        "config/project.json": "{}",
+        "config/project.json": json.dumps(_EXCLUDED_CONFIG) if excluded else "{}",
         GUIDE: (
             "---\ntitle: Pubguide\nkind: guide\nsummary: About pubguide.\n"
             "id: %s\nowner: alice\nvisibility: public\n---\n# Pubguide\n\n"
@@ -69,7 +84,18 @@ def _project(root):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     os.symlink(str(root / GUIDE), str(root / "z" / "alias.md"))
-    corpus = build_corpus.build_corpus(str(root))
+    with pytest.MonkeyPatch.context() as mp:
+        if excluded:
+            (root / ".gitignore").write_text("ex/\n", encoding="utf-8")
+            for key, value in git_env(str(root)).items():
+                mp.setenv(key, value)
+            subprocess.run(
+                ["git", "init", "-q"],
+                cwd=str(root),
+                env=git_env(str(root)),
+                check=True,
+            )
+        corpus = build_corpus.build_corpus(str(root))
     nodes = corpus["nodes"]
     ids = {n["node_id"] for n in nodes}
     assert {GUIDE_ID, SECTION_ID, "anchor"} <= ids, sorted(ids)
@@ -157,7 +183,29 @@ CHANGES = {
     "same-size README level": lambda r: _rewrite_same_stamp(
         r / "docs/deep/README.md", "visibility: public\n", "visibility: secret\n"
     ),
+    "alias README in an excluded tree": lambda r: _alias_in_excluded_tree(r),
 }
+
+# The changes that need the project of `_project(excluded=True)`.
+EXCLUDED_PROJECT = {"alias README in an excluded tree"}
+
+
+def _alias_in_excluded_tree(root):
+    """The guide is reclassified confidential, which the build's chain hides
+    under the allow-list, and an alias of it appears in the excluded tree
+    under a README.md that states `restricted`: a walk that enters the tree
+    ranks the guide by that README.md, whose level is served, and would serve
+    what the build hides."""
+    guide = root / GUIDE
+    guide.write_text(
+        guide.read_text(encoding="utf-8").replace(
+            "visibility: public\n", "visibility: confidential\n"
+        ),
+        encoding="utf-8",
+    )
+    (root / "ex").mkdir()
+    (root / "ex" / "README.md").write_text(_readme("restricted"), encoding="utf-8")
+    os.symlink(str(guide), str(root / "ex" / "alias.md"))
 
 
 # -- the surfaces ---------------------------------------------------------------
@@ -278,7 +326,9 @@ def after(tmp_path_factory):
 
     def run(change):
         if change not in made:
-            root = _project(tmp_path_factory.mktemp("live"))
+            root = _project(
+                tmp_path_factory.mktemp("live"), excluded=change in EXCLUDED_PROJECT
+            )
             client = _client(root)
             was = {n: s(client, root, "before") for n, s in SURFACES.items()}
             for name, response in was.items():
@@ -298,6 +348,154 @@ def after(tmp_path_factory):
 def test_no_surface_names_a_guide_the_tree_no_longer_serves(after, surface, change):
     was, now = after(change)
     assert not _leaks(surface, now[surface], was[surface]), (surface, change)
+
+
+def test_the_build_records_the_trees_it_left_out_and_the_view_walks_the_same(
+    tmp_path,
+):
+    """The corpus names the directories its build's walk left out, root
+    relative, and a project that declares none records an empty list: the live
+    view takes the build's path set from the corpus, since it cannot ask git."""
+    plain = json.loads(
+        (_project(tmp_path / "plain", excluded=False) / "wiki/corpus.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert plain["leave_out"] == []
+    kept = _project(tmp_path / "kept", excluded=True)
+    left = json.loads((kept / "wiki/corpus.json").read_text(encoding="utf-8"))
+    assert left["leave_out"] == ["ex"], "the entry was refused: the proof is vacuous"
+
+
+@pytest.mark.parametrize(
+    "record",
+    [None, "ex", ["/abs"], ["../up"], ["a//b"], [3], ["b", "a"], ["a", "a"]],
+    ids=[
+        "absent",
+        "string",
+        "absolute",
+        "parent",
+        "empty part",
+        "int",
+        "unsorted",
+        "repeat",
+    ],
+)
+def test_a_corpus_that_does_not_record_what_its_build_left_out_serves_nothing(
+    tmp_path, record
+):
+    """The recorded set is what makes the live walk the build's walk. A corpus
+    with nodes whose record is absent (one built before the record existed) or
+    cannot be a record cannot be judged, so the view refuses it, naming the
+    file and the rebuild, on every route and in both export jobs, and writes
+    no file; a repaired corpus serves again."""
+    from scripts import config_loader
+
+    from backend.showcase import load_showcase
+
+    root = _project(tmp_path)
+    path = root / "wiki" / "corpus.json"
+    good = path.read_text(encoding="utf-8")
+    corpus = json.loads(good)
+    if record is None:
+        del corpus["leave_out"]
+    else:
+        corpus["leave_out"] = record
+    path.write_text(json.dumps(corpus), encoding="utf-8")
+    with pytest.raises(config_loader.ConfigUnreadable, match=r"corpus\.json.*rebuild"):
+        load_showcase(str(root), served_visibilities={"public", "internal"})
+    client = _client(root)
+    for route in ("/api/wiki/tree", "/api/overview", "/llms.txt"):
+        assert client.get(route).status_code == 500, route
+    out = root / "export"
+    assert (
+        export_showcase_static.main(["--root", str(root), "--out-dir", str(out)]) != 0
+    )
+    assert not out.exists()
+    path.write_text(good, encoding="utf-8")
+    assert client.get("/api/wiki/tree").status_code == 200
+
+
+def test_every_node_of_this_repos_corpus_has_the_chain_the_build_ranked_it_by():
+    """The live view and the build take one path set: the walk the build ranks
+    nodes by (check_structure.walked_paths) and the walk the view makes from
+    the corpus's recorded left-out trees give every file the same chain, and
+    a Showcase over the in-memory corpus serves each node at its own corpus
+    level. The corpus is built here, not read from wiki/corpus.json, which is
+    untracked and may be stale. (This repo declares no excluded tree, so the
+    record is empty: the planted case is the table row above.)"""
+    import check_structure
+    from scripts import corpus_level
+
+    from backend.showcase import Showcase
+
+    root = str(_ROOT)
+    corpus = build_corpus.build_corpus(root)
+    leave_out = corpus_level.leave_out_from_record(root, corpus["leave_out"])
+    live = corpus_level.chain_walk(root, leave_out)
+    built = check_structure.walked_paths(root)
+    assert built, "the walk reads nothing: the proof is vacuous"
+    assert live == built
+    for node in corpus["nodes"]:
+        full = os.path.join(root, node["path"])
+        assert corpus_level.served_chain(full, root, live) == corpus_level.served_chain(
+            full, root, built
+        ), node["node_id"]
+    by_level = {}
+    for node in corpus["nodes"]:
+        by_level.setdefault(node["visibility"], []).append(node["node_id"])
+    assert by_level, "the corpus has no node"
+    for level, ids in by_level.items():
+        sc = Showcase(
+            name="keel",
+            project={},
+            corpus=corpus,
+            root=root,
+            served_visibilities={level},
+        )
+        with sc.reading():
+            unserved = [i for i in ids if sc.node(i) is None]
+        assert not unserved, (level, unserved[:5])
+
+
+@pytest.mark.parametrize("surface", ["markdown", "llms-full"])
+def test_a_body_is_the_bytes_that_were_judged_never_a_second_read_of_the_path(
+    tmp_path, monkeypatch, surface
+):
+    """A writer on the same host can replace the file between the judgement
+    and a second open of its path. The judgement is made on the bytes read
+    once and the body is those bytes: the file is replaced the moment the
+    guide is judged served, and what comes back is the judged text, never the
+    replacement; the next request judges the replacement and serves nothing."""
+    from scripts import config_loader
+
+    from backend.showcase import load_showcase
+
+    root = _project(tmp_path)
+    sc = load_showcase(str(root), served_visibilities={"public", "internal"})
+    guide = root / GUIDE
+    real = config_loader.is_served_now
+    swapped = []
+
+    def judging(node, served, stated):
+        result = real(node, served, stated)
+        if node["node_id"] == GUIDE_ID and result and not swapped:
+            swapped.append(1)
+            guide.write_text(
+                guide.read_text(encoding="utf-8")
+                .replace("visibility: public\n", "visibility: confidential\n")
+                .replace(_CODEWORD, "CODEWORD-HIDDEN"),
+                encoding="utf-8",
+            )
+        return result
+
+    monkeypatch.setattr(config_loader, "is_served_now", judging)
+    ask = (lambda: sc.markdown(GUIDE_ID)) if surface == "markdown" else sc.llms_full
+    body = ask()
+    assert swapped, "the guide was never judged served: the probe is vacuous"
+    assert _CODEWORD in body
+    assert "CODEWORD-HIDDEN" not in body
+    assert _CODEWORD not in ask()
 
 
 # -- a filesystem whose timestamps do not tick ---------------------------------
