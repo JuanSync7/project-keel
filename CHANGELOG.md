@@ -1430,6 +1430,12 @@ version rather than a bare commit:
   `@tailwindcss/typography`, and it parses the project's own stylesheets.
   `docs/guides/deterministic-checks.md` section 16 says how to accept a risk.
 
+- **Action tool arguments require their declared types (KEEL-MCPBOOL-1).**
+  `mcp/action_server.py` rejects a non-boolean `execute` or a non-string `out`
+  before calling the doer. The string `"false"` returns a tool error instead of
+  enabling a write. Only boolean `true` enables writes; boolean `false` or an
+  omitted `execute` keeps the dry run.
+
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
