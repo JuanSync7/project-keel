@@ -436,9 +436,63 @@ _ROWS = {
         "def f():\n    global x\n    x = 1\n" + _TAIL,
         _CANNOT,
     ),
-    # a read of globals() is not a store
-    "globals read": ("x = globals()['__name__']\n" + _TAIL, {}),
+    # CANNOT JUDGE: an arbitrary namespace edit can remove a name, plainly bound or not
+    "stop 1: exec deletes a bound name": (
+        "x = 1\nexec('del x')\n" + _TAIL,
+        _CANNOT,
+    ),
+    "stop 1: globals pop": ("x = 1\nglobals().pop('x')\n" + _TAIL, _CANNOT),
+    "stop 1: del globals item": ("x = 1\ndel globals()['x']\n" + _TAIL, _CANNOT),
+    "stop 1: globals read at module scope": (
+        "x = 1\nn = globals()['__name__']\n" + _TAIL,
+        _CANNOT,
+    ),
+    "stop 1: globals read in a function": (
+        "x = 1\ndef f():\n    return globals()['y']\n" + _TAIL,
+        _CANNOT,
+    ),
+    "stop 1: vars read in a class body": (
+        "x = 1\nclass K:\n    v = vars()\n" + _TAIL,
+        _CANNOT,
+    ),
+    "stop 1: eval kept in a variable": ("x = 1\nrun = eval\n" + _TAIL, _CANNOT),
+    "stop 1: delattr on the module": (
+        "import sys\nx = 1\ndelattr(sys.modules[__name__], 'x')\n" + _TAIL,
+        _CANNOT,
+    ),
+    "stop 1: del sys.modules attribute": (
+        "import sys\nx = 1\ndel sys.modules[__name__].x\n" + _TAIL,
+        _CANNOT,
+    ),
+    "stop 1: sys.modules dict pop": (
+        "import sys\nx = 1\nsys.modules[__name__].__dict__.pop('x')\n" + _TAIL,
+        _CANNOT,
+    ),
+    # an add-only source cannot remove a name, so a plain binding stays bound
+    "stop 1: star import and a module getattr over a plain name": (
+        "from m import *\ndef __getattr__(n):\n    raise AttributeError(n)\nx = 1\n"
+        + _TAIL,
+        {},
+    ),
 }
+
+# the rows whose cannot-judge message names the operation's line and its own fix
+_EDIT_ROWS = sorted(case for case in _ROWS if case.startswith("stop 1: ")) + [
+    "claim 4: exec",
+    "claim 4: eval",
+    "claim 4: exec in a function",
+    "claim 4: globals store",
+    "vars store",
+    "locals store",
+    "globals update",
+    "sys.modules store",
+    "setattr on the module",
+]
+_EDIT_ROWS.remove("stop 1: star import and a module getattr over a plain name")
+_EDIT_FIX = (
+    "remove the dynamic namespace edit, or keep this package's __init__.py free of it"
+)
+_STATIC_FIX = ("by a plain top-level statement", "remove it from __all__")
 
 
 @pytest.mark.parametrize("case", sorted(_ROWS))
@@ -450,13 +504,37 @@ def test_each_listed_name_gets_the_verdict_its_row_gives(case):
 @pytest.mark.parametrize("case", sorted(_ROWS))
 def test_a_cannot_judge_message_names_the_name_and_the_fix(case):
     text, expected = _ROWS[case]
-    for _, message in sc.judge_init(text):
+    findings = sc.judge_init(text)
+    assert len(findings) == len(expected), (case, findings)
+    for _, message in findings:
         if "cannot be judged" in message:
             assert "'x'" in message, message
-            assert "by a plain top-level statement" in message, message
-            assert "remove it from __all__" in message, message
-        if "does not bind" in message:
-            assert "cannot be judged" not in message, message
+            if case in _EDIT_ROWS:
+                continue
+            for part in _STATIC_FIX:
+                assert part in message, message
+        else:
+            assert "does not bind" in message and "cannot be judged" not in message
+
+
+@pytest.mark.parametrize("case", sorted(_EDIT_ROWS))
+def test_an_arbitrary_namespace_edit_names_its_line_and_its_own_fix(case):
+    text, _ = _ROWS[case]
+    [(_, message)] = sc.judge_init(text)
+    assert "cannot be judged" in message and _EDIT_FIX in message, message
+    line = next(
+        n
+        for n, row in enumerate(text.splitlines(), 1)
+        if "exec" in row
+        or "globals" in row
+        or "vars" in row
+        or "locals" in row
+        or "eval" in row
+        or "sys.modules" in row
+        or "setattr" in row
+        or "delattr" in row
+    )
+    assert "line %d" % line in message, (line, message)
 
 
 # __all__ itself: judged only when it is assigned once, directly in the module body,
@@ -507,44 +585,60 @@ _ALL_ROWS = {
         _ALL_CANNOT,
     ),
     # a def or class body counts only when it declares `global __all__`
-    "function that mutates it with no global": (
+    # any occurrence beyond the one assignment, at any depth, cannot be judged
+    "stop 2: function that mutates it, never called": (
         '__all__ = ["f"]\ndef f(): pass\ndef late():\n    __all__.append("g")\n',
-        {},
+        _ALL_CANNOT,
     ),
-    "lambda that reads it": (
+    "stop 2: function that mutates it, called at module scope": (
+        '__all__ = ["f"]\ndef f(): pass\ndef late():\n    __all__.append("g")\nlate()\n',
+        _ALL_CANNOT,
+    ),
+    "stop 2: class body appends": (
+        '__all__ = ["x"]\nx = 1\nclass K:\n    __all__.append("missing")\n',
+        _ALL_CANNOT,
+    ),
+    "stop 2: lambda reads it": (
         '__all__ = ["f"]\ndef f(): pass\nk = lambda: __all__\n',
-        {},
+        _ALL_CANNOT,
     ),
     "class body that reads it": (
         '__all__ = ["f"]\ndef f(): pass\nclass K:\n    n = len(__all__)\n',
-        {},
+        _ALL_CANNOT,
     ),
-    # not the module's __all__: a local, a parameter, a comprehension target
-    "claim 6: comprehension target": (
+    # a local or a parameter of that name is not told from the module's: cannot judge
+    "comprehension target": (
         '__all__ = ["f"]\ndef f(): pass\nx = [1 for __all__ in range(2)]\n',
-        {},
+        _ALL_CANNOT,
     ),
-    "claim 6: function parameter": (
+    "function parameter": (
         '__all__ = ["f"]\ndef f(__all__): return __all__\n',
-        {},
+        _ALL_CANNOT,
     ),
-    "claim 6: lambda parameter": (
+    "function parameter, unused": (
+        '__all__ = ["f"]\ndef f(__all__): pass\n',
+        _ALL_CANNOT,
+    ),
+    "lambda parameter": (
         '__all__ = ["f"]\ndef f(): pass\nk = lambda __all__: __all__.pop()\n',
-        {},
+        _ALL_CANNOT,
     ),
     "function local": (
         '__all__ = ["f"]\ndef f():\n    __all__ = ["x"]\n    return __all__\n',
-        {},
-    ),
-    "function local, mutated": (
-        '__all__ = ["f"]\ndef f():\n    __all__ = ["x"]\n    __all__.append("z")\n',
-        {},
+        _ALL_CANNOT,
     ),
     "class local": (
         '__all__ = ["f"]\ndef f(): pass\nclass K:\n    __all__ = ["y"]\n',
-        {},
+        _ALL_CANNOT,
     ),
-    "bare annotation": ('__all__: list\n__all__ = ["f"]\ndef f(): pass\n', {}),
+    "bare annotation": (
+        '__all__: list\n__all__ = ["f"]\ndef f(): pass\n',
+        _ALL_CANNOT,
+    ),
+    "nonlocal declaration": (
+        '__all__ = ["f"]\ndef f():\n    __all__ = []\n    def g():\n        nonlocal __all__\n    return g\n',
+        _ALL_CANNOT,
+    ),
 }
 
 
@@ -554,9 +648,18 @@ def test_each___all___reference_gets_the_verdict_its_row_gives(case):
     assert _verdicts(text) == expected, case
 
 
-def test_a_local_all_alone_leaves_the_module_with_no_all():
-    messages = [m for _, m in sc.judge_init("def f():\n    __all__ = ['x']\n")]
-    assert any("defines no __all__" in m for m in messages), messages
+def test_a_local_all_alone_cannot_be_told_from_the_modules():
+    [(line, message)] = sc.judge_init("def f():\n    __all__ = ['x']\n")
+    assert line == 2 and "cannot be judged" in message, (line, message)
+
+
+def test_a_submodule_beside_is_not_bound_where_a_namespace_edit_can_remove_it(
+    tmp_path,
+):
+    _put(tmp_path, "pkg/sub.py", "")
+    text = 'import sys\ndelattr(sys.modules[__name__], "sub")\n__all__ = ["sub"]\n'
+    [(_, message)] = sc.judge_init(text, str(tmp_path / "pkg"))
+    assert "cannot be judged" in message and _EDIT_FIX in message, message
 
 
 def test_a_cannot_judge_all_names_its_line_and_the_fix():
