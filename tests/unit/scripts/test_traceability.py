@@ -2,7 +2,7 @@
 title: Unit — traceability (the requirement-id grammar, the spec reader, the verdicts and the matrix)
 kind: tests
 layer: n/a
-summary: parse_id accepts `<prefix><digits>` and `<prefix><digits>#AC-<n>` only under the config/project.json `traceability.id_prefixes` registry and refuses a trailing newline, a leading zero, a wrong digit count, a non-ASCII digit, an unlisted prefix and a goal id; the longest listed prefix wins with no fallback, and dropping a registry row refuses every id of that prefix. load_policy refuses a missing, unknown or mistyped key by its dotted name, derived by deleting each key of the shipped block. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in a `kind: spec` document, skipping fenced blocks, comments and frontmatter, and refuses a malformed heading or criterion, a criterion written as any other list item, an id on an indented, underlined or wrapped heading or anywhere but a heading's first word, a fenced block never closed, a document of another kind that reads as a spec, a duplicate, a missing frontmatter block and a symlink that leaves the specs root. scan_tests reads no file below a directory pytest does not enter. judge gives every unit exactly one verdict: a bare id never discharges a numbered criterion, a gap row excuses only an unnamed unit, dropping a gap row is exactly one more uncovered finding, and zero requirements is a finding unless declared. The matrix is canonical JSON holding no criterion text, and its vocabularies equal the schema's.
+summary: parse_id accepts `<prefix><digits>` and `<prefix><digits>#AC-<n>` only under the config/project.json `traceability.id_prefixes` registry and refuses a trailing newline, a leading zero, a wrong digit count, a non-ASCII digit, an unlisted prefix and a goal id; the longest listed prefix wins with no fallback, and dropping a registry row refuses every id of that prefix. load_policy refuses a missing, unknown or mistyped key by its dotted name, derived by deleting each key of the shipped block. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in a `kind: spec` document, skipping fenced blocks, comments and frontmatter, and refuses a malformed heading or criterion, a criterion written as any other list item, an id on an indented or wrapped heading or anywhere but a heading's first word, a line of only `=` or `-` directly under text, a fenced block never closed, a document of another kind that reads as a spec, a duplicate, a missing frontmatter block and a symlink that leaves the specs root. scan_tests reads no file below a directory pytest does not enter. judge gives every unit exactly one verdict: a bare id never discharges a numbered criterion, a gap row excuses only an unnamed unit, dropping a gap row is exactly one more uncovered finding, and zero requirements is a finding unless declared. The matrix is canonical JSON holding no criterion text, and its vocabularies equal the schema's.
 """
 
 import json
@@ -319,7 +319,7 @@ def test_frontmatter_lines_define_nothing(tmp_path):
         "| REQ-0003 | a table row |\n| --- | --- |\n",
         "REQ-0003 opens a paragraph.\n",
         "A paragraph that ends a section.\n\n---\n",
-        "Title\n=====\n\nSub title\n---------\n",
+        "Title\n\n=====\n\nSub title\n\n---------\n",
         "1. A first step\n2) A second\n- [ ] a task\n- **bold** item\n> - quoted\n",
         "- AC/DC is not a criterion\n- an AC-1 inside an item\n",
         "    ## REQ-0003 four spaces is a code block\n",
@@ -1068,7 +1068,7 @@ def test_an_empty_field_line_after_a_requirement_closed_is_not_judged(tmp_path):
 
 @pytest.mark.parametrize(
     "heading",
-    ["Notes\n-----", "Notes\n=====", "  ## Notes", "# Notes", "## Notes", "Notes\n--"],
+    ["  ## Notes", "# Notes", "## Notes", "##"],
     ids=ascii,
 )
 @pytest.mark.parametrize("line", ["- Rationale: why", "- AC-1: moved."])
@@ -1305,6 +1305,15 @@ def test_the_frontmatter_closing_rule_is_not_an_underline(tmp_path):
     found = tr.read_specs(str(tmp_path), policy)
     assert list(found.requirements) == ["REQ-0001"]
     tr.check_fields(found, policy)
+
+
+@pytest.mark.parametrize("rule", ["---", "===", "-"])
+def test_a_rule_as_the_first_body_line_has_no_text_above_it(tmp_path, rule):
+    # Directly under the frontmatter's closing rule, whose line above is the
+    # frontmatter's last key: that is no text line of the body.
+    _spec(tmp_path, "f.md", rule + "\n\n## REQ-0001 A thing\n\n" + _fields())
+    found = tr.read_specs(str(tmp_path), _policy(_ROWS))
+    assert list(found.requirements) == ["REQ-0001"]
 
 
 # ------------------------------------------- the loader declares the new keys

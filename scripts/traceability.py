@@ -645,110 +645,60 @@ def _read(root: str, rel: str) -> str:
         raise TraceError("%s cannot be read (%s)" % (rel, type(exc).__name__)) from None
 
 
-_ITEM_MARKER = re.compile(r"(?:[-+*]|(\d{1,9})[.)])(?:[ \t]+|$)")
-_THEMATIC_BREAK = re.compile(r"(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$")
-_REFERENCE_DEFINITION = re.compile(r"\[[^\]]+\]:[ \t]*\S")
-# Four columns of indent make a line indented code, or a paragraph's continuation.
+# A line of only `=` or only `-` (0 to 3 spaces of indent, trailing blanks)
+# right under a text line is a setext underline to one renderer and a break or
+# plain text to another, and the gate cannot tell which block holds the line
+# above it. A spec heading is ATX only, so such a line is refused, not read.
+# A table delimiter holds `|` or `:`, a break of `*` or `_` holds neither
+# character, and a break under a blank line has no text line above it: none of
+# them matches.
+_UNDERLINE_LOOKALIKE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
+# Four columns of indent make a line indented code, which is no ATX heading.
 _CODE_INDENT = 4
 
 
-def _item_column(text: str, indent: int) -> int:
-    """The column where the text of the list item *text* (a line without its
-    indent, at *indent*) starts; one past the marker when the item is empty or
-    five or more spaces follow the marker."""
-    marker = _ITEM_MARKER.match(text)
-    assert marker is not None
-    width = len(marker.group(0).rstrip(" \t"))
-    gap = len(marker.group(0)) - width
-    return indent + width + (gap if 0 < gap <= _CODE_INDENT else 1)
-
-
-def _opens_item(text: str, *, interrupts: bool) -> bool:
-    """True when *text* opens a list item. Under a paragraph or a container's
-    paragraph (*interrupts*) an empty item, or an ordered one that does not
-    start at 1, is plain text instead."""
-    marker = _ITEM_MARKER.match(text)
-    if marker is None:
-        return False
-    if not interrupts:
-        return True
-    ordered = marker.group(1)
-    return bool(text[marker.end() :].strip()) and (ordered is None or int(ordered) == 1)
-
-
 def _headings(lines: Sequence[str], start: int) -> dict[int, tuple[int, str, bool]]:
-    """Index -> (level, text, plain) for each Markdown heading at the top level
-    of `lines[start:]`. *plain* is true for the one form that defines a
-    requirement: `#` marks at the left margin. It is false for an ATX heading
-    indented by up to three spaces and for a setext heading, which a renderer
-    shows as headings just the same.
+    """Index -> (level, text, plain) for each ATX heading in `lines[start:]`.
+    *plain* is true for the one form that defines a requirement: `#` marks at
+    the left margin. It is false for a heading indented by up to three spaces,
+    which a renderer shows as a heading just the same.
 
-    The rule is CommonMark's, for the top level only. An ATX heading is 1 to 6
-    `#` marks, 0 to 3 spaces of indent, then a space, a tab or the end of the
-    line, so `##` alone is an empty heading; a closing run of `#` is not its
-    text. A setext heading is a paragraph, keyed at its first line, with an
-    underline of `=` (level 1) or `-` (level 2), 0 to 3 spaces of indent, on
-    the line directly below its last line. That line must be paragraph text at
-    the top level. These are not paragraph text, so an underline under one is a
-    thematic break or plain text: a blank line, a heading, a thematic break, a
-    table row (a line opening with `|`), a link reference definition, an
-    indented code line, a fence (already blank in *lines*), a quote line, a list
-    item, and a line that continues a quote or an item (an indented line, or a
-    plain line right under it with no blank line between). A quote or an item
-    interrupts a paragraph; an empty item, or an ordered one that does not start
-    at 1, does not. One departure: an ATX heading indented by 0 to 3 spaces
-    counts even where CommonMark would hold it inside the list item above, so
-    a section heading under a field line always closes the section. An HTML
-    block is not read."""
+    An ATX heading is 1 to 6 `#` marks, 0 to 3 spaces of indent, then a space,
+    a tab or the end of the line, so `##` alone is an empty heading; a closing
+    run of `#` is not its text. A heading inside a quote or a list item is not
+    read, and a fence is already blank in *lines*. Setext headings are not
+    read: `_refuse_an_underline` refuses the lines that would make one."""
     found: dict[int, tuple[int, str, bool]] = {}
-    paragraph: list[int] = []  # the open top-level paragraph's line indexes
-    lazy = False  # the line above is a quote or item line a plain line continues
-    item: int | None = None  # content column of the open list item
     for index in range(start, len(lines)):
         line = lines[index].expandtabs(_CODE_INDENT)
-        text = line.lstrip(" ")
-        indent = len(line) - len(text)
-        if not text:
-            paragraph, lazy = [], False
-            continue
         atx = cs._ATX_HEADING_ANY.fullmatch(line)
-        if atx is None and item is not None and indent >= item:
-            paragraph, lazy = [], True
+        if atx is None:
             continue
-        if indent >= _CODE_INDENT and atx is None:
-            if paragraph:
-                paragraph.append(index)
-            elif not lazy:
-                item = None
-            continue
-        interrupts = bool(paragraph) or lazy
-        if atx is not None:
-            title = _CLOSING_HASHES.sub("", atx.group(1) or "")
-            found[index] = (len(text) - len(text.lstrip("#")), title, indent == 0)
-        elif paragraph and cs._SETEXT_UNDERLINE.fullmatch(line) is not None:
-            joined = " ".join(lines[i].strip() for i in paragraph)
-            found[paragraph[0]] = (1 if text[0] == "=" else 2, joined, False)
-        elif _THEMATIC_BREAK.fullmatch(text) is not None or text.startswith("|"):
-            pass
-        elif text.startswith(">"):
-            paragraph, lazy, item = [], True, None
-            continue
-        elif _opens_item(text, interrupts=interrupts):
-            paragraph, lazy, item = (
-                [],
-                bool(text[1:].strip()),
-                _item_column(text, indent),
-            )
-            continue
-        elif lazy:
-            continue
-        elif _REFERENCE_DEFINITION.match(text) is None or paragraph:
-            if not paragraph:
-                item = None
-            paragraph.append(index)
-            continue
-        paragraph, lazy, item = [], False, None
+        text = line.lstrip(" ")
+        title = _CLOSING_HASHES.sub("", atx.group(1) or "")
+        found[index] = (
+            len(text) - len(text.lstrip("#")),
+            title,
+            len(line) == len(text),
+        )
     return found
+
+
+def _refuse_an_underline(lines: Sequence[str], index: int, start: int) -> None:
+    """Raise TraceError when `lines[index]` could underline the non-blank line
+    above it, which must itself be a body line (at or after *start*), so the
+    frontmatter's closing rule is not one."""
+    if (
+        index > start
+        and lines[index - 1].strip()
+        and _UNDERLINE_LOOKALIKE.fullmatch(lines[index]) is not None
+    ):
+        raise TraceError(
+            "a line of only `=` or `-` directly under text is read as a heading "
+            "underline or as a break, depending on the renderer; write the "
+            "heading as an ATX heading (## Title), or put a blank line before a "
+            "thematic break"
+        )
 
 
 def _names_requirement(word: str, prefixes: Sequence[Prefix]) -> bool:
@@ -765,7 +715,7 @@ def _refuse_a_heading_that_hides_an_id(
     text: str, *, plain: bool, prefixes: Sequence[Prefix]
 ) -> None:
     """Raise TraceError for a heading that is not a definition yet reads like
-    one to its author: an id-shaped first word on an indented or setext
+    one to its author: an id-shaped first word on an indented
     heading, an id wrapped in Markdown as the first word, or a requirement id
     that is not the first word. Each would otherwise define nothing, silently."""
     words = text.split()
@@ -776,8 +726,8 @@ def _refuse_a_heading_that_hides_an_id(
     if id_shaped(first, prefixes) or id_shaped(_bare(first), prefixes):
         if not plain:
             raise TraceError(
-                "heading id %s sits on an indented or underlined heading; a "
-                "requirement is defined by `#` marks at the left margin" % shown
+                "heading id %s sits on an indented heading; a requirement is "
+                "defined by `#` marks at the left margin" % shown
             )
         raise TraceError(
             "heading id %s is wrapped in Markdown; write the id bare as the "
@@ -794,8 +744,16 @@ def _refuse_a_heading_that_hides_an_id(
 
 
 def _spec_requirements(
-    rel: str, text: str, policy: Policy, found: dict[str, Requirement]
+    rel: str,
+    text: str,
+    policy: Policy,
+    found: dict[str, Requirement],
+    *,
+    grammar: bool,
 ) -> None:
+    """Read one document's requirements into *found*. *grammar* is true for a
+    `kind: spec` document, which is held to the heading grammar; any other
+    kind only has its definitions counted."""
     lines, open_fence = cs._fence_scan(text)
     if open_fence:
         # Every line after it is blanked as code, so a requirement written
@@ -816,6 +774,8 @@ def _spec_requirements(
         where = "%s:%d" % (rel, number)
         heading = headings.get(number - 1)
         try:
+            if grammar:
+                _refuse_an_underline(lines, number - 1, body_starts)
             if heading is None:
                 # Outside a requirement a field-like line is an ordinary list
                 # item, so it is not even parsed: an empty one defines nothing.
@@ -902,12 +862,12 @@ def read_specs(root: str, policy: Policy) -> Catalogue:
         if front is None:
             raise TraceError("%s has a missing or unterminated frontmatter block" % rel)
         if front.get("kind") == _SPEC_KIND:
-            _spec_requirements(rel, text, policy, found)
+            _spec_requirements(rel, text, policy, found, grammar=True)
             continue
         kind = ascii(str(front.get("kind"))[:_SHOWN_MAX])
         unread: dict[str, Requirement] = {}
         try:
-            _spec_requirements(rel, text, policy, unread)
+            _spec_requirements(rel, text, policy, unread, grammar=False)
         except TraceError as exc:
             raise TraceError(
                 "%s; this document's frontmatter says kind %s, and only `kind: "
