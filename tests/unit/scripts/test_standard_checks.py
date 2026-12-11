@@ -298,3 +298,47 @@ def test_a_local_all_is_not_the_modules_all(text):
 def test_a_local_all_alone_leaves_the_module_with_no_all():
     messages = [m for _, m in sc.judge_init("def f():\n    __all__ = ['x']\n")]
     assert any("defines no __all__" in m for m in messages), messages
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        '__all__.count("f")',
+        '__all__.index("f")',
+        "len(__all__)",
+        'print("f" in __all__)',
+        "sorted(__all__)",
+        "x = [n for n in __all__]",
+        "y = __all__[0]",
+    ],
+)
+def test_reading_all_is_not_changing_it(use):
+    text = '__all__ = ["f"]\ndef f(): pass\n%s\n' % use
+    assert sc.judge_init(text) == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        '__all__.extend(["g"])',
+        '__all__.insert(0, "g")',
+        '__all__.remove("f")',
+        "__all__.pop()",
+        "__all__.clear()",
+        "__all__.sort()",
+        "__all__.reverse()",
+        '__all__[:] = ["f"]',
+        "del __all__[0]",
+        'def late():\n    __all__.append("g")',
+        'def rebind():\n    global __all__\n    __all__ = ["g"]',
+    ],
+)
+def test_each_mutation_of_all_is_a_change(change):
+    text = '__all__ = ["f"]\ndef f(): pass\n%s\n' % change
+    messages = [m for _, m in sc.judge_init(text)]
+    assert any("changed after it is written" in m for m in messages), messages
+
+
+def test_a_local_all_mutated_in_its_own_function_is_not_the_modules_all():
+    text = '__all__ = ["f"]\ndef f():\n    __all__ = ["x"]\n    __all__.append("z")\n'
+    assert sc.judge_init(text) == []
