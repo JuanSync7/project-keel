@@ -2,7 +2,7 @@
 title: Test helper — discover scripts whose parsed checkout reaches the config loader
 kind: tests
 layer: n/a
-summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read, merging every assignment before a use. A loader root it cannot resolve fails with file and line: an expression it does not model, an expanded call to a helper, a reader helper called from a class, lambda or nested def when no other path reads the root, and a binding by augmented assignment, loop, with or walrus. Coverage comparisons refuse missing, stale and empty cases.
+summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read. A name that may hold the parsed root is judged only when assigned once, assigned the parsed root and then a fallback inside `if name is None:` or `if not name:`, or built as `parsed or fallback`; any other second assignment is refused with both lines. A loader root it cannot resolve fails with file and line: an expression it does not model, an expanded call to a helper, a reader helper called from a class, lambda or nested def when no other path reads the root, and a binding by augmented assignment, loop, with or walrus. Coverage comparisons refuse missing, stale and empty cases.
 """
 
 import ast
@@ -75,6 +75,48 @@ def _literal_arguments(call):
     )
 
 
+def _enclosing_ifs(scope):
+    """{id(statement): the `if` statements whose body holds it} for one scope.
+
+    A definition's own body is another scope, so the walk stops at it.
+    """
+    found = {}
+
+    def walk(statements, ifs):
+        for statement in statements:
+            found[id(statement)] = ifs
+            if isinstance(statement, ast.If):
+                walk(statement.body, ifs + (statement,))
+                walk(statement.orelse, ifs)
+            elif not isinstance(
+                statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            ):
+                for field in ("body", "orelse", "finalbody"):
+                    walk(getattr(statement, field, []), ifs)
+                for handler in getattr(statement, "handlers", []):
+                    walk(handler.body, ifs)
+
+    walk(scope.body, ())
+    return found
+
+
+def _is_unset_test(test, spelling):
+    """True for `<spelling> is None` and `not <spelling>`."""
+    if isinstance(test, ast.Compare):
+        return (
+            len(test.ops) == 1
+            and isinstance(test.ops[0], ast.Is)
+            and isinstance(test.comparators[0], ast.Constant)
+            and test.comparators[0].value is None
+            and _dotted(test.left) == spelling
+        )
+    return (
+        isinstance(test, ast.UnaryOp)
+        and isinstance(test.op, ast.Not)
+        and _dotted(test.operand) == spelling
+    )
+
+
 def _merge(values):
     if _UNKNOWN in values:
         return _UNKNOWN
@@ -137,16 +179,18 @@ class _Discovery:
                         imports[alias.asname or alias.name] = (_LOADER[0], None)
         assignments = []
         nodes = list(st.scope_nodes(node))
+        guards = _enclosing_ifs(node)
         for item in nodes:
+            ifs = guards.get(id(item), ())
             if isinstance(item, ast.Assign):
-                assignments.extend((target, item.value) for target in item.targets)
+                assignments.extend((target, item.value, ifs) for target in item.targets)
             elif isinstance(item, ast.AnnAssign) and item.value is not None:
-                assignments.append((item.target, item.value))
+                assignments.append((item.target, item.value, ifs))
             else:
                 # A binding the walk does not model must not leave an earlier
                 # assignment of the same name standing as the only one.
                 assignments.extend(
-                    (target, _unmodeled(target)) for target in _other_targets(item)
+                    (target, _unmodeled(target), ifs) for target in _other_targets(item)
                 )
         result = (node, imports, assignments, nodes)
         self.scopes[key] = result
@@ -159,15 +203,15 @@ class _Discovery:
         assignments = self.scope(key)[2]
         before = expression.lineno if before is None else before
         found = []
-        for target, value in assignments:
+        for target, value, ifs in assignments:
             if target.lineno >= before:
                 continue
             if _dotted(target) == spelling:
-                found.append((key, value, None))
+                found.append((key, value, None, target, ifs))
             elif isinstance(target, (ast.Tuple, ast.List)):
                 for index, part in enumerate(target.elts):
                     if _dotted(part) == spelling:
-                        found.append((key, value, index))
+                        found.append((key, value, index, target, ifs))
         if found:
             return found
         if key[1]:
@@ -178,6 +222,37 @@ class _Discovery:
                 return None
             return self.binding((key[0], ""), expression, before=10**9)
         return None
+
+    def judged_reassignment(self, bindings, values, spelling):
+        """Refuse a root-carrying name assigned more than once, except the one shape whose
+        outcome does not depend on which assignment ran: the parsed value, then
+        a fallback inside `if <name> is None:` or `if not <name>:`.
+
+        A merge of the assignments cannot say which one a read uses, so a
+        script that reassigns its root in any other way is refused with both
+        lines, never answered by whichever assignment sorts first.
+        """
+        ordered = sorted(
+            zip(bindings, values, strict=True), key=lambda pair: pair[0][3].lineno
+        )
+        (first, first_value), (second, _second_value) = ordered[:2]
+        fallback = any(_is_unset_test(i.test, spelling) for i in second[4])
+        if len(ordered) == 2 and first_value == _ROOT and fallback:
+            return
+        raise AssertionError(
+            "%s:%d: cannot resolve config loader root: %s is assigned at line "
+            "%d and again at line %d, and the walk cannot tell which one a read "
+            "uses; assign it once, or assign the parsed root and then a "
+            "fallback inside `if %s is None:`"
+            % (
+                second[0][0],
+                second[3].lineno,
+                spelling,
+                first[3].lineno,
+                second[3].lineno,
+                spelling,
+            )
+        )
 
     def symbol(self, key, expression, seen=frozenset()):
         spelling = _dotted(expression)
@@ -278,7 +353,7 @@ class _Discovery:
         bindings = self.binding(key, node)
         if bindings is not None:
             values = []
-            for owner, expression, index in bindings:
+            for owner, expression, index, _target, _ifs in bindings:
                 value = self.value(owner, expression, parameters, seen)
                 if index is not None:
                     value = (
@@ -287,8 +362,14 @@ class _Discovery:
                         else _UNKNOWN
                     )
                 values.append(value)
-            # Every assignment before the use may be the one that ran.
-            return values[0] if len(values) == 1 else _merge(values)
+            if len(values) == 1:
+                return values[0]
+            # Only a name that may hold the parsed root is judged: when none
+            # of its assignments does, every one that ran gives the same
+            # answer for the root, so which one ran does not matter.
+            if _ROOT in values:
+                self.judged_reassignment(bindings, values, _dotted(node))
+            return _merge(values)
         if isinstance(node, ast.Constant):
             return _FIXED
         if isinstance(node, ast.Name):

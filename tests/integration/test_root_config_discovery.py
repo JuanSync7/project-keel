@@ -493,11 +493,22 @@ def test_a_second_assignment_names_both_lines(tmp_path):
 
     _script(
         tmp_path,
-        _DECLARATION
-        + "root = args.root\nroot = '/fixed'\nconfig_loader.read(root)\n",
+        _DECLARATION + "root = args.root\nroot = '/fixed'\nconfig_loader.read(root)\n",
     )
     with pytest.raises(AssertionError, match=r"scripts/cli\.py:8:.*line 7.*line 8"):
         root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_name_that_never_holds_the_parsed_root_may_be_assigned_twice(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root, mode):\n    config_loader.read(root)\n"
+        + "mode = 'a'\nmode = 'b'\nload(args.root, mode)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
 
 
 @pytest.mark.parametrize(
