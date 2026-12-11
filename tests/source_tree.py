@@ -642,10 +642,13 @@ def blank(reason):
 
 # --- environment reads -------------------------------------------------------------
 
-_ENVIRON = "environ"
+# The mappings of the process environment, text and bytes.
+_ENVIRON = ("environ", "environb")
 # The environ methods that read a variable by name.
 _ENV_CALLS = ("get", "pop", "setdefault")
-_GETENV = "getenv"
+# The functions that read one variable by name, text and bytes.
+_GETENV = ("getenv", "getenvb")
+_OS = "os"
 
 
 def module_strings(tree):
@@ -663,53 +666,115 @@ def module_strings(tree):
     return out
 
 
-def is_environ(node):
-    """True for `environ` or `<anything>.environ`."""
-    return (isinstance(node, ast.Attribute) and node.attr == _ENVIRON) or (
-        isinstance(node, ast.Name) and node.id == _ENVIRON
+def env_aliases(tree):
+    """(mappings, getters): the names *tree* binds to the process environment
+    and to its `getenv` function. Each starts with the plain names and gains
+    a `from os import environ [as X]` or `getenv [as X]`, wherever it stands,
+    and a name assigned from a mapping already held (`e = os.environ`, then
+    `f = e`), repeated until no name is added. The scan is by name over the
+    whole file, never by scope, so a name reused for something else in another
+    function reads as the environment there too: it can over-report, and it
+    never under-reports."""
+    mappings = set(_ENVIRON)
+    getters = set(_GETENV)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == _OS and node.level == 0:
+            for alias in node.names:
+                if alias.name in _ENVIRON:
+                    mappings.add(alias.asname or alias.name)
+                elif alias.name in _GETENV:
+                    getters.add(alias.asname or alias.name)
+    grew = True
+    while grew:
+        grew = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                value, targets = node.value, node.targets
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                value, targets = node.value, [node.target]
+            else:
+                continue
+            if not is_environ(value, mappings):
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name) and target.id not in mappings:
+                    mappings.add(target.id)
+                    grew = True
+    return mappings, getters
+
+
+def is_environ(node, mappings=_ENVIRON):
+    """True for a name in *mappings* (`environ` and `environb` unless the caller
+    passes env_aliases) or for `<anything>.environ` / `<anything>.environb`."""
+    return (isinstance(node, ast.Attribute) and node.attr in _ENVIRON) or (
+        isinstance(node, ast.Name) and node.id in mappings
     )
 
 
 def string_of(node, constants):
-    """The string *node* spells: a literal, or a name in *constants*; else None."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
+    """The string *node* spells: a literal (bytes read as UTF-8, as `environb`
+    names are), or a name in *constants*; else None."""
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, str):
+            return node.value
+        if isinstance(node.value, bytes):
+            return node.value.decode("utf-8", "replace")
     if isinstance(node, ast.Name):
         return constants.get(node.id)
+    return None
+
+
+def _name_argument(call):
+    """The expression a read call gives as the variable name: its first
+    positional argument, else its `key=` keyword; None when it has neither."""
+    if call.args:
+        return call.args[0]
+    for keyword in call.keywords:
+        if keyword.arg == "key":
+            return keyword.value
     return None
 
 
 def env_reads(tree):
     """`(lineno, name)` for every environment variable *tree* reads by a name
     it spells, sorted: through `environ[...]`, `environ.get/pop/setdefault(...)`,
-    `... in environ` or `getenv(...)`, the name a literal or a module-level
-    string constant. A name held in any other variable is not seen."""
+    `... in environ`, `... not in environ` or `getenv(...)` (also `environb` and
+    `getenvb`), reached as `os.environ`, as `environ` or `getenv` imported from
+    os under any name, or through a name assigned from one of those (see
+    env_aliases); the name a literal or a module-level string constant. A name
+    held in any other variable is not seen, and neither is an environ handed
+    on as an argument or a read through `dict(os.environ)`."""
     constants = module_strings(tree)
+    mappings, getters = env_aliases(tree)
     found = set()
     for node in ast.walk(tree):
-        name = None
+        names = []
         if isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load):
-            if is_environ(node.value):
-                name = string_of(node.slice, constants)
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.args
-        ):
+            if is_environ(node.value, mappings):
+                names.append(string_of(node.slice, constants))
+        elif isinstance(node, ast.Call):
             func = node.func
-            if (
-                func.attr in _ENV_CALLS and is_environ(func.value)
-            ) or func.attr == _GETENV:
-                name = string_of(node.args[0], constants)
-        elif (
-            isinstance(node, ast.Compare)
-            and len(node.ops) == 1
-            and isinstance(node.ops[0], ast.In)
-            and is_environ(node.comparators[0])
-        ):
-            name = string_of(node.left, constants)
-        if name:
-            found.add((node.lineno, name))
+            arg = _name_argument(node)
+            if arg is not None and (
+                (
+                    isinstance(func, ast.Attribute)
+                    and (
+                        (func.attr in _ENV_CALLS and is_environ(func.value, mappings))
+                        or func.attr in _GETENV
+                    )
+                )
+                or (isinstance(func, ast.Name) and func.id in getters)
+            ):
+                names.append(string_of(arg, constants))
+        elif isinstance(node, ast.Compare):
+            left = node.left
+            for op, right in zip(node.ops, node.comparators, strict=True):
+                if isinstance(op, (ast.In, ast.NotIn)) and is_environ(right, mappings):
+                    names.append(string_of(left, constants))
+                left = right
+        for name in names:
+            if name:
+                found.add((node.lineno, name))
     return sorted(found)
 
 
