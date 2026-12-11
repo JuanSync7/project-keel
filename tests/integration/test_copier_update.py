@@ -2,7 +2,7 @@
 title: Integration — `copier update` carries template improvements downstream
 kind: tests
 layer: n/a
-summary: The upgrade channel ADR-K-0004 chose copier for, exercised end to end against the REAL template — clone keel into a scratch dir, generate a project, commit it, evolve the clone, then `copier update`. Proves new template files arrive, a re-answered `ci_pipeline` retires the keel adapter it declines and delivers the one it chooses, a repeated answer changes nothing, and a CI file the project wrote without keel's marker survives a declining answer byte-identical, and when no answer ever chose it the update names it nowhere, a declined adapter (github or gitlab) is removed when unedited and kept with one stderr line naming `git rm` when edited, and a ci.yml from before the marker line is kept when edited, its line saying it predates the marker, and silently removed when not, while a no-op update leaves the tree clean under every `ci_pipeline` answer; template edits land, the project's own edits survive, the `.gitignore` divergence twin holds, `_commit` advances and `_src_path` stays resolvable. A project generated while every rules file was AGENT.md behind a CLAUDE.md link keeps its edits to the root and a nested AGENT.md in the AGENTS.md beside it, has each carried file named on stderr, ends with regular one-line CLAUDE.md files and passes its own structure gate. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip.
+summary: The upgrade channel ADR-K-0004 chose copier for, exercised end to end against the REAL template — clone keel into a scratch dir, generate a project, commit it, evolve the clone, then `copier update`. Proves new template files arrive, a re-answered `ci_pipeline` retires the keel adapter it declines and delivers the one it chooses, a repeated answer changes nothing, and a CI file the project wrote without keel's marker survives a declining answer byte-identical, and when no answer ever chose it the update names it nowhere, a declined adapter (github or gitlab) is removed when unedited and kept with one stderr line naming `git rm` when edited, and a ci.yml from before the marker line is kept when edited, its line saying it predates the marker, and silently removed when not, while a no-op update leaves the tree clean under every `ci_pipeline` answer; a file the project wrote at a path a retirement migration names (a pages workflow under `frontend_stack: none`, a file under `src/frontend`, its own hardening plan or copier test) survives an update with the same answer byte for byte; template edits land, the project's own edits survive, the `.gitignore` divergence twin holds, `_commit` advances and `_src_path` stays resolvable. A project generated while every rules file was AGENT.md behind a CLAUDE.md link keeps its edits to the root and a nested AGENT.md in the AGENTS.md beside it, has each carried file named on stderr, ends with regular one-line CLAUDE.md files and passes its own structure gate. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip.
 """
 
 import datetime
@@ -1337,3 +1337,56 @@ def test_an_updated_project_still_passes_its_own_structure_gate(renamed_rules):
     project, _stderr = renamed_rules
     rc, out = _structure_rc(project)
     assert rc == 0, out
+
+
+_OWN_PAGES = b"name: our own pages\non: push\njobs: {}\n"
+_OWN_FILES = {
+    ".github/workflows/pages.yml": _OWN_PAGES,
+    "src/frontend/notes.txt": b"the project's own notes\n",
+    "docs/design/keel-hardening-plan.md": b"# our own plan\n",
+    "tests/integration/test_copier_update.py": b"# our own test\n",
+}
+
+
+@pytest.fixture(scope="module")
+def own_paths(tmp_path_factory):
+    """A project generated with frontend_stack none that wrote, at paths a
+    retirement migration names, files of its own, then updated with the same
+    answer. Yields the project."""
+    mp = pytest.MonkeyPatch()
+    work = tmp_path_factory.mktemp("copier_own_paths")
+    for var, value in hermetic_git.git_env_vars(work).items():
+        mp.setenv(var, value)
+    mp.setenv("COPIER_CACHE_DIR", str(work / "copier-cache"))
+    try:
+        template = _clone_template(work / "template", work)
+        project = work / "proj"
+        copier.run_copy(
+            str(template),
+            str(project),
+            data={"project_name": "demo_proj", "frontend_stack": "none"},
+            defaults=True,
+            vcs_ref="HEAD",
+            unsafe=True,
+            quiet=True,
+        )
+        _git("init", "--quiet", "-b", "main", cwd=project)
+        _git("add", "-A", cwd=project)
+        _git("commit", "--quiet", "-m", "generated from keel", cwd=project)
+        for rel, body in _OWN_FILES.items():
+            (project / rel).parent.mkdir(parents=True, exist_ok=True)
+            (project / rel).write_bytes(body)
+        _git("add", "-A", cwd=project)
+        _git("commit", "--quiet", "-m", "our own files", cwd=project)
+        _update(project, frontend_stack="none")
+        yield project
+    finally:
+        mp.undo()
+
+
+@pytest.mark.parametrize("rel", sorted(_OWN_FILES))
+def test_an_update_keeps_a_file_the_project_wrote_at_a_retired_path(own_paths, rel):
+    """A retirement removes a path only when the previous render wrote it and
+    the project left it: the answer `frontend_stack: none` never wrote these,
+    so an update with the same answer leaves each byte as the project wrote it."""
+    assert (own_paths / rel).read_bytes() == _OWN_FILES[rel]

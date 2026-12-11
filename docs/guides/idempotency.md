@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -235,9 +235,10 @@ named after the property:
   every stamp already on that day, so it writes nothing.
 - **Update.** `copier update --trust` against the template revision a project is
   already on leaves the working tree clean, on the same day or a later one. The
-  answer-retirement `_migrations` are `rm -rf` and `rm -f` commands, which are
-  no-ops on an absent path by construction — a migration that was not is the
-  thing to catch in review. The last migration is `restamp_docs.py`, which
+  answer-retirement `_migrations` are `keep_edited_retired.py --prune` runs, which
+  are no-ops on an absent path, and on a second run on a path whose owned files
+  the first removed, by construction — a migration that was not is the thing
+  to catch in review. The last migration is `restamp_docs.py`, which
   only moves a stamp on a document that differs from `HEAD`, so a no-op update
   gives it nothing to do. The one before it,
   `scripts/jobs/resolve_stamp_conflicts.py`, reads its worklist from the

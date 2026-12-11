@@ -1227,7 +1227,27 @@ version rather than a bare commit:
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
 - `runtimes.FileCheckpointer` refuses a run key with a character outside `a-z0-9._-` (upper case included), an empty one or one over 128 characters with a `ValueError` that says what to pass. It used to rewrite each such character to `_`, so the keys `a b` and `a_b` shared one snapshot file (and `Job` and `job` are one file on a case-insensitive filesystem, and a key past the file-name limit failed later with an OS error): saving one overwrote the other and clearing one removed both. A project that passes its own `run_key` with another character renames it; the agents' own keys are inside the alphabet.
 - The end-to-end gate no longer exempts a route of the REST app because its path is the app's `docs_url`. A project's own route at `/docs` in an app built with `FastAPI(openapi_url=None)`, which serves no documentation route yet keeps a default `docs_url`, passed with no scenario; the gate now exempts a route only when its endpoint is one FastAPI's own `setup` made.
+- Retirement migrations run `scripts/jobs/keep_edited_retired.py --prune`: a
+  file under a retired path is removed only when its bytes (discounting the
+  frontmatter `updated:` value) and HEAD's git mode equal what the template at
+  `--from` would render. A `.jinja` twin rendered with HEAD's answers takes
+  precedence over its plain sibling; a twin that cannot render keeps the file.
+  Mode-only edits are kept and named, including files copier already deleted.
+  Old exclusions are not evaluated: a project-made file identical in bytes and
+  mode to the template's render is removed too, even under `frontend_stack: none`;
+  it can be restored from the template. Other files stay and are named on stderr
+  with their reason and `git rm <path>`. Empty directories are removed; listing
+  errors and nonempty parents after failed child listings fail with the directory
+  named. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template never held,
+  stay when the showcase is declined: run `git rm` on them.
 - The doc reviewer sends the model only the style guide's own corpus nodes as its rules. A node counts only when its path, as the corpus stores it, is exactly `docs/guides/doc-style.md` (a `..`, a leading `./` or a backslash in a POSIX file name is another file); before, a hit whose path merely ended in `doc-style.md` passed, and when no hit came from the guide every hit became a rule, so an unrelated or planted document was the authority the model applied. A retrieval with hits but none from the guide now raises `RulesRefused`, in a dry run and an execute run alike, before the baseline gate and any model call.
+- `scripts/jobs/finish_update.py`, the command a refused update names, takes its
+  template from the `_src_path` HEAD's `.copier-answers.yml` records and runs
+  that checkout's migrations; editing the answers file in the work tree no longer
+  chooses what it runs. A work-tree `_src_path` that differs from HEAD's is
+  refused naming both and `--template`, which is how to accept another source;
+  a HEAD with no answers file is refused, and one that records no `_src_path`
+  needs `--template`.
 - The end-to-end gate compares the (method, path) pairs the walk saw the app serve with the operations of the OpenAPI document it reads, for the REST app and for each app in `e2e.apps`. A route the app serves that its document leaves out, because the app customises or caches the document, and an operation the document lists that no route serves, are each a finding naming the route; before, only the document was read.
 - The endpoint inventory enters app lifespan before walking routes or reading a declared app’s OpenAPI document, reports startup failures, refuses linked app modules and dotted parent packages outside their declared directory before importing them, and compares converter routes using the framework’s normalized paths. The development-loop guide states that paths answered by middleware are outside the inventory.
 ### Security

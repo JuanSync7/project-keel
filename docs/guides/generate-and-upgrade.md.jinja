@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with checklist rows for public tasks and migrations an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -644,8 +644,8 @@ the top of `ci.yml`. You may meet the change three ways.
    Its image is `ci_pipeline.gitlab_image` filled from `toolchain`, and the
    default names no real registry, so the job cannot pull until you point the
    key, and the file's `image:` line, at an image that carries both
-   toolchains. Answering `gitlab` removes `ci.yml` only when it is byte-equal
-   to what keel rendered at the ref you generated from, and there are five
+   toolchains. Answering `gitlab` removes `ci.yml` only when its bytes and HEAD's git mode match
+   what keel would render at the ref you generated from, and there are five
    paths:
    - **Unedited, marker line or not.** copier itself deletes it before any
      migration runs, because the new render lacks it, and
@@ -692,21 +692,32 @@ after-migration, run once the merged files are written. A step with a condition
 runs only when it holds. `git checkout -- <path>`
 brings back a file a step removed, as long as you committed it first.
 
+`--prune` compares bytes (discounting the frontmatter `updated:` value) and
+HEAD's git mode against the template at `--from`.
+A `.jinja` twin rendered with HEAD's answers takes precedence over its plain
+sibling; a twin that cannot render keeps the file.
+The job does not evaluate old exclusions: a project-made file identical in
+bytes and mode to what the template would render is removed too, even if an
+old answer excluded it. It can be restored from the template.
+A file with no blob at HEAD is kept because its git mode cannot be judged.
+Directory listing errors fail with the directory named; a nonempty parent
+after a failed child listing is reported too.
+
 | Step | When | Effect | Exit | Recovery |
 |------|------|--------|------|----------|
 | task: `scripts/jobs/restamp_docs.py` | every generation and every update | stamps with the day the `updated:` of every document git would commit (every document where there is no git), in each copy copier renders | 0, 1, 2, 14 | `make restamp-docs`; on 14, repair config/project.json and rerun |
-| `scripts/jobs/keep_edited_retired.py` | every update | keeps an edited copy of a template file the update retires or moves, and names it on stderr; when `ci_pipeline` declines an adapter (`.github/workflows/ci.yml` for `gitlab`, `.gitlab-ci.yml` for `github`), removes it only when it is byte-equal to what keel rendered, and otherwise keeps it and names it on stderr with what to do | 0, 2, 14 | on 2, resolve each file it names, then run the command it prints, which finishes the update; `git checkout -- <path>` brings back an adapter it removed; on 14, repair config/project.json and rerun |
-| `rm -rf src/frontend/react-vite` | `frontend_stack` is not `react-vite` | removes that stack | none | `git checkout -- src/frontend/react-vite` |
-| `rm -rf src/frontend/astro` | `frontend_stack` is not `astro` | removes that stack | none | `git checkout -- src/frontend/astro` |
-| `rm -rf src/frontend` | `frontend_stack` is `none` | removes the frontend | none | `git checkout -- src/frontend` |
-| `rm -f .github/workflows/pages.yml` | `frontend_stack` is not `astro` | removes the site workflow | none | `git checkout -- .github/workflows/pages.yml` |
-| `rm -rf api/grpc` | `transports` lacks `grpc` | removes the transport | none | `git checkout -- api/grpc` |
-| `rm -f tests/unit/api/test_grpc_server.py` | `transports` lacks `grpc` | removes the transport's test | none | `git checkout -- tests/unit/api/test_grpc_server.py` |
-| `rm -rf api/edge_nginx` | `transports` lacks `edge_nginx` | removes the transport | none | `git checkout -- api/edge_nginx` |
-| `rm -rf src/backend/showcase` | `showcase` is off | removes the showcase read model | none | `git checkout -- src/backend/showcase` |
-| `rm -f api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/unit/scripts/test_export_showcase_static.py` `tests/unit/scripts/test_build_llms_txt.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes the showcase's files | none | `git checkout -- <path>` |
-| `rm -f wiki/llms.txt` `wiki/llms-full.txt` | `showcase` is off | removes the agent front door | none | `make site-data` |
-| `rm -f tests/integration/test_copier_generation.py` `tests/integration/test_copier_generator_contract.py` `tests/integration/test_copier_update.py` | every update | removes tests of the template a project generated before they were excluded still has | none | none needed |
+| `scripts/jobs/keep_edited_retired.py` | every update | keeps an edited copy of a template file the update retires or moves, and names it on stderr; when `ci_pipeline` declines an adapter (`.github/workflows/ci.yml` for `gitlab`, `.gitlab-ci.yml` for `github`), removes it only when its bytes and HEAD's git mode match what keel would render (discounting the frontmatter `updated:` value), and otherwise keeps it and names it on stderr with what to do; each `--prune` row below is judged the same way: a path's file is removed only when its bytes and HEAD's git mode match what the template would render (discounting `updated:`), and every other file stays, named on stderr | 0, 2, 14 | on 2, resolve each file it names, then run the command it prints, which finishes the update; `git checkout -- <path>` brings back an adapter it removed; on 14, repair config/project.json and rerun |
+| `scripts/jobs/keep_edited_retired.py --prune src/frontend/react-vite` | `frontend_stack` is not `react-vite` | removes the stack's files matching the template render in bytes and HEAD git mode and keeps and names any other | 0, 2, 14 | `git checkout -- src/frontend/react-vite` |
+| `scripts/jobs/keep_edited_retired.py --prune src/frontend/astro` | `frontend_stack` is not `astro` | removes the stack's files matching the template render in bytes and HEAD git mode and keeps and names any other | 0, 2, 14 | `git checkout -- src/frontend/astro` |
+| `scripts/jobs/keep_edited_retired.py --prune src/frontend` | `frontend_stack` is `none` | removes the frontend's files matching the template render in bytes and HEAD git mode and keeps and names any other | 0, 2, 14 | `git checkout -- src/frontend` |
+| `scripts/jobs/keep_edited_retired.py --prune .github/workflows/pages.yml` | `frontend_stack` is not `astro` | removes the site workflow when its bytes and HEAD git mode match the template render, else keeps and names it | 0, 2, 14 | `git checkout -- .github/workflows/pages.yml` |
+| `scripts/jobs/keep_edited_retired.py --prune api/grpc` | `transports` lacks `grpc` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other | 0, 2, 14 | `git checkout -- api/grpc` |
+| `scripts/jobs/keep_edited_retired.py --prune tests/unit/api/test_grpc_server.py` | `transports` lacks `grpc` | removes the transport's test when its bytes and HEAD git mode match the template render, else keeps and names it | 0, 2, 14 | `git checkout -- tests/unit/api/test_grpc_server.py` |
+| `scripts/jobs/keep_edited_retired.py --prune api/edge_nginx` | `transports` lacks `edge_nginx` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other | 0, 2, 14 | `git checkout -- api/edge_nginx` |
+| `scripts/jobs/keep_edited_retired.py --prune src/backend/showcase` | `showcase` is off | removes the read model's files matching the template render in bytes and HEAD git mode and keeps and names any other | 0, 2, 14 | `git checkout -- src/backend/showcase` |
+| `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/unit/scripts/test_export_showcase_static.py` `tests/unit/scripts/test_build_llms_txt.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other | 0, 2, 14 | `git checkout -- <path>` |
+| `scripts/jobs/keep_edited_retired.py --prune wiki/llms.txt` `wiki/llms-full.txt` | `showcase` is off | keeps and names each file: the template never held them, a project builds them | 0, 2, 14 | `git rm <path>` for each file it names |
+| `scripts/jobs/keep_edited_retired.py --prune tests/integration/test_copier_generation.py` `tests/integration/test_copier_generator_contract.py` `tests/integration/test_copier_update.py` | every update | removes each of the template's tests that a project generated before they were excluded still has, unless the project changed it, and names a file it keeps | 0, 2, 14 | `git rm <path>` for a file it names |
 | `scripts/jobs/declare_no_app.py` | every update | when the update introduces `layers.app` for a composition root the project removed, sets it to `null` and declares the smoke marker and run target that need it | 0, 1, 2, 14 | on 1, make the edits its message names by hand; on 2 over a conflicted file, resolve each file it names, then run the command it prints, which finishes the update; on 2 otherwise, git could not read the pre-update manifest; on 14, repair config/project.json and rerun |
 | `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (another `schema:` value, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/resolve_stamp_conflicts.py` | every update | settles a conflict whose only difference is a document's `updated:` date, taking the later one, and names every other conflict on stderr | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
@@ -736,8 +747,11 @@ with, which has the YAML and Jinja libraries the command needs:
 2. Run the command the refusal prints. It reads the answers file in your tree
    and at `HEAD`, checks out the template at the commit the update reached, and
    runs that version's after-migrations in the update checklist's order, as
-   copier would. Pass `--template <path to a clone of the template>` when the
-   `_src_path` the answers record no longer resolves; it refuses until you do.
+   copier would. The template is the `_src_path` HEAD's answers record, never one an edit of
+   your answers file names: a work-tree `_src_path` that differs is refused,
+   naming both. Pass `--template <path to a clone of the template>` when the
+   `_src_path` HEAD records no longer resolves, or when the update really came
+   from another source; it refuses until you do.
    `--dry-run` lists the commands and runs none.
 3. A step that still fails stops it with exit 2, naming the step: fix what that
    step names, then run the command again. Running it twice changes nothing
@@ -751,7 +765,8 @@ migrations it skipped. If you already committed, undo that commit and keep its
 changes with `git reset --soft HEAD~1`, then run the command.
 
 The command exits 2 without running any step when there is no update to
-finish (the answers file records the commit `HEAD` does) and when the template
+finish (the answers file records the commit `HEAD` does), when `HEAD` holds
+no answers file, and when the template
 uses something it cannot replay as copier does: `_envops`,
 `_jinja_extensions`, another answers file, a migration key other than
 `command` and `when`, or a name the migration renders that it does not supply.

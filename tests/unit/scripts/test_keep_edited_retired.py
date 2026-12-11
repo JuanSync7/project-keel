@@ -2,9 +2,10 @@
 title: Unit — keep_edited_retired (the rule that says a retired file was edited)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group imports this same function, so the guard and the audit cannot disagree. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one `os.replace`; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
+summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group shares this byte comparison; the guard separately compares HEAD and template git modes. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one `os.replace`; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
 """
 
+import errno
 import os
 import sys
 from pathlib import Path
@@ -329,3 +330,33 @@ def test_a_failed_carry_exits_2_and_its_next_step_is_the_move_not_a_git_restore(
     assert status != ExitCode.OK
     assert "restore each" not in err, err
     assert "move the text of each file named as not carried" in err, err
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["root", "child"])
+def test_a_prune_listing_error_fails_and_names_the_directory(
+    tmp_path, monkeypatch, capsys, nested
+):
+    directory = tmp_path / "d"
+    blocked = directory / "blocked" if nested else directory
+    blocked.mkdir(parents=True)
+    (blocked / "keep.txt").write_text("unread\n")
+    scandir = os.scandir
+
+    def unreadable(path):
+        if os.fspath(path) == str(blocked):
+            raise PermissionError(errno.EACCES, "cannot list", str(blocked))
+        return scandir(path)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(ker.os, "scandir", unreadable)
+    monkeypatch.setattr(ker, "_resolve", lambda *a: "base")
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
+    monkeypatch.setattr(ker, "_head_answers", lambda *a: None)
+    status = ker.main(["--template", str(tmp_path), "--from", "HEAD", "--prune", "d"])
+    err = capsys.readouterr().err
+    assert status != ExitCode.OK, err
+    assert ("d/blocked" if nested else "d") + ": cannot list" in err, err
+    if nested:
+        assert "d: cannot remove the directory" in err, err
+        assert "not empty" in err.lower(), err
+    assert (blocked / "keep.txt").read_text() == "unread\n"

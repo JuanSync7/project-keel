@@ -1,1 +1,1 @@
-| `scripts/jobs/finish_update.py --template` | string | `None` | any | `scripts/jobs/finish_update.py` | A clone of the template (default: the answers' _src_path). | starting an update: `copier update` | always |
+| `scripts/jobs/finish_update.py --template` | string | `None` | any | `scripts/jobs/finish_update.py` | A clone of the template (default: the _src_path HEAD's answers record); the only way to take a different source. | starting an update: `copier update` | always |

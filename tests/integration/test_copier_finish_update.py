@@ -41,7 +41,7 @@ _FROM = "v0.2.0"
 _EPOCH = "1791504000"
 _MANIFEST = "config/project.json"
 _EDIT = "A downstream note. "
-# Files copier.yml's `rm -f` migrations retire from projects rendered before
+# Files copier.yml's `--prune` migrations retire from projects rendered before
 # `_exclude` stopped shipping them: the work the finish must do.
 _PRUNED = (
     "docs/design/keel-hardening-plan.md",
@@ -99,11 +99,21 @@ def _carry_pruned(keel, project):
     still carries, and commit them. A v0.2.0 render holds none, so without
     them every migration finds nothing to do and a finish that ran no step
     would pass the comparison below unseen."""
-    _template, env = keel
+    template, env = keel
     for rel in _PRUNED:
         path = project / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("carried from a render before the prune\n")
+        # What the template held at _FROM, byte for byte: a retirement removes
+        # only a file the render the project came from wrote, so a made-up text
+        # would be the project's own file and stay.
+        blob = subprocess.run(
+            ["git", "show", "%s:%s" % (_FROM, rel)],
+            cwd=str(template),
+            env=env,
+            capture_output=True,
+            check=True,
+        ).stdout
+        path.write_bytes(blob)
     _run(["git", "add", "--"] + list(_PRUNED), project, env)
     _run(["git", "commit", "-qm", "carried from an older render"], project, env)
 

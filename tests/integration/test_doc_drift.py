@@ -1130,14 +1130,25 @@ def exit_code_findings(guide, text, root, scripts):
 
 def _command_items(command):
     """(scripts, removed paths) one `_tasks`/`_migrations` command names: a
-    list command runs its `.py`; a string command is `rm` over the paths after
+    list command runs its `.py` and removes the paths each `--prune` names; a string command is `rm` over the paths after
     its flags (yaml folds a multi-line string, so whitespace splits it)."""
     if isinstance(command, dict):
         command = command.get("command")
     if isinstance(command, list):
-        scripts = [c for c in command if isinstance(c, str) and c.endswith(".py")]
+        # `--prune PATH` is how keep_edited_retired.py retires a path; the path
+        # is a removed path even when it ends in `.py`, never a script.
+        pruned = [
+            command[i + 1]
+            for i, c in enumerate(command[:-1])
+            if c == "--prune" and isinstance(command[i + 1], str)
+        ]
+        scripts = [
+            c
+            for c in command
+            if isinstance(c, str) and c.endswith(".py") and c not in pruned
+        ]
         if scripts:
-            return scripts, []
+            return scripts, pruned
     if isinstance(command, str):
         words = command.split()
         if words and words[0] == "rm":
