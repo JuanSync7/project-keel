@@ -938,6 +938,16 @@ version rather than a bare commit:
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
   one-line file by hand. check_I names each `CLAUDE.md` that is still a
   symlink.
+- check_W judges every definition of `WRITE_GUARD` in the Makefile and every
+  makefile it includes, not the first one it finds. A later `WRITE_GUARD = :`,
+  a target-specific or pattern-specific assignment, an `override`, `+=`, `!=`,
+  a `define` block, an `undefine` or an `$(eval)` that would disarm the guard
+  is now an error naming its file and line, and a makefile the check cannot read
+  is an error rather than a silent pass. A project whose Makefile redefines the
+  guard on purpose must keep one plain `WRITE_GUARD = ...` definition that opens
+  with the make-errors clause and tests every `make_targets.unattended_vars`
+  name; a second plain definition is accepted only when it is itself a sound
+  guard.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
