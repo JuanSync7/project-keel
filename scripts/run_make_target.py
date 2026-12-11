@@ -3,7 +3,7 @@
 title: Run make target (the read-only gate runner)
 kind: script
 layer: n/a
-summary: Deterministic doer — run a make target as a gate and report a structured pass/fail, but only a target whose effect label, closed over what it runs, falls inside config/project.json `make_targets.gate_effects`. It refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable named in `make_targets.gate_vars` with a one-word path-like value, a tree without git, and an allowlist scripts/child_env.py cannot build or that would copy a value carrying a credential, all before make runs; it forwards a `make_targets.gate_vars` variable found in its own environment onto make's command line under the same one-word rule (an explicit one wins), and refuses any gate value, explicit or forwarded, that carries a credential by scripts/child_env.py's carries_credential under the project's child_env policy (user information, or a `child_env.credential_value_patterns` match, named by its label), even one `child_env.credentialed_values` opts in, because make's command line reaches every recipe; every refusal names the variable and never quotes a value; because make and git get the allowlisted environment from scripts/child_env.py, never this one; it sets the gate-runner variable last so WRITE_GUARD refuses a [write] target. Its snapshots from scripts/git_tree.py record HEAD's commit and branch, the index entries of paths git status lists, their status, working content and mode, and nested repository identity. A green run that changed that snapshot fails with paths and readable tree-identity labels from snapshot_changes. A run whose tree cannot be re-read afterwards fails. It reads config/project.json through scripts/config_loader.py `read`, so a manifest it cannot use, a key written twice in one object included, is a refusal carrying the loader's line. It starts make in a session of its own and gives it `--timeout` seconds, else config/project.json `make_targets.gate_timeout_seconds` (scripts/config_loader.py KEYS gives its type and default; a value that is not a whole number from 1 to 604800 is ExitCode.CONFIG, or a refusal from run_target, and a `--timeout` outside that range is ExitCode.USAGE). On that timeout, on KeyboardInterrupt (ExitCode.INTERRUPTED) and on a SIGTERM or SIGHUP to itself it ends make's whole session, every process group in it included (GNU `timeout` moves itself to a group of its own and stays in the session): SIGTERM, then SIGKILL once `make_targets.gate_stop_grace_seconds` pass with any member alive (a second interrupt during that wait still sends the SIGKILL; a signal the caller ignored stays ignored); it signals no process outside that session, and signals only while make is unreaped: make is held as a zombie (os.waitid WNOWAIT) until the session is ended and its output read, so the ids cannot pass to another process while a signal can still reach them, and where Python has no os.waitid a leftover is named as still running instead of ended. A stop signal that lands while make is being started is deferred until the runner has make's pid, and then acts. It waits on make's exit, not on its output, so a background job holding the output open does not hold the run. A timeout is red with `timed_out` true in the result and ExitCode.FAILED from the command line; a process still in the session (a zombie excepted) after make exits and a short settle is ended the same way, listed by pid and command in `leaked`, and fails closed: a make that exited 0 is red (ExitCode.FAILED, naming each leftover), and a make that failed keeps its own status. A process outside the session that still holds make's output when the run ends is listed in `escaped` and makes the run red (ExitCode.FAILED, giving the kill command), though the runner signals it not at all. A SIGCHLD the caller set to ignore is set to its default for the run and put back afterwards, so make stays a zombie the runner holds; off the main thread, where Python cannot change it, the run is refused before make starts. A make that another waiter in the runner's process reaped has an unknown status: the run ends as soon as it is seen (held asks again before every signal, so only the moment between that check and a signal stays open), red with `reaped` true and returncode None (ExitCode.FAILED, naming the cause), nothing is signalled after it, and what it left in its session is named in `leaked` as not ended, or said to be unlisted and possibly still running without /proc. The supervision is scripts/resource_limits.py's (ChildSession, start_child, supervised), the same run_bounded uses, so a runner killed with SIGKILL still has make's session ended by the watcher that core starts beside make. The refactor loop (agents/practice_refactor, scripts/apply_refactor.py) and tests/integration/test_make_target_effects.py gate through it. Vendor-neutral, stdlib; it writes nothing itself.
+summary: Deterministic doer — run a make target as a gate and report a structured pass/fail, but only a target whose effect label, closed over what it runs, falls inside config/project.json `make_targets.gate_effects`. It refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable named in `make_targets.gate_vars` with a one-word path-like value, a tree without git, and an allowlist scripts/child_env.py cannot build or that would copy a value carrying a credential, all before make runs; it forwards a `make_targets.gate_vars` variable found in its own environment onto make's command line under the same one-word rule (an explicit one wins), and refuses any gate value, explicit or forwarded, that carries a credential by scripts/child_env.py's carries_credential under the project's child_env policy (user information, or a `child_env.credential_value_patterns` match, named by its label), even one `child_env.credentialed_values` opts in, because make's command line reaches every recipe; a `PY` it forwards, explicit or inherited, must also be a Python: it is resolved and run once with a fixed probe argument list under the allowlisted environment and a timeout, and refused as ExitCode.CONFIG unless it reports a version at or above the floor scripts/check_python_version.py reads from pyproject.toml and an executable whose real path is its own (a program that exits 0 without running Python, such as /usr/bin/true, would otherwise make every $(PY) recipe pass); every refusal names the variable and never quotes a value; because make and git get the allowlisted environment from scripts/child_env.py, never this one; it sets the gate-runner variable last so WRITE_GUARD refuses a [write] target. Its snapshots from scripts/git_tree.py record HEAD's commit and branch, the index entries of paths git status lists, their status, working content and mode, and nested repository identity. A green run that changed that snapshot fails with paths and readable tree-identity labels from snapshot_changes. A run whose tree cannot be re-read afterwards fails. It reads config/project.json through scripts/config_loader.py `read`, so a manifest it cannot use, a key written twice in one object included, is a refusal carrying the loader's line. It starts make in a session of its own and gives it `--timeout` seconds, else config/project.json `make_targets.gate_timeout_seconds` (scripts/config_loader.py KEYS gives its type and default; a value that is not a whole number from 1 to 604800 is ExitCode.CONFIG, or a refusal from run_target, and a `--timeout` outside that range is ExitCode.USAGE). On that timeout, on KeyboardInterrupt (ExitCode.INTERRUPTED) and on a SIGTERM or SIGHUP to itself it ends make's whole session, every process group in it included (GNU `timeout` moves itself to a group of its own and stays in the session): SIGTERM, then SIGKILL once `make_targets.gate_stop_grace_seconds` pass with any member alive (a second interrupt during that wait still sends the SIGKILL; a signal the caller ignored stays ignored); it signals no process outside that session, and signals only while make is unreaped: make is held as a zombie (os.waitid WNOWAIT) until the session is ended and its output read, so the ids cannot pass to another process while a signal can still reach them, and where Python has no os.waitid a leftover is named as still running instead of ended. A stop signal that lands while make is being started is deferred until the runner has make's pid, and then acts. It waits on make's exit, not on its output, so a background job holding the output open does not hold the run. A timeout is red with `timed_out` true in the result and ExitCode.FAILED from the command line; a process still in the session (a zombie excepted) after make exits and a short settle is ended the same way, listed by pid and command in `leaked`, and fails closed: a make that exited 0 is red (ExitCode.FAILED, naming each leftover), and a make that failed keeps its own status. A process outside the session that still holds make's output when the run ends is listed in `escaped` and makes the run red (ExitCode.FAILED, giving the kill command), though the runner signals it not at all. A SIGCHLD the caller set to ignore is set to its default for the run and put back afterwards, so make stays a zombie the runner holds; off the main thread, where Python cannot change it, the run is refused before make starts. A make that another waiter in the runner's process reaped has an unknown status: the run ends as soon as it is seen (held asks again before every signal, so only the moment between that check and a signal stays open), red with `reaped` true and returncode None (ExitCode.FAILED, naming the cause), nothing is signalled after it, and what it left in its session is named in `leaked` as not ended, or said to be unlisted and possibly still running without /proc. The supervision is scripts/resource_limits.py's (ChildSession, start_child, supervised), the same run_bounded uses, so a runner killed with SIGKILL still has make's session ended by the watcher that core starts beside make. The refactor loop (agents/practice_refactor, scripts/apply_refactor.py) and tests/integration/test_make_target_effects.py gate through it. Vendor-neutral, stdlib; it writes nothing itself.
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ import functools
 import json
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -24,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # `scripts.<name>`, as scripts/doc_review.py imports them.
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import check_python_version  # the one reader of the interpreter floor
 import check_structure  # the one owner of the label grammar and policy
 import child_env  # the environment make and git inherit
 import config_loader  # the one reader of config/project.json
@@ -60,7 +63,8 @@ _VARIABLE_ARG = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
 # guard unset (measured: `PY=make deploy-apply RALPH= ; true` did). A leading
 # `-`/`+`/`@` would become a make recipe prefix. The value still names a program
 # the recipe runs; choosing it is the caller's, and the tree snapshot is the
-# backstop for what that program does.
+# backstop for what that program does. `PY` is the exception, judged by
+# interpreter_fault: it must identify itself as a Python.
 _GATE_VALUE = re.compile(r"^(?:[A-Za-z0-9_./~][A-Za-z0-9_./+,:@%~-]*)?$")
 _MANIFEST = os.path.join("config", "project.json")
 # The gate's time limit and the grace a stopped run gets between SIGTERM and
@@ -69,6 +73,21 @@ LIMIT_KEYS = (
     ("make_targets", "gate_timeout_seconds"),
     ("make_targets", "gate_stop_grace_seconds"),
 )
+# The gate variables that name the interpreter a recipe runs through `$(PY)`. The
+# Makefile owns this name (`PY ?=`), so it is a fact of the Makefile, not of one
+# project's policy. Another gate variable that names a program is not probed:
+# the tree snapshot is its only backstop (docs/adr/keel/K-0011).
+_INTERPRETER_VARS = ("PY",)
+# What the probe asks a candidate: its version and its own executable path. The
+# argument list is fixed so a candidate is never handed anything of the caller's;
+# -I leaves PYTHON* variables and the user's site directory out, -S skips site.
+_PROBE_CODE = (
+    "import json,sys;print(json.dumps([list(sys.version_info[:3]),sys.executable]))"
+)
+_PROBE_ARGS = ("-I", "-S", "-c", _PROBE_CODE)
+# A real interpreter answers in tens of milliseconds (measured 0.02 s with -I -S);
+# ten seconds separates a slow NFS first read from a program that never answers.
+_PROBE_TIMEOUT_SECONDS = 10
 # (returncode, combined_output) — the shape a runner returns.
 Runner = Callable[[Sequence[str], "str | None", int], "tuple[int, str]"]
 # Keys are repo-relative paths plus tree-identity keys so clean HEAD moves cannot pass.
@@ -311,6 +330,105 @@ def _end_hint(escaped: Sequence[str]) -> str:
     )
 
 
+class ConfigRefusal(str):
+    """A refusal's reason that main reports as ExitCode.CONFIG, not USAGE: the
+    request is well formed and names something this project cannot run."""
+
+    __slots__ = ()
+
+
+def _resolve_program(value: str, root: str) -> str | None:
+    """The file make's shell would run for `value`: a name with a slash is
+    taken from the project root, a bare name is looked up on the PATH make is
+    given. A path is not checked here: the probe is what finds it missing. None
+    when a bare name matches no executable file on that PATH."""
+    if "/" in value:
+        return os.path.join(root, value)
+    return shutil.which(value, path=child_env.build_child_env().get("PATH", ""))
+
+
+def _probe_python(path: str, root: str) -> tuple[tuple[int, int, int], str]:
+    """(version, executable) that `path` reports for itself, from one run with
+    the fixed _PROBE_ARGS under the allowlisted environment. ValueError when it
+    does not exit 0 with exactly that one JSON line, or does not answer in
+    _PROBE_TIMEOUT_SECONDS."""
+    # Its own session, so a candidate that forks leaves nothing behind when it
+    # is ended: a timeout ends the whole group.
+    try:
+        proc = subprocess.Popen(
+            [path, *_PROBE_ARGS],
+            cwd=root,
+            env=child_env.build_child_env(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        raise ValueError("it could not be started (%s)" % exc.strerror) from None
+    try:
+        stdout, _ = proc.communicate(timeout=_PROBE_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise ValueError("it did not answer in %d s" % _PROBE_TIMEOUT_SECONDS) from None
+    if proc.returncode != 0:
+        raise ValueError(
+            "it exited %d instead of reporting its version" % proc.returncode
+        )
+    try:
+        version, executable = json.loads(stdout.decode("utf-8"))
+        parts = tuple(int(n) for n in version)
+        if len(parts) != 3 or not isinstance(executable, str):
+            raise TypeError
+    except (ValueError, TypeError):
+        raise ValueError("it did not report a version and an executable") from None
+    return (parts[0], parts[1], parts[2]), executable
+
+
+def interpreter_fault(
+    root: str, extra: Sequence[str], environ: Mapping[str, str] | None = None
+) -> str | None:
+    """Why a caller's interpreter variable is not a Python this project can use,
+    or None. Each `_INTERPRETER_VARS` name set in `extra` (the last one wins)
+    or, failing that, in `environ`, is resolved, run once with the fixed probe
+    arguments, and must report a version at or above the floor
+    check_python_version.required_min reads from pyproject.toml, and an
+    executable whose real path is the resolved candidate's. A program that
+    exits 0 without running Python (`/usr/bin/true`) reports nothing and fails
+    the first test; one that prints an answer for a Python it is not fails the
+    second. A candidate that lies on purpose is out of scope: the probe
+    identifies, it does not authenticate. The message names the variable,
+    never its value."""
+    given: dict[str, str] = {}
+    for arg in extra:
+        name, _, value = arg.partition("=")
+        given[name] = value
+    floor = check_python_version.required_min(root)
+    for name in _INTERPRETER_VARS:
+        value = given.get(name, (environ or {}).get(name))
+        if not value:
+            continue
+        path = _resolve_program(value, root)
+        if path is None:
+            return "`%s` names no executable file (value not shown)" % name
+        try:
+            version, executable = _probe_python(path, root)
+        except ValueError as exc:
+            return "`%s` is not a Python this gate can identify: %s" % (name, exc)
+        if version[:2] < floor:
+            return (
+                "`%s` is Python %d.%d, below the %d.%d floor pyproject.toml requires-python sets"
+                % ((name,) + version[:2] + floor)
+            )
+        if os.path.realpath(executable) != os.path.realpath(path):
+            return (
+                "`%s` reports an executable that is not itself (a wrapper or shim "
+                "that starts another Python); name the interpreter it starts" % name
+            )
+    return None
+
+
 def _refusal(target: str, why: str, effects: Sequence[str] = ()) -> dict[str, object]:
     return {
         "target": target,
@@ -481,6 +599,17 @@ def run_target(
                 "recipe expands it into a shell line, where spaces, `;`, `$` or "
                 "quotes could run a target whose label nobody read" % name,
             )
+    # extra now holds the environment's gate variables too, so the same judgement
+    # covers a PY the caller's own make exported.
+    not_python = interpreter_fault(root, extra)
+    if not_python is not None:
+        return _refusal(
+            target,
+            ConfigRefusal(
+                "%s -- a recipe run through it would pass without running Python"
+                % not_python
+            ),
+        )
     effects = check_structure.target_effects(root)
     if target not in effects:
         return _refusal(
@@ -666,7 +795,8 @@ def run_target(
 @child_env_errors
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI: exit 0 green, 1 red, timed out or the tree changed, 2 refused (never
-    run), 14 a time limit config/project.json gets wrong, 130 interrupted."""
+    run), 14 a time limit config/project.json gets wrong or a PY that is not a
+    usable Python, 130 interrupted."""
     ap = argparse.ArgumentParser(
         description="Run a read-only make target as a gate and report pass/fail."
     )
@@ -763,10 +893,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     if result["refused"]:
         return report(
-            ExitCode.USAGE,
+            ExitCode.CONFIG
+            if isinstance(result["refused"], ConfigRefusal)
+            else ExitCode.USAGE,
             "run_make_target: refused, and make was never run",
             "`make %s`: %s" % (result["target"], result["refused"]),
-            "run a target config/project.json `make_targets.gate_effects` allows",
+            "name a Python this project can run in PY, or leave PY out"
+            if isinstance(result["refused"], ConfigRefusal)
+            else "run a target config/project.json `make_targets.gate_effects` allows",
         )
     if result["ok"]:
         return ExitCode.OK

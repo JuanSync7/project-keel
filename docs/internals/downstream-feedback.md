@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The bounded-convergence record for the defects bedrock-platform, the first real project generated from keel, reported back — a red gate on arrival, unknown directories the gate never sees, make targets whose effect nobody declares, and child processes that inherit every credential — plus the command that checks any keel-generated project for all of them. It keeps the queue, the rulings and the open items; each campaign's slices and passes live in its own document under `docs/internals/campaigns/`.
 id: docs-design-downstream-feedback
 created: 2026-10-06
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -74,9 +74,10 @@ Found during the slices and deliberately not started:
   the gate runner, makes make carry on past `$(WRITE_GUARD)`'s `exit 1`. check_W
   reads neither; a `.IGNORE` that covers a `[write]` target should be an error.
 - **A gate variable still names a program.** `make_targets.gate_vars` keeps
-  make's control surface out of a gate run, but `PY=` chooses the interpreter a
-  recipe runs; the tree snapshot is the only backstop for what that program does
-  outside the tree.
+  make's control surface out of a gate run, and the runner identifies `PY=` as a
+  Python at or above the floor before make runs (KEEL-GATEPY-1); a Python that
+  runs other code, and any other gate variable that names a program, still have
+  the tree snapshot as their only backstop for what they do outside the tree.
 - **Keel's copier `_exclude` names a root `tmp/`.** Under the closed taxonomy
   a scratch directory at the root cannot be declared (stale while absent) or left
   undeclared (error while present); scratch belongs in a dot-directory.

@@ -1223,6 +1223,12 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- **The gate runner refuses a `PY` that is not a Python.** A one-word path such as
+  `/usr/bin/true` passed the format rule, so every recipe run through `$(PY)`
+  exited 0 without running anything and the runner reported ok. It now runs the
+  value once with a fixed probe and refuses it (exit 14) unless it reports a
+  version at or above the `requires-python` floor and its own executable. Name
+  the interpreter itself, not a wrapper that starts another one.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
