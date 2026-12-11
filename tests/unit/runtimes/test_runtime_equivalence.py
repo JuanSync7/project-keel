@@ -204,7 +204,12 @@ def test_human_in_the_loop_equivalence():
     for engine in ENGINES:
         cp = MemoryCheckpointer()
         p = get_runtime(engine).run(
-            _approval_plan(), {}, execute=True, checkpointer=cp, run_key="h"
+            _approval_plan(),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="h",
+            identity=_ASKED,
         )
         r = get_runtime(engine).run(
             _approval_plan(),
@@ -213,6 +218,7 @@ def test_human_in_the_loop_equivalence():
             checkpointer=cp,
             run_key="h",
             resume="OK",
+            identity=_ASKED,
         )
         paused[engine] = (p.status, p.interrupt)
         resumed[engine] = (r.status, r.state)
@@ -223,3 +229,79 @@ def test_human_in_the_loop_equivalence():
     )
     assert resumed["inprocess"] == resumed["langgraph"]
     assert resumed["inprocess"][1]["approved"] == "OK"
+
+
+# --- resume is bound to the request that made the snapshot, on both engines ---
+
+_ASKED = {"root": "/a", "practice": "p1", "gate": "check-docs", "execute": True}
+
+
+def _refusal(engine, saved, asked):
+    """The ResumeRefused a resume under *asked* raises over a snapshot made
+    for *saved* (None = no identity recorded; asked None = none named), and
+    whether the snapshot survived it."""
+    import runtimes
+
+    cp = MemoryCheckpointer()
+    extra = {} if saved is None else {"identity": saved}
+    get_runtime(engine).run(
+        _approval_plan(), {}, execute=True, checkpointer=cp, run_key="h", **extra
+    )
+    before = cp.load("h")
+    extra = {} if asked is None else {"identity": asked}
+    with pytest.raises(runtimes.ResumeRefused) as raised:
+        get_runtime(engine).run(
+            _approval_plan(),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="h",
+            resume="OK",
+            **extra,
+        )
+    return str(raised.value), cp.load("h") == before
+
+
+@pytest.mark.parametrize(
+    "saved, asked, field",
+    [
+        (_ASKED, dict(_ASKED, practice="p2"), "practice"),
+        (_ASKED, dict(_ASKED, root="/b"), "root"),
+        (_ASKED, dict(_ASKED, execute=False), "execute"),
+        (None, _ASKED, "no request identity"),
+        (_ASKED, None, "identity"),
+    ],
+    ids=["practice", "root", "execute", "old-snapshot", "unnamed"],
+)
+def test_resume_under_another_request_is_refused_alike_on_both_engines(
+    saved, asked, field
+):
+    messages = {}
+    for engine in ENGINES:
+        message, kept = _refusal(engine, saved, asked)
+        assert field in message and kept
+        messages[engine] = message
+    assert messages["inprocess"] == messages["langgraph"]
+
+
+def test_resume_under_the_same_request_continues_on_both_engines():
+    for engine in ENGINES:
+        cp = MemoryCheckpointer()
+        get_runtime(engine).run(
+            _approval_plan(),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="h",
+            identity=_ASKED,
+        )
+        res = get_runtime(engine).run(
+            _approval_plan(),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="h",
+            resume="OK",
+            identity=dict(_ASKED),
+        )
+        assert res.status == COMPLETED and res.state["acted"] == "OK"

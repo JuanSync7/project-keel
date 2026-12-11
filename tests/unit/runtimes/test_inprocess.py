@@ -245,10 +245,18 @@ def test_resume_after_a_crash_continues_from_the_checkpoint():
     )
     cp = MemoryCheckpointer()
     with pytest.raises(RuntimeError):
-        _rt().run(plan, {}, execute=True, checkpointer=cp, run_key="k")
+        _rt().run(plan, {}, execute=True, checkpointer=cp, run_key="k", identity=_ASKED)
     snap = cp.load("k")
     assert snap is not None and snap["cursor"] == "s2"  # crashed before s2 committed
-    res = _rt().run(plan, {}, execute=True, checkpointer=cp, run_key="k", resume=None)
+    res = _rt().run(
+        plan,
+        {},
+        execute=True,
+        checkpointer=cp,
+        run_key="k",
+        resume=None,
+        identity=_ASKED,
+    )
     assert res.state == {"a": 1, "b": 2, "c": 3} and res.status == COMPLETED
     assert spy.count("a") == 1  # s1 (writes "a") NOT re-run on resume
 
@@ -256,6 +264,96 @@ def test_resume_after_a_crash_continues_from_the_checkpoint():
 def test_resume_without_checkpointer_is_an_error():
     with pytest.raises(RuntimeError):
         _rt().run(_linear_plan(), {}, execute=True, resume="x")
+
+
+# --- resume is bound to the request that made the snapshot --------------------
+
+
+def _paused_under(cp, identity):
+    """Leave a snapshot of a run paused at its approval step, made for *identity*."""
+    return _rt().run(
+        _approval_plan(),
+        {},
+        execute=True,
+        checkpointer=cp,
+        run_key="h",
+        **({} if identity is None else {"identity": identity}),
+    )
+
+
+_ASKED = {"root": "/a", "practice": "p1", "gate": "check-docs", "execute": True}
+
+
+def test_resume_under_the_same_request_identity_continues():
+    cp = MemoryCheckpointer()
+    assert _paused_under(cp, _ASKED).status == PAUSED
+    again = dict(reversed(list(_ASKED.items())))  # key order is not identity
+    res = _rt().run(
+        _approval_plan(),
+        {},
+        execute=True,
+        checkpointer=cp,
+        run_key="h",
+        resume="OK",
+        identity=again,
+    )
+    assert res.status == COMPLETED and res.state["acted"] == "OK"
+
+
+@pytest.mark.parametrize("field, other", [("practice", "p2"), ("gate", "verify")])
+def test_resume_under_another_request_is_refused_naming_the_field(field, other):
+    import runtimes
+
+    cp = MemoryCheckpointer()
+    _paused_under(cp, _ASKED)
+    before = cp.load("h")
+    with pytest.raises(runtimes.ResumeRefused, match=field) as raised:
+        _rt().run(
+            _approval_plan(),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="h",
+            resume="OK",
+            identity=dict(_ASKED, **{field: other}),
+        )
+    what, on, next_step = raised.value.parts
+    assert repr(_ASKED[field]) in what and repr(other) in what
+    assert "'h'" in on and "start afresh" in next_step
+    assert cp.load("h") == before  # refused with the snapshot kept
+
+
+def test_resume_of_a_snapshot_that_records_no_identity_is_refused():
+    import runtimes
+
+    cp = MemoryCheckpointer()
+    _paused_under(cp, None)
+    with pytest.raises(runtimes.ResumeRefused, match="no request identity"):
+        _rt().run(
+            _approval_plan(),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="h",
+            resume="OK",
+            identity=_ASKED,
+        )
+
+
+def test_resume_that_names_no_identity_is_refused():
+    import runtimes
+
+    cp = MemoryCheckpointer()
+    _paused_under(cp, _ASKED)
+    with pytest.raises(runtimes.ResumeRefused, match="identity"):
+        _rt().run(
+            _approval_plan(),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="h",
+            resume="OK",
+        )
 
 
 # --- human-in-the-loop (pause / resume) ---------------------------------------
@@ -280,12 +378,25 @@ def _approval_plan():
 
 def test_interrupt_pauses_then_resumes_with_value():
     cp = MemoryCheckpointer()
-    paused = _rt().run(_approval_plan(), {}, execute=True, checkpointer=cp, run_key="h")
+    paused = _rt().run(
+        _approval_plan(),
+        {},
+        execute=True,
+        checkpointer=cp,
+        run_key="h",
+        identity=_ASKED,
+    )
     assert paused.status == PAUSED
     assert paused.interrupt == {"question": "approve?", "gaps": ["g1", "g2"]}
     assert "approved" not in paused.state  # the paused step did not commit
     resumed = _rt().run(
-        _approval_plan(), {}, execute=True, checkpointer=cp, run_key="h", resume="YES"
+        _approval_plan(),
+        {},
+        execute=True,
+        checkpointer=cp,
+        run_key="h",
+        resume="YES",
+        identity=_ASKED,
     )
     assert resumed.status == COMPLETED
     assert resumed.state["approved"] == "YES" and resumed.state["acted"] == "YES"

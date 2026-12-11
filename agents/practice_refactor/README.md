@@ -10,7 +10,7 @@ tags: [agent, refactor, practices, corpus, gate]
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 id: agents-practice-refactor-readme
 created: 2026-07-07
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -45,7 +45,20 @@ with no path (which spends no call). The eval harness (`evals/_doers.py`) drives
 **defaults to dry-run**: `refactor("<practice>")` walks the graph, gates the
 read-only baseline, and reports the candidate chunks + the prompt it *would*
 send, writing nothing; `refactor("<practice>", execute=True)` proposes and applies
-the gated edits, with a durable per-chunk loop that resumes after a crash.
+the gated edits, with a durable per-chunk loop that resumes after a crash. A saved
+run resumes only for the request that made it: its root, practice, a digest of
+the practice's `config/practices.json` definition as resolved at the start
+(`practice definition`), `gate`, `max_nodes` and `execute` are recorded with the
+snapshot, and a resume under
+another raises `runtimes.ResumeRefused` naming the field, before any step, with
+the snapshot kept; `scripts/refactor_practice.py` ends it with exit 2 through
+`report`. `tests/integration/test_practice_refactor.py` holds the case.
+The registry is read through `scripts/config_loader.py` under the requested
+root. Only a found row or a valid registry with no matching row (`None`) can
+be digested. A missing, unreadable or malformed registry raises `ConfigError`
+before any step or cached definition is used; `scripts/refactor_practice.py`
+reports it through `report` as exit CONFIG (USAGE for merge conflicts).
+`tests/integration/test_practice_refactor.py` holds the read and parse failures.
 
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`

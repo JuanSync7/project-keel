@@ -1,6 +1,6 @@
 """
 title: Reclassify a document after the corpus build
-summary: The reviewer's repro for a reader that checks a node's file now, shared by the showcase, doc reviewer, practice refactor, query_corpus and wiki navigator tests. `public_project(root, body)` writes a scratch project, an empty config/project.json and `docs/pubguide.md` (id `pubguide`) stating `visibility: public` with *body*, builds its corpus with scripts/jobs/build_corpus.py, writes it to wiki/corpus.json and returns its nodes. `reclassify(path, how)` then changes what the file states on disk, one way per member of HOWS: `own` changes its frontmatter's level to confidential, `readme` puts a confidential README.md beside it, `unreadable` writes bytes that are not UTF-8, `gone` deletes it. The corpus is left as built, so it still says public. `stale_copy(base, body)` is the reviewer's stale-copy repro: checkout `a` under *base* is a public_project, `b` a copy of it taken then, and `a`'s guide is then made confidential and its corpus rebuilt, so the two checkouts' corpora disagree about the guide.
+summary: The reviewer's repro for a reader that checks a node's file now, shared by the showcase, doc reviewer, practice refactor, query_corpus and wiki navigator tests. `public_project(root, body, path=GUIDE)` writes a scratch project, an empty config/project.json and the guide at *path* (`docs/pubguide.md` unless a case needs another, such as the doc reviewer's own style guide; id `pubguide`) stating `visibility: public` with *body*, builds its corpus with scripts/jobs/build_corpus.py, writes it to wiki/corpus.json and returns its nodes. `reclassify(path, how)` then changes what the file states on disk, one way per member of HOWS: `own` changes its frontmatter's level to confidential, `readme` puts a confidential README.md beside it, `unreadable` writes bytes that are not UTF-8, `gone` deletes it. The corpus is left as built, so it still says public. `stale_copy(base, body)` is the reviewer's stale-copy repro: checkout `a` under *base* is a public_project, `b` a copy of it taken then, and `a`'s guide is then made confidential and its corpus rebuilt, so the two checkouts' corpora disagree about the guide.
 """
 
 import json
@@ -14,12 +14,12 @@ HOWS = ("own", "readme", "unreadable", "gone")
 GUIDE = "docs/pubguide.md"
 
 
-def public_project(root, body):
-    """Write the scratch project at *root*, build its corpus into
-    wiki/corpus.json, and return the corpus nodes."""
+def public_project(root, body, path=GUIDE):
+    """Write the scratch project at *root* with its guide at *path*, build its
+    corpus into wiki/corpus.json, and return the corpus nodes."""
     (root / "config").mkdir(exist_ok=True)
     (root / "config" / "project.json").write_text("{}", encoding="utf-8")
-    guide = root / GUIDE
+    guide = root / path
     guide.parent.mkdir(parents=True, exist_ok=True)
     guide.write_text(
         "---\ntitle: Pubguide\nkind: guide\nsummary: About pubguide.\n"
