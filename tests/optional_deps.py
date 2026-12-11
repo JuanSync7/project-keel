@@ -88,7 +88,11 @@ def required_extras(loaded=None):
     """The surfaces CI declared and the enabled transports owe, validated
     against `SURFACES`; *loaded* is the config to read, this checkout's when
     None."""
-    declared = {p.strip() for p in os.environ.get(ENV_VAR, "").split(",") if p.strip()}
+    declared = {
+        p.strip()
+        for p in os.environ.get("KEEL_REQUIRED_EXTRAS", "").split(",")
+        if p.strip()
+    }
     served = served_extras(loaded)
     for source, names in (
         (ENV_VAR, declared),

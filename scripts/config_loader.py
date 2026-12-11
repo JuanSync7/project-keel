@@ -788,6 +788,18 @@ def _any_reasoned_paths(value: Any) -> bool:
     return _is_any_reason_map(value) and _relative_posix_keys(value)
 
 
+def _counted_env_sites(value: Any) -> bool:
+    """Repo paths mapped to a reason and a positive unjudged-site count."""
+    return _relative_posix_keys(value) and all(
+        isinstance(entry, dict)
+        and set(entry) == {"reason", "sites"}
+        and _is_nonempty_str(entry["reason"])
+        and _is_int(entry["sites"])
+        and entry["sites"] > 0
+        for entry in value.values()
+    )
+
+
 def _ship_set_paths(value: Any) -> bool:
     # The make recipe splits these paths into argv words; no option, glob,
     # whitespace or node id may turn a module selection into another command.
@@ -1314,7 +1326,11 @@ KEYS = tuple(
                 "object",
                 {},
                 "each file that reads the environment through a name or a mapping "
-                "no variable name can be read from, mapped to the reason",
+                "no variable name can be read from, mapped to reason and sites",
+                accepts=(
+                    _counted_env_sites,
+                    "repo paths mapped to {reason: non-blank string, sites: positive integer}",
+                ),
             ),
             _row(
                 ("config_reads", "roots"),

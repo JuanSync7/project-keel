@@ -642,31 +642,14 @@ def blank(reason):
 
 # --- environment reads -------------------------------------------------------------
 
-# The mappings of the process environment, text and bytes.
-_ENVIRON = ("environ", "environb")
-# The environ methods that read a variable by name.
+# Only these text forms have judged literal-key syntax. Bytes and mutators
+# still enter the inventory, so unsupported references cannot disappear.
+_ENV_MEMBERS = ("environ", "environb", "getenv", "getenvb", "putenv", "unsetenv")
 _ENV_CALLS = ("get", "pop", "setdefault")
-# The environ methods that only write.
-_ENV_WRITES = ("update", "clear")
-# The functions that read one variable by name, text and bytes.
-_GETENV = ("getenv", "getenvb")
-_OS = "os"
-# What a name may be bound to that the finder follows.
-_IS_ENVIRON = "environ"
-_IS_GETTER = "getter"
-_IS_OS = "os"
-# The same, for a parameter called environ or getenv: judged where it names a
-# variable, but not where it is copied or handed on, because the process
-# environment enters at the caller that passes it, and that call is judged there.
-_IS_PARAM_ENVIRON = "environ-parameter"
-_IS_PARAM_GETTER = "getter-parameter"
-# The three kinds of site a read of the environment cannot be judged at.
 DYNAMIC_KEY = "dynamic-key"
 WHOLE_ENVIRONMENT = "whole-environment"
 HANDOFF = "handoff"
 UNJUDGED_KINDS = (DYNAMIC_KEY, WHOLE_ENVIRONMENT, HANDOFF)
-# Builtins that take the whole of a mapping: a call to one is a read of every
-# variable, not a handoff to code the finder cannot see.
 _WHOLE_CALLS = (
     "dict",
     "list",
@@ -679,17 +662,6 @@ _WHOLE_CALLS = (
     "enumerate",
     "len",
 )
-_GETATTR = "getattr"
-# A parameter called environ or getenv is the environment or its getter handed
-# in (scripts/config_loader.py `resolve(environ=...)`), so it is read as one:
-# a function that reads a declared variable through it is a reader of that
-# variable, which the settings reference lists a row for.
-_PARAMETER_KINDS = {
-    **dict.fromkeys(_ENVIRON, _IS_PARAM_ENVIRON),
-    **dict.fromkeys(_GETENV, _IS_PARAM_GETTER),
-}
-_ENVIRON_KINDS = (_IS_ENVIRON, _IS_PARAM_ENVIRON)
-_GETTER_KINDS = (_IS_GETTER, _IS_PARAM_GETTER)
 
 
 def module_strings(tree):
@@ -707,21 +679,6 @@ def module_strings(tree):
     return out
 
 
-class _Scope:
-    """One lexical scope: where a name is bound, and to what the finder follows."""
-
-    def __init__(self, node, parent, kind):
-        self.node = node
-        self.parent = parent
-        self.kind = kind
-        self.names = set()
-        self.globals = set()
-        self.nonlocals = set()
-        # name -> what it is bound to (_IS_*), and name -> its one string value.
-        self.kinds = {}
-        self.consts = {}
-
-
 def _constant(node):
     """The text of a string or bytes literal *node* as a variable name; None for
     anything else, and for bytes that are not UTF-8: no string stands for them,
@@ -737,375 +694,113 @@ def _constant(node):
     return None
 
 
-def _getattr_parts(node):
-    """(base, name) of a `getattr(base, "name")` call; (None, None) for
-    any other node, and for a name that is not a string literal."""
-    if (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == _GETATTR
-        and len(node.args) >= 2
-        and not any(isinstance(a, ast.Starred) for a in node.args)
-        and isinstance(node.args[1], ast.Constant)
-        and isinstance(node.args[1].value, str)
-    ):
-        return node.args[0], node.args[1].value
-    return None, None
+def _env_imports(tree):
+    """Imported spellings and the subset bound once by a module-top import.
 
-
-def _name_argument(call):
-    """The expression a read call gives as the variable name: its first
-    positional argument, else its `key=` keyword; None when it has neither."""
-    if call.args:
-        return call.args[0]
-    for keyword in call.keywords:
-        if keyword.arg == "key":
-            return keyword.value
-    return None
-
-
-class _EnvScan:
-    """The environment reads of one syntax tree, followed through the scopes
-    that bind them."""
-
-    def __init__(self, tree):
-        self.tree = tree
-        self.module = _Scope(tree, None, "module")
-        self.scope_of = {}
-        self.parents = {}
-        self.consumed = set()
-        self.events = []
-        self.reads = set()
-        self.unjudged = set()
-        self._strict = True
-        for parent in ast.walk(tree):
-            for child in ast.iter_child_nodes(parent):
-                self.parents[id(child)] = parent
-        self.scope_of[id(tree)] = self.module
-        for stmt in tree.body:
-            self._visit(stmt, self.module)
-        self._resolve()
-        self._judge_all()
-
-    # -- scopes and bindings -----------------------------------------------------
-
-    def _bind(self, scope, name, value, hint):
-        scope.names.add(name)
-        self.events.append((scope, name, value, hint))
-
-    def _target(self, scope, target, value):
-        """Bind what *target* names; pair a tuple or list with the tuple or
-        list assigned to it, so each name gets its own value."""
-        if isinstance(target, ast.Name):
-            self._bind(scope, target.id, value, None)
-            if value is not None:
-                self.consumed.add(id(value))
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            paired = (
-                isinstance(value, (ast.Tuple, ast.List))
-                and len(value.elts) == len(target.elts)
-                and not any(
-                    isinstance(e, ast.Starred) for e in (*value.elts, *target.elts)
-                )
-            )
-            for i, elt in enumerate(target.elts):
-                self._target(scope, elt, value.elts[i] if paired else None)
-        elif isinstance(target, ast.Starred):
-            self._target(scope, target.value, None)
-
-    def _params(self, scope, args):
-        for arg in (
-            *args.posonlyargs,
-            *args.args,
-            *args.kwonlyargs,
-            *(a for a in (args.vararg, args.kwarg) if a is not None),
-        ):
-            self._bind(scope, arg.arg, None, _PARAMETER_KINDS.get(arg.arg))
-
-    def _visit_all(self, nodes, scope):
-        for node in nodes:
-            self._visit(node, scope)
-
-    def _visit(self, node, scope):
-        self.scope_of[id(node)] = scope
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            self._bind(scope, node.name, None, None)
-            self._visit_all(node.decorator_list, scope)
-            self._visit(node.args, scope)
-            if node.returns is not None:
-                self._visit(node.returns, scope)
-            inner = _Scope(node, scope, "function")
-            self._params(inner, node.args)
-            self._visit_all(node.body, inner)
-        elif isinstance(node, ast.Lambda):
-            self._visit(node.args, scope)
-            inner = _Scope(node, scope, "function")
-            self._params(inner, node.args)
-            self._visit(node.body, inner)
-        elif isinstance(node, ast.ClassDef):
-            self._bind(scope, node.name, None, None)
-            self._visit_all([*node.bases, *node.keywords, *node.decorator_list], scope)
-            self._visit_all(node.body, _Scope(node, scope, "class"))
-        elif isinstance(
-            node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
-        ):
-            inner = _Scope(node, scope, "comp")
-            for i, gen in enumerate(node.generators):
-                self.scope_of[id(gen)] = inner
-                self._visit(gen.iter, scope if i == 0 else inner)
-                self._target(inner, gen.target, None)
-                self._visit(gen.target, inner)
-                self._visit_all(gen.ifs, inner)
-            if isinstance(node, ast.DictComp):
-                self._visit_all([node.key, node.value], inner)
-            else:
-                self._visit(node.elt, inner)
-        else:
-            self._bind_statement(node, scope)
-            for child in ast.iter_child_nodes(node):
-                self._visit(child, scope)
-
-    def _bind_statement(self, node, scope):
-        if isinstance(node, ast.Assign):
-            for target in node.targets:
-                self._target(scope, target, node.value)
-        elif isinstance(node, ast.AnnAssign):
-            if node.value is not None:
-                self._target(scope, node.target, node.value)
-        elif isinstance(node, ast.AugAssign):
-            if isinstance(node.target, ast.Name):
-                self._bind(scope, node.target.id, None, None)
-        elif isinstance(node, (ast.For, ast.AsyncFor)):
-            self._target(scope, node.target, None)
-        elif isinstance(node, (ast.With, ast.AsyncWith)):
-            for item in node.items:
-                if item.optional_vars is not None:
-                    self._target(scope, item.optional_vars, None)
-        elif isinstance(node, ast.NamedExpr):
-            home = scope
-            while home.kind == "comp":
-                home = home.parent
-            self._target(home, node.target, node.value)
+    This inventory counts bindings; it never follows an assigned value.
+    A conflicting binding anywhere makes the spelling unjudged.
+    """
+    imported = {}
+    counts = {}
+    top = set(tree.body)
+    eligible = set()
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            names = [node.id]
+        elif isinstance(node, ast.arg):
+            names = [node.arg]
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [node.name]
         elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)):
-            if node.name:
-                self._bind(scope, node.name, None, None)
+            names = [node.name] if node.name else []
         elif isinstance(node, ast.MatchMapping):
-            if node.rest:
-                self._bind(scope, node.rest, None, None)
-        elif isinstance(node, ast.Global):
-            scope.globals.update(node.names)
-        elif isinstance(node, ast.Nonlocal):
-            scope.nonlocals.update(node.names)
-        elif isinstance(node, ast.Import):
+            names = [node.rest] if node.rest else []
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
-                bound = alias.asname or alias.name.split(".")[0]
-                whole = alias.asname is None or alias.name == _OS
-                is_os = alias.name == _OS or (whole and bound == _OS)
-                self._bind(scope, bound, None, _IS_OS if is_os else None)
-        elif isinstance(node, ast.ImportFrom):
-            self._bind_from(node, scope)
+                name = alias.asname or alias.name.split(".")[0]
+                names.append(name)
+                kind = None
+                if isinstance(node, ast.Import) and alias.name == "os":
+                    kind = "os"
+                elif (
+                    isinstance(node, ast.ImportFrom)
+                    and node.level == 0
+                    and node.module == "os"
+                    and alias.name in _ENV_MEMBERS
+                ):
+                    kind = alias.name
+                if kind is not None:
+                    imported[name] = kind
+                    if node in top and kind in ("os", "environ", "getenv"):
+                        eligible.add(name)
+        for name in names:
+            counts[name] = counts.get(name, 0) + 1
+    return imported, {name for name in eligible if counts[name] == 1}
 
-    def _bind_from(self, node, scope):
-        from_os = node.module == _OS and node.level == 0
-        for alias in node.names:
-            if alias.name == "*":
-                if from_os:
-                    for name in _ENVIRON:
-                        self._bind(scope, name, None, _IS_ENVIRON)
-                    for name in _GETENV:
-                        self._bind(scope, name, None, _IS_GETTER)
-                continue
-            hint = None
-            if from_os and alias.name in _ENVIRON:
-                hint = _IS_ENVIRON
-            elif from_os and alias.name in _GETENV:
-                hint = _IS_GETTER
-            self._bind(scope, alias.asname or alias.name, None, hint)
 
-    def _home(self, scope, name):
-        """The scope that holds *name* when *scope* binds it: the module for a
-        `global` name, the nearest enclosing function that binds it for a
-        `nonlocal` one."""
-        if name in scope.globals:
-            return self.module
-        if name in scope.nonlocals:
-            up = scope.parent
-            while up is not None:
-                if up.kind == "function" and name in up.names:
-                    return up
-                up = up.parent
-            return self.module
-        return scope
+def _literal_key(node):
+    """A text literal only; a bound constant or bytes is outside the grammar."""
+    return (
+        node.value
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        else None
+    )
 
-    def _resolve(self):
-        """Fill every scope's kinds and consts, repeating until no name is
-        added; a name keeps the first kind it gets."""
-        for scope, name, _value, _hint in self.events:
-            self._home(scope, name).names.add(name)
-        grew = True
-        while grew:
-            grew = False
-            for scope, name, value, hint in self.events:
-                kind = hint or (
-                    self._kind_of(value, scope) if value is not None else None
-                )
-                home = self._home(scope, name)
-                if kind and name not in home.kinds:
-                    home.kinds[name] = kind
-                    grew = True
-        counts = {}
-        for scope, name, value, _hint in self.events:
-            home = self._home(scope, name)
-            counts.setdefault((id(home), name), []).append((home, value))
-        for (_key, name), held in counts.items():
-            home, value = held[0]
-            if len(held) == 1 and value is not None:
-                text = _constant(value)
-                if text is not None:
-                    home.consts[name] = text
 
-    def _lookup(self, name, scope):
-        """(found, scope): the scope that binds *name* as seen from *scope*;
-        a class body is seen only from itself."""
-        here = scope
-        while here is not None:
-            if name in here.globals:
-                return self.module
-            if name in here.names and (here is scope or here.kind != "class"):
-                return self._home(here, name)
-            here = here.parent
-        return None
-
-    def _name_kind(self, name, scope):
-        home = self._lookup(name, scope)
-        if home is None:
-            # No scope binds it: a bare `os` is still the module.
-            return _IS_OS if name == _OS else None
-        return home.kinds.get(name)
-
-    def _kind_of(self, node, scope):
-        """What *node* is, when it is the environment, its getter or the os
-        module: a name bound to one, `os.environ`, `os.getenv`, a get, pop or
-        setdefault of an environment, or the same spelt with getattr."""
-        if isinstance(node, ast.Name):
-            return self._name_kind(node.id, scope)
-        if isinstance(node, ast.Attribute):
-            base, attr = node.value, node.attr
-        else:
-            base, attr = _getattr_parts(node)
-        if base is None:
-            return None
-        base_kind = self._kind_of(base, scope)
-        if base_kind == _IS_OS:
-            if attr in _ENVIRON:
-                return _IS_ENVIRON
-            if attr in _GETENV:
-                return _IS_GETTER
-        elif base_kind in _ENVIRON_KINDS and attr in _ENV_CALLS:
-            return _IS_GETTER
-        return None
-
-    # -- judging every use of the environment --------------------------------------
-
-    def _string(self, node, scope):
-        text = _constant(node)
-        if text is not None:
-            return text
-        if isinstance(node, ast.Name):
-            home = self._lookup(node.id, scope)
-            if home is not None:
-                return home.consts.get(node.id)
-        return None
-
-    def _read(self, site, key, scope):
-        name = self._string(key, scope) if key is not None else None
-        if name:
-            self.reads.add((site.lineno, name))
-        else:
-            self.unjudged.add((site.lineno, DYNAMIC_KEY))
-
-    def _site(self, node, kind):
-        if self._strict:
-            self.unjudged.add((node.lineno, kind))
-
-    def _judge_all(self):
-        for node in ast.walk(self.tree):
-            scope = self.scope_of.get(id(node))
-            if scope is None or id(node) in self.consumed:
-                continue
-            if isinstance(node, (ast.Name, ast.Attribute)) and not isinstance(
-                node.ctx, ast.Load
-            ):
-                continue
-            if not isinstance(node, (ast.Name, ast.Attribute, ast.Call)):
-                continue
-            kind = self._kind_of(node, scope)
-            self._strict = kind in (_IS_ENVIRON, _IS_GETTER)
-            if kind in _ENVIRON_KINDS:
-                self._judge_environ(node, scope)
-            elif kind in _GETTER_KINDS:
-                self._judge_getter(node, scope)
-        self._strict = True
-
-    def _judge_getter(self, node, scope):
-        parent = self.parents.get(id(node))
-        if isinstance(parent, ast.Call) and parent.func is node:
-            self._read(parent, _name_argument(parent), scope)
-        else:
-            self._site(node, HANDOFF)
-
-    def _judge_environ(self, node, scope):
-        parent = self.parents.get(id(node))
-        if isinstance(parent, ast.Attribute) and parent.value is node:
-            if parent.attr not in (*_ENV_CALLS, *_ENV_WRITES):
-                self._site(node, WHOLE_ENVIRONMENT)
-        elif isinstance(parent, ast.Subscript) and parent.value is node:
-            grand = self.parents.get(id(parent))
-            augmented = isinstance(grand, ast.AugAssign) and grand.target is parent
-            if isinstance(parent.ctx, ast.Load) or augmented:
-                self._read(parent, parent.slice, scope)
-        elif isinstance(parent, ast.Compare):
-            self._judge_compare(node, parent, scope)
-        elif isinstance(parent, ast.Call):
-            self._judge_argument(node, parent)
-        elif self._is_whole_use(node, parent):
-            self._site(node, WHOLE_ENVIRONMENT)
-        elif not isinstance(parent, ast.Expr):
-            self._site(node, HANDOFF)
-
-    @staticmethod
-    def _is_whole_use(node, parent):
-        """True when *parent* takes every variable of the mapping *node*: it
-        iterates it, merges it or unpacks it."""
-        if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
-            return parent.iter is node
-        if isinstance(parent, ast.Dict):
-            pairs = zip(parent.keys, parent.values, strict=True)
-            return any(k is None and v is node for k, v in pairs)
-        return isinstance(parent, (ast.BinOp, ast.Starred))
-
-    def _judge_compare(self, node, parent, scope):
-        left = parent.left
-        for op, right in zip(parent.ops, parent.comparators, strict=True):
-            if right is node and isinstance(op, (ast.In, ast.NotIn)):
-                self._read(parent, left, scope)
-                return
-            left = right
-        self._site(node, WHOLE_ENVIRONMENT)
-
-    def _judge_argument(self, node, call):
-        base, attr = _getattr_parts(call)
-        if base is node:
-            # getattr(environ, "get") is judged where it is called; any other
-            # attribute of it, a copy or a view, is the whole environment.
-            if attr not in (*_ENV_CALLS, *_ENV_WRITES):
-                self._site(call, WHOLE_ENVIRONMENT)
-        elif call.func is node:
-            self._site(node, HANDOFF)
-        elif isinstance(call.func, ast.Name) and call.func.id in _WHOLE_CALLS:
-            self._site(node, WHOLE_ENVIRONMENT)
-        else:
-            self._site(node, HANDOFF)
+def _env_use(node, kind, parents):
+    """The literal key and site kind of one direct environment reference."""
+    parent = parents.get(node)
+    if kind == "environ" and isinstance(parent, ast.Subscript) and parent.value is node:
+        outer = parents.get(parent)
+        key = None if isinstance(outer, ast.AugAssign) else _literal_key(parent.slice)
+        return key, DYNAMIC_KEY
+    if kind == "environ" and isinstance(parent, ast.Compare):
+        key = None
+        if (
+            len(parent.ops) == 1
+            and isinstance(parent.ops[0], ast.In)
+            and parent.comparators[0] is node
+        ):
+            key = _literal_key(parent.left)
+        return key, DYNAMIC_KEY if any(
+            isinstance(op, (ast.In, ast.NotIn)) for op in parent.ops
+        ) else WHOLE_ENVIRONMENT
+    call = parent
+    if kind == "environ" and isinstance(parent, ast.Attribute):
+        if parent.attr not in _ENV_CALLS:
+            return None, WHOLE_ENVIRONMENT
+        call = parents.get(parent)
+        if not isinstance(call, ast.Call) or call.func is not parent:
+            return None, HANDOFF
+    elif kind != "getenv" or not isinstance(call, ast.Call) or call.func is not node:
+        if (
+            isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension))
+            and parent.iter is node
+        ):
+            return None, WHOLE_ENVIRONMENT
+        if isinstance(parent, (ast.BinOp, ast.Starred)):
+            return None, WHOLE_ENVIRONMENT
+        if isinstance(parent, ast.Dict) and any(
+            k is None and v is node
+            for k, v in zip(parent.keys, parent.values, strict=True)
+        ):
+            return None, WHOLE_ENVIRONMENT
+        if (
+            isinstance(parent, ast.Call)
+            and isinstance(parent.func, ast.Name)
+            and parent.func.id in _WHOLE_CALLS
+        ):
+            return None, WHOLE_ENVIRONMENT
+        return None, HANDOFF
+    key = None
+    if (
+        not call.keywords
+        and 1 <= len(call.args) <= 2
+        and not any(isinstance(arg, ast.Starred) for arg in call.args)
+    ):
+        key = _literal_key(call.args[0])
+    return key, DYNAMIC_KEY
 
 
 def string_of(node, constants):
@@ -1120,31 +815,60 @@ def string_of(node, constants):
 
 
 def env_scan(tree):
-    """`(reads, unjudged)` for the environment *tree* reads, each sorted.
+    """Sorted `(reads, unjudged)` sites under a closed literal syntax grammar.
 
-    *reads* is `(lineno, name)` for every variable read by a name the code
-    spells: through `environ[...]`, `environ.get/pop/setdefault(...)`, `... in
-    environ`, `... not in environ` or `getenv(...)` (also `environb` and
-    `getenvb`). The mapping is `os.environ` (or `getattr(os, "environ")`), or a
-    name bound to it, to `environ` imported from os under any name, or to an
-    element of a tuple or list that holds it; the getter is `os.getenv` or a name
-    bound to it or to a get, pop or setdefault of the environment. The name is a
-    literal, or a name bound once, in the scope that holds it, to a literal. A
-    name is followed through the scope that binds it: a local called
-    `environ` that is a `{}` is no environment, a parameter called `environ`
-    or `getenv` is the one handed in, and an alias made in one function is not
-    one in another.
-
-    *unjudged* is `(lineno, kind)` for each use of the environment that names no
-    variable the finder can read: `dynamic-key` (a key that is not such a name,
-    or bytes that are not UTF-8), `whole-environment` (a copy, a merge, an
-    iteration, a view) and `handoff` (the mapping or getter given to a call,
-    stored in an attribute, returned or built into a larger expression, which the
-    finder cannot follow). It never reads these as no read: a caller judges or
-    excuses each. It does not follow an alias made through `vars()`, `globals()`,
-    `__import__` or a star import of anything but os."""
-    scan = _EnvScan(tree)
-    return sorted(scan.reads), sorted(scan.unjudged)
+    Judged shapes are text-key subscripts (load, assignment, delete), get,
+    pop, setdefault, getenv and `"key" in environ`. Only module-top imports
+    of os/environ/getenv, under their own names or one alias bound once,
+    qualify. No assignment, constant, attribute or parameter is followed.
+    Every other environment reference, including getattr(os, anything), is
+    an unjudged site. Repeated sites on one line remain separate.
+    """
+    imported, eligible = _env_imports(tree)
+    parents = {
+        child: parent
+        for parent in ast.walk(tree)
+        for child in ast.iter_child_nodes(parent)
+    }
+    reads, unjudged = [], []
+    for node in ast.walk(tree):
+        kind, allowed = None, False
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and imported.get(node.value.id) == "os"
+            and node.attr in _ENV_MEMBERS
+        ):
+            kind = node.attr
+            allowed = node.value.id in eligible
+        elif (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and imported.get(node.id) in _ENV_MEMBERS
+        ):
+            kind = imported[node.id]
+            allowed = node.id in eligible
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and node.args
+            and isinstance(node.args[0], ast.Name)
+            and imported.get(node.args[0].id) == "os"
+        ):
+            kind = "getattr"
+        if kind is None:
+            continue
+        key, site_kind = (
+            _env_use(node, kind, parents)
+            if allowed and kind in ("environ", "getenv")
+            else (None, HANDOFF)
+        )
+        if key is not None:
+            reads.append((node.lineno, key))
+        else:
+            unjudged.append((node.lineno, site_kind))
+    return sorted(reads), sorted(unjudged)
 
 
 def python_env_reads(path):
