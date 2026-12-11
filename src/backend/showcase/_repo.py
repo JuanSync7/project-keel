@@ -387,7 +387,10 @@ class Showcase:
             return _query.node_detail(near, node_id)
 
     def search(self, query: str, limit: int = 10) -> tuple[SearchHit, ...]:
-        """Rank the nodes served now against a free-text query."""
+        """Rank the nodes served now against a free-text query. A query with no
+        term the ranker can match answers empty before the tree is read."""
+        if not _query.has_terms(query):
+            return ()
         return _query.search(self._live(), query, limit)
 
     def markdown(self, node_id: str) -> str:

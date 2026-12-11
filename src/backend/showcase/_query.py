@@ -150,6 +150,12 @@ def _tokens(text: str) -> set[str]:
     return toks
 
 
+def has_terms(query: str) -> bool:
+    """True when *query* holds a term the ranker can match; a query that holds
+    none matches no node, whatever the corpus is."""
+    return bool(_tokens(query))
+
+
 def search(corpus: _Corpus, query: str, limit: int = 10) -> tuple[SearchHit, ...]:
     """Rank nodes by token overlap of the query against tags/title/summary."""
     q = _tokens(query)
@@ -174,6 +180,7 @@ __all__ = [
     "around",
     "count_kinds",
     "doc_tree",
+    "has_terms",
     "keep",
     "node_detail",
     "search",
