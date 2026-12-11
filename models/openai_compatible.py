@@ -445,8 +445,9 @@ def _post_json(
         status = ""
         if isinstance(exc, urllib.error.HTTPError):
             status = " (HTTP %d)" % exc.code
-            # A cleanup failure must not replace the original safe diagnosis.
-            with suppress(Exception):
+            # HTTPError.close delegates to its file-like response, whose close
+            # can raise any exception, including one with unsafe text.
+            with suppress(Exception):  # noqa: DROP002 -- cleanup must preserve the original sanitized HTTP failure
                 exc.close()
         error = (
             ModelUnavailable

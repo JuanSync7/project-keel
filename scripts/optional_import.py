@@ -2,7 +2,7 @@
 title: optional_import — an absent optional dependency told apart from the project's own import failure
 kind: script
 layer: n/a
-summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is one of the declared optional modules and the import system itself proves the module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure and the loader says on stderr why. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
+summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is one of the declared optional modules and the import system itself proves the module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure; the loader logs rejected values, but file-read faults leave only the original SyntaxError for the caller to report. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
 effect: read-only
 """
 
@@ -35,16 +35,16 @@ def _interpreter():
 
 def _declared_floor(root):
     """(major, minor) from config/project.json layers.backend.python's first
-    clause, or None when the file, the key or a readable version is absent. A
-    refusal is not hidden: the loader has already written the line naming the
-    key to stderr before it raised."""
+    clause, or None when the file, the key or a readable version is absent.
+    The loader logs rejected values; file-read faults leave the caller to
+    report the original SyntaxError."""
     try:
         values = config_loader.resolve(
             config_loader.read(root),
             config_loader.rows(_FLOOR),
             config_loader.CONFIG_FILE,
         )
-    except config_loader.ConfigError:
+    except config_loader.ConfigError:  # noqa: DROP001 -- environment_gap denies a host exemption for an unreadable floor; schema exporters report the original SyntaxError as FAILED
         return None
     version = values[_FLOOR].split(",")[0].strip()
     for operator in _FLOOR_OPERATORS:
@@ -63,7 +63,7 @@ def _absent(name):
     parts = name.split(".")
     try:
         spec = importlib.util.find_spec(parts[0])
-    except (ImportError, ValueError, AttributeError):
+    except (ImportError, ValueError, AttributeError):  # noqa: DROP001 -- absent_module leaves an unreadable spec unproven so its caller reports the original import failure
         return False
     if spec is None:
         return True

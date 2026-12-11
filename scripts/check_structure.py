@@ -1737,7 +1737,7 @@ def _command_runs(command, script):
         return False
     try:
         words = shlex.split(command)
-    except ValueError:
+    except ValueError:  # noqa: DROP001 -- malformed shell quoting cannot prove the command runs the script
         return False
     if not words:
         return False
@@ -3194,7 +3194,7 @@ def _canonical_key(key):
         return ()
     try:
         node = reader.loads(key + " = 0")
-    except ValueError:
+    except ValueError:  # noqa: DROP001 -- an invalid scanner key grants no waiver; _toml_targets takes policy paths from the parsed document
         return ()
     parts = []
     while isinstance(node, dict):
@@ -3214,7 +3214,7 @@ def _toml_targets(text):
         return {}
     try:
         data = reader.loads(text)
-    except ValueError:
+    except ValueError:  # noqa: DROP001 -- no targets can be extracted from invalid TOML; _ruff_ignore_parity reports the parse failure for check_M
         return {}
     comment_col, instr, bdelta = _toml_scan(text)
     lines = text.split("\n")
@@ -3596,7 +3596,7 @@ def _toml_reader():
     except ImportError:
         try:
             import tomli as tomllib
-        except ImportError:
+        except ImportError:  # noqa: DROP001 -- None tells _ruff_ignore_parity to refuse judging policy without a TOML reader
             return None
     return tomllib
 
@@ -7865,7 +7865,7 @@ def target_effects(root):
     makefiles = walk_makefiles(root, diagnostics.append)
     try:
         manifest = config_loader.read(root)
-    except config_loader.ConfigAbsent:
+    except config_loader.ConfigAbsent:  # noqa: DROP001 -- target_effects accepts an absent manifest as no make policy; unreadable manifests return diagnostics below
         manifest = {}
     except config_loader.ConfigError as exc:
         return {}, ["config/project.json: cannot judge make policy: %s" % exc]

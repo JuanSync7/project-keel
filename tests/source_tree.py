@@ -689,7 +689,7 @@ def _constant(node):
         if isinstance(node.value, bytes):
             try:
                 return node.value.decode("utf-8")
-            except UnicodeDecodeError:
+            except UnicodeDecodeError:  # noqa: DROP001 -- string_of cannot name non-UTF-8 bytes; reference-drift cli_flags reports an unreadable argument name
                 return None
     return None
 

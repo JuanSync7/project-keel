@@ -364,7 +364,7 @@ def _working_state(path):
 def _lstat_mode(path):
     try:
         return "mode:%o" % os.lstat(path).st_mode
-    except (FileNotFoundError, NotADirectoryError):
+    except (FileNotFoundError, NotADirectoryError):  # noqa: DROP001 -- tree_snapshot records a missing tracked entry as absent so its deletion changes the snapshot
         return "absent"
 
 
