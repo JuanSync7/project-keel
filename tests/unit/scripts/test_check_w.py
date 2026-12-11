@@ -584,9 +584,111 @@ def test_a_definition_before_the_sound_one_errors_too(repo):
     assert errs[0].startswith("Makefile:1:"), errs
 
 
-def test_a_second_definition_that_is_itself_sound_passes(repo):
-    """The check fails what is not the guard; a repeated sound guard is one."""
-    assert _run(repo, _GUARD + _GUARD + _LATE) == ([], [])
+def test_a_second_definition_that_is_itself_sound_errors_as_a_repeat(repo):
+    """The guard is defined exactly once: a repeat, even a sound one, is a second
+    place that could be edited out of step with the first."""
+    errs, _ = _run(repo, _GUARD + _GUARD + _LATE)
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:2:") and "once" in errs[0], errs
+
+
+# --- what the reader does not model is an error, not a pass -------------------
+# The reader here is a few regular expressions, not make. A construct it does not
+# model could hide a target's recipe, its label or the guard itself, so each one
+# is an error naming file and line, never a silent pass.
+
+_WRITE_DEPLOY = "deploy: ## [write] Ship\n\t$(WRITE_GUARD)\n\tship\n"
+
+
+def test_an_inline_recipe_after_a_semicolon_on_an_annotated_rule_errors(repo):
+    """`deploy: ; echo sent ## [write] Ship` is a recipe on the rule line: the
+    reader saw prerequisites and an empty recipe, so no guard was demanded."""
+    errs, _ = _run(repo, _GUARD + "deploy: ; echo sent ## [write] Ship\n")
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:2:") and "deploy" in errs[0], errs
+    assert "';'" in errs[0] or "`;`" in errs[0], errs
+
+
+def test_a_semicolon_inside_a_function_call_is_not_an_inline_recipe(repo):
+    errs, _ = _run(
+        repo, _GUARD + "check: $(shell a;b) ## [local] Validate\n\tpython3 check.py\n"
+    )
+    assert errs == [], errs
+
+
+def test_a_recipeprefix_assignment_errors_at_its_line(repo):
+    """.RECIPEPREFIX changes the character that opens a recipe, so every recipe
+    after it is invisible to the reader."""
+    errs, _ = _run(repo, _GUARD + ".RECIPEPREFIX = >\n" + _LATE)
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:2:") and "RECIPEPREFIX" in errs[0], errs
+
+
+def test_an_include_named_through_a_variable_is_an_error_here(repo):
+    """An included file could hold a second WRITE_GUARD, so a file this walk
+    cannot name is one it cannot judge."""
+    errs, _ = _run(repo, _GUARD + "include $(EXTRA)\n" + _LATE)
+    assert len(errs) == 1, errs
+    assert "include $(EXTRA)" in errs[0] and "Makefile:2" in errs[0], errs
+
+
+def test_an_include_named_through_a_wildcard_is_an_error_here(repo):
+    errs, _ = _run(repo, _GUARD + "-include extra/*.mk\n" + _LATE)
+    assert len(errs) == 1 and "Makefile:2" in errs[0], errs
+
+
+def test_check_p_errors_on_an_include_it_cannot_expand(repo):
+    _write(repo, "include $(EXTRA)\nhelp:\n\t@true\n")
+    cs.check_P()
+    assert len(cs.errors) == 1 and "include $(EXTRA)" in cs.errors[0], cs.errors
+    assert cs.warnings == [], cs.warnings
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "ifeq (a,b)\n{guard}endif\n",
+        "ifdef CI\n{guard}else\n{guard}endif\n",
+        "ifneq (a,b)\nifdef X\n{guard}endif\nendif\n",
+    ],
+    ids=["inactive-branch", "both-branches", "nested"],
+)
+def test_a_guard_defined_inside_a_conditional_errors(repo, block):
+    """A sound definition in a branch make does not take is not a guard, and the
+    reader counts it as one."""
+    text = block.replace("{guard}", _GUARD) + _WRITE_DEPLOY
+    errs, _ = _run(repo, text)
+    assert errs and all("Makefile:" in e and "WRITE_GUARD" in e for e in errs), errs
+    assert any("conditional" in e for e in errs), errs
+
+
+def test_a_guard_outside_a_conditional_that_follows_one_is_fine(repo):
+    text = "ifdef X\nA = 1\nendif\n" + _GUARD + _WRITE_DEPLOY
+    assert _run(repo, text) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [
+        _GUARD.replace("override WRITE_GUARD = ", "WRITE_GUARD = "),
+        _GUARD.replace("override WRITE_GUARD = ", "WRITE_GUARD := "),
+        _GUARD.replace("override WRITE_GUARD = ", "WRITE_GUARD ?= "),
+        _GUARD.replace("override WRITE_GUARD = ", "override WRITE_GUARD ?= "),
+        _GUARD.replace("override WRITE_GUARD = ", "export WRITE_GUARD = "),
+    ],
+    ids=["plain", "simple", "conditional-assign", "override-conditional", "export"],
+)
+def test_a_guard_that_a_command_line_or_make_e_could_replace_errors(repo, guard):
+    """A value on make's command line, or in the environment under `make -e`,
+    replaces a plain or `?=` definition; only `override` outranks both."""
+    errs, _ = _run(repo, guard + _WRITE_DEPLOY)
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("Makefile:1:") and "override" in errs[0], errs
+
+
+def test_an_override_with_simple_expansion_is_a_sound_guard(repo):
+    guard = _GUARD.replace("override WRITE_GUARD = ", "override WRITE_GUARD := ")
+    assert _run(repo, guard + _WRITE_DEPLOY) == ([], [])
 
 
 def test_a_makefile_that_cannot_be_read_is_an_error_not_a_pass(repo):
