@@ -1277,3 +1277,25 @@ def test_the_frontmatter_closing_rule_is_not_an_underline(tmp_path):
     _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields())
     policy = _policy(_ROWS)
     tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+
+
+# ------------------------------------------- the loader declares the new keys
+
+
+@pytest.mark.parametrize(
+    "key,type_",
+    [
+        ("statuses", "list_of_str"),
+        ("ears_patterns", "list_of_object"),
+        ("ears_modal", "nonempty_str"),
+    ],
+)
+def test_a_field_vocabulary_has_a_required_keys_row_the_shipped_value_meets(key, type_):
+    # load_policy stays the validator of what a vocabulary holds; the row says
+    # the key exists, its JSON type, and that it has no default.
+    import config_loader
+
+    rows = {row.path: row for row in config_loader.KEYS}
+    row = rows[("traceability", key)]
+    assert row.type == type_ and row.required, row
+    assert config_loader.TYPES[row.type][0](_shipped()[key])

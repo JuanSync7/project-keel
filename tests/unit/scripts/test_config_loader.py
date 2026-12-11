@@ -241,6 +241,8 @@ _WRONG = (
     ("repo_path", "a/../b", "string", "repo-relative"),
     ("list_of_str", None, "null", "a list of strings"),
     ("list_of_str", ["a", 1], "array", "a list of strings"),
+    ("list_of_object", {}, "object", "a list of objects"),
+    ("list_of_object", [{}, "a"], "array", "a list of objects"),
     ("number", "1", "string", "a number"),
     ("bool", 0, "integer", "true or false"),
     ("object", [], "array", "an object"),
