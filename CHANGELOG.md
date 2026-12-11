@@ -1236,6 +1236,11 @@ version rather than a bare commit:
   path's working mode, and a clean submodule's own snapshot digest (its HEAD,
   branch, listed state and modes). It costs about 20 ms more on a 1800-file
   repository.
+- **`make -e` cannot empty `WRITE_GUARD`.** The Makefile assigned the guard
+  with a plain `=`, so `make -e` or `MAKEFLAGS=e` let an environment
+  `WRITE_GUARD` replace it and a `[write]` target ran under CI or a gate run.
+  It is now defined with `override`. A project that defines its own guard
+  should do the same.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
