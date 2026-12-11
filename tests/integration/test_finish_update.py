@@ -2,7 +2,7 @@
 title: Integration — finish_update replays the after migrations a stopped update never ran
 kind: tests
 layer: n/a
-summary: scripts/jobs/finish_update.py run in a synthetic git project whose HEAD answers record a synthetic template's tag v1 and whose work-tree answers record v2, the state copier leaves when an `after` migration fails. It clones the template from the answers' `_src_path` (or `--template`), checks out v2 and runs that version's migrations, never v1's, in copier.yml's order from the project root: a `when` that renders false is skipped, a list runs as argv and a string under the shell, and every name a migration renders (the answers, `_stage`, `_version_from`, `_version_to`, `_copier_operation`, `_copier_python`, `_copier_conf.src_path`) carries the value copier gives it. A second run changes no byte of the tree or the index (the fixed point check_V's rerun_proof names), and the answers and the index are never written. `--dry-run` prints each kept command as one JSON line and runs nothing. Each precondition exits 2 with one line naming the fix and changes nothing: no update in progress, an unresolvable `_src_path`, a migration key it cannot replay (`version`), a setting it cannot render (`_envops`), a name it does not supply (StrictUndefined), and a conflict hunk in a file it reads, which scripts/jobs/conflict_guard.py refuses naming the file, its line and finish_update's own rerun. A failing step stops the run, exit 2, naming it; no later step runs. `cast_to_bool` agrees with copier's own on every value tried, when copier is installed.
+summary: scripts/jobs/finish_update.py run in a synthetic git project whose HEAD answers record a synthetic template's tag v1 and whose work-tree answers record v2, the state copier leaves when an `after` migration fails. It clones the template from the answers' `_src_path` (or `--template`), checks out v2 and runs that version's migrations, never v1's, in copier.yml's order from the project root: a `when` that renders false is skipped, a list runs as argv and a string under the shell, and every name a migration renders (the answers, `_stage`, `_version_from`, `_version_to`, `_copier_operation`, `_copier_python`, `_copier_conf.src_path`) carries the value copier gives it. A second run changes no byte of the tree or the index (the fixed point check_V's rerun_proof names), and the answers and the index are never written. `--dry-run` prints each kept command as one JSON line and runs nothing. Each precondition exits 2 with one line naming the fix and changes nothing: no update in progress, an unresolvable `_src_path`, a migration key it cannot replay (`version`), a setting it cannot render (`_envops`), a name it does not supply (StrictUndefined), and a conflict hunk in a file it reads, which scripts/jobs/conflict_guard.py refuses naming the file, its line and finish_update's own rerun. A failing step stops the run, exit 2, naming it; no later step runs. The source it clones is the `_src_path` HEAD's answers record: a work-tree `_src_path` that differs is refused naming both and `--template`, nothing run, which accepts a different source; a work tree with no `_src_path` uses HEAD's; a HEAD with no answers file is refused even with `--template` (no recorded version the update started from), and one that records no `_src_path` needs `--template`. `cast_to_bool` agrees with copier's own on every value tried, when copier is installed.
 """
 
 import importlib.util
@@ -338,3 +338,96 @@ def test_cast_to_bool_agrees_with_copiers_own():
     ]  # fmt: skip
     ours = _module().cast_to_bool
     assert [ours(v) for v in values] == [tools.cast_to_bool(v) for v in values]
+
+
+# --- the source is the one HEAD recorded, never one the work tree names ------
+
+
+def _other_template(tmp_path, env):
+    """A second template repository, tagged v1 and v2, whose v2 migration
+    writes out/evil.txt: the code an edited answers file would make run."""
+    other = tmp_path / "other"
+    other.mkdir()
+    _git(other, env, "init", "-q", "-b", "main")
+    (other / "copier.yml").write_text(_V1)
+    _git(other, env, "add", "-A")
+    _git(other, env, "commit", "-qm", "v1")
+    _git(other, env, "tag", "v1")
+    (other / "copier.yml").write_text(
+        _migrations(_entry(_py("steps/put.py", "evil.txt", "ran")))
+    )
+    _git(other, env, "add", "-A")
+    _git(other, env, "commit", "-qm", "v2")
+    _git(other, env, "tag", "v2")
+    return other
+
+
+def _edit_work_source(project, other):
+    (project / ".copier-answers.yml").write_text(_answers("v2", str(other)))
+
+
+def test_a_work_tree_src_path_that_differs_from_heads_is_refused_and_runs_nothing(
+    tmp_path,
+):
+    _template, project, env = _make(tmp_path)
+    other = _other_template(tmp_path, env)
+    _edit_work_source(project, other)
+    before = _state(project)
+    r = _finish(project, env)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert r.stderr.startswith("finish_update: "), r.stderr
+    assert str(tmp_path / "template") in r.stderr, r.stderr
+    assert str(other) in r.stderr, r.stderr
+    assert "--template" in r.stderr, r.stderr
+    assert "Traceback" not in r.stderr
+    assert not (project / "out" / "evil.txt").exists()
+    assert _state(project) == before
+
+
+def test_a_template_flag_accepts_a_different_source_than_heads(tmp_path):
+    _template, project, env = _make(tmp_path)
+    other = _other_template(tmp_path, env)
+    _edit_work_source(project, other)
+    r = _finish(project, env, "--template", str(other))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _read(project, "out/evil.txt") == "ran\n"
+
+
+def test_a_work_tree_with_no_src_path_uses_the_one_heads_answers_record(tmp_path):
+    _template, project, env = _make(tmp_path)
+    (project / ".copier-answers.yml").write_text("_commit: v2\nflavour: sweet\n")
+    r = _finish(project, env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert _read(project, "out/b.txt") == "sweet\n"
+
+
+@pytest.mark.parametrize("flag", [[], ["--template"]])
+def test_a_head_with_no_answers_file_is_refused_even_with_a_template_flag(
+    tmp_path, flag
+):
+    """No answers at HEAD means no recorded source and no version the update
+    started from, so the migrations' `_version_from` cannot be known."""
+    template, project, env = _make(tmp_path)
+    _git(project, env, "rm", "-q", "--cached", ".copier-answers.yml")
+    _git(project, env, "commit", "-qm", "the answers file is untracked")
+    before = _state(project)
+    r = _finish(project, env, *[a for f in flag for a in (f, str(template))])
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "HEAD holds no .copier-answers.yml" in r.stderr, r.stderr
+    assert "Traceback" not in r.stderr
+    assert not (project / "out").exists()
+    assert _state(project) == before
+
+
+def test_a_head_that_records_no_src_path_needs_a_template_flag(tmp_path):
+    template, project, env = _make(tmp_path)
+    (project / ".copier-answers.yml").write_text("_commit: v1\nflavour: sweet\n")
+    _git(project, env, "commit", "-qam", "answers without a source")
+    (project / ".copier-answers.yml").write_text(_answers("v2", str(template)))
+    r = _finish(project, env)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "HEAD:.copier-answers.yml records no `_src_path`" in r.stderr, r.stderr
+    assert "--template" in r.stderr, r.stderr
+    assert not (project / "out").exists()
+    r = _finish(project, env, "--template", str(template))
+    assert r.returncode == 0, r.stdout + r.stderr
