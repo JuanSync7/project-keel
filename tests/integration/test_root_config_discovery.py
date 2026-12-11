@@ -612,8 +612,15 @@ def test_a_loader_module_imported_under_any_spelling_is_followed(tmp_path, impor
     assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
 
 
-def test_a_read_found_on_a_followed_path_stands_beside_an_unfollowed_reader_call(
-    tmp_path,
+@pytest.mark.parametrize(
+    "unfollowed",
+    [
+        "go = lambda state: load(state)\n",
+        "go = lambda root='/other': load(root)\n",
+    ],
+)
+def test_an_unfollowed_reader_call_is_refused_beside_a_followed_read(
+    tmp_path, unfollowed
 ):
     import root_config_cli
 
@@ -621,9 +628,55 @@ def test_a_read_found_on_a_followed_path_stands_beside_an_unfollowed_reader_call
         tmp_path,
         _DECLARATION
         + "def load(root):\n    config_loader.read(root)\n"
-        + "go = lambda state: load(state)\nload(args.root)\n",
+        + unfollowed
+        + "load(args.root)\ngo()\n",
     )
-    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+_PLAN_SCRIPT = (
+    _DECLARATION
+    + "def load(root):\n    config_loader.read(root)\n"
+    + "def plan():\n    return lambda state: load(state)\n"
+    + "load(args.root)\nplan()\n"
+)
+_PLAN_SITE = "scripts/cli.py:plan"
+
+
+def test_an_excused_site_passes_and_is_reported_as_excused(tmp_path):
+    import root_config_cli
+
+    _script(tmp_path, _PLAN_SCRIPT)
+    reason = "the root travels in the run's state dictionary"
+    found = root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: reason})
+    assert found.scripts == {"cli.py"}
+    assert found.excused == {_PLAN_SITE: reason}
+
+
+def test_an_excuse_for_a_site_nothing_refuses_is_stale(tmp_path):
+    import root_config_cli
+
+    _script(tmp_path, _DECLARATION + "config_loader.read(args.root)\n")
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:plan.*stale"):
+        root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: "a reason"})
+
+
+@pytest.mark.parametrize("reason", ["", "   ", None])
+def test_an_excuse_with_a_blank_reason_fails(tmp_path, reason):
+    import root_config_cli
+
+    _script(tmp_path, _PLAN_SCRIPT)
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:plan.*needs a reason"):
+        root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: reason})
+
+
+def test_an_excuse_covers_only_the_scope_it_names(tmp_path):
+    import root_config_cli
+
+    _script(tmp_path, _PLAN_SCRIPT.replace("def plan", "def other"))
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
+        root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: "a reason"})
 
 
 @pytest.mark.parametrize(
