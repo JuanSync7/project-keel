@@ -377,7 +377,7 @@ transport serves is named by no scenario. A scenario names one with
 `grpc /thing.v1.ThingService/CreateThing`. The gate derives the endpoints from
 the code, as config/project.json `e2e.sources` says per transport: `openapi`
 runs the REST app's exporter (`e2e.openapi_exporter`) and reads its
-OpenAPI document, after a child walks every route the app serves and fails
+OpenAPI document, after a child enters the app's lifespan and walks its routes, and fails
 one the document cannot list, or whose method and path the document leaves out, and
 an operation the document lists that no route serves (anything but an API route in the schema, bar
 the documentation routes FastAPI itself added, told by the route's endpoint and not by the app's docs settings), `mcp-stdio` asks each `__main__`-guarded MCP server for
@@ -388,9 +388,14 @@ that is no transport's own, such as a second FastAPI app, is declared in
 deriver that reads its routes: `fastapi-openapi` is the only one, any other word
 is refused) and judged by the same walk and OpenAPI document; its ids start with the app's name, as
 `adapter GET /v1/models`, never a transport's name. A declared app is never
-skipped: a framework that is not installed, a directory that is missing or a
-module that fails to import is red, naming the app, the cause and the fix. Each
-child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
+skipped: a framework that is not installed, a directory that is missing, a
+module that fails to import or a lifespan that fails to start is red, naming the app, the cause and the fix.
+The child checks the module's origin and each parent package's origin against
+the declared directory before importing them, resolving links before comparison.
+The route walk and the declared app's OpenAPI document are captured inside lifespan;
+the comparison uses the framework's `path_format`, which omits path converters.
+Paths answered by middleware, including CORS preflight OPTIONS, are not in the inventory.
+Each child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
 (`30`) seconds. A REST scenario takes the `rest_server` fixture of
 `tests/e2e/conftest.py`, which starts the real app under uvicorn on
 `e2e.server.host` (`127.0.0.1`) at a port the OS picks, so there is no port
