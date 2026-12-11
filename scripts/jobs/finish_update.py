@@ -49,6 +49,7 @@ if __name__ == "__main__":
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import exit_codes  # noqa: E402 -- The module, not its names: `finish` here is this job's own function.
+import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 
@@ -195,7 +196,11 @@ def update_in_progress(root):
     update copier stopped. FinishError when there is none to finish."""
     try:
         inside = _read_git(root, "rev-parse", "--is-inside-work-tree")
-    except FinishError:  # noqa: DROP001 -- an empty answer fails the work-tree check below, which raises FinishError
+    except FinishError:
+        # No repository at or above the root is "not a work tree"; a repository
+        # git could not read is a different fact, so its own message stands.
+        if os.path.isdir(root) and git_tree.inside_a_repository(root):
+            raise
         inside = b""
     if inside.strip() != b"true":
         raise FinishError("%s is not a git work tree; copier update needs one" % root)

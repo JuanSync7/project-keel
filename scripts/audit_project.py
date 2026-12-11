@@ -34,6 +34,7 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import conflict_guard  # noqa: E402
 import exit_codes  # noqa: E402 -- The module, not its names: `report` here is the audit's own result.
+import git_tree  # noqa: E402
 import keep_edited_retired  # noqa: E402
 import restamp_docs  # noqa: E402
 import review_docs  # noqa: E402
@@ -207,7 +208,10 @@ def template_revision():
     code, out, _err = _git(TEMPLATE, "describe", "--always")
     if code != 0 or not out.strip():
         return "unknown"
-    dirty = review_docs.modified_paths(TEMPLATE)
+    try:
+        dirty = review_docs.modified_paths(TEMPLATE)
+    except git_tree.GitFailedError:  # noqa: DROP001 -- "unknown" is this label's own answer for a state git would not give
+        return "unknown"
     return out.strip() + ("-dirty" if dirty else "")
 
 
@@ -637,7 +641,12 @@ def update_refusal(dest):
             "git-tracked project; the prediction judges a committed copy" % refusal,
             [],
         )
-    modified = review_docs.modified_paths(dest)
+    try:
+        modified = review_docs.modified_paths(dest)
+    except git_tree.GitFailedError as exc:
+        raise AuditError(
+            "git refused to list DEST's uncommitted changes: %s" % exc
+        ) from exc
     code, out, err = _git(dest, "ls-files", "--others", "--exclude-standard", "-z")
     if modified is None or code != 0:
         raise AuditError("git refused to list DEST's uncommitted changes: %s" % err)
@@ -1486,11 +1495,15 @@ def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused
     else:
         resolved_by = FRESHNESS_RESOLVED_BY
         remedy = "the update's last migration (restamp_docs) will rewrite this stamp"
-    records = review_docs.collect(dest)
+    reason = "git refused to list DEST's documents"
+    try:
+        records = review_docs.collect(dest)
+    except git_tree.GitFailedError as exc:
+        records = None
+        reason = "%s (%s)" % (reason, exc)
     if records is None:
         not_checked.extend(
-            {"item": item, "reason": "git refused to list DEST's documents"}
-            for item in ("freshness", "restamp")
+            {"item": item, "reason": reason} for item in ("freshness", "restamp")
         )
         return
     for finding in review_docs.stale_findings(records, today.isoformat()):

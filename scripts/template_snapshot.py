@@ -23,6 +23,7 @@ for _dir in (_SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
         sys.path.insert(0, _dir)
 
 import child_env  # noqa: E402
+import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
@@ -144,7 +145,12 @@ def snapshot_working_tree(template, scratch, extra, skip=(), label="snapshot"):
         extra,
         "git clone of the template checkout",
     )
-    dirty = review_docs.modified_paths(template)
+    try:
+        dirty = review_docs.modified_paths(template)
+    except git_tree.GitFailedError as exc:
+        raise SnapshotError(
+            "git could not list the template checkout's changes: %s" % exc
+        ) from exc
     if dirty is None:
         raise SnapshotError("git refused to list the template checkout's changes")
     untracked = _untracked(template)

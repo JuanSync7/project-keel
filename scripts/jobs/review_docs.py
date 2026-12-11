@@ -3,7 +3,7 @@
 title: review_docs — the deterministic documentation review
 kind: script
 layer: n/a
-summary: The deterministic documentation review, the doc reviewer's first tool. Reports documentation facts a rule can decide but check_structure does not gate. Freshness (gated elsewhere): a governed document's `updated:` is never earlier than the author date (`%as`) of its last commit, and a document modified in the working tree carries today's date or later; this is the judge, and scripts/jobs/restamp_docs.py is the writer that clears a finding, reading the stamp through the same `updated_span` grammar. Report tier (always exit 0) under `make advise`; `--strict` exits 1 on stale stamps, which is how tests/integration/test_doc_freshness.py turns the same rule into a gate. Today is `--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of (the variable config/project.json `evidence.run_date.env` names, set by scripts/gate_evidence.py and checked by scripts/run_date.py against the clock and `evidence.run_date.max_age_days`), else the local clock, through `resolve_today`, the one clock the writer also reads; a malformed or refused source exits 2, a config/project.json the run date cannot use for a reason other than a conflict an update left exits 14 (ExitCode.CONFIG) with the loader's line, and neither is replaced by the clock. A document under the declared `tests.cache_dir` the gate's walk leaves out has no record (scripts/corpus_level.py `is_left_out`), and a manifest that cannot be read raises config_loader.ConfigError from `collect` for the caller's main to report. Changed paths come from `modified_paths`, which reads `git --no-optional-locks status` and strips the root's prefix: read-only against the repository it judges (`git diff HEAD` and plain `git status` rewrite .git/index, measured), and a root below the repository top is judged on its own documents. Every git call goes through `git_argv`, which switches off each command a repository's own config can make a read run (fsmonitor, every configured clean/smudge/process filter driver, the `log.showSignature` verifier), so judging another project's tree runs none of them; when git will not list the filter drivers the call is not made. Also the advisories that stay advisory: a backticked repository path that resolves to nothing (most are bare basenames used as nouns, hence never a gate), and a thought in a shipped document (any Markdown file or `.md.jinja` twin outside config/project.json `doc_drift.history_paths`: a paragraph, list item, heading, quote, table cell or sentence, fences left out, the period after a step's number quoted or parenthesised in prose, the "2." of `("2. Now run X")`, ends no sentence, and a heading's or a table cell's own number, as in `## 3. Removed checks`, is not its first word) that opens with a `change_comments.phrases` phrase as a whole word, read through scripts/config_loader.py; a past participle or "now" at an opener is as often a present claim as a report, so it is an `OPENER` line `--strict` never fails on, and with no config/project.json in the judged tree it is a stated "unchecked" (JSON null), never a clean count. Every git call takes its allowlist from this checkout's own config/project.json (scripts/child_env.py), so a checkout without a usable one exits 14 (ExitCode.CONFIG) naming that file before any git runs. A manifest or an opener list the loader refuses exits 14 (ExitCode.CONFIG), and one an update left holding a merge-conflict hunk exits 2, with `--today` or without it, by scripts/config_loader.py `is_conflict`. The fence grammar is check_structure's, copied (importing it would put check_structure in the closure of the jobs that import this module) and pinned equal by tests/unit/scripts/test_review_docs.py. And, with --json, every roster row, for the agent to judge. No model, no network; git is the only tool it shells to, and no git is a stated skip.
+summary: The deterministic documentation review, the doc reviewer's first tool. Reports documentation facts a rule can decide but check_structure does not gate. Freshness (gated elsewhere): a governed document's `updated:` is never earlier than the author date (`%as`) of its last commit, and a document modified in the working tree carries today's date or later; this is the judge, and scripts/jobs/restamp_docs.py is the writer that clears a finding, reading the stamp through the same `updated_span` grammar. Report tier (always exit 0) under `make advise`; `--strict` exits 1 on stale stamps, which is how tests/integration/test_doc_freshness.py turns the same rule into a gate. Today is `--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of (the variable config/project.json `evidence.run_date.env` names, set by scripts/gate_evidence.py and checked by scripts/run_date.py against the clock and `evidence.run_date.max_age_days`), else the local clock, through `resolve_today`, the one clock the writer also reads; a malformed or refused source exits 2, a config/project.json the run date cannot use for a reason other than a conflict an update left exits 14 (ExitCode.CONFIG) with the loader's line, and neither is replaced by the clock. A document under the declared `tests.cache_dir` the gate's walk leaves out has no record (scripts/corpus_level.py `is_left_out`), and a manifest that cannot be read raises config_loader.ConfigError from `collect` for the caller's main to report. Changed paths come from `modified_paths`, which reads `git --no-optional-locks status` and strips the root's prefix: read-only against the repository it judges (`git diff HEAD` and plain `git status` rewrite .git/index, measured), and a root below the repository top is judged on its own documents. Every git call goes through `git_argv`, which switches off each command a repository's own config can make a read run (fsmonitor, every configured clean/smudge/process filter driver, the `log.showSignature` verifier), so judging another project's tree runs none of them; when git will not list the filter drivers the call is not made. Also the advisories that stay advisory: a backticked repository path that resolves to nothing (most are bare basenames used as nouns, hence never a gate), and a thought in a shipped document (any Markdown file or `.md.jinja` twin outside config/project.json `doc_drift.history_paths`: a paragraph, list item, heading, quote, table cell or sentence, fences left out, the period after a step's number quoted or parenthesised in prose, the "2." of `("2. Now run X")`, ends no sentence, and a heading's or a table cell's own number, as in `## 3. Removed checks`, is not its first word) that opens with a `change_comments.phrases` phrase as a whole word, read through scripts/config_loader.py; a past participle or "now" at an opener is as often a present claim as a report, so it is an `OPENER` line `--strict` never fails on, and with no config/project.json in the judged tree it is a stated "unchecked" (JSON null), never a clean count. Every git call takes its allowlist from this checkout's own config/project.json (scripts/child_env.py), so a checkout without a usable one exits 14 (ExitCode.CONFIG) naming that file before any git runs. A manifest or an opener list the loader refuses exits 14 (ExitCode.CONFIG), and one an update left holding a merge-conflict hunk exits 2, with `--today` or without it, by scripts/config_loader.py `is_conflict`. The fence grammar is check_structure's, copied (importing it would put check_structure in the closure of the jobs that import this module) and pinned equal by tests/unit/scripts/test_review_docs.py. And, with --json, every roster row, for the agent to judge. No model, no network; git is the only tool it shells to, and no git is a stated skip, while a git that fails inside a repository (a corrupt index, a directory git refuses as unsafe) exits 2 (ExitCode.USAGE) naming git's own message, never the skip.
 """
 
 # 3.6-safe on purpose: `make advise` runs this under $(PY), but the rule it
@@ -26,6 +26,7 @@ import changed_cache  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
+import git_tree  # noqa: E402
 import markdown_html_data  # noqa: E402
 import run_date  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
@@ -125,9 +126,11 @@ GIT_READ_ONLY = (
 _FILTER_KEY = re.compile(r"^filter\.(.+)\.(?:clean|smudge|process)$")
 
 
-class GitConfigError(RuntimeError):
+class GitConfigError(git_tree.GitFailedError):
     """git would not list the filter drivers its config names at a root, so a
-    call there could run one: the caller treats the root as one git refused."""
+    call there could run one: the caller treats the root as one git refused.
+    A GitFailedError, so a caller that reports a failed git read catches this
+    one with it."""
 
 
 def _filter_drivers(root):
@@ -147,7 +150,7 @@ def _filter_drivers(root):
     if proc.returncode == 1 and not proc.stdout:
         return []
     if proc.returncode != 0:
-        raise GitConfigError(proc.stderr.strip() or "git config failed")
+        raise GitConfigError(proc.returncode, proc.stderr)
     names = set()
     for entry in proc.stdout.split("\0"):
         m = _FILTER_KEY.fullmatch(entry.split("\n", 1)[0])
@@ -177,23 +180,42 @@ def git_argv(root, *args):
     return argv + list(args)
 
 
-def _git(root, *args):
-    """git's stdout at `root`, or None when git is absent or the call fails."""
+def _no_repository(root):
+    """True when *root* is no directory or lies in no repository: the one case
+    where a failing git call means "nothing to ask". The filesystem decides
+    (scripts/git_tree.py `inside_a_repository`), because git exits 128 alike
+    for "not a repository" and for one it cannot read."""
+    return not os.path.isdir(root) or not git_tree.inside_a_repository(root)
+
+
+def git_output(root, *args):
+    """git's stdout at *root*, read-only (`git_argv`), or None when there is no
+    git to ask: git is not installed, or *root* is in no repository. Raises
+    git_tree.GitFailedError (`GitConfigError` among its kinds) when a
+    repository is there and git still did not answer (a corrupt index, a
+    directory git refuses as unsafe, a config it cannot read): that is
+    unknown, never "absent", and a caller that reads it as absent skips a
+    check it could not run."""
     if shutil.which("git") is None:
         return None
     try:
         argv = git_argv(root, *args)
-    except GitConfigError:  # noqa: DROP001 -- None when git is absent or fails, as documented
+        proc = subprocess.run(
+            argv,
+            cwd=root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+            env=child_env.build_child_env(),
+        )
+        if proc.returncode == 0:
+            return proc.stdout
+        failure = git_tree.GitFailedError(proc.returncode, proc.stderr)
+    except git_tree.GitFailedError as exc:
+        failure = exc
+    if _no_repository(root):
         return None
-    proc = subprocess.run(
-        argv,
-        cwd=root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=True,
-        env=child_env.build_child_env(),
-    )
-    return proc.stdout if proc.returncode == 0 else None
+    raise failure
 
 
 def updated_span(text):
@@ -230,17 +252,18 @@ def _frontmatter_updated(path):
 def modified_paths(root):
     """The root-relative paths whose index or working-tree copy differs from
     HEAD (untracked files excluded), or None when *root* is in no git work tree.
+    Raises git_tree.GitFailedError when a repository is there and git failed.
 
     Read through `git --no-optional-locks status`, which never rewrites
     .git/index; `git diff HEAD` refreshes and rewrites it. Porcelain names
     every path from the repository top, so the root's own prefix (`rev-parse
     --show-prefix`) is kept and stripped: a project below the top (`--root
     sub`) matches its own documents (measured)."""
-    prefix = _git(root, "rev-parse", "--show-prefix")
+    prefix = git_output(root, "rev-parse", "--show-prefix")
     if prefix is None:
         return None
     prefix = prefix.strip()
-    out = _git(
+    out = git_output(
         root,
         "status",
         "--porcelain=v1",
@@ -272,14 +295,16 @@ def collect(root):
     from HEAD. A document the gate's walk leaves out, a file under the declared
     `tests.cache_dir` or a `structure.excluded_trees` entry (scripts/changed_cache.py
     `left_out_trees`), has no record, since git lists a cache that is not ignored and the gate never judges it.
-    Returns None when there is no git repository to ask. Raises
+    Returns None when there is no git repository to ask, and raises
+    git_tree.GitFailedError when there is one and git failed (unknown, not
+    absent: a caller must not read it as "no git"). Raises
     config_loader.ConfigError when the manifest exists and cannot be read; the
     callers' main wrappers (review_docs, audit_project, restamp_docs) report it."""
-    listed = _git(root, "ls-files", "-z", "--", "*.md")
+    listed = git_output(root, "ls-files", "-z", "--", "*.md")
     if listed is None:
         return None
     tracked = [p for p in listed.split("\0") if p]
-    if _git(root, "rev-parse", "--verify", "-q", "HEAD") is None:
+    if git_tree.head_commit(root) is None:
         # Before the first commit every tracked file is a change being made.
         modified = set(tracked)
     else:
@@ -299,7 +324,7 @@ def collect(root):
         updated = _frontmatter_updated(full)
         if updated is None:
             continue
-        stamp = _git(root, "log", "-1", "--format=%as", "--", relpath)
+        stamp = git_output(root, "log", "-1", "--format=%as", "--", relpath)
         last_commit = stamp.strip() if stamp and stamp.strip() else None
         records.append((relpath, updated, last_commit, relpath in modified))
     return records
@@ -970,7 +995,15 @@ def _main(argv=None):
             "correct config/project.json `change_comments.phrases` and "
             "`doc_drift.history_paths`",
         )
-    records = collect(args.root)
+    try:
+        records = collect(args.root)
+    except git_tree.GitFailedError as exc:
+        return report(
+            ExitCode.USAGE,
+            "review_docs: git could not be read, so freshness is unknown (%s)" % exc,
+            config_loader.checkout_name(args.root),
+            "repair the repository (or mark the directory safe) and run again",
+        )
     if records is None:
         # Absent, not broken: no git, or not a repository. Say so, exit 0.
         print("review_docs: no git repository to compare against; freshness unverified")
