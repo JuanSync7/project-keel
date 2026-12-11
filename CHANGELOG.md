@@ -1433,6 +1433,7 @@ version rather than a bare commit:
   `@tailwindcss/typography`, and it parses the project's own stylesheets.
   `docs/guides/deterministic-checks.md` section 16 says how to accept a risk.
 
+- Durable doc reviews bind their cached rules to a SHA-256 digest of the style guide's current bytes and recheck its corpus and on-disk visibility on resume. A changed, unreadable or unserved `docs/guides/doc-style.md` raises `ResumeRefused`, naming the guide and checkpoint to remove, before cached rules reach a model. Practice refactors read their registry through `scripts/config_loader.py`: a missing, unreadable or malformed registry raises a configuration error instead of hashing as an unregistered practice, and the CLI reports CONFIG through `report` (USAGE for merge conflicts).
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
