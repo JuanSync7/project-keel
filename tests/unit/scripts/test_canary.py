@@ -597,3 +597,40 @@ def test_cleanup_external_output_preserved(root, tmp_path, monkeypatch):
         caught = exc
     assert sentinel.read_bytes() == b"sentinel"
     assert code == ExitCode.CONFIG, caught
+
+
+def test_a_run_name_that_is_a_link_to_the_scratch_root_is_refused_not_removed(
+    root, tmp_path
+):
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "kept-project").mkdir(parents=True)
+    kept = scratch / "kept-project" / "x"
+    kept.write_bytes(b"a failed project kept for reading")
+    (scratch / "all-fresh").symlink_to(".", target_is_directory=True)
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert (scratch / "all-fresh").is_symlink()
+    assert code == ExitCode.CONFIG
+
+
+@pytest.mark.parametrize("target", ["..", "../sibling"])
+def test_a_cleanup_entry_that_is_a_link_inside_the_scratch_root_is_refused_not_followed(
+    root, monkeypatch, target
+):
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "sibling").mkdir(parents=True)
+    kept = scratch / "sibling" / "x"
+    kept.write_bytes(b"a failed project kept for reading")
+    original = canary.snapshot_working_tree
+
+    def snapshot(template, scratch_dir, extra, **kwargs):
+        result = original(template, scratch_dir, extra, **kwargs)
+        (Path(scratch_dir) / "cache").symlink_to(target, target_is_directory=True)
+        return result
+
+    monkeypatch.setattr(canary, "snapshot_working_tree", snapshot)
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert code == ExitCode.CONFIG

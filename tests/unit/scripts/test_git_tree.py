@@ -91,6 +91,51 @@ def test_confined_path_refuses_unreadable_parent(tmp_path, monkeypatch):
     assert sentinel.read_bytes() == b"external sentinel\n"
 
 
+def test_confined_entry_keeps_the_leaf_lexical_and_resolves_its_parent(tmp_path):
+    root = tmp_path / "project"
+    (root / "actual").mkdir(parents=True)
+    (root / "actual/file").write_bytes(b"inside\n")
+    (root / "dirlink").symlink_to("actual", target_is_directory=True)
+    (root / "alias").symlink_to("actual/file")
+    got = git_tree.confined_entry(str(root), "dirlink/alias")
+    assert got == str(root / "actual" / "alias")
+    assert git_tree.confined_entry(str(root), "alias") == str(root / "alias")
+    assert git_tree.confined_entry(str(root), str(root / "alias")) == str(root / "alias")
+    assert git_tree.confined_entry(str(root), "missing/new") == str(root / "missing/new")
+
+
+@pytest.mark.parametrize("spelling", [".", "..", "", "actual/.", "actual/..", "root"])
+def test_confined_entry_refuses_the_boundary_and_a_leaf_that_names_no_entry(
+    tmp_path, spelling
+):
+    root = tmp_path / "project"
+    (root / "actual").mkdir(parents=True)
+    path = str(root) if spelling == "root" else spelling
+    with pytest.raises(git_tree.PathEscape):
+        git_tree.confined_entry(str(root), path)
+
+
+def test_confined_entry_refuses_a_parent_that_leaves_the_root(tmp_path):
+    root = tmp_path / "project"
+    root.mkdir()
+    (tmp_path / "outside").mkdir()
+    (root / "link").symlink_to(tmp_path / "outside", target_is_directory=True)
+    with pytest.raises(git_tree.PathEscape):
+        git_tree.confined_entry(str(root), "link/file")
+
+
+@pytest.mark.parametrize("target", [".", "actual", "actual/file", "missing"])
+def test_confined_entry_can_refuse_a_leaf_that_is_a_link(tmp_path, target):
+    root = tmp_path / "project"
+    (root / "actual").mkdir(parents=True)
+    (root / "actual/file").write_bytes(b"inside\n")
+    (root / "alias").symlink_to(target)
+    with pytest.raises(git_tree.PathEscape, match="link"):
+        git_tree.confined_entry(str(root), "alias", refuse_link=True)
+    assert git_tree.confined_entry(str(root), "alias") == str(root / "alias")
+    assert (root / "actual/file").read_bytes() == b"inside\n"
+
+
 def _git(repo, env, *argv):
     subprocess.run(
         ["git", *argv], cwd=str(repo), env=env, check=True, capture_output=True

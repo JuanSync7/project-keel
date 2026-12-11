@@ -1923,3 +1923,11 @@ def test_internal_parent_link_and_missing_target(tmp_path, linked):
         (root / "docs").symlink_to("actual", target_is_directory=True)
     ap._copy_entry(str(src), "docs/new.txt", str(root), [])
     assert (root / "docs/new.txt").read_bytes() == b"copied"
+
+
+def test_a_copy_destination_that_is_a_link_names_the_link_not_its_target(tmp_path):
+    root = tmp_path / "copy"
+    root.mkdir()
+    (root / "other.yml").write_text("other\n", encoding="utf-8")
+    (root / ap.ANSWERS).symlink_to("other.yml")
+    assert ap._copy_path(str(root), ap.ANSWERS) == str(root / ap.ANSWERS)

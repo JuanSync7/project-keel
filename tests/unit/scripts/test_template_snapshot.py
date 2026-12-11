@@ -227,3 +227,29 @@ def test_internal_parent_link_and_missing_target(
     result, skipped = ts.snapshot_working_tree(str(template), str(scratch), {})
     assert Path(result) == snap and not skipped
     assert (snap / "docs/kept.md").read_bytes() == b"committed\n"
+
+
+def test_a_tracked_link_replaced_by_a_file_replaces_the_link_not_its_target(
+    tmp_path, monkeypatch
+):
+    for name, value in hermetic_git.git_env_vars(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    repo = tmp_path / "linked"
+    repo.mkdir()
+    (repo / "target.txt").write_text("target\n", encoding="utf-8")
+    os.symlink("target.txt", str(repo / "alias"))
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    (repo / "alias").unlink()
+    (repo / "alias").write_text("now a file\n", encoding="utf-8")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    snap, _ = ts.snapshot_working_tree(
+        str(repo), str(scratch), ts.scratch_env(str(scratch), _DAY)
+    )
+    snap = Path(snap)
+    assert (snap / "target.txt").read_text(encoding="utf-8") == "target\n"
+    assert not (snap / "alias").is_symlink()
+    assert (snap / "alias").read_text(encoding="utf-8") == "now a file\n"
+    assert _git(snap, "status", "--porcelain=v1", "-uall") == ""
