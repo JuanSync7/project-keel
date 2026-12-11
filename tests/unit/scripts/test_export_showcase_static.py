@@ -7,6 +7,7 @@ summary: scripts/jobs/export_showcase_static.py writes the showcase API and the 
 
 import importlib
 import json
+import os
 import re
 import sys
 import types
@@ -185,16 +186,16 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
     link.symlink_to(real, target_is_directory=True)
     sentinel = outside / "overview.json"
     sentinel.write_bytes(b"external sentinel")
-    original = export.confined_path
+    original = export.confined_entry
 
-    def checked(boundary, path):
-        result = original(boundary, path)
+    def checked(boundary, path, **kwargs):
+        result = original(boundary, path, **kwargs)
         if path.endswith("llms-full.txt"):
             link.unlink()
             link.symlink_to(outside, target_is_directory=True)
         return result
 
-    monkeypatch.setattr(export, "confined_path", checked)
+    monkeypatch.setattr(export, "confined_entry", checked)
     assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) == ExitCode.OK
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / "overview.json").is_file()
@@ -289,3 +290,38 @@ def test_a_project_without_the_showcase_domain_skips_and_says_so(own_backend, ca
     assert rc is ExitCode.OK
     err = capsys.readouterr().err
     assert "skipped" in err and "backend.showcase" in err, err
+
+
+@pytest.mark.parametrize("name", ["api/overview.json", "llms.txt"])
+def test_a_write_that_fails_leaves_the_earlier_output_whole(
+    tmp_path, monkeypatch, name
+):
+    _project(tmp_path)
+    assert export.main(["--root", str(tmp_path), "--out-dir", "site"]) == ExitCode.OK
+    earlier = tmp_path / "site" / name
+    earlier.write_bytes(b"the earlier output\n")
+
+    def full(_fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    try:
+        code = export.main(["--root", str(tmp_path), "--out-dir", "site"])
+    except OSError:
+        code = None
+    assert code != ExitCode.OK
+    assert earlier.read_bytes() == b"the earlier output\n"
+    assert not list((tmp_path / "site").rglob(".atomic-*"))
+
+
+def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path,
+):
+    _project(tmp_path)
+    kept = tmp_path / "kept.json"
+    kept.write_bytes(b"a file of the project that a link names")
+    (tmp_path / "site" / "api").mkdir(parents=True)
+    (tmp_path / "site" / "api" / "overview.json").symlink_to("../../kept.json")
+    result = export.main(["--root", str(tmp_path), "--out-dir", "site"])
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert result == ExitCode.USAGE

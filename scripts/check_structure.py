@@ -207,6 +207,7 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 # Mypy cannot resolve the runtime scripts/ path used by hook sibling imports.
+import atomic_write  # noqa: E402
 import bounded_match  # type: ignore[import-not-found]  # noqa: E402
 import changed_cache  # noqa: E402
 import child_env  # noqa: E402
@@ -6263,17 +6264,30 @@ def _write_sites(tree):
 
     Exact by construction: a call counts only when the thing being called is
     resolvable to a writing API -- builtin `open` in a mutating mode, a call on
-    the `os`/`shutil` module, or a method on a literal `Path(...)`. An
+    the `os`/`shutil` module, a method on a literal `Path(...)`, or a public
+    atomic_write writer imported without an alias. An
     unresolvable receiver counts as nothing, which is the deliberate trade: this
-    UNDER-reports (a write behind `subprocess`, or through an aliased import) and
+    UNDER-reports (a write behind `subprocess`, or through other aliased imports) and
     never over-reports, because a gate that fires on correct code is a gate that
     gets turned off.
+    Atomic writer names come from atomic_write.__all__. Aliased or wildcard
+    imports of that API raise ValueError: their spelling is outside this
+    detector's closed grammar and must be reported as cannot-judge.
     """
+    atomic_calls = _atomic_writer_calls(tree)
     sites = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
+        callee = ""
+        if isinstance(func, ast.Name):
+            callee = func.id
+        elif isinstance(func, ast.Attribute):
+            callee = _call_base(func) + "." + func.attr
+        if callee in atomic_calls:
+            sites.append((node.lineno, atomic_calls[callee]))
+            continue
         if isinstance(func, ast.Name) and func.id == "open":
             mode, given = "", False
             if len(node.args) > 1:
@@ -6310,6 +6324,51 @@ def _write_sites(tree):
             sites.append((node.lineno, "Path().%s" % func.attr))
     sites.sort()
     return sites
+
+
+def _atomic_writer_calls(tree):
+    """Map supported imported writer spellings to their public API names.
+
+    Refuse aliases and wildcard imports rather than following bindings. This
+    is a closed import grammar, not an analysis of assignments or call flow.
+    """
+    calls = {}
+    writers = atomic_write.__all__
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imports = [
+                (a, a.name, True)
+                for a in node.names
+                if a.name in ("atomic_write", "scripts.atomic_write")
+            ]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            if node.module in ("atomic_write", "scripts.atomic_write"):
+                imports = [
+                    (a, a.name, False)
+                    for a in node.names
+                    if a.name in writers or a.name == "*"
+                ]
+            elif node.module == "scripts":
+                imports = [
+                    (a, a.name, True) for a in node.names if a.name == "atomic_write"
+                ]
+            else:
+                continue
+        else:
+            continue
+        for alias, spelling, module in imports:
+            if alias.asname or spelling == "*":
+                raise ValueError(
+                    "%d: cannot judge atomic_write writer imports with an alias "
+                    "or wildcard -- import the public name without `as` or `*`"
+                    % node.lineno
+                )
+            if module:
+                for name in writers:
+                    calls[spelling + "." + name] = "atomic_write." + name
+            else:
+                calls[spelling] = "atomic_write." + spelling
+    return calls
 
 
 def _declaration_findings(relpath, meta, sites, mechanism_reason, policy):
@@ -6419,8 +6478,13 @@ def _effect_declaration_findings(
         doc = ast.get_docstring(parsed)
         if not doc:
             continue
+        try:
+            sites = _write_sites(parsed)
+        except ValueError as exc:
+            errs.append("%s:%s" % (relpath, exc))
+            continue
         e_, w_ = _declaration_findings(
-            relpath, _module_meta(doc, policy), _write_sites(parsed), reason, policy
+            relpath, _module_meta(doc, policy), sites, reason, policy
         )
         errs += e_
         warns_ += w_

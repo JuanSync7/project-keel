@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 import config_loader  # noqa: E402
 import optional_import  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 # These are the only two environment gaps the check recognises: one of these
 # third-party modules is absent (the import system proves it; the adapter's
@@ -114,7 +114,7 @@ def main(argv=None) -> int:
         )
     try:
         boundary = os.path.dirname(opts.out) if os.path.isabs(opts.out) else _ROOT
-        path = confined_path(boundary, opts.out)
+        path = confined_entry(boundary, opts.out, refuse_link=True)
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,

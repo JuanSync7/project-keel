@@ -4,7 +4,7 @@ title: canary — each configured answer set rendered fresh and as an update, th
 kind: script
 layer: n/a
 summary: Answers "does a project keel generates today pass its own gate, and does one generated from the last release still pass after `copier update`?" for each config/project.json `canary.answer_sets` set, before a release is pushed. A set key that is not a question copier.yml asks is refused with CONFIG before anything renders, because copier would ignore it and render the default. The update path needs the previous release first: the newest dated `## [X.Y.Z] — YYYY-MM-DD` heading of CHANGELOG.md whose tag (`vX.Y.Z`, else `X.Y.Z`) exists and is a strict ancestor of HEAD, so a run on the release commit updates from the release before; with none it refuses with USAGE before anything renders, and `--path fresh` needs no tag. The checkout as it stands, uncommitted edits included, is snapshotted once with scripts/template_snapshot.py into `<canary.scratch_root>/<run-id>/template`; each set and path then renders into `<run-id>/<set>-<path>` in a pool of `canary.workers`, every future waited on and no set skipped after a red one. The fresh path is `copier copy --vcs-ref HEAD` and a commit; the update path is `copier copy --vcs-ref <tag>`, a commit, `copier update --data-file <the set> --vcs-ref HEAD --conflict inline`, the set given again so a question the tag did not ask takes the set's answer, which fails the step `update` when git lists an unmerged path or a file holds a conflict hunk (scripts/jobs/conflict_guard.py `has_conflict`), and a commit. Both then run `make fe-install` and `make fe-browsers`, which exit 0 when the project's Makefile `FE_APPS` names no frontend app, `make secrets-install`, which records the pinned secret scanner the history scan in verify needs, then `make verify`, each step killed past `canary.step_timeout_minutes`. Each set and path prints `<set> <path> <last step reached> <pass|fail> <log> <elapsed>s`; a passing project is deleted and a failing one kept and named on stderr, with its log beside it. The scratch root is refused (CONFIG) under the system temporary directory, and inside the checkout unless git ignores it and tracks nothing in it. `--set NAME` (repeatable) and `--path` choose the work, so the farm can run one job per set. Every child runs with `child_env.build_child_env(extra=...)` and the hermetic git `template_snapshot.scratch_env` writes. A refusal hides an answer-set name, an answer key, the scratch root, or git's error text that holds an `@` (scripts/config_loader.py `shown`), and an answer-set name ending in a newline is not a plain name. Keel-only: copier.yml excludes it, and a generated project's `make canary` is a stub naming the template checkout.
-Run paths and answer-set-derived outputs are confined to canary.scratch_root before any run is replaced. Checks judge paths at call time; a link swapped before the write is not caught.
+Run paths and answer-set-derived outputs are confined to canary.scratch_root before any run is replaced; the run directory and the three entries removed after a pass (template, cache, tmp) must not be links, because a removal acts on the entry and not on what a link reaches (CONFIG). A refused unmerged-listing output after the update also exits CONFIG. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_canary.py
@@ -40,7 +40,7 @@ import conflict_guard  # noqa: E402
 import run_date  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
 from template_snapshot import (  # noqa: E402
     SnapshotError,
     scratch_env,
@@ -267,8 +267,13 @@ class _Pair(object):
         self.snap, self.answers, self.tag = snap, answers, tag
         self.tools, self.lock = tools, lock
         self.boundary = boundary
-        self.dest = confined_path(boundary, os.path.join(run, "%s-%s" % (name, path)))
-        self.log = confined_path(boundary, self.dest + ".log")
+        # The entries this run opens, appends to or removes, not what a link
+        # there reaches: a link planted in the run would otherwise lead a
+        # passing run to remove, or a log to be written into, another project.
+        self.dest = confined_entry(
+            boundary, os.path.join(run, "%s-%s" % (name, path)), refuse_link=True
+        )
+        self.log = confined_entry(boundary, self.dest + ".log", refuse_link=True)
         self.step = None
 
     def _call(self, tool, step, args, cwd):
@@ -333,7 +338,9 @@ class _Pair(object):
         )
         if not ok:
             return False
-        unmerged = confined_path(self.boundary, self.dest + ".unmerged")
+        unmerged = confined_entry(
+            self.boundary, self.dest + ".unmerged", refuse_link=True
+        )
         with open(unmerged, "w", encoding="utf-8"):
             pass
         status, _ = self.tools.git(["ls-files", "-u", "-z"], self.dest, unmerged)
@@ -378,6 +385,8 @@ class _Pair(object):
         passed = False
         try:
             passed = self.steps()
+        except PathEscape:
+            raise
         except Exception:  # noqa: BLE001 — any raise fails this pair, traceback logged
             with open(self.log, "a", encoding="utf-8") as fh:
                 fh.write(
@@ -560,12 +569,20 @@ def main(argv=None, runner=None):
         )
     run_id = "%s-%s" % ("+".join(chosen) if args.sets else "all", args.path)
     try:
-        run = confined_path(scratch, run_id)
+        # The entry that is removed below, not the directory a link there
+        # reaches: a run name that is a link to the scratch root would have
+        # removed every kept project with it.
+        run = confined_entry(scratch, run_id, refuse_link=True)
         for name in ("template", "cache", "tmp", "gitconfig", "copier-settings.yml"):
             confined_path(scratch, os.path.join(run, name))
         outputs = {}
         for name in chosen:
-            outputs[name] = confined_path(scratch, os.path.join(run, "%s.yml" % name))
+            # The entry the run writes, kept as spelled: the previous run
+            # directory is removed below, so a destination saved as what a link
+            # there reaches would be written after the link is gone.
+            outputs[name] = confined_entry(
+                scratch, os.path.join(run, "%s.yml" % name), refuse_link=True
+            )
             for path in paths:
                 dest = os.path.join(run, "%s-%s" % (name, path))
                 for target in (dest, dest + ".log", dest + ".unmerged"):
@@ -613,18 +630,38 @@ def main(argv=None, runner=None):
         _say(lock, "not rendered: %s (%s)" % (item["item"], item["reason"]))
 
     pairs = []
-    for name in chosen:
-        answers = outputs[name]
-        # JSON is YAML, so copier reads the answers with no YAML writer here.
-        with open(answers, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(sets[name], sort_keys=True) + "\n")
-        pairs.extend(
-            _Pair(name, path, run, snap, answers, tag, tools, lock, scratch)
-            for path in paths
+    try:
+        for name in chosen:
+            answers = outputs[name]
+            # JSON is YAML, so copier reads the answers with no YAML writer here.
+            with open(answers, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(sets[name], sort_keys=True) + "\n")
+            pairs.extend(
+                _Pair(name, path, run, snap, answers, tag, tools, lock, scratch)
+                for path in paths
+            )
+    except PathEscape as exc:
+        return report(
+            ExitCode.CONFIG,
+            "a canary run path is a link or escapes its scratch root",
+            config_loader.shown(str(exc), bare=True),
+            "remove the link from the run directory, or keep run entries inside "
+            "canary.scratch_root",
         )
-    with concurrent.futures.ThreadPoolExecutor(max_workers=settings["workers"]) as pool:
-        futures = [pool.submit(pair) for pair in pairs]
-        results = [future.result() for future in futures]
+    try:
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=settings["workers"]
+        ) as pool:
+            futures = [pool.submit(pair) for pair in pairs]
+            results = [future.result() for future in futures]
+    except PathEscape as exc:
+        return report(
+            ExitCode.CONFIG,
+            "a canary output path is refused",
+            config_loader.shown(str(exc), bare=True),
+            "remove the link from the run directory and keep outputs inside "
+            "canary.scratch_root",
+        )
 
     for res in results:
         print(
@@ -648,7 +685,7 @@ def main(argv=None, runner=None):
         )
     try:
         cleanup = [
-            confined_path(scratch, os.path.join(run, left))
+            confined_entry(scratch, os.path.join(run, left), refuse_link=True)
             for left in ("template", "cache", "tmp")
         ]
     except PathEscape as exc:

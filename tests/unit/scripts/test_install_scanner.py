@@ -567,3 +567,23 @@ def test_install_uses_resolved_destinations(project, monkeypatch):
     assert project.run() == ExitCode.OK
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / _CFG["rev"] / _NAME).is_file()
+
+
+@pytest.mark.parametrize("destination", ["program", "archive"])
+def test_a_destination_that_is_a_link_to_a_file_of_the_install_root_is_refused(
+    project, destination
+):
+    project.publish()
+    kept = project.tools / "kept.bin"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"a file of the project that a link names")
+    folder = project.program().parent
+    folder.mkdir(parents=True)
+    name = (
+        project.program().name if destination == "program" else "scanner_testos.tar.gz"
+    )
+    (folder / name).symlink_to(kept)
+    result = project.run()
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert result == ExitCode.CONFIG
+    assert not (project.root / _RECORD).exists()

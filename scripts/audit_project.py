@@ -40,7 +40,7 @@ import restamp_docs  # noqa: E402
 import review_docs  # noqa: E402
 import template_snapshot  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 # The template checkout whose gates judge DEST: the one this file ships in.
 TEMPLATE = os.path.dirname(_SCRIPTS)
@@ -894,9 +894,11 @@ def _dest_paths(dest):
 
 
 def _copy_path(root, rel):
-    """Return a confined copy destination, or raise AuditError."""
+    """Return a confined copy destination, or raise AuditError. The last
+    component is kept as spelled, so a removal or a write acts on the entry the
+    copy holds and not on what a link there reaches."""
     try:
-        return confined_path(root, rel)
+        return confined_entry(root, rel)
     except PathEscape as exc:
         raise AuditError(str(exc)) from exc
 

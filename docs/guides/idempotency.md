@@ -94,8 +94,14 @@ refused with the id spelling to write.
 exists, its values are in the closed sets, and its proof resolves. It does not
 read the proof. The detector is exact — it resolves the base of every call, so
 `text.replace(...)` is not `os.replace(...)` — but it is exact by
-under-reporting: a write behind `subprocess`, or through an aliased import, is
-invisible to it. A module that declares `effect: writes` with no write the check
+under-reporting: a write behind `subprocess`, or through an aliased import of
+another API, is invisible to it. Calls to the writer names exported by
+`scripts/atomic_write.py` `__all__` count as visible writes after an unaliased
+`from scripts.atomic_write import NAME`, `from atomic_write import NAME`,
+`import scripts.atomic_write`, `import atomic_write` or
+`from scripts import atomic_write`. An alias or wildcard import of that writer
+API is a cannot-judge error; the detector does not follow assignments or call
+flow. A module that declares `effect: writes` with no write the check
 can see gets a WARN that reads *unverified*, never a silent pass and never an
 error, because the honest declaration must not be the one that fails the build.
 

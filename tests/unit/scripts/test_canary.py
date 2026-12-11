@@ -597,3 +597,126 @@ def test_cleanup_external_output_preserved(root, tmp_path, monkeypatch):
         caught = exc
     assert sentinel.read_bytes() == b"sentinel"
     assert code == ExitCode.CONFIG, caught
+
+
+def test_a_run_name_that_is_a_link_to_the_scratch_root_is_refused_not_removed(
+    root, tmp_path
+):
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "kept-project").mkdir(parents=True)
+    kept = scratch / "kept-project" / "x"
+    kept.write_bytes(b"a failed project kept for reading")
+    (scratch / "all-fresh").symlink_to(".", target_is_directory=True)
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert (scratch / "all-fresh").is_symlink()
+    assert code == ExitCode.CONFIG
+
+
+@pytest.mark.parametrize("target", ["..", "../sibling"])
+def test_a_cleanup_entry_that_is_a_link_inside_the_scratch_root_is_refused_not_followed(
+    root, monkeypatch, target
+):
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "sibling").mkdir(parents=True)
+    kept = scratch / "sibling" / "x"
+    kept.write_bytes(b"a failed project kept for reading")
+    original = canary.snapshot_working_tree
+
+    def snapshot(template, scratch_dir, extra, **kwargs):
+        result = original(template, scratch_dir, extra, **kwargs)
+        (Path(scratch_dir) / "cache").symlink_to(target, target_is_directory=True)
+        return result
+
+    monkeypatch.setattr(canary, "snapshot_working_tree", snapshot)
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert code == ExitCode.CONFIG
+
+
+def test_an_answers_output_that_is_a_link_to_a_sibling_project_is_refused_not_truncated(
+    root, capsys
+):
+    """The old run directory is removed before the answers file is written, so a
+    destination saved as the link's resolved target would be opened for writing
+    after the link is gone: it must be the entry the run owns, and a link there
+    is refused."""
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "all-fresh").mkdir(parents=True)
+    (scratch / "kept-project").mkdir()
+    kept = scratch / "kept-project" / "answers.yml"
+    kept.write_bytes(b"a failed project kept for reading")
+    (scratch / "all-fresh" / "alpha.yml").symlink_to("../kept-project/answers.yml")
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    err = capsys.readouterr().err
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert code == ExitCode.CONFIG
+    assert "alpha.yml" in err
+
+
+def _plant_during_snapshot(monkeypatch, entry, target, directory):
+    """A link at *entry* of the run directory that appears after the run
+    directory was recreated, as the snapshot step could leave one."""
+    original = canary.snapshot_working_tree
+
+    def snapshot(template, scratch, extra, **kwargs):
+        result = original(template, scratch, extra, **kwargs)
+        (Path(scratch) / entry).symlink_to(target, target_is_directory=directory)
+        return result
+
+    monkeypatch.setattr(canary, "snapshot_working_tree", snapshot)
+
+
+@pytest.mark.parametrize("entry", ["alpha-fresh", "alpha-fresh.log"])
+def test_a_project_or_log_entry_that_is_a_link_to_a_sibling_is_refused_not_acted_on(
+    root, monkeypatch, capsys, entry
+):
+    """The project of a passing run is removed whole and its log is appended
+    to: both must be the entry the run owns, not what a link there reaches."""
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "kept-project").mkdir(parents=True)
+    kept = scratch / "kept-project" / "x"
+    kept.write_bytes(b"a failed project kept for reading")
+    directory = entry == "alpha-fresh"
+    _plant_during_snapshot(
+        monkeypatch,
+        entry,
+        "../kept-project" if directory else "../kept-project/x",
+        directory,
+    )
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    err = capsys.readouterr().err
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert (scratch / "kept-project").is_dir()
+    assert code == ExitCode.CONFIG
+    assert entry in err
+
+
+def test_the_unmerged_listing_that_is_a_link_to_a_sibling_is_not_truncated(
+    root, capsys
+):
+    _config(root)
+    scratch = root / ".canary"
+    (scratch / "kept-project").mkdir(parents=True)
+    kept = scratch / "kept-project" / "x"
+    kept.write_bytes(b"a failed project kept for reading")
+
+    class Planting(FakeTool):
+        def __call__(self, args, cwd, log):
+            status, where = FakeTool.__call__(self, args, cwd, log)
+            if args[0] == "copy" and os.path.basename(args[-1]) == "alpha-update":
+                (scratch / "all-update" / "alpha-update.unmerged").symlink_to(
+                    "../kept-project/x"
+                )
+            return status, where
+
+    code = canary.main(["--path", "update"], runner=_runner(copier=Planting()))
+    caught = capsys.readouterr()
+    assert kept.read_bytes() == b"a failed project kept for reading"
+    assert code == ExitCode.CONFIG, caught
+    assert "canary" in caught.err and "unmerged" in caught.err
+    assert "Traceback" not in caught.err

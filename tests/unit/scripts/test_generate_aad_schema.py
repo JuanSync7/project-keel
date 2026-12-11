@@ -203,3 +203,16 @@ def test_internal_parent_link_and_missing_target(tmp_path, monkeypatch):
     monkeypatch.setattr(gas, "_schema", lambda: {"title": "fresh"})
     assert gas.main(["--out", "link/new/s.json"]) == 0
     assert (tmp_path / "actual/new/s.json").is_file()
+
+
+def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path, monkeypatch
+):
+    kept = tmp_path / "kept.json"
+    kept.write_bytes(b"a file of the project that a link names")
+    (tmp_path / "s.json").symlink_to("kept.json")
+    monkeypatch.setattr(gas, "_ROOT", str(tmp_path))
+    monkeypatch.setattr(gas, "_schema", lambda: {"title": "fresh"})
+    code = gas.main(["--out", "s.json"])
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert code == 2

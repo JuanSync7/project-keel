@@ -85,3 +85,17 @@ def test_readers_see_only_complete_replacements(tmp_path, monkeypatch, interrupt
         assert json.loads(path.read_text("utf-8"))["nodes"][0]["links"][0]["to"] == "b"
     assert len(seen) == 1
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_corpus_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "project"
+    root.mkdir()
+    kept = root / "kept.json"
+    kept.write_bytes(b'{"nodes": []}')
+    (root / "corpus.json").symlink_to("kept.json")
+    monkeypatch.setattr(job, "ROOT", str(root))
+    rc = job.main(["--corpus", "corpus.json"])
+    assert kept.read_bytes() == b'{"nodes": []}'
+    assert rc == ExitCode.USAGE

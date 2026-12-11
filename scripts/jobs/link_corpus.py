@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 DEFAULT_CORPUS = os.path.join("wiki", "corpus.json")
 
@@ -97,7 +97,7 @@ def main(argv=None) -> int:
     )
     try:
         boundary = os.path.dirname(path) if os.path.isabs(args.corpus) else ROOT
-        path = confined_path(boundary, path)
+        path = confined_entry(boundary, path, refuse_link=True)
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,

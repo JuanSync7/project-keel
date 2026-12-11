@@ -272,3 +272,17 @@ def test_a_project_without_the_showcase_domain_skips_and_says_so(own_backend, ca
     assert rc is ExitCode.OK
     err = capsys.readouterr().err
     assert "skipped" in err and "backend.showcase" in err, err
+
+
+def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path,
+):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text("{}", encoding="utf-8")
+    kept = tmp_path / "kept.txt"
+    kept.write_bytes(b"a file of the project that a link names")
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "llms.txt").symlink_to("../kept.txt")
+    rc = llms.main(["--root", str(tmp_path), "--out-dir", "site"])
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert rc == ExitCode.USAGE

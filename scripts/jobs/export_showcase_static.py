@@ -3,7 +3,7 @@
 title: Export showcase static job
 kind: script
 layer: n/a
-summary: Deterministic: snapshot the showcase API + agent front door to static files so the frontend runs with no backend (static hosting, e.g. GitHub Pages). Before any mutation, confined_path checks every output: configured outputs must resolve inside --root (CONFIG on refusal), as must relative --out-dir paths (USAGE on refusal); an explicit absolute --out-dir authorizes its own output root. Internal links and missing targets remain usable. A link swapped after a check is not caught.
+summary: Deterministic: snapshot the showcase API + agent front door to static files so the frontend runs with no backend (static hosting, e.g. GitHub Pages). Before any mutation, confined_entry checks every output: configured outputs must resolve inside --root (CONFIG on refusal), as must relative --out-dir paths (USAGE on refusal); an explicit absolute --out-dir authorizes its own output root. Internal parent links and missing targets remain usable; a link as an output itself is refused with the same exit. Each output is published through scripts/atomic_write.py, so a failed write leaves the earlier file whole. A link swapped after a check is not caught.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -30,8 +30,9 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import config_loader  # noqa: E402
 import optional_import  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 # The showcase domain is product-specific: a project that left it out (or has no
 # backend package) lacks exactly these modules. An ImportError raised by anything
@@ -60,10 +61,8 @@ def _declared_frontend_public(root: str) -> str | None:
 
 
 def _write_json(path: str, obj: object) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
-        fh.write("\n")
+    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n"
+    write_if_changed(path, text)
 
 
 def main(argv=None) -> int:
@@ -156,7 +155,9 @@ def main(argv=None) -> int:
         )
     ] + [os.path.join(out, name) for name in ("llms.txt", "llms-full.txt")]
     try:
-        destinations = {path: confined_path(boundary, path) for path in outputs}
+        destinations = {
+            path: confined_entry(boundary, path, refuse_link=True) for path in outputs
+        }
     except PathEscape as exc:
         return report(
             ExitCode.USAGE if args.out_dir else ExitCode.CONFIG,
@@ -232,9 +233,7 @@ def main(argv=None) -> int:
         ("llms-full.txt", sc.llms_full()),
     ):
         p = destinations[os.path.join(out, name)]
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        write_if_changed(p, text)
 
     rel = os.path.relpath(out, args.root)
     print(
