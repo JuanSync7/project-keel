@@ -742,6 +742,35 @@ def test_a_bare_repository_is_GitFailedError_never_NoGitError(tmp_path, monkeypa
     assert not isinstance(caught.value, git_tree.NoGitError)
 
 
+@pytest.mark.parametrize("status", [0, 128])
+def test_repository_kind_checks_a_nested_bare_root_before_its_ancestor(
+    tmp_path, monkeypatch, status
+):
+    (tmp_path / ".git").mkdir()
+    bare = tmp_path / "nested.git"
+    bare.mkdir()
+    (bare / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (bare / "objects").mkdir()
+    (bare / "refs").mkdir()
+    monkeypatch.setattr(
+        git_tree,
+        "_run",
+        lambda *a, **k: subprocess.CompletedProcess(
+            [],
+            status,
+            b"true\n" if status == 0 else b"",
+            b"bad config" if status else b"",
+        ),
+    )
+    if status:
+        with pytest.raises(git_tree.GitFailedError):
+            git_tree.repository_kind(str(bare), {})
+    else:
+        assert git_tree.repository_kind(str(bare), {}) == git_tree.BARE
+    (bare / ".git").mkdir()
+    assert git_tree.repository_kind(str(bare), {}) == git_tree.WORK_TREE
+
+
 def test_the_gate_runner_re_exports_both_git_errors():
     assert rmt.GitFailedError is git_tree.GitFailedError
     for name in ("GitFailedError", "NoGitError", "inside_a_repository"):
