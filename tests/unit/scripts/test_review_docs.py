@@ -855,6 +855,22 @@ def test_modified_paths_is_none_outside_a_repository(tmp_path):
     assert review_docs.modified_paths(str(tmp_path)) is None
 
 
+def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch):
+    """`git log` exits 128 before the first commit; that is "never committed",
+    not an unreadable repository."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    top = tmp_path / "fresh"
+    top.mkdir()
+    (top / "a.md").write_text(_DOC % ("a", "a"), encoding="utf-8")
+    _git(top, "init", "-q")
+    _git(top, "add", "-A")
+    records = review_docs.collect(str(top))
+    assert [(r[0], r[2], r[3]) for r in records] == [("a.md", None, True)]
+
+
 def test_collect_is_none_outside_a_repository(tmp_path):
     assert review_docs.collect(str(tmp_path)) is None
 

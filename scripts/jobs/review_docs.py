@@ -304,7 +304,8 @@ def collect(root):
     if listed is None:
         return None
     tracked = [p for p in listed.split("\0") if p]
-    if git_tree.head_commit(root) is None:
+    unborn = git_tree.head_commit(root) is None
+    if unborn:
         # Before the first commit every tracked file is a change being made.
         modified = set(tracked)
     else:
@@ -324,7 +325,12 @@ def collect(root):
         updated = _frontmatter_updated(full)
         if updated is None:
             continue
-        stamp = git_output(root, "log", "-1", "--format=%as", "--", relpath)
+        # `git log` fails with no commit to walk: that is "never committed".
+        stamp = (
+            None
+            if unborn
+            else git_output(root, "log", "-1", "--format=%as", "--", relpath)
+        )
         last_commit = stamp.strip() if stamp and stamp.strip() else None
         records.append((relpath, updated, last_commit, relpath in modified))
     return records
