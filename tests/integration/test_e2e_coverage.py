@@ -1474,6 +1474,83 @@ def _app_root(tmp_path, apps, files, enabled=()):
     return root
 
 
+@pytest.mark.parametrize("startup", ["event", "lifespan"])
+@pytest.mark.parametrize("registration", ["direct", "router"])
+def test_a_route_registered_at_startup_without_a_scenario_is_reported(
+    tmp_path, startup, registration
+):
+    optional_deps.importorskip("fastapi", extra="transport")
+    source = (
+        "from contextlib import asynccontextmanager\n"
+        "from fastapi import FastAPI, APIRouter\n\n"
+        "def late() -> dict:\n    return {}\n\n"
+        "router = APIRouter()\nrouter.add_api_route('/late', late)\n\n"
+    )
+    register = (
+        "app.add_api_route('/late', late)"
+        if registration == "direct"
+        else "app.include_router(router)"
+    )
+    if startup == "event":
+        source += (
+            "app = FastAPI()\n@app.on_event('startup')\n"
+            "async def start():\n    %s\n" % register
+        )
+    else:
+        source += (
+            "@asynccontextmanager\nasync def lifespan(app):\n"
+            "    %s\n    yield\n\napp = FastAPI(lifespan=lifespan)\n" % register
+        )
+    source += "\n@app.get('/early')\ndef early() -> dict:\n    return {}\n"
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": source})
+    endpoints = derive_endpoints(root, "second")
+    assert endpoints == {"second GET /early", "second GET /late"}
+    got = findings(
+        endpoints, {"second GET /early": ["test_early.py:1"]}, {}, {"second"}
+    )
+    assert len(got) == 1 and "`second GET /late`" in got[0], got
+
+
+@pytest.mark.parametrize("startup", ["event", "lifespan"])
+def test_a_declared_app_whose_lifespan_fails_is_red(tmp_path, startup):
+    optional_deps.importorskip("fastapi", extra="transport")
+    source = _APP_FASTAPI
+    if startup == "event":
+        source += (
+            "\n@app.on_event('startup')\nasync def start():\n"
+            "    raise RuntimeError('startup refused')\n"
+        )
+    else:
+        source += (
+            "\nfrom contextlib import asynccontextmanager\n"
+            "@asynccontextmanager\nasync def lifespan(app):\n"
+            "    raise RuntimeError('startup refused')\n    yield\n"
+            "app.router.lifespan_context = lifespan\n"
+        )
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": source})
+    with pytest.raises(GateError, match="(?s)second.*startup refused"):
+        derive_endpoints(root, "second")
+
+
+@pytest.mark.parametrize("path", ["/files/{name:path}", "/items/{id:int}"])
+@pytest.mark.parametrize("included", [False, True])
+def test_converter_routes_match_their_openapi_paths(tmp_path, path, included):
+    optional_deps.importorskip("fastapi", extra="transport")
+    source = (
+        "from fastapi import FastAPI, APIRouter\napp = FastAPI()\n"
+        "router = APIRouter()\n"
+        "@%s.get(%r)\ndef item() -> dict:\n    return {}\n"
+        % ("router" if included else "app", path)
+    )
+    if included:
+        source += "app.include_router(router, prefix='/v1')\n"
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": source})
+    expected = "/files/{name}" if "name" in path else "/items/{id}"
+    assert derive_endpoints(root, "second") == {
+        "second GET " + ("/v1" if included else "") + expected
+    }
+
+
 def test_a_declared_apps_routes_are_derived_under_its_own_name(tmp_path):
     optional_deps.importorskip("fastapi", extra="transport")
     root = _app_root(
