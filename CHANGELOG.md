@@ -1252,6 +1252,11 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- Requirement field tests assert the parsed results so generated projects pass
+  the assertion-quality gate. Copier's unnamed-requirement fixture includes
+  Status, EARS and Rationale lines so it tests an uncovered unit (`fail`),
+  while a separate command test pins missing fields to `refused`. The audit's
+  pre-field-project arrival pin includes the three field vocabulary keys.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
