@@ -1241,6 +1241,13 @@ version rather than a bare commit:
   `WRITE_GUARD` replace it and a `[write]` target ran under CI or a gate run.
   It is now defined with `override`. A project that defines its own guard
   should do the same.
+- **Gate interpreter probes follow admission and snapshotting.** Refused
+  targets run no caller-named interpreter. The probe shares make's session
+  supervisor, with bounded output and cleanup on interruption or timeout;
+  leaked descendants fail identification. The unchanged-tree check includes
+  probe changes even when make never starts. Interpreter usage guidance lives
+  in the development-loop guide; the accepted effect-label ADR retains its
+  decision text.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
