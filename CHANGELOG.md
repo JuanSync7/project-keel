@@ -955,6 +955,18 @@ version rather than a bare commit:
   the hunk if you edited that block) and brings the shipped
   `docs/specs/example-feature.md` if you did not edit it; a requirement of
   your own is edited by hand. docs/specs/README.md gives the grammar.
+- BREAKING: a heading in a `kind: spec` document is an ATX heading only
+  (`## REQ-0001 Title`), and `make trace` exits 2, naming the file and line,
+  for a line of only `=` or only `-` (up to three spaces of indent) directly
+  under a text line, because a renderer reads it as a heading underline or as a
+  break and the gate cannot tell which. A heading written as text with `---`
+  or `===` under it, and a break glued to the line above it, are both refused.
+  Hand step: rewrite each underlined heading in your `docs/specs/*.md` as
+  `## Title` (`#` for a `===` underline), and put a blank line before a
+  `---` that is a break. A `kind` other than `spec` is not held to this. A
+  missing or mistyped `traceability.statuses`, `traceability.ears_patterns` or
+  `traceability.ears_modal` now exits 14 (a config fault, with the loader's
+  line) instead of 2. docs/specs/README.md gives the grammar.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
