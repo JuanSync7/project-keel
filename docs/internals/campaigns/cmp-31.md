@@ -29,7 +29,7 @@ Will not do in CMP-31: judge a rule by a heuristic that is noisy on real code, b
 | CMP-31.S2 | Check O requires two module header fields where the owner accepted seven (issue #41, KEEL-CODE-5). The check, its schema and the headers move to the seven, and the runner judges them on a repository that is not keel's. | proposed, waits on the owner |
 | CMP-31.S3 | No check holds Google-style docstrings: ruff `D` is not selected and no tool reads an `Args:` section. Turn on ruff `D` with the Google convention and a docstring-section checker, with a ceiling that shrinks. | proposed, waits on the owner |
 | CMP-31.S4 | Keel teaches sentence-style log messages and holds no copy of the vault's logging standard. Keel adopts it as a consumer: a synced kernel with a pin, and the conformance check in `make verify`. | proposed, waits on the owner |
-| CMP-31.S5 | The vault's other checks (exit codes, config lines, changelog, make entry point, lint baseline) do not run on a repository without keel's config. Each is lifted behind the S1 runner, one per pull request. | proposed, waits on the owner |
+| CMP-31.S5 | The vault's first other check that does not run on a repository without keel's config, the exit-code check, is lifted behind the S1 runner. The config-line, changelog, make-entry-point and lint-baseline checks are separate capabilities: each becomes its own slice row, delivered as one commit under CONVENTIONS §20, when the owner rules on this one. | proposed, waits on the owner |
 
 ### Done-condition
 
@@ -39,7 +39,7 @@ The campaign is done when a project generated from keel holds the logging standa
 ### S1 as planned
 
 - What is verified in code: check C (`scripts/check_structure.py`) tests `"__all__" not in fh.read()` and walks only `src/`; its fault-injection twin is registered in `scripts/checks_data.py`. `scripts/check_structure.py` states in its header that it is stdlib-only and runs on Python 3.6, and the new runner keeps that syntax floor.
-- One function, `standard_checks.judge_init`, judges one `__init__.py` from its syntax tree: `__all__` is one top-level literal list or tuple of strings, every listed name is bound in the module, and no name is listed twice. The runner and check C both call it, so the two entry points cannot disagree.
+- One function, `standard_checks.judge_init`, judges one `__init__.py` from its syntax tree: `__all__` is one top-level literal list or tuple of strings, every listed name is bound in the module, and no name is listed twice. The runner and check C both call it, so they judge a parseable `__init__.py` by one rule. They differ on a file that cannot be judged: for an `__init__.py` that does not parse, check C skips it and check D reports it, while the runner has no check D beside it and fails the run with its own "cannot parse" line; for a folder or file that cannot be read, check C errors on the file it opens and the runner prints the path and exits 13 (could not judge).
 - The runner takes `--root` for the repository and `--roots` for its code roots, reads no config, and treats a run that judges nothing as a failure with its own message, never a pass.
 - Check C keeps its own walk of `src/` and its finding for a directory with Python and no `__init__.py`; the runner does not report that finding.
 - The proof it can fail is a set of fixtures and tests: `__all__` only in a comment or a string, a computed list, an unbound name, a duplicate and a clean package, each on a keel-shaped tree and on a tree with no keel file.

@@ -426,3 +426,16 @@ def test_a_name_the_tree_cannot_judge_says_so_and_is_not_called_unbound(text, ph
 def test_a_star_import_or_getattr_leaves_a_bound_name_passing():
     text = 'from .mod import *\nimport os\ndef __getattr__(n): raise AttributeError(n)\n__all__ = ["os"]\n'
     assert sc.judge_init(text) == []
+
+
+def test_check_d_reports_the_unparseable_init_that_check_c_skips(tmp_path, monkeypatch):
+    _keel_shaped(tmp_path, "def broken(:\n")
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(cs, "errors", [])
+    monkeypatch.setattr(cs, "_PARSE_REPORTED", set())
+    monkeypatch.setattr(cs, "_PARSE_DEFERRED", set())
+    monkeypatch.setattr(cs, "_declared_python_floor", lambda: None)
+    cs.check_D()
+    assert len(cs.errors) == 1, cs.errors
+    assert "src/pkg/__init__.py" in cs.errors[0], cs.errors
+    assert "cannot be parsed" in cs.errors[0], cs.errors
