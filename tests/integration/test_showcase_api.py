@@ -330,7 +330,7 @@ def test_a_refused_served_level_serves_nothing(tmp_path):
 
 
 def test_a_refused_config_after_a_served_one_leaves_no_model_to_reuse(tmp_path):
-    """The router caches its model by the watched files' mtimes. A config
+    """The router caches its model by the watched files' content. A config
     that serves the confidential doc loads, then one the loader refuses
     replaces it: every request after answers 500, the second one included,
     so the model loaded under the earlier config is never reused."""

@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 _REPO = str(Path(__file__).resolve().parents[2])
 if _REPO not in sys.path:
     sys.path.insert(0, _REPO)
-from scripts import config_loader  # noqa: E402
+from scripts import config_loader, corpus_level  # noqa: E402
 
 from backend.showcase import load_showcase, to_jsonable  # noqa: E402
 
@@ -31,7 +31,8 @@ def build_showcase_router(root: str) -> APIRouter:
 
     Thin transport only (api/ rules): every handler validates input, calls into
     ``backend.showcase``, and shapes the response. The model is reloaded whenever
-    config/project.json or wiki/corpus.json changes on disk, so both the human
+    the content of config/project.json, config/practices.json or
+    wiki/corpus.json changes on disk, or one of them stops reading, so both the human
     wiki (/api/*) and the agent front door (/llms.txt) stay in sync with the repo.
     Each reload reads ``corpus.served_visibilities`` from *root*'s config, so a
     node at any other level is absent from every route; a refused value raises
@@ -46,12 +47,18 @@ def build_showcase_router(root: str) -> APIRouter:
     _cache: dict = {}
 
     def current():
-        sig = tuple(os.path.getmtime(f) if os.path.exists(f) else 0.0 for f in _watched)
+        # What the model was loaded under is compared by content, never by
+        # time: a config narrowed inside one timestamp tick, or with its
+        # modification time set back, has the mtime the wider one had, and a
+        # config that stops reading (a directory, an unreadable file) is a
+        # state of its own, so the model loaded under the earlier one is
+        # never reused and the reload then refuses what it cannot read.
+        sig = tuple(corpus_level.content_state(f) for f in _watched)
         if _cache.get("sig") != sig:
             served = config_loader.served_visibilities(root)
             _cache["showcase"] = load_showcase(root, served_visibilities=served)
             # Set after the load: a refused config must not leave a cached model
-            # that a later request with the same mtimes would reuse.
+            # that a later request with the same content would reuse.
             _cache["sig"] = sig
         return _cache["showcase"]
 

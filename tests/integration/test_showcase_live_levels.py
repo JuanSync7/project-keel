@@ -367,3 +367,94 @@ def test_a_reading_walks_the_tree_once_for_every_node_asked_inside_it(
     walks.clear()
     assert all(sc.node(i) is not None for i in ids)
     assert len(walks) == len(ids)
+
+
+# -- the router's reload: the configuration the model was loaded under ---------
+_EVERY = '{"corpus": {"served_visibilities": ["public", "internal"]}}'
+
+
+def _levels_project(root, config=_EVERY):
+    """A scratch project with a public doc and an internal one, the config
+    serving both, and its corpus built."""
+    for rel, text in {
+        "config/project.json": config,
+        "docs/open.md": _doc("open", "public"),
+        "docs/inner.md": _doc("inner", "internal"),
+    }.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    corpus = build_corpus.build_corpus(str(root))
+    (root / "wiki").mkdir(exist_ok=True)
+    (root / "wiki" / "corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
+    return root
+
+
+def _doc(doc_id, level):
+    return (
+        "---\ntitle: %s\nkind: guide\nsummary: About %s.\nid: %s\n"
+        "owner: alice\nvisibility: %s\n---\n# %s\n"
+        % (doc_id, doc_id, doc_id, level, doc_id)
+    )
+
+
+def _tree_ids(client):
+    r = client.get("/api/wiki/tree")
+    assert r.status_code == 200, r.status_code
+    return sorted(d["node_id"] for g in r.json() for d in g["docs"])
+
+
+def test_a_config_narrowed_with_its_size_and_mtime_kept_is_served_narrowed(tmp_path):
+    """The router reloads when what it loaded under changes. A writer that
+    narrows the served levels, pads the file back to its length and sets the
+    modification time back leaves the size and mtime as they were; the model
+    loaded under the wider config is not reused, because the config's bytes
+    are compared, not its time."""
+    root = _levels_project(tmp_path)
+    client = _client(root)
+    assert _tree_ids(client) == ["inner", "open"]
+    config = root / "config" / "project.json"
+    seen = config.stat()
+    narrowed = '{"corpus": {"served_visibilities": ["public"]}}'
+    config.write_text(narrowed.ljust(len(_EVERY)), encoding="utf-8")
+    os.utime(config, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+    now = config.stat()
+    assert (now.st_size, now.st_mtime_ns) == (seen.st_size, seen.st_mtime_ns)
+    assert _tree_ids(client) == ["open"]
+    assert client.get("/api/wiki/node?id=inner").status_code == 404
+    assert "About inner" not in client.get("/llms-full.txt").text
+
+
+@pytest.mark.parametrize("how", ["directory", "unreadable", "bad json"])
+def test_a_config_that_cannot_be_read_serves_nothing_and_a_repaired_one_serves_again(
+    tmp_path, how
+):
+    root = _levels_project(tmp_path)
+    client = _client(root)
+    assert _tree_ids(client) == ["inner", "open"]
+    config = root / "config" / "project.json"
+    if how == "directory":
+        config.unlink()
+        config.mkdir()
+    elif how == "unreadable":
+        if os.geteuid() == 0:
+            pytest.skip("root reads a file whatever its mode")
+        config.chmod(0)
+    else:
+        config.write_text("{", encoding="utf-8")
+    for path in (
+        "/api/wiki/tree",
+        "/api/overview",
+        "/llms.txt",
+        "/api/wiki/node?id=open",
+    ):
+        for _ in range(2):  # the second request must not reuse the first's model
+            r = client.get(path)
+            assert r.status_code == 500, (path, r.status_code)
+            assert "About" not in r.text, path
+    if how == "directory":
+        config.rmdir()
+    else:
+        config.chmod(0o644)
+    config.write_text(_EVERY, encoding="utf-8")
+    assert _tree_ids(client) == ["inner", "open"]
