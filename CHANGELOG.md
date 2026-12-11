@@ -1232,6 +1232,13 @@ version rather than a bare commit:
   `src/frontend`, a file it edited) stays and is named on stderr with its reason
   and `git rm <path>`. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template
   never held, now stay when the showcase is declined: run `git rm` on them.
+- `scripts/jobs/finish_update.py`, the command a refused update names, takes its
+  template from the `_src_path` HEAD's `.copier-answers.yml` records and runs
+  that checkout's migrations; editing the answers file in the work tree no longer
+  chooses what it runs. A work-tree `_src_path` that differs from HEAD's is
+  refused naming both and `--template`, which is how to accept another source;
+  a HEAD with no answers file is refused, and one that records no `_src_path`
+  needs `--template`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

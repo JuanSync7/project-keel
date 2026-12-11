@@ -742,8 +742,11 @@ with, which has the YAML and Jinja libraries the command needs:
 2. Run the command the refusal prints. It reads the answers file in your tree
    and at `HEAD`, checks out the template at the commit the update reached, and
    runs that version's after-migrations in the update checklist's order, as
-   copier would. Pass `--template <path to a clone of the template>` when the
-   `_src_path` the answers record no longer resolves; it refuses until you do.
+   copier would. The template is the `_src_path` HEAD's answers record, never one an edit of
+   your answers file names: a work-tree `_src_path` that differs is refused,
+   naming both. Pass `--template <path to a clone of the template>` when the
+   `_src_path` HEAD records no longer resolves, or when the update really came
+   from another source; it refuses until you do.
    `--dry-run` lists the commands and runs none.
 3. A step that still fails stops it with exit 2, naming the step: fix what that
    step names, then run the command again. Running it twice changes nothing
@@ -757,7 +760,8 @@ migrations it skipped. If you already committed, undo that commit and keep its
 changes with `git reset --soft HEAD~1`, then run the command.
 
 The command exits 2 without running any step when there is no update to
-finish (the answers file records the commit `HEAD` does) and when the template
+finish (the answers file records the commit `HEAD` does), when `HEAD` holds
+no answers file, and when the template
 uses something it cannot replay as copier does: `_envops`,
 `_jinja_extensions`, another answers file, a migration key other than
 `command` and `when`, or a name the migration renders that it does not supply.
