@@ -2,12 +2,13 @@
 title: Claude Code headless backend
 layer: backend
 public_api: no
-summary: Runs a prompt via the Claude Code CLI in headless mode, text-only by construction: the argv disables every built-in tool (`--tools ""`), ignores user, project and local settings files (`--restricted`), hooks, plugins, skills and CLAUDE.md (`--safe-mode`) and MCP servers (`--strict-mcp-config`), denies any permission prompt (`--permission-prompts none`) and saves no session, and the child's working directory is an empty temporary directory removed after the call, so what the model may do is decided here and never by the settings the CLI finds; the CLI's help documents no flag that caps turns, and with no tool a call is one turn. The credential value the child was handed is replaced by `<hidden>` in its stderr, of which an error carries the first 500 characters, and in its stdout before either leaves (models/redaction.py). It runs through scripts/resource_limits.py run_bounded, with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py). The CLI runs in a session of its own for at most `models.timeout_seconds.claude-code-headless` seconds, with at most `models.max_reply_bytes` bytes on each stream (models/limits.py); past either its whole session is sent SIGKILL and the call is ChildTimedOut or ChildOutputTooLarge, both RuntimeError naming the key. A missing binary is ModelUnavailable (absent); a non-zero exit is RuntimeError (broken); a broken allowlist is ChildEnvError, never ModelUnavailable.
+summary: Runs a prompt via the Claude Code CLI in headless mode, text-only by construction: the argv disables every built-in tool (`--tools ""`), ignores user, project and local settings files (`--restricted`), hooks, plugins, skills and CLAUDE.md (`--safe-mode`) and MCP servers (`--strict-mcp-config`), denies any permission prompt (`--permission-prompts none`) and saves no session, and the child's working directory is an empty temporary directory removed after the call, so what the model may do is decided here and never by the settings the CLI finds; the CLI's help documents no flag that caps turns, and with no tool a call is one turn. The credential value the child was handed is replaced by `<hidden>` in its stderr, of which an error carries the first 500 characters, and in its stdout before either leaves (models/redaction.py). It runs through scripts/resource_limits.py run_bounded, with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py). The CLI runs in a session of its own for at most `models.timeout_seconds.claude-code-headless` seconds, with at most `models.max_reply_bytes` bytes on each stream (models/limits.py); past either its whole session is sent SIGKILL and the call is ChildTimedOut or ChildOutputTooLarge, both RuntimeError naming the key. An explicitly relative binary is resolved against the caller's directory before changing cwd; a bare name uses PATH. Non-text stdout is refused by type name only. A missing binary is ModelUnavailable (absent); a non-zero exit is RuntimeError (broken); a broken allowlist is ChildEnvError, never ModelUnavailable.
 """
 
 from __future__ import annotations
 
 import tempfile
+from pathlib import Path
 
 from scripts.resource_limits import run_bounded
 
@@ -66,7 +67,13 @@ class ClaudeCodeHeadless(ModelBackend):
         self.binary = binary
 
     def run(self, prompt: str, **opts) -> str:
-        cmd = [self.binary, "-p", prompt, "--model", self.model, *_TEXT_ONLY]
+        secrets = declared_secrets(self.name)
+        # A bare name uses PATH; an explicit path belongs to the caller's cwd,
+        # not to the empty directory used to isolate the CLI's settings.
+        binary = (
+            str(Path(self.binary).absolute()) if "/" in self.binary else self.binary
+        )
+        cmd = [binary, "-p", prompt, "--model", self.model, *_TEXT_ONLY]
         try:
             # A broken allowlist is ChildEnvError, which is no OSError: a config
             # defect a caller must see, never an absent model it may skip.
@@ -97,9 +104,11 @@ class ClaudeCodeHeadless(ModelBackend):
             # The CLI's stderr is text the far side shaped and may echo the
             # credential it was handed: cut before it is bounded, so a value
             # split by the bound cannot survive as a prefix.
-            shown = redact(proc.stderr.strip(), declared_secrets(self.name))
+            shown = redact(proc.stderr.strip(), secrets)
             raise RuntimeError(
                 "claude headless failed (exit %d): %s"
                 % (proc.returncode, shown[:_STDERR_CHARS])
             )
-        return redact(proc.stdout.strip(), declared_secrets(self.name))
+        if not isinstance(proc.stdout, str):
+            raise RuntimeError("non-text reply: %s" % type(proc.stdout).__name__)
+        return redact(proc.stdout.strip(), secrets)
