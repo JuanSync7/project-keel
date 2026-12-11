@@ -68,7 +68,8 @@ def _is_all(node):
     return isinstance(node, ast.Name) and node.id == "__all__"
 
 
-_NAMESPACE_CALLS = frozenset(("globals", "vars", "locals"))
+# a reference to any of these can edit the module's names, so any reference counts
+_EDITORS = frozenset(("exec", "eval", "globals", "vars", "locals"))
 _NAMESPACE_EDITS = frozenset(
     ("update", "setdefault", "pop", "popitem", "clear", "__setitem__", "__delitem__")
 )
@@ -146,45 +147,64 @@ def _tables(table):
 
 
 def _is_namespace(node):
-    """True for globals(), vars(), locals() and sys.modules, and a module taken
-    from sys.modules: the objects through which a module's names can be edited."""
-    if isinstance(node, ast.Call):
-        return isinstance(node.func, ast.Name) and node.func.id in _NAMESPACE_CALLS
+    """True for sys.modules, a module taken from it and that module's __dict__:
+    the objects, besides globals(), through which a module's names are edited."""
     if isinstance(node, ast.Subscript):
         node = node.value
-    return isinstance(node, ast.Attribute) and node.attr == "modules"
+    if not isinstance(node, ast.Attribute):
+        return False
+    return node.attr == "modules" or (
+        node.attr == "__dict__" and _is_namespace(node.value)
+    )
 
 
-def _hides_names(node):
-    """The reason a node can supply or remove a module name the tree cannot show,
-    or None."""
-    if isinstance(node, ast.ImportFrom) and any(a.name == "*" for a in node.names):
-        return "a star import"
+def _edit_reason(node):
+    """What an arbitrary namespace edit is, when the node is one that can remove
+    a module name, else None. Any reference to exec, eval, globals(), vars() or
+    locals() counts, read or not, because telling a read from an edit is flow."""
+    if isinstance(node, ast.Name) and node.id in _EDITORS:
+        return "a reference to %s" % node.id
     if isinstance(node, ast.Call):
         func = node.func
-        named = func.id if isinstance(func, ast.Name) else None
-        if named in ("exec", "eval"):
-            return "a call to %s" % named
-        if named == "setattr" and node.args and _is_namespace(node.args[0]):
-            return "a setattr on the module"
+        if isinstance(func, ast.Name) and func.id in ("setattr", "delattr"):
+            if node.args and _is_namespace(node.args[0]):
+                return "a %s on the module" % func.id
         edits = isinstance(func, ast.Attribute) and func.attr in _NAMESPACE_EDITS
         if edits and _is_namespace(func.value):
-            return "an edit of the module namespace"
+            return "an edit of sys.modules"
     stores = isinstance(node, (ast.Subscript, ast.Attribute)) and isinstance(
         node.ctx, (ast.Store, ast.Del)
     )
     if stores and _is_namespace(node.value):
-        return "a store into the module namespace"
+        return "a store into or a delete from sys.modules"
     return None
 
 
-def _all_references(tree, nodes, table):
-    """The lines of every reference to the module's `__all__` other than its one
-    assignment, and that assignment's statement and target (None when there is not exactly one).
+def _first_edit(tree):
+    """(line, reason) of the first arbitrary namespace edit anywhere in the
+    module, in a def or a class body too since a called function runs at
+    import, or None."""
+    found = [(n.lineno, r) for n in ast.walk(tree) for r in [_edit_reason(n)] if r]
+    return min(found) if found else None
 
-    A def, class or lambda that does not declare `global __all__` has its own name
-    or reads the module's without changing what it is bound to, and symtable says
-    which it is, so a parameter or a local of that name is not the module's."""
+
+def _adds_names(tree):
+    """The sources that can add a module name but never remove one."""
+    found = {
+        "a star import"
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
+    }
+    return sorted(found)
+
+
+def _all_occurrences(tree):
+    """The statement and target of the one plain top-level assignment of
+    `__all__` (None when there is not exactly one), and the sorted lines of every
+    other occurrence of the name at any depth: a Name, a parameter, a global or
+    nonlocal statement, an import or def of it. A def, class or lambda body that
+    reads, mutates or rebinds it runs at import or when called, so none is
+    followed; a local of that name is not told from the module's."""
     targets = []
     for stmt in tree.body:
         if isinstance(stmt, ast.Assign):
@@ -192,27 +212,15 @@ def _all_references(tree, nodes, table):
         elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
             targets.extend([(stmt.target, stmt)] if _is_all(stmt.target) else [])
     allowed, owner = targets[0] if len(targets) == 1 else (None, None)
-    # a bare annotation `__all__: list` binds nothing and reads nothing
-    bare = {
-        id(n.target) for n in nodes if isinstance(n, ast.AnnAssign) and n.value is None
-    }
-    lines = [
-        n.lineno for n in nodes if _is_all(n) and n is not allowed and id(n) not in bare
-    ]
-    lines += [
-        n.lineno
-        for n in nodes
-        if (isinstance(n, ast.Global) and "__all__" in n.names)
-        or "__all__" in _declared(n)
-    ]
-    for scope in _tables(table):
-        try:
-            declared = scope.lookup("__all__").is_declared_global()
-        except KeyError:
+    lines = set()
+    for n in ast.walk(tree):
+        if n is allowed:
             continue
-        if declared:
-            lines.append(scope.get_lineno())
-    return owner, allowed, sorted(lines)
+        named = _is_all(n) or (isinstance(n, ast.arg) and n.arg == "__all__")
+        names = n.names if isinstance(n, (ast.Global, ast.Nonlocal)) else ()
+        if named or "__all__" in names or "__all__" in _declared(n):
+            lines.add(n.lineno)
+    return owner, sorted(lines)
 
 
 def _cannot(line, text, why):
@@ -223,11 +231,26 @@ def _cannot(line, text, why):
     )
 
 
+def _edited(line, text, edit):
+    where, reason = edit
+    return (
+        line,
+        "__all__ lists %r, which cannot be judged: line %d holds %s, which can "
+        "remove a name at run time; remove the dynamic namespace edit, or keep "
+        "this package's __init__.py free of it" % (text, where, reason),
+    )
+
+
 def _verdicts(tree, nodes, table, names, package_dir):
-    """A finding per listed name that is not bound. A name is bound when a plain
-    statement directly in the module body binds it and nothing can unbind it, and
-    unbound when nothing in the module binds it and nothing hides names; any other
-    name cannot be judged, and says why."""
+    """A finding per listed name that is not bound. With an arbitrary namespace
+    edit anywhere in the module every name cannot be judged, since the edit can
+    remove a plainly bound one. Otherwise a name is bound when a plain statement
+    directly in the module body binds it and nothing can unbind it, and unbound
+    when nothing in the module binds it and nothing adds names; any other name
+    cannot be judged, and says why."""
+    edit = _first_edit(tree)
+    if edit:
+        return [_edited(line, text, edit) for line, text in names]
     plain = set()
     for stmt in tree.body:
         plain |= _plain_binds(stmt)
@@ -250,9 +273,9 @@ def _verdicts(tree, nodes, table, names, package_dir):
         for s in table.get_symbols()
         if s.is_assigned() or s.is_imported() or s.is_namespace()
     }
-    hidden = sorted({r for r in map(_hides_names, ast.walk(tree)) if r})
+    adds = _adds_names(tree)
     if "__getattr__" in bound_somewhere:
-        hidden.append("a module-level __getattr__")
+        adds.append("a module-level __getattr__")
     found = []
     for line, text in names:
         if text in plain and text not in unbinds:
@@ -261,8 +284,8 @@ def _verdicts(tree, nodes, table, names, package_dir):
             continue
         if text in unbinds:
             why = "a del, an except-as or a function's global can unbind it"
-        elif hidden:
-            why = "%s may supply it at run time" % ", ".join(hidden)
+        elif adds:
+            why = "%s may supply it at run time" % ", ".join(adds)
         elif text in bound_somewhere:
             why = (
                 "no plain top-level statement binds it (a bare annotation binds "
@@ -286,7 +309,7 @@ def judge_init(source, package_dir=None):
     tree = ast.parse(source)
     table = symtable.symtable(source, "<__init__>", "exec")
     nodes = list(_module_nodes(tree))
-    stmt, allowed, lines = _all_references(tree, nodes, table)
+    stmt, lines = _all_occurrences(tree)
     if stmt is None and not lines:
         return [(1, "defines no __all__ (public API surface)")]
     if lines:
