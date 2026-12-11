@@ -105,8 +105,6 @@ _BLANKS = " \t"
 _WRAPPERS = "*_`~[]()<>\"'"
 # The punctuation a sentence puts after a word.
 _CLOSERS = ".,:;!?"
-# The deepest indentation at which CommonMark still reads `#` as a heading.
-_HEADING_INDENT_MAX = 3
 # The optional closing run of `#` marks of an ATX heading is not its text.
 _CLOSING_HASHES = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
 
@@ -647,29 +645,106 @@ def _read(root: str, rel: str) -> str:
         raise TraceError("%s cannot be read (%s)" % (rel, type(exc).__name__)) from None
 
 
-def _heading(lines: Sequence[str], index: int) -> tuple[int, str, bool] | None:
-    """(level, text, plain) when `lines[index]` is a Markdown heading, else
-    None. *plain* is true for the one form that defines a requirement: `#`
-    marks at the left margin. It is false for a heading indented by up to
-    three spaces and for a setext heading (a text line with a line of `=` or
-    `-` under it), which a renderer shows as headings just the same."""
-    line = lines[index]
-    atx = cs._ATX_HEADING_ANY.fullmatch(line)
-    if atx is not None:
-        marker = line.lstrip(" ")
-        text = _CLOSING_HASHES.sub("", atx.group(1) or "")
-        return len(marker) - len(marker.lstrip("#")), text, line[:1] == "#"
-    below = lines[index + 1] if index + 1 < len(lines) else ""
-    # A list item with a rule under it stays a list item, so a criterion line
-    # is never mistaken for a heading's text.
-    if (
-        line.strip()
-        and below.strip()
-        and cs._SETEXT_UNDERLINE.fullmatch(below)
-        and _list_item(line) is None
-    ):
-        return (1 if "=" in below else 2), line.strip(), False
-    return None
+_ITEM_MARKER = re.compile(r"(?:[-+*]|(\d{1,9})[.)])(?:[ \t]+|$)")
+_THEMATIC_BREAK = re.compile(r"(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$")
+_REFERENCE_DEFINITION = re.compile(r"\[[^\]]+\]:[ \t]*\S")
+# Four columns of indent make a line indented code, or a paragraph's continuation.
+_CODE_INDENT = 4
+
+
+def _item_column(text: str, indent: int) -> int:
+    """The column where the text of the list item *text* (a line without its
+    indent, at *indent*) starts; one past the marker when the item is empty or
+    five or more spaces follow the marker."""
+    marker = _ITEM_MARKER.match(text)
+    assert marker is not None
+    width = len(marker.group(0).rstrip(" \t"))
+    gap = len(marker.group(0)) - width
+    return indent + width + (gap if 0 < gap <= _CODE_INDENT else 1)
+
+
+def _opens_item(text: str, interrupts: bool) -> bool:
+    """True when *text* opens a list item. Under a paragraph or a container's
+    paragraph (*interrupts*) an empty item, or an ordered one that does not
+    start at 1, is plain text instead."""
+    marker = _ITEM_MARKER.match(text)
+    if marker is None:
+        return False
+    if not interrupts:
+        return True
+    ordered = marker.group(1)
+    return bool(text[marker.end() :].strip()) and (ordered is None or int(ordered) == 1)
+
+
+def _headings(lines: Sequence[str], start: int) -> dict[int, tuple[int, str, bool]]:
+    """Index -> (level, text, plain) for each Markdown heading at the top level
+    of `lines[start:]`. *plain* is true for the one form that defines a
+    requirement: `#` marks at the left margin. It is false for an ATX heading
+    indented by up to three spaces and for a setext heading, which a renderer
+    shows as headings just the same.
+
+    The rule is CommonMark's, for the top level only. An ATX heading is 1 to 6
+    `#` marks, 0 to 3 spaces of indent, then a space, a tab or the end of the
+    line, so `##` alone is an empty heading; a closing run of `#` is not its
+    text. A setext heading is a paragraph, keyed at its first line, with an
+    underline of `=` (level 1) or `-` (level 2), 0 to 3 spaces of indent, on
+    the line directly below its last line. That line must be paragraph text at
+    the top level. These are not paragraph text, so an underline under one is a
+    thematic break or plain text: a blank line, a heading, a thematic break, a
+    table row (a line opening with `|`), a link reference definition, an
+    indented code line, a fence (already blank in *lines*), a quote line, a list
+    item, and a line that continues a quote or an item (an indented line, or a
+    plain line right under it with no blank line between). A quote or an item
+    interrupts a paragraph; an empty item, or an ordered one that does not start
+    at 1, does not. One departure: an ATX heading indented by 0 to 3 spaces
+    counts even where CommonMark would hold it inside the list item above, so
+    a section heading under a field line always closes the section. An HTML
+    block is not read."""
+    found: dict[int, tuple[int, str, bool]] = {}
+    paragraph: list[int] = []  # the open top-level paragraph's line indexes
+    lazy = False  # the line above is a quote or item line a plain line continues
+    item: int | None = None  # content column of the open list item
+    for index in range(start, len(lines)):
+        line = lines[index].expandtabs(_CODE_INDENT)
+        text = line.lstrip(" ")
+        indent = len(line) - len(text)
+        if not text:
+            paragraph, lazy = [], False
+            continue
+        atx = cs._ATX_HEADING_ANY.fullmatch(line)
+        if atx is None and item is not None and indent >= item:
+            paragraph, lazy = [], True
+            continue
+        if indent >= _CODE_INDENT and atx is None:
+            if paragraph:
+                paragraph.append(index)
+            elif not lazy:
+                item = None
+            continue
+        interrupts = bool(paragraph) or lazy
+        if atx is not None:
+            title = _CLOSING_HASHES.sub("", atx.group(1) or "")
+            found[index] = (len(text) - len(text.lstrip("#")), title, indent == 0)
+        elif paragraph and cs._SETEXT_UNDERLINE.fullmatch(line) is not None:
+            joined = " ".join(lines[i].strip() for i in paragraph)
+            found[paragraph[0]] = (1 if text[0] == "=" else 2, joined, False)
+        elif _THEMATIC_BREAK.fullmatch(text) is not None or text.startswith("|"):
+            pass
+        elif text.startswith(">"):
+            paragraph, lazy, item = [], True, None
+            continue
+        elif _opens_item(text, interrupts):
+            paragraph, lazy, item = [], bool(text[1:].strip()), _item_column(text, indent)
+            continue
+        elif lazy:
+            continue
+        elif _REFERENCE_DEFINITION.match(text) is None or paragraph:
+            if not paragraph:
+                item = None
+            paragraph.append(index)
+            continue
+        paragraph, lazy, item = [], False, None
+    return found
 
 
 def _names_requirement(word: str, prefixes: Sequence[Prefix]) -> bool:
@@ -726,6 +801,7 @@ def _spec_requirements(
             "is read as code" % (rel, open_fence)
         )
     body_starts = cs._frontmatter_end(text.split("\n"))
+    headings = _headings(lines, body_starts)
     open_req: str | None = None
     open_level = 0
     criteria: dict[str, dict[int, str]] = {}
@@ -734,7 +810,7 @@ def _spec_requirements(
         if number <= body_starts:
             continue
         where = "%s:%d" % (rel, number)
-        heading = _heading(lines, number - 1)
+        heading = headings.get(number - 1)
         try:
             if heading is None:
                 # Outside a requirement a field-like line is an ordinary list

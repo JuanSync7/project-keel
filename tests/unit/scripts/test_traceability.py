@@ -1158,6 +1158,22 @@ _CLOSES = [
     "  ##",
     "## ##",
     "##\tNotes",
+    # setext headings, every underline form
+    "Notes\n---",
+    "Notes\n===",
+    "Notes\n--",
+    "Notes\n-",
+    "Notes\n=",
+    "Notes\n---   ",
+    "Notes\n  ---",
+    "Notes\n   ===",
+    "Intro\n\n  Notes\n---",
+    "Line one\nLine two\n---",
+    "Notes\n    more\n---",
+    "Notes\nmore\n===",
+    # a paragraph line is not interrupted by these, so the underline holds
+    "Notes\n10. more\n---",
+    "Notes\n===\n---",
 ]
 _STAYS = [
     # a deeper heading of any form is inside the section
@@ -1173,6 +1189,44 @@ _STAYS = [
     "```\n## Notes\n```",
     "```\ntext\n```\n---",
     "<!-- ## Notes -->",
+    # a block above an underline that is not a paragraph line
+    "> ## Notes\n---",
+    "> Notes\n---",
+    "> Notes\n===",
+    "> Notes\n> ---",
+    "> ## Notes\n> ---",
+    "- Notes\n---",
+    "* Notes\n---",
+    "+ Notes\n---",
+    "1. Notes\n---",
+    "10. Notes\n---",
+    "- Notes\nmore\n---",
+    "- Notes\n  more\n---",
+    "- Notes\n\n  more\n---",
+    "| a | b |\n---",
+    "| a |\n|---|\n---",
+    # inside the list item above it, as in CommonMark
+    "  Notes\n---",
+    "    code\n---",
+    "\tcode\n---",
+    "[ref]: http://example.invalid\n---",
+    "Notes\n\n---",
+    "Notes\n> quote\n---",
+    "Notes\n- item\n---",
+    "Notes\n1. item\n---",
+    "Notes\n| a |\n---",
+    "Notes\n    ---",
+    "Notes\n- - -",
+    "Notes\n***",
+    "Notes\n___",
+    # a break, or an underline with nothing above it
+    "---",
+    "***",
+    "___",
+    "- - -",
+    "* * *",
+    "===",
+    "=====",
 ]
 
 
@@ -1197,7 +1251,27 @@ def test_a_block_that_is_no_heading_leaves_the_requirement_section_open(
     assert _owner_of_rationale(tmp_path, block) == "REQ-0001"
 
 
+@pytest.mark.parametrize("block", ["Notes\n---", "Notes\n==="], ids=ascii)
+def test_a_line_right_under_a_field_item_is_its_lazy_continuation(tmp_path, block):
+    # No blank line: "Notes" continues the Status item, so no paragraph sits
+    # above the underline and the section stays open.
+    assert _owner_of_rationale(tmp_path, block, gap="") == "REQ-0001"
+
+
 def test_a_criterion_under_an_empty_heading_is_outside_every_requirement(tmp_path):
     _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields() + "\n##\n\n- AC-1: x.\n")
     with pytest.raises(tr.TraceError, match="outside any requirement"):
         tr.read_specs(str(tmp_path), _policy(_ROWS))
+
+
+def test_the_underlined_requirement_heading_is_still_refused(tmp_path):
+    _spec(tmp_path, "f.md", "REQ-0001 A thing\n---\n\n" + _fields())
+    with pytest.raises(tr.TraceError, match="underlined"):
+        tr.read_specs(str(tmp_path), _policy(_ROWS))
+
+
+def test_the_frontmatter_closing_rule_is_not_an_underline(tmp_path):
+    # The spec's own frontmatter ends in `---`; its last line is no heading.
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields())
+    policy = _policy(_ROWS)
+    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)

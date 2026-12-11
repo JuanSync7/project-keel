@@ -56,6 +56,12 @@ A requirement is a heading whose first word is an id:
 - **The longest listed prefix wins, with no fallback.** With `REQ-` and
   `REQ-SELF-` both listed, `REQ-SELF-0001` is read under `REQ-SELF-` only.
 - **The title** is the rest of the heading: what the requirement covers, in one line.
+- **A section ends at the next heading of the same or a higher level.** A
+  heading is a line of `#` marks (up to three spaces of indent, text or none:
+  `##` alone counts) or a paragraph with `===` or `---` directly under it.
+  A line of `---` or `===` under a blank line, a heading, a quote, a list item
+  (or a line that continues one), a table row, indented code or a link
+  reference definition is a rule or plain text, so it ends nothing.
 - **A field** is a line `- EARS: <text>`, `- Status: <word>` or
   `- Rationale: <text>` at the left margin, below its requirement's heading and
   above the next heading of the same or a higher level. A requirement has
