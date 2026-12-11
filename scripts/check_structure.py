@@ -858,9 +858,20 @@ def sorted_walk(root):
 
 
 def walked_paths(root):
-    """{real path: every path sorted_walk reaches it by, in walk order} for
-    every file under *root*: the paths served_chain ranks one real file by."""
-    return corpus_level.walked_paths(sorted_walk(root))
+    """{real path: every path the walk of *root* reaches it by, in walk order}
+    for every file under *root*: the paths served_chain ranks one real file by.
+    The walk is corpus_level.chain_walk with the directories the checkout
+    leaves out, the one a live reader of the chain makes with the set the
+    corpus records of it."""
+    return corpus_level.chain_walk(root, left_out_dirs(root))
+
+
+def left_out_dirs(root):
+    """The real paths of the directories the walk of *root* never enters
+    (changed_cache.left_out_trees of the checkout *root* belongs to), which
+    build_corpus records in the corpus it writes. () for a manifest it cannot
+    read, as walk."""
+    return _left_out_dirs(_checkout_of(root))
 
 
 def kept_markdown(walked):

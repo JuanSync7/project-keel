@@ -44,11 +44,17 @@ def test_a_left_out_tree_is_recorded_root_relative_and_read_back(tmp_path):
     assert corpus_level.leave_out_from_record(str(tmp_path), []) == ()
 
 
-def test_a_left_out_tree_outside_the_root_cannot_be_recorded(tmp_path):
+def test_a_left_out_tree_that_cannot_change_a_walk_of_the_root_is_not_recorded(
+    tmp_path,
+):
     root = tmp_path / "root"
-    root.mkdir()
-    with pytest.raises(ValueError, match="outside"):
-        corpus_level.leave_out_record(str(root), [str(tmp_path / "elsewhere")])
+    (root / "in").mkdir(parents=True)
+    real = os.path.realpath(str(root))
+    outside = os.path.realpath(str(tmp_path)) + "/elsewhere"
+    record = corpus_level.leave_out_record(
+        str(root), [outside, real, os.path.join(real, "in")]
+    )
+    assert record == ["in"]
 
 
 @pytest.mark.parametrize(
