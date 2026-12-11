@@ -2,7 +2,7 @@
 title: Unit — check_structure check_M (ruleset parity)
 kind: tests
 layer: n/a
-summary: check_M proves pyproject.toml cannot silently loosen the lint/type policy declared in config/practices.json rulesets — a missing ruff family, a mypy flag off/absent, or a deferred family selected all err. It reads real TOML (multi-line arrays, dotted keys and header forms, escaped quotes, multi-line strings) with a stdlib scanner, matches families as whole quoted tokens, and honours # practice-ok.
+summary: check_M proves pyproject.toml cannot silently loosen the lint/type policy declared in config/practices.json rulesets — a missing ruff family, a mypy flag off/absent, or a deferred family selected all err. It reads real TOML (multi-line arrays, dotted keys and header forms, escaped quotes, multi-line strings) with the real parser and component-tuple paths, locates waiver spans with a scanner, and honours # practice-ok. Tracked nested Ruff policy and undeclared file-level suppression comments are refused.
 """
 
 import sys
@@ -397,14 +397,12 @@ _NO_READER = "cannot verify ignores without a TOML reader"
 def test_without_a_toml_reader_the_other_spellings_are_an_error_not_a_warning(
     monkeypatch,
 ):
-    """3.6 pre-commit has no TOML reader: the table form is still judged from
-    its lines, and the forms that need a parser come back as an error that says
-    what to do, never as a warning and never as silence."""
+    """Without a parser no key path is judged; the result names the remedy."""
     monkeypatch.setattr(cs, "_toml_reader", lambda: None)
     errs, warns_ = _find_forms(
         _HEAD + '[tool.ruff.lint.per-file-ignores]\n"**/*.py" = ["B904"]\n'
     )
-    assert any("**/*.py" in e for e in errs), errs
+    assert len(errs) == 1, errs
     assert any(_NO_READER in e for e in errs), errs
     assert any("3.11" in e and "tomli" in e for e in errs), errs
     assert warns_ == [], warns_
@@ -547,6 +545,16 @@ def bare_repo(tmp_path, monkeypatch):
     monkeypatch.setattr(cs, "warnings", [])
     monkeypatch.setattr(cs, "_CONFIG_READ", {})
     monkeypatch.setattr(cs, "_READ_REPORTED", set())
+    monkeypatch.setattr(cs.git_tree, "tracked", lambda _root, paths: set(paths))
+    monkeypatch.setattr(
+        cs.git_tree,
+        "candidate_files",
+        lambda _root: [
+            str(path.relative_to(tmp_path))
+            for path in tmp_path.rglob("*")
+            if path.is_file()
+        ],
+    )
     return tmp_path
 
 
@@ -602,7 +610,8 @@ def test_a_per_file_ignore_with_no_declaration_is_an_error_without_a_reader(
     errs = _find_undeclared(
         _HEAD + '[tool.ruff.lint.per-file-ignores]\n"tests/*" = ["S101"]\n'
     )
-    assert any("tests/*" in e and "per_file_ignores" in e for e in errs), errs
+    assert len(errs) == 1 and _NO_READER in errs[0], errs
+    assert "per_file_ignores" in errs[0], errs
 
 
 # --- a second configuration file replaces or extends the judged one -----------
@@ -702,3 +711,103 @@ def test_a_waiver_is_found_under_any_spelling_of_the_key(text):
 def test_a_quoted_table_header_still_holds_the_declared_family():
     toml = '[tool."ruff".lint]\nextend-select = ["I"]\n'
     assert _find(toml, extend=["I"]) == []
+
+
+@pytest.mark.parametrize("header", ['["tool.ruff.lint"]', '[tool."ruff.lint"]'])
+def test_literal_dotted_table_is_not_the_ruff_policy(header):
+    assert any(
+        "absent" in e for e in _find(header + '\nextend-select = ["I"]\n', extend=["I"])
+    )
+
+
+def test_toml_target_paths_keep_literal_dots():
+    targets = cs._toml_targets('["tool.ruff.lint"]\nextend-select = ["I"]\n')
+    assert ("tool.ruff.lint", "extend-select") in targets
+    assert ("tool", "ruff", "lint", "extend-select") not in targets
+
+
+def test_policy_values_come_from_the_parsed_document():
+    text = '[tool.ruff.lint]\nextend-select = ["B"]\n["other=table"]\nextend-select = ["I"]\n'
+    assert any("'I'" in error for error in _find(text, extend=["I"]))
+
+
+@pytest.mark.parametrize(
+    "text", ["[tool.ruff]\nline-length = 120\n", 'tool.ruff.lint.ignore = ["ALL"]\n']
+)
+def test_nested_pyproject_ruff_policy_is_refused(bare_repo, text):
+    _declare(bare_repo)
+    (bare_repo / "sub").mkdir()
+    (bare_repo / "sub/pyproject.toml").write_text(text, encoding="utf-8")
+    cs.check_M()
+    assert len(cs.errors) == 1, cs.errors
+    assert (
+        "sub/pyproject.toml" in cs.errors[0] and "pyproject.toml only" in cs.errors[0]
+    )
+
+
+@pytest.mark.parametrize(
+    "name,text",
+    [
+        ("pyproject.toml", '["tool.ruff"]\nx = 1\n'),
+        ("pyproject.toml", '[project]\nname = "sub"\n'),
+        ("setup.cfg", "[tool.ruff]\n"),
+        ("tox.ini", "[tool.ruff]\n"),
+    ],
+)
+def test_other_nested_metadata_is_not_a_ruff_source(bare_repo, name, text):
+    _declare(bare_repo)
+    (bare_repo / "sub").mkdir()
+    (bare_repo / "sub" / name).write_text(text, encoding="utf-8")
+    cs.check_M()
+    assert cs.errors == []
+
+
+@pytest.mark.parametrize(
+    "comment", ["# ruff: noqa", "  #ruff:  noqa: B904", "# ruff: noqaAnything"]
+)
+def test_file_level_noqa_is_refused(bare_repo, comment):
+    _declare(bare_repo)
+    (bare_repo / "module.py").write_text(comment + "\n", encoding="utf-8")
+    cs.check_M()
+    assert len(cs.errors) == 1, cs.errors
+    assert "module.py:1" in cs.errors[0] and "per_file_ignores" in cs.errors[0]
+
+
+@pytest.mark.parametrize(
+    "text", ['text = """\n# ruff: noqa\n"""\n', "x = 1  # ruff: noqa\n"]
+)
+def test_noqa_text_and_inline_comments_are_not_file_level(bare_repo, text):
+    _declare(bare_repo)
+    (bare_repo / "module.py").write_text(text, encoding="utf-8")
+    cs.check_M()
+    assert cs.errors == []
+
+
+def test_file_level_noqa_path_must_match_declared_carve_out(bare_repo):
+    _declare(bare_repo)
+    (bare_repo / "config/practices.json").write_text(
+        '{"rulesets":{"ruff":{"per_file_ignores":{"module.py":["B904"]}}}}',
+        encoding="utf-8",
+    )
+    (bare_repo / "module.py").write_text("# ruff: noqa: B904\n", encoding="utf-8")
+    cs.check_M()
+    assert cs.errors == []
+
+
+def test_tracked_ruff_sources_are_checked_even_in_a_walk_ignored_directory(bare_repo):
+    _declare(bare_repo)
+    folder = bare_repo / "node_modules"
+    folder.mkdir()
+    (folder / "pyproject.toml").write_text("[tool.ruff]\n", encoding="utf-8")
+    cs.check_M()
+    assert len(cs.errors) == 1 and "node_modules/pyproject.toml" in cs.errors[0], (
+        cs.errors
+    )
+
+
+def test_untracked_ruff_sources_are_not_judged(bare_repo, monkeypatch):
+    _declare(bare_repo)
+    (bare_repo / "module.py").write_text("# ruff: noqa\n", encoding="utf-8")
+    monkeypatch.setattr(cs.git_tree, "tracked", lambda _root, _paths: set())
+    cs.check_M()
+    assert cs.errors == []

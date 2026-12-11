@@ -566,4 +566,4 @@ def test_verify_checks_installs_first():
     rules = cs.make_target_rules((_ROOT / "Makefile").read_text())
     verify = next(rule for rule in rules if rule.target == "verify")
     assert verify.recursions[0] == "preflight", verify.recursions
-    assert cs.target_effects(str(_ROOT))["preflight"] == (("local",), None)
+    assert cs.target_effects(str(_ROOT))[0]["preflight"] == (("local",), None)

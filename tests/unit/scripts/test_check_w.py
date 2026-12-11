@@ -91,6 +91,104 @@ def _run(root, makefile, policy=None, **more):
 # --- the vacuity control ------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "construct,kind",
+    [
+        ("define BODY\nchild: ## [local] hidden\nendef\n$(eval $(BODY))\n", "eval"),
+        ("check: override CI=\n", "target-specific"),
+        ("check: RALPH=\n", "target-specific"),
+        ("check: WRITE_GUARD=\n", "target-specific"),
+        ("%.o: %.c\n\tcompile\n", "pattern"),
+        ("check::\n\tother\n", "double-colon"),
+        ("check:\n\tother\n", "two recipes"),
+    ],
+)
+def test_unsupported_make_constructs_are_errors(repo, construct, kind):
+    errs, _ = _run(repo, "check: artifact.o ## [local] Check\n\tcheck\n" + construct)
+    assert any("Makefile:" in e and "cannot judge" in e and kind in e for e in errs), (
+        errs
+    )
+
+
+def test_duplicate_recipes_across_includes_are_refused(repo):
+    errs, _ = _run(
+        repo,
+        "check: ## [local] Check\n\tfirst\ninclude extra.mk\n",
+        extra_mk="check:\n\tlast\n",
+    )
+    assert any("extra.mk:1" in e and "two recipes" in e for e in errs), errs
+
+
+def test_target_effects_returns_include_diagnostics(repo):
+    _write(repo, "include $(EXTRA)\ncheck: ## [local] Check\n\tcheck\n")
+    _effects, diagnostics = cs.target_effects(str(repo))
+    assert diagnostics and "Makefile:1" in diagnostics[0]
+
+
+def test_target_effects_repeats_unreadable_include_diagnostics(repo):
+    _write(repo, "include broken.mk\ncheck: ## [local] Check\n\tcheck\n")
+    (repo / "broken.mk").write_bytes(b"\xff")
+    for _ in range(2):
+        effects, diagnostics = cs.target_effects(str(repo))
+        assert effects == {} and diagnostics, (effects, diagnostics)
+        assert "broken.mk" in diagnostics[0]
+
+
+@pytest.mark.parametrize("count,expected", [(1, False), (2, True)])
+def test_pattern_rule_exemption_pins_the_occurrence_count(repo, count, expected):
+    policy = _policy(
+        pattern_rule_exempt={
+            "Makefile:%.o": {"reason": "reviewed compiler rule", "count": count}
+        }
+    )
+    errors, _ = _run(repo, "check: ## [local] Check\n%.o: %.c\n\tcompile\n", policy)
+    assert bool(errors) is expected, errors
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert bool(diagnostics) is expected, diagnostics
+    if not expected:
+        assert effects["check"] == (("local",), None)
+
+
+def test_unused_pattern_rule_exemption_is_stale(repo):
+    policy = _policy(
+        pattern_rule_exempt={
+            "Makefile:%.o": {"reason": "reviewed compiler rule", "count": 1}
+        }
+    )
+    errors, _ = _run(repo, "check: ## [local] Check\n", policy)
+    assert len(errors) == 1 and "stale" in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "assignment", ["override CI ::=", "RALPH :::=", "PREFIX$(NAME) ="]
+)
+def test_target_specific_assignment_forms_are_all_unjudgeable(repo, assignment):
+    errors, _ = _run(repo, "check: ## [local] Check\ncheck: " + assignment + "\n")
+    assert len(errors) == 1 and "target-specific" in errors[0], errors
+
+
+def test_eval_is_refused_even_inside_a_recipe_shell_comment(repo):
+    errors, _ = _run(repo, "check: ## [local] Check\n\t: # $(eval CI=)\n")
+    assert len(errors) == 1 and "eval" in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"reason": "", "count": 1},
+        {"reason": "compiler", "count": True},
+        {"reason": "compiler", "count": 0},
+        {"reason": "compiler"},
+    ],
+)
+def test_pattern_rule_exemption_needs_a_reason_and_positive_count(entry):
+    policy, errors = cs.make_targets_policy(
+        {"make_targets": _policy(pattern_rule_exempt={"Makefile:%.o": entry})}
+    )
+    assert policy is None and errors
+    assert "pattern_rule_exempt" in errors[0]
+
+
 def test_a_labelled_makefile_passes(repo):
     errs, warns = _run(
         repo,
@@ -720,7 +818,7 @@ def test_a_makefile_that_cannot_be_read_is_an_error_not_a_pass(repo):
         "# WRITE_GUARD = :\n",
         "X_WRITE_GUARD = :\n",
         "WRITE_GUARD_NOTE = :\n",
-        "check: ## [local] c\n\tWRITE_GUARD=: true\n",
+        "helper: ## [local] c\n\tWRITE_GUARD=: true\n",
         "define OTHER\nWRITE_GUARD = :\nendef\n",
         "X = $(WRITE_GUARD)\n",
         "export WRITE_GUARD\n",
@@ -1246,7 +1344,8 @@ def test_keels_own_makefile_passes(monkeypatch):
     monkeypatch.setattr(cs, "_READ_REPORTED", set())
     cs.check_W()
     assert cs.errors == [] and cs.warnings == []
-    effects = cs.target_effects(str(_ROOT))
+    effects, diagnostics = cs.target_effects(str(_ROOT))
+    assert diagnostics == [], diagnostics
     assert effects, "keel's Makefile yielded no targets -- this proves nothing"
     unlabelled = sorted(t for t, (labels, _) in effects.items() if labels is None)
     assert unlabelled == [], unlabelled
@@ -1290,7 +1389,8 @@ def test_target_effects_closes_over_prerequisites_and_refuses_the_unprovable(tmp
         "bad: ## [nonsense] b\n\tb\n",
         encoding="utf-8",
     )
-    eff = cs.target_effects(str(tmp_path))
+    eff, diagnostics = cs.target_effects(str(tmp_path))
+    assert diagnostics == [], diagnostics
     assert eff["check"] == (("local",), None)
     assert eff["verify"] == (("read",), None)
     assert eff["lying"][0] == ("tree",), eff["lying"]
@@ -1308,7 +1408,8 @@ def test_target_effects_refuses_a_target_annotated_twice_with_different_labels(
         "outer: publish ## [local] o\n",
         encoding="utf-8",
     )
-    eff = cs.target_effects(str(tmp_path))
+    eff, diagnostics = cs.target_effects(str(tmp_path))
+    assert diagnostics == [], diagnostics
     labels, why = eff["publish"]
     assert labels is None and "[local]" in why and "[write]" in why, eff["publish"]
     assert eff["outer"][0] is None, eff["outer"]

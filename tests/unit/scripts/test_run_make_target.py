@@ -46,6 +46,18 @@ _MAKEFILE = (
 )
 
 
+@pytest.mark.parametrize(
+    "directive", ["include $(EXTRA)", "include missing.mk", "include *.mk"]
+)
+def test_unread_include_refuses_before_runner_or_snapshot(proj, directive):
+    (proj / "Makefile").write_text(directive + "\n" + _MAKEFILE, encoding="utf-8")
+    runner = _fake(0)
+    result = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert not result["ok"]
+    assert "Makefile:" in result["refused"]
+    assert runner.calls == []
+
+
 @pytest.fixture(autouse=True)
 def _no_gate_vars_in_env(monkeypatch):
     """`make PY=... test` exports PY to this suite, and the runner forwards a gate
