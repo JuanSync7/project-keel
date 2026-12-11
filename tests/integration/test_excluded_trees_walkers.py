@@ -963,6 +963,11 @@ _INVENTORY = {
         "not-source",
         "lists a temporary install tree",
     ),
+    "tests/integration/test_showcase_live_levels.py": (
+        2,
+        "not-source",
+        "snapshots a scratch project before and after a refused static or llms export",
+    ),
     "tests/integration/test_reference_drift.py": (
         5,
         "reader",

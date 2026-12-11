@@ -145,10 +145,10 @@ def _practices():
 
 def _mypy_files():
     """`[tool.mypy] files` read off the real pyproject with check_structure's own
-    TOML scanner — the same reader check_M trusts, so the two agree by construction."""
+    TOML parser — the same reader check_M trusts, so the two agree by construction."""
     with open(str(_ROOT / "pyproject.toml"), encoding="utf-8") as fh:
         text = fh.read()
-    entries = cs._toml_targets(text).get("tool.mypy.files", [])
+    entries = cs._toml_targets(text).get(("tool", "mypy", "files"), [])
     assert entries, "pyproject.toml has no [tool.mypy] files"
     rhs = " ".join(r for (_, r, _) in entries)
     return set(re.findall(r'"([^"]+)"', rhs))
@@ -1041,22 +1041,55 @@ def _precommit_python3_commands():
     ]
 
 
-def _imported_names(path: Path) -> list[tuple[str, bool]]:
-    """(top-level name, is relative) for every import anywhere in *path*."""
+def _imported_names(path: Path) -> list[tuple[str, bool, bool]]:
+    """(top-level name, is relative, is optional) for every import in *path*.
+
+    Only direct import statements in a try body are optional, and only when a
+    handler names ImportError or ModuleNotFoundError, bare or in a tuple.
+    Nested tries qualify independently; broad handlers do not qualify.
+    """
     tree = ast.parse(path.read_text(), str(path))
+    optional = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Try):
+            continue
+        for handler in node.handlers:
+            types = (
+                handler.type.elts
+                if isinstance(handler.type, ast.Tuple)
+                else [handler.type]
+            )
+            if any(
+                isinstance(exc, ast.Name)
+                and exc.id in {"ImportError", "ModuleNotFoundError"}
+                for exc in types
+            ):
+                optional.update(
+                    stmt
+                    for stmt in node.body
+                    if isinstance(stmt, (ast.Import, ast.ImportFrom))
+                )
+                break
     out = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            out.extend((a.name.split(".")[0], False) for a in node.names)
+            out.extend(
+                (a.name.split(".")[0], False, node in optional) for a in node.names
+            )
         elif isinstance(node, ast.ImportFrom):
-            out.append(((node.module or "").split(".")[0], node.level > 0))
+            out.append(
+                ((node.module or "").split(".")[0], node.level > 0, node in optional)
+            )
     return out
 
 
 def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     """True when *path* and every keel module it imports by bare name parse under
-    PRECOMMIT_PYTHON_FLOOR and import nothing but the standard library and each
-    other: a script the floor would only delay, never protect."""
+    PRECOMMIT_PYTHON_FLOOR and have only stdlib, local or optional imports.
+
+    _imported_names defines the closed grammar for optional imports. Local
+    modules must still parse under the floor even when their import is optional.
+    """
     seen = set() if seen is None else seen
     if path in seen:
         return True
@@ -1064,13 +1097,17 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     if not path.is_file() or _too_new_syntax(path):
         return False
     local = {p.stem: p for p in _local_imports(path)}
-    for name, relative in _imported_names(path):
+    for name, relative, optional in _imported_names(path):
         if relative and name not in local:
             return False
         if name in local:
             if not _old_python_safe(local[name], seen):
                 return False
-        elif name not in sys.stdlib_module_names and name != "__future__":
+        elif (
+            not optional
+            and name not in sys.stdlib_module_names
+            and name != "__future__"
+        ):
             return False
     return True
 
@@ -1081,11 +1118,74 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
         ("value = 1\n", True),
         ("from __future__ import annotations\nvalue = 1\n", False),
         ("import unavailable_backend\nvalue = 1\n", False),
+        ("try:\n    import unavailable_backend\nexcept ImportError:\n    pass\n", True),
+        (
+            "try:\n    from unavailable_backend import value\n"
+            "except ModuleNotFoundError:\n    pass\n",
+            True,
+        ),
+        (
+            "try:\n    import unavailable_backend\n"
+            "except (ValueError, ImportError):\n    pass\n",
+            True,
+        ),
+        (
+            "try:\n    import unavailable_backend\n"
+            "except (ValueError, ModuleNotFoundError):\n    pass\n",
+            True,
+        ),
+        ("try:\n    import unavailable_backend\nexcept Exception:\n    pass\n", False),
+        ("try:\n    import unavailable_backend\nexcept:\n    pass\n", False),
+        (
+            "try:\n    import unavailable_backend\nexcept builtins.ImportError:\n    pass\n",
+            False,
+        ),
+        (
+            "try:\n    if enabled:\n        import unavailable_backend\n"
+            "except ImportError:\n    pass\n",
+            False,
+        ),
+        (
+            "try:\n    with context:\n        import unavailable_backend\n"
+            "except ImportError:\n    pass\n",
+            False,
+        ),
+        (
+            "try:\n    def load():\n        import unavailable_backend\n"
+            "except ImportError:\n    pass\n",
+            False,
+        ),
+        (
+            "try:\n    import unavailable_backend\nexcept ImportError:\n"
+            "    try:\n        import fallback_backend\n    except ImportError:\n        pass\n",
+            True,
+        ),
+        (
+            "try:\n    import unavailable_backend\nexcept ImportError:\n"
+            "    import fallback_backend\n",
+            False,
+        ),
+        (
+            "try:\n    pass\nexcept ImportError:\n    pass\n"
+            "else:\n    import unavailable_backend\n",
+            False,
+        ),
+        (
+            "try:\n    pass\nexcept ImportError:\n    pass\n"
+            "finally:\n    import unavailable_backend\n",
+            False,
+        ),
+        (
+            "try:\n    import unavailable_backend\nexcept ImportError:\n    pass\n"
+            "if (value := 1):\n    pass\n",
+            False,
+        ),
     ],
 )
 def test_old_python_safety_follows_relative_siblings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dependency: str, *, expected: bool
 ) -> None:
+    """Follow sibling syntax and allow only directly guarded optional imports."""
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     entry = scripts / "entry.py"
@@ -1119,7 +1219,7 @@ def _floor_exempt(command, precommit, floor_command):
     if command in precommit:
         return "is a pre-commit `python3` entry, held to the old interpreter"
     if len(words) > 1 and _old_python_safe(_ROOT / words[1]):
-        return "parses on the old interpreter and imports only the stdlib and keel"
+        return "parses on the old interpreter with only stdlib, safe keel or optional imports"
     return None
 
 
@@ -1175,8 +1275,9 @@ def test_every_target_that_needs_the_project_interpreter_checks_it_first():
     prerequisite would run before the recipe's own usage checks. Derived from the
     recipes: a command is floor-free only when it runs a standard-library module,
     is a pre-commit `python3` entry (held to the old interpreter by the tests
-    above), or is a script that parses there and imports nothing outside the
-    stdlib and keel's own 3.6-safe modules."""
+    above), or is a script that parses there and imports only the stdlib, keel's
+    own 3.6-safe modules, or optional dependencies under _imported_names' closed
+    grammar. Optional local imports still require 3.6-safe module syntax."""
     needy, safe, missing = _floor_report()
     assert missing == [], (
         "these targets run the project interpreter without `%s` first: %s\n%s"

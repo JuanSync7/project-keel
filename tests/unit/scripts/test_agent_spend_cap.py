@@ -377,6 +377,11 @@ _DYNAMIC = "<a load the scan cannot name>"
 # Each file whose unresolvable load is known not to reach an agent package,
 # and why; a row whose file has no such load fails, so it excuses nothing.
 _DYNAMIC_LOADS = {
+    "scripts/optional_import.py": (
+        "probes the top-level name with importlib.util.find_spec and each "
+        "child with PathFinder.find_spec over package search locations; "
+        "these two probes execute no package code"
+    ),
     "scripts/check_structure.py": (
         "loads the project's own checks from config/project.json "
         "structure.project_checks, a directory outside scripts/, mcp/ and api/"
@@ -802,6 +807,12 @@ def test_a_doer_reaching_no_agent_package_is_not_seen(tmp_path, shape):
     assert not _imports_an_agent_package(
         doer, _agent_reaching_names(tmp_path), tmp_path
     )
+
+
+def test_optional_dependency_probes_do_not_count_as_agent_loads():
+    path = _ROOT / "scripts/optional_import.py"
+    assert list(_imported_names(path)).count(_DYNAMIC) == 2
+    assert _DYNAMIC not in _names(path, _ROOT)
 
 
 def test_every_entry_point_that_builds_a_model_or_runtime_is_held():
