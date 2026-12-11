@@ -275,6 +275,46 @@ def test_crash_mid_fill_resumes_without_refilling(engine, tmp_path, monkeypatch)
     assert by_id["keep"]["summary_source"] == "authored"
 
 
+def test_a_saved_fill_is_not_resumed_under_another_root(tmp_path, monkeypatch):
+    """A caller's own checkpointer holds one snapshot per run key, whatever
+    the root: a crashed fill of one checkout was resumed by a request for
+    another, which then read and filled the first checkout's corpus. The
+    saved root is part of the request a resume continues; another root is
+    refused naming it, with the snapshot kept and no model call."""
+    import runtimes
+
+    one, two = tmp_path / "one", tmp_path / "two"
+    for root in (one, two):
+        root.mkdir()
+        _project(root, _corpus())
+    store = FileCheckpointer(str(tmp_path / "store"))
+    prompts = []
+
+    class Crashy:
+        name = "fake"
+
+        def run(self, prompt):
+            prompts.append(prompt)
+            raise RuntimeError("crash mid-fill")
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Crashy())
+    monkeypatch.setattr(_BRAIN + "._run", _fake_run)
+    asked = dict(
+        execute=True, fix_gaps=True, run_key="job", checkpointer=store, max_model_calls=3
+    )
+    with pytest.raises(RuntimeError, match="crash mid-fill"):
+        enforce(root=str(one), **asked)
+    kept = Path(store.where("job")).read_bytes()
+    before = list(prompts)
+
+    with pytest.raises(runtimes.ResumeRefused, match="root") as raised:
+        enforce(root=str(two), **asked)
+
+    assert str(one) in raised.value.parts[0] and str(two) in raised.value.parts[0]
+    assert prompts == before and Path(store.where("job")).read_bytes() == kept
+    assert json.loads((two / "wiki" / "corpus.json").read_text()) == _corpus()
+
+
 @pytest.fixture
 def counted(tmp_path, monkeypatch):
     """A corpus of three gaps under *tmp_path*, every tool a stub, and the

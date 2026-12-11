@@ -449,6 +449,48 @@ def test_an_empty_root_is_refused_before_any_tool(seams, monkeypatch, capsys, ex
     assert runner.calls == [] and model.prompts == []
 
 
+@pytest.mark.parametrize(
+    "later, field",
+    [({"gate": "verify"}, "gate"), ({"max_chunks": 3}, "max_chunks")],
+    ids=["gate", "bound"],
+)
+def test_a_saved_review_is_not_resumed_by_another_request(
+    seams, monkeypatch, later, field
+):
+    """A snapshot left by a review under one gate was resumed by a request for
+    another: its saved gate and chunks replaced the new ones. The saved
+    request is the one a resume continues; any other is refused naming the
+    field, no tool runs and the snapshot is kept."""
+    import runtimes
+
+    runner, _, root = seams
+
+    class _Crashy:
+        name = "crashy"
+
+        def run(self, prompt, **opts):
+            raise RuntimeError("crash on the first chunk")
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: _Crashy())
+    asked = dict(
+        execute=True,
+        max_model_calls=8,
+        root=str(root),
+        gate="check-docs",
+        max_chunks=8,
+    )
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        review(**asked)
+    snapshot = root / "wiki" / ".runtime" / "doc_reviewer.json"
+    kept = snapshot.read_bytes()
+    seen = list(runner.calls)
+
+    with pytest.raises(runtimes.ResumeRefused, match=field):
+        review(**dict(asked, **later))
+
+    assert runner.calls == seen and snapshot.read_bytes() == kept
+
+
 def test_a_declined_chunk_is_skipped_without_touching_apply(seams, monkeypatch):
     runner, model, root = seams
     model.reply = '{"edits": []}'
