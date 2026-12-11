@@ -1329,6 +1329,13 @@ KEYS = tuple(
                 "the end-to-end policy tests/live_server.py validates",
             ),
             _row(
+                ("e2e", "apps"),
+                "object",
+                {},
+                "the HTTP apps beyond a transport's own that the end-to-end gate "
+                "derives endpoints for, by name",
+            ),
+            _row(
                 ("import_layers",),
                 "object",
                 NONE,

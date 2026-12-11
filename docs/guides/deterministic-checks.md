@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -823,7 +823,9 @@ an endpoint an enabled transport serves is named by no scenario. It derives the
 endpoints from the code, never from a list: the REST app's OpenAPI document
 (written by the exporter `config/project.json` `e2e.openapi_exporter` names),
 each `__main__`-guarded MCP server's `tools/list` asked over its stdio, and each
-`rpc` of a `.proto` service. `e2e.sources` in `config/project.json` maps each
+`rpc` of a `.proto` service, and the OpenAPI document of each HTTP app `e2e.apps`
+declares by name (its ids start with that name; its `kind` picks the one
+function that knows the web framework, `fastapi-openapi` today). `e2e.sources` in `config/project.json` maps each
 transport to one of those kinds, or to `none`. A scenario under
 `e2e.scenario_dir` names an endpoint with `@pytest.mark.endpoint("<id>")`, and
 `e2e.exempt` maps an endpoint id to the reason it has no scenario. A marker or
@@ -833,7 +835,11 @@ and a route the app serves that its OpenAPI document cannot list (a websocket,
 a mount, a plain Starlette route, a route hidden from the schema, wherever it
 is defined) are each red. The last is an allowlist over the routes the app
 loads, walked in a child: only an API route in the schema, or a documentation
-route the app's own settings name, passes. Every rule
+route the framework itself added (told by the route's endpoint, not by the app's
+docs settings), passes. The walk's (method, path) pairs are also compared with
+the operations of the OpenAPI document the gate reads, and a route served but
+not listed, or listed but not served, is red, so an app that rewrites its own
+document cannot hide a route from the gate. Every rule
 has a fault-injection twin in the same module.
 
 **What it does not prove.** That a scenario asserts anything meaningful: the
