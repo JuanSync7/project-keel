@@ -566,3 +566,35 @@ def test_the_corpus_has_no_node_for_the_import_file(tmp_path):
     ids = [n["node_id"] for n in build_corpus.build_corpus(str(tmp_path))["nodes"]]
 
     assert ids and not any("CLAUDE" in i for i in ids), ids
+
+
+def test_served_chain_adds_the_readme_of_every_directory_a_link_reaches_the_file_by(
+    tmp_path,
+):
+    _write(tmp_path, "a/doc.md", "---\ntitle: D\nvisibility: public\n---\n# D\n")
+    _write(tmp_path, "z/README.md", "---\ntitle: Z\nvisibility: confidential\n---\n")
+    os.symlink(str(tmp_path / "a" / "doc.md"), str(tmp_path / "z" / "alias.md"))
+    root = str(tmp_path)
+    walked = corpus_level.walked_paths(corpus_level.sorted_tree(root))
+    chain = corpus_level.served_chain(os.path.join(root, "a", "doc.md"), root, walked)
+    assert os.path.join(root, "z", "README.md") in chain
+    assert os.path.join(root, "a", "README.md") in chain
+    assert len(chain) == len(set(chain))
+    own = corpus_level.readme_chain(os.path.join(root, "a", "doc.md"), root)
+    assert os.path.join(root, "z", "README.md") not in own
+
+
+def test_sorted_tree_sorts_and_never_enters_a_skipped_directory(tmp_path):
+    for rel in ("b/two.md", "a/one.md", ".git/x.md", "node_modules/y.md", "top.md"):
+        _write(tmp_path, rel, "x\n")
+    seen = [
+        (os.path.relpath(d, str(tmp_path)), names)
+        for d, _, names in corpus_level.sorted_tree(str(tmp_path))
+    ]
+    assert seen == [(".", ["top.md"]), ("a", ["one.md"]), ("b", ["two.md"])]
+
+
+def test_the_gate_and_the_live_reader_take_the_served_chain_from_one_function():
+    import check_structure
+
+    assert check_structure.served_chain is corpus_level.served_chain

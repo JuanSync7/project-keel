@@ -2,7 +2,7 @@
 title: corpus_level — the levels a file states, read the way the corpus build reads them, and the checkout a corpus is read in
 kind: script
 layer: n/a
-summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (it starts with three dashes, whatever else the first line holds), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `stated_now(root, relpath)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain, or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
+summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (it starts with three dashes, whatever else the first line holds), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. `served_chain(path, root, walked)` adds the chain of every other path the walk reaches the same real file by (`walked_paths` of a `sorted_tree` walk, or of the gate's own), the chain build_corpus ranks a node by and a reader that checks a file now must take too. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `stated_now(root, relpath)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain, or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
 effect: read-only
 """
 
@@ -13,7 +13,17 @@ effect: read-only
 
 import ast
 import os
-from typing import TYPE_CHECKING, Callable, Collection, Dict, List, Optional, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Callable,
+    Collection,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Tuple,
+)
 
 if TYPE_CHECKING or __package__:
     from .module_identity import register_module
@@ -44,10 +54,13 @@ __all__ = [
     "read_readme",
     "readme_chain",
     "readmes_upward",
+    "served_chain",
+    "sorted_tree",
     "split_frontmatter",
     "stated_now",
     "top_level_values",
     "walk_markdown",
+    "walked_paths",
 ]
 
 # File names this module compares a path's basename with and never opens at a
@@ -484,6 +497,62 @@ def readme_chain(path: str, root: str) -> List[str]:
     if real_dir != walked_dir and real_dir.startswith(real_root + os.sep):
         under_root = os.path.join(root, os.path.relpath(real_dir, real_root))
         chain += readmes_upward(under_root, root)
+    return chain
+
+
+def sorted_tree(
+    root: str, leave_out: Collection[str] = ()
+) -> Iterator[Tuple[str, List[str], List[str]]]:
+    """os.walk of *root* outside WALK_SKIP_DIRS and *leave_out* (the real
+    paths walk_markdown takes), directories and file names sorted, so a
+    reader that keeps the first path to a file keeps the same one on every
+    host and filesystem. This module cannot read the checkout's
+    configuration, so a caller that does not hand it the left-out set (a
+    reader below scripts/ cannot ask for it) walks every directory the gate's
+    walk leaves out too, and so sees every path the gate's walk does and
+    possibly more: a chain taken over it is never shorter than the gate's."""
+    left_out = _checked_leave_out(leave_out)
+    if os.path.realpath(root) in left_out:
+        return
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in WALK_SKIP_DIRS
+            and not is_leave_out_dir(os.path.join(dirpath, d), left_out)
+        )
+        yield dirpath, dirnames, sorted(filenames)
+
+
+def walked_paths(
+    walk: Iterable[Tuple[str, List[str], List[str]]],
+) -> Dict[str, List[str]]:
+    """{real path: every path *walk* reaches it by, in walk order} for every
+    file in *walk*, an iterable of os.walk triples (sorted_tree, or the gate's
+    sorted walk): the paths served_chain ranks one real file by."""
+    walked = {}  # type: Dict[str, List[str]]
+    for dirpath, _, filenames in walk:
+        for f in filenames:
+            full = os.path.join(dirpath, f)
+            walked.setdefault(os.path.realpath(full), []).append(full)
+    return walked
+
+
+def served_chain(path: str, root: str, walked: Dict[str, List[str]]) -> List[str]:
+    """The README.md paths a file at *path* is served by: readme_chain of
+    every path in *walked* (walked_paths of *root*) to the same real file,
+    and of *path* itself, in walk order, each once. Each readme_chain holds
+    the real file's own chain too, so the strictest level on this chain is
+    the strictest of every chain that reaches the file: no directory name,
+    and so no sort order, decides which chain is left out. build_corpus
+    ranks a node by it, check_A judges the file by it, and a reader that
+    checks a node's file now (stated_now's callers) must take the same chain,
+    so a README.md that reaches the file only through a link still counts."""
+    chain = []  # type: List[str]
+    for reached in walked.get(os.path.realpath(path), []) + [path]:
+        for readme in readme_chain(reached, root):
+            if readme not in chain:
+                chain.append(readme)
     return chain
 
 

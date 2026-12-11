@@ -222,6 +222,7 @@ from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's reader
     read_readme,
     readme_chain,
     readmes_upward,
+    served_chain,
     split_frontmatter,
 )
 
@@ -859,12 +860,7 @@ def sorted_walk(root):
 def walked_paths(root):
     """{real path: every path sorted_walk reaches it by, in walk order} for
     every file under *root*: the paths served_chain ranks one real file by."""
-    walked = {}
-    for dirpath, _, filenames in sorted_walk(root):
-        for f in filenames:
-            full = os.path.join(dirpath, f)
-            walked.setdefault(os.path.realpath(full), []).append(full)
-    return walked
+    return corpus_level.walked_paths(sorted_walk(root))
 
 
 def kept_markdown(walked):
@@ -882,22 +878,6 @@ def kept_markdown(walked):
         if named:
             kept[real] = named[0]
     return kept
-
-
-def served_chain(path, root, walked):
-    """The README.md paths a file at *path* is served by: readme_chain of
-    every path in *walked* (walked_paths of *root*) to the same real file,
-    and of *path* itself, in walk order, each once. Each readme_chain holds
-    the real file's own chain too, so the strictest level on this chain is
-    the strictest of every chain that reaches the file: no directory name,
-    and so no sort order, decides which chain is left out. build_corpus
-    ranks a node by it and check_A judges the file by it."""
-    chain = []
-    for reached in walked.get(os.path.realpath(path), []) + [path]:
-        for readme in readme_chain(reached, root):
-            if readme not in chain:
-                chain.append(readme)
-    return chain
 
 
 def _relative_chain(path):
