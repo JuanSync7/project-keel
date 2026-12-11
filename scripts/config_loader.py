@@ -2024,6 +2024,13 @@ KEYS = tuple(
                 "writes and stores axes",
             ),
             _row(
+                ("tests", "root_config", "excused"),
+                "object",
+                {},
+                "per call site tests/root_config_cli.py cannot follow, the "
+                "reason it is accepted; empty: every such call is refused",
+            ),
+            _row(
                 ("tests", "ship_set"),
                 "list_of_str",
                 [],

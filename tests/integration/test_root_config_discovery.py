@@ -6,6 +6,7 @@ summary: Scratch scripts prove root/config discovery, import and assignment alia
 """
 
 import ast
+import json
 import os
 import subprocess
 import sys
@@ -62,8 +63,12 @@ def _cli_module_tree(tmp_path):
         "[pytest]\nmarkers = integration\n", encoding="utf-8"
     )
     (tmp_path / "config").mkdir()
-    (tmp_path / "config/project.json").write_bytes(
-        (_ROOT / "config/project.json").read_bytes()
+    # The synthetic scripts hold no call to excuse, and an excuse for a site
+    # this tree lacks would be stale.
+    manifest = json.loads((_ROOT / "config/project.json").read_text("utf-8"))
+    manifest["tests"]["root_config"]["excused"] = {}
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
     (tmp_path / "copier.yml").write_text("", encoding="utf-8")
     tree = ast.parse(source.read_text("utf-8"))
@@ -674,7 +679,7 @@ def test_an_excuse_with_a_blank_reason_fails(tmp_path, reason):
 def test_an_excuse_covers_only_the_scope_it_names(tmp_path):
     import root_config_cli
 
-    _script(tmp_path, _PLAN_SCRIPT.replace("def plan", "def other"))
+    _script(tmp_path, _PLAN_SCRIPT.replace("plan", "other"))
     with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
         root_config_cli.derive(tmp_path, ["scripts/"], {_PLAN_SITE: "a reason"})
 

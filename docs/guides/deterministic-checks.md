@@ -1000,6 +1000,7 @@ some other ending. It does not see a held name spelled in pieces (`r""c`,
 it first, as one in a function body can, or that a compound command piped
 on (`{ rc=$?; } | cat`) runs outside the main shell. The hand-written
 table below the generated region is compared with nothing.
+`tests/root_config_cli.py` finds the scripts whose parsed `--root` reaches the config loader, so `tests/integration/test_exit_codes_cli.py` holds each one to a refusal of a root that is not a directory, and it refuses a reader call it cannot follow (from a lambda, class or nested def) even when another path reads the root, unless config/project.json `tests.root_config.excused` names the scope with a reason for a root that arrives at run time, and it fails an excuse that is stale or blank.
 
 **Run.** `make check-exit-codes` · `make exit-codes` · `pytest tests/integration/test_exit_gate.py`
 

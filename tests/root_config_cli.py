@@ -2,11 +2,12 @@
 title: Test helper — discover scripts whose parsed checkout reaches the config loader
 kind: tests
 layer: n/a
-summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read. A name that may hold the parsed root is judged only when assigned once, assigned the parsed root and then a fallback inside `if name is None:` or `if not name:`, or built as `parsed or fallback`; any other second assignment is refused with both lines. A loader root it cannot resolve fails with file and line: an expression it does not model, an expanded call to a helper, a reader helper called from a class, lambda or nested def when no other path reads the root, and a binding by augmented assignment, loop, with or walrus. Coverage comparisons refuse missing, stale and empty cases.
+summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read. A name that may hold the parsed root is judged only when assigned once, assigned the parsed root and then a fallback inside `if name is None:` or `if not name:`, or built as `parsed or fallback`; any other second assignment is refused with both lines. A loader root it cannot resolve fails with file and line: an expression it does not model, an expanded call to a helper, a reader helper called from a class, lambda or nested def when no other path reads the root, and a binding by augmented assignment, loop, with or walrus. A reader helper called from a class, lambda or nested def is refused even when another path reads the root, unless config tests.root_config.excused names its scope with a reason; a stale or blank excuse fails. Coverage comparisons refuse missing, stale and empty cases.
 """
 
 import ast
 from pathlib import Path
+from typing import NamedTuple
 
 import source_tree as st
 
@@ -16,6 +17,7 @@ _NAMESPACE = "parsed arguments"
 _FIXED = "fixed value"
 _UNKNOWN = "unresolved root"
 _LOADER_MODULE = "config_loader"
+_EXCUSED = ("tests", "root_config", "excused")
 _PATH_CALLS = {
     "str",
     "Path",
@@ -127,10 +129,24 @@ def _merge(values):
     return _UNKNOWN
 
 
+class Derivation(NamedTuple):
+    """The scripts that read the parsed root, and the excused sites that let some through."""
+
+    scripts: set
+    excused: dict
+
+
+def _site(key):
+    """The name an excuse gives a scope: its file, then its function or `<module>`."""
+    return "%s:%s" % (key[0], key[1] or "<module>")
+
+
 class _Discovery:
-    def __init__(self, root, search_roots):
+    def __init__(self, root, search_roots, excused=None):
         self.root = root
         self.search_roots = search_roots
+        self.excused = {} if excused is None else excused
+        self.used = {}
         self.trees = {}
         self.scopes = {}
         self.edges = {}
@@ -550,10 +566,11 @@ class _Discovery:
                 if any(target in self.readers for _call, target in edges)
             )
             changed = len(self.readers) != before
-        if any(self.reads_root(key, {}) for key in entries):
-            return True
-        # Absence is claimed only when no call the walk could not follow might
-        # carry the root: a read found elsewhere stands, a missing one does not.
+        found = any(self.reads_root(key, {}) for key in entries)
+        # A call the walk could not follow may carry another root into the
+        # loader, so a read found elsewhere does not excuse it: the call is
+        # refused unless config declares its scope, with a reason, as one whose
+        # root arrives at run time.
         reachable, pending = set(), list(entries)
         while pending:
             key = pending.pop()
@@ -571,27 +588,66 @@ class _Discovery:
                     or self.reads_root(callee, self.parameters(key, call, callee, {}))
                 )
             ):
+                site = _site(key)
+                if site in self.excused:
+                    self.used[site] = self.excused[site]
+                    continue
                 raise AssertionError(
-                    "%s:%d: cannot resolve config loader root in %s"
-                    % (key[0], call.lineno, kind)
+                    "%s:%d: cannot resolve config loader root in %s: the call "
+                    "reaches a function that reads config, and the walk cannot "
+                    "tell which root it is given; rewrite it as a plain call, "
+                    "or, when the root arrives at run time, declare %r in "
+                    "config/project.json tests.root_config.excused with a reason"
+                    % (key[0], call.lineno, kind, site)
                 )
-        return False
+        return found
 
 
-def derive_scripts(root, search_roots):
+def derive(root, search_roots, excused=None):
     """Scripts declaring --root whose parsed checkout reaches config_loader.read.
 
     Use the structure gate's walk exclusions. Follow plain assignments, imported
     aliases/re-exports, positional/keyword helper parameters, argparse namespaces,
     tuple unpacking, boolean defaults, path normalization and corpus checkout.
     A loader argument outside those forms is an error with file and line.
+    *excused* maps a site, `<file>:<function or <module>>`, to the reason its
+    unfollowable reader call is accepted; an entry with a blank reason or one
+    that excuses no refused call is an error naming it.
     """
-    discovery = _Discovery(root, search_roots)
-    return {
+    excused = {} if excused is None else excused
+    for site, reason in excused.items():
+        assert isinstance(reason, str) and reason.strip(), (
+            "%s: excuse needs a reason" % site
+        )
+    discovery = _Discovery(root, search_roots, excused)
+    scripts = {
         relative
         for relative in st.python_files(Path(root) / "scripts")
         if discovery.script("scripts/" + relative)
     }
+    stale = sorted(set(excused) - set(discovery.used))
+    assert not stale, "\n".join(
+        "%s: stale excuse, no call it could excuse is refused there; delete the "
+        "entry from config/project.json tests.root_config.excused" % site
+        for site in stale
+    )
+    return Derivation(scripts, dict(discovery.used))
+
+
+def derive_scripts(root, search_roots, excused=None):
+    """The scripts of derive(), without the sites that excused some of them."""
+    return derive(root, search_roots, excused).scripts
+
+
+def excused_sites(root):
+    """config/project.json tests.root_config.excused under *root*, through the loader."""
+    got = st.config_loader.resolve(
+        st.config_loader.read(str(root)),
+        st.config_loader.rows(_EXCUSED),
+        st.CONFIG,
+        environ={},
+    )
+    return got[_EXCUSED]
 
 
 def select_cases(root, cases):
