@@ -183,9 +183,16 @@ def git_argv(root, *args):
 def _no_repository(root):
     """True when *root* is no directory or lies in no repository: the one case
     where a failing git call means "nothing to ask". The filesystem decides
-    (scripts/git_tree.py `inside_a_repository`), because git exits 128 alike
-    for "not a repository" and for one it cannot read."""
-    return not os.path.isdir(root) or not git_tree.inside_a_repository(root)
+    (scripts/git_tree.py `repository_kind`), because git exits 128 alike for
+    "not a repository" and for one it cannot read. Raises
+    git_tree.BareRepositoryError for a bare repository, which is a repository
+    with no work tree to read, not an absent one."""
+    if not os.path.isdir(root):
+        return True
+    kind = git_tree.repository_kind(root)
+    if kind == git_tree.BARE:
+        raise git_tree.BareRepositoryError(root)
+    return kind == git_tree.NO_REPOSITORY
 
 
 def git_output(root, *args):
@@ -195,9 +202,14 @@ def git_output(root, *args):
     repository is there and git still did not answer (a corrupt index, a
     directory git refuses as unsafe, a config it cannot read): that is
     unknown, never "absent", and a caller that reads it as absent skips a
-    check it could not run."""
+    check it could not run. Raises git_tree.BareRepositoryError for a bare
+    repository, which has no work tree to read."""
     if shutil.which("git") is None:
         return None
+    if os.path.isdir(root) and git_tree.repository_kind(root) == git_tree.BARE:
+        # git answers a read in a bare repository (an empty index lists no
+        # file), so the failure path below never sees it: refuse up front.
+        raise git_tree.BareRepositoryError(root)
     try:
         argv = git_argv(root, *args)
         proc = subprocess.run(

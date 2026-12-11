@@ -142,8 +142,14 @@ def target_date(today, last_commit):
     return max(today, committed)
 
 
+class GitUnreadable(RestampError):
+    """The repository is there and git could not read it: unknown, not absent.
+    A subclass, so a caller that only reports a refusal stays right, and one
+    that must tell it from a bad date can."""
+
+
 def _unreadable_git(exc):
-    return RestampError(
+    return GitUnreadable(
         "git could not be read: %s" % exc,
         "repair the repository (or mark the directory safe), then run again",
     )

@@ -3,7 +3,7 @@
 title: audit_project — another keel project judged by this template's current gates
 kind: script
 layer: n/a
-summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is then checked twice, every conflict hunk the project's way and every hunk the template's way (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding both resolutions have is owed, one only one has depends on how the conflict is resolved and is not judged, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations). The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST, both of which the update's last migration clears. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is (or no file was seen), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
+summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is then checked twice, every conflict hunk the project's way and every hunk the template's way (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding both resolutions have is owed, one only one has depends on how the conflict is resolved and is not judged, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations). The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST, both of which the update's last migration clears. A git command that fails where DEST is in a repository (a corrupt index, a directory git refuses as unsafe, a config git cannot read, an object store it cannot read, a bare repository with no work tree) is a refusal, exit 2, that names the directory and the repair; the "not checked" section holds only what is legitimately absent, git not installed or DEST in no repository, never a failure. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is (or no file was seen), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
 Copied destinations and conflict rewrites are confined to the copy root before writes. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
@@ -615,17 +615,38 @@ def origin_of(dest, message, base_sha, tree, predicted=None):
     return "unknown"
 
 
+def _git_failed(dest, what, cause):
+    """The refusal for a git that failed where DEST is in a repository: unknown,
+    never "not checked"."""
+    return AuditError(
+        "git failed %s in %s: %s; repair the repository (or mark the directory "
+        "safe) and audit again" % (what, dest, cause)
+    )
+
+
 def _git_refusal(dest):
-    """None when DEST is in a git work tree git will read, else the reason."""
+    """None when DEST is in a git work tree git will read, else the reason it is
+    legitimately absent (git not installed, DEST in no repository). Raises
+    AuditError when DEST is in a repository and git did not answer, or it is a
+    bare repository: a failure is not an absence."""
     code, out, err = _git(dest, "rev-parse", "--is-inside-work-tree")
     if code is None:
         return "no git: git is not installed"
     if code == 0 and out.strip() == "true":
         return None
-    first = (err.strip().splitlines() or ["not a work tree"])[0]
-    if "not a git repository" in first or code == 0:
+    try:
+        kind = git_tree.repository_kind(dest)
+    except git_tree.GitFailedError as exc:
+        raise _git_failed(dest, "reading DEST's repository", exc) from exc
+    if kind == git_tree.NO_REPOSITORY:
         return "no git work tree at DEST"
-    return "git refused DEST: %s" % first
+    if kind == git_tree.BARE:
+        raise AuditError(
+            "%s is a bare repository, which has no work tree to audit; name a "
+            "checkout of the project and audit again" % dest
+        )
+    first = (err.strip().splitlines() or ["answered %r" % out.strip()])[0]
+    raise _git_failed(dest, "asking whether DEST is a work tree", first)
 
 
 def update_refusal(dest):
@@ -644,9 +665,7 @@ def update_refusal(dest):
     try:
         modified = review_docs.modified_paths(dest)
     except git_tree.GitFailedError as exc:
-        raise AuditError(
-            "git refused to list DEST's uncommitted changes: %s" % exc
-        ) from exc
+        raise _git_failed(dest, "listing DEST's uncommitted changes", exc) from exc
     code, out, err = _git(dest, "ls-files", "--others", "--exclude-standard", "-z")
     if modified is None or code != 0:
         raise AuditError("git refused to list DEST's uncommitted changes: %s" % err)
@@ -1495,15 +1514,14 @@ def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused
     else:
         resolved_by = FRESHNESS_RESOLVED_BY
         remedy = "the update's last migration (restamp_docs) will rewrite this stamp"
-    reason = "git refused to list DEST's documents"
     try:
         records = review_docs.collect(dest)
     except git_tree.GitFailedError as exc:
-        records = None
-        reason = "%s (%s)" % (reason, exc)
+        raise _git_failed(dest, "listing DEST's documents", exc) from exc
     if records is None:
         not_checked.extend(
-            {"item": item, "reason": reason} for item in ("freshness", "restamp")
+            {"item": item, "reason": "git refused to list DEST's documents"}
+            for item in ("freshness", "restamp")
         )
         return
     for finding in review_docs.stale_findings(records, today.isoformat()):
@@ -1522,6 +1540,8 @@ def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused
     errs = []
     try:
         rows = restamp_docs.pending(dest, today, errs)
+    except restamp_docs.GitUnreadable as exc:
+        raise _git_failed(dest, "reading DEST for the restamp", exc) from exc
     except restamp_docs.RestampError as exc:
         not_checked.append(
             {
