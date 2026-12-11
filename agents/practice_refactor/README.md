@@ -10,7 +10,7 @@ tags: [agent, refactor, practices, corpus, gate]
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 id: agents-practice-refactor-readme
 created: 2026-07-07
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -46,6 +46,13 @@ with no path (which spends no call). The eval harness (`evals/_doers.py`) drives
 read-only baseline, and reports the candidate chunks + the prompt it *would*
 send, writing nothing; `refactor("<practice>", execute=True)` proposes and applies
 the gated edits, with a durable per-chunk loop that resumes after a crash.
+
+Before a resume, `refactor` compares the saved root by resolved path, gate and
+execute with the caller's values. A difference or an unrecorded field raises
+`models.RunNotApproved` before any step, naming the field and the checkpoint
+to remove to start afresh. Execute resumes also compare the approved model
+and require the remaining model-call count to fit this run's approval.
+`tests/unit/agents/test_practice_refactor_step.py` pins execution-field refusals.
 
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`

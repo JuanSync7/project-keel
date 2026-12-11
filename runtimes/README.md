@@ -10,7 +10,7 @@ tags: [runtime, orchestration, control-flow, agents]
 summary: Execute an agent's control flow as a neutral Plan — engines (in-process, LangGraph) are adapters behind one contract.
 id: runtimes-readme
 created: 2026-06-22
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -73,6 +73,18 @@ commit points where a crash loses work); snapshotting after `read-only` steps
 too is a harmless over-approximation that simply lets a resume skip re-running
 cheap steps. Use `MemoryCheckpointer` for in-process pauses/tests and
 `FileCheckpointer` for crash recovery across processes (state must be JSON-able).
+
+A runtime resume restores the snapshot's state and cursor. Agents validate the
+saved execution context before requesting a resume. Practice-refactor compares
+root by resolved path, gate and execute with the caller's values, and checks
+the approved model and remaining model-call count for execute runs. A changed
+or unrecorded execution field raises `models.RunNotApproved` before any step,
+with instructions to remove the checkpoint to start afresh.
+
+`FileCheckpointer` publishes JSON through a unique sibling temporary file,
+created exclusively with mode `0600` and `O_NOFOLLOW`, then replaced atomically.
+The in-process runtime checks `max_steps` before each step; a cap of one permits
+exactly one step, including its effects and checkpoint.
 
 ## Engines are interchangeable (the vendor stays in one file)
 
