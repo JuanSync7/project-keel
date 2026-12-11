@@ -1,6 +1,6 @@
 """
 title: Live-server harness — the REST app as a real process on a loopback socket, and an MCP server over its real stdio
-summary: Starts the REST transport under uvicorn as its own process group on a loopback port the OS picks, waits on a readiness probe within config/project.json `e2e.server.ready_timeout_s`, drives it over HTTP with the stdlib and no proxy, and kills the whole group in a `finally` - after a startup that never became ready and after a scenario that raised too - and, while the server lives, on a SIGTERM or SIGHUP to the runner before re-raising it, since neither unwinds to that `finally`. It walks the routes an app serves in a child (`rest_routes`, and `app_routes` for an app `e2e.apps` declares, read by `load_apps_config`), as the installed FastAPI flattens them, marking the documentation routes FastAPI itself added, for the end-to-end gate. Also runs one JSON-RPC exchange with an MCP server over its stdio within `e2e.list_timeout_s`. Every value comes from the `e2e` block, read by key and refused by its dotted name when missing or mistyped; the port alone comes from the OS. Every child starts through scripts/child_env.py build_child_env. It writes nothing into the tree: the server's log goes to an anonymous temporary file.
+summary: Starts the REST transport under uvicorn as its own process group on a loopback port the OS picks, waits on a readiness probe within config/project.json `e2e.server.ready_timeout_s`, drives it over HTTP with the stdlib and no proxy, and kills the whole group in a `finally` - after a startup that never became ready and after a scenario that raised too - and, while the server lives, on a SIGTERM or SIGHUP to the runner before re-raising it, since neither unwinds to that `finally`. It walks the routes an app serves in a child (`rest_routes`, and `app_routes` for an app `e2e.apps` declares, read by `load_apps_config`, through the walker of its `kind`, the one function that names a web framework), as the installed FastAPI flattens them, marking the documentation routes FastAPI itself added, for the end-to-end gate. Also runs one JSON-RPC exchange with an MCP server over its stdio within `e2e.list_timeout_s`. Every value comes from the `e2e` block, read by key and refused by its dotted name when missing or mistyped; the port alone comes from the OS. Every child starts through scripts/child_env.py build_child_env. It writes nothing into the tree: the server's log goes to an anonymous temporary file.
 """
 
 import ipaddress
@@ -29,6 +29,7 @@ import config_loader  # noqa: E402
 from scripts.child_env import build_child_env  # noqa: E402
 
 __all__ = [
+    "APP_KINDS",
     "LiveServerError",
     "free_port",
     "live_server",
@@ -121,16 +122,17 @@ def load_server_config(root):
     return dict(server)
 
 
-# The keys of one `e2e.apps` entry and the type each must hold.
-_APP_KEYS = ("app", "dir", "factory")
+# The keys of one `e2e.apps` entry; `kind` names the deriver (APP_KINDS).
+_APP_KEYS = ("app", "dir", "factory", "kind")
 _APP_IMPORT = re.compile(r"^[A-Za-z_][\w.]*:[A-Za-z_][\w.]*$")
 
 
 def load_apps_config(root):
-    """`e2e.apps`: {name: {"dir", "app", "factory"}} with every entry checked;
-    an error names the dotted key. An app is a name, the directory its module
-    is imported from (relative to *root*), the `module:attribute` that names it
-    and whether that attribute is a factory the gate calls to get the app."""
+    """`e2e.apps`: {name: {"dir", "app", "factory", "kind"}} with every entry
+    checked; an error names the dotted key. An app is a name, the directory its
+    module is imported from (relative to *root*), the `module:attribute` that
+    names it, whether that attribute is a factory the gate calls to get the app,
+    and the `kind` of deriver that reads its routes (one of APP_KINDS)."""
     try:
         manifest = config_loader.read(str(root))
         got = config_loader.resolve(
@@ -172,6 +174,11 @@ def load_apps_config(root):
         if not isinstance(entry.get("factory"), bool):
             raise LiveServerError(
                 "%s: `%s.factory` must be a boolean" % (_MANIFEST, key)
+            )
+        if entry.get("kind") not in APP_KINDS:
+            raise LiveServerError(
+                "%s: `%s.kind` must be one of %s, not %r"
+                % (_MANIFEST, key, ", ".join(APP_KINDS), entry.get("kind"))
             )
     return {name: dict(entry) for name, entry in apps.items()}
 
@@ -452,13 +459,14 @@ def _is_framework_docs(endpoint):
     ).startswith(_FRAMEWORK_QUALNAME)
 
 
-def _walk_routes(app_dir_path, app, *, factory=False, document=False):
-    """{"routes": [...]} (and, with *document*, {"document": the app's OpenAPI
-    document}): every route the app serves, as the installed FastAPI flattens
-    its included routers, with the effective `include_in_schema` of each and
-    whether the framework itself added it for the API's documentation. With
-    *factory* the app is what calling the named attribute returns. Runs in the
-    child `app_routes` starts."""
+def _walk_fastapi_openapi(app_dir_path, app, *, factory=False, document=False):
+    """The one place that names a web framework: {"routes": [...]} (and, with
+    *document*, {"document": the app's OpenAPI document}): every route the app
+    serves, as the installed FastAPI flattens its included routers, with the
+    effective `include_in_schema` of each and whether the framework itself added
+    it for the API's documentation. With *factory* the app is what calling the
+    named attribute returns. Runs in the child `app_routes` starts, as the
+    walker of the `fastapi-openapi` kind."""
     from fastapi import routing
 
     served = _load_app(app_dir_path, app)
@@ -490,18 +498,42 @@ def _walk_routes(app_dir_path, app, *, factory=False, document=False):
     return record
 
 
+# The route walkers by `e2e.apps.<app>.kind`, a closed vocabulary: the REST
+# transport keeps its own route export behind `e2e.openapi_exporter` the same
+# way, so a second web framework is one more walker here and one more deriver
+# in tests/integration/test_e2e_coverage.py, and no other line names it.
+_WALKERS = {"fastapi-openapi": _walk_fastapi_openapi}
+APP_KINDS = tuple(sorted(_WALKERS))
+# The kind of the REST transport's app: api/rest_fastapi serves it.
+_REST_KIND = "fastapi-openapi"
+
+
+def _walk_routes(kind, app_dir_path, app, *, factory=False, document=False):
+    """The record of the walker of *kind*; an unknown kind is a LiveServerError
+    naming the kinds there are."""
+    walker = _WALKERS.get(kind)
+    if walker is None:
+        raise LiveServerError(
+            "no route walker for the app kind %r; the kinds are %s"
+            % (kind, ", ".join(APP_KINDS))
+        )
+    return walker(app_dir_path, app, factory=factory, document=document)
+
+
 def rest_routes(root, rest_dir_path, timeout_s, app=None):
     """The `_walk_routes` record of the REST app, built in a child process so
     importing the app touches neither this process's modules nor its sys.path.
     *app* defaults to `e2e.server.app`, the object the scenario server loads."""
     app = load_server_config(root)["app"] if app is None else app
-    return app_routes(root, rest_dir_path, app, timeout_s)
+    return app_routes(root, rest_dir_path, app, timeout_s, kind=_REST_KIND)
 
 
-def app_routes(root, app_dir_path, app, timeout_s, *, factory=False, document=False):
+def app_routes(
+    root, app_dir_path, app, timeout_s, *, kind, factory=False, document=False
+):
     """The `_walk_routes` record of the app `module:attribute` names, imported
-    from *app_dir_path*, built in a child process. *factory* and *document* are
-    `_walk_routes`'s."""
+    from *app_dir_path*, built in a child process by the walker of *kind*.
+    *factory* and *document* are `_walk_routes`'s."""
     try:
         proc = subprocess.run(
             [
@@ -509,6 +541,7 @@ def app_routes(root, app_dir_path, app, timeout_s, *, factory=False, document=Fa
                 os.path.abspath(__file__),
                 str(app_dir_path),
                 app,
+                kind,
                 _FLAG[factory],
                 _FLAG[document],
             ],
@@ -586,15 +619,16 @@ def mcp_exchange(root, path, messages, timeout_s, extra_env=None):
 
 
 if __name__ == "__main__":
-    # The child `app_routes` starts: argv is the app directory, the app, and
-    # the factory and document flags.
+    # The child `app_routes` starts: argv is the app directory, the app, its
+    # kind, and the factory and document flags.
     sys.stdout.write(
         json.dumps(
             _walk_routes(
+                sys.argv[3],
                 sys.argv[1],
                 sys.argv[2],
-                factory=sys.argv[3] == _FLAG[True],
-                document=sys.argv[4] == _FLAG[True],
+                factory=sys.argv[4] == _FLAG[True],
+                document=sys.argv[5] == _FLAG[True],
             )
         )
         + "\n"

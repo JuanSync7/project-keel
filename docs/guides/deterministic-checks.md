@@ -824,7 +824,8 @@ endpoints from the code, never from a list: the REST app's OpenAPI document
 (written by the exporter `config/project.json` `e2e.openapi_exporter` names),
 each `__main__`-guarded MCP server's `tools/list` asked over its stdio, and each
 `rpc` of a `.proto` service, and the OpenAPI document of each HTTP app `e2e.apps`
-declares by name (its ids start with that name). `e2e.sources` in `config/project.json` maps each
+declares by name (its ids start with that name; its `kind` picks the one
+function that knows the web framework, `fastapi-openapi` today). `e2e.sources` in `config/project.json` maps each
 transport to one of those kinds, or to `none`. A scenario under
 `e2e.scenario_dir` names an endpoint with `@pytest.mark.endpoint("<id>")`, and
 `e2e.exempt` maps an endpoint id to the reason it has no scenario. A marker or

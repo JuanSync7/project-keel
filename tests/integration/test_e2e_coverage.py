@@ -286,10 +286,22 @@ def declared_apps(root, transports):
 
 
 def derive_app(root, name, entry, e2e):
-    """`<name> <METHOD> <path>` for every operation in the OpenAPI document of
-    the declared app *entry*, which a child process imports and asks. The same
-    walk judges it as judges the REST app: a route its document cannot list is
-    red."""
+    """`<name> <METHOD> <path>` for every operation of the declared app *entry*,
+    by the deriver its `kind` names (_APP_DERIVERS): the one function that knows
+    the web framework. A kind with no deriver is a GateError."""
+    deriver = _APP_DERIVERS.get(entry["kind"])
+    if deriver is None:
+        raise GateError(
+            "%s: `e2e.apps.%s.kind` is %r; the kinds are %s"
+            % (_MANIFEST, name, entry["kind"], ", ".join(sorted(_APP_DERIVERS)))
+        )
+    return deriver(root, name, entry, e2e)
+
+
+def _derive_fastapi_openapi_app(root, name, entry, e2e):
+    """The deriver of kind `fastapi-openapi`: the operations of the app's OpenAPI
+    document, which a child process imports and asks. The same walk judges it as
+    judges the REST app: a route its document cannot list is red."""
     optional_deps.importorskip("fastapi", extra="transport")
     key = "e2e.apps.%s.dir" % name
     directory = Path(root) / entry["dir"]
@@ -307,6 +319,7 @@ def derive_app(root, name, entry, e2e):
             str(directory),
             entry["app"],
             timeout,
+            kind=entry["kind"],
             factory=entry["factory"],
             document=True,
         )
@@ -319,6 +332,10 @@ def derive_app(root, name, entry, e2e):
     if not isinstance(document, dict):
         raise GateError("the route walk of %s returned no OpenAPI document" % name)
     return document_endpoints(name, document)
+
+
+# The derivers by `e2e.apps.<app>.kind`; live_server.APP_KINDS is the same set.
+_APP_DERIVERS = {"fastapi-openapi": _derive_fastapi_openapi_app}
 
 
 def _expect_number(value, key):
@@ -1370,7 +1387,12 @@ _APP_FACTORY = (
     "    @made.get('/built')\n    def built() -> dict:\n        return {}\n\n"
     "    return made\n"
 )
-_ENTRY = {"dir": "second", "app": "app:app", "factory": False}
+_ENTRY = {
+    "dir": "second",
+    "app": "app:app",
+    "factory": False,
+    "kind": "fastapi-openapi",
+}
 
 
 def _app_root(tmp_path, apps, files, enabled=()):
@@ -1451,6 +1473,16 @@ def test_a_declared_apps_route_with_no_scenario_is_exactly_one_finding(
             "`e2e.apps.second.app` must be `module:attribute`",
         ),
         ({"second": dict(_ENTRY, dir="/abs")}, {}, "`e2e.apps.second.dir`"),
+        (
+            {"second": dict(_ENTRY, kind="flask")},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.kind` must be one of fastapi-openapi",
+        ),
+        (
+            {"second": {k: v for k, v in _ENTRY.items() if k != "kind"}},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.kind` must be one of fastapi-openapi",
+        ),
         ({"second": _ENTRY}, {}, "is not a directory"),
         (
             {"second": _ENTRY},
@@ -1464,6 +1496,8 @@ def test_a_declared_apps_route_with_no_scenario_is_exactly_one_finding(
         "unknown-key",
         "factory-not-a-bool",
         "app-not-an-import-path",
+        "kind-unknown",
+        "kind-missing",
         "dir-not-relative",
         "dir-missing",
         "serves-nothing",
@@ -1503,6 +1537,15 @@ def test_a_route_a_declared_apps_document_cannot_list_is_red(tmp_path, fault, se
     with pytest.raises(GateError) as caught:
         derive_endpoints(root, "second")
     assert served in str(caught.value), str(caught.value)
+
+
+def test_every_app_kind_the_config_allows_has_one_deriver():
+    # The vocabulary is closed in live_server; the gate's table of derivers is
+    # keyed by the same words, so a kind cannot be allowed with no deriver.
+    assert set(_APP_DERIVERS) == set(live_server.APP_KINDS), (
+        sorted(_APP_DERIVERS),
+        live_server.APP_KINDS,
+    )
 
 
 def test_a_marker_naming_an_undeclared_app_is_red(tmp_path, collect_rule):

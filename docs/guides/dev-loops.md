@@ -383,8 +383,9 @@ the documentation routes FastAPI itself added, told by the route's endpoint and 
 `tools/list` over its stdio, `proto` reads each `.proto` service's `rpc`
 lines, and `none` declares a transport with no endpoint of its own. An HTTP app
 that is no transport's own, such as a second FastAPI app, is declared in
-`e2e.apps` (its directory, `module:attribute` and `factory` flag) and judged by
-the same walk and OpenAPI document; its ids start with the app's name, as
+`e2e.apps` (its directory, `module:attribute`, `factory` flag and `kind`, the
+deriver that reads its routes: `fastapi-openapi` is the only one, any other word
+is refused) and judged by the same walk and OpenAPI document; its ids start with the app's name, as
 `adapter GET /v1/models`, never a transport's name. Each
 child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
 (`30`) seconds. A REST scenario takes the `rest_server` fixture of
