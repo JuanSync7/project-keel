@@ -3,7 +3,7 @@
 title: standard_checks — vault code standards that run on any repository
 kind: script
 layer: n/a
-summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a mutating list method, an item or slice assignment or a del of an item, where merely reading it, as in `__all__.count(x)`, is not a change; only a store at module scope counts, so an `__all__` local to a function or class is not the module's), a name listed twice, and a listed name the module does not bind (a def, class, import, assignment, loop or with target, or a submodule file or folder beside it; a star import leaves a name it cannot prove unbound a finding of its own). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
+summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a mutating list method, an item or slice assignment or a del of an item, where merely reading it, as in `__all__.count(x)`, is not a change; only a store at module scope counts, so an `__all__` local to a function or class is not the module's), a name listed twice, and a listed name the module does not bind on every path (a def, class, import, assignment or with target, or a submodule file or folder beside it, reached by following if, try, loop and with blocks; a bare annotation binds nothing, del unbinds, the body of `if False:` or `if TYPE_CHECKING:` never runs, and a name bound on only some paths, as by a try whose except binds nothing, is its own finding; no other condition is folded; a star import leaves a name it cannot prove unbound a finding of its own). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
 effect: read-only
 """
 
@@ -55,42 +55,155 @@ def _target_names(target, out):
         _target_names(target.value, out)
 
 
-def _bind(statements, out):
-    """Collect into *out* the names a module's top-level statements bind, looking
-    into if, try, for, while and with blocks but not into a def or class body.
-    Return True when one of them is a star import."""
+def _is_dead_test(test):
+    """True for the two conditions the tree can honestly call never true at run
+    time: the literal False, and TYPE_CHECKING bare or as an attribute. No other
+    condition is folded, so `if True:` and `if not TYPE_CHECKING:` are branches."""
+    if isinstance(test, ast.Name):
+        return test.id == "TYPE_CHECKING"
+    if isinstance(test, ast.Attribute):
+        return test.attr == "TYPE_CHECKING"
+    return _constant_of(test) is False
+
+
+def _constant_of(node):
+    """The value of a True, False or None literal (3.6 NameConstant, 3.8+ Constant)."""
+    kind = node.__class__.__name__
+    if kind in ("Constant", "NameConstant"):
+        return node.value
+    return _UNKNOWN
+
+
+_UNKNOWN = object()
+
+
+def _names_of(targets):
+    out: Set[str] = set()
+    for target in targets:
+        _target_names(target, out)
+    return out
+
+
+def _flow(statements, must, may):
+    """Follow *statements* in order and return (must, may, star, ends).
+
+    *must* holds the names bound on every path that reaches the end, *may* those
+    bound on at least one, *star* is True when a star import is met, and *ends*
+    is True when every path leaves by raising. A bare annotation binds nothing,
+    del unbinds, a def or class body is not entered, and an if, try, loop or with
+    block is followed. A name in *may* only is bound on some paths."""
+    must = set(must)
+    may = set(may)
     star = False
     for stmt in statements:
+        if isinstance(stmt, ast.Raise):
+            return must, may, star, True
         if isinstance(stmt, _DEFINITIONS):
-            out.add(stmt.name)
+            must.add(stmt.name)
+            may.add(stmt.name)
         elif isinstance(stmt, ast.Import):
-            for alias in stmt.names:
-                out.add(alias.asname or alias.name.split(".")[0])
+            names = {a.asname or a.name.split(".")[0] for a in stmt.names}
+            must |= names
+            may |= names
         elif isinstance(stmt, ast.ImportFrom):
+            names = set()
             for alias in stmt.names:
                 if alias.name == "*":
                     star = True
                 else:
-                    out.add(alias.asname or alias.name)
+                    names.add(alias.asname or alias.name)
+            must |= names
+            may |= names
         elif isinstance(stmt, ast.Assign):
-            for target in stmt.targets:
-                _target_names(target, out)
-        elif isinstance(stmt, (ast.AnnAssign, ast.AugAssign)):
-            _target_names(stmt.target, out)
+            names = _names_of(stmt.targets)
+            must |= names
+            may |= names
+        elif isinstance(stmt, ast.AnnAssign):
+            if stmt.value is not None:
+                names = _names_of([stmt.target])
+                must |= names
+                may |= names
+        elif isinstance(stmt, ast.AugAssign):
+            names = _names_of([stmt.target])
+            must |= names
+            may |= names
+        elif isinstance(stmt, ast.Delete):
+            gone = _names_of(stmt.targets)
+            must -= gone
+            may -= gone
+        elif isinstance(stmt, ast.If):
+            must, may, s, ends = _branch(stmt, must, may)
+            star = star or s
+            if ends:
+                return must, may, star, True
+        elif isinstance(stmt, ast.Try):
+            must, may, s, ends = _try(stmt, must, may)
+            star = star or s
+            if ends:
+                return must, may, star, True
+        elif isinstance(stmt, (ast.With, ast.AsyncWith)):
+            names = _names_of(
+                [i.optional_vars for i in stmt.items if i.optional_vars is not None]
+            )
+            must, may, s, ends = _flow(stmt.body, must | names, may | names)
+            star = star or s
+            if ends:
+                return must, may, star, True
         else:
+            # a loop body may run zero times, and any other block (a match, a
+            # try-star) is not followed path by path: what it binds is "some paths"
             if isinstance(stmt, (ast.For, ast.AsyncFor)):
-                _target_names(stmt.target, out)
-            if isinstance(stmt, (ast.With, ast.AsyncWith)):
-                for item in stmt.items:
-                    if item.optional_vars is not None:
-                        _target_names(item.optional_vars, out)
-            for field in _BLOCK_FIELDS:
-                if _bind(getattr(stmt, field, None) or [], out):
-                    star = True
-            for handler in getattr(stmt, "handlers", None) or []:
-                if _bind(handler.body, out):
-                    star = True
-    return star
+                may |= _names_of([stmt.target])
+            blocks = [getattr(stmt, f, None) or [] for f in _BLOCK_FIELDS]
+            blocks += [h.body for h in getattr(stmt, "handlers", None) or []]
+            blocks += [c.body for c in getattr(stmt, "cases", None) or []]
+            for block in blocks:
+                _, inner_may, s, _ = _flow(block, must, may)
+                may |= inner_may
+                star = star or s
+    return must, may, star, False
+
+
+def _branch(stmt, must, may):
+    """The state after an if: a body that cannot run is skipped, and a name is
+    bound on every path only when each branch that continues binds it."""
+    if _is_dead_test(stmt.test):
+        return _flow(stmt.orelse, must, may)
+    live = []
+    star = False
+    ends_all = True
+    may_out = set(may)
+    for block in (stmt.body, stmt.orelse):
+        b_must, b_may, s, ends = _flow(block, must, may)
+        star = star or s
+        may_out |= b_may
+        if not ends:
+            ends_all = False
+            live.append(b_must)
+    must_out = set.intersection(*live) if live else set(must)
+    return must_out, may_out, star, ends_all
+
+
+def _try(stmt, must, may):
+    """The state after a try: the body, then its else, runs through one path and
+    each handler is another, entered from the state before the body because the
+    body may have failed anywhere; the finally block follows them all."""
+    body_must, body_may, star, body_ends = _flow(stmt.body, must, may)
+    if stmt.orelse and not body_ends:
+        body_must, body_may, s, body_ends = _flow(stmt.orelse, body_must, body_may)
+        star = star or s
+    live = [] if body_ends else [body_must]
+    may_out = set(body_may)
+    for handler in stmt.handlers:
+        h_must, h_may, s, ends = _flow(handler.body, must, may | body_may)
+        star = star or s
+        may_out |= h_may
+        if not ends:
+            live.append(h_must)
+    ends_all = not live
+    must_out = set.intersection(*live) if live else set(must)
+    must_out, may_out, s, f_ends = _flow(stmt.finalbody, must_out, may_out)
+    return must_out, may_out, star or s, ends_all or f_ends
 
 
 def _beside(package_dir, name):
@@ -157,12 +270,18 @@ def judge_init(source, package_dir=None):
     listed submodule counts as bound. Raises SyntaxError or ValueError for text
     that does not parse: a caller reports that its own way."""
     tree = ast.parse(source)
+    # a bare annotation `__all__: list` binds nothing, so it is not a write
+    bare = {
+        id(n.target)
+        for n in _walk(tree, into_scopes=False)
+        if isinstance(n, ast.AnnAssign) and n.value is None
+    }
     stores = [
         n
         for n in _walk(tree, into_scopes=False)
-        if _is_all(n) and isinstance(n.ctx, (ast.Store, ast.Del))
+        if _is_all(n) and isinstance(n.ctx, (ast.Store, ast.Del)) and id(n) not in bare
     ]
-    module_stores = {id(n) for n in stores}
+    module_stores = {id(n) for n in stores} | bare
     changes = [
         n
         for n in _walk(tree, into_scopes=True)
@@ -214,12 +333,20 @@ def judge_init(source, package_dir=None):
         if text in seen:
             found.append((line, "__all__ lists %r twice" % text))
         seen.add(text)
-    bound: Set[str] = set()
-    star = _bind(tree.body, bound)
+    bound, sometimes, star, _ = _flow(tree.body, set(), set())
     for line, text in names:
         if text in bound or _beside(package_dir, text):
             continue
-        if star:
+        if text in sometimes:
+            found.append(
+                (
+                    line,
+                    "__all__ lists %r, which this module binds on only some paths "
+                    "(a branch, an except that binds nothing): bind it on every path"
+                    % text,
+                )
+            )
+        elif star:
             found.append(
                 (
                     line,

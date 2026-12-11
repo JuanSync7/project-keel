@@ -342,3 +342,65 @@ def test_each_mutation_of_all_is_a_change(change):
 def test_a_local_all_mutated_in_its_own_function_is_not_the_modules_all():
     text = '__all__ = ["f"]\ndef f():\n    __all__ = ["x"]\n    __all__.append("z")\n'
     assert sc.judge_init(text) == []
+
+
+# text -> a phrase its finding holds: a name the tree cannot show bound at every point
+_NOT_BOUND = {
+    "bare annotation": ('ghost: int\n__all__ = ["ghost"]\n', "does not bind"),
+    "if False": ('if False:\n    ghost = 1\n__all__ = ["ghost"]\n', "does not bind"),
+    "if TYPE_CHECKING": (
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n    from .mod import ghost\n"
+        '__all__ = ["ghost"]\n',
+        "does not bind",
+    ),
+    "if typing.TYPE_CHECKING": (
+        "import typing\n"
+        "if typing.TYPE_CHECKING:\n    from .mod import ghost\n"
+        '__all__ = ["ghost"]\n',
+        "does not bind",
+    ),
+    "deleted": ('ghost = 1\ndel ghost\n__all__ = ["ghost"]\n', "does not bind"),
+    "optional import": (
+        "try:\n    from .mod import ghost\nexcept ImportError:\n    pass\n"
+        '__all__ = ["ghost"]\n',
+        "only some paths",
+    ),
+    "one branch": (
+        'import os\nif os.name:\n    ghost = 1\n__all__ = ["ghost"]\n',
+        "only some paths",
+    ),
+    "only the handler": (
+        'try:\n    pass\nexcept ImportError:\n    ghost = 1\n__all__ = ["ghost"]\n',
+        "only some paths",
+    ),
+    "loop target": (
+        'for ghost in range(2):\n    pass\n__all__ = ["ghost"]\n',
+        "only some paths",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_NOT_BOUND))
+def test_a_name_the_tree_cannot_show_bound_is_a_finding(case):
+    text, phrase = _NOT_BOUND[case]
+    messages = [m for _, m in sc.judge_init(text)]
+    assert any(phrase in m and "'ghost'" in m for m in messages), messages
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '__all__: list\n__all__ = ["f"]\ndef f(): pass\n',
+        'import os\nif os.name:\n    f = 1\nelse:\n    f = 2\n__all__ = ["f"]\n',
+        "from typing import TYPE_CHECKING\n"
+        'if TYPE_CHECKING:\n    f = 1\nelse:\n    f = 2\n__all__ = ["f"]\n',
+        'try:\n    from .mod import f\nexcept ImportError:\n    raise\n__all__ = ["f"]\n',
+        'try:\n    import fast as f\nexcept ImportError:\n    f = None\n__all__ = ["f"]\n',
+        'try:\n    pass\nfinally:\n    f = 1\n__all__ = ["f"]\n',
+        'with open("x") as f:\n    pass\n__all__ = ["f"]\n',
+        'import os\nif os.name:\n    f = 1\nelse:\n    raise SystemExit\n__all__ = ["f"]\n',
+    ],
+)
+def test_a_name_bound_on_every_path_passes(text):
+    assert sc.judge_init(text) == []
