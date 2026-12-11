@@ -134,28 +134,13 @@ def test_the_runner_reports_an_unparseable_init(tmp_path, capsys):
     "text, phrase",
     [
         (
-            '__all__ = ["f"]\n__all__ += ["g"]\ndef f(): pass\ndef g(): pass\n',
-            "not one top-level",
-        ),
-        (
-            '__all__ = ["f"]\n__all__.append("g")\ndef f(): pass\n',
-            "changed after it is written",
-        ),
-        (
-            '__all__ = ["f"]\n__all__[0] = "g"\ndef f(): pass\n',
-            "changed after it is written",
-        ),
-        (
             '__all__ = ["f"] + ["g"]\ndef f(): pass\ndef g(): pass\n',
             "not a list or tuple literal",
         ),
         ('__all__ = ["f", g]\ndef f(): pass\ng = 1\n', "not a string literal"),
-        ('if True:\n    __all__ = ["f"]\ndef f(): pass\n', "not one top-level"),
-        ('__all__ = ["f"]\n__all__ = ["f"]\ndef f(): pass\n', "not one top-level"),
-        ('from .mod import *\n__all__ = ["f"]\n', "star import"),
     ],
 )
-def test_each_other_way_to_build_or_change_all_is_a_finding(text, phrase):
+def test_a_computed_all_or_a_non_string_element_is_a_finding(text, phrase):
     messages = [m for _, m in sc.judge_init(text)]
     assert any(phrase in m for m in messages), messages
 
@@ -167,7 +152,6 @@ def test_each_other_way_to_build_or_change_all_is_a_finding(text, phrase):
         '__all__: list = ["f"]\ndef f(): pass\n',
         "__all__ = []\n",
         'import os.path\n__all__ = ["os"]\n',
-        'try:\n    import fast as impl\nexcept ImportError:\n    impl = None\n__all__ = ["impl"]\n',
         'class A: pass\nB, C = 1, 2\n__all__ = ["A", "B", "C"]\n',
     ],
 )
@@ -284,15 +268,289 @@ def test_a_finding_still_fails_the_run_beside_an_unreadable_folder(tmp_path, cap
     assert "does not bind" in out and "lib/secret" in out, out
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
+def _verdicts(text):
+    """What judge_init says per name: 'cannot', 'unbound' or the message itself.
+
+    A listed name that gets no message is bound. The key '__all__' is a finding
+    about the list itself."""
+    out = {}
+    for _, message in sc.judge_init(text):
+        key = (
+            message.split("'")[1]
+            if message.startswith("__all__ lists '")
+            else "__all__"
+        )
+        if "cannot be judged" in message:
+            out[key] = "cannot"
+        elif "does not bind" in message:
+            out[key] = "unbound"
+        else:
+            out[key] = message
+    return out
+
+
+_CANNOT = {"x": "cannot"}
+_ALL_CANNOT = {"__all__": "cannot"}
+_TAIL = '__all__ = ["x"]\n'
+
+# case -> (the __init__.py text, expected verdict per name that is not bound).
+# The first block is the rule's own rows; the rest are the inputs a review found
+# a wrong definite verdict for, each of which must be cannot-judge or correct.
+_ROWS = {
+    # BOUND: an unconditional statement directly in the module body
+    "def": ("def x(): pass\n" + _TAIL, {}),
+    "async def": ("async def x(): pass\n" + _TAIL, {}),
+    "class": ("class x: pass\n" + _TAIL, {}),
+    "import": ("import x\n" + _TAIL, {}),
+    "dotted import": ("import x.y\n" + _TAIL, {}),
+    "from import": ("from m import x\n" + _TAIL, {}),
+    "from import as": ("from m import y as x\n" + _TAIL, {}),
+    "assign": ("x = 1\n" + _TAIL, {}),
+    "chained assign": ("y = x = 1\n" + _TAIL, {}),
+    "unpack": ("y, (x, z) = 1, (2, 3)\n" + _TAIL, {}),
+    "star unpack": ("y, *x = 1, 2\n" + _TAIL, {}),
+    "annotated with value": ("x: int = 1\n" + _TAIL, {}),
+    "bound then a conditional rebind": (
+        "import os\nx = 1\nif os.name:\n    x = 2\n" + _TAIL,
+        {},
+    ),
+    "a function local of the same name": (
+        "x = 1\ndef f():\n    x = 2\n    del x\n" + _TAIL,
+        {},
+    ),
+    "claim 7: suppress then raise, a later binding is still reached": (
+        "from contextlib import suppress\n"
+        "with suppress(ValueError):\n    raise ValueError\n"
+        "x = 1\n" + _TAIL,
+        {},
+    ),
+    # UNBOUND: nothing in the module binds it, and nothing hides names
+    "not bound": (_TAIL, {"x": "unbound"}),
+    "bare annotation": ("x: int\n" + _TAIL, {"x": "unbound"}),
+    "bound only in a function": ("def f():\n    x = 1\n" + _TAIL, {"x": "unbound"}),
+    "bound only in a class": ("class K:\n    x = 1\n" + _TAIL, {"x": "unbound"}),
+    "bound only in a lambda parameter": ("f = lambda x: x\n" + _TAIL, {"x": "unbound"}),
+    "bound only in a comprehension": (
+        "y = [x for x in range(2)]\n" + _TAIL,
+        {"x": "unbound"},
+    ),
+    # CANNOT JUDGE: bound only inside a compound statement, or a walrus
+    "if False": ("if False:\n    x = 1\n" + _TAIL, _CANNOT),
+    "if TYPE_CHECKING": (
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from m import x\n"
+        + _TAIL,
+        _CANNOT,
+    ),
+    "if typing.TYPE_CHECKING": (
+        "import typing\nif typing.TYPE_CHECKING:\n    from m import x\n" + _TAIL,
+        _CANNOT,
+    ),
+    "one branch": ("import os\nif os.name:\n    x = 1\n" + _TAIL, _CANNOT),
+    "both branches": (
+        "import os\nif os.name:\n    x = 1\nelse:\n    x = 2\n" + _TAIL,
+        _CANNOT,
+    ),
+    "optional import": (
+        "try:\n    import x\nexcept ImportError:\n    pass\n" + _TAIL,
+        _CANNOT,
+    ),
+    "import or None": (
+        "try:\n    import fast as x\nexcept ImportError:\n    x = None\n" + _TAIL,
+        _CANNOT,
+    ),
+    "only the handler": (
+        "try:\n    pass\nexcept ImportError:\n    x = 1\n" + _TAIL,
+        _CANNOT,
+    ),
+    "finally": ("try:\n    pass\nfinally:\n    x = 1\n" + _TAIL, _CANNOT),
+    "with target": ('with open("f") as x:\n    pass\n' + _TAIL, _CANNOT),
+    "loop target": ("for x in range(2):\n    pass\n" + _TAIL, _CANNOT),
+    "match": ("match 1:\n    case _:\n        x = 1\n" + _TAIL, _CANNOT),
+    "claim 1: del in a loop": (
+        "x = 1\nfor _ in [0]:\n    del x\n" + _TAIL,
+        _CANNOT,
+    ),
+    "claim 1: bound in a while": (
+        "while True:\n    x = 1\n    break\n" + _TAIL,
+        _CANNOT,
+    ),
+    "claim 3: walrus": ("(x := 1)\n" + _TAIL, _CANNOT),
+    "claim 3: walrus in a comprehension": (
+        "y = [(x := n) for n in range(2)]\n" + _TAIL,
+        _CANNOT,
+    ),
+    "augmented assignment alone": ("x += 1\n" + _TAIL, _CANNOT),
+    # CANNOT JUDGE: the name is unbound by a del or an except
+    "deleted": ("x = 1\ndel x\n" + _TAIL, _CANNOT),
+    "deleted in a block": (
+        "import os\nx = 1\nif os.name:\n    del x\n" + _TAIL,
+        _CANNOT,
+    ),
+    "deleted in a tuple": ("x = y = 1\ndel (x, y)\n" + _TAIL, _CANNOT),
+    "deleted by a function that declares it global": (
+        "x = 1\ndef f():\n    global x\n    del x\n" + _TAIL,
+        _CANNOT,
+    ),
+    "claim 2: except as": (
+        "try:\n    pass\nexcept ValueError as x:\n    pass\n" + _TAIL,
+        _CANNOT,
+    ),
+    "claim 2: except as over a bound name": (
+        "x = 1\ntry:\n    pass\nexcept ValueError as x:\n    pass\n" + _TAIL,
+        _CANNOT,
+    ),
+    # CANNOT JUDGE: a source of names the tree cannot show
+    "star import, name not bound": ("from m import *\n" + _TAIL, _CANNOT),
+    "claim 8: star import and a partial binding": (
+        "from m import *\nimport os\nif os.name:\n    x = 1\n" + _TAIL,
+        _CANNOT,
+    ),
+    "star import, name bound": ("from m import *\nimport x\n" + _TAIL, {}),
+    "module getattr": (
+        "def __getattr__(n):\n    raise AttributeError(n)\n" + _TAIL,
+        _CANNOT,
+    ),
+    "module getattr, name bound": (
+        "def __getattr__(n):\n    raise AttributeError(n)\nx = 1\n" + _TAIL,
+        {},
+    ),
+    "claim 4: exec": ("exec('x = 1')\n" + _TAIL, _CANNOT),
+    "claim 4: eval": ("eval('1')\n" + _TAIL, _CANNOT),
+    "claim 4: exec in a function": (
+        "def f():\n    exec('global x; x = 1')\n" + _TAIL,
+        _CANNOT,
+    ),
+    "claim 4: globals store": ("globals()['x'] = 1\n" + _TAIL, _CANNOT),
+    "vars store": ("vars()['x'] = 1\n" + _TAIL, _CANNOT),
+    "locals store": ("locals()['x'] = 1\n" + _TAIL, _CANNOT),
+    "globals update": ("globals().update(x=1)\n" + _TAIL, _CANNOT),
+    "sys.modules store": (
+        "import sys\nsys.modules['x'] = 1\n" + _TAIL,
+        _CANNOT,
+    ),
+    "setattr on the module": (
+        "import sys\nsetattr(sys.modules[__name__], 'x', 1)\n" + _TAIL,
+        _CANNOT,
+    ),
+    "a function that declares it global and binds it": (
+        "def f():\n    global x\n    x = 1\n" + _TAIL,
+        _CANNOT,
+    ),
+    # a read of globals() is not a store
+    "globals read": ("x = globals()['__name__']\n" + _TAIL, {}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ROWS))
+def test_each_listed_name_gets_the_verdict_its_row_gives(case):
+    text, expected = _ROWS[case]
+    assert _verdicts(text) == expected, case
+
+
+@pytest.mark.parametrize("case", sorted(_ROWS))
+def test_a_cannot_judge_message_names_the_name_and_the_fix(case):
+    text, expected = _ROWS[case]
+    for _, message in sc.judge_init(text):
+        if "cannot be judged" in message:
+            assert "'x'" in message, message
+            assert "by a plain top-level statement" in message, message
+            assert "remove it from __all__" in message, message
+        if "does not bind" in message:
+            assert "cannot be judged" not in message, message
+
+
+# __all__ itself: judged only when it is assigned once, directly in the module body,
+# to a literal; any other reference at module scope cannot be judged.
+_ALL_ROWS = {
+    "augmented": ('__all__ = ["f"]\n__all__ += ["g"]\ndef f(): pass\n', _ALL_CANNOT),
+    "append": ('__all__ = ["f"]\n__all__.append("g")\ndef f(): pass\n', _ALL_CANNOT),
+    "claim 5: the method read, not called": (
+        '__all__ = ["f"]\ndef f(): pass\nsaved = __all__.append\n',
+        _ALL_CANNOT,
+    ),
+    "attribute read": (
+        '__all__ = ["f"]\ndef f(): pass\nn = __all__.count("f")\n',
+        _ALL_CANNOT,
+    ),
+    "item store": ('__all__ = ["f"]\ndef f(): pass\n__all__[0] = "g"\n', _ALL_CANNOT),
+    "slice store": (
+        '__all__ = ["f"]\ndef f(): pass\n__all__[:] = ["f"]\n',
+        _ALL_CANNOT,
+    ),
+    "item del": ('__all__ = ["f"]\ndef f(): pass\ndel __all__[0]\n', _ALL_CANNOT),
+    "del": ('__all__ = ["f"]\ndef f(): pass\ndel __all__\n', _ALL_CANNOT),
+    "read": ('__all__ = ["f"]\ndef f(): pass\nn = len(__all__)\n', _ALL_CANNOT),
+    "comprehension reads it": (
+        '__all__ = ["f"]\ndef f(): pass\nx = [n for n in __all__]\n',
+        _ALL_CANNOT,
+    ),
+    "second assignment": (
+        '__all__ = ["f"]\n__all__ = ["f"]\ndef f(): pass\n',
+        _ALL_CANNOT,
+    ),
+    "assigned in an if": (
+        'if True:\n    __all__ = ["f"]\ndef f(): pass\n',
+        _ALL_CANNOT,
+    ),
+    "tuple target": ('__all__, y = ["f"], 1\ndef f(): pass\n', _ALL_CANNOT),
+    "concatenation from another module": (
+        'from m import __all__ as other\n__all__ = ["f"] + other\ndef f(): pass\n',
+        {"__all__": "__all__ is not a list or tuple literal"},
+    ),
+    "import as __all__": (
+        "from m import y as __all__\ndef f(): pass\n",
+        _ALL_CANNOT,
+    ),
+    "def __all__": ("def __all__(): pass\ndef f(): pass\n", _ALL_CANNOT),
+    "function that declares it global and stores": (
+        '__all__ = ["f"]\ndef f(): pass\ndef rebind():\n    global __all__\n    __all__ = ["g"]\n',
+        _ALL_CANNOT,
+    ),
+    "function that mutates it with no global": (
+        '__all__ = ["f"]\ndef f(): pass\ndef late():\n    __all__.append("g")\n',
+        _ALL_CANNOT,
+    ),
+    "lambda that reads it": (
+        '__all__ = ["f"]\ndef f(): pass\nk = lambda: __all__\n',
+        _ALL_CANNOT,
+    ),
+    "class body that reads it": (
+        '__all__ = ["f"]\ndef f(): pass\nclass K:\n    n = len(__all__)\n',
+        _ALL_CANNOT,
+    ),
+    # not the module's __all__: a local, a parameter, a comprehension target
+    "claim 6: comprehension target": (
+        '__all__ = ["f"]\ndef f(): pass\nx = [1 for __all__ in range(2)]\n',
+        {},
+    ),
+    "claim 6: function parameter": (
+        '__all__ = ["f"]\ndef f(__all__): return __all__\n',
+        {},
+    ),
+    "claim 6: lambda parameter": (
+        '__all__ = ["f"]\ndef f(): pass\nk = lambda __all__: __all__.pop()\n',
+        {},
+    ),
+    "function local": (
         '__all__ = ["f"]\ndef f():\n    __all__ = ["x"]\n    return __all__\n',
+        {},
+    ),
+    "function local, mutated": (
+        '__all__ = ["f"]\ndef f():\n    __all__ = ["x"]\n    __all__.append("z")\n',
+        {},
+    ),
+    "class local": (
         '__all__ = ["f"]\ndef f(): pass\nclass K:\n    __all__ = ["y"]\n',
-    ],
-)
-def test_a_local_all_is_not_the_modules_all(text):
-    assert sc.judge_init(text) == []
+        {},
+    ),
+    "bare annotation": ('__all__: list\n__all__ = ["f"]\ndef f(): pass\n', {}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ALL_ROWS))
+def test_each___all___reference_gets_the_verdict_its_row_gives(case):
+    text, expected = _ALL_ROWS[case]
+    assert _verdicts(text) == expected, case
 
 
 def test_a_local_all_alone_leaves_the_module_with_no_all():
@@ -300,132 +558,25 @@ def test_a_local_all_alone_leaves_the_module_with_no_all():
     assert any("defines no __all__" in m for m in messages), messages
 
 
-@pytest.mark.parametrize(
-    "use",
-    [
-        '__all__.count("f")',
-        '__all__.index("f")',
-        "len(__all__)",
-        'print("f" in __all__)',
-        "sorted(__all__)",
-        "x = [n for n in __all__]",
-        "y = __all__[0]",
-    ],
-)
-def test_reading_all_is_not_changing_it(use):
-    text = '__all__ = ["f"]\ndef f(): pass\n%s\n' % use
-    assert sc.judge_init(text) == []
+def test_a_cannot_judge_all_names_its_line_and_the_fix():
+    text = '__all__ = ["f"]\ndef f(): pass\n__all__ += ["g"]\n'
+    [(line, message)] = sc.judge_init(text)
+    assert line == 3, message
+    assert "cannot be judged" in message and "one assignment" in message, message
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        '__all__.extend(["g"])',
-        '__all__.insert(0, "g")',
-        '__all__.remove("f")',
-        "__all__.pop()",
-        "__all__.clear()",
-        "__all__.sort()",
-        "__all__.reverse()",
-        '__all__[:] = ["f"]',
-        "del __all__[0]",
-        'def late():\n    __all__.append("g")',
-        'def rebind():\n    global __all__\n    __all__ = ["g"]',
-    ],
-)
-def test_each_mutation_of_all_is_a_change(change):
-    text = '__all__ = ["f"]\ndef f(): pass\n%s\n' % change
-    messages = [m for _, m in sc.judge_init(text)]
-    assert any("changed after it is written" in m for m in messages), messages
-
-
-def test_a_local_all_mutated_in_its_own_function_is_not_the_modules_all():
-    text = '__all__ = ["f"]\ndef f():\n    __all__ = ["x"]\n    __all__.append("z")\n'
-    assert sc.judge_init(text) == []
-
-
-# text -> a phrase its finding holds: a name the tree cannot show bound at every point
-_NOT_BOUND = {
-    "bare annotation": ('ghost: int\n__all__ = ["ghost"]\n', "does not bind"),
-    "if False": ('if False:\n    ghost = 1\n__all__ = ["ghost"]\n', "does not bind"),
-    "if TYPE_CHECKING": (
-        "from typing import TYPE_CHECKING\n"
-        "if TYPE_CHECKING:\n    from .mod import ghost\n"
-        '__all__ = ["ghost"]\n',
-        "does not bind",
-    ),
-    "if typing.TYPE_CHECKING": (
-        "import typing\n"
-        "if typing.TYPE_CHECKING:\n    from .mod import ghost\n"
-        '__all__ = ["ghost"]\n',
-        "does not bind",
-    ),
-    "deleted": ('ghost = 1\ndel ghost\n__all__ = ["ghost"]\n', "does not bind"),
-    "optional import": (
-        "try:\n    from .mod import ghost\nexcept ImportError:\n    pass\n"
-        '__all__ = ["ghost"]\n',
-        "only some paths",
-    ),
-    "one branch": (
-        'import os\nif os.name:\n    ghost = 1\n__all__ = ["ghost"]\n',
-        "only some paths",
-    ),
-    "only the handler": (
-        'try:\n    pass\nexcept ImportError:\n    ghost = 1\n__all__ = ["ghost"]\n',
-        "only some paths",
-    ),
-    "loop target": (
-        'for ghost in range(2):\n    pass\n__all__ = ["ghost"]\n',
-        "only some paths",
-    ),
-}
-
-
-@pytest.mark.parametrize("case", sorted(_NOT_BOUND))
-def test_a_name_the_tree_cannot_show_bound_is_a_finding(case):
-    text, phrase = _NOT_BOUND[case]
-    messages = [m for _, m in sc.judge_init(text)]
-    assert any(phrase in m and "'ghost'" in m for m in messages), messages
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        '__all__: list\n__all__ = ["f"]\ndef f(): pass\n',
-        'import os\nif os.name:\n    f = 1\nelse:\n    f = 2\n__all__ = ["f"]\n',
-        "from typing import TYPE_CHECKING\n"
-        'if TYPE_CHECKING:\n    f = 1\nelse:\n    f = 2\n__all__ = ["f"]\n',
-        'try:\n    from .mod import f\nexcept ImportError:\n    raise\n__all__ = ["f"]\n',
-        'try:\n    import fast as f\nexcept ImportError:\n    f = None\n__all__ = ["f"]\n',
-        'try:\n    pass\nfinally:\n    f = 1\n__all__ = ["f"]\n',
-        'with open("x") as f:\n    pass\n__all__ = ["f"]\n',
-        'import os\nif os.name:\n    f = 1\nelse:\n    raise SystemExit\n__all__ = ["f"]\n',
-    ],
-)
-def test_a_name_bound_on_every_path_passes(text):
-    assert sc.judge_init(text) == []
-
-
-@pytest.mark.parametrize(
-    "text, phrase",
-    [
-        ('from .mod import *\n__all__ = ["f"]\n', "star import"),
-        (
-            '__all__ = ["f"]\ndef __getattr__(name):\n    raise AttributeError(name)\n',
-            "module-level __getattr__",
-        ),
-    ],
-)
-def test_a_name_the_tree_cannot_judge_says_so_and_is_not_called_unbound(text, phrase):
-    messages = [m for _, m in sc.judge_init(text)]
-    assert len(messages) == 1, messages
-    assert phrase in messages[0] and "cannot be judged" in messages[0], messages
-    assert "does not bind" not in messages[0], messages
-
-
-def test_a_star_import_or_getattr_leaves_a_bound_name_passing():
+def test_a_site_the_tree_cannot_show_leaves_a_bound_name_passing():
     text = 'from .mod import *\nimport os\ndef __getattr__(n): raise AttributeError(n)\n__all__ = ["os"]\n'
     assert sc.judge_init(text) == []
+
+
+def test_a_submodule_beside_the_init_is_bound_even_where_the_tree_cannot_judge(
+    tmp_path,
+):
+    _put(tmp_path, "pkg/__init__.py", 'from m import *\n__all__ = ["sub"]\n')
+    _put(tmp_path, "pkg/sub.py", "")
+    text = (tmp_path / "pkg/__init__.py").read_text(encoding="utf-8")
+    assert sc.judge_init(text, str(tmp_path / "pkg")) == []
 
 
 def test_check_d_reports_the_unparseable_init_that_check_c_skips(tmp_path, monkeypatch):
