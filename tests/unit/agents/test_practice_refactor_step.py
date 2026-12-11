@@ -20,6 +20,67 @@ from models import ModelBackend  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("field", ["root", "gate", "execute"])
+@pytest.mark.parametrize("missing", [False, True], ids=["different", "missing"])
+def test_resume_refuses_changed_or_unrecorded_execution_fields(
+    tmp_path, field, missing
+):
+    from agents.practice_refactor import refactor
+    from models import RunNotApproved
+    from runtimes import END, MemoryCheckpointer
+
+    state = {
+        "root": str(tmp_path),
+        "gate": "verify",
+        "execute": True,
+        "model": None,
+        "chunks": [],
+        "cursor": 0,
+    }
+    if missing:
+        del state[field]
+    else:
+        state[field] = {
+            "root": str(tmp_path / "another-checkout"),
+            "gate": "none",
+            "execute": False,
+        }[field]
+    cp = MemoryCheckpointer()
+    snapshot = {"cursor": END, "state": state, "trace": []}
+    cp.save("practice_refactor", snapshot)
+    with pytest.raises(RunNotApproved) as raised:
+        refactor(
+            "p", root=str(tmp_path), execute=True, max_model_calls=1, checkpointer=cp
+        )
+    message = str(raised.value)
+    assert field in message and "remove" in message
+    assert cp.where("practice_refactor") in message
+    assert cp.load("practice_refactor") == snapshot
+
+
+def test_resume_refuses_execute_snapshot_in_a_dry_run(tmp_path):
+    from agents.practice_refactor import refactor
+    from models import RunNotApproved
+    from runtimes import END, MemoryCheckpointer
+
+    cp = MemoryCheckpointer()
+    cp.save(
+        "practice_refactor",
+        {
+            "cursor": END,
+            "state": {
+                "root": str(tmp_path),
+                "gate": "verify",
+                "execute": True,
+            },
+            "trace": [],
+        },
+    )
+    with pytest.raises(RunNotApproved, match="execute"):
+        refactor("p", root=str(tmp_path), checkpointer=cp)
+    assert cp.load("practice_refactor") is not None
+
+
 def test_rules_name_every_public_symbol():
     from agents import practice_refactor
 

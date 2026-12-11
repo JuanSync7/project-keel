@@ -324,8 +324,7 @@ def test_the_step_cap_is_read_from_runtimes_max_steps(tmp_path):
         get_runtime("inprocess", root=str(root)).run(
             _loop_plan(), {}, on_event=ran.append
         )
-    # The step past the cap runs before the count refuses it.
-    assert len(ran) == 4
+    assert len(ran) == 3
 
 
 def test_an_explicit_step_cap_overrides_the_config(tmp_path):
@@ -334,7 +333,36 @@ def test_an_explicit_step_cap_overrides_the_config(tmp_path):
     ran = []
     with pytest.raises(RuntimeError, match="exceeded 5 steps"):
         rt.run(_loop_plan(), {}, on_event=ran.append)
-    assert len(ran) == 6
+    assert len(ran) == 5
+
+
+@pytest.mark.parametrize("cap", [1, 2])
+@pytest.mark.parametrize("over", [False, True], ids=["at-cap", "over-cap"])
+def test_step_cap_prevents_an_extra_effect_and_checkpoint(cap, over):
+    calls = []
+    count = cap + int(over)
+
+    def run(state):
+        calls.append(state.get("n", 0) + 1)
+        return {"n": calls[-1]}
+
+    plan = Plan(
+        "bounded",
+        "step",
+        (Step("step", WRITES, run),),
+        (Edge("step", "step", when=lambda s: s["n"] < count), Edge("step", END)),
+    )
+    cp = MemoryCheckpointer()
+    rt = get_runtime("inprocess", max_steps=cap)
+    if over:
+        with pytest.raises(RuntimeError, match="exceeded %d steps" % cap):
+            rt.run(plan, execute=True, checkpointer=cp)
+        assert cp.load("run")["state"] == {"n": cap}
+        assert len(cp.load("run")["trace"]) == cap
+    else:
+        assert rt.run(plan, execute=True, checkpointer=cp).status == COMPLETED
+        assert cp.load("run") is None
+    assert calls == list(range(1, cap + 1))
 
 
 def test_the_shipped_step_cap_is_the_configured_one():
