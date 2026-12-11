@@ -215,7 +215,13 @@ def _fresh_id(repo, criterion=None):
 
 def _requirement_no_test_names(repo, rule):
     new = _fresh_id(repo)
-    _append(_specs(repo)[0], "\n## %s A requirement nobody tests\n" % new)
+    _append(
+        _specs(repo)[0],
+        "\n## %s A requirement nobody tests\n\n"
+        "- EARS: The scratch shall have a requirement nobody tests.\n"
+        "- Status: proposed\n"
+        "- Rationale: A planted fault.\n" % new,
+    )
     return [("uncovered", new)]
 
 
@@ -733,6 +739,42 @@ def _unlisted_prefix_in_a_spec(repo):
     return "ZZUNLISTED-0001"
 
 
+def _spec_line(repo, label):
+    """(spec path, its lines, the index of the first line of field *label*)."""
+    path = _specs(repo)[0]
+    lines = path.read_text(encoding="utf-8").split("\n")
+    return (
+        path,
+        lines,
+        next(i for i, text in enumerate(lines) if text.startswith("- %s:" % label)),
+    )
+
+
+def _field_missing(label):
+    def fault(repo):
+        path, lines, at = _spec_line(repo, label)
+        del lines[at]
+        path.write_text("\n".join(lines), encoding="utf-8")
+        return "- %s: <text>" % label
+
+    fault.__name__ = "_a_requirement_without_%s" % label.lower()
+    return fault
+
+
+def _status_outside_the_vocabulary(repo):
+    path, lines, at = _spec_line(repo, "Status")
+    lines[at] = "- Status: finished"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return "outside the vocabulary"
+
+
+def _sentence_that_matches_no_ears_pattern(repo):
+    path, lines, at = _spec_line(repo, "EARS")
+    lines[at] = "- EARS: The example feature returns a Thing."
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return "matches no pattern"
+
+
 def _test_file_that_does_not_parse(repo):
     _append(_test_file(repo), "\ndef (:\n")
     return _test_file(repo).name
@@ -770,6 +812,11 @@ def _ini_does_not_configure(repo):
         _schema_without_a_cap,
         _specs_root_missing,
         _ini_does_not_configure,
+        _field_missing("EARS"),
+        _field_missing("Status"),
+        _field_missing("Rationale"),
+        _status_outside_the_vocabulary,
+        _sentence_that_matches_no_ears_pattern,
     ],
     ids=lambda f: f.__name__.lstrip("_"),
 )

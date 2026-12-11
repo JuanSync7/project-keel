@@ -6,17 +6,18 @@ form: index
 layer: n/a
 status: template
 owner: TBD
-summary: Requirements and their numbered acceptance criteria, written in the grammar `make trace` reads so each one is named by a test or excused as a documented gap in config/project.json `traceability.gaps`.
+summary: Requirements, each with an EARS sentence, a status, a rationale and numbered acceptance criteria, written in the grammar `make trace` reads so each one is named by a test or excused as a documented gap in config/project.json `traceability.gaps`.
 id: docs-specs-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
 
 # Specs
 
-Requirements and their numbered acceptance criteria. `make trace`
+Requirements, each with its EARS sentence, status, rationale and numbered
+acceptance criteria. `make trace`
 (`scripts/trace_requirements.py`) reads every document here whose frontmatter
 says `kind: spec` and judges each requirement against the tests that name it.
 A document of another kind, this one included, defines no requirement. One
@@ -42,6 +43,9 @@ A requirement is a heading whose first word is an id:
 ```markdown
 ## REQ-0001 A thing is made from a name and a value
 
+- EARS: When `do_thing` is called with a name and a value, the example feature shall return a `Thing` that holds them.
+- Status: implemented
+- Rationale: A caller needs one call that makes the value object.
 - AC-1: `do_thing(name, value)` returns a `Thing` that holds that name and that value.
 - AC-2: `do_thing(name)` with no value returns a `Thing` whose value is zero.
 ```
@@ -51,6 +55,33 @@ A requirement is a heading whose first word is an id:
   row is `REQ-` with `4`, so `REQ-0001` parses and `REQ-1` does not.
 - **The longest listed prefix wins, with no fallback.** With `REQ-` and
   `REQ-SELF-` both listed, `REQ-SELF-0001` is read under `REQ-SELF-` only.
+- **The title** is the rest of the heading: what the requirement covers, in one line.
+- **A field** is a line `- EARS: <text>`, `- Status: <word>` or
+  `- Rationale: <text>` at the left margin, below its requirement's heading and
+  above the next heading of the same or a higher level. A requirement has
+  each of the three exactly once, in any order. A list item that does not open
+  with one of those labels is prose and defines nothing.
+- **The EARS sentence** is one of the sentence patterns config/project.json
+  `traceability.ears_patterns` lists, each with an `opener` word and a
+  `separator`, joined by `traceability.ears_modal` (`shall`). The shipped rows:
+
+  | Pattern | Written as |
+  | --- | --- |
+  | ubiquitous | `The <system> shall <response>` |
+  | event-driven | `When <trigger>, the <system> shall <response>` |
+  | state-driven | `While <state>, the <system> shall <response>` |
+  | unwanted-behaviour | `If <condition>, then the <system> shall <response>` |
+  | optional-feature | `Where <feature>, the <system> shall <response>` |
+
+  The match is on the opener, the separator and the modal word, each with text
+  before and after it; a sentence that combines two patterns (`While ...,
+  when ...`) matches none, so split it into two requirements.
+- **The status** is one word of config/project.json `traceability.statuses`:
+  `proposed` (written, not agreed), `accepted` (agreed, not built),
+  `implemented` (built, and a test names it) or `withdrawn` (no longer wanted;
+  keep the requirement so its id stays taken). The gate checks the word is in
+  the list; whether it is true is for review.
+- **The rationale** is why the requirement exists, in a sentence.
 - **A criterion** is a line `- AC-<n>: <text>` at the left margin, below its
   requirement's heading and above the next heading of the same or a higher
   level. `<n>` is a positive number with no leading zero.
@@ -59,7 +90,16 @@ A requirement is a heading whose first word is an id:
 
 `scripts/trace_requirements.py` exits 2, naming the file and line, for
 anything written like an id or a criterion that does not parse, so a
-requirement meant is never a requirement silently dropped:
+requirement meant is never a requirement silently dropped, and for a requirement
+that lacks a field:
+
+- **A field that is missing, repeated or empty.** A requirement with no
+  `- EARS:`, `- Status:` or `- Rationale:` line, a field line written twice, or a
+  label with no text after `: `. There is no default for any of them.
+- **A status outside the list.** The message names the requirement and the
+  words `traceability.statuses` allows.
+- **An EARS sentence that matches no pattern.** The message names the
+  requirement and the form of each pattern.
 
 - **An id that does not parse.** A heading that opens with an unlisted prefix
   followed by a digit (`FOO-0001`), or with a wrong digit count.
@@ -105,6 +145,8 @@ that has no criteria.
 | `gap` | no test names it, and `traceability.gaps` maps its id to a reason |
 | `uncovered` | neither; `make trace` exits 1 and names it |
 
+Where a requirement is implemented is not a field: the tests that name it are
+listed in the matrix, and each imports the code it checks.
 **A bare requirement id never covers a requirement that has numbered
 criteria.** `@pytest.mark.req("REQ-0001")` covers nothing above: each of
 `REQ-0001#AC-1` and `REQ-0001#AC-2` needs a test of its own or a gap row. The

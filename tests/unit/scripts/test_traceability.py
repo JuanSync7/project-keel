@@ -861,3 +861,181 @@ def test_a_test_file_that_does_not_parse_is_refused_not_skipped(tmp_path):
         tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
     with pytest.raises(tr.TraceError, match=r"traceability\.tests_root"):
         tr.scan_tests(str(tmp_path / "absent"), _policy(_ROWS), _RULE)
+
+
+# ------------------------------------------------------ the requirement fields
+
+_STATEMENTS = {
+    "ubiquitous": "The parser shall return a Thing.",
+    "event-driven": "When a name is given, the parser shall return a Thing.",
+    "state-driven": "While the parser is closed, the parser shall refuse input.",
+    "unwanted-behaviour": "If the name is empty, then the parser shall raise an error.",
+    "optional-feature": "Where a value is given, the parser shall store it.",
+}
+
+
+def _fields(
+    ears=_STATEMENTS["ubiquitous"], status="implemented", why="Callers need it."
+):
+    """The three field lines of a requirement; a None leaves that line out."""
+    out = ""
+    for label, text in (("EARS", ears), ("Status", status), ("Rationale", why)):
+        if text is not None:
+            out += "- %s: %s\n" % (label, text)
+    return out
+
+
+def _checked(tmp_path, body):
+    """Write one requirement under a spec and run the field check on it."""
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + body)
+    policy = _policy(_ROWS)
+    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+
+
+def test_the_shipped_patterns_are_the_five_ears_patterns():
+    names = [p.name for p in _policy(_ROWS).ears]
+    assert sorted(names) == sorted(_STATEMENTS), names
+
+
+@pytest.mark.parametrize("name", sorted(_STATEMENTS))
+def test_each_ears_pattern_is_accepted(tmp_path, name):
+    _checked(tmp_path, _fields(ears=_STATEMENTS[name]) + "- AC-1: x.\n")
+    policy = _policy(_ROWS)
+    assert tr.ears_pattern(_STATEMENTS[name], policy) == name
+
+
+def test_the_reader_keeps_each_field_with_its_requirement(tmp_path):
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields() + "- AC-1: x.\n")
+    req = tr.read_specs(str(tmp_path), _policy(_ROWS)).requirements["REQ-0001"]
+    assert dict(req.fields) == {
+        "EARS": _STATEMENTS["ubiquitous"],
+        "Status": "implemented",
+        "Rationale": "Callers need it.",
+    }
+    assert list(req.criteria) == [1]
+
+
+@pytest.mark.parametrize("label", ["EARS", "Status", "Rationale"])
+def test_a_requirement_without_a_field_is_refused_and_told_what_to_write(
+    tmp_path, label
+):
+    kwargs = {"EARS": "ears", "Status": "status", "Rationale": "why"}
+    with pytest.raises(tr.TraceError) as caught:
+        _checked(tmp_path, _fields(**{kwargs[label]: None}))
+    text = str(caught.value)
+    assert "REQ-0001" in text and "docs/specs/f.md:" in text, text
+    assert "- %s: " % label in text, text
+    assert "no " in text, text
+
+
+def test_the_refusal_says_the_status_words_and_the_ears_forms(tmp_path):
+    policy = _policy(_ROWS)
+    with pytest.raises(tr.TraceError) as caught:
+        _checked(tmp_path, _fields(ears=None, status=None))
+    text = str(caught.value)
+    for word in policy.statuses:
+        assert word in text, text
+    for pattern in policy.ears:
+        assert pattern.opener in text, text
+
+
+def test_a_status_outside_the_vocabulary_is_refused(tmp_path):
+    with pytest.raises(tr.TraceError) as caught:
+        _checked(tmp_path, _fields(status="finished"))
+    text = str(caught.value)
+    assert "REQ-0001" in text and "Status" in text and "'finished'" in text, text
+    for word in _policy(_ROWS).statuses:
+        assert word in text, text
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The parser returns a Thing.",
+        "the parser shall return a Thing.",
+        "Parser shall return a Thing.",
+        "The  shall return a Thing.",
+        "The parser shall ",
+        "When a name is given the parser shall return a Thing.",
+        "When , the parser shall return a Thing.",
+        "When a name is given, the parser should return a Thing.",
+        "If the name is empty, the parser shall raise an error.",
+        "While the parser is closed, then the parser shall refuse input.",
+        "Whenever a name is given, the parser shall return a Thing.",
+        "Unless the name is empty, the parser shall return a Thing.",
+    ],
+    ids=ascii,
+)
+def test_a_sentence_that_matches_no_ears_pattern_is_refused(tmp_path, sentence):
+    with pytest.raises(tr.TraceError) as caught:
+        _checked(tmp_path, _fields(ears=sentence))
+    text = str(caught.value)
+    assert "REQ-0001" in text and "EARS" in text and "matches no" in text, text
+
+
+def test_every_faulty_requirement_is_named_in_one_refusal(tmp_path):
+    _spec(
+        tmp_path,
+        "f.md",
+        "## REQ-0001 A\n\n"
+        + _fields(status="x")
+        + "\n## REQ-0002 B\n\n"
+        + _fields(why=None),
+    )
+    policy = _policy(_ROWS)
+    with pytest.raises(tr.TraceError) as caught:
+        tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+    text = str(caught.value)
+    assert "REQ-0001" in text and "REQ-0002" in text, text
+
+
+@pytest.mark.parametrize(
+    "body, what",
+    [
+        (_fields() + "- Status: accepted\n", "defined twice"),
+        ("- EARS:\n", "no text"),
+        ("- Rationale:no space\n", "no text"),
+    ],
+)
+def test_a_malformed_field_line_is_refused_with_its_line(tmp_path, body, what):
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + body)
+    with pytest.raises(tr.TraceError) as caught:
+        tr.read_specs(str(tmp_path), _policy(_ROWS))
+    assert "docs/specs/f.md:" in str(caught.value), caught.value
+    assert what in str(caught.value), caught.value
+
+
+def test_a_field_line_outside_a_requirement_defines_nothing(tmp_path):
+    _spec(
+        tmp_path, "f.md", "- Status: not a field here\n\n## REQ-0001 A\n\n" + _fields()
+    )
+    policy = _policy(_ROWS)
+    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+
+
+def test_a_fenced_field_line_defines_nothing(tmp_path):
+    with pytest.raises(tr.TraceError, match="Rationale"):
+        _checked(tmp_path, _fields(why=None) + "```\n- Rationale: fenced\n```\n")
+
+
+def test_the_field_vocabularies_are_refused_by_their_dotted_key_when_wrong():
+    shipped = _shipped()
+    row = shipped["ears_patterns"][0]
+    for bad in ([], "x", [""], ["a", "a"], ["a b"], [3], None):
+        _refused(dict(shipped, statuses=bad), "statuses")
+    for bad in (
+        [],
+        {},
+        [row, dict(row)],
+        [dict(row, opener="")],
+        [dict(row, opener="A B")],
+        [dict(row, separator="")],
+        [dict(row, separator=3)],
+        [{k: v for k, v in row.items() if k != "opener"}],
+        [dict(row, extra=1)],
+        [dict(row, pattern="")],
+        ["x"],
+    ):
+        _refused(dict(shipped, ears_patterns=bad), "ears_patterns")
+    for bad in ("", " ", "two words", 3, None):
+        _refused(dict(shipped, ears_modal=bad), "ears_modal")
