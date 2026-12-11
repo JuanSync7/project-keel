@@ -1223,6 +1223,14 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- `make check-openapi`, `make check-aad`, the REST server (`serve.py`) and the showcase jobs
+  (`build_llms_txt.py`, `export_showcase_static.py`) no longer read every `ImportError` as
+  a dependency that is not installed. A skip now needs a `ModuleNotFoundError` that
+  names a declared optional module (`fastapi`, `pydantic`, `uvicorn`, `backend.showcase`),
+  or a `SyntaxError` under an interpreter older than `layers.backend.python`; an import
+  failure raised by the project's own files now fails the check, exits non-zero and names
+  the file. A generated project whose app did not import and whose `--check` was green
+  will go red until that file is fixed. `scripts/optional_import.py` is the shared judge.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

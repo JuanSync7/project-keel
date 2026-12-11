@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -55,8 +55,11 @@ host), so the checks split in two:
 - **Project-interpreter (≥3.10 / app deps)** — the corpus jobs (need ≥3.7) and
   the contract checks (need FastAPI/pydantic). They run in **CI** (Python 3.11)
   and locally under your venv. The contract checks **skip gracefully** (exit 0
-  with a note) when their dependency is absent, so they are safe in pre-commit
-  too; the corpus check is CI-only because it imports the ≥3.7 corpus builder.
+  with a note naming it) when a declared optional module is not installed, or a
+  hook's old interpreter cannot parse the app, so they are safe in pre-commit
+  too; an import error raised by the project's own files is a failure that names
+  the file (`scripts/optional_import.py` decides from the exception, never its
+  text); the corpus check is CI-only because it imports the ≥3.7 corpus builder.
 
 `make check` only runs the 3.6-safe set; `make check-all`/`make verify` run
 everything and therefore expect the project interpreter.

@@ -19,6 +19,7 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 sys.path.insert(0, os.path.join(_ROOT, "src"))
 
+import optional_import  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from scripts import config_loader, resource_limits  # noqa: E402
 
@@ -58,7 +59,19 @@ def main(argv=None):
         )
     try:
         import uvicorn
-    except ImportError:
+    except ImportError as exc:
+        # Absent is the module `uvicorn` itself missing; uvicorn present with one
+        # of its own dependencies gone is a broken install, and "not installed"
+        # would send the operator to reinstall what is there.
+        if optional_import.environment_gap(exc, ("uvicorn",), _ROOT) is None:
+            return report(
+                ExitCode.FAILED,
+                "uvicorn is installed but failed to import",
+                "%s: %s (raised at %s)"
+                % (type(exc).__name__, exc, optional_import.failure_site(exc, _ROOT)),
+                "repair that installation (api/rest_fastapi/requirements.txt lists "
+                "what it needs)",
+            )
         return report(
             ExitCode.BACKEND_ABSENT,
             "uvicorn is not installed",
