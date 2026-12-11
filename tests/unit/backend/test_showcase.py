@@ -684,3 +684,58 @@ def test_the_served_levels_are_the_configured_ones(tmp_path):
 def test_a_showcase_needs_its_served_levels():
     with pytest.raises(TypeError, match="served_visibilities"):
         Showcase(name="x", project={}, corpus=_corpus())  # type: ignore[call-arg]
+
+
+def _two_public_docs(tmp_path):
+    """A scratch root of two public docs, the first linking to the second."""
+    nodes = []
+    for node_id, other in (("a", "b"), ("b", "a")):
+        (tmp_path / (node_id + ".md")).write_text(
+            "---\ntitle: %s\nvisibility: public\n---\n# %s\n" % (node_id, node_id),
+            encoding="utf-8",
+        )
+        nodes.append(
+            {
+                "node_id": node_id,
+                "kind": "doc",
+                "title": node_id.upper(),
+                "path": node_id + ".md",
+                "summary": "About %s." % node_id,
+                "visibility": "public",
+                "children": [],
+                "links": [{"to": other}],
+            }
+        )
+    return Showcase(
+        name="x",
+        project={},
+        corpus={"nodes": nodes},
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+
+
+def test_a_neighbour_reclassified_since_the_build_is_not_a_ref(tmp_path):
+    """Both docs are public in the corpus; `b` then states `confidential`.
+    `a` is still served and names no `b` in its refs, search or tree, and `b`
+    answers as unknown, though the model was built before the change."""
+    sc = _two_public_docs(tmp_path)
+    assert [r.node_id for r in sc.node("a").related] == ["b"]
+    (tmp_path / "b.md").write_text(
+        "---\ntitle: b\nvisibility: confidential\n---\n# b\n", encoding="utf-8"
+    )
+    assert sc.node("a").related == ()
+    assert sc.node("b") is None
+    assert [h.node.node_id for h in sc.search("About")] == ["a"]
+    assert [r.node_id for g in sc.doc_tree() for r in g.docs] == ["a"]
+    assert sc.overview().stats.docs == 1
+
+
+def test_a_level_that_cannot_be_read_serves_nothing(tmp_path):
+    """A file deleted since the build states no level: it is absent from every
+    accessor, not served at the level the corpus recorded."""
+    sc = _two_public_docs(tmp_path)
+    (tmp_path / "a.md").unlink()
+    assert sc.node("a") is None
+    assert [h.node.node_id for h in sc.search("About")] == ["b"]
+    assert sc.node("b").related == ()

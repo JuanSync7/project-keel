@@ -17,6 +17,7 @@ from scripts.child_env import build_child_env
 
 import live_server
 import optional_deps
+import reclassify
 
 # The showcase read model reads wiki/corpus.json, a GENERATED view that a
 # fresh clone and a freshly generated project do not have. Declared as a
@@ -343,3 +344,56 @@ def test_a_confidential_node_reaches_neither_the_server_nor_the_static_site(tmp_
         assert _CODEWORD not in text and _names_hidden(text, hidden) == [], path
     nodes = json.loads((site / "api" / "wiki" / "nodes.json").read_text("utf-8"))
     assert "open" in nodes and not set(hidden) & set(nodes)
+
+
+@pytest.mark.endpoint("rest GET /api/wiki/tree")
+@pytest.mark.endpoint("rest GET /api/wiki/node")
+@pytest.mark.endpoint("rest GET /api/search")
+@pytest.mark.endpoint("rest GET /llms.txt")
+@pytest.mark.endpoint("rest GET /llms-full.txt")
+@pytest.mark.parametrize("how", reclassify.HOWS)
+def test_a_doc_reclassified_under_a_running_server_is_named_by_no_route(tmp_path, how):
+    """A server started over a corpus that says a guide is public keeps
+    answering from the model it loaded when the guide's file then states a
+    stricter level, no readable one, or is deleted: neither the config nor
+    the corpus changed, so nothing reloads it. Its search, tree, llms files
+    and the refs of the doc that links to the guide name the guide before the
+    change and none of them name it after."""
+    optional_deps.importorskip("uvicorn", extra="transport")
+    optional_deps.importorskip("fastapi", extra="transport")
+    project = tmp_path / "project"
+    project.mkdir()
+    reclassify.anchored_project(project, _CODEWORD)
+    app_dir = tmp_path / "app"
+    app_dir.mkdir()
+    (app_dir / "scratch_showcase_app.py").write_text(
+        _SCRATCH_APP.format(
+            src=str(_ROOT / "src"),
+            rest=str(live_server.rest_dir(str(_ROOT))),
+            root=str(project),
+        ),
+        encoding="utf-8",
+    )
+    pages = [
+        "/api/search?q=pubguide",
+        "/api/wiki/tree",
+        "/api/wiki/node?id=anchor",
+        "/llms.txt",
+        "/llms-full.txt",
+    ]
+
+    def names_guide(server):
+        named = []
+        for page in pages:
+            status, _headers, raw = server.request("GET", page)
+            assert status == 200, page
+            if "pubguide" in raw.decode("utf-8").lower():
+                named.append(page)
+        return named
+
+    with live_server.live_server(
+        str(_ROOT), str(app_dir), app="scratch_showcase_app:app"
+    ) as server:
+        assert names_guide(server) == pages
+        reclassify.reclassify(project / reclassify.GUIDE, how)
+        assert names_guide(server) == []

@@ -384,25 +384,6 @@ def test_a_doc_reclassified_after_the_build_is_not_served(tmp_path, how):
         assert _CODEWORD not in scratch.get(page).text, page
 
 
-def _anchored_project(root):
-    """public_project plus `notes/anchor.md`, a public doc beside no README of the guide's directory, whose corpus row
-    links to, and is the parent of, the guide's node: the refs a served node
-    carries to a node that is reclassified later."""
-    (root / "notes").mkdir(parents=True, exist_ok=True)
-    (root / "notes" / "anchor.md").write_text(
-        "---\ntitle: Anchor\nkind: guide\nsummary: About the anchor.\n"
-        "id: anchor\nowner: alice\nvisibility: public\n---\n# Anchor\n",
-        encoding="utf-8",
-    )
-    nodes = reclassify.public_project(root, _CODEWORD)
-    anchor = next(n for n in nodes if n["node_id"] == "anchor")
-    anchor["links"] = [{"to": "pubguide", "kind": "mentions"}]
-    anchor["children"] = ["pubguide"]
-    guide = next(n for n in nodes if n["node_id"] == "pubguide")
-    guide["parent"] = "anchor"
-    return nodes
-
-
 def _every_route_text(client):
     """Each route that returns a title, path, summary or link of a corpus
     node, as the text it answers: the search, the tree, the neighbours the
@@ -431,7 +412,7 @@ def test_a_doc_reclassified_after_the_build_is_named_by_no_route(tmp_path, how):
     title, path, summary or link of a corpus node names the guide or its
     section, and the overview counts it no more: the level is asked of the
     file on every read, by every accessor, not by the node route alone."""
-    nodes = _anchored_project(tmp_path)
+    nodes = reclassify.anchored_project(tmp_path, _CODEWORD)
     scratch = _scratch_client(tmp_path, nodes)
     before = _every_route_text(scratch)
     for name in ("search by title", "search by summary", "tree", "anchor node"):
@@ -445,3 +426,28 @@ def test_a_doc_reclassified_after_the_build_is_named_by_no_route(tmp_path, how):
     assert (overview["docs"], overview["sections"]) == (1, 0)
     anchor = scratch.get("/api/wiki/node", params={"id": "anchor"}).json()
     assert (anchor["related"], anchor["children"]) == ([], [])
+
+
+def test_a_level_rewritten_with_the_same_size_and_mtime_is_read_again(tmp_path):
+    """The model keeps each file's level until the file changes. A writer that
+    rewrites `public` as `secret`, a word of the same length outside the
+    vocabulary, and sets the old modification time back leaves the size and
+    mtime as they were; the change time still moves, so the level is read
+    again and the node is named by no route."""
+    import os
+
+    nodes = reclassify.anchored_project(tmp_path, _CODEWORD)
+    scratch = _scratch_client(tmp_path, nodes)
+    assert "pubguide" in scratch.get("/api/search", params={"q": "pubguide"}).text
+    guide = tmp_path / reclassify.GUIDE
+    seen = guide.stat()
+    guide.write_text(
+        guide.read_text(encoding="utf-8").replace(
+            "visibility: public\n", "visibility: secret\n"
+        ),
+        encoding="utf-8",
+    )
+    os.utime(guide, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+    assert guide.stat().st_size == seen.st_size
+    assert guide.stat().st_mtime_ns == seen.st_mtime_ns
+    assert "pubguide" not in scratch.get("/api/search", params={"q": "pubguide"}).text

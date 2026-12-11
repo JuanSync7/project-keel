@@ -8,7 +8,7 @@ summary: Pure, disk-free navigation and search over an in-memory corpus dict.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from typing import Any
 
 from scripts import config_loader
@@ -39,22 +39,51 @@ def _index(corpus: _Corpus) -> dict[str, _Node]:
     return {n["node_id"]: n for n in corpus.get("nodes", [])}
 
 
+def keep(corpus: _Corpus, is_kept: Callable[[_Node], bool]) -> _Corpus:
+    """Return *corpus* holding only the nodes *is_kept* accepts, each with its
+    links, children and parent cut to the kept ids, so no kept node names a
+    dropped one and every query over the result is blind to the rest. The one
+    cut every accessor of a Showcase reads through, whether it is made once at
+    load or on every request; the cut of a node's refs is
+    scripts/config_loader.py's, the one copy every corpus reader shares."""
+    kept = [n for n in corpus.get("nodes", []) if is_kept(n)]
+    shown = {n.get("node_id") for n in kept}
+    return {**corpus, "nodes": [config_loader.cut_hidden(n, shown) for n in kept]}
+
+
+def around(corpus: _Corpus, node_id: str) -> _Corpus:
+    """Return *corpus* holding only node *node_id* and the nodes it names as
+    parent, child or link target, so a reader that must judge each node it
+    returns pays for one node's neighbourhood and not for the corpus. Empty
+    when *node_id* is unknown. The refs of a kept node still name only the
+    nodes kept, once `keep` has cut them."""
+    idx = _index(corpus)
+    n = idx.get(node_id)
+    if n is None:
+        return {**corpus, "nodes": []}
+    wanted = [node_id, n.get("parent"), *(n.get("children") or [])]
+    wanted += [
+        ln["to"] for ln in n.get("links") or [] if isinstance(ln, dict) and "to" in ln
+    ]
+    seen: set[str] = set()
+    nodes = []
+    for w in wanted:
+        if isinstance(w, str) and w in idx and w not in seen:
+            seen.add(w)
+            nodes.append(idx[w])
+    return {**corpus, "nodes": nodes}
+
+
 def served(corpus: _Corpus, visibilities: Collection[str]) -> _Corpus:
     """Return *corpus* holding only the nodes whose `visibility` is one of
     *visibilities*, so every query over the result is blind to the rest.
 
     A node with no level, or one outside the vocabulary such as the corpus's
     `unreadable-readme` marker, is in no allowlist the config loader accepts,
-    so it is dropped too: absent, never redacted. Each kept node's links,
-    children and parent are cut to the kept ids, so no served node names a
-    hidden one. Both decisions are scripts/config_loader.py's, the one copy
-    every corpus reader shares.
+    so it is dropped too: absent, never redacted. The decision is
+    scripts/config_loader.py's, the one copy every corpus reader shares.
     """
-    kept = [
-        n for n in corpus.get("nodes", []) if config_loader.is_served(n, visibilities)
-    ]
-    shown = {n.get("node_id") for n in kept}
-    return {**corpus, "nodes": [config_loader.cut_hidden(n, shown) for n in kept]}
+    return keep(corpus, lambda n: config_loader.is_served(n, visibilities))
 
 
 def count_kinds(corpus: _Corpus) -> dict[str, int]:
@@ -141,4 +170,13 @@ def search(corpus: _Corpus, query: str, limit: int = 10) -> tuple[SearchHit, ...
     return tuple(hits[:limit])
 
 
-__all__ = ["count_kinds", "doc_tree", "node_detail", "search", "served"]
+__all__ = [
+    "around",
+    "count_kinds",
+    "around",
+    "doc_tree",
+    "keep",
+    "node_detail",
+    "search",
+    "served",
+]

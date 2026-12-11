@@ -10,7 +10,7 @@ tags: [showcase, demo, frontend, astro, fastapi, wiki, guide]
 summary: How the docs/wiki frontend presents the template as a product and stays in sync with the backend.
 id: docs-guides-showcase-site
 created: 2026-06-19
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -64,19 +64,20 @@ reload the page → the wiki, counts, and search reflect it. No frontend rebuild
 
 The read model holds only the corpus nodes at a level in the read checkout's
 `config/project.json` `corpus.served_visibilities`, `public` and `internal` by
-default (CONVENTIONS §1). `Showcase` cuts the corpus once, when it is built, so
-node detail, search, the doc tree, links, children, parent, counts and both
-llms files read the same cut. A node at any other level is absent rather than
+default (CONVENTIONS §1). `Showcase` cuts the corpus when it is built, and
+every read cuts it again to the nodes whose file states a served level now
+(`config_loader.is_served_now`), so node detail, search, the doc tree, links,
+children, parent, counts and both llms files read the same cut. A node at any other level is absent rather than
 redacted, and so is a corpus row with no `visibility` field (a document that
 states no level is built as `internal`, so it is served): `/api/wiki/node` answers 404
-`unknown node`, as for an id the corpus never had. The node route and the
-markdown body also ask the level the file states on disk now
-(`config_loader.is_served_now`), because the body is read from the file: a
-document reclassified after the corpus was built, or one whose level cannot be
-read now, answers 404 too. The doc tree, search, counts, a served node's
-neighbour refs, the `/llms.txt` index, the heading and path `/llms-full.txt`
-prints above a withheld body, and the static export's `tree.json` list it from
-the corpus as built until `make site-data` rebuilds it. The router reads the key on
+`unknown node`, as for an id the corpus never had. A document
+reclassified after the corpus was built, or one whose level cannot be read now
+(deleted, not UTF-8, no frontmatter), is absent from every route the same way:
+the node route answers 404, and no search hit, tree entry, neighbour ref,
+count, `/llms.txt` line or `/llms-full.txt` heading names it, though the
+router keeps the model it loaded. A level is read again only when the file, or
+a `README.md` on its chain, changes inode, size, modification time or change
+time. The router reads the key on
 each reload, and the export and llms jobs on each run, so a project that serves
 only `public` changes the key, not code. A level outside the vocabulary is a
 config fault: the router answers 500 and each job exits 14 with nothing

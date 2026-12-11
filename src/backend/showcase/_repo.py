@@ -51,10 +51,12 @@ class Showcase:
     ``served_visibilities`` is config/project.json
     ``corpus.served_visibilities`` as the caller resolved it: the corpus is
     cut to those levels once, here, so no accessor can name a node at another.
-    With a ``root``, ``node`` and ``markdown`` also ask the level the node's
-    file states on disk now (``config_loader.is_served_now``), so a file
-    reclassified after the corpus was built is neither shown nor read. With
-    no ``root`` the model reads no file, so the corpus level is the only one.
+    With a ``root``, every accessor also asks the level the node's file
+    states on disk now (``config_loader.is_served_now``), so a file
+    reclassified after the corpus was built is neither shown nor read, and
+    no title, path, summary, link or count of it is returned by any route.
+    A level that cannot be read serves nothing. With no ``root`` the model
+    reads no file, so the corpus level is the only one.
     """
 
     def __init__(
@@ -76,15 +78,74 @@ class Showcase:
         self._root = root
         self._served = frozenset(served_visibilities)
         self._by_id = {n["node_id"]: n for n in self._corpus.get("nodes", [])}
+        # path -> (stat key, level stated now), see _stated_now.
+        self._levels: dict[
+            str, tuple[tuple[tuple[int, ...] | None, ...], list[str | None] | None]
+        ] = {}
 
-    def _served_now(self, n: dict[str, Any]) -> bool:
+    def _served_now(
+        self,
+        n: dict[str, Any],
+        read: dict[str | None, list[str | None] | None] | None = None,
+    ) -> bool:
         # Asked on every read, not once at load: the router reloads only when
         # the config or the corpus changes, and a reclassified file changes
-        # neither.
+        # neither. *read* memoises one request's reads by path: a doc and its
+        # sections and symbols state one file's level, so the file is read
+        # once, not once per node.
         if not self._root:
             return True
-        now = corpus_level.stated_now(self._root, n.get("path"))
+        path = n.get("path")
+        if read is None:
+            now = self._stated_now(path)
+        else:
+            if path not in read:
+                read[path] = self._stated_now(path)
+            now = read[path]
         return config_loader.is_served_now(n, self._served, now)
+
+    def _stated_now(self, path: str | None) -> list[str | None] | None:
+        # Parsing every Python file's docstring on each request costs about a
+        # second over this repo's own corpus (measured), so a level is kept
+        # until the file or a README.md on its chain changes. The key is each
+        # file's inode, size, mtime and ctime: a writer can set mtime back
+        # but not ctime. A file that cannot be statted is never kept, and
+        # stated_now then answers None, which serves nothing.
+        if not path:
+            return corpus_level.stated_now(self._root, path)
+        key = self._stat_key(path)
+        if key is None:
+            return corpus_level.stated_now(self._root, path)
+        kept = self._levels.get(path)
+        if kept is not None and kept[0] == key:
+            return kept[1]
+        now = corpus_level.stated_now(self._root, path)
+        self._levels[path] = (key, now)
+        return now
+
+    def _stat_key(self, path: str) -> tuple[tuple[int, ...] | None, ...] | None:
+        full = os.path.join(self._root, path)
+        chain = corpus_level.readme_chain(full, self._root)
+        key: list[tuple[int, ...] | None] = []
+        for name in [full, *chain]:
+            try:
+                st = os.stat(name)
+            except FileNotFoundError:
+                # An absent README.md states nothing; an absent file is read
+                # by stated_now, which answers None.
+                key.append(None)
+                continue
+            except OSError:  # noqa: DROP001 -- None keeps nothing: the level is read again, and a file that cannot be read serves nothing
+                return None
+            key.append((st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+        return tuple(key)
+
+    def _live(self) -> dict[str, Any]:
+        """The corpus cut to the nodes served now: the one view every accessor
+        that returns a node's title, path, summary, link or count reads, so
+        none can name a node the file's level on disk now hides."""
+        read: dict[str | None, list[str | None] | None] = {}
+        return _query.keep(self._corpus, lambda n: self._served_now(n, read))
 
     # -- curated narrative ---------------------------------------------------
     def features(self) -> tuple[Feature, ...]:
@@ -110,8 +171,9 @@ class Showcase:
     # -- derived overview ----------------------------------------------------
     def overview(self) -> Overview:
         """Identity + layers + transports + headline counts (live from the repo)."""
-        kinds = _query.count_kinds(self._corpus)
-        groups = _query.doc_tree(self._corpus)
+        live = self._live()
+        kinds = _query.count_kinds(live)
+        groups = _query.doc_tree(live)
         stats = Stats(
             docs=kinds.get("doc", 0),
             modules=kinds.get("module", 0),
@@ -238,20 +300,27 @@ class Showcase:
     # -- corpus navigation (delegates to pure _query) ------------------------
     def doc_tree(self) -> tuple[DocGroup, ...]:
         """Docs grouped by top-level directory, for the wiki sidebar."""
-        return _query.doc_tree(self._corpus)
+        return _query.doc_tree(self._live())
 
     def node(self, node_id: str) -> NodeDetail | None:
         """One corpus node with its resolved neighbours, or None if unknown or
         if its file now states a level outside the served ones, or none that
         can be read."""
         n = self._by_id.get(node_id)
-        if n is None or not self._served_now(n):
+        read: dict[str | None, list[str | None] | None] = {}
+        if n is None or not self._served_now(n, read):
             return None
-        return _query.node_detail(self._corpus, node_id)
+        # Only the node and the nodes it names are judged: the export asks for
+        # every node in turn, and a cut of the whole corpus per node is
+        # quadratic.
+        near = _query.keep(
+            _query.around(self._corpus, node_id), lambda m: self._served_now(m, read)
+        )
+        return _query.node_detail(near, node_id)
 
     def search(self, query: str, limit: int = 10) -> tuple[SearchHit, ...]:
-        """Rank corpus nodes against a free-text query."""
-        return _query.search(self._corpus, query, limit)
+        """Rank the nodes served now against a free-text query."""
+        return _query.search(self._live(), query, limit)
 
     def markdown(self, node_id: str) -> str:
         """Return a node's renderable markdown body, read LIVE from its source file.
