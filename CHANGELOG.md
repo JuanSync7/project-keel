@@ -938,6 +938,14 @@ version rather than a bare commit:
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
   one-line file by hand. check_I names each `CLAUDE.md` that is still a
   symlink.
+- `make check-openapi` and `make check-aad` no longer exit 0 when they could not run
+  (FastAPI or pydantic absent, or an interpreter older than `layers.backend.python`). With
+  `rest` in `transports.enabled` they fail and name the `transports.extras` extra to
+  install; with it not enabled they exit `NOTHING_JUDGED` (13). The pre-commit `openapi` and
+  `aad-schema` hooks on a host whose `python3` is older than the floor therefore fail
+  instead of passing: run them under the project interpreter. A test of an optional
+  surface skips only when its module is absent; a module that is there and fails to import
+  now raises. `layers.backend.python` is a declared `KEYS` row, read through the loader.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1225,12 +1233,14 @@ version rather than a bare commit:
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
 - `make check-openapi`, `make check-aad`, the REST server (`serve.py`) and the showcase jobs
   (`build_llms_txt.py`, `export_showcase_static.py`) no longer read every `ImportError` as
-  a dependency that is not installed. A skip now needs a `ModuleNotFoundError` that
-  names a declared optional module (`fastapi`, `pydantic`, `uvicorn`, `backend.showcase`),
-  or a `SyntaxError` under an interpreter older than `layers.backend.python`; an import
-  failure raised by the project's own files now fails the check, exits non-zero and names
-  the file. A generated project whose app did not import and whose `--check` was green
-  will go red until that file is fixed. `scripts/optional_import.py` is the shared judge.
+  a dependency that is not installed. A module is absent only when the import system says
+  so: a `ModuleNotFoundError` that names a declared optional module (`fastapi`, `pydantic`,
+  `uvicorn`, `backend.showcase`) and no spec or file for it, never the exception's text or
+  name alone. A module that exists but fails to import, one that shadows its package and a
+  package whose `__init__` raises the absent name are the project's own failure: the
+  check exits non-zero and names the file and line. A generated project whose app did not
+  import and whose `--check` was green will go red until that file is fixed.
+  `scripts/optional_import.py` is the shared judge.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
