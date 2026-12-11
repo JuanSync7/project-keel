@@ -236,7 +236,14 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   declaration is an error, as is a declaration of the wrong type, a `ruff.toml` or
   `.ruff.toml` anywhere in the tree and an `extend` key in `[tool.ruff]`: ruff
   would apply a configuration this check does not judge, so the policy is judged
-  in `pyproject.toml` only.
+  in root `pyproject.toml` only. A tracked nested `pyproject.toml` with a parsed
+  `tool.ruff` table is refused too; `setup.cfg` and `tox.ini` are not Ruff sources.
+  Key paths are component tuples from the real TOML parser: a quoted component
+  containing a dot remains one component. The line scanner only locates waivers.
+  A tracked Python file with a file-level `# ruff: noqa` comment is refused
+  unless its path matches `rulesets.ruff.per_file_ignores`. The reader uses
+  `tokenize` comment tokens and `^\s*#\s*ruff:\s*noqa` on comment-only lines;
+  strings and comments after code do not count.
   Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
   the twelve components `--strict` expands to, `warn_unreachable` — or of
   `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module.
@@ -439,17 +446,23 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   exactly the `make_targets.unattended_vars` names, carry no `-` prefix before
   or after that clause, and `exit 1`. Every definition of `WRITE_GUARD` in any
   makefile make reads is judged, not the first: make runs the last assignment,
-  and a target-specific one for the targets it names, so a second plain
-  definition must itself be a sound guard, and every other form (a `target:`
-  or `%:` assignment, `+=`, `!=`, a `define` block, an `undefine`, an `$(eval)`)
-  is an error as not the guard. The one accepted definition is `override
-  WRITE_GUARD = ...` (or `:=`), made once and outside every `if` block:
+  and a target-specific one for the targets it names.
+  WRITE_GUARD must be defined exactly once as `override WRITE_GUARD = ...` (or
+  `:=`), outside every conditional branch.
   `override` is what a value on make's command line, or in the environment under
   `make -e`, cannot replace; `?=`, a second definition and a definition inside a
   conditional branch are errors. The reader is not make, so each construct it
   does not model is an error naming its line: a recipe after `;` on an
   annotated rule line, any `.RECIPEPREFIX` assignment, and an `include` named
-  through a variable or wildcard (check_P reports the include too). A makefile the
+  through a variable or wildcard (check_P reports the include too), any eval
+  call, target-specific assignment, double-colon rule or target with two recipes.
+  Every pattern rule is refused unless `make_targets.pattern_rule_exempt` maps
+  its `makefile:target` to a nonblank `reason` and positive pinned `count`;
+  mismatched counts and stale entries are errors. No refused construct is modelled.
+  Blanket `define` refusal awaits the owner because the live Makefile uses one.
+  `target_effects` returns diagnostics alongside effects; the gate runner refuses
+  before taking a snapshot or starting make when any diagnostic exists.
+  A makefile the
   walk cannot read is an error too, since it could hold such a line. Any `.IGNORE` rule in a makefile make
   reads is an error: `.IGNORE: <target>` ignores that target's errors without
   touching `MAKEFLAGS`, so the clause cannot see it. A target annotated on two rules must carry

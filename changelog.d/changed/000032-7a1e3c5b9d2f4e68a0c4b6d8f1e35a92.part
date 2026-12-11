@@ -1,7 +1,12 @@
-- check_M refuses a `ruff.toml` or `.ruff.toml` anywhere in the tree and an
+- BREAKING: check_M refuses a `ruff.toml` or `.ruff.toml` anywhere in the tree and an
   `extend` key in `[tool.ruff]`, because ruff would apply a configuration the
   check does not judge: keep ruff's settings in `pyproject.toml`. A per-file
   ignore with no `rulesets.ruff.per_file_ignores` declaration is an error, and
   so is a declaration of the wrong type (it used to stop the run with a
   traceback). A waiver or key spelled with quotes or spaces in the TOML is read
   as the same key.
+  A tracked nested `pyproject.toml` with a real `tool.ruff` table is refused too.
+  TOML key paths retain their parsed components, so `["tool.ruff.lint"]` cannot
+  stand in for `[tool.ruff.lint]`. A tracked Python file with a file-level
+  `# ruff: noqa` comment must match the declared `rulesets.ruff.per_file_ignores`
+  paths; comments are read with `tokenize`, leaving string contents alone.
