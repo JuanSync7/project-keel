@@ -1998,7 +1998,9 @@ KEYS = tuple(
                 "nonempty_str",
                 ".pytest_cache",
                 "the checkout-relative, git-ignored pytest cache used only by "
-                "make test-changed; check_H refuses an escaping or tracked path",
+                "make test-changed and left out of every walk; check_H refuses "
+                "an escaping path, the checkout itself or a link to it, and a "
+                "directory git tracks a file in or does not ignore",
             ),
             _row(
                 ("tests", "cache_max_entries"),

@@ -2021,7 +2021,10 @@ def check_H():
     Frontend confinement judges the path when this check runs; a link swapped
     later is not caught.
     A declared tests.cache_dir must be checkout-relative and confined, with no
-    empty, . or .. parts; structural walks exclude that cache without git.
+    empty, . or .. parts. Through left_out_trees, the cache and declared
+    structure.excluded_trees entries are excluded only when git tracks nothing
+    at or under them and ignores them. Only confirmed repository absence
+    exempts the cache from refusal; it gets no walk exemption beyond IGNORE_DIRS.
     The changed-tests runner checks git's tracked and ignored state before writing.
     Stdlib JSON, so it runs under the old pre-commit interpreter (no tomllib).
     See CONVENTIONS section 15.
@@ -2038,8 +2041,8 @@ def check_H():
         return
     layers = _expect(manifest.get("layers"), dict, "layers", {})
 
-    # A render has no repository yet; git write authorization belongs to the
-    # changed-tests runner, while the gate judges only the declared path shape.
+    # Shape failures must be reported here because left_out_trees keeps invalid
+    # paths visible without reporting them; its git refusals are reported below.
     if isinstance(manifest.get("tests"), dict) and "cache_dir" in manifest["tests"]:
         try:
             changed_cache.cache_shape(ROOT, manifest)
@@ -2052,6 +2055,13 @@ def check_H():
     # left out of nothing, so the tree it names is judged until the entry is
     # fixed or removed.
     for entry, why in changed_cache.left_out_trees(ROOT, manifest).refused:
+        if entry == changed_cache.CACHE_NAME:
+            err(
+                "config/project.json: tests.cache_dir refused (%s) -- name a "
+                "checkout-relative directory git ignores and tracks nothing under"
+                % _shown(why)
+            )
+            continue
         err(
             "config/project.json: structure.excluded_trees entry %s refused (%s) -- "
             "name a checkout-relative directory git ignores and tracks nothing "

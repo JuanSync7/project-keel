@@ -183,9 +183,10 @@ def test_the_no_git_walk_includes_wiki_and_dot_dirs_and_skips_ignore_dirs(
     assert link.is_symlink(), "the writer replaced a symlink with a regular file"
 
 
-def test_the_no_git_walk_leaves_out_the_declared_loop_cache(tmp_path, monkeypatch):
-    """check_structure's walk never enters tests.cache_dir, so the writer must
-    not restamp a document in it."""
+def test_the_no_git_walk_keeps_the_declared_loop_cache_in_view(tmp_path, monkeypatch):
+    """Without git nothing shows the declared cache is ignored and tracks no
+    file, so the gate's walk enters it (changed_cache.left_out_trees) and the
+    writer restamps a document in it as the gate would judge it."""
     monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text(
@@ -199,7 +200,7 @@ def test_the_no_git_walk_leaves_out_the_declared_loop_cache(tmp_path, monkeypatc
 
     assert restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"]) == 0
 
-    assert "2026-01-01" in cached.read_text(encoding="utf-8")
+    assert "2026-09-02" in cached.read_text(encoding="utf-8")
     assert "2026-09-02" in kept.read_text(encoding="utf-8")
 
 
@@ -771,10 +772,14 @@ def test_internal_parent_link(tmp_path, monkeypatch):
 
 
 def _cache_repo(
-    tmp_path, monkeypatch, manifest='{"tests": {"cache_dir": "loop-cache"}}\n'
+    tmp_path,
+    monkeypatch,
+    manifest='{"tests": {"cache_dir": "loop-cache"}}\n',
+    ignore="",
 ):
-    """A committed repository whose manifest declares loop-cache, which is not
-    git-ignored here, so git lists what is in it."""
+    """A committed repository whose manifest declares loop-cache; *ignore* is
+    its .gitignore, empty by default, so git lists what is in the cache and the
+    gate walks it (a cache is left out only while git ignores it)."""
     work = tmp_path / "gitwork"
     work.mkdir()
     for key, value in hermetic_git.git_env_vars(work).items():
@@ -783,18 +788,19 @@ def _cache_repo(
     (repo / "config").mkdir(parents=True)
     (repo / "config" / "project.json").write_text(manifest, encoding="utf-8")
     (repo / "README.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    (repo / ".gitignore").write_text(ignore, encoding="utf-8")
     _git(repo, "init", "-q")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "init")
     return repo
 
 
-def test_the_git_worklist_leaves_out_an_untracked_document_in_the_declared_cache(
+def test_the_git_worklist_leaves_out_an_ignored_document_in_the_declared_cache(
     tmp_path, monkeypatch
 ):
-    """The no-git walk leaves tests.cache_dir out; the git branch listed its
-    untracked files, so the writer rewrote what the gate never judges."""
-    repo = _cache_repo(tmp_path, monkeypatch)
+    """The walk leaves an ignored tests.cache_dir out; the worklist must not
+    list what the gate never judges, even when git is made to list it."""
+    repo = _cache_repo(tmp_path, monkeypatch, ignore="/loop-cache/\n")
     for rel in ("loop-cache/README.md", "pkg/loop-cache/README.md"):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(_doc("2026-01-01"), encoding="utf-8")
@@ -804,7 +810,22 @@ def test_the_git_worklist_leaves_out_an_untracked_document_in_the_declared_cache
     assert paths == ["pkg/loop-cache/README.md"]
 
 
-def test_the_git_worklist_leaves_out_a_tracked_changed_document_in_the_cache(
+def test_the_git_worklist_lists_a_document_in_a_cache_git_does_not_ignore(
+    tmp_path, monkeypatch
+):
+    """A cache that git does not ignore is refused by the one judgement every
+    walk shares, so its documents are judged and so restamped."""
+    repo = _cache_repo(tmp_path, monkeypatch)
+    for rel in ("loop-cache/README.md", "pkg/loop-cache/README.md"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(_doc("2026-01-01"), encoding="utf-8")
+
+    paths = [rel for rel, _day in restamp_docs.worklist(str(repo), TODAY)]
+
+    assert paths == ["loop-cache/README.md", "pkg/loop-cache/README.md"]
+
+
+def test_the_git_worklist_lists_a_tracked_changed_document_in_the_cache(
     tmp_path, monkeypatch
 ):
     repo = _cache_repo(tmp_path, monkeypatch)
@@ -817,7 +838,9 @@ def test_the_git_worklist_leaves_out_a_tracked_changed_document_in_the_cache(
     # judge's finding and the changed-path source name it.
     cached.write_text(_doc("2025-01-01", tail="  # edited"), encoding="utf-8")
 
-    assert restamp_docs.worklist(str(repo), TODAY) == []
+    assert [rel for rel, _day in restamp_docs.worklist(str(repo), TODAY)] == [
+        "loop-cache/README.md"
+    ]
 
 
 def test_a_refused_manifest_ends_the_git_worklist_as_a_config_fault_not_a_traceback(

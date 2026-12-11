@@ -9,7 +9,7 @@ tags: [plan, template, downstream, credentials, convergence]
 summary: The convergence record, slices and decisions for CMP-30.
 id: docs-internals-campaigns-cmp-30
 created: 2026-12-03
-updated: 2026-12-08
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -34,6 +34,46 @@ Will not do in CMP-30: put check_X in the expiring tier, close the helper-name g
 
 A slice is done when its landing verify is green.
 The campaign is done when the reporting project runs the three gates on its adoption worktree and reports each of its three findings gone.
+
+### S2 cache review plan — 2026-12-11
+
+This review round belongs to CMP-30.S2 and has a cap of one implementation pass.
+Only a positively confirmed absence of a repository exempts the configured cache
+from refusal; missing git and other failures leave its safety unknown.
+The fixed directory-name skip lists stay unchanged.
+
+1. Reproduce the missing-program exemption, the default-cache traversal claim,
+   and the stale check_H documentation with failing focused tests.
+2. Distinguish confirmed repository absence while preserving existing git error
+   catches, refuse unknown cache safety, and prove custom-cache traversal.
+3. Correct the changelog fragment, settings reference, README twins and check_H
+   documentation, then assemble the fragments.
+4. Run the owner's five-file pytest selection, structure check, Ruff checks and
+   fragment freshness check; remove `.bt-codex` and leave changes uncommitted.
+
+The review done-condition is that these requested checks pass and all three
+findings have a recorded result. The owner prohibits make and commits for this
+round, so neither the ship set nor full verify is run here.
+
+#### Review result and corrections — 2026-12-11
+
+All three findings reproduced before the fix: the first selection had four
+failures and one pass, and the second had two failures.
+The seven review cases pass after the fix.
+The default-cache traversal assertion was corrected because `.pytest_cache`
+belongs to both fixed name skip lists; the original `LeftOut((), ())`
+assertion remains, and a custom-cache file is walked by both walker families.
+The requested five-file selection ran twice with 271 passes and ten failures.
+Six failures discover the parent checkout from scratch paths that tests expect
+to have no repository; four walker cases read the parent checkout's manifest
+because scratch is beneath that checkout. This harness issue remains outside
+the review fix. The requested checks therefore do not establish the review
+done-condition.
+Fragment assembly and its freshness check, Ruff lint, and Ruff formatting pass.
+After removal of `.bt-codex`, the structure check has zero errors and four
+writer-effect warnings. Its earlier run before cleanup had 31 scratch-document
+errors; the first formatting check also failed before the formatting repair.
+Changes remain uncommitted for the orchestrator.
 
 ### Decisions
 

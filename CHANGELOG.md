@@ -1232,6 +1232,21 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- **A `tests.cache_dir` that names source is no longer skipped by the gates.**
+  Every walk of the checkout used to leave the configured cache directory out
+  on its spelling alone, so a value naming a tracked directory such as `src`,
+  or a link that leads back to the checkout, made the gates judge none of its
+  files. The cache now gets the judgement a `structure.excluded_trees` entry
+  gets: it is left out only when it is not the checkout, git tracks nothing at
+  or under it and git ignores it. The structure check (check_H) names
+  `tests.cache_dir` when it is refused. A refused cache gets no configured
+  walk exemption; fixed name skips still apply (`check_structure.IGNORE_DIRS`
+  and `corpus_level.WALK_SKIP_DIRS`). Only confirmed absence of a git work tree,
+  such as a fresh render, exempts the cache from refusal; it gets no exemption
+  beyond those fixed name skips. Missing git and other git failures refuse the
+  cache with a message naming `tests.cache_dir` and saying git could not be run.
+  If `check_H` now refuses your cache, point it at a
+  directory your `.gitignore` lists, or add the ignore line.
 - `runtimes.FileCheckpointer` refuses a run key with a character outside `a-z0-9._-` (upper case included), an empty one or one over 128 characters with a `ValueError` that says what to pass. It used to rewrite each such character to `_`, so the keys `a b` and `a_b` shared one snapshot file (and `Job` and `job` are one file on a case-insensitive filesystem, and a key past the file-name limit failed later with an OS error): saving one overwrote the other and clearing one removed both. A project that passes its own `run_key` with another character renames it; the agents' own keys are inside the alphabet.
 - A failed git call is no longer read as "no git repository". The freshness judge (`review_docs.py --strict`), the restamp job, the update finisher and the project interpreter launcher now tell a repository git cannot read (a corrupt index, a directory git refuses as unsafe, a malformed config) from a directory in no repository: the first ends exit 2 naming git's message, where the judge used to print "freshness unverified" and exit 0. A directory in no repository behaves as before.
 - The end-to-end gate no longer exempts a route of the REST app because its path is the app's `docs_url`. A project's own route at `/docs` in an app built with `FastAPI(openapi_url=None)`, which serves no documentation route yet keeps a default `docs_url`, passed with no scenario; the gate now exempts a route only when its endpoint is one FastAPI's own `setup` made.
