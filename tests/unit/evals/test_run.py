@@ -2,7 +2,7 @@
 title: Unit — eval replay and the capped live run
 kind: tests
 layer: n/a
-summary: replay drives each case's real doer against a recording backend, so a case whose prompt hash matches is scored, a case whose prompt changed is stale with the new hash named, and a doer that calls the model twice is an error; run_live refuses a null model and a case count above evals.live.max_calls before the backend factory runs, turns an unknown model name or a bad option into a config refusal, stops at an absent backend and marks the rest not-run, so a later suite is absent too, records any other exception as that case's error, raises SpendCapExceeded when a doer breaches the cap mid-run, and writes into each candidate the reply the backend returned, not the doer's output, so a promoted candidate replays green. An option the adapter refuses with a ValueError is a config refusal, and a case detail has each passed secret, or by default the value of each credential variable declared for the model, replaced by `<hidden>`. No disk, no network: backends are small in-memory classes.
+summary: replay drives each case's real doer against a recording backend, so a case whose prompt hash matches is scored, a case whose prompt changed is stale with the new hash named, and a doer that calls the model twice is an error; run_live refuses a null model and a case count above evals.live.max_calls before the backend factory runs, turns an unknown model name or a bad option into a config refusal, stops at an absent backend and marks the rest not-run, so a later suite is absent too, records any other exception as that case's error, raises SpendCapExceeded when a doer breaches the cap mid-run, and writes into each candidate the reply the backend returned, not the doer's output, so a promoted candidate replays green. An option the adapter refuses with a ValueError is a config refusal, and a case detail has each passed secret, or by default the value of each credential variable declared for the model, replaced by `<hidden>`, as is each in a scorer's detail and in the reply a candidate records. No disk, no network: backends are small in-memory classes.
 """
 
 import hashlib
@@ -272,6 +272,24 @@ def test_live_details_never_carry_a_declared_credential_value(monkeypatch):
     )
     detail = {o.id: o for o in run.results[0].cases}["a"].detail
     assert "sk-declared-canary" not in detail and "<hidden>" in detail, detail
+
+
+def test_a_reply_never_carries_a_secret_into_a_scorer_detail_or_a_candidate():
+    """Replies are cut like exceptions: the scorer's detail quotes the reply
+    and a candidate records it, and both reach files."""
+    suite = _suite(_line("a", "Reply ACK a.", "ACK"))
+    backend = _Scripted(["not ACK but canary-key"])
+    run = run_live(
+        [suite],
+        _config(),
+        backend_factory=_Factory(backend),
+        secrets=("canary-key",),
+    )
+    (outcome,) = run.results[0].cases
+    assert outcome.outcome == "fail" and "canary-key" not in outcome.detail
+    ((_name, (cand,)),) = run.candidates
+    assert "canary-key" not in json.dumps(cand)
+    assert cand["recorded"]["response"] == "not ACK but <hidden>"
 
 
 def test_the_declared_secrets_are_read_through_the_config_loader(monkeypatch):

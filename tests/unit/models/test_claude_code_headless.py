@@ -2,7 +2,7 @@
 title: Unit — Claude Code headless backend (absent vs broken, and bounded)
 kind: tests
 layer: backend
-summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI; a binary that is not on PATH is ModelUnavailable (absent — a caller may skip), a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
+summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI; a binary that is not on PATH is ModelUnavailable (absent — a caller may skip), a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The credential value the child was handed is replaced by `<hidden>` in the CLI's stderr and stdout before either leaves the adapter. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
 """
 
 import json
@@ -107,13 +107,34 @@ def test_the_cli_child_gets_the_allowlist_plus_this_adapters_credentials(
     monkeypatch, tmp_path
 ):
     _limits(monkeypatch)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "s")
-    monkeypatch.setenv("KEEL_PLANTED_SECRET", "p")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key-one")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret-two")
+    monkeypatch.setenv("KEEL_PLANTED_SECRET", "planted-three")
     cli = _cli(tmp_path, "print(json.dumps(dict(os.environ)))")
     env = json.loads(get_model("claude-code-headless", binary=cli).run("q"))
-    assert env["ANTHROPIC_API_KEY"] == "k" and env["PATH"] == os.environ["PATH"]
+    assert env["ANTHROPIC_API_KEY"] == "key-one" and env["PATH"] == os.environ["PATH"]
     assert "AWS_SECRET_ACCESS_KEY" not in env and "KEEL_PLANTED_SECRET" not in env
+
+
+def test_the_credential_never_leaves_the_adapter_in_an_error_or_a_reply(
+    monkeypatch, tmp_path
+):
+    """The CLI's stderr and stdout are text the far side shaped: the credential
+    value the adapter handed the child is replaced before either leaves."""
+    _limits(monkeypatch)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key-canary-9")
+    broken = _cli(
+        tmp_path,
+        "sys.stderr.write('rejected ' + os.environ['ANTHROPIC_API_KEY']); sys.exit(2)",
+    )
+    with pytest.raises(RuntimeError) as caught:
+        get_model("claude-code-headless", binary=broken).run("q")
+    assert "key-canary-9" not in str(caught.value) and "<hidden>" in str(caught.value)
+    (tmp_path / "ok").mkdir()
+    echoing = _cli(tmp_path / "ok", "print('echo ' + os.environ['ANTHROPIC_API_KEY'])")
+    assert (
+        get_model("claude-code-headless", binary=echoing).run("q") == "echo <hidden>"
+    )
 
 
 def test_a_cli_past_its_time_limit_is_ended_and_broken_not_absent(
