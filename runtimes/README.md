@@ -74,8 +74,10 @@ too is a harmless over-approximation that simply lets a resume skip re-running
 cheap steps. Use `MemoryCheckpointer` for in-process pauses/tests and
 `FileCheckpointer` for crash recovery across processes (state must be JSON-able).
 A `FileCheckpointer` key is its file name, so a key with a character outside
-`A-Za-z0-9._-` is refused with a `ValueError` that says what to pass, never
-rewritten onto the file of another key.
+`a-z0-9._-` (upper case included, because `Job` and `job` are one file on a
+case-insensitive filesystem) or longer than `MAX_KEY_LENGTH` (128) characters is
+refused with a `ValueError` that says what to pass, never rewritten onto the
+file of another key.
 
 **A resume is bound to its request.** `identity` is the request a run serves:
 the fields its caller declares (the root, the agent's own request such as the

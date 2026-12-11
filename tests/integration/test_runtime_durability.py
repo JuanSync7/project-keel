@@ -132,7 +132,7 @@ def test_a_key_outside_the_safe_alphabet_is_refused_saying_what_to_pass(tmp_path
         lambda: cp.clear(key),
         lambda: cp.where(key),
     ):
-        with pytest.raises(ValueError, match="A-Za-z0-9") as raised:
+        with pytest.raises(ValueError, match="a-z0-9") as raised:
             call()
         assert repr(key) in str(raised.value)
     # The old rewrite of this key must not have been written either.
