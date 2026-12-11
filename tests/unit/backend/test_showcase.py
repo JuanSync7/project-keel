@@ -739,3 +739,15 @@ def test_a_level_that_cannot_be_read_serves_nothing(tmp_path):
     assert sc.node("a") is None
     assert [h.node.node_id for h in sc.search("About")] == ["b"]
     assert sc.node("b").related == ()
+
+
+def test_no_showcase_module_lists_a_public_name_twice():
+    """The corpus build makes one symbol node per name in a module's
+    `__all__`, and two nodes with one node_id stop the build; a name listed
+    twice did that to this repo's own corpus."""
+    import importlib
+
+    for name in ("_content", "_llms", "_models", "_query", "_repo"):
+        module = importlib.import_module("backend.showcase.%s" % name)
+        listed = list(getattr(module, "__all__", ()))
+        assert len(listed) == len(set(listed)), (name, listed)

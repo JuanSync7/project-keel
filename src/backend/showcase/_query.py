@@ -173,7 +173,6 @@ def search(corpus: _Corpus, query: str, limit: int = 10) -> tuple[SearchHit, ...
 __all__ = [
     "around",
     "count_kinds",
-    "around",
     "doc_tree",
     "keep",
     "node_detail",
