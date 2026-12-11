@@ -674,16 +674,12 @@ _COMMAND_LINE = "tool_command: python3 scripts/x.py"
 
 
 def _with_command(monkeypatch, command):
-    """Make the fixture's spec carry *command* as its tool_command (YAML-quoted,
-    so a command with a colon or a quote is still one string)."""
-    import json as _json
-
+    """Make the fixture's spec carry *command* as its tool_command, written
+    plain: the frontmatter reader keeps a quoted value's quotes."""
     plain = _spec_text
 
     def spec(effect, extra=""):
-        return plain(effect, extra).replace(
-            _COMMAND_LINE, "tool_command: " + _json.dumps(command)
-        )
+        return plain(effect, extra).replace(_COMMAND_LINE, "tool_command: " + command)
 
     monkeypatch.setattr(sys.modules[__name__], "_spec_text", spec)
 

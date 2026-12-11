@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -131,7 +131,10 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   declared project-checks directory holds at least one module (section 1's
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
-  defining `__all__`.
+  that assigns `__all__` at module level, read from the syntax tree: the word in
+  a docstring, a comment or a function body is no assignment. An `__all__ +=` or
+  an in-place call such as `.extend(...)` is an error, because the exports
+  reader of check E and the corpus follows neither; write the list once.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
   subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`
@@ -164,7 +167,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
 - **F. Tool specs governed** (error) + **accountability** (error) — valid
   `kind: tool` frontmatter with a resolvable `public_api`, a `tool_effect` from
   the enum of the owner file `config/tool_spec/tool-spec.schema.json`
-  (`tool_spec.schema`; a missing or malformed file is an error naming the key), a `tool_command` that invokes the script; and the body
+  (`tool_spec.schema`; a missing or malformed file is an error naming the key), a `tool_command` that runs the script, as its program, as the first argument after a
+  python interpreter (`python`, `python3`, `python3.N`) and its value-less flags, or as the `-m` module; a path that only appears in
+  an `echo` or another argument runs nothing; and the body
   contract of CONVENTIONS §10: the seven sections in order, `## Side effects`
   opening with the declared effect in upper case (the body and the frontmatter
   are read by different agents and must not disagree), and at least one `- NOT ...` bullet under `## When to
@@ -207,7 +212,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   module; wrap it in an owned error or waive with `# practice-ok: <reason>` (§18).
 - **K. Frozen-config gate** — a class carrying the declared marker
   (`config/practices.json` `tokens.config_marker`, `# practice: frozen-config`)
-  must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen).
+  must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen),
+  each recognised through the file's own import of the name from `dataclasses`,
+  `typing` or `attr`/`attrs`; a local function named `frozen` is no proof.
   Keyed on the author-written marker, never a `*Config` name suffix (§18); it
   resolves aliased imports and honours the 3.6-vs-3.8 class-line model; waivable.
 - **L. Naked-tensor domain** (warn) — only when the `cuda` profile is enabled
@@ -286,7 +293,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   section a sentence does. Links are the other way round: inside fenced code,
   inline code or an HTML comment a link is a syntax illustration and is not
   read; `.jinja` twins are not read for links (their rendered links are the
-  generation tests' business). Link targets may be percent-encoded or
+  generation tests' business). A dangling symlink is no file: it is one error naming
+  it, and a link to it fails; checks R, T and V count only files that exist. Link targets may be percent-encoded or
   `<angle-bracketed>`; anchors follow GitHub's slug rule on the heading *as
   rendered* (code spans kept, link text kept, emphasis markers dropped;
   lowercase; drop all but word characters, spaces and hyphens; spaces to
@@ -336,7 +344,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `AGENTS.md`, `CLAUDE.md`, `__init__.py`, `__pycache__` — hidden entries,
   ignored dirs and `.jinja` twins are not members), and a `Not for` column exists with every
   cell filled. The list, not the heading, is the switch: a listed README
-  without the heading errors, and so does a README carrying the heading that
+  without the exact `## What ships here` section errors (a lookalike heading, or one
+  inside a code fence, is not that section), and so does a README carrying the heading that
   the list does not name, so renaming the heading cannot turn the check off;
   an absent `rosters` block lists nothing, so every roster README errors. The
   list is in `config/project.json`, which `agents.protected_paths` keeps out of

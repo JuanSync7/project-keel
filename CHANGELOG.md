@@ -1223,6 +1223,7 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- check_C, check_F, check_K, check_S and the file inventories of checks Q, R, T and V now judge the parsed thing instead of a text match. A `src/` package `__init__.py` must assign `__all__` at module level, and an `__all__ +=` or `.extend(...)` is an error; a `tool_command` must run the `public_api` script (as the program, after a python interpreter, or as its `-m` module); a decorator or base class proves frozen config only through the file's own import from `dataclasses`, `typing` or `attr`/`attrs`; a README registered as a roster needs the exact `## What ships here` section; and a dangling symlink is an error and no link target. A project that wrote such a form gets an error naming the file and what to write; edit that file, there is nothing to migrate.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

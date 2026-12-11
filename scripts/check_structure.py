@@ -18,7 +18,9 @@ Checks:
      reads through a link). structure.project_checks is absent, null or a
      declared name, and a declared project-checks dir holds at least one
      module
-  C. Each src/ directory containing *.py is a package: __init__.py with __all__
+  C. Each src/ directory containing *.py is a package: an __init__.py that assigns
+     __all__ at module level, read from the syntax tree (a `+=` or an in-place
+     method call on it is an ERR: neither this check nor check_E follows it)
   D. The __init__ boundary: no absolute import of another package's _private module,
      no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a
      private submodule from outside pkg. A .py file any check cannot parse is
@@ -1224,6 +1226,54 @@ def check_B():
         )
 
 
+# The methods that change a list in place: an `__all__` they alter is no longer
+# the one literal the exports reader (_exported_names) sees.
+_ALL_MUTATORS = (
+    "append",
+    "clear",
+    "extend",
+    "insert",
+    "pop",
+    "remove",
+    "reverse",
+    "sort",
+)
+
+
+def _all_assignment(tree):
+    """(assigned, changed) for a module's top-level `__all__`, read from the
+    syntax tree: *assigned* is True for `__all__ = ...` or an annotated
+    assignment that has a value; *changed* is [(line, how)] for each `__all__ +=`
+    and each in-place method call on it (_ALL_MUTATORS). A word in a docstring, a
+    comment, a string, a function or class body or another name is none of these."""
+    assigned, changed = False, []
+    for node in tree.body:
+        targets = []
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            targets = [node.target]
+        elif isinstance(node, ast.AugAssign):
+            if _is_name(node.target, "__all__"):
+                changed.append((node.lineno, "`+=`"))
+            continue
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            func = node.value.func
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr in _ALL_MUTATORS
+                and _is_name(func.value, "__all__")
+            ):
+                changed.append((node.lineno, "`.%s(...)`" % func.attr))
+            continue
+        assigned = assigned or any(_is_name(t, "__all__") for t in targets)
+    return assigned, changed
+
+
+def _is_name(node, name):
+    return isinstance(node, ast.Name) and node.id == name
+
+
 def check_C():
     srcroot = os.path.join(ROOT, "src")
     if not os.path.isdir(srcroot):
@@ -1238,15 +1288,19 @@ def check_C():
             )
             continue
         init = os.path.join(dirpath, "__init__.py")
-        try:
-            with open(init, encoding="utf-8-sig") as fh:
-                if "__all__" not in fh.read():
-                    err(
-                        "%s: __init__.py defines no __all__ (public API surface)"
-                        % rel(init)
-                    )
-        except UNREADABLE as e:
-            err("%s: cannot read (%s)" % (rel(init), e))
+        parsed = _parse_python(init)
+        if parsed is None:
+            continue  # _parse_python has said why: an unreadable or unparseable file
+        assigned, changed = _all_assignment(parsed[1])
+        for line, how in changed:
+            err(
+                "%s:%d: __init__.py changes __all__ with %s, which check_C cannot "
+                "judge and the exports reader of check_E and the corpus does not "
+                "follow -- write the whole list as one assignment"
+                % (rel(init), line, how)
+            )
+        if not assigned and not changed:
+            err("%s: __init__.py defines no __all__ (public API surface)" % rel(init))
 
 
 def _private_segment(dotted):
@@ -1643,6 +1697,58 @@ def _tool_spec_schema_problem(schema):
     return ""
 
 
+_PYTHON_PROGRAM = re.compile(r"python(\d+(\.\d+)*)?")
+# Interpreter flags that take no value, so the word after one is still the script.
+_PYTHON_FLAGS = frozenset(
+    ("-B", "-E", "-I", "-O", "-OO", "-P", "-S", "-b", "-d", "-q", "-s", "-u", "-v")
+)
+
+
+def _module_name(script):
+    """The dotted module a `python -m` names for the script path *script*, or
+    None when it is not a .py file."""
+    if not script.endswith(".py"):
+        return None
+    parts = posixpath.normpath(script)[: -len(".py")].split("/")
+    if parts[-1] == "__init__":
+        parts.pop()
+    return ".".join(parts) if parts else None
+
+
+def _module_shape(script):
+    module = _module_name(script)
+    return "" if module is None else ", `python3 -m %s ...`" % _shown(module)
+
+
+def _command_runs(command, script):
+    """True when the tool_command string, split into words as a shell would,
+    runs *script* (a repo-relative path): the script is the program, or the first
+    word after a python interpreter and its value-less flags, or the module after
+    `-m`. A path that only appears as some other word's argument, in an `echo`
+    or a `-c` string, or a command that does not split, runs nothing."""
+    if not isinstance(command, str):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if not words:
+        return False
+    wanted = posixpath.normpath(script)
+    if posixpath.normpath(words[0]) == wanted:
+        return True
+    if not _PYTHON_PROGRAM.fullmatch(posixpath.basename(words[0])):
+        return False
+    rest = words[1:]
+    while rest and rest[0] in _PYTHON_FLAGS:
+        rest = rest[1:]
+    if not rest:
+        return False
+    if rest[0] == "-m":
+        return len(rest) > 1 and rest[1] == _module_name(script)
+    return posixpath.normpath(rest[0]) == wanted
+
+
 def check_F():
     """ERROR on malformed tool specs, on a refused
     accountability.default_owner, and on a tool/agent doc whose `TBD` owner has
@@ -1697,10 +1803,21 @@ def check_F():
                         % (rel(full), sorted(effects))
                     )
                 cmd = fm.get("tool_command") or ""
-                if cmd and inv and inv != "none" and inv not in cmd:
+                if cmd and inv and inv != "none" and not _command_runs(cmd, inv):
                     err(
-                        "%s: tool_command does not invoke public_api '%s'"
-                        % (rel(full), inv)
+                        "%s: tool_command %s does not invoke public_api '%s' -- "
+                        "accepted shapes: `python3 %s ...`%s, or `%s ...` as the "
+                        "program (python, python3 and python3.N are the "
+                        "interpreters; the script is the first argument that is not "
+                        "an interpreter flag)"
+                        % (
+                            rel(full),
+                            _quoted(cmd),
+                            _shown(inv),
+                            _shown(inv),
+                            _module_shape(inv),
+                            _shown(inv),
+                        )
                     )
                 text = _read_text(full, err)
                 if text is not None:
@@ -2604,23 +2721,31 @@ def _binding_map(tree):
     return out
 
 
-def _dotted_tail(node):
-    """Last attribute/name segment of a decorator or base expression
-    (attrs.frozen -> 'frozen', a bare Name -> its id)."""
-    tgt = node.func if isinstance(node, ast.Call) else node
-    if isinstance(tgt, ast.Attribute):
-        return tgt.attr
-    if isinstance(tgt, ast.Name):
-        return tgt.id
-    return None
-
-
-def _resolves_to(name, binding, want_module, want_attrs):
-    b = binding.get(name)
-    if b is None:
-        return False
-    top, orig = b
-    return top == want_module and orig in want_attrs
+def _from_origin(expr, binding, modules, names):
+    """True when *expr* (a decorator or base-class expression, its call
+    stripped by the caller) names one of *names* of one of *modules* through the
+    file's own imports: a bare name its `from` import binds to that module, or an
+    attribute of a name an `import` binds to that module. A name the file only
+    defines, or imports from anywhere else, is not proof of what it claims to be.
+    _binding_map is flat over the file, so a later redefinition of an imported
+    name is not seen."""
+    if isinstance(expr, ast.Name):
+        bound = binding.get(expr.id)
+        # top == orig is the module itself (`import attrs`), never a name in it.
+        return (
+            bound is not None
+            and bound[0] in modules
+            and bound[0] != bound[1]
+            and bound[1] in names
+        )
+    if (
+        isinstance(expr, ast.Attribute)
+        and expr.attr in names
+        and isinstance(expr.value, ast.Name)
+    ):
+        bound = binding.get(expr.value.id)
+        return bound is not None and bound[0] in modules and bound[0] == bound[1]
+    return False
 
 
 def _kw_true(node):
@@ -2631,48 +2756,43 @@ def _kw_true(node):
     return False
 
 
+def _frozen_keyword(call):
+    return any(kw.arg == "frozen" and _kw_true(kw.value) for kw in call.keywords)
+
+
 def _is_frozen_dataclass(node, binding):
-    for dec in getattr(node, "decorator_list", []):
-        base = dec.func if isinstance(dec, ast.Call) else dec
-        tail = _dotted_tail(dec)
-        is_dc = False
-        if isinstance(base, ast.Name):
-            is_dc = (tail == "dataclass") or _resolves_to(
-                base.id, binding, "dataclasses", ("dataclass",)
-            )
-        elif isinstance(base, ast.Attribute):
-            is_dc = tail == "dataclass"
-        if is_dc and isinstance(dec, ast.Call):
-            for kw in dec.keywords:
-                if kw.arg == "frozen" and _kw_true(kw.value):
-                    return True
-    return False
+    return any(
+        isinstance(dec, ast.Call)
+        and _from_origin(dec.func, binding, ("dataclasses",), ("dataclass",))
+        and _frozen_keyword(dec)
+        for dec in getattr(node, "decorator_list", [])
+    )
 
 
 def _is_namedtuple(node, binding):
-    for b in getattr(node, "bases", []):
-        tail = _dotted_tail(b)
-        if isinstance(b, ast.Name):
-            if tail == "NamedTuple" or _resolves_to(
-                b.id, binding, "typing", ("NamedTuple",)
-            ):
-                return True
-        elif isinstance(b, ast.Attribute) and tail == "NamedTuple":
-            return True
-    return False
+    return any(
+        _from_origin(base, binding, ("typing",), ("NamedTuple",))
+        for base in getattr(node, "bases", [])
+    )
+
+
+_ATTRS_MODULES = ("attr", "attrs")
 
 
 def _is_attrs_frozen(node, binding):
     """@attr.frozen / @attrs.frozen / @frozen (always immutable), or
-    @attr.s(frozen=True) / @define(frozen=True) (immutable only with frozen=True)."""
+    @attr.s(frozen=True) / @define(frozen=True) (immutable only with frozen=True),
+    each resolved through the file's imports from attr or attrs."""
     for dec in getattr(node, "decorator_list", []):
-        tail = _dotted_tail(dec)
-        if tail == "frozen":
+        base = dec.func if isinstance(dec, ast.Call) else dec
+        if _from_origin(base, binding, _ATTRS_MODULES, ("frozen",)):
             return True
-        if tail in ("s", "attrs", "define") and isinstance(dec, ast.Call):
-            for kw in dec.keywords:
-                if kw.arg == "frozen" and _kw_true(kw.value):
-                    return True
+        if (
+            isinstance(dec, ast.Call)
+            and _from_origin(base, binding, _ATTRS_MODULES, ("s", "attrs", "define"))
+            and _frozen_keyword(dec)
+        ):
+            return True
     return False
 
 
@@ -5025,6 +5145,37 @@ def _changelog_heading_findings(files, manifest):
     return findings
 
 
+def _existing_files(dirpath, filenames):
+    """The names in *filenames* (a walk's listing of *dirpath*) that exist as
+    files. A name that does not, a symlink to nothing, is reported once as an
+    error, however many checks walk it, and is left out, so no inventory
+    counts a target that resolves to nothing."""
+    kept = []
+    for name in filenames:
+        full = os.path.join(dirpath, name)
+        if os.path.exists(full):
+            kept.append(name)
+            continue
+        key = "dangling:" + full
+        if key not in _READ_REPORTED:
+            _READ_REPORTED.add(key)
+            err(
+                "%s: is a dangling symlink, its target does not exist -- repoint "
+                "it or remove it" % rel(full)
+            )
+    return kept
+
+
+def _file_inventory():
+    """Every file under ROOT, root-relative and '/'-separated, that exists."""
+    tree = set()
+    for dirpath, _, filenames in walk(ROOT):
+        reldir = rel(dirpath).replace(os.sep, "/")
+        for f in _existing_files(dirpath, filenames):
+            tree.add(f if reldir == "." else reldir + "/" + f)
+    return tree
+
+
 def check_Q():
     """ERROR on dead references or a changelog outside its configured heading grammar.
     Walks every citing file, registers its text under every name it has
@@ -5037,7 +5188,7 @@ def check_Q():
         reldir = rel(dirpath).replace(os.sep, "/")
         if reldir != ".":
             tree.add(reldir)
-        for f in filenames:
+        for f in _existing_files(dirpath, filenames):
             full = os.path.join(dirpath, f)
             relp = f if reldir == "." else reldir + "/" + f
             tree.add(relp)
@@ -5308,11 +5459,7 @@ def check_R():
     catalogue = _optional_text(_CATALOGUE_DOC)
     if catalogue is None:
         return
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     errs, warns_ = _catalogue_parity_findings(
         catalogue, _optional_text("Makefile"), _optional_text(_PRECOMMIT_CONFIG), tree
     )
@@ -5521,7 +5668,9 @@ def check_S():
             continue
         full = os.path.join(dirpath, "README.md")
         text = _read_text(full, err)
-        if text is None or ("## " + _ROSTER_HEADING) not in text:
+        # The section the table reader parses, never a substring: a heading with
+        # a suffix, or one inside a code fence, is no roster for either reader.
+        if text is None or _roster_table(text) is None:
             continue
         headed.add(rel(full))
         members = _roster_members(
@@ -5747,11 +5896,7 @@ def check_T():
     if not practices:
         return
     check_ids = _registered_check_ids()
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     # A refused config cannot prove a reference's target or section absent.
     tree.update(path for path in JSON_CONFIGS if _read_json_config(path) is _REFUSED)
     makefile = _optional_text("Makefile")
@@ -6242,11 +6387,7 @@ def check_V():
                 except UNREADABLE:  # noqa: DROP001 -- check_D's _parse_python reports an unreadable file over the same roots
                     continue
     check_ids = _registered_check_ids()
-    tree = set()
-    for dirpath, _, filenames in walk(ROOT):
-        reldir = rel(dirpath).replace(os.sep, "/")
-        for f in filenames:
-            tree.add(f if reldir == "." else reldir + "/" + f)
+    tree = _file_inventory()
     # A refused config cannot prove a reference's target or section absent.
     tree.update(path for path in JSON_CONFIGS if _read_json_config(path) is _REFUSED)
     makefile = _optional_text("Makefile")
