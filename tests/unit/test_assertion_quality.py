@@ -1031,6 +1031,23 @@ def test_a_boolean_operation_with_an_operand_that_can_fail_stays_real(
 
 
 @pytest.mark.parametrize(
+    "expression",
+    [
+        "x == y == y",
+        "x == x == y",
+        "y == x == x",
+        "x <= y <= y",
+        "x == x == y and flag",
+        "not (x == y == y)",
+        "x == x != x == y",
+    ],
+)
+def test_a_comparison_chain_with_a_pair_that_can_fail_stays_real(tmp_path, expression):
+    source = f"def test_a(x, y, flag):\n    assert {expression}\n"
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
     "method, argument",
     [
         ("assertTrue", "x == x and y == y"),
