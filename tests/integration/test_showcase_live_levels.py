@@ -1,0 +1,289 @@
+"""
+title: Integration — the showcase asks the live tree on every read
+kind: tests
+layer: backend
+summary: Over a scratch project whose guide the corpus says is public, every route of the showcase router stops naming the guide and its section, however what the file or a README.md on its chain states changes after the corpus build and after the router answered once. The case table crosses each surface (overview counts, tree, search by title and by body, the node, its section, a served node's refs, llms.txt, llms-full.txt) with each change: the level rewritten in the file, in its own directory's README.md, in an ancestor's, in the README.md of a directory a link reaches the file from, the file deleted, unreadable or replaced by a directory, a README.md replaced by a directory, by bytes that are not UTF-8 or by a dangling link, a README.md added as a dangling link where none was, and an equal-length rewrite whose modification time is set back. A filesystem whose timestamps do not tick is simulated by an os.stat that freezes the file's times, so a level kept by file metadata would serve the old answer.
+"""
+
+import json
+import os
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+import optional_deps
+
+optional_deps.importorskip("fastapi", extra="transport")  # optional transport dep
+optional_deps.importorskip("httpx", extra="dev")  # backs FastAPI's TestClient
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_ROOT / "src"))
+sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
+sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+
+import build_corpus  # noqa: E402
+from showcase_api import build_showcase_router  # noqa: E402
+
+pytestmark = pytest.mark.integration
+
+_CODEWORD = "CODEWORD-ZEBRA"
+# The guide's node id is a curated link target (src/backend/showcase/_data.py),
+# so features and principles can name it too, and its one section is the
+# anchor the conventions page links to.
+GUIDE_ID = "conventions"
+SECTION_ID = "conventions#2-directory-taxonomy"
+GUIDE = "docs/deep/pubguide.md"
+
+
+def _readme(level):
+    return "---\ntitle: Dir\nvisibility: %s\n---\n# Dir\n" % level
+
+
+def _project(root):
+    """The scratch project: a public guide under docs/deep/, a public
+    README.md in its directory, one in z/ whose alias.md links to the guide,
+    and a public anchor outside both that links to and is the parent of the
+    guide's node. The corpus is built and left as built."""
+    files = {
+        "config/project.json": "{}",
+        GUIDE: (
+            "---\ntitle: Pubguide\nkind: guide\nsummary: About pubguide.\n"
+            "id: %s\nowner: alice\nvisibility: public\n---\n# Pubguide\n\n"
+            "## 2. Directory taxonomy\n\n%s\n" % (GUIDE_ID, _CODEWORD)
+        ),
+        "docs/deep/README.md": _readme("public"),
+        "z/README.md": _readme("public"),
+        "notes/anchor.md": (
+            "---\ntitle: Anchor\nkind: guide\nsummary: About the anchor.\n"
+            "id: anchor\nowner: alice\nvisibility: public\n---\n# Anchor\n"
+        ),
+    }
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    os.symlink(str(root / GUIDE), str(root / "z" / "alias.md"))
+    corpus = build_corpus.build_corpus(str(root))
+    nodes = corpus["nodes"]
+    ids = {n["node_id"] for n in nodes}
+    assert {GUIDE_ID, SECTION_ID, "anchor"} <= ids, sorted(ids)
+    anchor = next(n for n in nodes if n["node_id"] == "anchor")
+    anchor["links"] = [{"to": GUIDE_ID, "kind": "mentions"}]
+    anchor["children"] = [GUIDE_ID]
+    next(n for n in nodes if n["node_id"] == GUIDE_ID)["parent"] = "anchor"
+    (root / "wiki").mkdir(exist_ok=True)
+    (root / "wiki" / "corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
+    return root
+
+
+def _client(root):
+    app = FastAPI()
+    app.include_router(build_showcase_router(str(root)))
+    return TestClient(app, raise_server_exceptions=False)
+
+
+# -- the changes ---------------------------------------------------------------
+def _rewrite_same_stamp(path, old, new):
+    """Rewrite *old* as *new*, of the same length, and set the modification
+    time back; asserts both really are as they were, which is all a writer
+    can restore (the change time moves)."""
+    assert len(old) == len(new)
+    seen = path.stat()
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8"
+    )
+    os.utime(path, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+    now = path.stat()
+    assert (now.st_size, now.st_mtime_ns) == (seen.st_size, seen.st_mtime_ns)
+
+
+def _replace_by_directory(path):
+    path.unlink()
+    path.mkdir()
+
+
+def _replace_by_dangling_link(path):
+    if path.exists() or path.is_symlink():
+        path.unlink()
+    os.symlink(str(path.parent / "nothing-here"), str(path))
+
+
+CHANGES = {
+    "own level": lambda r: (r / GUIDE).write_text(
+        (r / GUIDE)
+        .read_text(encoding="utf-8")
+        .replace("visibility: public\n", "visibility: confidential\n"),
+        encoding="utf-8",
+    ),
+    "own README": lambda r: (r / "docs/deep/README.md").write_text(
+        _readme("confidential"), encoding="utf-8"
+    ),
+    "ancestor README": lambda r: (r / "docs/README.md").write_text(
+        _readme("confidential"), encoding="utf-8"
+    ),
+    "file deleted": lambda r: (r / GUIDE).unlink(),
+    "file unreadable": lambda r: (r / GUIDE).write_bytes(
+        b"---\ntitle: x\n---\n\xff\xfe"
+    ),
+    "file is a directory": lambda r: _replace_by_directory(r / GUIDE),
+    "README is a directory": lambda r: _replace_by_directory(r / "docs/deep/README.md"),
+    "README unreadable": lambda r: (r / "docs/deep/README.md").write_bytes(
+        b"---\nvisibility: public\n---\n\xff\xfe"
+    ),
+    "README dangling link": lambda r: _replace_by_dangling_link(
+        r / "docs/deep/README.md"
+    ),
+    "new README dangling link": lambda r: _replace_by_dangling_link(
+        r / "docs/README.md"
+    ),
+    "same-size own level": lambda r: _rewrite_same_stamp(
+        r / GUIDE, "visibility: public\n", "visibility: secret\n"
+    ),
+    "same-size README level": lambda r: _rewrite_same_stamp(
+        r / "docs/deep/README.md", "visibility: public\n", "visibility: secret\n"
+    ),
+}
+
+
+# -- the surfaces ---------------------------------------------------------------
+def _strings(value, *, keys=False):
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if keys:
+                yield k
+            yield from _strings(v, keys=keys)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _strings(v, keys=keys)
+    elif isinstance(value, str):
+        yield value
+
+
+def _names_guide(text, *, keys=False):
+    """True when *text* names the guide: its title, path, codeword, or its
+    node or section id as a value of the JSON it holds (or a key, *keys*)."""
+    if "pubguide" in text.lower() or _CODEWORD in text:
+        return True
+    try:
+        parsed = json.loads(text)
+    except ValueError:  # noqa: DROP001 -- not JSON: llms files, judged by their text
+        return False
+    return any(
+        s == GUIDE_ID or s.startswith(GUIDE_ID + "#")
+        for s in _strings(parsed, keys=keys)
+    )
+
+
+def _get(path):
+    def surface(client):
+        r = client.get(path)
+        assert r.status_code in (200, 404), (path, r.status_code)
+        return r
+
+    return surface
+
+
+SURFACES = {
+    "overview": _get("/api/overview"),
+    "tree": _get("/api/wiki/tree"),
+    "search by title": _get("/api/search?q=pubguide&limit=50"),
+    "search by body": _get("/api/search?q=codeword+zebra&limit=50"),
+    "node": _get("/api/wiki/node?id=%s" % GUIDE_ID),
+    "section": _get("/api/wiki/node?id=%s" % SECTION_ID.replace("#", "%23")),
+    "node refs": _get("/api/wiki/node?id=anchor"),
+    "llms.txt": _get("/llms.txt"),
+    "llms-full.txt": _get("/llms-full.txt"),
+}
+
+
+def _leaks(surface, response, before):
+    if surface == "overview":
+        # The guide is a doc with one section: both counts fall when it goes.
+        stats, was = response.json()["stats"], before.json()["stats"]
+        return (stats["docs"], stats["sections"]) >= (was["docs"], was["sections"]) or (
+            stats["sections"] >= was["sections"]
+        )
+    if surface in ("node", "section"):
+        # The route answers a hidden id as unknown and echoes the id asked.
+        return response.status_code == 200
+    return _names_guide(response.text)
+
+
+def _can_see(surface, response):
+    if surface == "overview":
+        return response.json()["stats"]["sections"] > 0
+    if surface in ("node", "section"):
+        return response.status_code == 200
+    return _names_guide(response.text)
+
+
+@pytest.fixture(scope="module")
+def after(tmp_path_factory):
+    """{change: ({surface: response before}, {surface: response after})}:
+    each change run once, on its own project, against a router that answered
+    every surface before it."""
+    made = {}
+
+    def run(change):
+        if change not in made:
+            root = _project(tmp_path_factory.mktemp("live"))
+            client = _client(root)
+            was = {n: s(client) for n, s in SURFACES.items()}
+            for name, response in was.items():
+                assert _can_see(name, response), "the probe sees %s" % name
+            CHANGES[change](root)
+            made[change] = (was, {n: s(client) for n, s in SURFACES.items()})
+        return made[change]
+
+    return run
+
+
+@pytest.mark.parametrize("change", sorted(CHANGES))
+@pytest.mark.parametrize("surface", sorted(SURFACES))
+def test_no_surface_names_a_guide_the_tree_no_longer_serves(after, surface, change):
+    was, now = after(change)
+    assert not _leaks(surface, now[surface], was[surface]), (surface, change)
+
+
+# -- a filesystem whose timestamps do not tick ---------------------------------
+def test_a_level_rewritten_inside_one_timestamp_tick_is_read_again(
+    tmp_path, monkeypatch
+):
+    """Coarse filesystems and NFS can give a rewrite the old modification
+    and change times. Every stat of the guide and its README.md answers the
+    times it had when first read, and the rewrite keeps its size and inode
+    (an in-place write of the same length), so a level kept by that metadata
+    would be served again; one kept by the bytes is read again."""
+    root = _project(tmp_path)
+    client = _client(root)
+    assert _can_see("search by title", client.get("/api/search?q=pubguide&limit=50"))
+    frozen = {}
+    real_stat = os.stat
+
+    def stat(path, *args, **kwargs):
+        result = real_stat(path, *args, **kwargs)
+        if not str(path).endswith((".md", ".json")):
+            return result
+        seen = frozen.setdefault(str(path), result)
+        fields = {k: getattr(result, k) for k in dir(result) if k.startswith("st_")}
+        for k in ("st_mtime", "st_mtime_ns", "st_ctime", "st_ctime_ns"):
+            fields[k] = getattr(seen, k)
+        return types.SimpleNamespace(**fields)
+
+    monkeypatch.setattr(os, "stat", stat)
+    for path in (root / GUIDE, root / "docs/deep/README.md"):
+        os.stat(str(path))  # the times a coarse clock gives every later stat
+    guide = root / GUIDE
+    guide.write_text(
+        guide.read_text(encoding="utf-8").replace(
+            "visibility: public\n", "visibility: secret\n"
+        ),
+        encoding="utf-8",
+    )
+    r = client.get("/api/search?q=pubguide&limit=50")
+    assert not _names_guide(r.text)

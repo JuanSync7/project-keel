@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Collection
+import threading
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from scripts import config_loader, corpus_level
@@ -38,6 +40,22 @@ from ._models import (
 # (docs/reference/settings.md). A KEYS row in scripts/config_loader.py walks
 # object keys only and cannot name a key inside each `practices` entry.
 _UNNUMBERED_ROW = 9999
+
+
+class _Reading:
+    """What one reading of the tree has found: each name's content_state and
+    each node file's level stated now, by path, so a file shared by many
+    nodes (a README.md on every chain, a module and its symbols) is read
+    once."""
+
+    def __init__(self) -> None:
+        self.states: dict[str, tuple[str, str]] = {}
+        self.levels: dict[str | None, list[str | None] | None] = {}
+
+    def state(self, name: str) -> tuple[str, str]:
+        if name not in self.states:
+            self.states[name] = corpus_level.content_state(name)
+        return self.states[name]
 
 
 class Showcase:
@@ -78,74 +96,85 @@ class Showcase:
         self._root = root
         self._served = frozenset(served_visibilities)
         self._by_id = {n["node_id"]: n for n in self._corpus.get("nodes", [])}
-        # path -> (stat key, level stated now), see _stated_now.
+        # path -> (key, level stated now), see _stated_now.
         self._levels: dict[
-            str, tuple[tuple[tuple[int, ...] | None, ...], list[str | None] | None]
+            str,
+            tuple[
+                tuple[tuple[str, tuple[str, str]], ...],
+                list[str | None] | None,
+            ],
         ] = {}
+        self._tls = threading.local()
 
-    def _served_now(
-        self,
-        n: dict[str, Any],
-        read: dict[str | None, list[str | None] | None] | None = None,
-    ) -> bool:
+    @contextmanager
+    def reading(self) -> Iterator[None]:
+        """Hold one reading of the tree open: every accessor called inside
+        reads each file once and shares what it found, so a caller that asks
+        for many nodes in turn (the static export, llms-full.txt) does not
+        read the tree again for each. An accessor called outside one opens
+        its own, so nothing a request reads outlives it. Per thread."""
+        if getattr(self._tls, "reading", None) is not None:
+            yield
+            return
+        self._tls.reading = _Reading()
+        try:
+            yield
+        finally:
+            self._tls.reading = None
+
+    def _served_now(self, n: dict[str, Any]) -> bool:
         # Asked on every read, not once at load: the router reloads only when
         # the config or the corpus changes, and a reclassified file changes
-        # neither. *read* memoises one request's reads by path: a doc and its
-        # sections and symbols state one file's level, so the file is read
-        # once, not once per node.
+        # neither.
         if not self._root:
             return True
-        path = n.get("path")
-        if read is None:
-            now = self._stated_now(path)
-        else:
-            if path not in read:
-                read[path] = self._stated_now(path)
-            now = read[path]
+        with self.reading():
+            now = self._stated_now(n.get("path"), self._tls.reading)
         return config_loader.is_served_now(n, self._served, now)
 
-    def _stated_now(self, path: str | None) -> list[str | None] | None:
+    def _stated_now(
+        self, path: str | None, reading: _Reading
+    ) -> list[str | None] | None:
         # Parsing every Python file's docstring on each request costs about a
-        # second over this repo's own corpus (measured), so a level is kept
-        # until the file or a README.md on its chain changes. The key is each
-        # file's inode, size, mtime and ctime: a writer can set mtime back
-        # but not ctime. A file that cannot be statted is never kept, and
-        # stated_now then answers None, which serves nothing.
+        # second over this repo's own corpus (measured), so the parsed level
+        # is kept, keyed on what the file and each README.md on its chain
+        # hold: their bytes' digests, read again on every judgement. Never on
+        # size or times: a rewrite of the same length inside one timestamp
+        # tick leaves both as they were, and an absent README.md and a
+        # dangling one stat alike. A level is kept only when the file reads
+        # and every README.md on its chain reads or is absent; for any other
+        # state (a directory, a dangling link, an unreadable name) it is
+        # worked out again, and stated_now serves nothing for it. It is kept
+        # only if the bytes are the same after it was worked out as before.
         if not path:
             return corpus_level.stated_now(self._root, path)
-        key = self._stat_key(path)
-        if key is None:
-            return corpus_level.stated_now(self._root, path)
-        kept = self._levels.get(path)
-        if kept is not None and kept[0] == key:
-            return kept[1]
-        now = corpus_level.stated_now(self._root, path)
-        self._levels[path] = (key, now)
-        return now
-
-    def _stat_key(self, path: str) -> tuple[tuple[int, ...] | None, ...] | None:
+        if path in reading.levels:
+            return reading.levels[path]
         full = os.path.join(self._root, path)
-        chain = corpus_level.readme_chain(full, self._root)
-        key: list[tuple[int, ...] | None] = []
-        for name in [full, *chain]:
-            try:
-                st = os.stat(name)
-            except FileNotFoundError:
-                # An absent README.md states nothing; an absent file is read
-                # by stated_now, which answers None.
-                key.append(None)
-                continue
-            except OSError:  # noqa: DROP001 -- None keeps nothing: the level is read again, and a file that cannot be read serves nothing
-                return None
-            key.append((st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
-        return tuple(key)
+        names = [full, *corpus_level.readme_chain(full, self._root)]
+        key = tuple((name, reading.state(name)) for name in names)
+        keepable = key[0][1][0] == corpus_level.CONTENT_READ and all(
+            state[0] in (corpus_level.CONTENT_READ, corpus_level.CONTENT_ABSENT)
+            for _, state in key[1:]
+        )
+        kept = self._levels.get(path)
+        if keepable and kept is not None and kept[0] == key:
+            now = kept[1]
+        else:
+            now = corpus_level.stated_now(self._root, path)
+            if keepable and key == tuple(
+                (name, corpus_level.content_state(name)) for name in names
+            ):
+                self._levels[path] = (key, now)
+        reading.levels[path] = now
+        return now
 
     def _live(self) -> dict[str, Any]:
         """The corpus cut to the nodes served now: the one view every accessor
         that returns a node's title, path, summary, link or count reads, so
         none can name a node the file's level on disk now hides."""
-        read: dict[str | None, list[str | None] | None] = {}
-        return _query.keep(self._corpus, lambda n: self._served_now(n, read))
+        with self.reading():
+            return _query.keep(self._corpus, self._served_now)
 
     # -- curated narrative ---------------------------------------------------
     def features(self) -> tuple[Feature, ...]:
@@ -307,16 +336,14 @@ class Showcase:
         if its file now states a level outside the served ones, or none that
         can be read."""
         n = self._by_id.get(node_id)
-        read: dict[str | None, list[str | None] | None] = {}
-        if n is None or not self._served_now(n, read):
-            return None
-        # Only the node and the nodes it names are judged: the export asks for
-        # every node in turn, and a cut of the whole corpus per node is
-        # quadratic.
-        near = _query.keep(
-            _query.around(self._corpus, node_id), lambda m: self._served_now(m, read)
-        )
-        return _query.node_detail(near, node_id)
+        with self.reading():
+            if n is None or not self._served_now(n):
+                return None
+            # Only the node and the nodes it names are judged: the export asks
+            # for every node in turn, and a cut of the whole corpus per node
+            # is quadratic.
+            near = _query.keep(_query.around(self._corpus, node_id), self._served_now)
+            return _query.node_detail(near, node_id)
 
     def search(self, query: str, limit: int = 10) -> tuple[SearchHit, ...]:
         """Rank the nodes served now against a free-text query."""
@@ -335,8 +362,9 @@ class Showcase:
         the corpus excerpt.
         """
         n = self._by_id.get(node_id)
-        if n is None or not self._served_now(n):
-            return ""
+        with self.reading():
+            if n is None or not self._served_now(n):
+                return ""
         if not self._root:
             return str(n.get("text_excerpt", ""))
         path = os.path.join(self._root, n.get("path", ""))
@@ -372,10 +400,13 @@ class Showcase:
 
     def llms_full(self) -> str:
         """Render llms-full.txt: every doc body inlined for one-shot ingestion."""
-        docs = [
-            (ref, self.markdown(ref.node_id)) for g in self.doc_tree() for ref in g.docs
-        ]
-        return _llms.render_full(self.overview(), docs)
+        with self.reading():
+            docs = [
+                (ref, self.markdown(ref.node_id))
+                for g in self.doc_tree()
+                for ref in g.docs
+            ]
+            return _llms.render_full(self.overview(), docs)
 
 
 def _read_json(path: str) -> dict[str, Any]:

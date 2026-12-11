@@ -598,3 +598,52 @@ def test_the_gate_and_the_live_reader_take_the_served_chain_from_one_function():
     import check_structure
 
     assert check_structure.served_chain is corpus_level.served_chain
+
+
+def test_content_state_tells_a_clean_read_from_each_state_that_serves_nothing(tmp_path):
+    _write(tmp_path, "a.md", "public\n")
+    _write(tmp_path, "b.md", "secret\n")
+    os.mkdir(str(tmp_path / "dir"))
+    os.symlink(str(tmp_path / "nothing"), str(tmp_path / "dangling"))
+    os.symlink("loop", str(tmp_path / "loop"))
+    read = corpus_level.content_state(str(tmp_path / "a.md"))
+    assert read[0] == corpus_level.CONTENT_READ and len(read[1]) == 64
+    assert corpus_level.content_state(str(tmp_path / "b.md"))[1] != read[1]
+    assert corpus_level.content_state(str(tmp_path / "a.md")) == read
+    assert corpus_level.content_state(str(tmp_path / "gone")) == (
+        corpus_level.CONTENT_ABSENT,
+        "",
+    )
+    assert corpus_level.content_state(str(tmp_path / "dir")) == (
+        corpus_level.CONTENT_DIRECTORY,
+        "",
+    )
+    for name in ("dangling", "loop"):
+        assert corpus_level.content_state(str(tmp_path / name)) == (
+            corpus_level.CONTENT_DANGLING,
+            "",
+        ), name
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
+def test_content_state_names_a_file_it_may_not_read_unreadable(tmp_path):
+    _write(tmp_path, "locked.md", "x\n")
+    os.chmod(str(tmp_path / "locked.md"), 0)
+    assert corpus_level.content_state(str(tmp_path / "locked.md")) == (
+        corpus_level.CONTENT_UNREADABLE,
+        "",
+    )
+
+
+def test_content_state_follows_the_bytes_not_the_times(tmp_path):
+    """A rewrite of the same length with the modification time set back leaves
+    size and mtime as they were; the digest still moves."""
+    _write(tmp_path, "a.md", "visibility: public\n")
+    path = str(tmp_path / "a.md")
+    seen = os.stat(path)
+    before = corpus_level.content_state(path)
+    _write(tmp_path, "a.md", "visibility: secret\n")
+    os.utime(path, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+    now = os.stat(path)
+    assert (now.st_size, now.st_mtime_ns) == (seen.st_size, seen.st_mtime_ns)
+    assert corpus_level.content_state(path) != before

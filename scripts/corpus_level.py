@@ -2,7 +2,7 @@
 title: corpus_level — the levels a file states, read the way the corpus build reads them, and the checkout a corpus is read in
 kind: script
 layer: n/a
-summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (it starts with three dashes, whatever else the first line holds), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. `served_chain(path, root, walked)` adds the chain of every other path the walk reaches the same real file by (`walked_paths` of a `sorted_tree` walk, or of the gate's own), the chain build_corpus ranks a node by and a reader that checks a file now must take too. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `stated_now(root, relpath)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain, or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
+summary: The one reader of the visibility a file states on disk. `split_frontmatter` and `docstring_meta` are the corpus build's frontmatter and module-docstring grammars; `opens_frontmatter` is the one test of whether a text opens a frontmatter block (it starts with three dashes, whatever else the first line holds), which the four block readers (`split_frontmatter`, `frontmatter_keys`, `top_level_values`, `quoted_top_level_keys`) and scripts/jobs/stamp_docs.py all ask. `read_readme` is the one read of the level a README.md states, a README that cannot be read standing for UNREADABLE_README, whose UNREADABLE_VISIBILITY is a value outside CONVENTIONS §1's vocabulary. `readmes_upward` names each README.md from a directory up to the root, and `readme_chain` is the chain a file takes its level from: its walked directory's, then, for a symlink to a file elsewhere in the root, its real directory's. `served_chain(path, root, walked)` adds the chain of every other path the walk reaches the same real file by (`walked_paths` of a `sorted_tree` walk, or of the gate's own), the chain build_corpus ranks a node by and a reader that checks a file now must take too. scripts/check_structure.py re-exports these, so check_A and scripts/jobs/build_corpus.py, which ranks a node over check_structure served_chain, judge a README.md by the same reader. `content_state(path)` is the digest or the distinct non-reading state of a name, the key a reader of the live tree keeps what it derived from a file under. `stated_now(root, relpath)` reads the file at *relpath* again and returns its own level followed by each README.md's on its readme_chain, or None when the file cannot be read, is a Markdown file with no frontmatter, a Python file that does not parse or has no docstring, or any other kind of file, so a reader that checks a node's file now (CONVENTIONS §1 lists them) decides with `config_loader.is_served_now` on the level the file states now as well as the corpus's. `CORPUS_PATH` is where a checkout keeps its corpus, and `checkout(root, corpus, default, name)` is every corpus reader's one way to name what it reads: it derives the corpus from a root, or the root from a corpus at some directory's CORPUS_PATH (*default* when neither is given), and raises NotACheckout, a ValueError carrying report()'s three parts, for both given, an empty root, or a corpus anywhere else, since no rule can tell a stale copy or another project from the real checkout by the files it holds, and for a corpus named that does not exist, so only a root, given or the default, can name a checkout with no corpus yet. Callers must pass `config_loader.checkout_name` as the required `name` callback so every refusal names the checkout folder without its host path; the rule is passed in to keep this module free of project imports, and it never changes the paths read. It imports nothing of the project, so the module reached as `corpus_level` and as `scripts.corpus_level` holds the same pure functions; ranking the levels is scripts/config_loader.py's. Stdlib-only and 3.6-safe; it reads files and writes none.
 effect: read-only
 """
 
@@ -12,6 +12,7 @@ effect: read-only
 # (tests/integration/test_gate_scope.py `_bottom_import_layer`).
 
 import ast
+import hashlib
 import os
 from typing import (
     TYPE_CHECKING,
@@ -41,7 +42,13 @@ __all__ = [
     "UNREADABLE_README",
     "UNREADABLE_VISIBILITY",
     "WALK_SKIP_DIRS",
+    "CONTENT_ABSENT",
+    "CONTENT_DANGLING",
+    "CONTENT_DIRECTORY",
+    "CONTENT_READ",
+    "CONTENT_UNREADABLE",
     "checkout",
+    "content_state",
     "doc_stamp",
     "docstring_meta",
     "frontmatter_keys",
@@ -498,6 +505,41 @@ def readme_chain(path: str, root: str) -> List[str]:
         under_root = os.path.join(root, os.path.relpath(real_dir, real_root))
         chain += readmes_upward(under_root, root)
     return chain
+
+
+# The states content_state tells apart. Only CONTENT_READ carries a digest.
+CONTENT_READ = "read"
+CONTENT_ABSENT = "absent"
+CONTENT_DIRECTORY = "directory"
+CONTENT_DANGLING = "dangling"
+CONTENT_UNREADABLE = "unreadable"
+
+
+def content_state(path: str) -> Tuple[str, str]:
+    """(state, digest) of the name at *path*, read now: (CONTENT_READ, the
+    SHA-256 of its bytes) when it reads, else a state with no digest:
+    CONTENT_ABSENT when no name is there, CONTENT_DIRECTORY for a directory,
+    CONTENT_DANGLING for a link whose target is missing or loops, and
+    CONTENT_UNREADABLE for anything else that fails to open or read. A reader
+    that keeps what it derived from a file keys it on this, never on the
+    file's size or times (a rewrite of the same length inside one timestamp
+    tick, which coarse and network filesystems allow, leaves those as they
+    were), and serves what it kept only for a state that reads cleanly: the
+    other four are distinct so a name that appears, turns into a directory
+    or a link, or stops reading is never mistaken for the one that was
+    there. Reads the whole file; it parses nothing."""
+    if not os.path.lexists(path):
+        return (CONTENT_ABSENT, "")
+    if os.path.isdir(path):
+        return (CONTENT_DIRECTORY, "")
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:  # noqa: DROP001 -- the failure is the answer: a state that serves nothing
+        if os.path.exists(path):
+            return (CONTENT_UNREADABLE, "")
+        return (CONTENT_DANGLING, "")
+    return (CONTENT_READ, hashlib.sha256(data).hexdigest())
 
 
 def sorted_tree(
