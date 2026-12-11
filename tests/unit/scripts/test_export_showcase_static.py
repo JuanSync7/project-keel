@@ -5,7 +5,9 @@ layer: n/a
 summary: scripts/jobs/export_showcase_static.py writes the showcase API and the agent front door to static files that make site-static publishes; a node outside config/project.json corpus.served_visibilities is absent from every file it writes, the configured list rather than a literal decides which nodes those are, and a refused level exits CONFIG with nothing written.
 """
 
+import importlib
 import json
+import re
 import sys
 import types
 from pathlib import Path
@@ -198,17 +200,73 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
     assert (real / "overview.json").is_file()
 
 
+@pytest.fixture
+def own_backend(tmp_path, monkeypatch):
+    """A project tree whose `backend` is imported from tmp_path, with the
+    real one set aside and put back."""
+    saved = {
+        k: sys.modules.pop(k)
+        for k in list(sys.modules)
+        if k == "backend" or k.startswith("backend.")
+    }
+    monkeypatch.syspath_prepend(str(tmp_path))
+    importlib.invalidate_caches()
+    yield tmp_path
+    for key in [k for k in sys.modules if k == "backend" or k.startswith("backend.")]:
+        del sys.modules[key]
+    sys.modules.update(saved)
+    importlib.invalidate_caches()
+
+
+def test_a_showcase_package_that_raises_its_own_name_is_a_failure_at_its_line(
+    own_backend, capsys
+):
+    """The package exists and its __init__ raises a ModuleNotFoundError that
+    names `backend.showcase`: the exception text matches an absent module, the
+    import system says the module is there, so it is the project's failure and
+    the line names the file and the line (KEEL-OPTIMPORT-1)."""
+    package = own_backend / "backend" / "showcase"
+    package.mkdir(parents=True)
+    (own_backend / "backend" / "__init__.py").write_text("")
+    (package / "__init__.py").write_text(
+        "\n\nraise ModuleNotFoundError('gone', name='backend.showcase')\n"
+    )
+    tmp_path = own_backend
+    rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "backend/showcase/__init__.py:3" in err and "skipped" not in err, err
+
+
+def test_a_backend_module_shadowing_its_package_is_a_failure(own_backend, capsys):
+    """backend.py beside the backend package: the package wins the import, the
+    module is not absent, and a ModuleNotFoundError naming it is a failure."""
+    (own_backend / "backend.py").write_text("")
+    package = own_backend / "backend"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "\nraise ModuleNotFoundError('x', name='backend')\n"
+    )
+    tmp_path = own_backend
+    rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "backend/__init__.py:2" in err and "skipped" not in err, err
+
+
 def test_a_showcase_that_fails_to_import_is_a_failure_naming_its_file(
     tmp_path, monkeypatch, capsys
 ):
     """An ImportError raised inside the showcase domain is the project's own
-    failure (KEEL-IMPORTSKIP-1), not a showcase the project left out."""
+    failure (KEEL-IMPORTSKIP-1), not a showcase the project left out; the line
+    names the job's own file and line where nothing deeper raised it."""
     broken = types.ModuleType("backend.showcase")
     monkeypatch.setitem(sys.modules, "backend.showcase", broken)
     rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
     err = capsys.readouterr().err
     assert rc is ExitCode.FAILED, err
     assert "load_showcase" in err and "skipped" not in err, err
+    assert re.search(r"export_showcase_static\.py:\d+", err), err
 
 
 def test_a_project_without_the_showcase_domain_skips_and_says_so(

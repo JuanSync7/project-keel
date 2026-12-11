@@ -1,8 +1,8 @@
 """
-title: Unit — generate_aad_schema --check (skip vs fail)
+title: Unit — generate_aad_schema --check (an unrun check is never green)
 kind: tests
 layer: n/a
-summary: The AAD-schema pre-commit hook may legitimately no-op — the ambient python3 can be too old to parse the adapter, or pydantic can be absent — but it must no-op ONLY for those environment reasons. A genuine breakage in the descriptor model raises too, and today every exception collapses into the same `return 0`, so the drift guard reports success while checking nothing. Pins the environment/defect split in both --check and write modes.
+summary: The AAD-schema drift guard never exits 0 for a schema it did not compare. A genuine breakage in the descriptor model is a failure naming its file; an absent pydantic or FastAPI, or an interpreter older than the project's floor, is a failure naming the extra to install when the manifest enables the REST transport, and the nothing-judged status when it does not; an installed package is never read as absent. Pins both in --check and write modes.
 """
 
 import sys
@@ -14,11 +14,12 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "agent_surface"))
 
 import generate_aad_schema as gas  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
-# The environment cannot run the check: nothing is known about the schema, so a
-# pre-commit hook on an arbitrary host must stay out of the way.
+# The environment cannot run the check: nothing is known about the schema, so
+# the check is not OK.
 ENVIRONMENT = [
     ModuleNotFoundError("No module named 'pydantic'", name="pydantic"),
 ]
@@ -76,14 +77,42 @@ def test_write_mode_fails_when_the_model_is_broken(monkeypatch, tmp_path, exc):
 
 
 @pytest.mark.parametrize("exc", ENVIRONMENT, ids=_ids(ENVIRONMENT))
-def test_check_skips_when_the_environment_cannot_run_it(monkeypatch, capsys, exc):
-    """The documented contract: a pre-commit `python3` entry parses under an old
-    interpreter and skips gracefully (docs/guides/deterministic-checks.md:232)."""
+def test_check_is_not_ok_when_a_served_transport_lacks_its_dependency(
+    monkeypatch, capsys, exc
+):
+    """A check that could not run is not a check that passed: with the REST
+    transport enabled in config/project.json the absent package is a failure
+    that names the extra to install, never exit 0."""
+    monkeypatch.setitem(sys.modules, exc.name, None)
     monkeypatch.setattr(gas, "_schema", _raise(exc))
     rc = gas.main(["--check"])
     err = capsys.readouterr().err
-    assert rc == 0, err
-    assert "skip" in err.lower(), err
+    assert rc is ExitCode.FAILED, err
+    assert "transport" in err and "skip" not in err.lower(), err
+
+
+@pytest.mark.parametrize("exc", ENVIRONMENT, ids=_ids(ENVIRONMENT))
+def test_check_judges_nothing_when_the_transport_is_not_served(
+    monkeypatch, capsys, exc
+):
+    import optional_import
+
+    monkeypatch.setitem(sys.modules, exc.name, None)
+    monkeypatch.setattr(optional_import, "enabled_extra", lambda root, transport: None)
+    monkeypatch.setattr(gas, "_schema", _raise(exc))
+    rc = gas.main(["--check"])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.NOTHING_JUDGED, err
+    assert "transports.enabled" in err, err
+
+
+def test_an_installed_package_is_never_read_as_absent(monkeypatch, capsys):
+    exc = ModuleNotFoundError("No module named 'pydantic'", name="pydantic")
+    monkeypatch.setattr(gas, "_schema", _raise(exc))
+    monkeypatch.setitem(sys.modules, "pydantic", sys.modules["sys"])
+    rc = gas.main(["--check"])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED and "raised at" in err, err
 
 
 @pytest.mark.parametrize("exc", ENVIRONMENT, ids=_ids(ENVIRONMENT))
@@ -94,19 +123,21 @@ def test_write_mode_still_fails_when_deps_are_absent(monkeypatch, tmp_path, exc)
     assert gas.main(["--out", str(tmp_path / "s.json")]) != 0
 
 
-def test_a_syntax_error_is_a_skip_only_below_the_declared_floor(monkeypatch, capsys):
-    """The documented old pre-commit python3 cannot parse the adapter; a
-    supported interpreter that cannot is the project's defect."""
+def test_a_syntax_error_below_the_floor_is_not_ok_either(monkeypatch, capsys):
+    """The old pre-commit python3 cannot parse the adapter, so nothing is known
+    about the schema: the line names the interpreter and the floor and the
+    status is not 0. A supported interpreter that cannot parse names the file."""
     import optional_import
 
     exc = SyntaxError("invalid syntax", ("descriptor.py", 7, 1, "x =", 7, 4))
     monkeypatch.setattr(gas, "_schema", _raise(exc))
     monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 6))
-    assert gas.main(["--check"]) == 0
-    assert "skip" in capsys.readouterr().err.lower()
+    assert gas.main(["--check"]) is ExitCode.FAILED
+    err = capsys.readouterr().err
+    assert "3.6" in err and "3.10" in err, err
     monkeypatch.setattr(optional_import, "_interpreter", lambda: (3, 11))
-    assert gas.main(["--check"]) != 0
-    assert "descriptor.py" in capsys.readouterr().err
+    assert gas.main(["--check"]) is ExitCode.FAILED
+    assert "descriptor.py:7" in capsys.readouterr().err
 
 
 # --- the happy paths stay exactly as they were -------------------------------

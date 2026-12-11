@@ -2,9 +2,10 @@
 title: Unit — optional_import tells an absent optional module from the project's own failure
 kind: tests
 layer: n/a
-summary: environment_gap answers only for a ModuleNotFoundError whose name attribute is a declared module, or for a SyntaxError under an interpreter older than the declared floor; message text never decides, an ImportError that lacks a symbol is a broken install, a name below or beside a declared one is the project's own graph, and an unreadable floor leaves a SyntaxError a failure. failure_site names the file and line the exception came from.
+summary: A module is absent only when the import system says so (no spec for its top-level name, a blocked sys.modules entry, or no file or directory for a dotted component below a package that exists), never from the exception's text or from its name alone: a module that exists, a module shadowing its package and a package whose __init__ raises the absent name are the project's own failure. environment_gap adds a SyntaxError under an interpreter older than the declared floor, which is read through the config loader's KEYS row, and an unreadable floor leaves it a failure. enabled_extra names the extra an enabled transport owes. failure_site names the file and line the exception came from.
 """
 
+import importlib
 import json
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
+import config_loader  # noqa: E402
 import optional_import as oi  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -28,10 +30,87 @@ def _project(tmp_path, python=">=3.10"):
     return str(tmp_path)
 
 
-def test_a_declared_module_that_is_not_installed_is_the_hosts_gap(tmp_path):
+def test_a_declared_module_that_is_not_installed_is_the_hosts_gap(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setitem(sys.modules, "fastapi", None)
     exc = ModuleNotFoundError("anything at all", name="fastapi")
     gap = oi.environment_gap(exc, DECLARED, _project(tmp_path))
     assert gap is not None and "fastapi" in gap
+    assert oi.absent_module(exc, DECLARED) == gap
+
+
+def test_a_declared_module_that_is_installed_is_never_absent(tmp_path):
+    """The exception names a module the import system finds: whatever raised
+    it, the host lacks nothing."""
+    exc = ModuleNotFoundError("No module named 'json'", name="json")
+    assert oi.environment_gap(exc, ("json",), _project(tmp_path)) is None
+    assert oi.absent_module(exc, ("json",)) is None
+
+
+@pytest.fixture
+def tree(tmp_path, monkeypatch):
+    """A directory on sys.path to build project modules in."""
+    monkeypatch.syspath_prepend(str(tmp_path))
+    importlib.invalidate_caches()
+    yield tmp_path
+    importlib.invalidate_caches()
+
+
+def _absent(name, declared=None):
+    exc = ModuleNotFoundError("No module named %r" % name, name=name)
+    return oi.absent_module(exc, declared or (name,)) is not None
+
+
+def test_a_module_shadowing_its_package_is_not_absent(tree):
+    (tree / "keel_shadow.py").write_text("")
+    (tree / "keel_shadow").mkdir()
+    (tree / "keel_shadow" / "__init__.py").write_text("")
+    assert not _absent("keel_shadow")
+
+
+def test_a_package_that_raises_its_own_name_is_not_absent(tree):
+    package = tree / "keel_raises"
+    package.mkdir()
+    (package / "__init__.py").write_text("raise ModuleNotFoundError(name='x')\n")
+    assert not _absent("keel_raises")
+
+
+def test_a_name_with_no_module_on_the_path_is_absent(tree):
+    assert _absent("keel_nothing_here")
+
+
+def test_a_submodule_is_judged_by_its_file_below_the_package(tree):
+    package = tree / "keel_parent"
+    package.mkdir()
+    (package / "__init__.py").write_text("raise ImportError('never imported')\n")
+    (package / "present.py").write_text("")
+    (package / "dir_sub").mkdir()
+    assert not _absent("keel_parent.present")
+    assert not _absent("keel_parent.dir_sub")
+    assert _absent("keel_parent.missing")
+    # Judging did not run the package's own code.
+    assert "keel_parent" not in sys.modules
+
+
+def test_nothing_is_below_a_plain_module(tree):
+    (tree / "keel_plain.py").write_text("")
+    assert not _absent("keel_plain")
+    assert _absent("keel_plain.sub")
+
+
+def test_a_blocked_submodule_is_absent_though_its_file_exists(tree, monkeypatch):
+    package = tree / "keel_blocked"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "sub.py").write_text("")
+    monkeypatch.setitem(sys.modules, "keel_blocked.sub", None)
+    assert _absent("keel_blocked.sub")
+
+
+def test_a_module_whose_spec_cannot_be_read_is_not_proven_absent(monkeypatch):
+    monkeypatch.setitem(sys.modules, "keel_no_spec", type(sys)("keel_no_spec"))
+    assert not _absent("keel_no_spec")
 
 
 @pytest.mark.parametrize(
@@ -103,3 +182,50 @@ def test_the_failure_site_of_an_import_error_is_where_it_was_raised(tmp_path):
 
 def test_a_failure_with_no_file_says_so(tmp_path):
     assert "could not be determined" in oi.failure_site(ValueError("x"), str(tmp_path))
+
+
+def test_the_floor_is_a_declared_row_of_the_loader():
+    (row,) = config_loader.rows(("layers", "backend", "python"))
+    assert row.file == config_loader.CONFIG_FILE
+
+
+def test_a_syntax_error_is_never_an_absent_module(tmp_path, monkeypatch):
+    """Only a missing module is absent; a syntax error below the floor is the
+    host's gap for a check, and no caller of absent_module reads it as a skip."""
+    root = _project(tmp_path)
+    monkeypatch.setattr(oi, "_interpreter", lambda: (3, 6))
+    assert oi.environment_gap(SyntaxError("x"), DECLARED, root) is not None
+    assert oi.absent_module(SyntaxError("x"), DECLARED) is None
+
+
+def test_the_reason_a_floor_is_unreadable_reaches_stderr(tmp_path, monkeypatch, capsys):
+    """A floor that cannot be read leaves a SyntaxError a failure, and the
+    loader says on stderr which key was wrong instead of the reader hiding it."""
+    monkeypatch.setattr(oi, "_interpreter", lambda: (2, 7))
+    root = _project(tmp_path, 3.1)
+    assert oi.environment_gap(SyntaxError("x"), DECLARED, root) is None
+    assert "layers.backend.python" in capsys.readouterr().err
+
+
+def _transports(tmp_path, enabled, extras):
+    (tmp_path / "config").mkdir()
+    config = {"transports": {"enabled": enabled, "extras": extras}}
+    (tmp_path / "config" / "project.json").write_text(json.dumps(config))
+    return str(tmp_path)
+
+
+def test_an_enabled_transport_owes_its_extra(tmp_path):
+    root = _transports(tmp_path, ["rest", "mcp"], {"rest": "transport"})
+    assert oi.enabled_extra(root, "rest") == "transport"
+    assert oi.enabled_extra(root, "grpc") is None
+
+
+def test_an_enabled_transport_with_no_extra_owes_none(tmp_path):
+    root = _transports(tmp_path, ["mcp"], {"rest": "transport"})
+    assert oi.enabled_extra(root, "mcp") is None
+    assert oi.enabled_extra(root, "rest") is None
+
+
+def test_a_manifest_that_cannot_be_read_is_a_config_error(tmp_path):
+    with pytest.raises(config_loader.ConfigError):
+        oi.enabled_extra(str(tmp_path), "rest")
