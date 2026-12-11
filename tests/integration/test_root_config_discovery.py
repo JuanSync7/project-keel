@@ -463,6 +463,59 @@ def test_a_root_that_one_assignment_leaves_unresolved_fails_with_file_and_line(
         root_config_cli.derive_scripts(tmp_path, ["scripts/"])
 
 
+@pytest.mark.parametrize(
+    "assignments",
+    [
+        "root = args.root\nroot = '/fixed'\n",
+        "root = '/fixed'\nroot = args.root\n",
+        "root = args.root\nroot = args.root\n",
+        "root = args.root\nif root is None:\n    pass\nelse:\n    root = '/fixed'\n",
+        "root = args.root\nif other is None:\n    root = '/fixed'\n",
+        "root = '/fixed'\nif root is None:\n    root = args.root\n",
+        "root = args.root\nif root is None:\n    root = '/a'\n    root = '/b'\n",
+        "root = args.root\nif root is None:\n    root = '/a'\nroot = '/b'\n",
+    ],
+)
+def test_a_root_assigned_twice_outside_the_judged_shapes_is_refused(
+    tmp_path, assignments
+):
+    import root_config_cli
+
+    _script(tmp_path, _DECLARATION + assignments + "config_loader.read(root)\n")
+    with pytest.raises(
+        AssertionError, match=r"scripts/cli\.py:\d+:.*root.*line \d+.*line \d+"
+    ):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_second_assignment_names_both_lines(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "root = args.root\nroot = '/fixed'\nconfig_loader.read(root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:8:.*line 7.*line 8"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+@pytest.mark.parametrize(
+    "assignments",
+    [
+        "root = args.root\nif root is None:\n    root = '/fixed'\n",
+        "root = args.root\nif not root:\n    root = '/fixed'\n",
+        "root = args.root or '/fixed'\n",
+        "root = args.root\nif root is None:\n    if flag:\n        root = '/fixed'\n",
+    ],
+)
+def test_the_judged_root_shapes_keep_the_parsed_root(tmp_path, assignments):
+    import root_config_cli
+
+    _script(tmp_path, _DECLARATION + assignments + "config_loader.read(root)\n")
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
 @pytest.mark.parametrize("call", ["load(*[args.root])", "load(**{'root': args.root})"])
 def test_an_expanded_call_to_a_helper_with_a_default_fails_with_file_and_line(
     tmp_path, call
