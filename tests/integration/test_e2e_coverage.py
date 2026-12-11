@@ -2,7 +2,7 @@
 title: Integration — every endpoint an enabled transport serves is named by an e2e scenario or exempt with a reason
 kind: tests
 layer: n/a
-summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read or that applies to no test pytest collects, an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge.
+summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read or that applies to no test pytest collects, an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge.
 """
 
 import ast
@@ -174,19 +174,19 @@ def route_form_errors(root, rest_dir):
 def unlisted_route_errors(walk):
     """One error per route the app serves that its OpenAPI document cannot
     list. It is an allowlist over what the server loads (tests/live_server.py
-    `rest_routes`), so a route form nobody anticipated is red, not skipped: a
+    `app_routes`), so a route form nobody anticipated is red, not skipped: a
     route passes only as an APIRoute whose effective `include_in_schema` is
-    True, or as one of the framework's own documentation routes, which the
-    app's settings name."""
+    True, or as one of the framework's own documentation routes, which the walk
+    marks by the route's endpoint (an app's docs settings are not evidence: they
+    keep a default path on an app that serves none)."""
     routes = walk.get("routes") if isinstance(walk, dict) else None
-    docs = walk.get("docs") if isinstance(walk, dict) else None
-    if not isinstance(routes, list) or not isinstance(docs, list):
-        return ["the route walk returned no `routes` and `docs` lists: %r" % (walk,)]
+    if not isinstance(routes, list):
+        return ["the route walk returned no `routes` list: %r" % (walk,)]
     errors = []
     for route in routes:
         if route.get("api") and route.get("in_schema") is True:
             continue
-        if not route.get("api") and route.get("path") in docs:
+        if not route.get("api") and route.get("framework_docs") is True:
             continue
         why = (
             "it is hidden from the schema (`%s` is not True)" % _HIDDEN_KEYWORD
@@ -246,6 +246,11 @@ def derive_openapi(root, rest_dir, e2e):
                 % (_rel(root, exporter), proc.stderr.strip())
             )
         document = json.loads(out.read_text(encoding="utf-8"))
+    return document_endpoints("rest", document)
+
+
+def document_endpoints(prefix, document):
+    """`<prefix> <METHOD> <path>` for every operation in an OpenAPI *document*."""
     paths = document.get("paths")
     if not isinstance(paths, dict):
         raise GateError("the OpenAPI document has no `paths` object")
@@ -253,13 +258,67 @@ def derive_openapi(root, rest_dir, e2e):
     for path, item in paths.items():
         for key in item:
             if key in _HTTP_METHODS:
-                endpoints.add("rest %s %s" % (key.upper(), path))
+                endpoints.add("%s %s %s" % (prefix, key.upper(), path))
             elif key not in _PATH_ITEM_META:
                 raise GateError(
                     "OpenAPI path %r has key %r, which is neither an HTTP method "
                     "nor a path-item field this gate knows" % (path, key)
                 )
     return endpoints
+
+
+def declared_apps(root, transports):
+    """`e2e.apps` of *root*, judged: an app's name is the first word of its
+    endpoint ids, so it must not be a transport's name, or an id would be
+    read as that transport's."""
+    try:
+        apps = live_server.load_apps_config(str(root))
+    except live_server.LiveServerError as exc:
+        raise GateError(str(exc)) from None
+    available = transports.get("available") or {}
+    for name in sorted(apps):
+        if name in available:
+            raise GateError(
+                "%s: `e2e.apps.%s` names a transport: an app is a name that is "
+                "not a key of `transports.available`" % (_MANIFEST, name)
+            )
+    return apps
+
+
+def derive_app(root, name, entry, e2e):
+    """`<name> <METHOD> <path>` for every operation in the OpenAPI document of
+    the declared app *entry*, which a child process imports and asks. The same
+    walk judges it as judges the REST app: a route its document cannot list is
+    red."""
+    optional_deps.importorskip("fastapi", extra="transport")
+    key = "e2e.apps.%s.dir" % name
+    directory = Path(root) / entry["dir"]
+    if not directory.is_dir():
+        raise GateError(
+            "%s: `%s` (%s) is not a directory" % (_MANIFEST, key, entry["dir"])
+        )
+    errors = route_form_errors(root, directory)
+    if errors:
+        raise GateError("\n".join(errors))
+    timeout = _expect_number(e2e.get("list_timeout_s"), "e2e.list_timeout_s")
+    try:
+        walk = live_server.app_routes(
+            str(root),
+            str(directory),
+            entry["app"],
+            timeout,
+            factory=entry["factory"],
+            document=True,
+        )
+    except live_server.LiveServerError as exc:
+        raise GateError(str(exc)) from None
+    errors = unlisted_route_errors(walk)
+    if errors:
+        raise GateError("\n".join(errors))
+    document = walk.get("document")
+    if not isinstance(document, dict):
+        raise GateError("the route walk of %s returned no OpenAPI document" % name)
+    return document_endpoints(name, document)
 
 
 def _expect_number(value, key):
@@ -444,6 +503,16 @@ def derive_endpoints(root, transport):
     errors = source_errors(e2e, transports)
     if errors:
         raise GateError("\n".join(errors))
+    apps = declared_apps(root, transports)
+    if transport in apps:
+        endpoints = derive_app(root, transport, apps[transport], e2e)
+        if not endpoints:
+            raise GateError(
+                "%s: app %r (`e2e.apps.%s`) derived zero endpoints from %s; "
+                "an app that serves nothing is not declared"
+                % (_MANIFEST, transport, transport, apps[transport]["dir"])
+            )
+        return endpoints
     if transport not in e2e["sources"]:
         raise GateError("%s: `e2e.sources.%s` is missing" % (_MANIFEST, transport))
     kind = e2e["sources"][transport]
@@ -468,18 +537,22 @@ def derive_endpoints(root, transport):
 # -------------------------------------------------------------------- markers
 
 
-def id_errors(endpoint, e2e, transports):
-    """Why *endpoint* is not a well-formed id of an available transport."""
+def id_errors(endpoint, e2e, transports, apps=()):
+    """Why *endpoint* is not a well-formed id of an available transport or of a
+    declared app (*apps*: their names)."""
     match = _ID.match(endpoint)
     if not match:
         return ["`%s` is not `<transport> <endpoint>`" % endpoint]
     transport, body = match.groups()
-    if transport not in (transports.get("available") or {}):
+    if transport in apps:
+        kind = "openapi"
+    elif transport not in (transports.get("available") or {}):
         return [
-            "`%s` names transport %r, which is not in `transports.available`"
-            % (endpoint, transport)
+            "`%s` names transport %r, which is not in `transports.available` "
+            "and is no app in `e2e.apps`" % (endpoint, transport)
         ]
-    kind = (e2e.get("sources") or {}).get(transport)
+    else:
+        kind = (e2e.get("sources") or {}).get(transport)
     pattern = _ID_BODY.get(kind)
     if pattern is None or not pattern.match(body):
         return [
@@ -507,6 +580,7 @@ def scan_markers(root, rule):
     failures reading collected files propagate."""
     root = Path(root)
     e2e, transports = load_config(root)
+    apps = declared_apps(root, transports)
     marker = _expect(e2e.get("marker"), str, "e2e.marker")
     scenario_dir = _expect(e2e.get("scenario_dir"), str, "e2e.scenario_dir").rstrip("/")
     named, errors = {}, []
@@ -565,7 +639,7 @@ def scan_markers(root, rule):
                         % (where, marker)
                     )
                     continue
-                problems = id_errors(args[0].value, e2e, transports)
+                problems = id_errors(args[0].value, e2e, transports, apps)
                 if problems:
                     errors.extend("%s: %s" % (where, p) for p in problems)
                     continue
@@ -612,15 +686,16 @@ def stale_findings(endpoints, named, exempt, transports, unjudged=()):
         return endpoint.split(" ", 1)[0] not in unjudged
 
     out = [
-        "stale marker `%s` at %s: no enabled transport (%s) serves it"
-        % (endpoint, ", ".join(named[endpoint]), ", ".join(transports))
+        "stale marker `%s` at %s: no enabled transport or declared app (%s) "
+        "serves it" % (endpoint, ", ".join(named[endpoint]), ", ".join(transports))
         for endpoint in sorted(named)
         if endpoint not in endpoints and judged(endpoint)
     ]
     for endpoint in sorted(exempt):
         if endpoint not in endpoints and judged(endpoint):
             out.append(
-                "stale exemption `%s` in %s `%s`: no enabled transport (%s) serves it"
+                "stale exemption `%s` in %s `%s`: no enabled transport or "
+                "declared app (%s) serves it"
                 % (endpoint, _MANIFEST, EXEMPT_KEY, ", ".join(transports))
             )
         if endpoint in named:
@@ -662,18 +737,27 @@ def _derived(root, transport):
 
 def _all_derived(root):
     _e2e, transports = load_config(root)
+    names = _judged(root, transports)
     endpoints, skipped = set(), {}
-    for transport in transports.get("enabled") or []:
-        found, reason = _derived(str(root), transport)
+    for name in names:
+        found, reason = _derived(str(root), name)
         if reason is not None:
-            skipped[transport] = reason
+            skipped[name] = reason
         endpoints |= found
-    return endpoints, skipped, list(transports.get("enabled") or [])
+    return endpoints, skipped, names
+
+
+def _judged(root, transports):
+    """The names whose endpoints the gate derives: each enabled transport, then
+    each declared app."""
+    return list(transports.get("enabled") or []) + sorted(
+        declared_apps(root, transports)
+    )
 
 
 def _enabled():
     try:
-        return list(load_config(_ROOT)[1].get("enabled") or [])
+        return _judged(_ROOT, load_config(_ROOT)[1])
     except GateError:  # noqa: DROP001 -- the placeholder names the missing block, so the parametrized test fails on it
         return ["<config/project.json has no e2e block>"]
 
@@ -689,7 +773,7 @@ def test_every_endpoint_of_an_enabled_transport_is_named_or_exempt(
     found, reason = _derived(str(_ROOT), transport)
     if reason is not None:
         pytest.skip(reason)
-    if e2e["sources"][transport] == "none":
+    if e2e["sources"].get(transport) == "none":
         # Declared to serve nothing of its own (an edge proxy): nothing to name.
         assert found == frozenset()
         return
@@ -740,7 +824,7 @@ def _baseline(rule, endpoints=None, named=None, planted=None):
     endpoints = _all_derived(_ROOT)[0] if endpoints is None else endpoints
     named = named_endpoints(_ROOT, rule) if named is None else named
     exempt = dict(_exempt(e2e), **(planted or {}))
-    return findings(endpoints, named, exempt, transports["enabled"])
+    return findings(endpoints, named, exempt, _judged(_ROOT, transports))
 
 
 def _a_named_endpoint(endpoints, named):
@@ -1270,3 +1354,200 @@ def test_an_unreadable_file_below_a_skipped_directory_is_explained(
     ):
         scan_markers(root, rule)
     assert type(caught.value).__name__ == reason
+
+
+# ------------------------------------------------------------- declared apps
+
+_APP_FASTAPI = (
+    "from fastapi import FastAPI\n\n"
+    "app = FastAPI()\n\n\n"
+    "@app.get('/one')\ndef one() -> dict:\n    return {}\n\n\n"
+    "@app.post('/two')\ndef two() -> dict:\n    return {}\n"
+)
+_APP_FACTORY = (
+    "from fastapi import FastAPI\n\n\n"
+    "def build():\n    made = FastAPI()\n\n"
+    "    @made.get('/built')\n    def built() -> dict:\n        return {}\n\n"
+    "    return made\n"
+)
+_ENTRY = {"dir": "second", "app": "app:app", "factory": False}
+
+
+def _app_root(tmp_path, apps, files, enabled=()):
+    """A scratch project root: the real manifest with `e2e.apps` set to *apps*
+    and the transports narrowed to *enabled*, so only the declared apps derive,
+    plus *files* (relative path: text)."""
+
+    def mutate(data):
+        data["e2e"]["apps"] = apps
+        data["transports"]["enabled"] = list(enabled)
+
+    root = _write_config(tmp_path / "root", mutate)
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+def test_a_declared_apps_routes_are_derived_under_its_own_name(tmp_path):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path,
+        {
+            "second": _ENTRY,
+            "third": dict(_ENTRY, dir="third", app="app:build", factory=True),
+        },
+        {"second/app.py": _APP_FASTAPI, "third/app.py": _APP_FACTORY},
+    )
+    endpoints, skipped, names = _all_derived(root)
+    assert endpoints == {
+        "second GET /one",
+        "second POST /two",
+        "third GET /built",
+    }, endpoints
+    assert not skipped and names == ["second", "third"], (skipped, names)
+
+
+def test_a_declared_apps_route_with_no_scenario_is_exactly_one_finding(
+    tmp_path, collect_rule
+):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path,
+        {"second": _ENTRY},
+        {
+            "second/app.py": _APP_FASTAPI,
+            "tests/e2e/test_second.py": "import pytest\n\n\n"
+            "@pytest.mark.endpoint('second GET /one')\n"
+            "def test_one():\n    pass\n",
+        },
+    )
+    endpoints, _skipped, names = _all_derived(root)
+    named = named_endpoints(root, collect_rule)
+    assert sorted(named) == ["second GET /one"], named
+    got = findings(endpoints, named, {}, names)
+    assert len(got) == 1 and "`second POST /two`" in got[0], got
+
+
+@pytest.mark.parametrize(
+    "apps, files, message",
+    [
+        ({"rest": _ENTRY}, {"second/app.py": _APP_FASTAPI}, "names a transport"),
+        ({"two words": _ENTRY}, {"second/app.py": _APP_FASTAPI}, "no whitespace"),
+        (
+            {"second": dict(_ENTRY, extra=1)},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.extra`",
+        ),
+        (
+            {"second": dict(_ENTRY, factory="no")},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.factory` must be a boolean",
+        ),
+        (
+            {"second": dict(_ENTRY, app="app")},
+            {"second/app.py": _APP_FASTAPI},
+            "`e2e.apps.second.app` must be `module:attribute`",
+        ),
+        ({"second": dict(_ENTRY, dir="/abs")}, {}, "`e2e.apps.second.dir`"),
+        ({"second": _ENTRY}, {}, "is not a directory"),
+        (
+            {"second": _ENTRY},
+            {"second/app.py": "from fastapi import FastAPI\napp = FastAPI()\n"},
+            "derived zero endpoints",
+        ),
+    ],
+    ids=[
+        "collides-with-a-transport",
+        "name-with-a-space",
+        "unknown-key",
+        "factory-not-a-bool",
+        "app-not-an-import-path",
+        "dir-not-relative",
+        "dir-missing",
+        "serves-nothing",
+    ],
+)
+def test_a_declared_app_the_gate_cannot_judge_is_red(tmp_path, apps, files, message):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(tmp_path, apps, files)
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, next(iter(apps)))
+    assert message in str(caught.value), str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "fault, served",
+    [
+        (
+            "\n\n@app.get('/h', include_in_schema=False)\ndef hidden() -> dict:\n"
+            "    return {}\n",
+            "second/app.py:",
+        ),
+        (
+            "\nfrom starlette.responses import PlainTextResponse\n"
+            "from starlette.routing import Route\n"
+            "app.router.routes.append(Route('/__raw__', lambda r: "
+            "PlainTextResponse('x')))\n",
+            "`/__raw__`",
+        ),
+    ],
+    ids=["hidden-by-keyword", "starlette-route"],
+)
+def test_a_route_a_declared_apps_document_cannot_list_is_red(tmp_path, fault, served):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path, {"second": _ENTRY}, {"second/app.py": _APP_FASTAPI + fault}
+    )
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    assert served in str(caught.value), str(caught.value)
+
+
+def test_a_marker_naming_an_undeclared_app_is_red(tmp_path, collect_rule):
+    root = _app_root(
+        tmp_path,
+        {"second": _ENTRY},
+        {
+            "tests/e2e/test_x.py": "import pytest\n\n\n"
+            "@pytest.mark.endpoint('other GET /one')\n"
+            "def test_one():\n    pass\n",
+        },
+    )
+    with pytest.raises(GateError) as caught:
+        named_endpoints(root, collect_rule)
+    assert "names transport 'other'" in str(caught.value), str(caught.value)
+
+
+# --------------------------------------------- the framework's own docs routes
+
+_OWN_DOCS_ROUTE = (
+    "\nfrom starlette.responses import PlainTextResponse\n"
+    "from starlette.routing import Route\n"
+    "app.router.routes[:] = [\n"
+    "    r for r in app.router.routes\n"
+    "    if getattr(r, 'path', None) not in "
+    "('/openapi.json', '/docs', '/docs/oauth2-redirect', '/redoc')\n"
+    "]\n"
+    "app.router.routes.append(Route('/docs', lambda r: PlainTextResponse('mine')))\n"
+)
+
+
+def test_a_project_route_at_a_docs_path_is_red_though_the_framework_serves_none(
+    tmp_path,
+):
+    # `FastAPI(openapi_url=None)` serves no docs route yet keeps a default
+    # `docs_url`, so the app's settings are not evidence a route at that path is
+    # the framework's: the route's own endpoint is.
+    optional_deps.importorskip("fastapi", extra="transport")
+    rest = load_config(_ROOT)[1]["available"]["rest"]
+    shadow = _shadow_root(tmp_path, rest)
+    with open(str(shadow / rest / "app.py"), "a", encoding="utf-8") as fh:
+        fh.write(_OWN_DOCS_ROUTE)
+    assert route_form_errors(shadow, shadow / rest) == []
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(shadow, "rest")
+    message = str(caught.value)
+    assert "route `/docs`" in message, message
+    assert message.count("\n") == 0, message  # exactly one finding
