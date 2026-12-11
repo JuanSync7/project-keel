@@ -138,10 +138,11 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   declared project-checks directory holds at least one module (section 1's
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
-  that assigns `__all__` at module level, read from the syntax tree: the word in
-  a docstring, a comment or a function body is no assignment. An `__all__ +=` or
-  an in-place call such as `.extend(...)` is an error, because the exports
-  reader of check E and the corpus follows neither; write the list once.
+  that assigns `__all__` once at module level, with a value, using a plain or
+  annotated assignment. The whole-module AST must contain no other occurrence
+  of that name, including in nested bodies; otherwise the check reports that
+  it cannot judge exports and names the offending line. Comments and string
+  contents are not name occurrences. Check E reads the same accepted assignment.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
   subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`
@@ -163,7 +164,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   older than the floor of `config/project.json` `layers.backend.python`, as the
   pre-commit hook's host `python3` can be: newer syntax cannot be told from a
   broken file there, so the run prints one warning that counts those files and
-  names both versions; `make check-all`, and so `make verify`, which reach `check-python` first (which refuses an interpreter below the floor),
+  names both versions and check_C among the checks not run for them;
+  `make check-all`, and so `make verify`, which reach `check-python` first (which refuses an interpreter below the floor),
   judge them. `make check` runs `PY`, which is host `python3` when there is no
   `.venv`, so it can defer them too. With no floor to read, the file is the
   error. Major and minor floor parts fully match `[0-9]{1,4}` before integer
@@ -222,6 +224,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   must be provably immutable (frozen dataclass / `NamedTuple` / attrs-frozen),
   each recognised through the file's own import of the name from `dataclasses`,
   `typing` or `attr`/`attrs`; a local function named `frozen` is no proof.
+  The imported name must be bound exactly once across the whole module,
+  including nested scopes; a second binding refuses the proof and the
+  diagnostic names its line.
   Keyed on the author-written marker, never a `*Config` name suffix (§18); it
   resolves aliased imports and honours the 3.6-vs-3.8 class-line model; waivable.
 - **L. Naked-tensor domain** (warn) — only when the `cuda` profile is enabled
