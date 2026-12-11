@@ -125,11 +125,12 @@ def _retrieve(state):
     rc, out, err = _run(
         [
             "scripts/query_corpus.py",
-            state["question"],
             "--max-nodes",
             str(state["max_nodes"]),
             "--root",
             state["root"],
+            "--",
+            state["question"],
         ],
         root=state["limits_root"],
     )
