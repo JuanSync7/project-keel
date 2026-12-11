@@ -1,0 +1,1 @@
+| `scripts/standard_checks.py --roots` | string, one or more | `['.']` | folders inside `--root` | `scripts/standard_checks.py` | The code roots to walk, each without following a link and without a folder whose name starts with a dot or is `__pycache__`. A root that is missing or leaves the repository exits 2. | the repository: `scripts/standard_checks.py --root` | always |

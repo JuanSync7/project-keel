@@ -137,7 +137,31 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   declared project-checks directory holds at least one module (section 1's
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
-  defining `__all__`.
+  whose `__all__` is one literal list or tuple of strings, each name bound by a plain
+  top-level statement (an import, def, class or assignment with a value) and listed
+  once. The syntax tree decides, so a comment or a string that holds the word does
+  not pass. A name the tree cannot show bound is a finding that says "cannot be
+  judged" and names the fix (bind it by a plain top-level statement, or remove it
+  from `__all__`), never a pass and never a claim that it is unbound: one bound only
+  inside an if, try, loop, with or match, or by a walrus, or the target of a del or
+  of `except ... as`, or any name not plainly bound when the module holds a star
+  import or a module `__getattr__`, which can add a name but never remove one, so
+  a plainly bound name stays bound beside them. An arbitrary namespace edit can
+  remove a name: any reference to `exec`, `eval`, `globals`, `vars` or `locals`
+  at any depth (a def or class body too, since a called function runs at
+  import), and a store, delete or method call, a `setattr` or a `delattr` on
+  `sys.modules` or a module taken from it. With one anywhere in the module every
+  listed name is "cannot be judged", plainly bound or not, with the line of the
+  edit and the fix (remove the dynamic namespace edit, or keep the package's
+  `__init__.py` free of it). A name that nothing in the module binds, with
+  nothing adding names, is the one "does not bind" finding. `__all__` itself is
+  judged only when the name occurs exactly once in the module, at any depth, as
+  the one top-level assignment; any other occurrence (a read, a method call, a
+  class body, a function or lambda, a comprehension, a parameter or a local of that
+  name, a `global` or `nonlocal` line, an import or def of it) cannot be judged
+  and is reported at its line, so a local named `__all__` is not told from the
+  module's. `scripts/standard_checks.py` runs
+  the same rule on any repository.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
   subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`
