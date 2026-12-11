@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -441,7 +441,8 @@ a criterion line.
 
 One pass for a new requirement:
 
-1. Write the requirement as a heading in a spec, with a `- AC-<n>: <text>`
+1. Write the requirement as a heading in a spec, with its `- EARS:`,
+   `- Status:` and `- Rationale:` lines and a `- AC-<n>: <text>`
    line per acceptance criterion. `make trace` exits 1 and names each
    `uncovered` unit.
 2. Write the failing test and mark it with the unit's id:

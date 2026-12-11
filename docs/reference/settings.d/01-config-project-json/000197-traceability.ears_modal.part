@@ -1,0 +1,1 @@
+| `traceability.ears_modal` | string | `shall` | one word with no whitespace | `scripts/traceability.py` (`load_policy`, `ears_pattern`) | The word every EARS sentence puts between its system and its response. | the sentence patterns: `traceability.ears_patterns` | always |
