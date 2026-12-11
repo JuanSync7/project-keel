@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -823,7 +823,8 @@ an endpoint an enabled transport serves is named by no scenario. It derives the
 endpoints from the code, never from a list: the REST app's OpenAPI document
 (written by the exporter `config/project.json` `e2e.openapi_exporter` names),
 each `__main__`-guarded MCP server's `tools/list` asked over its stdio, and each
-`rpc` of a `.proto` service. `e2e.sources` in `config/project.json` maps each
+`rpc` of a `.proto` service, and the OpenAPI document of each HTTP app `e2e.apps`
+declares by name (its ids start with that name). `e2e.sources` in `config/project.json` maps each
 transport to one of those kinds, or to `none`. A scenario under
 `e2e.scenario_dir` names an endpoint with `@pytest.mark.endpoint("<id>")`, and
 `e2e.exempt` maps an endpoint id to the reason it has no scenario. A marker or

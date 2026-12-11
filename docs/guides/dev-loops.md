@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -379,9 +379,13 @@ the code, as config/project.json `e2e.sources` says per transport: `openapi`
 runs the REST app's exporter (`e2e.openapi_exporter`) and reads its
 OpenAPI document, after a child walks every route the app serves and fails
 one the document cannot list (anything but an API route in the schema, bar
-the documentation routes the app's own settings name), `mcp-stdio` asks each `__main__`-guarded MCP server for
+the documentation routes FastAPI itself added, told by the route's endpoint and not by the app's docs settings), `mcp-stdio` asks each `__main__`-guarded MCP server for
 `tools/list` over its stdio, `proto` reads each `.proto` service's `rpc`
-lines, and `none` declares a transport with no endpoint of its own. Each
+lines, and `none` declares a transport with no endpoint of its own. An HTTP app
+that is no transport's own, such as a second FastAPI app, is declared in
+`e2e.apps` (its directory, `module:attribute` and `factory` flag) and judged by
+the same walk and OpenAPI document; its ids start with the app's name, as
+`adapter GET /v1/models`, never a transport's name. Each
 child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
 (`30`) seconds. A REST scenario takes the `rest_server` fixture of
 `tests/e2e/conftest.py`, which starts the real app under uvicorn on
