@@ -434,3 +434,119 @@ def test_an_expanded_loader_binding_fails_with_file_and_line(tmp_path, arguments
     _script(tmp_path, _DECLARATION + "config_loader.read(%s)\n" % arguments)
     with pytest.raises(AssertionError, match=r"scripts/cli\.py:7:.*root"):
         root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_fallback_assignment_keeps_the_parsed_root(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "root = args.root\nif root is None:\n    root = os.getcwd()\n"
+        + "config_loader.read(root)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
+def test_a_root_that_one_assignment_leaves_unresolved_fails_with_file_and_line(
+    tmp_path,
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "root = args.root\nif root is None:\n    root = transform(1)\n"
+        + "config_loader.read(root)\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:10:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+@pytest.mark.parametrize("call", ["load(*[args.root])", "load(**{'root': args.root})"])
+def test_an_expanded_call_to_a_helper_with_a_default_fails_with_file_and_line(
+    tmp_path, call
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root='/fixed'):\n    config_loader.read(root)\n"
+        + call
+        + "\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:8:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        "class Runner:\n    def go(self):\n        load(args.root)\n",
+        "go = lambda: load(args.root)\n",
+        "async def go():\n    load(args.root)\n",
+    ],
+)
+def test_a_reader_helper_called_from_an_unfollowed_scope_fails_with_file_and_line(
+    tmp_path, caller
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root):\n    config_loader.read(root)\n"
+        + caller,
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:\d+:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_reader_helper_called_from_a_nested_def_fails_with_file_and_line(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        "import argparse\nimport config_loader\ndef load(root):\n"
+        "    config_loader.read(root)\ndef main():\n"
+        "    parser = argparse.ArgumentParser()\n    parser.add_argument('--root')\n"
+        "    args = parser.parse_args()\n    def go():\n        load(args.root)\n"
+        "    go()\nmain()\n",
+    )
+    with pytest.raises(AssertionError, match=r"scripts/cli\.py:10:.*root"):
+        root_config_cli.derive_scripts(tmp_path, ["scripts/"])
+
+
+def test_a_helper_called_from_a_class_that_reads_no_root_is_not_refused(tmp_path):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "def load(root):\n    config_loader.read(root)\n"
+        + "class Runner:\n    def go(self):\n        load('/fixed')\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == set()
+
+
+@pytest.mark.parametrize(
+    "import_line",
+    [
+        "from scripts import config_loader as cl",
+        "from . import config_loader as cl",
+        "import scripts.config_loader as cl",
+        "from pkg.scripts import config_loader as cl",
+    ],
+)
+def test_a_loader_module_imported_under_any_spelling_is_followed(
+    tmp_path, import_line
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION.replace("import config_loader", import_line)
+        + "cl.read(args.root)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
