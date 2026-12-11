@@ -616,3 +616,15 @@ def test_record_uses_resolved_destination(tmp_path, monkeypatch):
     )
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / "record.json").is_file()
+
+
+def test_a_record_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    project,
+):
+    kept = project.root / "kept.json"
+    kept.write_bytes(b"a file of the project that a link names")
+    (project.root / "scanner.json").symlink_to("kept.json")
+    project.scanner(record_file="scanner.json")
+    with pytest.raises(scan_secrets.git_tree.PathEscape):
+        project.record()
+    assert kept.read_bytes() == b"a file of the project that a link names"

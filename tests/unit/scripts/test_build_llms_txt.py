@@ -180,3 +180,17 @@ def test_explicit_outside_root(escaped, monkeypatch):
     (root / "config" / "project.json").write_text("{}", encoding="utf-8")
     assert llms.main(["--root", str(root), "--out-dir", str(outside)]) == ExitCode.OK
     assert (outside / "llms-full.txt").is_file()
+
+
+def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path,
+):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text("{}", encoding="utf-8")
+    kept = tmp_path / "kept.txt"
+    kept.write_bytes(b"a file of the project that a link names")
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "llms.txt").symlink_to("../kept.txt")
+    rc = llms.main(["--root", str(tmp_path), "--out-dir", "site"])
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert rc == ExitCode.USAGE

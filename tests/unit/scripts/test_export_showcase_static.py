@@ -218,3 +218,16 @@ def test_a_write_that_fails_leaves_the_earlier_output_whole(
     assert code != ExitCode.OK
     assert earlier.read_bytes() == b"the earlier output\n"
     assert not list((tmp_path / "site").rglob(".atomic-*"))
+
+
+def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path,
+):
+    _project(tmp_path)
+    kept = tmp_path / "kept.json"
+    kept.write_bytes(b"a file of the project that a link names")
+    (tmp_path / "site" / "api").mkdir(parents=True)
+    (tmp_path / "site" / "api" / "overview.json").symlink_to("../../kept.json")
+    result = export.main(["--root", str(tmp_path), "--out-dir", "site"])
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert result == ExitCode.USAGE

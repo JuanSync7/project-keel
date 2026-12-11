@@ -338,3 +338,22 @@ def test_a_write_that_fails_leaves_the_earlier_baseline_whole(tmp_path, monkeypa
 
 def _full(_fd):
     raise OSError(28, "No space left on device")
+
+
+def test_a_baseline_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path,
+):
+    root = _project(tmp_path)
+    kept = root / "kept.json"
+    kept.write_bytes(b"a file of the project that a link names")
+    (root / _BASELINE).symlink_to("../kept.json")
+    calls = []
+
+    def run(*args):
+        calls.append(args)
+        return _runner(_record([_A]))(*args)
+
+    code = _main(root, run)
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert code == ExitCode.CONFIG
+    assert calls == []
