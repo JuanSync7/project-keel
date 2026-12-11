@@ -7,6 +7,7 @@ summary: parse_id accepts `<prefix><digits>` and `<prefix><digits>#AC-<n>` only 
 
 import json
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -397,12 +398,12 @@ def test_a_goal_heading_defines_no_requirement(tmp_path):
         ("## REQ-0001 x\n- `AC-1`: code\n", 6),
         ("## REQ-0001 x\n> - AC-1: quoted\n", 6),
         ("## REQ-0001 x\n>- AC-1: quoted\n", 6),
-        ("## REQ-0001 x\n- AC-1: a\n---\n\n- AC-1: again\n", 9),
+        ("## REQ-0001 x\n- AC-1: a\n---\n\n- AC-1: again\n", 7),
         (" ## REQ-0003 one space\n", 5),
         ("   ## REQ-0003 three spaces\n", 5),
-        ("REQ-0003 underlined\n-------\n", 5),
-        ("REQ-0003 underlined\n=======\n", 5),
-        ("**REQ-0003** underlined\n---\n", 5),
+        ("REQ-0003 underlined\n-------\n", 6),
+        ("REQ-0003 underlined\n=======\n", 6),
+        ("**REQ-0003** underlined\n---\n", 6),
         ("## **REQ-0003** bold\n", 5),
         ("## `REQ-0003` code\n", 5),
         ("## [REQ-0003] bracketed\n", 5),
@@ -1137,15 +1138,12 @@ def test_an_opener_word_inside_a_condition_is_not_a_second_pattern(sentence):
 
 # ------------------------------------------- where a requirement's section ends
 #
-# The boundary is a Markdown block reader, so the table below is the class: every
-# heading form, and every block form that can sit above a `---` or `===`.
-# A setext underline closes a heading only under a paragraph line at the left
-# margin; a quote line, a list item (with its continuation lines), a table row,
-# an indented code line, a blank line, a heading, a break or a fence above it
-# leaves the underline a break or plain text.
+# Headings in a spec are ATX only, so the boundary is a line of `#` marks and
+# nothing else. A line that could underline a paragraph (only `=` or only `-`)
+# directly under a text line is refused rather than read, so no Markdown
+# renderer can disagree with the gate about where a section ends.
 
 _CLOSES = [
-    # ATX headings at or above the requirement's level, in every written form
     "## Notes",
     "# Notes",
     "  ## Notes",
@@ -1158,29 +1156,11 @@ _CLOSES = [
     "  ##",
     "## ##",
     "##\tNotes",
-    # setext headings, every underline form
-    "Notes\n---",
-    "Notes\n===",
-    "Notes\n--",
-    "Notes\n-",
-    "Notes\n=",
-    "Notes\n---   ",
-    "Notes\n  ---",
-    "Notes\n   ===",
-    "Intro\n\n  Notes\n---",
-    "Line one\nLine two\n---",
-    "Notes\n    more\n---",
-    "Notes\nmore\n===",
-    # a paragraph line is not interrupted by these, so the underline holds
-    "Notes\n10. more\n---",
-    "Notes\n===\n---",
 ]
 _STAYS = [
-    # a deeper heading of any form is inside the section
+    # a deeper heading is inside the section
     "### Notes",
     "  ### Notes",
-    "### Notes\n---",
-    "### Notes\n===",
     # not a heading at all
     "#hashtag",
     "####### seven",
@@ -1189,37 +1169,20 @@ _STAYS = [
     "```\n## Notes\n```",
     "```\ntext\n```\n---",
     "<!-- ## Notes -->",
-    # a block above an underline that is not a paragraph line
-    "> ## Notes\n---",
-    "> Notes\n---",
-    "> Notes\n===",
+    "> ## Notes",
     "> Notes\n> ---",
     "> ## Notes\n> ---",
-    "- Notes\n---",
-    "* Notes\n---",
-    "+ Notes\n---",
-    "1. Notes\n---",
-    "10. Notes\n---",
-    "- Notes\nmore\n---",
-    "- Notes\n  more\n---",
-    "- Notes\n\n  more\n---",
-    "| a | b |\n---",
-    "| a |\n|---|\n---",
-    # inside the list item above it, as in CommonMark
-    "  Notes\n---",
-    "    code\n---",
-    "\tcode\n---",
-    "[ref]: http://example.invalid\n---",
+    "- # Item",
+    "> > # Item",
+    # a break under a blank line, and the lines that are not underlines
     "Notes\n\n---",
-    "Notes\n> quote\n---",
-    "Notes\n- item\n---",
-    "Notes\n1. item\n---",
-    "Notes\n| a |\n---",
+    "Notes\n\n===",
     "Notes\n    ---",
     "Notes\n- - -",
     "Notes\n***",
     "Notes\n___",
-    # a break, or an underline with nothing above it
+    "| a |\n|---|\n| b |",
+    "a | b\n--- | ---\nc | d",
     "---",
     "***",
     "___",
@@ -1227,6 +1190,40 @@ _STAYS = [
     "* * *",
     "===",
     "=====",
+]
+# Each would be a setext heading or a break depending on the renderer, so the
+# gate refuses it, whatever sits above it (the review's inputs among them).
+_REFUSED = [
+    "Notes\n---",
+    "Notes\n===",
+    "Notes\n--",
+    "Notes\n-",
+    "Notes\n=",
+    "Notes\n---   ",
+    "Notes\n  ---",
+    "Notes\n   ===",
+    "Line one\nLine two\n---",
+    "Notes\n    more\n---",
+    "Notes\n===\n---",
+    "### Notes\n---",
+    "### Notes\n===",
+    ">\nNotes\n---",
+    "- # Item\nNotes\n---",
+    "> > # Item\nNotes\n---",
+    "> Notes\n---",
+    "- Notes\n---",
+    "* Notes\n===",
+    "1. Notes\n---",
+    "- Notes\nmore\n---",
+    "| a | b |\n---",
+    "| a |\n|---|\n---",
+    "a | b\n---",
+    "  Notes\n---",
+    "    code\n---",
+    "[ref]: http://example.invalid\n---",
+    "Notes\n> quote\n---",
+    "Notes\n- item\n---",
+    "- one\n-",
 ]
 
 
@@ -1251,11 +1248,38 @@ def test_a_block_that_is_no_heading_leaves_the_requirement_section_open(
     assert _owner_of_rationale(tmp_path, block) == "REQ-0001"
 
 
-@pytest.mark.parametrize("block", ["Notes\n---", "Notes\n==="], ids=ascii)
-def test_a_line_right_under_a_field_item_is_its_lazy_continuation(tmp_path, block):
-    # No blank line: "Notes" continues the Status item, so no paragraph sits
-    # above the underline and the section stays open.
-    assert _owner_of_rationale(tmp_path, block, gap="") == "REQ-0001"
+@pytest.mark.parametrize("block", _REFUSED, ids=ascii)
+def test_a_line_that_could_underline_text_is_refused_with_its_fix(tmp_path, block):
+    body = "## REQ-0001 A thing\n\n" + _fields(why=None) + "\n" + block + "\n\n"
+    _spec(tmp_path, "f.md", body + "- Rationale: borrowed\n")
+    with pytest.raises(tr.TraceError) as caught:
+        tr.read_specs(str(tmp_path), _policy(_ROWS))
+    said = str(caught.value)
+    lines = body.split("\n")
+    first = next(
+        i
+        for i, line in enumerate(lines)
+        if i and lines[i - 1] and re.fullmatch(r" {0,3}(?:=+|-+) *", line)
+    )
+    # The frontmatter is four lines, and line numbers count from one.
+    assert "docs/specs/f.md:%d" % (4 + first + 1) in said, said
+    assert "ATX heading (## Title)" in said and "blank line" in said, said
+
+
+def test_the_review_inputs_no_longer_merge_silently(tmp_path):
+    # An underlined requirement heading was unreported and its criteria went to
+    # the requirement above; now the underline is refused where it stands.
+    for block in (">\nNotes\n---", "- # Item\nNotes\n---", "> > # Item\nNotes\n---"):
+        body = "## REQ-0001 A thing\n\n" + _fields() + "\n" + block + "\n"
+        _spec(tmp_path, "f.md", body + "\nREQ-0002 Other\n---\n\n- AC-1: x.\n")
+        with pytest.raises(tr.TraceError, match="ATX heading"):
+            tr.read_specs(str(tmp_path), _policy(_ROWS))
+
+
+def test_a_document_of_another_kind_is_not_held_to_the_heading_grammar(tmp_path):
+    _spec(tmp_path, "notes.md", "Notes\n---\n\ntext\n", kind="guide")
+    _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields())
+    assert "REQ-0001" in tr.read_specs(str(tmp_path), _policy(_ROWS)).requirements
 
 
 def test_a_criterion_under_an_empty_heading_is_outside_every_requirement(tmp_path):
@@ -1266,17 +1290,21 @@ def test_a_criterion_under_an_empty_heading_is_outside_every_requirement(tmp_pat
         tr.read_specs(str(tmp_path), _policy(_ROWS))
 
 
-def test_the_underlined_requirement_heading_is_still_refused(tmp_path):
+def test_the_underlined_requirement_heading_is_refused(tmp_path):
     _spec(tmp_path, "f.md", "REQ-0001 A thing\n---\n\n" + _fields())
-    with pytest.raises(tr.TraceError, match="underlined"):
+    with pytest.raises(tr.TraceError, match="ATX heading"):
         tr.read_specs(str(tmp_path), _policy(_ROWS))
 
 
 def test_the_frontmatter_closing_rule_is_not_an_underline(tmp_path):
-    # The spec's own frontmatter ends in `---`; its last line is no heading.
+    # The spec's frontmatter ends `kind: spec` then `---`: read as an
+    # underline it would be refused. The body below it is read, and it is the
+    # body's first line that sits right under the closing rule.
     _spec(tmp_path, "f.md", "## REQ-0001 A thing\n\n" + _fields())
     policy = _policy(_ROWS)
-    tr.check_fields(tr.read_specs(str(tmp_path), policy), policy)
+    found = tr.read_specs(str(tmp_path), policy)
+    assert list(found.requirements) == ["REQ-0001"]
+    tr.check_fields(found, policy)
 
 
 # ------------------------------------------- the loader declares the new keys
