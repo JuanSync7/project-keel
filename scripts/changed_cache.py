@@ -1,6 +1,6 @@
 """
 title: Changed-tests cache and left-out trees — path shape and git refusals
-summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, a directory when present, no git); the cache also refuses to be the checkout itself or a link to it. cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared cache and each excluded_trees entry that is a valid shape, that git tracks nothing under and ignores (absent allowed), asked in two git children for all of them, and the refused ones with why (the cache under CACHE_NAME), none of which is left out. A cache in a checkout inside no git work tree is not left out and not refused. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
+summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, a directory when present, no git); the cache also refuses to be the checkout itself or a link to it. cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared cache and each excluded_trees entry that is a valid shape, that git tracks nothing under and ignores (absent allowed), asked in two git children for all of them, and the refused ones with why (the cache under CACHE_NAME), none of which is left out. Only confirmed repository absence exempts a cache from refusal; it gets no walk exemption beyond check_structure.IGNORE_DIRS and corpus_level.WALK_SKIP_DIRS. Missing git and other git failures refuse it. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
 """
 
 # The evidence writer reaches this module through check_structure even under
@@ -137,7 +137,7 @@ def _judged_by_git(root, shaped):
     what is tracked and one for what is ignored, however many entries there
     are. Git unable to answer refuses every entry. The third value is True only
     when the checkout is in no git work tree at all, so the caller can tell
-    "git is not there" from "git is there and said no"."""
+    "no repository" from "git is unavailable or said no"."""
     real = os.path.realpath(root)
     names = {
         entry: {entry, os.path.relpath(confined, real).replace(os.sep, "/")}
@@ -147,17 +147,23 @@ def _judged_by_git(root, shaped):
     try:
         tracked = git_tree.tracked_at_or_under(root, asked)
         ignored = git_tree.ignored_among(root, [name + "/" for name in asked])
-    except git_tree.NoGitError as exc:
+    except git_tree.NoRepositoryError as exc:
         why = (
-            "the checkout is not inside a git work tree, or git is not installed, "
+            "the checkout is not inside a git work tree, "
             "so nothing shows the tree is untracked and ignored (%s)"
         ) % exc
         return {}, [(entry, why) for entry in sorted(shaped)], True
-    except git_tree.GitFailedError as exc:
-        why = "git could not say whether the tree is tracked and ignored (%s)" % exc
+    except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
+        why = (
+            "git could not be run successfully to judge whether the tree is "
+            "tracked and ignored (%s)"
+        ) % exc
         return {}, [(entry, why) for entry in sorted(shaped)], False
     except child_env.ChildEnvError as exc:
-        why = "no git child may start, so nothing shows the tree is ignored (%s)" % exc
+        why = (
+            "no git child may start; git could not be run to judge whether "
+            "the tree is tracked and ignored (%s)"
+        ) % exc
         return {}, [(entry, why) for entry in sorted(shaped)], False
     accepted, refused = {}, []
     for entry in sorted(shaped):
@@ -181,9 +187,11 @@ def left_out_trees(root, manifest=None):
     non-blank reason). An absent path passes, since an ignored tree is absent
     in a fresh clone.
     refused holds (entry, why) for each one that failed, the cache under
-    CACHE_NAME, and a refused one leaves nothing out. A cache in a checkout that
-    is in no git work tree is neither left out nor refused: nothing there can be
-    tracked, and a render has no repository yet, but the tree stays walked.
+    CACHE_NAME, and a refused one leaves nothing out. Only confirmed repository
+    absence exempts the cache from refusal: nothing there can be tracked, and
+    a render has no repository yet. It gets no walk exemption beyond
+    the walkers' fixed name skips (check_structure.IGNORE_DIRS and
+    corpus_level.WALK_SKIP_DIRS). Missing git and other git failures refuse it.
     An empty mapping and no declared cache read no git at all. A root
     with no manifest declares nothing; one that cannot be read raises, as it
     does for every other reader of it.
