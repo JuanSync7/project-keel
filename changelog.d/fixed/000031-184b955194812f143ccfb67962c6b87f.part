@@ -5,7 +5,11 @@
   files. The cache now gets the judgement a `structure.excluded_trees` entry
   gets: it is left out only when it is not the checkout, git tracks nothing at
   or under it and git ignores it. The structure check (check_H) names
-  `tests.cache_dir` when it is refused, and a refused cache is walked. In a
-  checkout inside no git work tree, such as a fresh render, the cache is walked
-  and nothing is reported. If `check_H` now refuses your cache, point it at a
+  `tests.cache_dir` when it is refused. A refused cache gets no configured
+  walk exemption; fixed name skips still apply (`check_structure.IGNORE_DIRS`
+  and `corpus_level.WALK_SKIP_DIRS`). Only confirmed absence of a git work tree,
+  such as a fresh render, exempts the cache from refusal; it gets no exemption
+  beyond those fixed name skips. Missing git and other git failures refuse the
+  cache with a message naming `tests.cache_dir` and saying git could not be run.
+  If `check_H` now refuses your cache, point it at a
   directory your `.gitignore` lists, or add the ignore line.
