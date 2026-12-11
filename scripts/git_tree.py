@@ -2,7 +2,7 @@
 title: git_tree — what git lists, and a digest of it
 kind: script
 layer: n/a
-summary: The one definition of "what git lists" in a work tree. tree_snapshot records HEAD's commit and branch. It records the index entries of paths `git status` lists, alongside their status, working content and mode, and nested repository identity. changed_paths returns its sorted path keys without tree-identity keys. snapshot_changes names differences between snapshots with paths and readable identity labels. snapshot_digest reduces the whole snapshot to one `sha256:` value over its canonical JSON. candidate_files lists what a commit could carry (every tracked or staged path and every untracked path git does not ignore, sorted), the one definition of that set, and staged_blob gives the bytes the index holds for one path, or None for no entry, a submodule or a symlink, whose blob is its target's path and not file content. tracked_at_or_under and ignored_among answer, for a list of paths in one git child each, which hold a tracked file at or under them and which git ignores (a name ending in `/` asked as a directory). staged_paths lists what the index stages for the next commit, deletions left out as pre-commit leaves them out, and with repo_context=True reads the index a hook's GIT_INDEX_FILE names. is_ignored answers whether git would list a path that may not exist yet, tracked answers which of the given paths git tracks, and head_commit names HEAD's sha or None when there is no commit. in_head says whether HEAD's commit holds a path, so a file deleted from the work tree or the index still counts as committed. log_commits lists the commits `git log` walks for a list of options, so a scan of that range can tell it walked none. A git command that does not answer has three causes, and only two of them mean "no git": NoGitError is raised when git is not installed (the spawn finds no program) or when no repository exists at or above the directory, and GitFailedError, which is not a NoGitError, when git ran and failed for any other reason or could not be started, carrying git's exit status and its stderr cut to STDERR_MAX characters. git exits 128 for "not a git repository" and for a repository it cannot read alike, so the two are told apart on disk, never by the text of stderr: inside_a_repository walks up from the directory for a `.git` entry and stops where git's own discovery stops (a directory GIT_CEILING_DIRECTORIES names, and a filesystem boundary). A caller that treats NoGitError as "nothing is tracked here" must let GitFailedError stop it: an unreadable repository is unknown, not absent. through_symlink names the project-relative paths that reach their file through a symlink, which needs no git and lets a caller reject every symlink, including internal ones. git runs with the allowlisted environment from scripts/child_env.py, git's repository context left out except where staged_paths is asked for it, and with the developer's global excludes file switched off. Stdlib and 3.6-safe, so scripts/gate_evidence.py can import it under the old interpreter. It decides nothing about which gates run or pass (scripts/run_make_target.py and scripts/gate_evidence.py do), and it writes nothing. confined_path resolves targets and every existing parent with lstat/readlink, permits internal symlinks and missing destinations, and raises PathEscape for escapes, loops or unreadable ancestors. It judges the path at call time; a link swapped before the write is not caught.
+summary: The one definition of "what git lists" in a work tree. tree_snapshot records HEAD's commit and branch. It records the index entries of paths `git status` lists, alongside their status, working content and mode, and nested repository identity. changed_paths returns its sorted path keys without tree-identity keys. snapshot_changes names differences between snapshots with paths and readable identity labels. snapshot_digest reduces the whole snapshot to one `sha256:` value over its canonical JSON. candidate_files lists what a commit could carry (every tracked or staged path and every untracked path git does not ignore, sorted), the one definition of that set, and staged_blob gives the bytes the index holds for one path, or None for no entry, a submodule or a symlink, whose blob is its target's path and not file content. tracked_at_or_under and ignored_among answer, for a list of paths in one git child each, which hold a tracked file at or under them and which git ignores (a name ending in `/` asked as a directory). staged_paths lists what the index stages for the next commit, deletions left out as pre-commit leaves them out, and with repo_context=True reads the index a hook's GIT_INDEX_FILE names. is_ignored answers whether git would list a path that may not exist yet, tracked answers which of the given paths git tracks, and head_commit names HEAD's sha or None when there is no commit. in_head says whether HEAD's commit holds a path, so a file deleted from the work tree or the index still counts as committed. log_commits lists the commits `git log` walks for a list of options, so a scan of that range can tell it walked none. A git command that does not answer has three causes, and only two of them mean "no git": NoGitError is raised when git is not installed (the spawn finds no program) or when no repository exists at or above the directory, and GitFailedError, which is not a NoGitError, when git ran and failed for any other reason or could not be started, carrying git's exit status and its stderr cut to STDERR_MAX characters. git exits 128 for "not a git repository" and for a repository it cannot read alike, so the two are told apart on disk, never by the text of stderr: repository_kind answers WORK_TREE, BARE or NO_REPOSITORY: it first checks the starting directory for a bare repository's own files (HEAD, objects, refs and no `.git`), then walks up from the directory for a `.git` entry (a work tree) and stops where git's own discovery stops (a directory GIT_CEILING_DIRECTORIES names, and a filesystem boundary), and with none found asks git `rev-parse --is-bare-repository`; git refusing a directory that holds a bare repository's own files (HEAD, objects, refs) is a GitFailedError, never none. inside_a_repository is true for either repository kind, and a caller that needs a work tree asks repository_kind and refuses a bare repository (BareRepositoryError, a GitFailedError). head_commit is None for a HEAD that names a branch which does not exist (`symbolic-ref`, then `show-ref --verify`) and raises GitFailedError for every other failure, because `rev-parse --verify -q` exits 1 silently for an unreadable object store as it does for no commit. A caller that treats NoGitError as "nothing is tracked here" must let GitFailedError stop it: an unreadable repository is unknown, not absent. through_symlink names the project-relative paths that reach their file through a symlink, which needs no git and lets a caller reject every symlink, including internal ones. git runs with the allowlisted environment from scripts/child_env.py, git's repository context left out except where staged_paths is asked for it, and with the developer's global excludes file switched off. Stdlib and 3.6-safe, so scripts/gate_evidence.py can import it under the old interpreter. It decides nothing about which gates run or pass (scripts/run_make_target.py and scripts/gate_evidence.py do), and it writes nothing. confined_path resolves targets and every existing parent with lstat/readlink, permits internal symlinks and missing destinations, and raises PathEscape for escapes, loops or unreadable ancestors. It judges the path at call time; a link swapped before the write is not caught.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no walrus,
@@ -25,6 +25,10 @@ import child_env
 
 __all__ = [
     "STDERR_MAX",
+    "BARE",
+    "NO_REPOSITORY",
+    "WORK_TREE",
+    "BareRepositoryError",
     "GitFailedError",
     "NoGitError",
     "PathEscape",
@@ -37,6 +41,7 @@ __all__ = [
     "inside_a_repository",
     "is_ignored",
     "log_commits",
+    "repository_kind",
     "snapshot_changes",
     "snapshot_digest",
     "staged_blob",
@@ -149,14 +154,58 @@ class GitFailedError(Exception):
         Exception.__init__(self, message)
 
 
+# The three answers repository_kind gives.
+WORK_TREE = "work-tree"
+BARE = "bare"
+NO_REPOSITORY = "none"
+
+
+class BareRepositoryError(GitFailedError):
+    """The directory is a bare repository: it holds history and no work tree, so
+    nothing that reads a project's files or its changes can run there. A
+    GitFailedError, never NoGitError: a repository is there."""
+
+    def __init__(self, root):
+        self.returncode = None
+        self.stderr = ""
+        Exception.__init__(
+            self,
+            "%s is a bare repository, which has no work tree; name a checkout" % root,
+        )
+
+
 def inside_a_repository(root, env=None):
-    """True when a `.git` entry exists at *root* or at a directory above it that
-    git, started in *root* with *env*, would search: the walk stops below a
-    directory GIT_CEILING_DIRECTORIES names (never *root* itself, which git
-    always searches) and at a filesystem boundary unless
-    GIT_DISCOVERY_ACROSS_FILESYSTEM is set. *env* defaults to the allowlisted
-    environment git is given here. It does not say the repository is readable:
-    that is what a GitFailedError reports."""
+    """True when *root* is in a repository of either kind (work tree or bare):
+    `repository_kind` is not NO_REPOSITORY. A caller that needs a work tree asks
+    `repository_kind` and refuses a bare repository. It does not say the
+    repository is readable: that is what a GitFailedError reports."""
+    return repository_kind(root, env) != NO_REPOSITORY
+
+
+def _bare_signature(directory):
+    """True when *directory* holds the files a bare repository keeps at its root."""
+    return (
+        os.path.isfile(os.path.join(directory, "HEAD"))
+        and os.path.isdir(os.path.join(directory, "objects"))
+        and os.path.isdir(os.path.join(directory, "refs"))
+    )
+
+
+def repository_kind(root, env=None):
+    """WORK_TREE, BARE or NO_REPOSITORY for the directory git, started in *root*
+    with *env*, would search. A `.git` entry at *root* or at a directory above
+    it that git would reach (the walk stops below a directory
+    GIT_CEILING_DIRECTORIES names, never *root* itself, and at a filesystem
+    boundary unless GIT_DISCOVERY_ACROSS_FILESYSTEM is set) is a WORK_TREE. A
+    bare repository's own files at *root* (HEAD, objects, refs and no `.git`)
+    are checked before walking up. With those files or no `.git` found, git is asked
+    (`rev-parse --is-bare-repository`): "true" is BARE. git's refusal is
+    NO_REPOSITORY, except where the directory holds a bare repository's own
+    files (HEAD, objects, refs): git refusing those is a repository it cannot
+    read, a GitFailedError, never "none". git not being installed is
+    NO_REPOSITORY here, as the walk needs no git. *env* defaults to the
+    allowlisted environment git is given here. It does not say the repository
+    is readable: that is what a GitFailedError reports."""
     if env is None:
         env = child_env.build_child_env()
     ceilings = {
@@ -165,24 +214,52 @@ def inside_a_repository(root, env=None):
         if entry
     }
     current = os.path.realpath(root)
+    if not os.path.lexists(os.path.join(current, ".git")) and _bare_signature(current):
+        return _bare_or_none(root, env)
     device = os.stat(current).st_dev
     while True:
         if os.path.lexists(os.path.join(current, ".git")):
-            return True
+            return WORK_TREE
         parent = os.path.dirname(current)
-        if parent == current or parent in ceilings:
-            return False
-        if os.stat(parent).st_dev != device and not env.get(_CROSS_FILESYSTEM):
-            return False
+        if (
+            parent == current
+            or parent in ceilings
+            or (os.stat(parent).st_dev != device and not env.get(_CROSS_FILESYSTEM))
+        ):
+            return _bare_or_none(root, env)
         current = parent
 
 
-def _run(root, argv, *, repo_context=False, stdin=None):
+def _bare_or_none(root, env):
+    """BARE when git says *root*'s repository is bare, else NO_REPOSITORY."""
+    # Only the two variables that bound git's discovery are carried over, so git
+    # looks where the walk looked.
+    discovery = {n: env[n] for n in (_CEILINGS, _CROSS_FILESYSTEM) if n in env}
+    try:
+        proc = _run(root, ("rev-parse", "--is-bare-repository"), extra_env=discovery)
+    except NoGitError:  # noqa: DROP001 -- documented: no git installed answers "none", as the walk needs none
+        return NO_REPOSITORY
+    if proc.returncode != 0:
+        if _bare_signature(os.path.realpath(root)):
+            raise GitFailedError(
+                proc.returncode, proc.stderr.decode("utf-8", "replace")
+            )
+        return NO_REPOSITORY
+    # "false" is a work tree the walk above was told not to climb to (a ceiling
+    # or a filesystem boundary git itself respects): none for this directory.
+    if proc.stdout.decode("ascii", "replace").strip() == "true":
+        return BARE
+    return NO_REPOSITORY
+
+
+def _run(root, argv, *, repo_context=False, stdin=None, extra_env=None):
     # The developer's global excludes file is ignored ON PURPOSE: a stray file a
     # personal ignore hides is still a change this machine's checkout would carry.
     # The keyword is passed only when set, so a caller that patches
     # build_child_env with a no-argument stand-in still works.
-    if repo_context:
+    if extra_env:
+        env = child_env.build_child_env(extra=extra_env)
+    elif repo_context:
         env = child_env.build_child_env(repo_context=True)
     else:
         env = child_env.build_child_env()
@@ -495,18 +572,39 @@ def head_commit(root):
     another reason: a commit git could not read is unknown, not absent."""
     try:
         proc = _run(root, ("rev-parse", "--verify", "-q", "HEAD^{commit}"))
-    except NoGitError:  # noqa: DROP001 -- None when there is no commit or no git, as documented
+        if proc.returncode == 1:
+            # `--verify -q` exits 1, silently, for a HEAD that names no commit
+            # and for an object store git cannot read alike, so the status is no
+            # proof of "no commit yet": only a HEAD that names a branch which
+            # does not exist is unborn.
+            if _head_is_unborn(root):
+                return None
+            raise GitFailedError(
+                1, "HEAD names no commit git can read, and is not an unborn branch"
+            )
+        if proc.returncode != 0:
+            raise _failed(proc, root)
+    except NoGitError:  # noqa: DROP001 -- None when there is no git or no repository, as documented
         return None
-    # `--verify -q` answers a HEAD that names no commit with status 1 and no
-    # message; anything else that is not 0 is git failing.
-    if proc.returncode == 1:
-        return None
-    if proc.returncode != 0:
-        failure = _failed(proc, root)
-        if isinstance(failure, NoGitError):
-            return None
-        raise failure
     return proc.stdout.decode("ascii", "replace").strip() or None
+
+
+def _head_is_unborn(root):
+    """True when HEAD names a branch (`symbolic-ref`) and that ref does not
+    exist (`show-ref --verify` exits 1). A detached HEAD, a ref that exists, and
+    any other git failure are not unborn: the failures raise."""
+    named = _run(root, ("symbolic-ref", "-q", "HEAD"))
+    if named.returncode == 1:
+        return False  # detached: a HEAD with no branch cannot be unborn
+    if named.returncode != 0:
+        raise _failed(named, root)
+    ref = named.stdout.decode("utf-8", "surrogateescape").strip()
+    shown = _run(root, ("show-ref", "--verify", "-q", ref))
+    if shown.returncode == 1:
+        return True
+    if shown.returncode != 0:
+        raise _failed(shown, root)
+    return False
 
 
 def in_head(root, rel):

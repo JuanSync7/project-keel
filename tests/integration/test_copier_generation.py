@@ -3553,7 +3553,7 @@ def test_a_generated_projects_children_never_follow_the_hooks_repository(
             "-c",
             "import sys; sys.path.insert(0, 'scripts'); "
             "sys.path.insert(0, 'scripts/jobs'); import review_docs; "
-            "print(review_docs._git(sys.argv[1], 'rev-parse', '--absolute-git-dir'))",
+            "print(review_docs.git_output(sys.argv[1], 'rev-parse', '--absolute-git-dir'))",
             str(other),
         ],
         cwd=str(dest),

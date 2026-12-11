@@ -266,13 +266,14 @@ def _hermetic(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def template(tmp_path, monkeypatch):
-    """A fake template: copier.yml and one config twin, nothing else. The doer's
+    """An unborn template repository: copier.yml and one config twin. The doer's
     checks stay this checkout's; only where the update's config comes from moves."""
     root = tmp_path / "template"
     (root / "config").mkdir(parents=True)
     (root / "copier.yml").write_text(_COPIER_YML, encoding="utf-8")
     (root / "config" / "project.json.jinja").write_text(_TWIN, encoding="utf-8")
     (root / "config" / "project.json").write_text("{}", encoding="utf-8")
+    _git(root, "init", "-q")
     monkeypatch.setattr(ap, "TEMPLATE", str(root))
     return root
 
@@ -911,6 +912,83 @@ def test_a_commit_that_reads_as_an_option_never_reaches_git(monkeypatch):
     assert calls == []
     assert ap.resolve_commit("abc123") == "x"
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        (128, "", "bad config"),
+        (None, "", "git is not installed"),
+        (1, "unexpected output", ""),
+        (1, "", "unexpected diagnostic"),
+        (0, "", ""),
+    ],
+)
+def test_resolve_commit_refuses_every_failure_without_proof_of_absence(
+    template, monkeypatch, result
+):
+    monkeypatch.setattr(ap, "_git", lambda *a, **k: result)
+    with pytest.raises(ap.AuditError, match="git failed") as caught:
+        ap.resolve_commit("missing")
+    assert str(template) in str(caught.value)
+
+
+def test_resolve_commit_accepts_only_a_silent_exit_one_as_absent(monkeypatch):
+    monkeypatch.setattr(ap, "_git", lambda *a, **k: (1, "", ""))
+    assert ap.resolve_commit("missing") is None
+
+
+def test_template_git_config_failure_is_a_refusal(
+    tmp_path, template, monkeypatch, capsys
+):
+    dest = _dest(tmp_path, template)
+    original = ap.review_docs.git_argv
+
+    def git_argv(root, *args):
+        if root == str(template):
+            raise ap.review_docs.GitConfigError(128, "bad config")
+        return original(root, *args)
+
+    monkeypatch.setattr(ap.review_docs, "git_argv", git_argv)
+    code, out, err = _run([str(dest), "--today", TODAY, "--json"], capsys)
+    assert code == 2, (out, err)
+    assert out == ""
+    assert str(template) in err and "git failed" in err and "repair" in err
+
+
+@pytest.mark.parametrize("result", [(128, "", "bad objects"), (1, "", ""), (0, "", "")])
+def test_drift_refuses_a_commit_count_git_did_not_supply(template, monkeypatch, result):
+    monkeypatch.setattr(ap, "_git", lambda *a, **k: result)
+    with pytest.raises(ap.AuditError, match="git failed") as caught:
+        ap._drift(str(template), {"_commit": "base"}, "base")
+    assert str(template) in str(caught.value)
+
+
+@pytest.mark.parametrize("operation", ["describe", "modified-paths"])
+def test_template_revision_refuses_git_failure(template, monkeypatch, operation):
+    def failed(*args):
+        raise ap.git_tree.GitFailedError(128, "bad config")
+
+    result = (128, "", "bad config") if operation == "describe" else (0, "abc\n", "")
+    monkeypatch.setattr(ap, "_git", lambda *a, **k: result)
+    monkeypatch.setattr(ap.git_tree, "head_commit", lambda root: "abc")
+    monkeypatch.setattr(ap.review_docs, "modified_paths", failed)
+    with pytest.raises(ap.AuditError, match="git failed") as caught:
+        ap.template_revision()
+    assert str(template) in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "rel", ["scripts/README.md", "scripts/README.md.jinja", "CHANGELOG.md"]
+)
+def test_head_commit_documentation_names_every_none_case(rel):
+    text = (_ROOT / rel).read_text(encoding="utf-8")
+    statement = re.search(r"`(?:git_tree\.)?head_commit`[^;]*", text)
+    assert statement is not None
+    assert all(
+        case in statement.group()
+        for case in ("unborn", "git is not installed", "no repository")
+    ), statement.group()
 
 
 def test_exit_code_follows_letter_errors_only(tmp_path, template, capsys):
@@ -1716,6 +1794,76 @@ def test_a_symlink_leaving_dest_is_never_written_through(tmp_path, template, cap
         "not_checked"
     ]
     assert _scratch_left(tmp_path) == []
+
+
+def _git_fault_dest(tmp_path, template, fault):
+    """A committed DEST whose git is then broken by *fault* (a function of the
+    DEST directory); the fault is built in the test's own tmp tree."""
+    dest = _dest(tmp_path, template)
+    _commit_dest(dest)
+    fault(dest)
+    return dest
+
+
+def _corrupt_index(dest):
+    (dest / ".git" / "index").write_bytes(b"not an index\n")
+
+
+def _malformed_config(dest):
+    with open(str(dest / ".git" / "config"), "a", encoding="utf-8") as fh:
+        fh.write("[broken\n")
+
+
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+def _objects_gone(dest):
+    _forget_head_commit(dest)
+
+
+def _bare(dest):
+    # The bare layout by hand: DEST's own `config/` directory is where a bare
+    # repository keeps its `config` file, so `git init --bare` cannot run here.
+    shutil.rmtree(str(dest / ".git"))
+    (dest / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (dest / "objects").mkdir()
+    (dest / "refs").mkdir()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [_corrupt_index, _malformed_config, _objects_gone, _bare],
+    ids=["corrupt-index", "malformed-config", "unreadable-objects", "bare-repository"],
+)
+@pytest.mark.parametrize("with_base", [False, True], ids=["no-base", "base"])
+def test_a_git_that_failed_in_a_repository_is_a_refusal_never_not_checked(
+    tmp_path, template, capsys, fault, with_base
+):
+    """A git failure where DEST is in a repository is exit 2 naming DEST, never
+    a zero exit with freshness listed as not checked; that list is for what is
+    legitimately absent (no git, no repository)."""
+    if with_base:
+        sha = _template_commits(template, {"a.txt": "a\n"}, {"a.txt": "b\n"})
+        dest = _dest(tmp_path, template, commit=sha)
+        _commit_dest(dest)
+        fault(dest)
+    else:
+        dest = _git_fault_dest(tmp_path, template, fault)
+    code, out, err = _run([str(dest), "--today", TODAY, "--json"], capsys)
+    assert code == 2, (out, err)
+    assert out == ""
+    assert dest.name in err and "git" in err, err
 
 
 def test_not_checked_section_is_always_present(tmp_path, template, capsys):

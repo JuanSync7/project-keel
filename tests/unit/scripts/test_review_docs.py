@@ -20,6 +20,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import config_loader  # noqa: E402
+import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -854,6 +855,137 @@ def test_modified_paths_is_none_outside_a_repository(tmp_path):
     assert review_docs.modified_paths(str(tmp_path)) is None
 
 
+def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch):
+    """Compatibility test, green before and after the unborn-HEAD proof: it
+    guards the one case where `rev-parse --verify` status 1 is still "no
+    commit". `git log` exits 128 before the first commit; that is "never
+    committed", not an unreadable repository."""
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    top = tmp_path / "fresh"
+    top.mkdir()
+    (top / "a.md").write_text(_DOC % ("a", "a"), encoding="utf-8")
+    _git(top, "init", "-q")
+    _git(top, "add", "-A")
+    records = review_docs.collect(str(top))
+    assert [(r[0], r[2], r[3]) for r in records] == [("a.md", None, True)]
+
+
+def test_collect_is_none_outside_a_repository(tmp_path):
+    # Compatibility test, green before and after: no repository stays "absent".
+    assert review_docs.collect(str(tmp_path)) is None
+
+
+def _break_index(top):
+    (top / ".git" / "index").write_bytes(b"not an index\n")
+
+
+def _break_config(top):
+    (top / ".git" / "config").write_text("[core\n\tbroken", encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "breaker", [_break_index, _break_config], ids=["index", "config"]
+)
+@pytest.mark.parametrize("call", ["collect", "modified_paths"])
+def test_a_repository_git_cannot_read_is_a_failure_not_an_absent_one(
+    repo, breaker, call
+):
+    """Before the fix both returned None for a corrupt index or a malformed
+    config, which every caller read as "no git repository"."""
+    breaker(repo)
+    with pytest.raises(git_tree.GitFailedError):
+        getattr(review_docs, call)(str(repo))
+
+
+def test_a_failed_log_call_is_not_a_document_never_committed(repo, monkeypatch):
+    # Compatibility test for `collect`'s own handling of a failing `log`; the
+    # unreadable object store itself is the next test.
+    real = review_docs.git_output
+
+    def failing_log(root, *args):
+        if args[0] == "log":
+            raise git_tree.GitFailedError(128, "cannot read the object store")
+        return real(root, *args)
+
+    monkeypatch.setattr(review_docs, "git_output", failing_log)
+    with pytest.raises(git_tree.GitFailedError):
+        review_docs.collect(str(repo))
+
+
+def test_strict_on_a_broken_repository_exits_usage_and_does_not_skip(repo, capsys):
+    _break_index(repo)
+    rc = review_docs.main(["--root", str(repo), "--strict", "--today", "2026-10-06"])
+    seen = capsys.readouterr()
+    assert rc == ExitCode.USAGE, seen
+    assert "freshness unverified" not in seen.out + seen.err
+    assert "git could not be read" in seen.err
+
+
+def _forget_head_commit(repo):
+    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
+    silently, as it does for no commit at all. Built in the test's own tmp tree."""
+    sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+
+
+def test_collect_of_an_unreadable_object_store_is_a_failure_not_all_modified(repo):
+    """`rev-parse --verify -q HEAD^{commit}` exits 1, silently, for a HEAD whose
+    commit git cannot read; read as "unborn" it marked every document modified
+    and skipped `git log`, so strict freshness passed over unread history."""
+    _forget_head_commit(repo)
+    with pytest.raises(git_tree.GitFailedError):
+        review_docs.collect(str(repo))
+
+
+def test_strict_on_an_unreadable_object_store_exits_usage(repo, capsys):
+    _forget_head_commit(repo)
+    rc = review_docs.main(["--root", str(repo), "--strict", "--today", "2026-10-06"])
+    seen = capsys.readouterr()
+    assert rc == ExitCode.USAGE, seen
+    assert "freshness unverified" not in seen.out + seen.err
+
+
+def _bare_directory(top):
+    top.mkdir()
+    (top / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (top / "objects").mkdir()
+    (top / "refs").mkdir()
+    (top / "a.md").write_text(_DOC % ("a", "a"), encoding="utf-8")
+    return top
+
+
+def test_a_bare_repository_is_refused_not_read_as_no_repository(
+    tmp_path, monkeypatch, capsys
+):
+    """A bare repository has no `.git` entry, so the walk for one found none and
+    strict freshness printed "unverified" and exited 0 over it."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    top = _bare_directory(tmp_path / "bare.git")
+    with pytest.raises(git_tree.BareRepositoryError):
+        review_docs.collect(str(top))
+    rc = review_docs.main(["--root", str(top), "--strict", "--today", "2026-10-06"])
+    seen = capsys.readouterr()
+    assert rc == ExitCode.USAGE, seen
+    assert "bare repository" in seen.err
+    assert "freshness unverified" not in seen.out + seen.err
+
+
+def test_strict_without_a_repository_still_skips_with_exit_zero(tmp_path, capsys):
+    rc = review_docs.main(["--root", str(tmp_path), "--strict"])
+    assert rc == 0
+    assert "freshness unverified" in capsys.readouterr().out
+
+
 def _probe(tmp_path, name):
     """An executable that records it ran (in `<name>.ran`) and passes stdin
     through, so a filter it stands in for would otherwise succeed."""
@@ -914,7 +1046,7 @@ def test_judging_a_repository_runs_none_of_its_configured_commands(repo, tmp_pat
     assert ran == [], ran
 
 
-def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch):
+def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch, tmp_path):
     """Fail closed: when `git config` fails (anything but exit 1, "no match"),
     the call that might have run a driver is not made."""
     calls = []
@@ -931,7 +1063,10 @@ def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch):
         review_docs.git_argv("/nowhere", "status")
     assert "bad config line 7" in str(exc.value)
     del calls[:]
-    assert review_docs._git("/nowhere", "status") is None
+    # A repository is there (a .git entry), so git failing is not "no git".
+    (tmp_path / ".git").mkdir()
+    with pytest.raises(git_tree.GitFailedError):
+        review_docs.git_output(str(tmp_path), "status")
     assert len(calls) == 1 and "config" in calls[0], calls
 
 
@@ -966,7 +1101,7 @@ def test_the_judge_ignores_the_repository_the_parent_was_pointed_at(
     out = capsys.readouterr().out
     assert rc == 1, out
     assert "STALE docs/x.md" in out and "1 governed document(s)" in out, out
-    found = review_docs._git(str(other), "rev-parse", "--absolute-git-dir")
+    found = review_docs.git_output(str(other), "rev-parse", "--absolute-git-dir")
     assert Path(found.strip()).resolve() == (other / ".git").resolve(), found
     assert (index.read_bytes(), index.stat().st_mtime_ns) == before
 
