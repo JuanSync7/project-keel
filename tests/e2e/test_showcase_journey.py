@@ -251,7 +251,8 @@ def _confidential_project(root):
     nodes = link_corpus.link_corpus(build_corpus.build_corpus(str(root)))["nodes"]
     (root / "wiki").mkdir()
     (root / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     hidden = sorted(n["node_id"] for n in nodes if n["visibility"] == "confidential")
     assert _HIDDEN_ID in hidden, "the scratch corpus must hold the confidential doc"

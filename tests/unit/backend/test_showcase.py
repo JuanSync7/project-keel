@@ -35,6 +35,7 @@ def _corpus():
     """A tiny in-memory corpus: one doc with two sections + one module/symbol."""
     return {
         "schema_version": 1,
+        "leave_out": [],
         "nodes": [
             {
                 "node_id": "readme",
@@ -737,7 +738,7 @@ def _two_public_docs(tmp_path):
     return Showcase(
         name="x",
         project={},
-        corpus={"nodes": nodes},
+        corpus={"leave_out": [], "nodes": nodes},
         root=str(tmp_path),
         served_visibilities=_SERVED,
     )

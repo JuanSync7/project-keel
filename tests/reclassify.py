@@ -48,7 +48,8 @@ def anchored_project(root, body):
     guide = next(n for n in nodes if n["node_id"] == "pubguide")
     guide["parent"] = "anchor"
     (root / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     return nodes
 

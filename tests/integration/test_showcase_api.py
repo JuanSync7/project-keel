@@ -153,7 +153,8 @@ def _scratch_client(root, nodes):
 
     (root / "wiki").mkdir(exist_ok=True)
     (root / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     scratch = FastAPI()
     scratch.include_router(build_showcase_router(str(root)))
@@ -321,7 +322,8 @@ def test_a_refused_served_level_serves_nothing(tmp_path):
 
     (tmp_path / "wiki").mkdir(exist_ok=True)
     (tmp_path / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     scratch = FastAPI()
     scratch.include_router(build_showcase_router(str(tmp_path)))
@@ -343,7 +345,8 @@ def test_a_refused_config_after_a_served_one_leaves_no_model_to_reuse(tmp_path):
     nodes, _hidden = _visibility_tree(tmp_path, served=every)
     (tmp_path / "wiki").mkdir(exist_ok=True)
     (tmp_path / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     scratch = FastAPI()
     scratch.include_router(build_showcase_router(str(tmp_path)))
