@@ -387,7 +387,9 @@ that is no transport's own, such as a second FastAPI app, is declared in
 `e2e.apps` (its directory, `module:attribute`, `factory` flag and `kind`, the
 deriver that reads its routes: `fastapi-openapi` is the only one, any other word
 is refused) and judged by the same walk and OpenAPI document; its ids start with the app's name, as
-`adapter GET /v1/models`, never a transport's name. Each
+`adapter GET /v1/models`, never a transport's name. A declared app is never
+skipped: a framework that is not installed, a directory that is missing or a
+module that fails to import is red, naming the app, the cause and the fix. Each
 child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
 (`30`) seconds. A REST scenario takes the `rest_server` fixture of
 `tests/e2e/conftest.py`, which starts the real app under uvicorn on

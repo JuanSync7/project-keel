@@ -2,10 +2,11 @@
 title: Integration — every endpoint an enabled transport serves is named by an e2e scenario or exempt with a reason
 kind: tests
 layer: n/a
-summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list, or that it leaves out although the walk saw it served, and an operation it lists that no route serves (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read or that applies to no test pytest collects, an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge.
+summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list, or that it leaves out although the walk saw it served, and an operation it lists that no route serves (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read or that applies to no test pytest collects, an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge; an app `e2e.apps` declares never skips, because declaring it says it exists: a missing framework, directory or import is red, naming the app, the cause and the fix.
 """
 
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -340,6 +341,22 @@ def derive_app(root, name, entry, e2e):
             "%s: `e2e.apps.%s.kind` is %r; the kinds are %s"
             % (_MANIFEST, name, entry["kind"], ", ".join(sorted(_APP_DERIVERS)))
         )
+    # A declared app is a statement that it exists, so none of this skips: an
+    # app whose routes cannot be derived, for any reason, is red and says why.
+    directory = Path(root) / entry["dir"]
+    if not directory.is_dir():
+        raise GateError(
+            "%s: `e2e.apps.%s.dir` (%s) is not a directory"
+            % (_MANIFEST, name, entry["dir"])
+        )
+    module, extra = _APP_DEPENDENCY[entry["kind"]]
+    if importlib.util.find_spec(module) is None:
+        raise GateError(
+            "app %r (`e2e.apps.%s`, kind %r) cannot be derived: `%s` is not "
+            "installed; install the `%s` extra with `%s`, or remove the app "
+            "from `e2e.apps`"
+            % (name, name, entry["kind"], module, extra, optional_deps.SURFACES[extra])
+        )
     return deriver(root, name, entry, e2e)
 
 
@@ -347,13 +364,7 @@ def _derive_fastapi_openapi_app(root, name, entry, e2e):
     """The deriver of kind `fastapi-openapi`: the operations of the app's OpenAPI
     document, which a child process imports and asks. The same walk judges it as
     judges the REST app: a route its document cannot list is red."""
-    optional_deps.importorskip("fastapi", extra="transport")
-    key = "e2e.apps.%s.dir" % name
     directory = Path(root) / entry["dir"]
-    if not directory.is_dir():
-        raise GateError(
-            "%s: `%s` (%s) is not a directory" % (_MANIFEST, key, entry["dir"])
-        )
     errors = route_form_errors(root, directory)
     if errors:
         raise GateError("\n".join(errors))
@@ -384,6 +395,9 @@ def _derive_fastapi_openapi_app(root, name, entry, e2e):
 
 # The derivers by `e2e.apps.<app>.kind`; live_server.APP_KINDS is the same set.
 _APP_DERIVERS = {"fastapi-openapi": _derive_fastapi_openapi_app}
+# What a kind imports, and the `optional_deps.SURFACES` extra that installs it:
+# a missing one is a finding for a declared app, never a skip.
+_APP_DEPENDENCY = {"fastapi-openapi": ("fastapi", "transport")}
 
 
 def _expect_number(value, key):
@@ -1687,6 +1701,45 @@ def test_the_rest_apps_document_that_leaves_out_a_served_route_is_red(tmp_path):
         derive_endpoints(shadow, "rest")
     message = str(caught.value)
     assert "route `GET /health` is served but the OpenAPI document" in message, message
+
+
+@pytest.fixture
+def no_framework(monkeypatch):
+    """A project that does not serve REST (so it owes no `transport` extra, and
+    the dependency guard would skip) on a machine with no FastAPI."""
+    monkeypatch.setitem(sys.modules, "fastapi", None)
+    monkeypatch.setattr(optional_deps, "served_extras", lambda loaded=None: set())
+    monkeypatch.delenv(optional_deps.ENV_VAR, raising=False)
+
+
+def test_a_declared_app_whose_framework_is_missing_is_red_not_skipped(
+    tmp_path, no_framework
+):
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"second/app.py": _APP_FASTAPI})
+    with pytest.raises(GateError) as caught:
+        _all_derived(root)
+    message = str(caught.value)
+    assert "second" in message and "`fastapi` is not installed" in message, message
+    assert "pip install" in message, message  # the fix
+
+
+def test_a_declared_apps_missing_directory_is_red_when_the_framework_is_missing_too(
+    tmp_path, no_framework
+):
+    root = _app_root(tmp_path, {"second": _ENTRY}, {})
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    assert "is not a directory" in str(caught.value), str(caught.value)
+
+
+def test_a_declared_app_that_fails_to_import_is_red(tmp_path):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path, {"second": _ENTRY}, {"second/app.py": "raise RuntimeError('boom')\n"}
+    )
+    with pytest.raises(GateError) as caught:
+        _all_derived(root)
+    assert "boom" in str(caught.value), str(caught.value)
 
 
 def test_a_marker_naming_an_undeclared_app_is_red(tmp_path, collect_rule):
