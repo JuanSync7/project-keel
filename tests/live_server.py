@@ -440,9 +440,29 @@ def _load_app(rest_dir_path, app):
         raise LiveServerError("app %r is not `module:attribute`" % app)
     sys.path.insert(0, str(rest_dir_path))
     target = importlib.import_module(module_name)
+    _require_under(target, rest_dir_path, module_name)
     for part in attribute.split("."):
         target = getattr(target, part)
     return target
+
+
+def _require_under(module, directory, name):
+    """Refuse a module that does not lie under *directory*: one named like a
+    module the process imported before (`json`, a package of the framework)
+    resolves to that module, not the app's file, and the walk would judge the
+    wrong thing."""
+    base = os.path.realpath(str(directory))
+    origin = getattr(module, "__file__", None)
+    found = [origin] if origin else list(getattr(module, "__path__", None) or [])
+    for path in found:
+        real = os.path.realpath(path)
+        if real == base or real.startswith(base.rstrip(os.sep) + os.sep):
+            return
+    raise LiveServerError(
+        "the module %r the app names resolved to %s, which is not under %s: its "
+        "name clashes with a module already imported; rename the app's module"
+        % (name, found[0] if found else "no file", directory)
+    )
 
 
 def _where(endpoint):

@@ -1571,6 +1571,22 @@ def test_a_dir_that_is_a_link_inside_the_project_is_derived(tmp_path):
     assert derive_endpoints(root, "second") == {"second GET /one", "second POST /two"}
 
 
+def test_an_app_module_named_like_an_imported_module_is_refused(tmp_path):
+    # `json` is imported before the app is, so `import json` would hand back the
+    # standard library's module and the gate would judge the wrong thing.
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(
+        tmp_path,
+        {"second": dict(_ENTRY, app="json:app")},
+        {"second/json.py": _APP_FASTAPI},
+    )
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    message = str(caught.value)
+    assert "json" in message and "clashes" in message, message
+    assert "second" in message, message
+
+
 def test_a_marker_naming_an_undeclared_app_is_red(tmp_path, collect_rule):
     root = _app_root(
         tmp_path,
