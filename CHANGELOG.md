@@ -1448,6 +1448,16 @@ version rather than a bare commit:
   `@tailwindcss/typography`, and it parses the project's own stylesheets.
   `docs/guides/deterministic-checks.md` section 16 says how to accept a risk.
 
+- **Credential-bearing model replies are never judged after redaction.**
+  HTTP transport failures expose only the endpoint, exception class and status;
+  adapters refuse non-text replies by type name. Live evals mark replies with
+  any credential replacement unjudged and fail the run while retaining redacted
+  candidates. Redaction covers literal, percent-encoded and standard/urlsafe
+  base64 forms; other re-encodings are not covered. Non-empty declared
+  credentials shorter than eight characters are refused by variable name.
+  Explicitly relative CLI binary paths resolve against the caller's directory
+  before the CLI enters its empty working directory.
+
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

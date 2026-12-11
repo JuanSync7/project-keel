@@ -45,7 +45,7 @@ The report follows `config/evals/eval-report.schema.json`.
   one, so a missing report after exit 2 is that refusal; the message names the
   key.
 - `reasons` says why, from a closed list: `below-threshold`, `case-error`,
-  `stale-recording`, `backend-absent`, `cap-exceeded`, `refused`, `incomplete`.
+  `stale-recording`, `backend-absent`, `cap-exceeded`, `refused`, `incomplete`, `case-unjudged`.
 - `suites[].cases[]` gives each case's `outcome` and a one-line `detail`.
 
 A `stale` outcome means the code now sends a different prompt than the one the
@@ -116,11 +116,17 @@ A live run deletes `<evals.report_dir>/live-candidates/` and then writes one
 candidate line per answered case to
 `<evals.report_dir>/live-candidates/<suite>.jsonl`, with the model's reply in
 `recorded.response`, so a promoted line replays as the model answered. It
-never edits the dataset. A case detail in the report has the value of each variable
-`models.credential_env` lists for the model replaced by `<hidden>`, in the
-reply the scorer quotes as in an exception (`models.redact`); a candidate line
-holds the model's reply with those values replaced and nothing else removed,
-so read it before you share it.
+never edits the dataset. `models.redact` replaces each declared credential's
+literal, percent-encoded (`urllib.parse.quote` with `safe=""`), and standard/urlsafe
+base64 UTF-8 forms in case details and candidate replies. Other re-encodings
+and split copies are not covered. A declared non-empty credential shorter than
+eight characters is a config refusal naming its variable.
+
+A reply redacted by an adapter or the harness is not scored. Its outcome is
+`unjudged`, its detail is `unjudged: reply contained a credential`, and its
+scored response hash is null. The suite fails with `case-unjudged` regardless
+of the threshold. The candidate retains the redacted reply; review it before
+promotion because replay cannot recover the original answer from redacted text.
 
 ## Promoting a live answer
 
@@ -134,6 +140,6 @@ so read it before you share it.
 | Code | Meaning |
 |------|---------|
 | 0 | Every suite passed |
-| 1 | A suite failed: `below-threshold`, `case-error` or `stale-recording` |
+| 1 | A suite failed: `below-threshold`, `case-error`, `stale-recording` or `case-unjudged` |
 | 2 | Refused: bad config, a malformed or empty dataset, the call cap, a null or unknown model, a `evals.report_dir` git does not ignore, or a git command that ran and failed |
 | 11 | The live backend is absent (live only): `BACKEND_ABSENT` |
