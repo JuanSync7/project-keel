@@ -69,7 +69,11 @@ before the baseline gate and any model call. An execute run raises it as well
 when the retrieval finds no node at all, which `[]` from a checkout with no
 corpus, or from a corpus with no node for the rule query, means; so no model is
 asked for edits with an empty rules section. A dry run calls no model, so it
-goes on and its preview shows the empty section. `scripts/doc_review.py` ends a
+goes on and its preview shows the empty section. Only a node whose normalised
+path is `docs/guides/doc-style.md` is a rule; a hit from any other path,
+a document that merely shares the file name included, is dropped, and a
+retrieval whose hits include none of the guide raises `RulesRefused` in a dry
+run and an execute run alike. `scripts/doc_review.py` ends a
 run that raises it with exit 2 through `report`, and so does
 `scripts/hooks/on_stop_doc_review.py` with `--execute`; the hook's dry run
 writes the same line to stderr and exits 0, since it never blocks the event.

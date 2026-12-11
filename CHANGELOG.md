@@ -1224,6 +1224,7 @@ version rather than a bare commit:
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
 - `runtimes.FileCheckpointer` refuses a run key with a character outside `A-Za-z0-9._-` (or an empty one) with a `ValueError` that says what to pass. It used to rewrite each such character to `_`, so the keys `a b` and `a_b` shared one snapshot file: saving one overwrote the other and clearing one removed both. A project that passes its own `run_key` with another character renames it; the agents' own keys are inside the alphabet.
+- The doc reviewer sends the model only the style guide's own corpus nodes as its rules. A node counts only when its normalised path is `docs/guides/doc-style.md`; before, a hit whose path merely ended in `doc-style.md` passed, and when no hit came from the guide every hit became a rule, so an unrelated or planted document was the authority the model applied. A retrieval with hits but none from the guide now raises `RulesRefused`, in a dry run and an execute run alike, before the baseline gate and any model call.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
