@@ -1059,8 +1059,9 @@ the letters A to Z are taken; `make test` runs them.
 - `tests/integration/test_assertion_quality_gate.py` reads every test function
   under config/project.json `test_quality.assertions.roots` through
   `tests/assertion_quality.py` and reports its file, line and function.
-  It fails a test with no assertion, any tautology in its body or a reachable
-  helper, or a handler in its body that only passes, continues or holds `...`.
+  It fails a test with no assertion, a tautology of a form the expression judge
+  below recognises in its body or a reachable helper, or a handler in its body
+  that only passes, continues or holds `...`.
   A real assertion elsewhere never cancels a tautology.
   The expression judge detects truthy literals, non-empty collection literals,
   boolean expressions decided true by a constant operand, and truthy constant
@@ -1071,12 +1072,20 @@ the letters A to Z are taken; `make test` runs them.
   repetitions; unsupported, invalid or over-bound operations stay unknown.
   Known false expressions remain real failing checks.
   Structurally identical adjacent operands, neither containing a call, decide a
-  comparison: `==`, `is`, `<=` and `>=` make it true, and `!=`, `is not`, `<`
-  and `>` make it false and end a chain.
+  pair: `==`, `is`, `<=` and `>=` make it true, and `!=`, `is not`, `<` and
+  `>` make it false. A chain is true only when every pair is true and false when
+  any pair is false, so `x == y == y` stays a real check.
+  The judge reads a value as equal to itself, so `x == x` and `not (x != x)`
+  are tautologies although a float NaN fails them; a test of NaN asserts
+  `math.isnan(x)`.
   Boolean operations and `not` fold over that truth as they fold over constants,
   so `x == x and y == y`, `(x == x) or flag` and `not (x != x)` are tautologies
   and `flag and x == x` and `x != x` stay real checks.
   Membership (`in`) is not reflexive.
+  The judge is a recogniser of the vacuous forms listed above, not a proof that
+  an assertion can fail: an expression it cannot decide counts as a real
+  assertion, among them a walrus, `all()` or `any()` over a generator, `x in [x]`
+  and `x or not x`. They are queued, not built.
   An assertion is an `assert`, a `pytest.fail` call, a call of a method named
   `assert_*`, or `assert<Upper...>` / `fail` on a receiver of a
   `unittest.TestCase` subclass (including aliases and local inheritance).
