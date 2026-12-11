@@ -56,7 +56,7 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 MANIFEST = os.path.join("config", "project.json")
 # The runner `make run` calls and the test that needs a composition root: the
@@ -416,7 +416,9 @@ def main(argv=None):
         )
     if out != text:
         try:
-            destination = confined_path(root, os.path.join(root, MANIFEST))
+            destination = confined_entry(
+                root, os.path.join(root, MANIFEST), refuse_link=True
+            )
         except PathEscape as exc:
             return report(
                 ExitCode.USAGE,

@@ -189,7 +189,7 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
         )
     try:
         policy = expiring_tier.load_policy(root)
-        path = git_tree.confined_path(root, policy.baseline)
+        path = git_tree.confined_entry(root, policy.baseline, refuse_link=True)
         old = expiring_tier.read_baseline(root, os.path.relpath(path, root))
     except git_tree.PathEscape as exc:
         return report(

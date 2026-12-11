@@ -312,7 +312,7 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     manifest.write_text(text, encoding="utf-8")
     if case in ("unsettlable", "escape"):
         monkeypatch.setattr(dna, "head_manifest", lambda _root: {})
-        # A manifest settle can change, so the escape case reaches confined_path.
+        # A manifest settle can change, so the escape case reaches confined_entry.
         manifest.write_text(
             json.dumps(
                 {
@@ -332,7 +332,7 @@ def test_a_refusal_names_the_finish_command_under_an_update(
             raise dna.PathEscape("escapes")
 
         monkeypatch.setattr(
-            dna, "settle" if case == "unsettlable" else "confined_path", refuse
+            dna, "settle" if case == "unsettlable" else "confined_entry", refuse
         )
     if case == "git":
 

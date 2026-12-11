@@ -58,7 +58,7 @@ from corpus_level import (  # noqa: E402
     split_frontmatter,
 )
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.
@@ -766,7 +766,7 @@ def main(argv=None) -> int:
     out = args.out if os.path.isabs(args.out) else os.path.join(args.root, args.out)
     try:
         boundary = os.path.dirname(out) if os.path.isabs(args.out) else args.root
-        out = confined_path(boundary, out)
+        out = confined_entry(boundary, out, refuse_link=True)
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,

@@ -3,7 +3,7 @@
 title: Rebuild index job
 kind: script
 layer: n/a
-summary: Deterministic scheduled job — regenerates a doc index. No LLM. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time. The index is published through scripts/atomic_write.py, so a failed write leaves the earlier file whole.
+summary: Deterministic scheduled job — regenerates a doc index. No LLM. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal parent links are allowed and a link as the output itself is refused (USAGE); checks judge paths at call time. The index is published through scripts/atomic_write.py, so a failed write leaves the earlier file whole.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -22,7 +22,7 @@ import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 
 def _title_of(md_path: str) -> str:
@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
             boundary = (
                 os.path.dirname(args.out) if os.path.isabs(args.out) else args.root
             )
-            out = confined_path(boundary, args.out)
+            out = confined_entry(boundary, args.out, refuse_link=True)
         except PathEscape as exc:
             return report(
                 ExitCode.USAGE,

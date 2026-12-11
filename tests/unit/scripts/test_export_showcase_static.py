@@ -183,16 +183,16 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
     link.symlink_to(real, target_is_directory=True)
     sentinel = outside / "overview.json"
     sentinel.write_bytes(b"external sentinel")
-    original = export.confined_path
+    original = export.confined_entry
 
-    def checked(boundary, path):
-        result = original(boundary, path)
+    def checked(boundary, path, **kwargs):
+        result = original(boundary, path, **kwargs)
         if path.endswith("llms-full.txt"):
             link.unlink()
             link.symlink_to(outside, target_is_directory=True)
         return result
 
-    monkeypatch.setattr(export, "confined_path", checked)
+    monkeypatch.setattr(export, "confined_entry", checked)
     assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) == ExitCode.OK
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / "overview.json").is_file()

@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import config_loader  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -91,7 +91,7 @@ def main(argv=None) -> int:
     boundary = out_dir if os.path.isabs(args.out_dir) else args.root
     try:
         outputs = [
-            confined_path(boundary, os.path.join(out_dir, name))
+            confined_entry(boundary, os.path.join(out_dir, name), refuse_link=True)
             for name in ("llms.txt", "llms-full.txt")
         ]
     except PathEscape as exc:

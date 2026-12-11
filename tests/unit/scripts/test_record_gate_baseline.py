@@ -345,7 +345,8 @@ def test_a_baseline_that_is_a_link_to_a_file_of_the_project_is_refused_not_writt
 ):
     root = _project(tmp_path)
     kept = root / "kept.json"
-    kept.write_bytes(b"a file of the project that a link names")
+    kept.write_text(rgb.render({"checks": _record(), "commit": "old"}))
+    before = kept.read_bytes()
     (root / _BASELINE).symlink_to("../kept.json")
     calls = []
 
@@ -354,6 +355,6 @@ def test_a_baseline_that_is_a_link_to_a_file_of_the_project_is_refused_not_writt
         return _runner(_record([_A]))(*args)
 
     code = _main(root, run)
-    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert kept.read_bytes() == before
     assert code == ExitCode.CONFIG
     assert calls == []
