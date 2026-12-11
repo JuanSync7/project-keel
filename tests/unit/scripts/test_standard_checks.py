@@ -282,3 +282,19 @@ def test_a_finding_still_fails_the_run_beside_an_unreadable_folder(tmp_path, cap
         hidden.chmod(mode)
     assert code == ExitCode.FAILED, (out, err)
     assert "does not bind" in out and "lib/secret" in out, out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '__all__ = ["f"]\ndef f():\n    __all__ = ["x"]\n    return __all__\n',
+        '__all__ = ["f"]\ndef f(): pass\nclass K:\n    __all__ = ["y"]\n',
+    ],
+)
+def test_a_local_all_is_not_the_modules_all(text):
+    assert sc.judge_init(text) == []
+
+
+def test_a_local_all_alone_leaves_the_module_with_no_all():
+    messages = [m for _, m in sc.judge_init("def f():\n    __all__ = ['x']\n")]
+    assert any("defines no __all__" in m for m in messages), messages

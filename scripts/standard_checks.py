@@ -3,7 +3,7 @@
 title: standard_checks — vault code standards that run on any repository
 kind: script
 layer: n/a
-summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a method call or item assignment), a name listed twice, and a listed name the module does not bind (a def, class, import, assignment, loop or with target, or a submodule file or folder beside it; a star import leaves a name it cannot prove unbound a finding of its own). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
+summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a method call or item assignment; only a store at module scope counts, so an `__all__` local to a function or class is not the module's), a name listed twice, and a listed name the module does not bind (a def, class, import, assignment, loop or with target, or a submodule file or folder beside it; a star import leaves a name it cannot prove unbound a finding of its own). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
 effect: read-only
 """
 
@@ -106,6 +106,31 @@ def _is_all(node):
     return isinstance(node, ast.Name) and node.id == "__all__"
 
 
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+
+
+def _walk(node, *, into_scopes):
+    """Every node under *node*. A def, class or lambda is skipped whole when
+    *into_scopes* is False, so only module-scope nodes come out; when True it is
+    entered unless it binds its own `__all__`, which is then not the module's."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, _SCOPES) and not (
+            into_scopes and not _binds_locally(child)
+        ):
+            continue
+        yield child
+        yield from _walk(child, into_scopes=into_scopes)
+
+
+def _binds_locally(scope):
+    """True when *scope* stores `__all__` as its own name and does not declare
+    it `global`, so a store or a method call there never reaches the module."""
+    own = list(_walk(scope, into_scopes=False))
+    declared = any(isinstance(n, ast.Global) and "__all__" in n.names for n in own)
+    stored = any(_is_all(n) and isinstance(n.ctx, (ast.Store, ast.Del)) for n in own)
+    return stored and not declared
+
+
 def _literal_defs(tree):
     """The top-level plain or annotated assignments whose target is __all__."""
     return [
@@ -129,7 +154,7 @@ def judge_init(source, package_dir=None):
     tree = ast.parse(source)
     stores = [
         n
-        for n in ast.walk(tree)
+        for n in _walk(tree, into_scopes=False)
         if _is_all(n) and isinstance(n.ctx, (ast.Store, ast.Del))
     ]
     changes = [
