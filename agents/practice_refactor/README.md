@@ -50,8 +50,10 @@ run resumes only for the request that made it: its root, practice, a digest of
 the practice's `config/practices.json` definition as resolved at the start
 (`practice definition`), `gate`, `max_nodes` and `execute` are recorded with the
 snapshot, and a resume under
-another raises `runtimes.ResumeRefused` naming the field, before any step, with
-the snapshot kept; `scripts/refactor_practice.py` ends it with exit 2 through
+another is refused, naming the field, before any step, with the snapshot kept:
+a changed root, `gate` or `execute` raises `models.RunNotApproved` (the flag
+check below runs first), and a changed practice, practice definition or
+`max_nodes` raises `runtimes.ResumeRefused`; `scripts/refactor_practice.py` ends it with exit 2 through
 `report`. `tests/integration/test_practice_refactor.py` holds the case.
 The registry is read through `scripts/config_loader.py` under the requested
 root. Only a found row or a valid registry with no matching row (`None`) can
