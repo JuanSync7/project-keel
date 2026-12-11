@@ -296,3 +296,32 @@ def test_a_level_rewritten_inside_one_timestamp_tick_is_read_again(
     )
     r = client.get("/api/search?q=pubguide&limit=50")
     assert not _names_guide(r.text)
+
+
+def test_a_reading_walks_the_tree_once_for_every_node_asked_inside_it(
+    tmp_path, monkeypatch
+):
+    """The static export asks for every node in turn; a walk of the tree per
+    node is quadratic, so one `reading` shares the walk (and the bytes read)
+    between the accessors called inside it, and an accessor called outside
+    one opens its own."""
+    from backend.showcase import load_showcase
+    from scripts import corpus_level
+
+    root = _project(tmp_path)
+    sc = load_showcase(str(root), served_visibilities={"public", "internal"})
+    walks = []
+    real = corpus_level.sorted_tree
+
+    def counted(*args, **kwargs):
+        walks.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(corpus_level, "sorted_tree", counted)
+    ids = [GUIDE_ID, SECTION_ID, "anchor"]
+    with sc.reading():
+        assert all(sc.node(i) is not None for i in ids)
+    assert len(walks) == 1
+    walks.clear()
+    assert all(sc.node(i) is not None for i in ids)
+    assert len(walks) == len(ids)
