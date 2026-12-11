@@ -222,7 +222,10 @@ class _Discovery:
         before = expression.lineno if before is None else before
         found = []
         for target, value, ifs in assignments:
-            if target.lineno >= before:
+            # A multiline RHS still reads the old binding: Python binds the
+            # target only after evaluating the entire expression.
+            end = getattr(value, "end_lineno", None) or value.lineno
+            if max(target.lineno, end) >= before:
                 continue
             if _dotted(target) == spelling:
                 found.append((key, value, None, target, ifs))

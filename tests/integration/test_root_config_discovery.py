@@ -51,6 +51,28 @@ def test_root_without_config_read_is_not_derived(tmp_path):
     assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == set()
 
 
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "    root = os.path.abspath(\n        root\n    )\n",
+        "    root, other = (\n        root, 1\n    )\n",
+    ],
+)
+def test_a_multiline_assignment_reads_its_parameter_before_binding_its_target(
+    tmp_path, assignment
+):
+    import root_config_cli
+
+    _script(
+        tmp_path,
+        _DECLARATION
+        + "import os\ndef load(root):\n"
+        + assignment
+        + "    config_loader.read(root)\nload(args.root)\n",
+    )
+    assert root_config_cli.derive_scripts(tmp_path, ["scripts/"]) == {"cli.py"}
+
+
 def _cli_module_tree(tmp_path):
     """The real CLI test module over synthetic listed scripts and a manifest."""
     source = _ROOT / "tests/integration/test_exit_codes_cli.py"

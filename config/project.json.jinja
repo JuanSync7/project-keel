@@ -669,6 +669,10 @@
     },
     "root_config": {
       "excused": {
+        "agents/doc_reviewer/_brain.py:review": {
+          "reason": "The resumed-guide check calls the callback returned by _withhold(root), a call on a result outside the discovery grammar. _withhold reads the normalized review root before returning the per-path visibility predicate.",
+          "sites": 1
+        },
         "agents/doc_reviewer/_brain.py:_plan": {
           "reason": "Its root arrives in the runtime's state dictionary, which the agent's review() fills from the root its caller parsed (scripts/doc_review.py passes the --root it parsed through corpus_level.checkout), so no static reading can follow the model step's lambda to the loader.",
           "sites": 1
