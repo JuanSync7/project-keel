@@ -2,7 +2,7 @@
 title: Test helper — discover scripts whose parsed checkout reaches the config loader
 kind: tests
 layer: n/a
-summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read. A name that may hold the parsed root is judged only when assigned once, assigned the parsed root and then a fallback inside `if name is None:` or `if not name:`, or built as `parsed or fallback`; any other second assignment is refused with both lines. A loader root it cannot resolve fails with file and line: an expression it does not model, an expanded call to a helper, a reader helper called from a class, lambda or nested def when no other path reads the root, and a binding by augmented assignment, loop, with or walrus. A reader helper called from a class, lambda or nested def is refused even when another path reads the root, unless config tests.root_config.excused names its scope with a reason; a stale or blank excuse fails. Coverage comparisons refuse missing, stale and empty cases.
+summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read. A name that may hold the parsed root is judged only when assigned once, assigned the parsed root and then a fallback inside `if name is None:` or `if not name:`, or built as `parsed or fallback`; any other second assignment is refused with both lines. A loader root it cannot resolve fails with file and line: an expression it does not model, an expanded call to a helper, a reader helper called from a class, lambda or nested def when no other path reads the root, and a binding by augmented assignment, loop, with or walrus. A reader helper called from a class, lambda or nested def is refused even when another path reads the root, unless config tests.root_config.excused names its scope with a non-blank reason and exact positive integer sites count; a stale or miscounted excuse fails. Calls on call results, calls through lambda bindings and calls to functions returning a lambda or nested def are refused without requiring a known reader behind them. Coverage comparisons refuse missing, stale and empty cases.
 """
 
 import ast
@@ -152,6 +152,8 @@ class _Discovery:
         self.edges = {}
         self.readers = set()
         self.unfollowed = []
+        self.unfollowable = []
+        self.refused = {}
         self.destinations = {"root"}
 
     def scope(self, key):
@@ -316,6 +318,46 @@ class _Discovery:
             return key[0], spelling
         return None
 
+    def callable_outside_grammar(self, key, expression, seen=frozenset()):
+        """Whether a binding names a lambda or a function returning a callable."""
+        if isinstance(expression, ast.Lambda):
+            return True
+        token = (key, _dotted(expression))
+        if not token[1] or token in seen:
+            return False
+        bindings = self.binding(key, expression)
+        if bindings is not None:
+            return any(
+                index is None
+                and self.callable_outside_grammar(owner, value, seen | {token})
+                for owner, value, index, _target, _ifs in bindings
+            )
+        target = self.symbol(key, expression)
+        if target is None or target == _LOADER:
+            return False
+        nodes = self.scope(target)[3]
+        inner = {
+            node.name
+            for node in nodes
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        }
+        return any(
+            isinstance(node, ast.Return)
+            and (
+                isinstance(node.value, ast.Lambda)
+                or isinstance(node.value, ast.Name)
+                and node.value.id in inner
+            )
+            for node in nodes
+        )
+
+    def judge_callable(self, key, call):
+        if isinstance(call.func, ast.Call) or (
+            isinstance(call.func, ast.Name)
+            and self.callable_outside_grammar(key, call.func)
+        ):
+            self.unfollowable.append((key, call))
+
     def graph(self, key):
         if key in self.edges:
             return
@@ -330,6 +372,7 @@ class _Discovery:
                 for child in ast.walk(node):
                     if not isinstance(child, ast.Call):
                         continue
+                    self.judge_callable(key, child)
                     callee = self.symbol(key, child.func)
                     if callee == _LOADER:
                         raise AssertionError(
@@ -345,6 +388,7 @@ class _Discovery:
                         )
             if not isinstance(node, ast.Call):
                 continue
+            self.judge_callable(key, node)
             target = self.symbol(key, node.func)
             if target is None:
                 continue
@@ -577,6 +621,9 @@ class _Discovery:
             if key not in reachable:
                 reachable.add(key)
                 pending.extend(target for _call, target in self.edges.get(key, ()))
+        for key, call in self.unfollowable:
+            if key in reachable:
+                self.refuse(key, call, "unfollowable callable syntax")
         for key, call, callee, kind in self.unfollowed:
             # Names in a class, lambda or nested def are not this scope's, so
             # only literal arguments are judged here, as the callee reads them.
@@ -588,19 +635,23 @@ class _Discovery:
                     or self.reads_root(callee, self.parameters(key, call, callee, {}))
                 )
             ):
-                site = _site(key)
-                if site in self.excused:
-                    self.used[site] = self.excused[site]
-                    continue
-                raise AssertionError(
-                    "%s:%d: cannot resolve config loader root in %s: the call "
-                    "reaches a function that reads config, and the walk cannot "
-                    "tell which root it is given; rewrite it as a plain call, "
-                    "or, when the root arrives at run time, declare %r in "
-                    "config/project.json tests.root_config.excused with a reason"
-                    % (key[0], call.lineno, kind, site)
-                )
+                self.refuse(key, call, kind)
         return found
+
+    def refuse(self, key, call, kind):
+        site = _site(key)
+        if site in self.excused:
+            self.used[site] = self.excused[site]
+            # One AST call can be encountered from several script entries or
+            # refused by both rules; the excuse counts source sites once.
+            self.refused.setdefault(site, set()).add((call.lineno, call.col_offset))
+            return
+        raise AssertionError(
+            "%s:%d: cannot resolve config loader root in %s; rewrite it as a "
+            "plain call, or, when the root arrives at run time, declare %r in "
+            "config/project.json tests.root_config.excused with reason and sites"
+            % (key[0], call.lineno, kind, site)
+        )
 
 
 def derive(root, search_roots, excused=None):
@@ -610,26 +661,40 @@ def derive(root, search_roots, excused=None):
     aliases/re-exports, positional/keyword helper parameters, argparse namespaces,
     tuple unpacking, boolean defaults, path normalization and corpus checkout.
     A loader argument outside those forms is an error with file and line.
-    *excused* maps a site, `<file>:<function or <module>>`, to the reason its
-    unfollowable reader call is accepted; an entry with a blank reason or one
-    that excuses no refused call is an error naming it.
+    *excused* maps a scope, `<file>:<function or <module>>`, to an object with
+    its reason and exact sites count. A stale, blank or miscounted excuse fails.
     """
     excused = {} if excused is None else excused
-    for site, reason in excused.items():
-        assert isinstance(reason, str) and reason.strip(), (
-            "%s: excuse needs a reason" % site
-        )
+    for site, entry in excused.items():
+        assert (
+            isinstance(entry, dict)
+            and isinstance(entry.get("reason"), str)
+            and entry["reason"].strip()
+        ), "%s: excuse needs a reason" % site
+        assert (
+            set(entry) == {"reason", "sites"}
+            and type(entry["sites"]) is int
+            and entry["sites"] > 0
+        ), "%s: excuse needs a positive integer sites count" % site
     discovery = _Discovery(root, search_roots, excused)
     scripts = {
         relative
         for relative in st.python_files(Path(root) / "scripts")
         if discovery.script("scripts/" + relative)
     }
-    stale = sorted(set(excused) - set(discovery.used))
-    assert not stale, "\n".join(
-        "%s: stale excuse, no call it could excuse is refused there; delete the "
-        "entry from config/project.json tests.root_config.excused" % site
-        for site in stale
+    assert all(
+        len(discovery.refused.get(site, ())) == entry["sites"]
+        for site, entry in excused.items()
+    ), "\n".join(
+        "%s: %sexcuse count mismatch: found %d, excused %d"
+        % (
+            site,
+            "stale " if not discovery.refused.get(site) else "",
+            len(discovery.refused.get(site, ())),
+            entry["sites"],
+        )
+        for site, entry in excused.items()
+        if len(discovery.refused.get(site, ())) != entry["sites"]
     )
     return Derivation(scripts, dict(discovery.used))
 
