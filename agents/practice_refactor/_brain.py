@@ -14,7 +14,13 @@ import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from models import ModelBackend, ModelMeter, approve_resume, get_model
+from models import (
+    ModelBackend,
+    ModelMeter,
+    approve_resume,
+    approve_same_flags,
+    get_model,
+)
 from runtimes import (
     END,
     MODEL_CALL,
@@ -492,7 +498,9 @@ def refactor(
     ValueError: every model call goes through one ``models.CountedModel`` of
     that count, so the call past it raises ``models.CallCapReached``. A saved
     run is resumed only on the same model and with no more chunks left than
-    that count; otherwise ``models.RunNotApproved`` is raised before any step.
+    that count. Every resume also compares root (by resolved path), gate and
+    execute with this call; a changed or unrecorded field raises
+    ``models.RunNotApproved`` before any step, naming the checkpoint to discard.
 
     ``root`` or ``corpus`` names the checkout refactored, never both
     (scripts/corpus_level.py checkout): ``root`` is the checkout (``None`` =
@@ -527,8 +535,19 @@ def refactor(
         kwargs["run_key"] = run_key
         saved = checkpointer.load(run_key)
         if saved is not None:  # a prior run crashed -> resume
+            left = dict(saved["state"])
+            if isinstance(left.get("root"), str) and left["root"]:
+                left["root"] = os.path.realpath(left["root"])
+            approve_same_flags(
+                where=checkpointer.where(run_key),
+                saved=left,
+                asked={
+                    "root": os.path.realpath(root),
+                    "gate": gate,
+                    "execute": execute,
+                },
+            )
             if execute:
-                left = saved["state"]
                 approve_resume(
                     where=checkpointer.where(run_key),
                     saved_model=left.get("model"),
