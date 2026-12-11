@@ -267,8 +267,13 @@ class _Pair(object):
         self.snap, self.answers, self.tag = snap, answers, tag
         self.tools, self.lock = tools, lock
         self.boundary = boundary
-        self.dest = confined_path(boundary, os.path.join(run, "%s-%s" % (name, path)))
-        self.log = confined_path(boundary, self.dest + ".log")
+        # The entries this run opens, appends to or removes, not what a link
+        # there reaches: a link planted in the run would otherwise lead a
+        # passing run to remove, or a log to be written into, another project.
+        self.dest = confined_entry(
+            boundary, os.path.join(run, "%s-%s" % (name, path)), refuse_link=True
+        )
+        self.log = confined_entry(boundary, self.dest + ".log", refuse_link=True)
         self.step = None
 
     def _call(self, tool, step, args, cwd):
@@ -333,7 +338,9 @@ class _Pair(object):
         )
         if not ok:
             return False
-        unmerged = confined_path(self.boundary, self.dest + ".unmerged")
+        unmerged = confined_entry(
+            self.boundary, self.dest + ".unmerged", refuse_link=True
+        )
         with open(unmerged, "w", encoding="utf-8"):
             pass
         status, _ = self.tools.git(["ls-files", "-u", "-z"], self.dest, unmerged)
@@ -568,7 +575,12 @@ def main(argv=None, runner=None):
             confined_path(scratch, os.path.join(run, name))
         outputs = {}
         for name in chosen:
-            outputs[name] = confined_path(scratch, os.path.join(run, "%s.yml" % name))
+            # The entry the run writes, kept as spelled: the previous run
+            # directory is removed below, so a destination saved as what a link
+            # there reaches would be written after the link is gone.
+            outputs[name] = confined_entry(
+                scratch, os.path.join(run, "%s.yml" % name), refuse_link=True
+            )
             for path in paths:
                 dest = os.path.join(run, "%s-%s" % (name, path))
                 for target in (dest, dest + ".log", dest + ".unmerged"):
@@ -616,14 +628,23 @@ def main(argv=None, runner=None):
         _say(lock, "not rendered: %s (%s)" % (item["item"], item["reason"]))
 
     pairs = []
-    for name in chosen:
-        answers = outputs[name]
-        # JSON is YAML, so copier reads the answers with no YAML writer here.
-        with open(answers, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(sets[name], sort_keys=True) + "\n")
-        pairs.extend(
-            _Pair(name, path, run, snap, answers, tag, tools, lock, scratch)
-            for path in paths
+    try:
+        for name in chosen:
+            answers = outputs[name]
+            # JSON is YAML, so copier reads the answers with no YAML writer here.
+            with open(answers, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps(sets[name], sort_keys=True) + "\n")
+            pairs.extend(
+                _Pair(name, path, run, snap, answers, tag, tools, lock, scratch)
+                for path in paths
+            )
+    except PathEscape as exc:
+        return report(
+            ExitCode.CONFIG,
+            "a canary run path is a link or escapes its scratch root",
+            config_loader.shown(str(exc), bare=True),
+            "remove the link from the run directory, or keep run entries inside "
+            "canary.scratch_root",
         )
     with concurrent.futures.ThreadPoolExecutor(max_workers=settings["workers"]) as pool:
         futures = [pool.submit(pair) for pair in pairs]
