@@ -1430,6 +1430,15 @@ version rather than a bare commit:
   `@tailwindcss/typography`, and it parses the project's own stylesheets.
   `docs/guides/deterministic-checks.md` section 16 says how to accept a risk.
 
+- BREAKING: `build_aad_router` requires `auth_dependency` with
+  `auth_kind="api_key"` or `auth_kind="bearer"`; passing either kind alone
+  raises `ValueError`. Supply a FastAPI dependency that enforces the declared
+  authentication; Keel supplies no credential checker. The router runs it
+  through `Depends` before `/ask` calls the surface. `auth_kind="none"`
+  refuses a dependency, and unsupported kinds raise `ValueError`.
+  The default `none` without a dependency keeps `/ask` public for development;
+  the descriptor and health endpoints remain public.
+
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
