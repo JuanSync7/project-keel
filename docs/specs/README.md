@@ -57,11 +57,11 @@ A requirement is a heading whose first word is an id:
   `REQ-SELF-` both listed, `REQ-SELF-0001` is read under `REQ-SELF-` only.
 - **The title** is the rest of the heading: what the requirement covers, in one line.
 - **A section ends at the next heading of the same or a higher level.** A
-  heading is a line of `#` marks (up to three spaces of indent, text or none:
-  `##` alone counts) or a paragraph with `===` or `---` directly under it.
-  A line of `---` or `===` under a blank line, a heading, a quote, a list item
-  (or a line that continues one), a table row, indented code or a link
-  reference definition is a rule or plain text, so it ends nothing.
+  heading is an ATX heading: a line of `#` marks (up to three spaces of indent,
+  text or none: `##` alone counts). A heading written as text with `===` or
+  `---` under it is not read, and neither is a line of only `=` or `-` directly
+  under a text line: it is refused (below), so write a thematic break with a
+  blank line before it.
 - **A field** is a line `- EARS: <text>`, `- Status: <word>` or
   `- Rationale: <text>` at the left margin, below its requirement's heading and
   above the next heading of the same or a higher level. A requirement has
@@ -115,8 +115,12 @@ that lacks a field:
   id anywhere but its first word (`## Requirement REQ-0001`, `## 3. REQ-0001`),
   or wraps it in Markdown (`## **REQ-0001**`, `` ## `REQ-0001` ``,
   `## [REQ-0001]`). A heading that opens with an id of its own may name others.
-- **An id on a heading of another form.** A heading indented by one to three
-  spaces, or written as a line of text with `===` or `---` under it.
+- **An id on an indented heading.** A heading indented by one to three spaces.
+- **A line that could underline text.** A line of only `=` or only `-`, with up
+  to three spaces of indent, directly under a non-blank line of a `kind: spec`
+  document (outside a fence, and not the frontmatter's closing rule). The message
+  names the line; write the heading as `## Title`, or put a blank line before a
+  thematic break. A table delimiter row holds `|`, so it is not such a line.
 - **A criterion written as any other list item.** A list item that opens with
   `AC-` and is not exactly `- AC-<n>: <text>` at the left margin: an indented
   one, `*` or `+`, two spaces or a tab after the `-`, `1. AC-1:`,
