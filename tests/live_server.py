@@ -26,6 +26,7 @@ if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
 import config_loader  # noqa: E402
+import git_tree  # noqa: E402
 from scripts.child_env import build_child_env  # noqa: E402
 
 __all__ = [
@@ -167,6 +168,14 @@ def load_apps_config(root):
                 "%s: `%s.dir` must be a relative path below the project root, "
                 "with no `..`" % (_MANIFEST, key)
             )
+        try:
+            git_tree.confined_path(str(root), directory)
+        except git_tree.PathEscape:
+            raise LiveServerError(
+                "%s: `%s.dir` must be a relative path below the project root, "
+                "with no `..`; %r resolves outside the project root"
+                % (_MANIFEST, key, directory)
+            ) from None
         if not isinstance(entry.get("app"), str) or not _APP_IMPORT.match(entry["app"]):
             raise LiveServerError(
                 "%s: `%s.app` must be `module:attribute`" % (_MANIFEST, key)

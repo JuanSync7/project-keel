@@ -1548,6 +1548,29 @@ def test_every_app_kind_the_config_allows_has_one_deriver():
     )
 
 
+def test_a_dir_that_resolves_outside_the_project_is_red(tmp_path):
+    # A relative spelling with no `..` can still lead out through a link: the
+    # confinement is judged on the resolved path, not on how it is written.
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(tmp_path, {"second": _ENTRY}, {})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "app.py").write_text(_APP_FASTAPI, encoding="utf-8")
+    (root / "second").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(GateError) as caught:
+        derive_endpoints(root, "second")
+    message = str(caught.value)
+    assert "`e2e.apps.second.dir`" in message, message
+    assert "outside the project root" in message, message
+
+
+def test_a_dir_that_is_a_link_inside_the_project_is_derived(tmp_path):
+    optional_deps.importorskip("fastapi", extra="transport")
+    root = _app_root(tmp_path, {"second": _ENTRY}, {"real/app.py": _APP_FASTAPI})
+    (root / "second").symlink_to(root / "real", target_is_directory=True)
+    assert derive_endpoints(root, "second") == {"second GET /one", "second POST /two"}
+
+
 def test_a_marker_naming_an_undeclared_app_is_red(tmp_path, collect_rule):
     root = _app_root(
         tmp_path,
