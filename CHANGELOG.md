@@ -1224,6 +1224,7 @@ version rather than a bare commit:
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
 - A failed git call is no longer read as "no git repository". The freshness judge (`review_docs.py --strict`), the restamp job, the update finisher and the project interpreter launcher now tell a repository git cannot read (a corrupt index, a directory git refuses as unsafe, a malformed config) from a directory in no repository: the first ends exit 2 naming git's message, where the judge used to print "freshness unverified" and exit 0. A directory in no repository behaves as before.
+- A bare repository, an object store git cannot read and a failing git inside `make audit-project` are no longer read as "no repository" or an unborn HEAD. `git_tree.head_commit` is None only for a HEAD that names a branch that does not exist, so strict freshness and `restamp_docs.py` no longer treat every committed document as modified over history they could not read; a bare repository is refused with a message instead of passing as "freshness unverified"; and `audit_project.py` exits 2 naming the directory when git fails where the project is in a repository, instead of listing freshness as not checked and exiting 0.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
