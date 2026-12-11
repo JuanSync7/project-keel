@@ -65,7 +65,42 @@ def test_a_clean_run_returns_the_stripped_answer_and_the_command_is_headless(
     _limits(monkeypatch)
     cli = _cli(tmp_path, "print('  ' + json.dumps(args) + ' ')")
     answer = get_model("claude-code-headless", model="m1", binary=cli).run("q")
-    assert json.loads(answer) == ["-p", "q", "--model", "m1"]
+    assert json.loads(answer)[:4] == ["-p", "q", "--model", "m1"]
+
+
+def _argv(tmp_path, monkeypatch):
+    _limits(monkeypatch)
+    cli = _cli(tmp_path, "print(json.dumps(args))")
+    return json.loads(get_model("claude-code-headless", binary=cli).run("q"))
+
+
+def test_the_cli_is_text_only_by_construction(monkeypatch, tmp_path):
+    """The model may not read, write or run anything because the invocation
+    says so, not because of whatever settings the CLI finds on the host."""
+    argv = _argv(tmp_path, monkeypatch)
+    assert argv[argv.index("--tools") + 1] == ""  # no built-in tool at all
+    assert argv[argv.index("--permission-prompts") + 1] == "none"
+    for flag in (
+        "--restricted",  # ignores user, project and local settings files
+        "--safe-mode",  # no hooks, plugins, skills or CLAUDE.md
+        "--strict-mcp-config",  # no MCP server, none configured with it
+        "--no-session-persistence",
+    ):
+        assert flag in argv
+
+
+def test_the_cli_runs_in_an_empty_directory_that_is_removed_after(
+    monkeypatch, tmp_path
+):
+    _limits(monkeypatch)
+    cli = _cli(
+        tmp_path,
+        "print(json.dumps([os.getcwd(), os.listdir(os.getcwd())]))",
+    )
+    where, listing = json.loads(get_model("claude-code-headless", binary=cli).run("q"))
+    assert listing == []
+    assert Path(where) != Path.cwd() and Path(where) != _ROOT
+    assert not Path(where).exists()
 
 
 def test_the_cli_child_gets_the_allowlist_plus_this_adapters_credentials(
