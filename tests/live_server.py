@@ -433,34 +433,46 @@ def live_server(
 def _load_app(rest_dir_path, app):
     """The object *app* (`module:attribute`) names, imported with
     *rest_dir_path* first on sys.path, as uvicorn's `--app-dir` does."""
-    import importlib
+    import importlib.util
 
     module_name, _, attribute = app.partition(":")
     if not module_name or not attribute:
         raise LiveServerError("app %r is not `module:attribute`" % app)
     sys.path.insert(0, str(rest_dir_path))
+    # find_spec does not execute the named module, but imports its parents:
+    # validate each parent before looking up a child that could import it.
+    parts = module_name.split(".")
+    for length in range(1, len(parts) + 1):
+        name = ".".join(parts[:length])
+        spec = importlib.util.find_spec(name)
+        if spec is None:
+            raise ModuleNotFoundError("No module named %r" % name)
+        _require_under(spec, rest_dir_path, name)
     target = importlib.import_module(module_name)
-    _require_under(target, rest_dir_path, module_name)
     for part in attribute.split("."):
         target = getattr(target, part)
     return target
 
 
-def _require_under(module, directory, name):
-    """Refuse a module that does not lie under *directory*: one named like a
+def _require_under(spec, directory, name):
+    """Refuse a module spec that does not lie under *directory*: one named like a
     module the process imported before (`json`, a package of the framework)
     resolves to that module, not the app's file, and the walk would judge the
     wrong thing."""
     base = os.path.realpath(str(directory))
-    origin = getattr(module, "__file__", None)
-    found = [origin] if origin else list(getattr(module, "__path__", None) or [])
-    for path in found:
-        real = os.path.realpath(path)
-        if real == base or real.startswith(base.rstrip(os.sep) + os.sep):
-            return
+    found = (
+        [spec.origin] if spec.origin else list(spec.submodule_search_locations or [])
+    )
+    if found and all(
+        os.path.realpath(path) == base
+        or os.path.realpath(path).startswith(base.rstrip(os.sep) + os.sep)
+        for path in found
+    ):
+        return
     raise LiveServerError(
-        "the module %r the app names resolved to %s, which is not under %s: its "
-        "name clashes with a module already imported; rename the app's module"
+        "the module %r the app names resolved to %s, which is not under %s: "
+        "use a module inside that directory; if its name clashes with a module "
+        "already imported, rename the app's module"
         % (name, found[0] if found else "no file", directory)
     )
 
@@ -497,36 +509,43 @@ def _walk_fastapi_openapi(app_dir_path, app, *, factory=False, document=False):
     named attribute returns. Runs in the child `app_routes` starts, as the
     walker of the `fastapi-openapi` kind."""
     from fastapi import routing
+    from fastapi.testclient import TestClient
 
     served = _load_app(app_dir_path, app)
     if factory:
         served = served()
-    # FastAPI that resolves included routers lazily keeps them as one entry in
-    # app.routes and exposes iter_route_contexts to flatten them; an older one
-    # copies each route into app.routes, which is flat already.
-    flatten = getattr(routing, "iter_route_contexts", None)
-    leaves = list(flatten(served.routes)) if flatten else list(served.routes)
-    routes = []
-    for leaf in leaves:
-        original = getattr(leaf, "original_route", leaf)
-        kind = type(original)
-        in_schema = getattr(leaf, "include_in_schema", None)
-        routes.append(
-            {
-                "type": "%s.%s" % (kind.__module__, kind.__qualname__),
-                "api": isinstance(original, routing.APIRoute),
-                "methods": sorted(getattr(original, "methods", None) or [])
-                if isinstance(original, routing.APIRoute)
-                else [],
-                "path": getattr(leaf, "path", None),
-                "in_schema": in_schema if isinstance(in_schema, bool) else None,
-                "framework_docs": _is_framework_docs(getattr(leaf, "endpoint", None)),
-                "where": _where(getattr(leaf, "endpoint", None)),
-            }
-        )
-    record = {"routes": routes}
-    if document:
-        record["document"] = served.openapi()
+    # The client's context enters ASGI lifespan, as uvicorn does for scenarios;
+    # both inventories must see startup registrations before shutdown runs.
+    with TestClient(served):
+        # FastAPI that resolves included routers lazily keeps them as one entry in
+        # app.routes and exposes iter_route_contexts to flatten them; an older one
+        # copies each route into app.routes, which is flat already.
+        flatten = getattr(routing, "iter_route_contexts", None)
+        leaves = list(flatten(served.routes)) if flatten else list(served.routes)
+        routes = []
+        for leaf in leaves:
+            original = getattr(leaf, "original_route", leaf)
+            kind = type(original)
+            in_schema = getattr(leaf, "include_in_schema", None)
+            routes.append(
+                {
+                    "type": "%s.%s" % (kind.__module__, kind.__qualname__),
+                    "api": isinstance(original, routing.APIRoute),
+                    "methods": sorted(getattr(original, "methods", None) or [])
+                    if isinstance(original, routing.APIRoute)
+                    else [],
+                    "path": getattr(leaf, "path_format", None)
+                    or getattr(leaf, "path", None),
+                    "in_schema": in_schema if isinstance(in_schema, bool) else None,
+                    "framework_docs": _is_framework_docs(
+                        getattr(leaf, "endpoint", None)
+                    ),
+                    "where": _where(getattr(leaf, "endpoint", None)),
+                }
+            )
+        record = {"routes": routes}
+        if document:
+            record["document"] = served.openapi()
     return record
 
 
