@@ -89,6 +89,18 @@ resume that names none each raise `ResumeRefused` before any step, naming the
 differing field and the snapshot to remove; both engines apply the same check
 (`runtimes/_identity.py`), and the snapshot is kept.
 
+A runtime resume restores the snapshot's state and cursor. Agents validate the
+saved execution context before requesting a resume. Practice-refactor compares
+root by resolved path, gate and execute with the caller's values, and checks
+the approved model and remaining model-call count for execute runs. A changed
+or unrecorded execution field raises `models.RunNotApproved` before any step,
+with instructions to remove the checkpoint to start afresh.
+
+`FileCheckpointer` publishes JSON through a unique sibling temporary file,
+created exclusively with mode `0600` and `O_NOFOLLOW`, then replaced atomically.
+The in-process runtime checks `max_steps` before each step; a cap of one permits
+exactly one step, including its effects and checkpoint.
+
 ## Engines are interchangeable (the vendor stays in one file)
 
 `get_runtime(name)` mirrors `models.get_model(name)`. The default

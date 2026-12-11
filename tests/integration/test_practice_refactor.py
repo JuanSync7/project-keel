@@ -17,7 +17,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
 from agents.practice_refactor import WalkRefused, refactor  # noqa: E402
-from models import ModelMeter  # noqa: E402
+from models import ModelMeter, RunNotApproved  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 from scripts import corpus_level  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
@@ -783,7 +783,10 @@ def test_a_saved_run_is_not_resumed_by_another_request(
     kept = snapshot.read_bytes()
     seen = list(runner.calls)
 
-    with pytest.raises(runtimes.ResumeRefused, match=field) as raised:
+    # A changed gate is refused by the flag check, which runs before the
+    # runtime's identity check; the identity check refuses the other fields.
+    refusal = RunNotApproved if field == "gate" else runtimes.ResumeRefused
+    with pytest.raises(refusal, match=field) as raised:
         refactor(**dict(asked, **later))
 
     assert "job.json" in raised.value.parts[1]

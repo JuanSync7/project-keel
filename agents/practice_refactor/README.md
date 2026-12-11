@@ -60,6 +60,13 @@ before any step or cached definition is used; `scripts/refactor_practice.py`
 reports it through `report` as exit CONFIG (USAGE for merge conflicts).
 `tests/integration/test_practice_refactor.py` holds the read and parse failures.
 
+Before a resume, `refactor` compares the saved root by resolved path, gate and
+execute with the caller's values. A difference or an unrecorded field raises
+`models.RunNotApproved` before any step, naming the field and the checkpoint
+to remove to start afresh. Execute resumes also compare the approved model
+and require the remaining model-call count to fit this run's approval.
+`tests/unit/agents/test_practice_refactor_step.py` pins execution-field refusals.
+
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`
 carrying the exit helper's three parts (what failed, on which input, what to do),

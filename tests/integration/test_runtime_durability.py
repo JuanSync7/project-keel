@@ -154,3 +154,18 @@ def test_a_file_snapshot_names_the_file_a_user_removes_to_start_afresh(tmp_path)
     path = cp.where("job")
     assert path == str(tmp_path / "ckpt" / "job.json") and Path(path).is_file()
     assert MemoryCheckpointer().where("job") == "the checkpoint 'job'"
+
+
+def test_checkpoint_save_does_not_follow_a_fixed_temporary_symlink(tmp_path):
+    cp = FileCheckpointer(str(tmp_path / "ckpt"))
+    target = tmp_path / "keep.txt"
+    target.write_text("keep these bytes", encoding="utf-8")
+    scratch = Path(cp.where("job") + ".tmp")
+    scratch.symlink_to(target)
+    snapshot = {"cursor": "s2", "state": {}, "trace": []}
+
+    cp.save("job", snapshot)
+
+    assert target.read_text(encoding="utf-8") == "keep these bytes"
+    assert scratch.is_symlink()
+    assert cp.load("job") == snapshot

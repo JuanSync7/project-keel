@@ -14,6 +14,7 @@ import copy
 import json
 import os
 import string
+import uuid
 from typing import Optional
 
 from .contracts import Checkpointer
@@ -99,10 +100,17 @@ class FileCheckpointer(Checkpointer):
     def save(self, key, snapshot):
         """Atomically write ``snapshot`` as JSON (temp file + os.replace)."""
         path = self._path(key)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(snapshot, fh, sort_keys=True)
-        os.replace(tmp, path)
+        tmp = path + ".%s.tmp" % uuid.uuid4().hex
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(snapshot, fh, sort_keys=True)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
 
     def load(self, key) -> Optional[dict]:
         """Return the JSON snapshot under ``key``, or None if absent."""

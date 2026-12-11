@@ -1453,6 +1453,13 @@ version rather than a bare commit:
   enabling a write. Only boolean `true` enables writes; boolean `false` or an
   omitted `execute` keeps the dry run.
 
+- **Checkpointed refactors bind execution to the caller (KEEL-CKPT-1).**
+  Practice-refactor refuses a resume when root (by resolved path), gate or
+  execute differs or was not recorded, naming the checkpoint to discard.
+  File checkpoints publish through exclusive, unique sibling files with
+  `O_NOFOLLOW` and mode `0600`, preserving a fixed `.tmp` symlink's target.
+  The in-process runtime checks its step cap before executing a step, so a
+  cap of one runs exactly one step.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

@@ -15,7 +15,13 @@ import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 
-from models import ModelBackend, ModelMeter, approve_resume, get_model
+from models import (
+    ModelBackend,
+    ModelMeter,
+    approve_resume,
+    approve_same_flags,
+    get_model,
+)
 from runtimes import (
     END,
     MODEL_CALL,
@@ -43,6 +49,9 @@ class WalkRefused(RuntimeError):
 
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _PRACTICES = os.path.join("config", "practices.json")
+_REGISTRY_REPAIR = (
+    "config/practices.json needs a practices list of objects; repair the registry"
+)
 _CKPT_DIR = os.path.join("wiki", ".runtime")  # gitignored; durable refactor snapshots
 
 
@@ -93,19 +102,26 @@ def _system_prompt():
 def _load_practice(corpus_root, practice):
     """Return the named practice's registry row, or None if it is not registered.
 
-    A failed read or parse raises ConfigError through the shared loader.
+    A missing registry raises ConfigAbsent through the shared loader.
+    Other loader refusals retain their diagnostics and add registry repair guidance.
     A registry without a list of objects raises ConfigUnreadable, so the
     caller reports the file and repair as CONFIG.
     """
     path = os.path.join(corpus_root, _PRACTICES)
-    data = config_loader.read(corpus_root, _PRACTICES)
+    try:
+        data = config_loader.read(corpus_root, _PRACTICES)
+    except config_loader.ConfigUnreadable as exc:
+        raise config_loader.ConfigUnreadable(
+            exc.path or path,
+            exc.lines + [_REGISTRY_REPAIR],
+            conflict_line=exc.conflict_line,
+            unchecked=exc.unchecked,
+        ) from exc
     rows = data.get("practices")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise config_loader.ConfigUnreadable(
             path,
-            [
-                "config/practices.json needs a practices list of objects; repair the registry"
-            ],
+            [_REGISTRY_REPAIR],
         )
     for row in rows:
         if row.get("id") == practice:
@@ -498,6 +514,9 @@ def refactor(
     ``max_nodes`` and ``execute``); under another,
     ``runtimes.ResumeRefused`` names the differing field before any step and
     the snapshot is kept.
+    Before that identity check, every resume also compares root (by resolved
+    path), gate and execute with this call; a changed or unrecorded field raises
+    ``models.RunNotApproved`` before any step, naming the checkpoint to discard.
 
     ``root`` or ``corpus`` names the checkout refactored, never both
     (scripts/corpus_level.py checkout): ``root`` is the checkout (``None`` =
@@ -545,8 +564,19 @@ def refactor(
         kwargs["run_key"] = run_key
         saved = checkpointer.load(run_key)
         if saved is not None:  # a prior run crashed -> resume
+            left = dict(saved["state"])
+            if isinstance(left.get("root"), str) and left["root"]:
+                left["root"] = os.path.realpath(left["root"])
+            approve_same_flags(
+                where=checkpointer.where(run_key),
+                saved=left,
+                asked={
+                    "root": os.path.realpath(root),
+                    "gate": gate,
+                    "execute": execute,
+                },
+            )
             if execute:
-                left = saved["state"]
                 approve_resume(
                     where=checkpointer.where(run_key),
                     saved_model=left.get("model"),

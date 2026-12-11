@@ -139,6 +139,12 @@ class InProcessRuntime(Runtime):
 
         steps = 0
         while current and current != END:
+            if steps >= self.max_steps:
+                raise RuntimeError(
+                    "plan %r exceeded %d steps (cyclic plan with no exit?); "
+                    "raise config/project.json `runtimes.max_steps` if the plan "
+                    "is meant to run longer" % (plan.name, self.max_steps)
+                )
             step = plan.step(current)
             if step.effect in _GATED and not execute:
                 trace.append(
@@ -185,12 +191,6 @@ class InProcessRuntime(Runtime):
                     {"cursor": current, "state": _public(st), "trace": _rows(trace)},
                 )
             steps += 1
-            if steps > self.max_steps:
-                raise RuntimeError(
-                    "plan %r exceeded %d steps (cyclic plan with no exit?); "
-                    "raise config/project.json `runtimes.max_steps` if the plan "
-                    "is meant to run longer" % (plan.name, self.max_steps)
-                )
         if checkpointer is not None:
             checkpointer.clear(run_key)
         return RunResult(state=_public(st), trace=tuple(trace), status=COMPLETED)
