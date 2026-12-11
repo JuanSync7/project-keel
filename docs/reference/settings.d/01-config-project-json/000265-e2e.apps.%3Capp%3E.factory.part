@@ -1,1 +1,0 @@
-| `e2e.apps.<app>.factory` | boolean | none: `e2e.apps` is `{}` | `true` or `false` | `tests/live_server.py`; `tests/integration/test_e2e_coverage.py` | `true` makes the gate call the attribute `app` names to get the app; `false` takes the attribute as the app. | guessing from the attribute: an app instance is callable too | always |
