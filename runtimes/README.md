@@ -63,8 +63,8 @@ test.
 |------------|---------------|----------------|------------------|
 | **Visualize** | `plan.to_mermaid()` | renders the graph | same (it's a graph) |
 | **Stream** | `run(..., on_event=cb)` — `cb` gets `{step, effect, ran, skipped_reason}` per step | per-step callback | per-node callback |
-| **Durable / resume** | `run(..., checkpointer=cp, run_key=k)`; resume with `run(..., resume=value)` | snapshot at each step, re-enter at cursor | rebuild graph at `entry=cursor` |
-| **Human-in-the-loop** | a step calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)`; resume with `run(..., resume=human_value)` | raise → pause; inject on resume | same hook, caught around `invoke` |
+| **Durable / resume** | `run(..., checkpointer=cp, run_key=k, identity=req)`; resume with `run(..., resume=value, identity=req)` | snapshot at each step, re-enter at cursor | rebuild graph at `entry=cursor` |
+| **Human-in-the-loop** | a step calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)`; resume with `run(..., resume=human_value, identity=req)` | raise → pause; inject on resume | same hook, caught around `invoke` |
 | **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | LangGraph **`Send`** (concurrent) |
 
 **Durability boundary.** A snapshot is written after *every* step. The `effect`
@@ -76,6 +76,16 @@ cheap steps. Use `MemoryCheckpointer` for in-process pauses/tests and
 A `FileCheckpointer` key is its file name, so a key with a character outside
 `A-Za-z0-9._-` is refused with a `ValueError` that says what to pass, never
 rewritten onto the file of another key.
+
+**A resume is bound to its request.** `identity` is the request a run serves:
+the fields its caller declares (the root, the agent's own request such as the
+practice and gate, the authorisation flags and the bounds). A checkpointer
+records it, as canonical JSON and its SHA-256 digest, in every snapshot, and a
+resume continues the snapshot only when its own `identity` is equal. Another
+request, a snapshot that records none (one an earlier version wrote) and a
+resume that names none each raise `ResumeRefused` before any step, naming the
+differing field and the snapshot to remove; both engines apply the same check
+(`runtimes/_identity.py`), and the snapshot is kept.
 
 ## Engines are interchangeable (the vendor stays in one file)
 

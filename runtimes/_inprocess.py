@@ -2,7 +2,7 @@
 title: In-process runtime
 layer: backend
 public_api: no
-summary: The default zero-dependency Plan executor; reference semantics for the dry-run guard, durability, HIL, fan-out, and streaming. A run that takes more steps than its cap is a RuntimeError naming the plan and the cap; the cap is the constructor's `max_steps`, or config/project.json `runtimes.max_steps` read through scripts/config_loader.py when none is given, and a cap that is not an integer >= 1 is refused, a configured one as config_loader.WrongValue naming the key.
+summary: The default zero-dependency Plan executor; reference semantics for the dry-run guard, durability, HIL, fan-out, and streaming. A run that takes more steps than its cap is a RuntimeError naming the plan and the cap; the cap is the constructor's `max_steps`, or config/project.json `runtimes.max_steps` read through scripts/config_loader.py when none is given, and a cap that is not an integer >= 1 is refused, a configured one as config_loader.WrongValue naming the key. A resume is checked against the run's `identity` before any step (runtimes/_identity.py check_resume): another request, a snapshot with no identity or a resume with none is a ResumeRefused with the snapshot kept.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ import os
 
 from scripts import config_loader
 
+from ._identity import check_resume, stamp
 from .contracts import (
     COMPLETED,
     END,
@@ -106,8 +107,12 @@ class InProcessRuntime(Runtime):
         run_key="run",
         resume=_UNSET,
         on_event=None,
+        identity=None,
     ):
-        """Execute (or resume) the plan; return final state, trace, and status."""
+        """Execute (or resume) the plan; return final state, trace, and status.
+        A resume continues only the request its snapshot records: *identity*
+        must equal it, else ResumeRefused before any step."""
+        checkpointer = stamp(checkpointer, identity)
         resume_box = {"has": resume is not _UNSET, "value": resume}
         if resume is not _UNSET:
             if checkpointer is None:
@@ -115,6 +120,7 @@ class InProcessRuntime(Runtime):
             snap = checkpointer.load(run_key)
             if snap is None:
                 raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
+            check_resume(snap, identity, checkpointer.where(run_key))
             st = dict(snap["state"])
             trace = _objs(snap["trace"])
             current = snap["cursor"]

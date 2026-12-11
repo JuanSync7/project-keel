@@ -45,7 +45,12 @@ with no path (which spends no call). The eval harness (`evals/_doers.py`) drives
 **defaults to dry-run**: `refactor("<practice>")` walks the graph, gates the
 read-only baseline, and reports the candidate chunks + the prompt it *would*
 send, writing nothing; `refactor("<practice>", execute=True)` proposes and applies
-the gated edits, with a durable per-chunk loop that resumes after a crash.
+the gated edits, with a durable per-chunk loop that resumes after a crash. A saved
+run resumes only for the request that made it: its root, practice, `gate`,
+`max_nodes` and `execute` are recorded with the snapshot, and a resume under
+another raises `runtimes.ResumeRefused` naming the field, before any step, with
+the snapshot kept; `scripts/refactor_practice.py` ends it with exit 2 through
+`report`. `tests/integration/test_practice_refactor.py` holds the case.
 
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`

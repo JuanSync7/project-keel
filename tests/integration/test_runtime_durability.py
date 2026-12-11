@@ -27,6 +27,8 @@ from runtimes import (  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
+_REQUEST = {"root": ".", "plan": "d"}  # the request a resume must repeat
+
 
 def _plan(spy, fail_once):
     def s1(s):
@@ -57,7 +59,12 @@ def test_file_checkpointer_survives_a_crash_and_resumes(tmp_path):
     # First attempt crashes inside s2; the snapshot from after s1 is on disk.
     with pytest.raises(RuntimeError):
         get_runtime("inprocess").run(
-            _plan(spy, fail_once=True), {}, execute=True, checkpointer=cp, run_key="job"
+            _plan(spy, fail_once=True),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="job",
+            identity=_REQUEST,
         )
     snap = cp.load("job")
     assert snap is not None and snap["cursor"] == "s2"
@@ -73,6 +80,7 @@ def test_file_checkpointer_survives_a_crash_and_resumes(tmp_path):
         checkpointer=cp2,
         run_key="job",
         resume=None,
+        identity=_REQUEST,
     )
     assert res.state == {"a": 1, "b": 2, "c": 3} and res.status == COMPLETED
     assert spy2 == ["s2", "s3"]  # s1 not re-run; resumed at the cursor

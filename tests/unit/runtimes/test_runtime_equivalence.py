@@ -204,7 +204,12 @@ def test_human_in_the_loop_equivalence():
     for engine in ENGINES:
         cp = MemoryCheckpointer()
         p = get_runtime(engine).run(
-            _approval_plan(), {}, execute=True, checkpointer=cp, run_key="h"
+            _approval_plan(),
+            {},
+            execute=True,
+            checkpointer=cp,
+            run_key="h",
+            identity=_ASKED,
         )
         r = get_runtime(engine).run(
             _approval_plan(),
@@ -213,6 +218,7 @@ def test_human_in_the_loop_equivalence():
             checkpointer=cp,
             run_key="h",
             resume="OK",
+            identity=_ASKED,
         )
         paused[engine] = (p.status, p.interrupt)
         resumed[engine] = (r.status, r.state)

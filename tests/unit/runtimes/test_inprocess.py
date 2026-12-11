@@ -245,10 +245,18 @@ def test_resume_after_a_crash_continues_from_the_checkpoint():
     )
     cp = MemoryCheckpointer()
     with pytest.raises(RuntimeError):
-        _rt().run(plan, {}, execute=True, checkpointer=cp, run_key="k")
+        _rt().run(plan, {}, execute=True, checkpointer=cp, run_key="k", identity=_ASKED)
     snap = cp.load("k")
     assert snap is not None and snap["cursor"] == "s2"  # crashed before s2 committed
-    res = _rt().run(plan, {}, execute=True, checkpointer=cp, run_key="k", resume=None)
+    res = _rt().run(
+        plan,
+        {},
+        execute=True,
+        checkpointer=cp,
+        run_key="k",
+        resume=None,
+        identity=_ASKED,
+    )
     assert res.state == {"a": 1, "b": 2, "c": 3} and res.status == COMPLETED
     assert spy.count("a") == 1  # s1 (writes "a") NOT re-run on resume
 
@@ -370,12 +378,25 @@ def _approval_plan():
 
 def test_interrupt_pauses_then_resumes_with_value():
     cp = MemoryCheckpointer()
-    paused = _rt().run(_approval_plan(), {}, execute=True, checkpointer=cp, run_key="h")
+    paused = _rt().run(
+        _approval_plan(),
+        {},
+        execute=True,
+        checkpointer=cp,
+        run_key="h",
+        identity=_ASKED,
+    )
     assert paused.status == PAUSED
     assert paused.interrupt == {"question": "approve?", "gaps": ["g1", "g2"]}
     assert "approved" not in paused.state  # the paused step did not commit
     resumed = _rt().run(
-        _approval_plan(), {}, execute=True, checkpointer=cp, run_key="h", resume="YES"
+        _approval_plan(),
+        {},
+        execute=True,
+        checkpointer=cp,
+        run_key="h",
+        resume="YES",
+        identity=_ASKED,
     )
     assert resumed.status == COMPLETED
     assert resumed.state["approved"] == "YES" and resumed.state["acted"] == "YES"

@@ -45,7 +45,11 @@ edit spec, or `None` for a decline. The eval harness (`evals/_doers.py`) drives 
 and reports the candidate chunks plus the prompt it *would* send, calling no model
 and writing nothing; `review(execute=True)` proposes and applies the gated edits
 in a durable per-chunk loop that resumes after a crash. An unavailable model is a
-stated skip in its callers (`ModelUnavailable`, `models/`).
+stated skip in its callers (`ModelUnavailable`, `models/`). A saved review
+resumes only for the request that made it: its root, `gate`, `max_chunks` and
+`execute` are recorded with the snapshot, and a resume under another raises
+`runtimes.ResumeRefused` naming the field, before any step, with the snapshot
+kept; `scripts/doc_review.py` ends it with exit 2 through `report`.
 
 A finding is sent to a model only when `wiki/corpus.json` has a node for its
 file and `config_loader.is_served` keeps every such node at the project's

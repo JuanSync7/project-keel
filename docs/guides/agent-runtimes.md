@@ -119,16 +119,19 @@ from runtimes import get_runtime, interrupt, MemoryCheckpointer, PAUSED
 get_runtime().run(plan, {}, execute=True, on_event=lambda e: print(e["step"], e["ran"]))
 
 # Durable / resumable — snapshot at each step boundary; resume continues from the cursor.
+# `identity` is the request the run serves; a resume must pass an equal one, else
+# ResumeRefused names the field that differs.
 cp = MemoryCheckpointer()                 # or FileCheckpointer(dir) for cross-process
-get_runtime().run(plan, {}, execute=True, checkpointer=cp, run_key="job")
+req = {"root": ".", "plan": "gaps"}
+get_runtime().run(plan, {}, execute=True, checkpointer=cp, run_key="job", identity=req)
 
 # Human-in-the-loop — a step asks, the run pauses, you resume with the answer.
 def review(s):
     decision = interrupt(s, {"question": "approve these gaps?", "gaps": s["gaps"]})
     return {"approved": decision}
-paused = get_runtime().run(plan, {}, execute=True, checkpointer=cp, run_key="job")
+paused = get_runtime().run(plan, {}, execute=True, checkpointer=cp, run_key="job", identity=req)
 assert paused.status == PAUSED            # paused.interrupt holds the question
-get_runtime().run(plan, {}, execute=True, checkpointer=cp, run_key="job", resume="yes")
+get_runtime().run(plan, {}, execute=True, checkpointer=cp, run_key="job", resume="yes", identity=req)
 
 # Fan-out (map) — a step's body runs per item; results collected in item order.
 Step("fill", MODEL_CALL, fill_one, fan_out=lambda s: s["gaps"])

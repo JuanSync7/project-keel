@@ -2,14 +2,14 @@
 title: Agent runtime contract
 layer: backend
 public_api: yes
-summary: The neutral Plan/Step/Edge flowchart IR, the Runtime ABC, and the durability/HIL/fan-out capabilities every engine implements; Checkpointer.where names a saved snapshot for a message.
+summary: The neutral Plan/Step/Edge flowchart IR, the Runtime ABC, and the durability/HIL/fan-out capabilities every engine implements; Checkpointer.where names a saved snapshot for a message; a resume is bound to the request identity its snapshot records, and ResumeRefused is the refusal.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Callable, Optional, Tuple
+from typing import Callable, Mapping, Optional, Tuple
 
 __all__ = [
     "READ_ONLY",
@@ -27,6 +27,7 @@ __all__ = [
     "Runtime",
     "Checkpointer",
     "Pause",
+    "ResumeRefused",
     "interrupt",
 ]
 
@@ -196,6 +197,7 @@ class Runtime(ABC):
         run_key: str = "run",
         resume: object = ...,
         on_event=None,
+        identity: Optional[Mapping[str, object]] = None,
     ) -> RunResult:
         """Execute ``plan`` from its entry node (or resume) and return a RunResult.
 
@@ -205,6 +207,12 @@ class Runtime(ABC):
         ``resume`` (anything other than the default sentinel) resumes a suspended
         run, injecting the value into the paused step's ``interrupt`` call.
         ``on_event`` is called once per step for **streaming** progress.
+        ``identity`` is the request this run serves: the fields its caller
+        declares (the root, the agent's request such as practice and gate, the
+        authorisation flags and bounds). A checkpointer records it in every
+        snapshot, and a resume must pass an equal one, else ResumeRefused names
+        the differing field and the snapshot is kept; a snapshot with no
+        identity, or a resume with none, is refused the same way.
         """
         raise NotImplementedError
 
@@ -212,7 +220,8 @@ class Runtime(ABC):
 class Checkpointer(ABC):
     """Persists a run snapshot so a plan can resume after a crash or a pause.
 
-    A snapshot is a plain dict (``cursor`` + ``state`` + ``trace``); the default
+    A snapshot is a plain dict (``cursor`` + ``state`` + ``trace`` + the
+    run's request ``identity``, which an engine stamps in); the default
     engine writes one at each step boundary. Durability is keyed by ``run_key``,
     so concurrent runs don't collide. Implementations: an in-memory store for
     tests, a JSON file for cross-process recovery (see ``runtimes._checkpoint``).
@@ -237,6 +246,15 @@ class Checkpointer(ABC):
         """Name the snapshot under ``key`` for a message telling a user what
         to remove; a store with a path overrides this to give it."""
         return "the checkpoint %r" % key
+
+
+class ResumeRefused(RuntimeError):
+    """A resume the saved run's request identity does not allow, as the exit
+    helper's three parts: what is wrong, on which snapshot, what to do next."""
+
+    def __init__(self, what: str, on: str, next_step: str) -> None:
+        super().__init__("%s: %s; %s" % (what, on, next_step))
+        self.parts = (what, on, next_step)
 
 
 class Pause(Exception):

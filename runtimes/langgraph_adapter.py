@@ -2,7 +2,7 @@
 title: LangGraph runtime adapter
 layer: backend
 public_api: no
-summary: One engine adapter -- compiles a neutral Plan into a LangGraph StateGraph (durability, HIL, fan-out via Send, streaming).
+summary: One engine adapter -- compiles a neutral Plan into a LangGraph StateGraph (durability, HIL, fan-out via Send, streaming); a resume is checked against the run's identity exactly as the in-process engine checks it.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import Annotated, TypedDict
 
+from ._identity import check_resume, stamp
 from .contracts import (
     COMPLETED,
     END,
@@ -91,10 +92,14 @@ class LangGraphRuntime(Runtime):
         run_key="run",
         resume=_UNSET,
         on_event=None,
+        identity=None,
     ):
-        """Compile ``plan`` to a StateGraph, invoke (or resume) it, return a RunResult."""
+        """Compile ``plan`` to a StateGraph, invoke (or resume) it, return a RunResult.
+        A resume continues only the request its snapshot records: *identity*
+        must equal it, else ResumeRefused before any step."""
         from langgraph.graph import StateGraph
 
+        checkpointer = stamp(checkpointer, identity)
         resume_box = {"has": resume is not _UNSET, "value": resume}
         if resume is not _UNSET:
             if checkpointer is None:
@@ -102,6 +107,7 @@ class LangGraphRuntime(Runtime):
             snap = checkpointer.load(run_key)
             if snap is None:
                 raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
+            check_resume(snap, identity, checkpointer.where(run_key))
             bag0 = dict(snap["state"])
             bag0["_trace"] = [list(r) for r in snap["trace"]]
             entry = snap["cursor"]
