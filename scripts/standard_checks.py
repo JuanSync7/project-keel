@@ -3,7 +3,7 @@
 title: standard_checks — vault code standards that run on any repository
 kind: script
 layer: n/a
-summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a mutating list method, an item or slice assignment or a del of an item, where merely reading it, as in `__all__.count(x)`, is not a change; only a store at module scope counts, so an `__all__` local to a function or class is not the module's), a name listed twice, and a listed name the module does not bind on every path (a def, class, import, assignment or with target, or a submodule file or folder beside it, reached by following if, try, loop and with blocks; a bare annotation binds nothing, del unbinds, the body of `if False:` or `if TYPE_CHECKING:` never runs, and a name bound on only some paths, as by a try whose except binds nothing, is its own finding; no other condition is folded; a star import leaves a name it cannot prove unbound a finding of its own). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
+summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a single top-level list or tuple of string literals (computed, assigned twice, assigned inside a block, or changed by a mutating list method, an item or slice assignment or a del of an item, where merely reading it, as in `__all__.count(x)`, is not a change; only a store at module scope counts, so an `__all__` local to a function or class is not the module's), a name listed twice, and a listed name the module does not bind on every path (a def, class, import, assignment or with target, or a submodule file or folder beside it, reached by following if, try, loop and with blocks; a bare annotation binds nothing, del unbinds, the body of `if False:` or `if TYPE_CHECKING:` never runs, a name bound on only some paths, as by a try whose except binds nothing, is its own finding, and no other condition is folded; a star import or a module-level `__getattr__` makes a name it cannot prove bound a finding of its own, "cannot be judged", and not a claim that the name is unbound). check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
 effect: read-only
 """
 
@@ -334,6 +334,7 @@ def judge_init(source, package_dir=None):
             found.append((line, "__all__ lists %r twice" % text))
         seen.add(text)
     bound, sometimes, star, _ = _flow(tree.body, set(), set())
+    dynamic = "__getattr__" in sometimes
     for line, text in names:
         if text in bound or _beside(package_dir, text):
             continue
@@ -350,8 +351,18 @@ def judge_init(source, package_dir=None):
             found.append(
                 (
                     line,
-                    "__all__ lists %r, which a star import may or may not bind: import it by name"
-                    % text,
+                    "__all__ lists %r, which cannot be judged: a star import makes "
+                    "the names this module binds unknowable from the syntax tree, so "
+                    "import the name explicitly" % text,
+                )
+            )
+        elif dynamic:
+            found.append(
+                (
+                    line,
+                    "__all__ lists %r, which cannot be judged: a module-level "
+                    "__getattr__ may serve it at run time, and the syntax tree "
+                    "cannot show that, so bind the name explicitly" % text,
                 )
             )
         else:

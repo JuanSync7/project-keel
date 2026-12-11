@@ -132,7 +132,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
   whose `__all__` is one literal list or tuple of strings, each name bound in
-  the module and listed once. The syntax tree decides, so a comment or a string
+  the module on every path and listed once. The syntax tree decides, so a comment or a string
   that holds the word does not pass; `scripts/standard_checks.py` runs the same
   rule on any repository.
 - **D. `__init__` is the API** — no absolute import of another package's

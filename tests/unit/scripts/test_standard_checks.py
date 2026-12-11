@@ -404,3 +404,25 @@ def test_a_name_the_tree_cannot_show_bound_is_a_finding(case):
 )
 def test_a_name_bound_on_every_path_passes(text):
     assert sc.judge_init(text) == []
+
+
+@pytest.mark.parametrize(
+    "text, phrase",
+    [
+        ('from .mod import *\n__all__ = ["f"]\n', "star import"),
+        (
+            '__all__ = ["f"]\ndef __getattr__(name):\n    raise AttributeError(name)\n',
+            "module-level __getattr__",
+        ),
+    ],
+)
+def test_a_name_the_tree_cannot_judge_says_so_and_is_not_called_unbound(text, phrase):
+    messages = [m for _, m in sc.judge_init(text)]
+    assert len(messages) == 1, messages
+    assert phrase in messages[0] and "cannot be judged" in messages[0], messages
+    assert "does not bind" not in messages[0], messages
+
+
+def test_a_star_import_or_getattr_leaves_a_bound_name_passing():
+    text = 'from .mod import *\nimport os\ndef __getattr__(n): raise AttributeError(n)\n__all__ = ["os"]\n'
+    assert sc.judge_init(text) == []
