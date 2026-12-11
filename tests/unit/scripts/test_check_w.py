@@ -45,7 +45,7 @@ _CLAUSE = (
     "ignores recipe errors))"
 )
 _GUARD = (
-    "WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)$(RALPH)" ]; then echo '
+    "override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)$(RALPH)" ]; then echo '
     '"refusing $@" >&2; exit 1; fi\n'
 )
 
@@ -436,10 +436,10 @@ def test_stale_exemptions_are_reported_sorted_by_name(repo):
 @pytest.mark.parametrize(
     "guard, missing",
     [
-        ("WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)" ]; then exit 1; fi\n', "RALPH"),
-        ("WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(RALPH)" ]; then exit 1; fi\n', "CI"),
+        ("override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)" ]; then exit 1; fi\n', "RALPH"),
+        ("override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(RALPH)" ]; then exit 1; fi\n', "CI"),
         (
-            "WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)$(RALPH)" ]; then false; fi\n',
+            "override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$(CI)$(RALPH)" ]; then false; fi\n',
             "exit 1",
         ),
     ],
@@ -452,8 +452,8 @@ def test_a_guard_that_misses_a_configured_refusal_errors(repo, guard, missing):
 @pytest.mark.parametrize(
     "guard",
     [
-        "WRITE_GUARD = " + _CLAUSE + '@if [ -n "$$CI$${RALPH}" ]; then exit 1; fi\n',
-        "WRITE_GUARD = "
+        "override WRITE_GUARD = " + _CLAUSE + '@if [ -n "$$CI$${RALPH}" ]; then exit 1; fi\n',
+        "override WRITE_GUARD = "
         + _CLAUSE
         + '@if [ -n "${CI}" ] || [ -n "$(RALPH)" ]; then \\\n\texit 1; fi\n',
     ],
@@ -470,7 +470,7 @@ def test_unattended_variable_names_cannot_change_the_regex(spelling: str) -> Non
         cs._guard_findings,
     )
     guard = (
-        "WRITE_GUARD = "
+        "override WRITE_GUARD = "
         + _CLAUSE
         + '@if [ -n "'
         + spelling % "CI"
@@ -626,7 +626,7 @@ def test_text_that_is_not_a_definition_of_the_guard_passes(repo, text):
 def test_a_guard_given_as_a_continued_name_does_not_crash_the_gate(repo):
     """The unfolded text matched where the raw text did not, and the line number
     was read off a missing match."""
-    guard = _GUARD.replace("WRITE_GUARD = ", "WRITE_GUARD \\\n= ", 1)
+    guard = _GUARD.replace("override WRITE_GUARD = ", "override WRITE_GUARD \\\n= ", 1)
     assert _run(repo, guard + _LATE) == ([], [])
 
 
@@ -634,7 +634,7 @@ def test_a_guard_given_as_a_continued_name_does_not_crash_the_gate(repo):
     "guard",
     [
         _GUARD.replace(_CLAUSE + "@if", _CLAUSE + "-@if"),
-        _GUARD.replace("WRITE_GUARD = " + _CLAUSE, "WRITE_GUARD = -" + _CLAUSE),
+        _GUARD.replace("override WRITE_GUARD = " + _CLAUSE, "override WRITE_GUARD = -" + _CLAUSE),
     ],
     ids=["after-the-clause", "before-the-clause"],
 )
@@ -650,9 +650,9 @@ def test_a_guard_definition_that_ignores_its_own_failure_errors(repo, guard):
     [
         'WRITE_GUARD = @if [ -n "$(CI)$(RALPH)" ]; then echo "refusing $@" >&2; '
         "exit 1; fi\n",
-        "WRITE_GUARD = $(if $(findstring i,$(MAKEFLAGS)),$(error no))@if "
+        "override WRITE_GUARD = $(if $(findstring i,$(MAKEFLAGS)),$(error no))@if "
         '[ -n "$(CI)$(RALPH)" ]; then exit 1; fi\n',
-        "WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(warning no))"
+        "override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(warning no))"
         '@if [ -n "$(CI)$(RALPH)" ]; then exit 1; fi\n',
     ],
     ids=["shell-only", "whole-makeflags", "warning-not-error"],
@@ -670,7 +670,7 @@ def test_a_guard_without_the_ignore_errors_clause_errors(repo, guard):
 
 def test_a_guard_whose_clause_never_closes_errors(repo):
     guard = (
-        "WRITE_GUARD = "
+        "override WRITE_GUARD = "
         + _CLAUSE[:-1]
         + '@if [ -n "$(CI)$(RALPH)" ]; then exit 1; fi\n'
     )
@@ -706,7 +706,7 @@ def test_a_guard_whose_refusal_is_a_make_comment_errors(repo):
     this guard is `@true` and never refuses."""
     errs, _ = _run(
         repo,
-        "WRITE_GUARD = " + _CLAUSE + "@true # $(CI) $(RALPH) exit 1\n"
+        "override WRITE_GUARD = " + _CLAUSE + "@true # $(CI) $(RALPH) exit 1\n"
         "d-apply: ## [write] x\n\t$(WRITE_GUARD)\n\techo hi\n",
     )
     assert len(errs) == 1 and "CI" in errs[0] and "exit 1" in errs[0], errs
@@ -717,7 +717,7 @@ def test_a_guard_testing_a_variable_config_omits_errors(repo):
     in both directions, so a variable only the Makefile tests is never untested."""
     errs, _ = _run(
         repo,
-        "WRITE_GUARD = "
+        "override WRITE_GUARD = "
         + _CLAUSE
         + '@if [ -n "$(CI)$(RALPH)$(NIGHTLY)" ]; then echo "$(MSG)"; '
         "exit 1; fi\ncheck: ## [local] c\n\tc\n",
