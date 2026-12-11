@@ -391,19 +391,43 @@ def test_an_undeclared_inline_carve_out_errors_even_when_nothing_is_declared_for
     assert any("ignore" in e for e in errs), errs
 
 
-def test_without_a_toml_reader_the_other_spellings_are_unverified_not_passed(
+_NO_READER = "cannot verify ignores without a TOML reader"
+
+
+def test_without_a_toml_reader_the_other_spellings_are_an_error_not_a_warning(
     monkeypatch,
 ):
     """3.6 pre-commit has no TOML reader: the table form is still judged from
-    its lines, and the forms that need a parser come back as one warning that
-    names what was not checked, never as silence."""
+    its lines, and the forms that need a parser come back as an error that says
+    what to do, never as a warning and never as silence."""
     monkeypatch.setattr(cs, "_toml_reader", lambda: None)
     errs, warns_ = _find_forms(
         _HEAD + '[tool.ruff.lint.per-file-ignores]\n"**/*.py" = ["B904"]\n'
     )
     assert any("**/*.py" in e for e in errs), errs
-    assert len(warns_) == 1 and "unverified" in warns_[0], warns_
-    assert "ignore" in warns_[0] and "make check" in warns_[0], warns_
+    assert any(_NO_READER in e for e in errs), errs
+    assert any("3.11" in e and "tomli" in e for e in errs), errs
+    assert warns_ == [], warns_
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _HEAD + 'per-file-ignores = {"**/*.py" = ["B904"]}\n',
+        _HEAD + 'ignore = ["B"]\n',
+        _HEAD,
+    ],
+    ids=["inline-only", "ignore-only", "nothing-to-judge"],
+)
+def test_without_a_toml_reader_an_input_with_no_table_form_still_fails(
+    monkeypatch, text
+):
+    """The input holds no table-form ignore, so the line reader finds nothing: the
+    only thing that can fail it is the missing reader. Unknown is not clean."""
+    monkeypatch.setattr(cs, "_toml_reader", lambda: None)
+    errs, warns_ = _find_forms(text)
+    assert len(errs) == 1 and _NO_READER in errs[0], errs
+    assert warns_ == [], warns_
 
 
 def test_a_pyproject_that_does_not_parse_is_an_error_not_a_pass():
@@ -544,3 +568,137 @@ def test_no_declared_ruleset_and_no_pyproject_is_silent(bare_repo):
     (bare_repo / "config" / "practices.json").write_text("{}", encoding="utf-8")
     cs.check_M()
     assert cs.errors == [] and cs.warnings == [], (cs.errors, cs.warnings)
+
+
+# --- an absent declaration means every per-file ignore is an error ------------
+
+
+def _find_undeclared(text):
+    rules = {"ruff": {"extend_select": ["B", "I"]}, "mypy": {}}
+    return cs._ruleset_parity_findings({"rulesets": rules}, text)[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _HEAD + '[tool.ruff.lint.per-file-ignores]\n"tests/*" = ["S101"]\n',
+        _HEAD + 'per-file-ignores = {"tests/*" = ["S101"]}\n',
+        _HEAD + 'extend-per-file-ignores = {"tests/*" = ["S101"]}\n',
+    ],
+    ids=["table", "inline", "extend-inline"],
+)
+def test_a_per_file_ignore_with_no_declaration_at_all_is_an_error(text):
+    """rulesets.ruff.per_file_ignores absent is not 'nothing claimed': it is a
+    policy that allows no carve-out, so each one present is loosening."""
+    errs = _find_undeclared(text)
+    assert len(errs) == 1 and "tests/*" in errs[0], errs
+    assert "per_file_ignores" in errs[0], errs
+
+
+def test_a_per_file_ignore_with_no_declaration_is_an_error_without_a_reader(
+    monkeypatch,
+):
+    monkeypatch.setattr(cs, "_toml_reader", lambda: None)
+    errs = _find_undeclared(
+        _HEAD + '[tool.ruff.lint.per-file-ignores]\n"tests/*" = ["S101"]\n'
+    )
+    assert any("tests/*" in e and "per_file_ignores" in e for e in errs), errs
+
+
+# --- a second configuration file replaces or extends the judged one -----------
+
+
+def test_a_ruff_extend_key_is_an_error():
+    errs = _find_undeclared(_HEAD + '[tool.ruff]\nextend = "other.toml"\n')
+    assert len(errs) == 1, errs
+    assert "extend" in errs[0] and "pyproject.toml only" in errs[0], errs
+
+
+def _declare(root):
+    (root / "config" / "practices.json").write_text(
+        '{"rulesets": {"ruff": {"extend_select": ["E"]}}}', encoding="utf-8"
+    )
+    (root / "pyproject.toml").write_text(
+        '[tool.ruff.lint]\nextend-select = ["E"]\n', encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("name", ["ruff.toml", ".ruff.toml"])
+@pytest.mark.parametrize("where", ["", "sub/dir/"])
+def test_a_ruff_toml_anywhere_is_an_error(bare_repo, name, where):
+    """ruff reads the nearest ruff.toml or .ruff.toml and ignores pyproject.toml
+    for the files under it, so check_M's judgement would be of a file ruff skips."""
+    _declare(bare_repo)
+    (bare_repo / where).mkdir(parents=True, exist_ok=True)
+    (bare_repo / where / name).write_text("line-length = 200\n", encoding="utf-8")
+    cs.check_M()
+    assert len(cs.errors) == 1, cs.errors
+    assert (where + name) in cs.errors[0], cs.errors
+    assert "pyproject.toml only" in cs.errors[0], cs.errors
+
+
+def test_a_tree_with_no_ruff_toml_adds_no_error(bare_repo):
+    _declare(bare_repo)
+    cs.check_M()
+    assert cs.errors == [] and cs.warnings == [], (cs.errors, cs.warnings)
+
+
+# --- a malformed declaration is a finding, not a crash ------------------------
+
+
+@pytest.mark.parametrize(
+    "ruff, key",
+    [
+        ({"extend_select": 1}, "extend_select"),
+        ({"extend_select": "B"}, "extend_select"),
+        ({"extend_select": ["B", 2]}, "extend_select"),
+        ({"extend_select": ["B"], "per_file_ignores": ["x"]}, "per_file_ignores"),
+        ({"extend_select": ["B"], "per_file_ignores": {"a": "S1"}}, "per_file_ignores"),
+    ],
+    ids=["int", "string", "mixed-list", "list-for-map", "string-codes"],
+)
+def test_a_malformed_ruff_declaration_is_a_finding_naming_its_key(ruff, key):
+    errs, _ = cs._ruleset_parity_findings(
+        {"rulesets": {"ruff": ruff, "mypy": {}}}, _HEAD
+    )
+    assert any(
+        e.startswith("config/practices.json: rulesets.ruff." + key) for e in errs
+    ), errs
+
+
+def test_a_malformed_mypy_flags_declaration_is_a_finding():
+    errs, _ = cs._ruleset_parity_findings(
+        {"rulesets": {"ruff": {}, "mypy": {"flags": "strict"}}}, _HEAD
+    )
+    assert any(e.startswith("config/practices.json: rulesets.mypy.flags") for e in errs)
+
+
+# --- a waiver or a key is found whatever way TOML spells it -------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _HEAD
+        + '[tool."ruff"."lint"."per-file-ignores"]\n"**/*.py" = ["B904"]  # practice-ok\n',
+        _HEAD + '"per-file-ignores" = {"**/*.py" = ["B904"]}  # practice-ok\n',
+        _HEAD + 'per-file-ignores . "**/*.py" = ["B904"]  # practice-ok\n',
+        _HEAD
+        + "[tool.ruff.lint.'per-file-ignores']\n'**/*.py' = ['B904']  # practice-ok\n",
+        _HEAD + '"ignore" = ["B"]  # practice-ok\n',
+    ],
+    ids=[
+        "quoted-header",
+        "quoted-key",
+        "spaced-dots",
+        "single-quoted",
+        "quoted-ignore",
+    ],
+)
+def test_a_waiver_is_found_under_any_spelling_of_the_key(text):
+    assert _find_forms(text) == ([], [])
+
+
+def test_a_quoted_table_header_still_holds_the_declared_family():
+    toml = '[tool."ruff".lint]\nextend-select = ["I"]\n'
+    assert _find(toml, extend=["I"]) == []
