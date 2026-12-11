@@ -1,0 +1,4 @@
+- BREAKING: check_W judges every definition of `WRITE_GUARD` in every walked
+  makefile. WRITE_GUARD must be defined exactly once as
+  `override WRITE_GUARD = ...` (or `:=`), outside every conditional branch.
+  A second definition is refused even when its value is a sound guard.

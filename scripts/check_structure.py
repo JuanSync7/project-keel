@@ -189,8 +189,10 @@ real `copier update` leaves.
 import argparse
 import ast
 import collections
+import fnmatch
 import importlib.util
 import io
+import json
 import os
 import posixpath
 import re
@@ -3089,8 +3091,11 @@ def check_L():
 # Prove pyproject.toml cannot silently LOOSEN the policy declared as DATA in
 # practices.json rulesets: every declared ruff extend_select family must be
 # selected, every declared mypy flag must be enforced (= true), and no 'deferred'
-# family may be silently selected. Stdlib only, no tomllib (runs on 3.6), so it
-# ships a small quote/comment/multi-line-aware TOML scanner rather than parsing.
+# family may be silently selected. Stdlib only and 3.6-safe, so it ships a small
+# quote/comment/multi-line-aware TOML scanner for the selects and flags, which it
+# anchors to lines for the `# practice-ok` waiver; every spelling of a ruff ignore
+# (per-file-ignores in any form, extend-, legacy keys, ignore) is read from the
+# PARSED file where tomllib or tomli exists, and an error where neither does.
 
 _FLAG_RE = re.compile(r"^(true|false)\b")
 
@@ -3177,17 +3182,38 @@ def _toml_practice_ok_lines(text):
     return out
 
 
+def _canonical_key(key):
+    """A TOML key's component tuple, decoded by the real TOML parser."""
+    reader = _toml_reader()
+    if reader is None:
+        return ()
+    try:
+        node = reader.loads(key + " = 0")
+    except ValueError:
+        return ()
+    parts = []
+    while isinstance(node, dict):
+        part, node = next(iter(node.items()))
+        parts.append(part)
+    return tuple(parts)
+
+
 def _toml_targets(text):
-    """{fully-qualified dotted key: [(start_lineno, rhs_text, span_lines)]}. The
-    current table header is prepended to each key, so `[tool.ruff.lint]` + bare
-    `extend-select` and root `tool.ruff.lint.extend-select` normalise to the same
-    key. A bracketed array value that spans lines is accumulated whole (comments
-    stripped), so a multi-line `extend-select = [ ... ]` is one rhs_text. Array
-    depth is counted OUTSIDE strings (via bdelta), so a '[' inside a string value
-    cannot runaway-swallow the rest of the file."""
+    """Parsed component tuples mapped to [(line, JSON value, waiver spans)].
+
+    Paths and values come only from the real parser. The existing source scanner
+    locates waiver spans; it cannot add a key or change a parsed value.
+    """
+    reader = _toml_reader()
+    if reader is None:
+        return {}
+    try:
+        data = reader.loads(text)
+    except ValueError:
+        return {}
     comment_col, instr, bdelta = _toml_scan(text)
     lines = text.split("\n")
-    cur_table = ""
+    cur_table = ()
     assigns = {}
     n = len(lines)
     i = 0
@@ -3205,7 +3231,7 @@ def _toml_targets(text):
             i += 1
             continue
         if s.startswith("[") and s.endswith("]") and "=" not in s:
-            cur_table = (
+            cur_table = _canonical_key(
                 s[1:-1].strip().strip("[]").strip()
             )  # [[x]] array-of-tables -> x
             i += 1
@@ -3214,8 +3240,8 @@ def _toml_targets(text):
             i += 1
             continue
         key, rhs = s.split("=", 1)
-        key, rhs = key.strip(), rhs.strip()
-        full = (cur_table + "." + key) if cur_table else key
+        key, rhs = _canonical_key(key), rhs.strip()
+        full = cur_table + key
         span = {ln}
         depth = bdelta.get(ln, 0)
         j = i
@@ -3233,7 +3259,34 @@ def _toml_targets(text):
             depth += bdelta.get(ln2, 0)
         assigns.setdefault(full, []).append((ln, rhs, span))
         i = j + 1
-    return assigns
+    out = {}
+
+    def collect(node, path):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                collect(value, path + (key,))
+        elif (
+            isinstance(node, list)
+            and node
+            and all(isinstance(item, dict) for item in node)
+        ):
+            for item in node:
+                collect(item, path)
+        else:
+            # The scanner locates waivers only. Paths and values come from the
+            # parsed document, so a misleading source span cannot invent policy.
+            entries = assigns.get(path, [])
+            for length in range(len(path) - 1, 0, -1):
+                if entries:
+                    break
+                entries = assigns.get(path[:length], [])
+            span = _span_lines(entries)
+            out.setdefault(path, []).append(
+                (min(span) if span else 0, json.dumps(node, default=str), span)
+            )
+
+    collect(data, ())
+    return out
 
 
 def _rhs_has_family(rhs_text, fam):
@@ -3370,6 +3423,48 @@ def _toml_table_blocks(text, name):
     return blocks
 
 
+def _declaration_errors(ruff, mypy):
+    """errs for a rulesets declaration of the wrong type: a list of names where
+    a list of names is read, a map of code lists where one is. The checks below
+    skip a value of the wrong type rather than crash on it, so this is where it
+    is said out loud."""
+    errs = []
+
+    def wrong(where, wanted, value):
+        errs.append(
+            "config/practices.json: %s must be %s, found %s -- fix the "
+            "declaration; check_M cannot judge a policy it cannot read"
+            % (
+                where,
+                wanted,
+                "a string, %s" % _quoted(value)
+                if isinstance(value, str)
+                else "a " + type(value).__name__,
+            )
+        )
+
+    for key in ("extend_select",):
+        value = ruff.get(key)
+        if value is not None and not _is_name_list(value):
+            wrong("rulesets.ruff." + key, "a list of strings", value)
+    value = ruff.get("per_file_ignores")
+    if value is not None:
+        if not isinstance(value, dict):
+            wrong("rulesets.ruff.per_file_ignores", "a map of pattern to codes", value)
+        else:
+            for pattern, codes in sorted(_declared_map(value).items()):
+                if not _is_name_list(codes):
+                    wrong(
+                        "rulesets.ruff.per_file_ignores." + _shown(pattern),
+                        "a list of strings",
+                        codes,
+                    )
+    value = mypy.get("flags")
+    if value is not None and not _is_name_list(value):
+        wrong("rulesets.mypy.flags", "a list of strings", value)
+    return errs
+
+
 def _ruleset_parity_findings(practices, text):
     """(errors, warnings) proving pyproject `text` doesn't loosen the declared
     policy in `practices`. Pure: no I/O, so it is unit-testable directly."""
@@ -3379,6 +3474,7 @@ def _ruleset_parity_findings(practices, text):
         return errs, warns_
     ruff = rules.get("ruff") if isinstance(rules.get("ruff"), dict) else {}
     mypy = rules.get("mypy") if isinstance(rules.get("mypy"), dict) else {}
+    errs.extend(_declaration_errors(ruff, mypy))
     extend = ruff.get("extend_select")
     deferred = ruff.get("deferred")
     flags = mypy.get("flags")
@@ -3390,9 +3486,11 @@ def _ruleset_parity_findings(practices, text):
 
     assigns = _toml_targets(text)
     pragma = _toml_practice_ok_lines(text)
+    if _toml_reader() is None:
+        return _ruff_ignore_parity(ruff, text, assigns, pragma)
     file_waived = bool(pragma)
 
-    es = assigns.get("tool.ruff.lint.extend-select", [])
+    es = assigns.get(("tool", "ruff", "lint", "extend-select"), [])
     es_text = " ".join(r for (_, r, _) in es)
     es_lines = _span_lines(es)
 
@@ -3435,7 +3533,7 @@ def _ruleset_parity_findings(practices, text):
         for flag in flags:
             if not isinstance(flag, str):
                 continue
-            entries = assigns.get("tool.mypy." + flag, [])
+            entries = assigns.get(("tool", "mypy", flag), [])
             state = _flag_state(entries)
             if state == "off" and not _line_waived(_span_lines(entries), pragma):
                 errs.append(
@@ -3449,12 +3547,11 @@ def _ruleset_parity_findings(practices, text):
                     "`%s = true` or `# practice-ok`." % (_shown(flag), _shown(flag))
                 )
 
-    errs.extend(_per_file_ignore_findings(ruff, assigns, pragma))
+    ignore_errs, ignore_warns = _ruff_ignore_parity(ruff, text, assigns, pragma)
+    errs.extend(ignore_errs)
+    warns_.extend(ignore_warns)
     errs.extend(_mypy_override_findings(mypy, flags, text, pragma))
     return errs, warns_
-
-
-_PFI_PREFIX = "tool.ruff.lint.per-file-ignores."
 
 
 def _declared_map(value):
@@ -3464,45 +3561,177 @@ def _declared_map(value):
     return {k: v for k, v in value.items() if not str(k).startswith("_")}
 
 
-def _per_file_ignore_findings(ruff, assigns, pragma):
-    """Every ruff per-file-ignore must be declared in practices.json.
+def _carve_out_findings(pattern, codes, declared, where):
+    """errs for one per-file-ignore pattern and the codes it ignores, against
+    the declared map: the pattern must be declared, and so must each code."""
+    if pattern not in declared:
+        return [
+            "pyproject.toml: per-file-ignore '%s' (%s) is not declared in "
+            "config/practices.json rulesets.ruff.per_file_ignores — an "
+            "undeclared carve-out silences the gate. Declare it or "
+            "`# practice-ok`." % (_shown(pattern), where)
+        ]
+    allowed = set(declared[pattern] if _is_name_list(declared[pattern]) else [])
+    extra = sorted(c for c in codes if c not in allowed)
+    if extra:
+        return [
+            "pyproject.toml: per-file-ignore '%s' (%s) ignores %s, which "
+            "config/practices.json does not declare for it (declared: "
+            "%s)" % (_shown(pattern), where, extra, _listed(sorted(allowed)))
+        ]
+    return []
 
-    This closes the widest hole check_M had: `per_file_ignores` was declared as
-    data and read by NOTHING (`grep -rn per_file_ignores scripts/` was empty), so
-    a single `"**/*.py" = ["B904", "BLE001"]` line switched a family off across
-    the whole corpus and the parity gate reported success. A carve-out is policy,
-    so it lives in the same declaration as the rest of the policy; pyproject may
-    only mirror it. Widening an EXISTING pattern's code list is the same
-    loosening as inventing a pattern, so both are errors.
-    """
-    declared = _declared_map(ruff.get("per_file_ignores"))
-    if declared is None:
-        return []  # not declared at all -> nothing claimed, nothing proven
+
+def _toml_reader():
+    """The module that parses TOML on this interpreter -- tomllib from 3.11, the
+    tomli distribution before -- or None, which is the 3.6 pre-commit interpreter
+    this script also runs on. Returned by function so a test can take it away."""
+    try:
+        import tomllib
+    except ImportError:
+        try:
+            import tomli as tomllib
+        except ImportError:
+            return None
+    return tomllib
+
+
+# Every place ruff accepts a per-file ignore (a table of pattern -> codes), as the
+# path inside the parsed `tool.ruff` table, and every place it accepts a list of
+# codes switched off everywhere. The unprefixed spellings are ruff's legacy
+# top-level keys, which it still reads.
+_RUFF_PFI_KEYS = (
+    ("lint", "per-file-ignores"),
+    ("lint", "extend-per-file-ignores"),
+    ("per-file-ignores",),
+    ("extend-per-file-ignores",),
+)
+_RUFF_IGNORE_KEYS = (
+    ("lint", "ignore"),
+    ("lint", "extend-ignore"),
+    ("ignore",),
+    ("extend-ignore",),
+)
+
+
+def _toml_path(ruff_table, path):
+    """The value at `path` under a parsed `tool.ruff` table, or None."""
+    node = ruff_table
+    for key in path:
+        if not isinstance(node, dict) or key not in node:
+            return None
+        node = node[key]
+    return node
+
+
+def _waiver_lines(assigns, dotted, pattern=None):
+    """The lines a `# practice-ok` must sit on to waive what `dotted` holds: the
+    key itself (an inline table, an ignore list) or, for one `pattern`, the line
+    of its own key under the table or dotted form."""
+    lines = set()
+    for key, entries in assigns.items():
+        if key == dotted or (pattern is not None and key == dotted + (pattern,)):
+            lines |= _span_lines(entries)
+    return lines
+
+
+def _ruff_ignore_findings(ruff, data, assigns, pragma):
+    """errs for every way ruff accepts an ignore, read from the PARSED file (`data`
+    is tomllib's result), so a spelling is covered by being a key in the tree,
+    not by the shape of the line that wrote it: a per-file-ignores table, inline
+    table or dotted key, its `extend-` twin, the legacy top-level keys, and
+    `ignore` / `extend-ignore` at either level.
+
+    A per-file ignore is held to rulesets.ruff.per_file_ignores (when declared at
+    all). An ignore list has no declaration to match, and a code in it that
+    reaches a declared extend_select family -- the code is under the family, the
+    family under the code, or `ALL` -- switches that family off, so it is an error
+    unless waived on its line."""
+    tool = data.get("tool")
+    table = tool.get("ruff") if isinstance(tool, dict) else None
+    if not isinstance(table, dict):
+        return []
     out = []
-    for full, entries in sorted(assigns.items()):
-        if not full.startswith(_PFI_PREFIX):
+    if "extend" in table:
+        out.append(
+            "pyproject.toml: [tool.ruff] extend pulls in another configuration "
+            "file, which check_M does not read -- the policy is judged in "
+            "pyproject.toml only; write its settings into pyproject.toml and "
+            "drop the key"
+        )
+    # No declaration allows no carve-out: each per-file ignore present is judged
+    # against an empty map, so it is an error, not a thing nobody claimed.
+    declared = _declared_map(ruff.get("per_file_ignores")) or {}
+    for path in _RUFF_PFI_KEYS:
+        value = _toml_path(table, path)
+        if not isinstance(value, dict):
             continue
-        pattern = _toml_unquote(full[len(_PFI_PREFIX) :])
-        for _, rhs, span in entries:
-            if _line_waived(span, pragma):
+        dotted = ("tool", "ruff") + path
+        for pattern in sorted(value):
+            if _line_waived(_waiver_lines(assigns, dotted, pattern), pragma):
                 continue
-            if pattern not in declared:
-                out.append(
-                    "pyproject.toml: per-file-ignore '%s' is not declared in "
-                    "config/practices.json rulesets.ruff.per_file_ignores — an "
-                    "undeclared carve-out silences the gate. Declare it or "
-                    "`# practice-ok`." % pattern
+            codes = value[pattern] if isinstance(value[pattern], list) else []
+            out.extend(
+                _carve_out_findings(
+                    pattern,
+                    [c for c in codes if isinstance(c, str)],
+                    declared,
+                    ".".join(dotted),
                 )
+            )
+    selected = ruff.get("extend_select")
+    families = (
+        [f for f in selected if isinstance(f, str)]
+        if isinstance(selected, list)
+        else []
+    )
+    for path in _RUFF_IGNORE_KEYS:
+        value = _toml_path(table, path)
+        if not isinstance(value, list):
+            continue
+        dotted = ("tool", "ruff") + path
+        if _line_waived(_waiver_lines(assigns, dotted), pragma):
+            continue
+        for code in value:
+            if not isinstance(code, str):
                 continue
-            allowed = set(declared[pattern] or [])
-            extra = sorted(c for c in _quoted_tokens(rhs) if c not in allowed)
-            if extra:
+            hit = [
+                f
+                for f in families
+                if code == "ALL" or code.startswith(f) or f.startswith(code)
+            ]
+            if hit:
                 out.append(
-                    "pyproject.toml: per-file-ignore '%s' ignores %s, which "
-                    "config/practices.json does not declare for it (declared: "
-                    "%s)" % (_shown(pattern), extra, _listed(sorted(allowed)))
+                    "pyproject.toml: ruff ignore '%s' in %s switches off declared "
+                    "family '%s' (config/practices.json rulesets.ruff.extend_select) "
+                    "and has no declaration to match -- remove it, or "
+                    "`# practice-ok` on its line"
+                    % (_shown(code), ".".join(dotted), _shown(hit[0]))
                 )
     return out
+
+
+def _ruff_ignore_parity(ruff, text, assigns, pragma):
+    """(errs, warns) for ruff's ignores in pyproject `text`: from the parsed file
+    when this interpreter has a TOML reader; without one, one error names the
+    remedy, so unknown never reads as clean and never as a warning. A file that does not parse is an error: ruff would
+    refuse it too, and this check cannot judge what it cannot read."""
+    reader = _toml_reader()
+    if reader is None:
+        return [
+            "pyproject.toml: cannot verify ignores without a TOML reader: run "
+            "under Python >= 3.11 or install tomli; all policy key paths, including "
+            "rulesets.ruff.per_file_ignores parity, require the parsed file"
+        ], []
+    try:
+        data = reader.loads(text)
+    except ValueError as exc:
+        return [
+            "pyproject.toml: does not parse as TOML (%s), so check_M cannot "
+            "judge its ruff ignores -- fix the syntax ruff itself would refuse"
+            % _shown(str(exc))
+        ], []
+    return _ruff_ignore_findings(ruff, data, assigns, pragma), []
 
 
 # `ignore_errors` is not one of the declared `flags` but is stronger than any of
@@ -3731,7 +3960,8 @@ def check_N():
         for setting in sorted(set(required) - set(present)):
             err(
                 "%s: missing setting %s promised by config/project.json "
-                "template.required_settings; restore it" % (path, _shown(setting))
+                "template.required_settings; restore it"
+                % (path, _shown(".".join(setting)))
             )
 
 
@@ -3767,7 +3997,86 @@ def _required_settings():
             "dotted TOML setting names with no blank parts; correct the declaration"
         )
         return None
-    return required
+    return [tuple(setting.split(".")) for setting in required]
+
+
+# The two names ruff reads a configuration from besides pyproject.toml.
+_RUFF_CONFIG_FILES = ("ruff.toml", ".ruff.toml")
+
+
+def _ruff_source_files():
+    """Tracked Python and pyproject paths, or walked paths before git init."""
+    try:
+        paths = [
+            path
+            for path in git_tree.candidate_files(ROOT)
+            if path.endswith(".py") or posixpath.basename(path) == "pyproject.toml"
+        ]
+        return sorted(git_tree.tracked(ROOT, paths))
+    except git_tree.NoGitError:
+        return sorted(
+            rel(os.path.join(directory, name)).replace(os.sep, "/")
+            for directory, _dirs, names in sorted_walk(ROOT)
+            for name in names
+            if name.endswith(".py") or name == "pyproject.toml"
+        )
+    except git_tree.GitFailedError as exc:
+        err(
+            "check_M: cannot judge tracked Ruff sources: %s -- restore git access" % exc
+        )
+        return []
+
+
+def _ruff_source_findings(practices):
+    """Refuse alternate Ruff policy and undeclared file-level suppressions."""
+    ruff = practices["rulesets"].get("ruff", {})
+    declared = (
+        _declared_map(ruff.get("per_file_ignores")) if isinstance(ruff, dict) else None
+    )
+    for path in _ruff_source_files():
+        if path == "pyproject.toml":
+            continue
+        text = _read_text(os.path.join(ROOT, path), err)
+        if text is None:
+            continue
+        if path.endswith("pyproject.toml"):
+            reader = _toml_reader()
+            if reader is None:
+                err("%s: cannot judge nested Ruff policy without a TOML reader" % path)
+                continue
+            try:
+                data = reader.loads(text)
+            except ValueError:
+                err(
+                    "%s: cannot judge nested Ruff policy: invalid TOML -- fix the syntax"
+                    % path
+                )
+                continue
+            if isinstance(_toml_path(data, ("tool", "ruff")), dict):
+                err(
+                    "%s: Ruff policy is judged in root pyproject.toml only -- "
+                    "move [tool.ruff] there and delete the nested table" % path
+                )
+            continue
+        if any(fnmatch.fnmatchcase(path, pattern) for pattern in (declared or {})):
+            continue
+        try:
+            for token in tokenize.generate_tokens(io.StringIO(text).readline):
+                if (
+                    token.type == tokenize.COMMENT
+                    and not token.line[: token.start[1]].strip()
+                    and re.match(r"^\s*#\s*ruff:\s*noqa", token.string)
+                ):
+                    err(
+                        "%s:%d: file-level ruff: noqa silences Ruff; declare the "
+                        "path in config/practices.json rulesets.ruff.per_file_ignores "
+                        "or remove the comment" % (path, token.start[0])
+                    )
+        except (tokenize.TokenError, IndentationError):
+            err(
+                "%s: cannot judge file-level Ruff comments -- fix Python tokenization"
+                % path
+            )
 
 
 def check_M():
@@ -3778,7 +4087,17 @@ def check_M():
     are declared: copier never prunes it, so a declared policy with no file to
     hold it is one nobody enforces. A pyproject that is present but unreadable
     ERRs too, because that is this gate going dark on a file that is right
-    there. Waivable with `# practice-ok`."""
+    there. Every spelling of a ruff ignore -- per-file-ignores as a table, inline
+    table or dotted key, the extend- twin, the legacy top-level keys, and
+    ignore / extend-ignore over a declared family -- is read from the parsed
+    file; a file that does not parse is an error, and so is an interpreter with
+    no TOML reader. A per-file ignore with no per_file_ignores declaration is an
+    error, a declaration of the wrong type is an error, and so is any
+    ruff.toml or .ruff.toml in the tree, a tracked nested pyproject with a
+    tool.ruff table, an undeclared tracked file-level suppression, and an
+    `extend` key in [tool.ruff]:
+    ruff would read a configuration this check does not judge. Waivable with
+    `# practice-ok`, except those last two."""
     practices = _load_practices()
     if practices is None:
         return
@@ -3793,6 +4112,17 @@ def check_M():
             "project)"
         )
         return
+    for dirpath, _dirs, names in sorted_walk(ROOT):
+        for name in names:
+            if name in _RUFF_CONFIG_FILES:
+                err(
+                    "%s: ruff reads this file and not pyproject.toml for the "
+                    "files under it, so the policy check_M judges would not be "
+                    "the policy ruff applies; the policy is judged in "
+                    "pyproject.toml only -- delete it and keep ruff's settings "
+                    "in pyproject.toml" % rel(os.path.join(dirpath, name))
+                )
+    _ruff_source_findings(practices)
     text = _read_text(path, err)  # present but unreadable -> parity unprovable
     if text is None:
         return
@@ -4331,13 +4661,19 @@ def _help_parity_findings(makefiles):
     return errs, warns
 
 
+def _include_sites(text):
+    """[(lineno, directive, name)] for every include line, one entry per named
+    file."""
+    return [
+        (text.count("\n", 0, m.start(1)) + 1, m.group(1), name)
+        for m in _INCLUDE_LINE.finditer(text)
+        for name in m.group(2).split()
+    ]
+
+
 def _includes(text):
     """[(directive, name)] for every include line, one entry per named file."""
-    return [
-        (directive, name)
-        for directive, names in _INCLUDE_LINE.findall(text)
-        for name in names.split()
-    ]
+    return [(directive, name) for _, directive, name in _include_sites(text)]
 
 
 def check_P():
@@ -4346,10 +4682,11 @@ def check_P():
     `include`/`-include`/`sinclude` line names (walk_makefiles: what
     `$(MAKEFILE_LIST)` holds), so an annotation in an included makefile is held
     to the same promise. An include named through a variable or a wildcard is
-    not expanded here and is a WARN; an absent optional include is make's own
-    'if present' and silent. Silent when there is no Makefile or no `help`
-    target. check_W walks the same makefiles and leaves their reporting here."""
-    makefiles = walk_makefiles(ROOT, warn, err)
+    not expanded here, so the makefile it names goes unread: an ERROR naming the
+    line; an absent optional include is make's own 'if present' and silent.
+    Silent when there is no Makefile or no `help` target. check_W walks the
+    same makefiles and reports an unexpandable include in its own words too."""
+    makefiles = walk_makefiles(ROOT, warn, err, err)
     errs, warns_ = _help_parity_findings(makefiles)
     for m in errs:
         err(m)
@@ -6610,7 +6947,11 @@ _POLICY_KEYS = (
 )
 # The gate runner's limits: optional, since scripts/config_loader.py KEYS gives
 # each its type and default, but known, so a typo is still an unknown key.
-_POLICY_OPTIONAL_KEYS = ("gate_timeout_seconds", "gate_stop_grace_seconds")
+_POLICY_OPTIONAL_KEYS = (
+    "gate_timeout_seconds",
+    "gate_stop_grace_seconds",
+    "pattern_rule_exempt",
+)
 # make's own control variables and the guard: a gate run that let a caller set
 # one could load a makefile nobody labelled (MAKEFILES), pass flags (MAKEFLAGS,
 # MFLAGS), swap the shell or make itself, or empty the guard, so gate_vars may
@@ -6657,9 +6998,27 @@ _GUARD_CALLS = ("$(WRITE_GUARD)", "${WRITE_GUARD}")
 # (measured: `make look RALPH=1` -> `refusing look`, rc 2). The `$$` pairs in
 # front are make's escape for a literal `$`, so `$$(WRITE_GUARD)` is text.
 _GUARD_REF = re.compile(r"(?:^|[^$])(?:\$\$)*\$(?:\(WRITE_GUARD\)|\{WRITE_GUARD\})")
-_GUARD_DEF = re.compile(
-    r"^\s*(?:override\s+)?WRITE_GUARD\s*[:?]?=\s*(.*?)\s*$", re.MULTILINE
+# An assignment to the guard in any form make accepts: `=`, `:=`, `::=`, `:::=`,
+# `?=`, `+=` or `!=`, after whatever opens the line (an `override`, an `export`, a
+# `target:` list, a `$(eval `). The name is not preceded by a character that
+# would make it part of a longer name or a reference, so `X_WRITE_GUARD = 1` and
+# `$(WRITE_GUARD)` are not assignments.
+_GUARD_ASSIGN = re.compile(
+    r"(?<![A-Za-z0-9_$({.\-])WRITE_GUARD\s*(?P<op>(?::{1,3}|[?+!])?)="
 )
+# What may stand before the name for the line to be the plain definition: make's
+# `override` and `export` keywords, and nothing else (no target list).
+_GUARD_PLAIN_LEAD = re.compile(r"^\s*(?:(?:override|export)\s+)*$")
+# The operators that give the guard its value as written; `+=` and `!=` build or
+# compute it, so what the line says is not what make runs.
+_GUARD_PLAIN_OPS = ("", ":", "::", ":::", "?")
+_GUARD_DEFINE = re.compile(r"^\s*(?:(?:override|export)\s+)*define\s+WRITE_GUARD\b")
+_GUARD_UNDEFINE = re.compile(
+    r"^\s*(?:override\s+)?undefine\s+(?:[^#]*\s)?WRITE_GUARD\b"
+)
+_DEFINE_OPEN = re.compile(r"^\s*(?:(?:override|export)\s+)*define\b")
+_ENDEF = re.compile(r"^\s*endef\b")
+_CONDITIONAL = re.compile(r"^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif)\b")
 _GUARD_EXIT = re.compile(r"\bexit\s+1\b")
 # make strips `@`, `-`, `+` and blanks from the front of a recipe line, after
 # expansion; `-` makes it carry on past a failure, so a guard behind one refuses
@@ -6672,9 +7031,9 @@ _VAR_REF = re.compile(
 )
 _GUARD_THEN = re.compile(r"\bthen\b")
 _RULE_HEAD = re.compile(r"^([^:#=\t][^:#=]*?)\s*(::?)(?!=)(.*)$")
-_TARGET_VAR = re.compile(
-    r"^\s*(?:(?:export|override|private)\s+)*[A-Za-z_][A-Za-z0-9_.-]*\s*[:?+!]?="
-)
+# Refuse any assignment-shaped rule body, including computed names and every
+# assignment operator; interpreting those would require make's evaluator.
+_TARGET_VAR = re.compile(r"^[^;#]*=")
 _SPECIAL_TARGET = re.compile(r"^\.[A-Z_]+$")
 # The make-level clause a guard definition opens with. Under -i, --ignore-errors,
 # MAKEFLAGS=i or a bare `.IGNORE:` make ignores the shell's `exit 1` and runs the
@@ -6838,7 +7197,27 @@ def _recursions(cmd):
     return targets, unresolved
 
 
-def make_target_rules(text, specials=None):
+# `.RECIPEPREFIX = >` (or :=, ?=, += ...) changes the character that opens a recipe
+# line, so a reader that looks for a tab sees no recipe after it.
+_RECIPEPREFIX_ASSIGN = re.compile(r"\.RECIPEPREFIX\s*(?:::?|[?+!])?=")
+
+
+def _inline_recipe(body):
+    """True when a rule line's text after its colon (a comment already cut off)
+    holds a `;` outside any `$(...)` or `${...}` reference: make reads what follows
+    it as the first line of the recipe."""
+    depth = 0
+    for ch in body:
+        if ch in "({":
+            depth += 1
+        elif ch in ")}":
+            depth = max(0, depth - 1)
+        elif ch == ";" and not depth:
+            return True
+    return False
+
+
+def make_target_rules(text, specials=None, unmodelled=None):
     """Every explicit rule in one makefile's text, as MakeRule records in order.
 
     Reads what make reads: `\\`-continuations joined (lineno is the rule's first
@@ -6848,17 +7227,21 @@ def make_target_rules(text, specials=None):
     (None without one); prereqs drops order-only `|` and moves `$`-references to
     unresolved; recursions are the goals of `$(MAKE)` calls in the recipe.
     A list passed as specials receives (name, lineno) for each dotted special
-    target the records skip."""
-    lines = text.split("\n")
-    rules, current, define_depth, i = [], [], 0, 0
-    while i < len(lines):
-        start = i
-        line = lines[i]
-        while line.endswith("\\") and i + 1 < len(lines):
-            i += 1
-            line = line[:-1].rstrip(" \t") + " " + lines[i].lstrip(" \t")
-        i += 1
+    target the records skip. A list passed as unmodelled receives (lineno, kind,
+    name) for each construct this reader does not model and a gate must not pass
+    in silence: kind "recipeprefix" for a `.RECIPEPREFIX` assignment (which moves
+    where a recipe starts), kind "inline" for an annotated rule whose recipe
+    follows a `;` on the rule line (name is its first target)."""
+    rules, current, define_depth = [], [], 0
+    for first, line in _logical_lines(text):
+        start = first - 1
         stripped = line.strip()
+        if (
+            unmodelled is not None
+            and not line.startswith("\t")
+            and _RECIPEPREFIX_ASSIGN.search(_strip_make_comment(line))
+        ):
+            unmodelled.append((start + 1, "recipeprefix", ""))
         if define_depth:
             if re.match(r"^\s*(?:override\s+|export\s+)?define\b", line):
                 define_depth += 1
@@ -6908,6 +7291,8 @@ def make_target_rules(text, specials=None):
         ):
             current = []
             continue
+        if unmodelled is not None and help_ is not None and _inline_recipe(body):
+            unmodelled.append((start + 1, "inline", names[0]))
         prereqs, unresolved = [], []
         for word in _make_words(body):
             if word == "|":
@@ -6947,27 +7332,41 @@ def make_target_rules(text, specials=None):
     ]
 
 
-def walk_makefiles(root, warn_, err_=None):
+def walk_makefiles(root, warn_, err_=None, opaque_=None):
     """[(relpath, text)]: `Makefile` under root, then every makefile an
     `include`/`-include`/`sinclude` line names, depth-first in the order make
     reads them (what `$(MAKEFILE_LIST)` holds). An include named through a
     variable or wildcard, and a required include naming no file, go to warn_;
-    an unreadable makefile goes to err_ (default warn_). An absent optional
-    include is make's own 'if present' and is silent. [] without a Makefile."""
+    an unreadable makefile goes to err_ (default warn_). An include named through
+    a variable or wildcard goes to opaque_ (default warn_) with its line. An
+    absent optional include is make's own 'if present' and is silent. []
+    without a Makefile."""
     err_ = err_ or warn_
+    opaque_ = opaque_ or warn_
     out, seen = [], set()
 
-    def visit(relpath):
-        text = _read_text(os.path.join(root, relpath), err_)
+    def visit(relpath, source="Makefile:1"):
+        problems = []
+        text = _read_text(os.path.join(root, relpath), problems.append)
         if text is None:
+            err_(
+                source
+                + ": "
+                + (
+                    problems[0]
+                    if problems
+                    else "cannot judge unread makefile " + relpath
+                )
+            )
             return
         out.append((relpath, text))
-        for directive, name in _includes(text):
+        for lineno, directive, name in _include_sites(text):
             if _MAKE_VAR.search(name) or any(ch in name for ch in "*?["):
-                warn_(
-                    "%s: `%s %s` names its makefile through a variable or wildcard "
-                    "this gate does not expand, so that makefile is unverified -- "
-                    "its targets go unchecked" % (relpath, directive, name)
+                opaque_(
+                    "%s:%d: `%s %s` names its makefile through a variable or "
+                    "wildcard this gate does not expand, so that makefile is "
+                    "unverified -- its targets go unchecked; name the file "
+                    "literally" % (relpath, lineno, directive, name)
                 )
                 continue
             inc_rel = posixpath.normpath(name)
@@ -6977,11 +7376,12 @@ def walk_makefiles(root, warn_, err_=None):
             if not os.path.isfile(os.path.join(root, inc_rel)):
                 if directive == "include":
                     warn_(
-                        "%s: `include %s` names no file -- make itself would stop "
-                        "here, and that makefile is unverified" % (relpath, name)
+                        "%s:%d: `include %s` names no file -- make itself would stop "
+                        "here, and that makefile is unverified"
+                        % (relpath, lineno, name)
                     )
                 continue
-            visit(inc_rel)
+            visit(inc_rel, "%s:%d" % (relpath, lineno))
 
     if not os.path.isfile(os.path.join(root, "Makefile")):
         return out
@@ -7072,6 +7472,24 @@ def make_targets_policy(manifest):
         if key not in known and key != "_comment"
     )
     where = _POLICY_BLOCK + "."
+    exemptions = block.get("pattern_rule_exempt", {})
+    if not isinstance(exemptions, dict):
+        errs.append(where + "pattern_rule_exempt must be an object")
+    else:
+        for key, entry in sorted(exemptions.items()):
+            if not (
+                isinstance(entry, dict)
+                and set(entry) == {"reason", "count"}
+                and isinstance(entry["reason"], str)
+                and entry["reason"].strip()
+                and type(entry["count"]) is int
+                and entry["count"] > 0
+            ):
+                errs.append(
+                    where
+                    + "pattern_rule_exempt.%s needs a nonblank reason and positive pinned count"
+                    % _shown(key)
+                )
     for row in config_loader.rows(
         *((_POLICY_BLOCK, key) for key in _POLICY_OPTIONAL_KEYS)
     ):
@@ -7300,9 +7718,10 @@ def pytest_selections(makefiles):
 
 
 def _rule_index(makefiles):
-    """{target: MakeRule} over every makefile, a target's rules merged as make
-    merges them: prerequisites, recursions and unresolved items unioned, the
-    help and recipe from the first rule carrying one."""
+    """Index grammar-checked rules, unioning prerequisites and recursions.
+
+    Callers refuse duplicate recipes and double-colon rules before indexing.
+    """
     index = {}
     for _, text in makefiles:
         for r in make_target_rules(text):
@@ -7320,6 +7739,64 @@ def _rule_index(makefiles):
                 first_prefix=have.first_prefix if have.recipe else r.first_prefix,
             )
     return index
+
+
+def _closed_make_errors(makefiles, exemptions=None):
+    """Refuse constructs outside the effect reader's closed grammar."""
+    errors_, recipes, patterns = [], {}, collections.Counter()
+    sites = {}
+    for path, text in makefiles:
+        for lineno, line in _logical_lines(text):
+            # Make expands recipe references before the shell reads its comments.
+            head = line if line.startswith("\t") else _strip_make_comment(line)
+            if re.search(r"\$\(\s*eval\b|\$\{\s*eval\b", head):
+                errors_.append(
+                    "%s:%d: cannot judge $(eval) in `%s` -- remove dynamic make rules"
+                    % (path, lineno, head.strip())
+                )
+            if line.startswith("\t"):
+                continue
+            rule = _RULE_HEAD.fullmatch(head)
+            if rule is None:
+                continue
+            names, colon, body = rule.groups()
+            if colon == "::":
+                errors_.append(
+                    "%s:%d: cannot judge double-colon rule `%s` -- use one explicit rule"
+                    % (path, lineno, names.strip())
+                )
+            if _TARGET_VAR.match(body):
+                errors_.append(
+                    "%s:%d: cannot judge target-specific variable assignment `%s` -- use a global assignment"
+                    % (path, lineno, head.strip())
+                )
+            elif "%" in names or ("%" in body and ":" in body):
+                key = path + ":" + names.strip()
+                patterns[key] += 1
+                sites.setdefault(key, lineno)
+        for rule in make_target_rules(text):
+            if not rule.recipe:
+                continue
+            if rule.target in recipes:
+                errors_.append(
+                    "%s:%d: cannot judge `%s`: two recipes (first at %s) -- keep one recipe"
+                    % (path, rule.lineno, rule.target, recipes[rule.target])
+                )
+            recipes.setdefault(rule.target, "%s:%d" % (path, rule.lineno))
+    exemptions = exemptions or {}
+    for key, count in sorted(patterns.items()):
+        entry = exemptions.get(key)
+        if entry is None or entry["count"] != count:
+            errors_.append(
+                "%s:%d: cannot judge pattern rule `%s` (%d occurrences) -- remove it or declare make_targets.pattern_rule_exempt with a reason and this count"
+                % (key.rsplit(":", 1)[0], sites[key], key, count)
+            )
+    errors_.extend(
+        "config/project.json: make_targets.pattern_rule_exempt.%s is stale -- remove it"
+        % _shown(key)
+        for key in sorted(set(exemptions) - set(patterns))
+    )
+    return errors_
 
 
 def _label_conflicts(makefiles):
@@ -7371,7 +7848,7 @@ def _normalise(words):
 
 
 def target_effects(root):
-    """{target: (labels, None) or (None, reason)} for every rule under root.
+    """(effects, diagnostics) for every rule under root; refuse on any diagnostic.
 
     labels is the target's declared label closed over everything it reaches
     (prerequisites and `$(MAKE)` recursions, transitively), canonicalised. A
@@ -7379,7 +7856,27 @@ def target_effects(root):
     label is malformed, or what it reaches includes an unlabelled rule with a
     recipe, a malformed label, or a recursion this module cannot follow. A name
     no rule defines is a file prerequisite and reaches nothing."""
-    makefiles = walk_makefiles(root, lambda _m: None)
+    diagnostics = []
+    makefiles = walk_makefiles(root, diagnostics.append)
+    try:
+        manifest = config_loader.read(root)
+    except config_loader.ConfigAbsent:
+        manifest = {}
+    except config_loader.ConfigError as exc:
+        return {}, ["config/project.json: cannot judge make policy: %s" % exc]
+    block = manifest.get("make_targets")
+    exemptions = block.get("pattern_rule_exempt", {}) if isinstance(block, dict) else {}
+    if exemptions:
+        _policy, problems = make_targets_policy(manifest)
+        if problems:
+            return {}, diagnostics + problems
+    diagnostics.extend(_closed_make_errors(makefiles, exemptions))
+    for path, text in makefiles:
+        unmodelled = []
+        make_target_rules(text, unmodelled=unmodelled)
+        diagnostics.extend(_unmodelled_errors(path, unmodelled))
+    if diagnostics:
+        return {}, diagnostics
     index = _rule_index(makefiles)
     conflicts = _label_conflicts(makefiles)
     parsed = {}
@@ -7424,7 +7921,7 @@ def target_effects(root):
                     break
                 stack.append(child)
         out[name] = (None, problem) if problem else (_normalise(words), None)
-    return out
+    return out, diagnostics
 
 
 def _strip_make_comment(value):
@@ -7434,94 +7931,264 @@ def _strip_make_comment(value):
     return value if m is None else value[: m.start()].rstrip()
 
 
-def _guard_findings(makefiles, unattended):
-    """(defined_in or None, errs) for the WRITE_GUARD definition.
+_GuardDef = collections.namedtuple(
+    "_GuardDef", "relpath lineno plain form value conditional override op"
+)
+_CONDITIONAL_OPEN = re.compile(r"^\s*(?:ifeq|ifneq|ifdef|ifndef)\b")
+_CONDITIONAL_CLOSE = re.compile(r"^\s*endif\b")
 
-    The guard must open with _GUARD_IGNORE_CLAUSE, closed, so it refuses when
+
+def _logical_lines(text):
+    """[(first line number, text)]: each line with its backslash continuations
+    joined, as make reads it."""
+    out, buf, start = [], None, 0
+    for n, raw in enumerate(text.split("\n"), 1):
+        raw = raw.rstrip("\r")
+        if buf is None:
+            buf, start = raw, n
+        else:
+            buf += raw.lstrip(" \t")
+        if buf.endswith("\\"):
+            buf = buf[:-1].rstrip(" \t") + " "
+            continue
+        out.append((start, buf))
+        buf = None
+    if buf is not None:
+        out.append((start, buf))
+    return out
+
+
+def _guard_form(lead, op):
+    """A phrase for the shape of a non-plain assignment to the guard."""
+    if ":" in lead:
+        return "a target- or pattern-specific assignment"
+    if "eval" in lead:
+        return "an `$(eval)`"
+    if _GUARD_PLAIN_LEAD.match(lead):
+        return "a `%s` assignment" % op
+    return "an assignment (`%s`) after `%s`" % (op, lead.strip())
+
+
+def _guard_definitions(makefiles):
+    """Every line in any makefile that assigns, defines or undefines WRITE_GUARD,
+    in the order make reads them, as _GuardDef rows. `plain` is true for the one
+    shape whose value this check can judge: `WRITE_GUARD = value` (or `:=`,
+    `::=`, `?=`, with an `override` or `export` before it) at the start of a line.
+    Every other shape -- a target- or pattern-specific assignment, `+=`, `!=`, a
+    `define` block, an `undefine`, an `$(eval)`, a MAKEFLAGS value -- changes the
+    guard in a way no one-line reading covers, and `form` names it. A recipe line
+    is shell and a `define` block's body is text, so neither holds a definition."""
+    out = []
+    for relpath, text in makefiles:
+        in_define, in_rule, depth = 0, False, 0
+        for lineno, line in _logical_lines(text):
+            if in_define:
+                if _DEFINE_OPEN.match(line):
+                    in_define += 1
+                elif _ENDEF.match(line):
+                    in_define -= 1
+                continue
+            if line.startswith("\t") and in_rule:
+                continue
+            head = _strip_make_comment(line)
+            if not head.strip():
+                continue
+            assign = _GUARD_ASSIGN.search(head)
+            where = (relpath, lineno)
+            inside = depth > 0
+            if _GUARD_DEFINE.match(head):
+                out.append(
+                    _GuardDef(
+                        *where,
+                        plain=False,
+                        form="a multi-line `define`",
+                        value="",
+                        conditional=inside,
+                        override=False,
+                        op="",
+                    )
+                )
+            elif _GUARD_UNDEFINE.match(head):
+                out.append(
+                    _GuardDef(
+                        *where,
+                        plain=False,
+                        form="an `undefine`",
+                        value="",
+                        conditional=inside,
+                        override=False,
+                        op="",
+                    )
+                )
+            elif assign:
+                lead, op = head[: assign.start()], assign.group("op")
+                if _GUARD_PLAIN_LEAD.match(lead) and op in _GUARD_PLAIN_OPS:
+                    value = head[assign.end() :].strip()
+                    out.append(
+                        _GuardDef(
+                            *where,
+                            plain=True,
+                            form="",
+                            value=value,
+                            conditional=inside,
+                            override="override" in lead.split(),
+                            op=op,
+                        )
+                    )
+                else:
+                    form = _guard_form(lead, op + "=")
+                    out.append(
+                        _GuardDef(
+                            *where,
+                            plain=False,
+                            form=form,
+                            value="",
+                            conditional=inside,
+                            override=False,
+                            op=op,
+                        )
+                    )
+            if _CONDITIONAL_OPEN.match(head):
+                depth += 1
+            elif _CONDITIONAL_CLOSE.match(head):
+                depth = max(0, depth - 1)
+            if _DEFINE_OPEN.match(head):
+                in_define = 1
+            if not (_CONDITIONAL.match(head) or line.startswith("\t")):
+                in_rule = bool(_RULE_HEAD.match(head.strip()))
+    return out
+
+
+def _guard_value_findings(where, defined, unattended):
+    """errs for the value of one plain WRITE_GUARD definition, at most one: the
+    first thing wrong with it.
+
+    The value must open with _GUARD_IGNORE_CLAUSE, closed, so it refuses when
     make ignores recipe errors; after that it must test every configured
     unattended variable and `exit 1`, must not carry a `-` before or after the
     clause (make strips the prefix after expansion and would ignore its
     failure), and its condition -- the text before `then`, or before `exit 1`
     without one -- may test no variable the config omits, so the Makefile and
     config/project.json name the same set in both directions."""
-    for relpath, text in makefiles:
-        m = _GUARD_DEF.search(_UNFOLD.sub(" ", text))
-        if not m:
-            continue
-        at = _GUARD_DEF.search(text)
-        where = "%s:%d" % (relpath, text.count("\n", 0, at.start(1)) + 1)
-        defined = _strip_make_comment(m.group(1))
-        lead = _RECIPE_PREFIX.match(defined).group(0)
-        rest = defined[len(lead) :]
-        if not rest.startswith(_GUARD_IGNORE_CLAUSE):
-            return relpath, [
-                "%s: %s does not refuse when make ignores recipe errors (-i, "
-                "--ignore-errors or .IGNORE), where the shell's `exit 1` is ignored "
-                "and the [write] recipe runs; open its definition with "
-                "%s...) as the root Makefile does"
-                % (where, _GUARD_NAME, _GUARD_IGNORE_CLAUSE)
-            ]
-        depth, close = 0, None
-        for i, ch in enumerate(rest):
-            if ch == "(":
-                depth += 1
-            elif ch == ")":
-                depth -= 1
-                if depth == 0:
-                    close = i
-                    break
-        if close is None:
-            return relpath, [
-                "%s: %s opens its make-errors clause with `$(if` but the clause "
-                "never closes, so make reads the whole guard as its argument -- "
-                "balance its parentheses" % (where, _GUARD_NAME)
-            ]
-        after = rest[close + 1 :]
-        body = lead + after
-        # The clause expands to nothing, so make sees `lead` and `after` as one
-        # recipe-line prefix: a `-` on either side lands on the `exit 1`.
-        if "-" in _RECIPE_PREFIX.match(body).group(0):
-            return relpath, [
-                "%s: `%s` opens with a `-` prefix, so make ignores its `exit 1` and "
-                "a [write] recipe runs under CI and gate runs anyway -- drop the `-`"
-                % (relpath, _GUARD_NAME)
-            ]
-        cut = _GUARD_THEN.search(body) or _GUARD_EXIT.search(body)
-        condition = body if cut is None else body[: cut.start()]
-        tested = sorted(
-            {next(g for g in ref.groups() if g) for ref in _VAR_REF.finditer(condition)}
+    lead = _RECIPE_PREFIX.match(defined).group(0)
+    rest = defined[len(lead) :]
+    if not rest.startswith(_GUARD_IGNORE_CLAUSE):
+        return [
+            "%s: %s does not refuse when make ignores recipe errors (-i, "
+            "--ignore-errors or .IGNORE), where the shell's `exit 1` is ignored "
+            "and the [write] recipe runs; open its definition with "
+            "%s...) as the root Makefile does"
+            % (where, _GUARD_NAME, _GUARD_IGNORE_CLAUSE)
+        ]
+    depth, close = 0, None
+    for i, ch in enumerate(rest):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                close = i
+                break
+    if close is None:
+        return [
+            "%s: %s opens its make-errors clause with `$(if` but the clause "
+            "never closes, so make reads the whole guard as its argument -- "
+            "balance its parentheses" % (where, _GUARD_NAME)
+        ]
+    after = rest[close + 1 :]
+    body = lead + after
+    # The clause expands to nothing, so make sees `lead` and `after` as one
+    # recipe-line prefix: a `-` on either side lands on the `exit 1`.
+    if "-" in _RECIPE_PREFIX.match(body).group(0):
+        return [
+            "%s: `%s` opens with a `-` prefix, so make ignores its `exit 1` and "
+            "a [write] recipe runs under CI and gate runs anyway -- drop the `-`"
+            % (where, _GUARD_NAME)
+        ]
+    cut = _GUARD_THEN.search(body) or _GUARD_EXIT.search(body)
+    condition = body if cut is None else body[: cut.start()]
+    tested = sorted(
+        {next(g for g in ref.groups() if g) for ref in _VAR_REF.finditer(condition)}
+    )
+    extra = [v for v in tested if v not in unattended]
+    if extra:
+        return [
+            "%s: `%s` tests %s, which make_targets.unattended_vars omits, so no "
+            "gate run or test exercises it -- add it to config/project.json or "
+            "drop it from the guard"
+            % (where, _GUARD_NAME, ", ".join("`%s`" % v for v in extra))
+        ]
+    missing = []
+    for var in unattended:
+        # Escape here so callers need no identifier precondition to keep
+        # a configured name from changing the regex's meaning.
+        literal = re.escape(var)
+        spellings = (
+            r"\$\(%s\)" % literal,
+            r"\$\{%s\}" % literal,
+            r"\$\$%s(?![A-Za-z0-9_])" % literal,
+            r"\$\$\{%s\}" % literal,
         )
-        extra = [v for v in tested if v not in unattended]
-        if extra:
-            return relpath, [
-                "%s: `%s` tests %s, which make_targets.unattended_vars omits, so no "
-                "gate run or test exercises it -- add it to config/project.json or "
-                "drop it from the guard"
-                % (relpath, _GUARD_NAME, ", ".join("`%s`" % v for v in extra))
-            ]
-        missing = []
-        for var in unattended:
-            # Escape here so callers need no identifier precondition to keep
-            # a configured name from changing the regex's meaning.
-            literal = re.escape(var)
-            spellings = (
-                r"\$\(%s\)" % literal,
-                r"\$\{%s\}" % literal,
-                r"\$\$%s(?![A-Za-z0-9_])" % literal,
-                r"\$\$\{%s\}" % literal,
+        if not any(re.search(s, body) for s in spellings):
+            missing.append(var)
+    if not _GUARD_EXIT.search(body):
+        missing.append("exit 1")
+    if missing:
+        return [
+            "%s: `%s` must test every make_targets.unattended_vars entry and "
+            "`exit 1`, so a [write] target refuses under CI and gate runs; it "
+            "misses %s" % (where, _GUARD_NAME, ", ".join(missing))
+        ]
+    return []
+
+
+def _guard_findings(makefiles, unattended):
+    """(defined_in or None, errs) for every definition of WRITE_GUARD.
+
+    make uses the last assignment, and a target-specific or `override` one beats
+    it for the targets it names, so the guard is only as sound as every line that
+    assigns it: each plain definition is judged by _guard_value_findings, and
+    each other form (a target-specific assignment, `+=`, `!=`, a `define` block,
+    an `undefine`, an `$(eval)`) is an error, because it is not the guard.
+    defined_in is the file of the first definition."""
+    definitions = _guard_definitions(makefiles)
+    if not definitions:
+        return None, []
+    errs = []
+    for number, d in enumerate(definitions):
+        where = "%s:%d" % (d.relpath, d.lineno)
+        if d.plain and d.conditional:
+            errs.append(
+                "%s: %s is defined inside a conditional block, so whether it "
+                "exists depends on a branch this gate does not evaluate and a "
+                "definition in the branch make skips would pass as the guard -- "
+                "define it once, outside every `if` block" % (where, _GUARD_NAME)
             )
-            if not any(re.search(s, body) for s in spellings):
-                missing.append(var)
-        if not _GUARD_EXIT.search(body):
-            missing.append("exit 1")
-        if missing:
-            return relpath, [
-                "%s: `%s` must test every make_targets.unattended_vars entry and "
-                "`exit 1`, so a [write] target refuses under CI and gate runs; it "
-                "misses %s" % (relpath, _GUARD_NAME, ", ".join(missing))
-            ]
-        return relpath, []
-    return None, []
+        elif d.plain and (not d.override or d.op == "?"):
+            errs.append(
+                "%s: %s is not defined with `override` (or is a `?=`), so a value "
+                "on make's command line, or in the environment under `make -e`, "
+                "replaces it and a [write] target may run under CI -- write "
+                "`override %s = ...` (or `:=`)" % (where, _GUARD_NAME, _GUARD_NAME)
+            )
+        elif d.plain and number:
+            errs.append(
+                "%s: %s is defined more than once (first at %s:%d); it must be "
+                "defined exactly once, so one line is the guard -- delete this "
+                "one"
+                % (where, _GUARD_NAME, definitions[0].relpath, definitions[0].lineno)
+            )
+        elif d.plain:
+            errs.extend(_guard_value_findings(where, d.value, unattended))
+        else:
+            errs.append(
+                "%s: %s assigns %s, which is not the guard: make runs the last "
+                "assignment, or this one for the targets it names, so a [write] "
+                "target may run under CI and gate runs with no refusal -- delete "
+                "the line, and keep one plain `%s = ...` definition"
+                % (where, _GUARD_NAME, d.form, _GUARD_NAME)
+            )
+    return definitions[0].relpath, errs
 
 
 def _ignore_findings(makefiles):
@@ -7619,14 +8286,41 @@ def _area_findings(makefiles, by_file, area_dir):
     return errs
 
 
+def _unmodelled_errors(relpath, unmodelled):
+    """errs for the constructs make_target_rules reports it does not model: each
+    could hide a recipe, a label or the guard from the judgements built on it."""
+    errs = []
+    for lineno, kind, name in unmodelled:
+        if kind == "recipeprefix":
+            errs.append(
+                "%s:%d: `.RECIPEPREFIX` moves the character that opens a recipe "
+                "line, and this gate reads only tab-indented recipes, so every "
+                "recipe after it is unjudged -- delete the assignment and indent "
+                "recipes with a tab" % (relpath, lineno)
+            )
+        else:
+            errs.append(
+                "%s:%d: `%s` has a recipe after a `;` on its rule line, which "
+                "this gate does not read as a recipe, so its label and guard are "
+                "unjudged -- move the recipe to its own tab-indented line"
+                % (relpath, lineno, name)
+            )
+    return errs
+
+
 def _effect_findings(makefiles, policy):
     """(errs, warns) for check_W over [(relpath, text)] under one valid policy."""
+    errs = _closed_make_errors(makefiles, policy.get("pattern_rule_exempt", {}))
+    if errs:
+        return errs, []
     errs, warns, run_once = [], [], set()
     by_file, first = {}, {}
     for relpath, text in makefiles:
-        for rule in make_target_rules(text):
+        unmodelled = []
+        for rule in make_target_rules(text, None, unmodelled):
             by_file.setdefault(relpath, []).append(rule)
             first.setdefault(rule.target, (relpath, rule))
+        errs.extend(_unmodelled_errors(relpath, unmodelled))
     index = _rule_index(makefiles)
     labels_of = {}
     for relpath, _ in makefiles:
@@ -7813,7 +8507,10 @@ def check_W():
     `$(WRITE_GUARD)` or opens with it behind a `-`, a labelled non-[write]
     recipe calls the guard, an exemption is stale, the guard misses a configured unattended variable, tests one
     the config omits, ignores its own failure, or does not open with the clause
-    that refuses under -i, any makefile holds a `.IGNORE` rule, the
+    that refuses under -i, any makefile assigns, appends to, overrides,
+    defines or undefines `WRITE_GUARD` in a form that is not the guard (every
+    definition is judged, not the first), a makefile cannot be read, any makefile
+    holds a `.IGNORE` rule, the
     make_targets policy is malformed or stale, or (with
     areas on) an area makefile breaks its header, prefix or include. WARN where
     a recursion or an unlabelled recipe hides an effect. Silent without a
@@ -7830,7 +8527,19 @@ def check_W():
         err("config/project.json: " + m)
     if policy is None:
         return
-    makefiles = walk_makefiles(ROOT, lambda _m: None, lambda _m: None)
+    # A makefile this walk cannot read could hold a second WRITE_GUARD or an
+    # effect label, so it is an error here: the check cannot call the guard sound.
+    makefiles = walk_makefiles(
+        ROOT,
+        lambda _m: None,
+        lambda m: err(
+            m + " -- check_W cannot see whether it assigns WRITE_GUARD; make it "
+            "readable UTF-8 or remove the include"
+        ),
+        lambda m: err(
+            m + " -- check_W cannot see whether that makefile assigns WRITE_GUARD"
+        ),
+    )
     errs, warns_ = _effect_findings(makefiles, policy)
     for m in errs:
         err(m)

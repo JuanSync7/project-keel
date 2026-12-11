@@ -264,14 +264,34 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
 - **M. Ruleset parity** — `pyproject.toml` must not silently loosen the lint/type
   policy declared in `config/practices.json` `rulesets`: every ruff
   `extend_select` family is selected, every mypy flag is enforced, no `deferred`
-  (policy-off) family is selected. Reads `pyproject.toml` as text (no `tomllib`
-  on 3.6); multi-line arrays, dotted-key/header forms, `# practice-ok` all handled.
+  (policy-off) family is selected. Reads the selects and flags from `pyproject.toml`
+  as text (3.6-safe); multi-line arrays, dotted-key/header forms, `# practice-ok`
+  all handled. Every ruff ignore is read from the parsed file (`tomllib`, or
+  `tomli` on 3.10), whatever its spelling.
   An absent `pyproject.toml` is an error while `rulesets` is declared, since
   copier never prunes it.
   Also enforces two declarations that would otherwise have no consumer: every ruff
-  `per-file-ignores` pattern must be declared in `rulesets.ruff.per_file_ignores`
-  (one `"**/*.py"` line could otherwise silence a family corpus-wide), and every
-  `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
+  per-file ignore must be declared in `rulesets.ruff.per_file_ignores`
+  (one `"**/*.py"` line could otherwise silence a family corpus-wide) whether it
+  is written as a table, an inline table, a dotted key, `extend-per-file-ignores`
+  or one of ruff's legacy top-level keys; an `ignore` or `extend-ignore` code
+  that reaches a declared `extend_select` family (under it, over it, or `ALL`)
+  is an error unless waived on its line; a pyproject that does not parse is an
+  error; and an interpreter with no TOML reader (the 3.6 pre-commit one) is an
+  error that says to run under Python 3.11 or install `tomli`, because the other
+  spellings would go unjudged. A per-file ignore with no `per_file_ignores`
+  declaration is an error, as is a declaration of the wrong type, a `ruff.toml` or
+  `.ruff.toml` anywhere in the tree and an `extend` key in `[tool.ruff]`: ruff
+  would apply a configuration this check does not judge, so the policy is judged
+  in root `pyproject.toml` only. A tracked nested `pyproject.toml` with a parsed
+  `tool.ruff` table is refused too; `setup.cfg` and `tox.ini` are not Ruff sources.
+  Key paths are component tuples from the real TOML parser: a quoted component
+  containing a dot remains one component. The line scanner only locates waivers.
+  A tracked Python file with a file-level `# ruff: noqa` comment is refused
+  unless its path matches `rulesets.ruff.per_file_ignores`. The reader uses
+  `tokenize` comment tokens and `^\s*#\s*ruff:\s*noqa` on comment-only lines;
+  strings and comments after code do not count.
+  Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
   the twelve components `--strict` expands to, `warn_unreachable` — or of
   `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module.
   The bound is deliberate and worth knowing: keys outside that set
@@ -473,7 +493,26 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   closed, so it stops make under `-i`, `--ignore-errors` or a bare `.IGNORE:`,
   where the shell's `exit 1` is ignored and the write runs; it must then test
   exactly the `make_targets.unattended_vars` names, carry no `-` prefix before
-  or after that clause, and `exit 1`. Any `.IGNORE` rule in a makefile make
+  or after that clause, and `exit 1`. Every definition of `WRITE_GUARD` in any
+  makefile make reads is judged, not the first: make runs the last assignment,
+  and a target-specific one for the targets it names.
+  WRITE_GUARD must be defined exactly once as `override WRITE_GUARD = ...` (or
+  `:=`), outside every conditional branch.
+  `override` is what a value on make's command line, or in the environment under
+  `make -e`, cannot replace; `?=`, a second definition and a definition inside a
+  conditional branch are errors. The reader is not make, so each construct it
+  does not model is an error naming its line: a recipe after `;` on an
+  annotated rule line, any `.RECIPEPREFIX` assignment, and an `include` named
+  through a variable or wildcard (check_P reports the include too), any eval
+  call, target-specific assignment, double-colon rule or target with two recipes.
+  Every pattern rule is refused unless `make_targets.pattern_rule_exempt` maps
+  its `makefile:target` to a nonblank `reason` and positive pinned `count`;
+  mismatched counts and stale entries are errors. No refused construct is modelled.
+  Blanket `define` refusal awaits the owner because the live Makefile uses one.
+  `target_effects` returns diagnostics alongside effects; the gate runner refuses
+  before taking a snapshot or starting make when any diagnostic exists.
+  A makefile the
+  walk cannot read is an error too, since it could hold such a line. Any `.IGNORE` rule in a makefile make
   reads is an error: `.IGNORE: <target>` ignores that target's errors without
   touching `MAKEFLAGS`, so the clause cannot see it. A target annotated on two rules must carry
   one label on both, since make merges them. The `make_targets` block

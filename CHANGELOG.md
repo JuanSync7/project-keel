@@ -947,6 +947,10 @@ version rather than a bare commit:
   settings the CLI finds on the host. A project that relied on that CLI reading
   its own `.claude/` settings, tools or MCP servers during a model call loses
   that; run such work as an agent session, not through `get_model`.
+- BREAKING: check_W judges every definition of `WRITE_GUARD` in every walked
+  makefile. WRITE_GUARD must be defined exactly once as
+  `override WRITE_GUARD = ...` (or `:=`), outside every conditional branch.
+  A second definition is refused even when its value is a sound guard.
 - BREAKING: a saved agent run is resumed only by the request that made it. The runtime contract takes `identity=`, the fields of the request (the root, the practice and a digest of its `config/practices.json` definition, the gate, the bound, the authorisation flags), a checkpointer records it in every snapshot, and `Runtime.run` refuses a resume, in both runtimes, as `runtimes.ResumeRefused` naming the differing field when the identity differs, when the snapshot records none or when the resume names none. Before, `models.approve_resume` checked only the model and the calls left, so a snapshot left by one practice under one gate was resumed by a request for another and ran for the old one under the new one's name; `practice_refactor`, `doc_reviewer` and `index_enforcer` now declare their fields (the index enforcer's `execute` and `fix_gaps` are judged earlier, by `models.approve_same_flags`, and refuse as `models.RunNotApproved`, not `ResumeRefused`), and the three CLIs end a refusal with exit 2. A project that calls `Runtime.run` with `resume=` passes the same `identity=` on both calls; a snapshot written before this change is refused, so remove it (`wiki/.runtime/`) to start afresh.
 - `make check-openapi` and `make check-aad` no longer exit 0 when they could not run
   (FastAPI or pydantic absent, or an interpreter older than `layers.backend.python`). With
@@ -956,6 +960,46 @@ version rather than a bare commit:
   instead of passing: run them under the project interpreter. A test of an optional
   surface skips only when its module is absent; a module that is there and fails to import
   now raises. `layers.backend.python` is a declared `KEYS` row, read through the loader.
+- check_M reads every spelling of a ruff ignore from the parsed `pyproject.toml`,
+  not only the `[tool.ruff.lint.per-file-ignores]` table. A per-file ignore
+  written as an inline table, a dotted key, `extend-per-file-ignores` or one of
+  ruff's legacy top-level keys must now be declared in
+  `rulesets.ruff.per_file_ignores` like the table form, and an `ignore` or
+  `extend-ignore` code that reaches a declared `extend_select` family is an
+  error unless a `# practice-ok` sits on its line. A `pyproject.toml` that does
+  not parse is an error, and so is an interpreter with no TOML reader (the 3.6
+  pre-commit one): run `make check` under Python 3.11 or install `tomli`. A
+  project that already carries such an ignore declares it in
+  `config/practices.json` or waives it on its line.
+- BREAKING: check_W holds a makefile to what its reader models, and the write guard to
+  one definition. A recipe after a `;` on an annotated rule line, a
+  `.RECIPEPREFIX` assignment, an `include` named through a variable or wildcard
+  (check_P reports it too, as an error where it was a warning) and a
+  `WRITE_GUARD` definition inside an `if` block are errors naming their line.
+  Any eval call, target-specific variable assignment, double-colon rule or
+  target with two recipes is also an error. Pattern rules require a
+  `make_targets.pattern_rule_exempt` entry keyed by `makefile:target`, with a
+  nonblank `reason` and positive pinned `count`; stale counts are errors.
+  Blanket `define` refusal is pending because the template uses one.
+  The gate runner refuses when its makefile walk or grammar checks report any
+  diagnostic, including an unread include, before starting make.
+  `WRITE_GUARD` must be defined exactly once as `override WRITE_GUARD = ...` (or
+  `:=`): a plain or `?=` definition can be replaced by a value on make's
+  command line or under `make -e`. A project whose Makefile defines the guard
+  without `override` adds the word; one that needs an `include $(VAR)` names
+  the file literally.
+- BREAKING: check_M refuses a `ruff.toml` or `.ruff.toml` anywhere in the tree and an
+  `extend` key in `[tool.ruff]`, because ruff would apply a configuration the
+  check does not judge: keep ruff's settings in `pyproject.toml`. A per-file
+  ignore with no `rulesets.ruff.per_file_ignores` declaration is an error, and
+  so is a declaration of the wrong type (it used to stop the run with a
+  traceback). A waiver or key spelled with quotes or spaces in the TOML is read
+  as the same key.
+  A tracked nested `pyproject.toml` with a real `tool.ruff` table is refused too.
+  TOML key paths retain their parsed components, so `["tool.ruff.lint"]` cannot
+  stand in for `[tool.ruff.lint]`. A tracked Python file with a file-level
+  `# ruff: noqa` comment must match the declared `rulesets.ruff.per_file_ignores`
+  paths; comments are read with `tokenize`, leaving string contents alone.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

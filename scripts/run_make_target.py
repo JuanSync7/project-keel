@@ -641,7 +641,9 @@ def run_target(
                 "recipe expands it into a shell line, where spaces, `;`, `$` or "
                 "quotes could run a target whose label nobody read" % name,
             )
-    effects = check_structure.target_effects(root)
+    effects, diagnostics = check_structure.target_effects(root)
+    if diagnostics:
+        return _refusal(target, "cannot judge make target: " + diagnostics[0])
     if target not in effects:
         return _refusal(
             target, "no rule named `%s` in this project's makefiles" % target
