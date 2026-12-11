@@ -813,9 +813,9 @@ _INVENTORY = {
         "snapshots a temporary generated project",
     ),
     "tests/integration/test_copier_generation.py": (
-        12,
+        13,
         "not-source",
-        "lists generated destinations; the one listing of the checkout tests directory names the template-only meta-test modules",
+        "lists generated destinations; the one glob of the checkout tests directory names the template-only meta-test modules; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",
     ),
     "tests/integration/test_copier_generator_contract.py": (
         1,
