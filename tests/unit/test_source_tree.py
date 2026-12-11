@@ -5,6 +5,7 @@ layer: n/a
 summary: A directory name alone does not own an installed import; modules, regular packages and directories holding project Python files own unresolved imports. Unreadable directory evidence raises a named refusal.
 """
 
+import ast
 import os
 
 import pytest
@@ -85,3 +86,64 @@ def test_unreadable_directory_evidence_refuses_naming_the_head(tmp_path, monkeyp
     monkeypatch.setattr(os, "scandir", unreadable)
     with pytest.raises(st.SourceTreeError, match=r"scripts.*cannot classify"):
         st.unresolved_imports(tmp_path, ["caller.py"], [""])
+
+
+# --- env_reads: every spelling of an environment read ---------------------------------
+
+
+def _reads(source):
+    return [name for _line, name in st.env_reads(ast.parse(source))]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.environ['A']",
+        "import os\nos.environ.get('A')",
+        "import os\nos.environ.pop('A', None)",
+        "import os\nos.environ.setdefault('A', 'x')",
+        "import os\n'A' in os.environ",
+        "import os\n'A' not in os.environ",
+        "import os\nos.getenv('A')",
+        "import os\nos.getenv(key='A')",
+        "from os import getenv\ngetenv('A')",
+        "from os import getenv as g\ng('A')",
+        "from os import getenv as g\ng(key='A')",
+        "from os import environ\nenviron['A']",
+        "from os import environ as E\nE['A']",
+        "from os import environ as E\nE.get('A')",
+        "from os import environ as E\n'A' not in E",
+        "import os\ne = os.environ\ne.get('A')",
+        "import os\ne = os.environ\nf = e\nf['A']",
+        "from os import environ\ne = environ\n'A' in e",
+        "import os\nOTHER = os.environ\nOTHER['A']",
+        "import os\nos.environb[b'A']",
+        "import os\nos.getenvb(b'A')",
+        "from os import environb\nb = environb\nb.get(b'A')",
+        "def f():\n    from os import environ as E\n    return E['A']",
+        "import os\nNAME = 'A'\nos.environ[NAME]",
+        "import os\nNAME = 'A'\nos.environ.get(NAME)",
+    ],
+)
+def test_env_reads_finds_every_spelling_of_a_read(source):
+    assert _reads(source) == ["A"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.environ['A'] = 'x'",
+        "import os\ngetenv = lambda k: k\nx = 1",
+        "environ = {}\nx = 1",
+        "from os import environ\nenviron.update(B='1')",
+        "e = {'A': 1}\ne['A']",
+        "other = {'A': 1}\n'A' in other",
+    ],
+)
+def test_env_reads_does_not_invent_a_read(source):
+    assert _reads(source) == []
+
+
+def test_an_alias_of_something_else_is_not_environ():
+    assert _reads("import os\ne = os.path\ne['A']") == []
+    assert _reads("e = {}\nf = e\nf['A']") == []
