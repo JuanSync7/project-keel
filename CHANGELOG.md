@@ -1401,6 +1401,16 @@ version rather than a bare commit:
   names the absent parent in its explanation; present parents, unrelated names,
   children of declared names and bare `ImportError` still report failures.
   Tests requesting an optional submodule skip when its parent is not installed.
+- Generated-project git-tree contract tests judge their own scripts roster
+  without reading a consumed `.jinja` twin. Template checkouts still require
+  both roster rows, including a missing twin as a failure.
+- Upgrade-audit arrival tests include `make_targets.pattern_rule_exempt` for
+  projects generated before that key was introduced. Both arrival sets remain
+  exact.
+- The structure gate warns that cache/excluded-tree git state and tracked Ruff
+  sources are unverified when the child environment is refused. It retains
+  path-shape errors, leaves unverified trees visible, and prints no credential
+  values.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
