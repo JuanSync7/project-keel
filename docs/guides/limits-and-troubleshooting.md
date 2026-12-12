@@ -250,6 +250,15 @@ a decision on whether it should fail instead.
   only. An import made through `importlib`, `__import__`, or a `sys.path`
   entry no search root names is invisible to it, and an import under
   `TYPE_CHECKING` or in `try/except ImportError` counts as a real edge.
+- **Temporary import roots.** `tests/integration/test_test_package_imports.py`
+  collects static checkout roots and refuses unresolved mutations.
+  It collects no root for `monkeypatch.syspath_prepend(tmp_path)` when both
+  names are parameters of the same enclosing function and neither is rebound
+  before the call. The path may join string literals with `/` and may be
+  wrapped in `str()`. Pytest restores this fresh per-test path at teardown.
+  Temporary paths through `sys.path.insert`, `append` or `extend`, aliases,
+  helpers, another fixture's return, `tmp_path_factory`, lambdas or computed
+  expressions remain refused.
 - **Heuristic comment gate.** `tests/integration/test_change_comment_gate.py`
   reads only the opening words of a comment, so `# The cache, which used to
   be a dict, ...` passes; review catches a change reported mid-sentence.
@@ -1064,6 +1073,8 @@ for the evidence about the browser runner's settings.
 | `make canary` ends with exit 14 and `an answer set names a question copier.yml does not ask`, each `<set>.<key>` | a key of a config/project.json `canary.answer_sets` set is not a question copier.yml asks, as with a misspelt name; copier would ignore it and render that question's default | spell the key as copier.yml names its question, or drop it from the set |
 | `make canary` ends with exit 1 and `the template's copier.yml could not be read` | PyYAML, which copier brings, is not installed for the interpreter `make` runs, or copier.yml does not parse to a mapping | install the template extra with `pip install -e '.[template]'`, or fix copier.yml as the message says |
 | `make canary` ends with exit 14 and `a canary run path escapes its scratch root` or `the canary scratch outputs are refused` | a run directory, answer-set output or scratch environment file resolves outside `canary.scratch_root`, loops or has an unreadable ancestor | replace the escaping link or path with a destination inside the configured scratch root, then rerun. |
+| `make canary` ends with exit 14 and `a canary run path is a link or escapes its scratch root` | the canary refuses a link at a project directory or an entry that escapes `canary.scratch_root` while preparing the render pairs | remove the link the message names and keep run entries inside `canary.scratch_root`, then rerun |
+| `make canary` ends with exit 14 and `a canary output path is refused` | a render pair encounters an output entry that the canary's path confinement refuses, including a link at its unmerged-file listing | remove the link the message names and keep outputs inside `canary.scratch_root`, then rerun |
 | `make canary` ends with exit 14 and `the canary's scratch root is refused` | config/project.json `canary.scratch_root`, or `KEEL_CANARY_SCRATCH` when it is set, is under the system temporary directory, or is inside the checkout and git tracks a file in it or does not ignore it | point it at a directory of the checkout that `.gitignore` names, or at local disk outside the system temporary directory |
 | `make canary` ends with exit 1 and `git could not answer about the template checkout` or `the template checkout could not be snapshotted` | the canary was run outside a keel git checkout, or git failed while it cloned the checkout and committed its uncommitted files | run it from a keel git checkout whose `git status` succeeds; the message says which git step failed and quotes its last output lines |
 | `scripts/launch.py` ends with exit 12 and `the farm did not start the command within launcher.farm.wait_seconds` | the farm had no free slot within the wait, and the load per cpu of the host it was called on was over `launcher.spare.max_load_per_cpu` or unknown, so nothing ran | run it again later, or raise config/project.json `launcher.farm.wait_seconds` |
