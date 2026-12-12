@@ -111,6 +111,23 @@ def test_an_init_that_does_not_parse_is_one_error_naming_the_file(tmp_path):
     assert "src/pkg/__init__.py" in errs[0] and "cannot be parsed" in errs[0], errs
 
 
+@pytest.mark.parametrize("order", ["CQ", "QC"])
+def test_a_dangling_init_is_one_specific_finding_in_either_order(
+    tmp_path, monkeypatch, order
+):
+    package = tmp_path / "src" / "pkg"
+    package.mkdir(parents=True)
+    (package / "mod.py").write_text("X = 1\n", encoding="utf-8")
+    (package / "__init__.py").symlink_to(package / "absent.py")
+    checks = {"C": cs.check_C, "Q": cs.check_Q}
+    monkeypatch.setattr(cs, "CHECKS", tuple((key, checks[key]) for key in order))
+    for _ in range(2):
+        findings = cs.run_checks(str(tmp_path), project_checks=False)
+        assert len(findings) == 1, findings
+        assert findings[0][1] == "error", findings
+        assert "src/pkg/__init__.py: is a dangling symlink" in findings[0][2]
+
+
 @pytest.mark.parametrize(
     "source, line",
     [

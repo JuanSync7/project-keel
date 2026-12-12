@@ -671,6 +671,16 @@ def _parse_python(full):
 
 def _python_parse_failure(full, failure):
     """Report one parse or symbol-analysis refusal, deferring on an old interpreter."""
+    if (
+        isinstance(failure, OSError)
+        and os.path.islink(full)
+        and not os.path.exists(full)
+    ):
+        # The inventory owns this diagnosis; a parse error would count the
+        # same missing target again, whichever check reaches it first.
+        _existing_files(os.path.dirname(full), [os.path.basename(full)])
+        _PARSE_REPORTED.add(full)
+        return
     if isinstance(failure, SyntaxError):
         floor = _declared_python_floor()
         if floor is _REFUSED:
@@ -7013,7 +7023,7 @@ _GUARD_ASSIGN = re.compile(
 )
 # What may stand before the name for the line to be the plain definition: make's
 # `override` and `export` keywords, and nothing else (no target list).
-_GUARD_PLAIN_LEAD = re.compile(r"^\s*(?:(?:override|export)\s+)*$")
+_GUARD_PLAIN_LEAD = re.compile(r"^[ \t]*(?:(?:override|export)[ \t]+)*$")
 # The operators that give the guard its value as written; `+=` and `!=` build or
 # compute it, so what the line says is not what make runs.
 _GUARD_PLAIN_OPS = ("", ":", "::", ":::", "?")
@@ -7969,7 +7979,7 @@ def _guard_form(lead, op):
         return "a target- or pattern-specific assignment"
     if "eval" in lead:
         return "an `$(eval)`"
-    if _GUARD_PLAIN_LEAD.match(lead):
+    if _GUARD_PLAIN_LEAD.fullmatch(lead):
         return "a `%s` assignment" % op
     return "an assignment (`%s`) after `%s`" % (op, lead.strip())
 
@@ -8027,7 +8037,7 @@ def _guard_definitions(makefiles):
                 )
             elif assign:
                 lead, op = head[: assign.start()], assign.group("op")
-                if _GUARD_PLAIN_LEAD.match(lead) and op in _GUARD_PLAIN_OPS:
+                if _GUARD_PLAIN_LEAD.fullmatch(lead) and op in _GUARD_PLAIN_OPS:
                     value = head[assign.end() :].strip()
                     out.append(
                         _GuardDef(
@@ -8060,7 +8070,7 @@ def _guard_definitions(makefiles):
             if _DEFINE_OPEN.match(head):
                 in_define = 1
             if not (_CONDITIONAL.match(head) or line.startswith("\t")):
-                in_rule = bool(_RULE_HEAD.match(head.strip()))
+                in_rule = bool(_RULE_HEAD.fullmatch(head.strip()))
     return out
 
 
