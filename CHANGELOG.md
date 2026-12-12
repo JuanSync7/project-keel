@@ -1396,6 +1396,11 @@ version rather than a bare commit:
   instead; the CLI's stderr in an error is redacted and cut to 500 characters;
   and a live eval run applies the same step to the reply a scorer quotes and a
   candidate records.
+- Optional imports recognize a missing parent package of a declared submodule
+  when the import system proves that parent absent. `scripts/optional_import.py`
+  names the absent parent in its explanation; present parents, unrelated names,
+  children of declared names and bare `ImportError` still report failures.
+  Tests requesting an optional submodule skip when its parent is not installed.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
