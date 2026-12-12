@@ -2,7 +2,7 @@
 title: Unit — git_tree (what git lists, shared by the gate runner and the evidence writer)
 kind: tests
 layer: n/a
-summary: tree_snapshot lists every path git status reports under a work tree (modified and untracked) and never an ignored one, each joined to its index entries, working content and mode, and nested repository identity; HEAD's commit and branch distinguish clean tree identities, and changed_paths excludes identity keys; tracked answers which of the given paths git tracks, matching each name literally; in_head says whether HEAD's commit holds a path, still true after `rm` and `git rm --cached`, false with no commit, NoGitError with no repository; snapshot_digest is a stable sha256 over that snapshot and changes when one byte of a listed file changes; candidate_files lists the files a commit could carry (tracked, staged, and untracked but not ignored, a force-added ignored file included), sorted, staged_paths lists what the next commit adds or changes, sorted, a staged deletion left out, and reads the index GIT_INDEX_FILE names only when asked for git's repository context; and staged_blob gives the index copy of a path or None; outside a work tree each raises NoGitError, whose NoRepositoryError subclass distinguishes confirmed repository absence from a missing git program, and scripts/run_make_target.py re-exports the same class rather than defining a second one. Runs real git in a tmp_path repository under the hermetic git environment. Every tracked path's lstat mode is recorded whatever its status: a clean file going 0644 to 0600, an executable bit under core.filemode=false and a mode change inside a clean gitlink each change the snapshot, snapshot_changes names the path once, changed_paths still lists only what git status lists, and a clean gitlink holds its nested repository's snapshot digest.
+summary: tree_snapshot lists every path git status reports under a work tree (modified and untracked) and never an ignored one, each joined to its index entries, working content and mode, and nested repository identity; HEAD's commit and branch distinguish clean tree identities, and changed_paths excludes identity keys; tracked answers which of the given paths git tracks, matching each name literally; in_head says whether HEAD's commit holds a path, still true after `rm` and `git rm --cached`, false with no commit, NoGitError with no repository; snapshot_digest is a stable sha256 over that snapshot and changes when one byte of a listed file changes; candidate_files lists the files a commit could carry (tracked, staged, and untracked but not ignored, a force-added ignored file included), sorted, staged_paths lists what the next commit adds or changes, sorted, a staged deletion left out, and reads the index GIT_INDEX_FILE names only when asked for git's repository context; and staged_blob gives the index copy of a path or None; outside a work tree each raises NoGitError, whose NoRepositoryError subclass distinguishes confirmed repository absence from a missing git program, and scripts/run_make_target.py re-exports the same class rather than defining a second one. The repository-failure contract is checked in the module header and the scripts roster; a template requires the twin too, while a generated project checks its own roster without the consumed twin. Runs real git in a tmp_path repository under the hermetic git environment. Every tracked path's lstat mode is recorded whatever its status: a clean file going 0644 to 0600, an executable bit under core.filemode=false and a mode change inside a clean gitlink each change the snapshot, snapshot_changes names the path once, changed_paths still lists only what git status lists, and a clean gitlink holds its nested repository's snapshot digest.
 """
 
 import os
@@ -24,13 +24,21 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize(
-    ("path", "prefix"),
-    [
+def _repository_contract_rows(root):
+    """The module and roster rows this checkout must judge."""
+    rows = [
         ("scripts/git_tree.py", "summary: "),
         ("scripts/README.md", "| `git_tree.py` |"),
-        ("scripts/README.md.jinja", "| `git_tree.py` |"),
-    ],
+    ]
+    # Copier consumes the twin, but its absence in the template is a fault.
+    if (root / "copier.yml").is_file() or (root / "scripts/README.md.jinja").is_file():
+        rows.append(("scripts/README.md.jinja", "| `git_tree.py` |"))
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("path", "prefix"),
+    _repository_contract_rows(_ROOT),
 )
 def test_git_tree_documents_one_complete_repository_failure_contract(path, prefix):
     descriptions = [
@@ -53,6 +61,38 @@ def test_git_tree_documents_one_complete_repository_failure_contract(path, prefi
         "clean gitlink",
     ):
         assert name in descriptions[0], (path, name)
+
+
+@pytest.mark.parametrize("template", [False, True])
+@pytest.mark.parametrize("twin", [False, True])
+def test_repository_contract_rows_cover_generated_and_template_trees(
+    tmp_path, monkeypatch, template, twin
+):
+    (tmp_path / "scripts").mkdir()
+    for path in ("scripts/git_tree.py", "scripts/README.md"):
+        (tmp_path / path).write_text((_ROOT / path).read_text(encoding="utf-8"))
+    if template:
+        (tmp_path / "copier.yml").touch()
+    if twin:
+        (tmp_path / "scripts/README.md.jinja").write_text(
+            (_ROOT / "scripts/README.md").read_text(encoding="utf-8")
+        )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    rows = _repository_contract_rows(tmp_path)
+    assert rows == [
+        ("scripts/git_tree.py", "summary: "),
+        ("scripts/README.md", "| `git_tree.py` |"),
+    ] + ([("scripts/README.md.jinja", "| `git_tree.py` |")] if template or twin else [])
+    for path, prefix in rows:
+        if template and not twin and path.endswith(".jinja"):
+            with pytest.raises(FileNotFoundError):
+                test_git_tree_documents_one_complete_repository_failure_contract(
+                    path, prefix
+                )
+        else:
+            test_git_tree_documents_one_complete_repository_failure_contract(
+                path, prefix
+            )
 
 
 @pytest.mark.parametrize(
