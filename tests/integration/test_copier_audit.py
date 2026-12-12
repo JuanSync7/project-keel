@@ -816,6 +816,8 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     reads, and the `reference_fragments` block whose empty set list
     scripts/assemble_fragments.py reads, carried so a generated project's
     config loader stays silent.
+    `make_targets.pattern_rule_exempt` arrives as an empty mapping because
+    the old manifest predates the pattern-rule declaration.
     `structure.project_checks` does not: the template never ships it, because a
     key beside `extra_toplevel` would conflict with every project that declared
     one."""
@@ -883,6 +885,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "make_targets.gate_stop_grace_seconds",
         "make_targets.gate_timeout_seconds",
         "make_targets.empty_test_selections",
+        "make_targets.pattern_rule_exempt",
         "make_targets.write_shape_exempt",
         "models.allowed_hosts",
         "models.credential_env.openai-compatible",
@@ -1034,10 +1037,10 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     carries so its config loader stays silent, and the `packaged_child_env`
     block of the packaged copy of the child-environment helper, and the
     `e2e.apps` key of the `e2e` block, `{}` for no declared app, arrive too. The audit
-    reports exactly those keys as
-    arrivals and the list as changed, owes no X error, and a real
-    update leaves the run date block as the template ships it with its
-    variable on the allowlist."""
+    reports exactly those keys and the newer
+    `make_targets.pattern_rule_exempt` declaration as arrivals and the list as
+    changed, owes no X error, and a real update leaves the run date block as the
+    template ships it with its variable on the allowlist."""
     project, env = pre_c5_2
     dest = tmp_path / "dest"
     _git(tmp_path, "clone", "-q", "--no-hardlinks", str(project), str(dest), env=env)
@@ -1094,6 +1097,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "make_targets.effect_proof_skip.test-ship",
         "make_targets.gate_stop_grace_seconds",
         "make_targets.gate_timeout_seconds",
+        "make_targets.pattern_rule_exempt",
         "models.allowed_hosts",
         "models.max_reply_bytes",
         "models.timeout_seconds",
