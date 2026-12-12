@@ -2,7 +2,7 @@
 title: optional_import — an absent optional dependency told apart from the project's own import failure
 kind: script
 layer: n/a
-summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is one of the declared optional modules and the import system itself proves the module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure; the loader logs rejected values, but file-read faults leave only the original SyntaxError for the caller to report. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
+summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is a declared optional module or a parent package on a dotted component boundary and the import system itself proves that named module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure; the loader logs rejected values, but file-read faults leave only the original SyntaxError for the caller to report. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
 effect: read-only
 """
 
@@ -86,15 +86,23 @@ def _absent(name):
 
 def absent_module(exc, declared):
     """A sentence naming the module when *exc* is a ModuleNotFoundError for a
-    module in *declared* that the import system proves absent, else None, and
-    None means the project's own code failed. An ImportError that is not a
-    ModuleNotFoundError, a name not declared and a name the import system finds
-    (a module shadowing its package, a package raising the absent name) are
-    all None: the message text and the name alone never decide."""
+    module in *declared* or its parent package that the import system proves
+    absent, else None, and None means the project's own code failed. A parent
+    matches only at a dotted component boundary. An ImportError that is not a
+    ModuleNotFoundError, an unrelated name, a child of a declared name and a
+    name the import system finds (a module shadowing its package, a package
+    raising the absent name) are all None: the message text and the name alone
+    never decide. The sentence names the module proved absent."""
     if not isinstance(exc, ModuleNotFoundError):
         return None
     name = exc.name
-    if name is None or name not in declared or not _absent(name):
+    if (
+        name is None
+        or not any(
+            module == name or module.startswith(name + ".") for module in declared
+        )
+        or not _absent(name)
+    ):
         return None
     return "the optional module %s is not installed" % name
 
@@ -103,11 +111,11 @@ def environment_gap(exc, declared, root):
     """A sentence naming what this host lacks when *exc* says only that, else
     None, and None means the project's own code failed.
 
-    An absent declared module (absent_module) is one gap. A SyntaxError is the
-    other, and only when the interpreter is older than the floor *root*'s
-    config/project.json declares: the host cannot parse the project, so
-    nothing is known about what the caller checks. A caller must not report a
-    pass for either; a check says so and fails or judges nothing.
+    An absent declared module or its parent package (absent_module) is one
+    gap. A SyntaxError is the other, and only when the interpreter is older
+    than the floor *root*'s config/project.json declares: the host cannot parse
+    the project, so nothing is known about what the caller checks. A caller
+    must not report a pass for either; a check says so and fails or judges nothing.
     """
     absent = absent_module(exc, declared)
     if absent is not None:
