@@ -1,0 +1,5 @@
+- Optional imports recognize a missing parent package of a declared submodule
+  when the import system proves that parent absent. `scripts/optional_import.py`
+  names the absent parent in its explanation; present parents, unrelated names,
+  children of declared names and bare `ImportError` still report failures.
+  Tests requesting an optional submodule skip when its parent is not installed.

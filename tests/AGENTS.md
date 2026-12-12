@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside tests/.
 id: tests-agent
 created: 2026-06-17
-updated: 2026-12-11
+updated: 2026-12-12
 visibility: internal
 canonical: true
 ---
