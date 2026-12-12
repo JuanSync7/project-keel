@@ -63,6 +63,12 @@ _RESOLVED_FORMS = (
         'sys.path.append("a" if __file__ else "b")',
     ),
 )
+_TEMPORARY_FORM = (
+    "monkeypatch.syspath_prepend(tmp_path), optionally wrapping the path in str() "
+    "and joining string literals with /, when both names are parameters of the "
+    "same enclosing function and neither is rebound before the call "
+    "(pytest restores this fresh per-test path; it contributes no root)"
+)
 
 
 def _path_values(node, bindings, aliases, resolving=()):
@@ -152,7 +158,7 @@ def _path_values(node, bindings, aliases, resolving=()):
     raise ValueError("unsupported path expression: " + ast.unparse(node))
 
 
-def _scope_bindings(node):
+def _scope_bindings(node, before=None):
     """Collect writes without replacing earlier or mutually exclusive values."""
     bindings = {}
 
@@ -167,6 +173,11 @@ def _scope_bindings(node):
             bind(target.value, _OTHER_WRITE)
 
     def collect(child):
+        if before is not None and (
+            getattr(child, "lineno", 0),
+            getattr(child, "col_offset", 0),
+        ) >= (before.lineno, before.col_offset):
+            return
         if isinstance(child, ast.Lambda):
             return
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -185,7 +196,7 @@ def _scope_bindings(node):
             bind(ast.Name(child.rest), _OTHER_WRITE)
         if isinstance(child, ast.If):
             branches = [
-                _scope_bindings(ast.Module(body=body))
+                _scope_bindings(ast.Module(body=body), before)
                 for body in (child.body, child.orelse)
             ]
             for name in branches[0].keys() | branches[1].keys():
@@ -238,8 +249,53 @@ def _sys_path_target(node, aliases):
     return _dotted(node, aliases) == "sys.path"
 
 
+def _pytest_tmp_path_prepend(node, scope):
+    """Judge only direct fixture parameters and literal per-test path joins."""
+    if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    if not (
+        isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "monkeypatch"
+        and node.func.attr == "syspath_prepend"
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        return False
+    parameters = {
+        arg.arg
+        for arg in (*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs)
+    }
+    bindings = _scope_bindings(scope, before=node)
+    if not all(
+        name in parameters and bindings.get(name) == [_PARAMETER]
+        for name in ("monkeypatch", "tmp_path")
+    ):
+        return False
+    value = node.args[0]
+    if (
+        isinstance(value, ast.Call)
+        and isinstance(value.func, ast.Name)
+        and value.func.id == "str"
+        and len(value.args) == 1
+        and not value.keywords
+    ):
+        value = value.args[0]
+    while isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div):
+        if not (
+            isinstance(value.right, ast.Constant) and isinstance(value.right.value, str)
+        ):
+            return False
+        value = value.left
+    return isinstance(value, ast.Name) and value.id == "tmp_path"
+
+
 def _sys_path_roots(path, root):
-    """Resolve each test's sys.path mutation in its enclosing lexical scopes."""
+    """Resolve static roots; direct pytest fixture prepends contribute no root.
+
+    Only monkeypatch/tmp_path parameters in the same function qualify, without
+    prior rebinding, using tmp_path or str(tmp_path) with literal / joins.
+    """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     aliases = {}
     for node in ast.walk(tree):
@@ -252,7 +308,7 @@ def _sys_path_roots(path, root):
 
     roots = set()
 
-    def scan(node, bindings):
+    def scan(node, bindings, scope=None):
         if isinstance(
             node,
             (
@@ -264,6 +320,7 @@ def _sys_path_roots(path, root):
             ),
         ):
             bindings = bindings | _scope_bindings(node)
+            scope = node
         try:
             targets = []
             if isinstance(node, (ast.Assign, ast.Delete)):
@@ -283,6 +340,8 @@ def _sys_path_roots(path, root):
                     "unsupported sys.path assignment: " + ast.unparse(node)
                 )
             if isinstance(node, ast.Call):
+                if _pytest_tmp_path_prepend(node, scope):
+                    return
                 name = _dotted(node.func, aliases)
                 if name in {"sys.path.insert", "sys.path.append"} or name.endswith(
                     ".syspath_prepend"
@@ -300,7 +359,10 @@ def _sys_path_roots(path, root):
                             % (
                                 ast.unparse(node.args[index]),
                                 exc,
-                                "; ".join(form for form, _ in _RESOLVED_FORMS),
+                                "; ".join(
+                                    [form for form, _ in _RESOLVED_FORMS]
+                                    + [_TEMPORARY_FORM]
+                                ),
                             )
                         ) from exc
                     for value in values:
@@ -327,7 +389,7 @@ def _sys_path_roots(path, root):
                 % (path.relative_to(root), node.lineno, exc)
             ) from exc
         for child in ast.iter_child_nodes(node):
-            scan(child, bindings)
+            scan(child, bindings, scope)
 
     scan(tree, {"__file__": [ast.Constant(str(path))]})
     return roots
@@ -416,6 +478,95 @@ def test_sys_path_roots_resolve_path_expressions(tmp_path, source, relative_root
 
 
 @pytest.mark.parametrize(
+    "expression",
+    [
+        "tmp_path",
+        "str(tmp_path)",
+        'tmp_path / "src"',
+        'str(tmp_path / "src")',
+        'tmp_path / "src" / "nested"',
+        'str(tmp_path / "src" / "nested")',
+    ],
+)
+@pytest.mark.parametrize("static_root", [False, True])
+def test_pytest_tmp_path_prepend_contributes_no_root(tmp_path, expression, static_root):
+    path = tmp_path / "test_paths.py"
+    path.write_text(
+        "import sys\ndef test_it(monkeypatch, tmp_path):\n"
+        "    monkeypatch.syspath_prepend(%s)\n"
+        % expression
+        + ('    sys.path.append("src")\n' if static_root else ""),
+        encoding="utf-8",
+    )
+    assert _sys_path_roots(path, tmp_path) == (
+        {tmp_path / "src"} if static_root else set()
+    )
+
+
+def test_pytest_tmp_path_prepend_before_a_later_rebinding(tmp_path):
+    path = tmp_path / "test_paths.py"
+    path.write_text(
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    monkeypatch.syspath_prepend(tmp_path)\n"
+        "    tmp_path = choose()\n",
+        encoding="utf-8",
+    )
+    assert _sys_path_roots(path, tmp_path) == set()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def test_it(tmp_path):\n    sys.path.insert(0, tmp_path)",
+        "def test_it(tmp_path):\n    sys.path.append(str(tmp_path))",
+        "def test_it(tmp_path):\n    sys.path.extend([tmp_path])",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    renamed = tmp_path\n    monkeypatch.syspath_prepend(renamed)",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    monkeypatch.syspath_prepend(helper(tmp_path))",
+        "def test_it(monkeypatch, tree):\n    monkeypatch.syspath_prepend(tree)",
+        "def test_it(monkeypatch, tmp_path_factory):\n"
+        "    monkeypatch.syspath_prepend(tmp_path_factory.mktemp('src'))",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    patch = monkeypatch\n    patch.syspath_prepend(tmp_path)",
+        "def test_it(patch, tmp_path):\n    patch.syspath_prepend(tmp_path)",
+        "check = lambda monkeypatch, tmp_path: monkeypatch.syspath_prepend(tmp_path)",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    check = lambda: monkeypatch.syspath_prepend(tmp_path)",
+        "def test_it(monkeypatch, tmp_path, location):\n"
+        "    monkeypatch.syspath_prepend(tmp_path / location)",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    monkeypatch.syspath_prepend(tmp_path.resolve())",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    monkeypatch.syspath_prepend(tmp_path if flag else tmp_path)",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    tmp_path = helper()\n    monkeypatch.syspath_prepend(tmp_path)",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    if flag:\n        tmp_path = helper()\n"
+        "    monkeypatch.syspath_prepend(tmp_path)",
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    monkeypatch = helper()\n    monkeypatch.syspath_prepend(tmp_path)",
+        "def outer(monkeypatch, tmp_path):\n"
+        "    def inner():\n        monkeypatch.syspath_prepend(tmp_path)",
+        "def outer(monkeypatch):\n"
+        "    def inner(tmp_path):\n        monkeypatch.syspath_prepend(tmp_path)",
+        "def test_it(monkeypatch, **tmp_path):\n"
+        "    monkeypatch.syspath_prepend(tmp_path)",
+        "def test_it(*monkeypatch, tmp_path):\n"
+        "    monkeypatch.syspath_prepend(tmp_path)",
+        "monkeypatch.syspath_prepend(tmp_path)",
+    ],
+)
+def test_other_temporary_sys_path_forms_stay_refused(tmp_path, source):
+    path = tmp_path / "test_paths.py"
+    path.write_text("import sys\n" + source, encoding="utf-8")
+    with pytest.raises(
+        AssertionError, match=r"test_paths\.py:\d+: cannot resolve sys.path root"
+    ):
+        _sys_path_roots(path, tmp_path)
+
+
+@pytest.mark.parametrize(
     "source",
     [
         "sys.path.insert(0, choose_root())",
@@ -494,8 +645,9 @@ def test_unresolved_sys_path_root_names_the_source_location(tmp_path, source):
         ),
         (
             "def test_it(monkeypatch, tmp_path):\n"
-            "    monkeypatch.syspath_prepend(str(tmp_path))",
-            "str(tmp_path)",
+            "    renamed = tmp_path\n"
+            "    monkeypatch.syspath_prepend(str(renamed))",
+            "str(renamed)",
             "tmp_path",
         ),
     ],
@@ -530,6 +682,7 @@ def test_resolved_forms_table_matches_what_the_gate_resolves(tmp_path):
     with pytest.raises(AssertionError) as raised:
         _sys_path_roots(path, tmp_path)
     assert all(description in str(raised.value) for description, _ in _RESOLVED_FORMS)
+    assert _TEMPORARY_FORM in str(raised.value)
 
 
 def test_unreadable_name_reasons_are_true_of_their_writes(tmp_path):

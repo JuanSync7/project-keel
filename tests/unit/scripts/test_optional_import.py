@@ -108,13 +108,14 @@ def test_a_plain_module_below_a_package_is_not_an_absent_parent(tree):
 
 
 @pytest.mark.parametrize("present_at", ["first", "second"])
-def test_all_namespace_locations_are_searched(tree, monkeypatch, present_at):
+def test_all_namespace_locations_are_searched(tree, tmp_path, monkeypatch, present_at):
     for location in ("second", "first"):
         branch = tree / location / "keel_namespace" / "branch"
         branch.mkdir(parents=True)
         if location == present_at:
             (branch / "present.py").write_text("")
-        monkeypatch.syspath_prepend(str(tree / location))
+    monkeypatch.syspath_prepend(str(tmp_path / "second"))
+    monkeypatch.syspath_prepend(str(tmp_path / "first"))
     assert not _absent("keel_namespace.branch.present")
     assert _absent("keel_namespace.branch.missing")
     assert "keel_namespace" not in sys.modules
@@ -188,15 +189,16 @@ def test_the_failure_site_of_a_syntax_error_is_its_file_and_line(tmp_path):
     assert oi.failure_site(exc, str(tmp_path)) == "%s:7" % Path("pkg", "m.py")
 
 
-def test_the_failure_site_of_an_import_error_is_where_it_was_raised(tmp_path):
+def test_the_failure_site_of_an_import_error_is_where_it_was_raised(
+    tmp_path, monkeypatch
+):
     module = tmp_path / "broken.py"
     module.write_text("\n\nraise ImportError('no')\n")
-    sys.path.insert(0, str(tmp_path))
+    monkeypatch.syspath_prepend(str(tmp_path))
     try:
         with pytest.raises(ImportError) as caught:
             __import__("broken")
     finally:
-        sys.path.remove(str(tmp_path))
         sys.modules.pop("broken", None)
     assert oi.failure_site(caught.value, str(tmp_path)) == "broken.py:3"
 

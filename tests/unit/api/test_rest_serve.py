@@ -194,7 +194,16 @@ def test_a_uvicorn_that_fails_inside_is_a_failure_not_an_absence(
     package.mkdir()
     (package / "__init__.py").write_text("import a_dependency_that_is_gone\n")
     monkeypatch.delitem(sys.modules, "uvicorn", raising=False)
-    monkeypatch.syspath_prepend(str(tmp_path))
+
+    class FixtureFinder:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname == "uvicorn":
+                return importlib.util.spec_from_file_location(
+                    fullname, package / "__init__.py"
+                )
+            return None
+
+    monkeypatch.setattr(sys, "meta_path", [FixtureFinder()] + sys.meta_path)
     rc = _load_serve(_SERVE).main(["--port", "8123"])
     err = capsys.readouterr().err
     assert rc is ExitCode.FAILED, err

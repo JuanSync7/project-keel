@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside tests/.
 id: tests-agent
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -29,3 +29,4 @@ These rules are **local and authoritative** for this directory. They inherit fro
 - `make test` runs the suite on `tests.workers` pytest-xdist workers (`-n auto --dist worksteal`, with the count answered by `conftest.py`). `make test-ship` runs its configured ship set on the same workers because the ship set is the heaviest part of the suite. A count of 0 runs either selection in one process. A tier target and a direct `pytest` call pass no `-n` and stay in one process. Work stealing lets idle workers take queued tests from a busy worker. A test must not rely on another test's side effect or on running in the same process as another: two tests of one module may run on different workers, and a module-scoped fixture runs once on each. The unused-exemption check is judged by the controller over every worker's record, and a worker that ends without its record fails the run.
 - The guard is defence-in-depth, not a sandbox: it does not see a child process, a C extension's own file or socket calls, a FIFO or device node, or the directory an `os.open` with a relative path and a `dir_fd` lands in; it does not judge a name lookup, by choice, because the connect that follows is judged. A sqlite name that starts `file:` is judged as a URI and as a file of that name in the working directory, so a test that opens a `file:` URI changes directory to `tmp_path` first. `docs/guides/dev-loops.md` states the rule; `docs/adr/keel/K-0024-what-a-test-may-reach.md` is the decision.
 - Test through the package's public API (`__init__`), not its `_*` internals — tests are callers too.
+- `tests/integration/test_test_package_imports.py` resolves static checkout roots added to `sys.path` and refuses unresolved mutations. It accepts `monkeypatch.syspath_prepend(tmp_path)` without collecting a root when both names are parameters of the same enclosing function and neither is rebound before the call. The path may join string literals with `/` and may be wrapped in `str()`. Pytest restores this fresh per-test path at teardown. A temporary path passed to `sys.path.insert`, `append` or `extend`, an alias, a helper result, another fixture's return, `tmp_path_factory`, a lambda or a computed path remains refused.
