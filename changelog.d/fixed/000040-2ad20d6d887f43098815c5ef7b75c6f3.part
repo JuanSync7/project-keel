@@ -1,0 +1,3 @@
+- Generated-project git-tree contract tests judge their own scripts roster
+  without reading a consumed `.jinja` twin. Template checkouts still require
+  both roster rows, including a missing twin as a failure.
