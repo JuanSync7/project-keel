@@ -44,7 +44,9 @@ Checks:
   H. Project facts in config/project.json agree with the tree (ERR), and an
      absent manifest, an escaping layers.frontend.root or an unsafe
      tests.cache_dir shape is an ERR; path shape is judged without git and
-     structural walks exclude the confined cache;
+     structural walks exclude the confined cache; a child-environment refusal
+     WARNs that cache/excluded-tree git state is unverified, leaving those
+     trees visible and still reporting shape errors;
      an undeclared leftover stack/transport dir
      WARNs (CONVENTIONS section 15).
      An optional 'runtimes' block is validated the same way (section 16)
@@ -68,7 +70,8 @@ Checks:
      policy declared in config/practices.json rulesets — every ruff extend_select
      family is selected, every mypy flag is enforced, no 'deferred' family is
      selected, no ruff per-file-ignore or per-module mypy relaxation is
-     undeclared (config/practices.json rulesets; CONVENTIONS section 15)
+     undeclared (config/practices.json rulesets; CONVENTIONS section 15).
+     A child-environment refusal WARNs that tracked Ruff sources are unverified
   N. Template twin parity (ERR): every `*.jinja` twin is declared in
      config/project.json template.twins and matches its declared kind — a parity
      twin carries no stale non-templated line, a divergence twin still diverges,
@@ -2159,6 +2162,8 @@ def check_H():
     structure.excluded_trees entries are excluded only when git tracks nothing
     at or under them and ignores them. Only confirmed repository absence
     exempts the cache from refusal; it gets no walk exemption beyond IGNORE_DIRS.
+    A child-environment refusal warns that git state is unverified, retaining
+    shape errors and leaving every unverified tree visible to walkers.
     The changed-tests runner checks git's tracked and ignored state before writing.
     Stdlib JSON, so it runs under the old pre-commit interpreter (no tomllib).
     See CONVENTIONS section 15.
@@ -2185,10 +2190,20 @@ def check_H():
                 "config/project.json: tests.cache_dir refused (%s) -- choose a confined checkout-relative directory"
                 % _shown(str(exc))
             )
+
     # What every walk leaves out is one function's answer; a refused entry is
     # left out of nothing, so the tree it names is judged until the entry is
     # fixed or removed.
-    for entry, why in changed_cache.left_out_trees(ROOT, manifest).refused:
+    def unverified(why):
+        # The gate judges the tree; the doer refuses the caller's environment.
+        warn(
+            "check_H: tests.cache_dir and structure.excluded_trees git state "
+            "unverified -- %s; correct the child environment or its allowlist, "
+            "then rerun; unverified trees remain visible to walkers" % why
+        )
+
+    left = changed_cache.left_out_trees(ROOT, manifest, on_unverified=unverified)
+    for entry, why in left.refused:
         if entry == changed_cache.CACHE_NAME:
             err(
                 "config/project.json: tests.cache_dir refused (%s) -- name a "
@@ -4028,6 +4043,13 @@ def _ruff_source_files():
             if path.endswith(".py") or posixpath.basename(path) == "pyproject.toml"
         ]
         return sorted(git_tree.tracked(ROOT, paths))
+    except child_env.ChildEnvError as exc:
+        # Environment refusal cannot establish a verdict on tracked sources.
+        warn(
+            "check_M: tracked Ruff sources unverified -- %s; correct the child "
+            "environment or its allowlist, then rerun" % exc
+        )
+        return []
     except git_tree.NoGitError:
         return sorted(
             rel(os.path.join(directory, name)).replace(os.sep, "/")

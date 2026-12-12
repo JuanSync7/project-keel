@@ -1,6 +1,6 @@
 """
 title: Changed-tests cache and left-out trees — path shape and git refusals
-summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, a directory when present, no git); the cache also refuses to be the checkout itself or a link to it. cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared cache and each excluded_trees entry that is a valid shape, that git tracks nothing under and ignores (absent allowed), asked in two git children for all of them, and the refused ones with why (the cache under CACHE_NAME), none of which is left out. Only confirmed repository absence exempts a cache from refusal; it gets no walk exemption beyond check_structure.IGNORE_DIRS and corpus_level.WALK_SKIP_DIRS. Missing git and other git failures refuse it. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
+summary: Resolves tests.cache_dir through config_loader. shape_of_tree_path is the one shape rule of that path and of every structure.excluded_trees entry (relative spelling, checkout confinement, a directory when present, no git); the cache also refuses to be the checkout itself or a link to it. cache_shape applies it for check_structure; cache_path also refuses tracked or unignored paths before changed_tests writes; left_out_trees is the one answer every walk of the source tree reads for the directories it leaves out: the declared cache and each excluded_trees entry that is a valid shape, that git tracks nothing under and ignores (absent allowed), asked in two git children for all of them, and the refused ones with why (the cache under CACHE_NAME), none of which is left out. Only confirmed repository absence exempts a cache from refusal; it gets no walk exemption beyond check_structure.IGNORE_DIRS and corpus_level.WALK_SKIP_DIRS. Missing git and other git failures refuse it. An optional on_unverified callback reports child-environment refusal separately for the gate, retaining shape refusals and leaving every unverified tree visible. An empty mapping reads no git. Stdlib-only and Python 3.6-safe for the evidence writer. Raises without ending a process and writes nothing.
 """
 
 # The evidence writer reaches this module through check_structure even under
@@ -129,7 +129,7 @@ def _declared_trees(root, manifest):
     return shaped, refused
 
 
-def _judged_by_git(root, shaped):
+def _judged_by_git(root, shaped, *, on_unverified=None):
     """({entry: confined directory} git lets a walk leave out, [(entry, why)] of
     the rest). An entry is accepted only when git tracks nothing at or under
     it and ignores it, asked as a directory so an absent one answers too: both
@@ -160,6 +160,9 @@ def _judged_by_git(root, shaped):
         ) % exc
         return {}, [(entry, why) for entry in sorted(shaped)], False
     except child_env.ChildEnvError as exc:
+        if on_unverified is not None:
+            on_unverified(str(exc))
+            return {}, [], False
         why = (
             "no git child may start; git could not be run to judge whether "
             "the tree is tracked and ignored (%s)"
@@ -176,7 +179,7 @@ def _judged_by_git(root, shaped):
     return accepted, refused, False
 
 
-def left_out_trees(root, manifest=None):
+def left_out_trees(root, manifest=None, *, on_unverified=None):
     """The one answer to which directories a walk of the checkout *root* leaves
     out: LeftOut(dirs, refused).
 
@@ -195,6 +198,10 @@ def left_out_trees(root, manifest=None):
     An empty mapping and no declared cache read no git at all. A root
     with no manifest declares nothing; one that cannot be read raises, as it
     does for every other reader of it.
+    When on_unverified is supplied, an environment refusal calls it with the
+    child helper's safe message instead of adding git-state refusals. Shape
+    refusals remain. A gate uses it to warn that git state is unverified;
+    walkers keep the default refusal. Neither leaves an unverified tree out.
     """
     if manifest is None:
         try:
@@ -208,13 +215,13 @@ def left_out_trees(root, manifest=None):
         asked[cache[0]] = cache[1]
     if not asked:
         return LeftOut((), tuple(refused))
-    accepted, failed, no_git = _judged_by_git(root, asked)
+    accepted, failed, no_git = _judged_by_git(root, asked, on_unverified=on_unverified)
     why_not = dict(failed)
     dirs = [accepted[entry] for entry in shaped if entry in accepted]
     refused.extend((entry, why_not[entry]) for entry in shaped if entry in why_not)
     if cache is not None and cache[0] in accepted:
         dirs.append(cache[1])
-    elif cache is not None and not no_git:
+    elif cache is not None and not no_git and cache[0] in why_not:
         refused.append((CACHE_NAME, "%s: %s" % (cache[0], why_not[cache[0]])))
     return LeftOut(tuple(sorted(set(dirs))), tuple(refused))
 

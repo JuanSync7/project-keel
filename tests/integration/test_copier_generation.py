@@ -3864,6 +3864,14 @@ def test_a_generated_projects_children_never_receive_a_credentialed_proxy(
         text=True,
     )
     assert r.returncode == 0, "the gate cannot see values:\n" + r.stdout + r.stderr
+    out = r.stdout + r.stderr
+    for check, label in (("check_H", "tests.cache_dir"), ("check_M", "Ruff")):
+        lines = [line for line in out.splitlines() if check + ":" in line]
+        assert len(lines) == 1, out
+        assert lines[0].startswith("WARN"), lines
+        assert label in lines[0] and "unverified" in lines[0], lines
+        assert "HTTPS_PROXY" in lines[0], lines
+    assert "secret@" not in out, "the gate printed the proxy's credential"
 
     edited = json.loads(shipped)
     edited["child_env"]["credentialed_values"] = {

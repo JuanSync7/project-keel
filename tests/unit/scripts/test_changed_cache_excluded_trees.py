@@ -217,6 +217,10 @@ def test_an_allowlist_that_cannot_be_built_refuses_every_entry(tmp_path, monkeyp
     assert got.dirs == ()
     assert [n for n, _ in got.refused] == ["a", "b"]
     assert "no git child may start" in got.refused[0][1]
+    warnings = []
+    got = changed_cache.left_out_trees(str(root), on_unverified=warnings.append)
+    assert got == changed_cache.LeftOut((), ())
+    assert warnings == ["no allowlist"]
 
 
 def test_a_non_object_declaration_is_one_refusal(tmp_path, monkeypatch):
