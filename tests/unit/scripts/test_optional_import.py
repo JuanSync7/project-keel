@@ -48,6 +48,43 @@ def test_a_declared_module_that_is_installed_is_never_absent(tmp_path):
     assert oi.absent_module(exc, ("json",)) is None
 
 
+def test_an_absent_parent_proves_a_declared_child_absent(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(tmp_path)
+    with pytest.raises(ModuleNotFoundError) as raised:
+        importlib.import_module("keel_absent_parent.child")
+    assert raised.value.name == "keel_absent_parent"
+    assert oi.absent_module(raised.value, ("keel_absent_parent.child",)) == (
+        "the optional module keel_absent_parent is not installed"
+    )
+
+
+def test_a_present_parent_raising_its_name_is_not_absent(tmp_path, monkeypatch):
+    package = tmp_path / "keel_present_parent"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "raise ModuleNotFoundError(name='keel_present_parent')\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    with pytest.raises(ModuleNotFoundError) as raised:
+        importlib.import_module("keel_present_parent.child")
+    assert oi.absent_module(raised.value, ("keel_present_parent.child",)) is None
+
+
+@pytest.mark.parametrize("name", ["keel_prefix", "keel_prefix_parent_x"])
+def test_a_prefix_outside_a_component_boundary_is_not_declared(
+    tmp_path, monkeypatch, name
+):
+    monkeypatch.syspath_prepend(tmp_path)
+    exc = ModuleNotFoundError(name=name)
+    assert oi.absent_module(exc, ("keel_prefix_parent.child",)) is None
+
+
+def test_an_absent_child_of_a_declared_name_is_not_declared(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(tmp_path)
+    exc = ModuleNotFoundError(name="keel_declared_parent.child")
+    assert oi.absent_module(exc, ("keel_declared_parent",)) is None
+
+
 @pytest.fixture
 def tree(tmp_path, monkeypatch):
     """A directory on sys.path to build project modules in."""
