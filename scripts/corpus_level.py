@@ -605,7 +605,7 @@ def leave_out_record(root: str, leave_out: Collection[str]) -> List[str]:
     *root*, or *root* itself, cannot change a walk of *root* and is left out of
     the record."""
     real = os.path.realpath(root)
-    record = set()  # type: set
+    record = set()  # type: set[str]
     for path in _checked_leave_out(leave_out):
         rel = os.path.relpath(path, real).replace(os.sep, "/")
         if rel == "." or rel == ".." or rel.startswith("../"):
