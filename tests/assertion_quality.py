@@ -1,6 +1,6 @@
 """
 title: Assertion quality — a test function shows it can fail
-summary: Judges test functions without executing them: reports missing assertions, any tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons and boolean operations through the AST, respects lexical and comprehension scopes, counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits deferred generator calls only when consumed by iteration, unpacking, delegation or configured bare callees in their declared argument position; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
+summary: Judges test functions without executing them: reports missing assertions, any tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself and boolean operations through the AST, respects lexical and comprehension scopes, counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits deferred generator calls only when consumed by iteration, unpacking, delegation or configured bare callees in their declared argument position; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
 """
 
 import ast
@@ -68,8 +68,10 @@ _UNITTEST_EXPECTS: Dict[str, Optional[int]] = {
 }
 # A mock's own assertions: assert_called_with, assert_not_called and the rest.
 _MOCK_ASSERT_PREFIX = "assert_"
-# The comparisons that hold whenever both sides are the same object.
+# The comparisons that hold whenever both sides are the same object, and the
+# ones that fail whenever they are.
 _ALWAYS_TRUE = (ast.Eq, ast.Is, ast.LtE, ast.GtE)
+_ALWAYS_FALSE = (ast.NotEq, ast.IsNot, ast.Lt, ast.Gt)
 _SELF_NAMES = ("self", "cls")
 # Test syntax is input to the gate: bound intermediate allocations before a
 # literal power, shift or sequence repetition can exhaust the scanner.
@@ -465,24 +467,30 @@ def _shadow(symbols: Dict[str, Tuple[str, Optional[str]]], name: str) -> None:
 
 
 def _is_tautology(test: ast.expr) -> bool:
-    truth = _truth(test)
-    if truth is not None:
-        return truth
-    if isinstance(test, ast.Compare):
-        operands = [test.left] + test.comparators
-        return any(
-            isinstance(op, _ALWAYS_TRUE)
-            and not any(
-                isinstance(node, ast.Call)
-                for expr in (left, right)
-                for node in ast.walk(expr)
-            )
-            and ast.dump(left) == ast.dump(right)
-            for left, op, right in zip(
-                operands[:-1], test.ops, operands[1:], strict=True
-            )
-        )
-    return False
+    return _truth(test) is True
+
+
+def _self_comparison(test: ast.Compare) -> Optional[bool]:
+    """Truth of a comparison from its operand pairs: False when a pair that is
+    one expression with no call in it, compared by `!=`, `<`, `>` or `is not`,
+    fails, since a failing pair decides a chain whatever the others are; True
+    only when every pair is such an expression compared by `==`, `is`, `<=`
+    or `>=`, so it holds; else None, because a pair this judge cannot decide
+    may fail."""
+    operands = [test.left] + test.comparators
+    holds = []
+    for left, op, right in zip(operands[:-1], test.ops, operands[1:], strict=True):
+        if any(
+            isinstance(node, ast.Call)
+            for expr in (left, right)
+            for node in ast.walk(expr)
+        ) or ast.dump(left) != ast.dump(right):
+            holds.append(False)
+            continue
+        if isinstance(op, _ALWAYS_FALSE):
+            return False
+        holds.append(isinstance(op, _ALWAYS_TRUE))
+    return True if all(holds) else None
 
 
 def _literal(expr: ast.expr) -> Any:
@@ -578,12 +586,15 @@ def _constant_value(expr: ast.expr) -> object:
 
 
 def _truth(expr: ast.expr) -> Optional[bool]:
-    """Known truth from bounded literal folding or boolean structure, else None."""
+    """Known truth from bounded literal folding, a comparison of an operand with
+    itself, or boolean structure over those, else None."""
     constant = _constant_value(expr)
     if constant is not _UNKNOWN:
         return bool(constant)
     if isinstance(expr, ast.Constant):
         return bool(expr.value)
+    if isinstance(expr, ast.Compare):
+        return _self_comparison(expr)
     if isinstance(expr, (ast.Tuple, ast.List, ast.Set)):
         if any(isinstance(item, ast.Starred) for item in expr.elts):
             return (

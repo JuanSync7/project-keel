@@ -9,7 +9,9 @@ rerun_proof: test:tests/unit/scripts/test_playbook_copies.py
 
 Paths are checked at call time, like confined_path; concurrent path replacement
 is outside this interface's guarantee. Preflight refusals write nothing; an I/O
-failure during application can leave a partial sync and is reported loudly.
+failure during application can leave a partial sync and is reported loudly; each
+copied file is published through scripts/atomic_write.py, so a failed write
+leaves that file as it was and never truncated.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from typing import Any, NoReturn
 import check_structure
 import config_loader
 import playbook_lock
+from atomic_write import write_if_changed
 from exit_codes import ExitCode, finish, report
 
 __all__ = [
@@ -509,8 +512,7 @@ def _sync(
 
     # All validation and reads precede mkdir/unlink/write, including stale paths.
     for target, data in writes:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        write_if_changed(str(target), data)
     for name in sorted(stale):
         target = boundary / name
         if target.exists():

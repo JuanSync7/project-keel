@@ -144,6 +144,10 @@ def _w_sorted_walk(root):
     return _files(root, cs.sorted_walk)
 
 
+def _w_sorted_tree(root):
+    return _files(root, lambda r: corpus_level.sorted_tree(r, changed_left(r)))
+
+
 def _w_python_files(root):
     return set(source_tree.python_files(root))
 
@@ -192,6 +196,7 @@ def _w_check_practices(root):
 _PY_WALKERS = {
     "walk": (_w_walk, "src/kept.py", "src/vendor/mod.py"),
     "sorted_walk": (_w_sorted_walk, "src/kept.py", "src/vendor/mod.py"),
+    "sorted_tree": (_w_sorted_tree, "src/kept.py", "src/vendor/mod.py"),
     "python_files": (_w_python_files, "src/kept.py", "src/vendor/mod.py"),
     "traceability": (_w_traceability, "src/kept.py", "src/vendor/mod.py"),
     "check_generic": (_w_check_generic, "src/kept.py", "src/vendor/mod.py"),
@@ -727,9 +732,14 @@ _INVENTORY = {
         "_listing names every entry of the three folders of the one declared directory and compares each to a closed set of six files, so a stray is a fault and is never left out, with one exception: the caller sets a `__pycache__` entry aside; no walk follows from it",
     ),
     "scripts/corpus_level.py": (
-        1,
+        2,
         "reader",
-        "walk_markdown takes the left-out set from its caller and skips it",
+        "walk_markdown and sorted_tree take the left-out set from their caller and skip it",
+    ),
+    "scripts/jobs/keep_edited_retired.py": (
+        1,
+        "not-source",
+        "_walk_files lists every entry under one path an answer retires; prune compares bytes and HEAD git mode against the template render without evaluating old exclusions, keeping and naming differing files rather than leaving them out",
     ),
     "scripts/jobs/rebuild_index.py": (
         1,
@@ -750,6 +760,11 @@ _INVENTORY = {
         3,
         "not-source",
         "reads /proc, which is process state and not a source tree",
+    ),
+    "scripts/standard_checks.py": (
+        1,
+        "not-source",
+        "python_files walks the repository the caller names with --root, which has no config/project.json to declare an excluded tree in, and skips a dot or cache folder; a keel checkout is judged through check_structure.walk by check_C",
     ),
     "scripts/traceability.py": (
         1,
@@ -808,9 +823,9 @@ _INVENTORY = {
         "snapshots a temporary generated project",
     ),
     "tests/integration/test_copier_generation.py": (
-        11,
+        12,
         "not-source",
-        "lists generated destinations; the one listing of the checkout tests directory names the template-only meta-test modules",
+        "lists generated destinations; the one glob of the checkout tests directory names the template-only meta-test modules; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",
     ),
     "tests/integration/test_copier_generator_contract.py": (
         1,
@@ -947,6 +962,11 @@ _INVENTORY = {
         3,
         "not-source",
         "lists a temporary install tree",
+    ),
+    "tests/integration/test_showcase_live_levels.py": (
+        2,
+        "not-source",
+        "snapshots a scratch project before and after a refused static or llms export",
     ),
     "tests/integration/test_reference_drift.py": (
         5,

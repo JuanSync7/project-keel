@@ -5,8 +5,12 @@ layer: n/a
 summary: scripts/jobs/export_showcase_static.py writes the showcase API and the agent front door to static files that make site-static publishes; a node outside config/project.json corpus.served_visibilities is absent from every file it writes, the configured list rather than a literal decides which nodes those are, and a refused level exits CONFIG with nothing written.
 """
 
+import importlib
 import json
+import os
+import re
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -51,7 +55,8 @@ def _project(root, served=None):
     nodes = bc.build_corpus(str(root))["nodes"]
     (root / "wiki").mkdir()
     (root / "wiki" / "corpus.json").write_text(
-        json.dumps({"schema_version": 1, "nodes": nodes}), encoding="utf-8"
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": nodes}),
+        encoding="utf-8",
     )
     hidden = sorted(n["node_id"] for n in nodes if n["visibility"] == "confidential")
     assert hidden, "the scratch corpus must hold a confidential node"
@@ -182,16 +187,139 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
     link.symlink_to(real, target_is_directory=True)
     sentinel = outside / "overview.json"
     sentinel.write_bytes(b"external sentinel")
-    original = export.confined_path
+    original = export.confined_entry
 
-    def checked(boundary, path):
-        result = original(boundary, path)
+    def checked(boundary, path, **kwargs):
+        result = original(boundary, path, **kwargs)
         if path.endswith("llms-full.txt"):
             link.unlink()
             link.symlink_to(outside, target_is_directory=True)
         return result
 
-    monkeypatch.setattr(export, "confined_path", checked)
+    monkeypatch.setattr(export, "confined_entry", checked)
     assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) == ExitCode.OK
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / "overview.json").is_file()
+
+
+@pytest.fixture
+def own_backend(tmp_path, monkeypatch):
+    """A project tree whose `backend` is imported from tmp_path, with the
+    real one set aside and put back."""
+    saved = {
+        k: sys.modules.pop(k)
+        for k in list(sys.modules)
+        if k == "backend" or k.startswith("backend.")
+    }
+    monkeypatch.syspath_prepend(str(tmp_path))
+    importlib.invalidate_caches()
+    yield tmp_path
+    for key in [k for k in sys.modules if k == "backend" or k.startswith("backend.")]:
+        del sys.modules[key]
+    sys.modules.update(saved)
+    importlib.invalidate_caches()
+
+
+def test_a_showcase_package_that_raises_its_own_name_is_a_failure_at_its_line(
+    own_backend, capsys
+):
+    """The package exists and its __init__ raises a ModuleNotFoundError that
+    names `backend.showcase`: the exception text matches an absent module, the
+    import system says the module is there, so it is the project's failure and
+    the line names the file and the line (KEEL-OPTIMPORT-1)."""
+    package = own_backend / "backend" / "showcase"
+    package.mkdir(parents=True)
+    (own_backend / "backend" / "__init__.py").write_text("")
+    (package / "__init__.py").write_text(
+        "\n\nraise ModuleNotFoundError('gone', name='backend.showcase')\n"
+    )
+    tmp_path = own_backend
+    rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "backend/showcase/__init__.py:3" in err and "skipped" not in err, err
+
+
+def test_a_backend_module_shadowing_its_package_is_a_failure(own_backend, capsys):
+    """backend.py beside the backend package: the package wins the import, the
+    module is not absent, and a ModuleNotFoundError naming it is a failure."""
+    (own_backend / "backend.py").write_text("")
+    package = own_backend / "backend"
+    package.mkdir()
+    (package / "__init__.py").write_text(
+        "\nraise ModuleNotFoundError('x', name='backend')\n"
+    )
+    tmp_path = own_backend
+    rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "backend/__init__.py:2" in err and "skipped" not in err, err
+
+
+def test_a_plain_backend_module_is_a_failure(own_backend, capsys):
+    (own_backend / "backend.py").write_text("")
+    out = own_backend / "site"
+    rc = export.main(["--root", str(own_backend), "--out-dir", str(out)])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "backend.showcase" in err and "skipped" not in err, err
+    assert not out.exists()
+
+
+def test_a_showcase_that_fails_to_import_is_a_failure_naming_its_file(
+    tmp_path, monkeypatch, capsys
+):
+    """An ImportError raised inside the showcase domain is the project's own
+    failure (KEEL-IMPORTSKIP-1), not a showcase the project left out; the line
+    names the job's own file and line where nothing deeper raised it."""
+    broken = types.ModuleType("backend.showcase")
+    monkeypatch.setitem(sys.modules, "backend.showcase", broken)
+    rc = export.main(["--root", str(tmp_path), "--out-dir", str(tmp_path / "site")])
+    err = capsys.readouterr().err
+    assert rc is ExitCode.FAILED, err
+    assert "load_showcase" in err and "skipped" not in err, err
+    assert re.search(r"export_showcase_static\.py:\d+", err), err
+
+
+def test_a_project_without_the_showcase_domain_skips_and_says_so(own_backend, capsys):
+    package = own_backend / "backend"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    rc = export.main(
+        ["--root", str(own_backend), "--out-dir", str(own_backend / "site")]
+    )
+    assert rc is ExitCode.OK
+    err = capsys.readouterr().err
+    assert "skipped" in err and "backend.showcase" in err, err
+
+
+@pytest.mark.parametrize("name", ["api/overview.json", "llms.txt"])
+def test_a_write_that_fails_leaves_the_earlier_output_whole(
+    tmp_path, monkeypatch, name
+):
+    _project(tmp_path)
+    assert export.main(["--root", str(tmp_path), "--out-dir", "site"]) == ExitCode.OK
+    earlier = tmp_path / "site" / name
+    earlier.write_bytes(b"the earlier output\n")
+
+    def full(_fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError, match="No space left on device"):
+        export.main(["--root", str(tmp_path), "--out-dir", "site"])
+    assert earlier.read_bytes() == b"the earlier output\n"
+    assert not list((tmp_path / "site").rglob(".atomic-*"))
+
+
+def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path,
+):
+    _project(tmp_path)
+    kept = tmp_path / "kept.json"
+    kept.write_bytes(b"a file of the project that a link names")
+    (tmp_path / "site" / "api").mkdir(parents=True)
+    (tmp_path / "site" / "api" / "overview.json").symlink_to("../../kept.json")
+    result = export.main(["--root", str(tmp_path), "--out-dir", "site"])
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert result == ExitCode.USAGE

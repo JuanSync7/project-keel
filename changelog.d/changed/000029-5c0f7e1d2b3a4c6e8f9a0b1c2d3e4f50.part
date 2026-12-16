@@ -1,0 +1,8 @@
+- `make check-openapi` and `make check-aad` no longer exit 0 when they could not run
+  (FastAPI or pydantic absent, or an interpreter older than `layers.backend.python`). With
+  `rest` in `transports.enabled` they fail and name the `transports.extras` extra to
+  install; with it not enabled they exit `NOTHING_JUDGED` (13). The pre-commit `openapi` and
+  `aad-schema` hooks on a host whose `python3` is older than the floor therefore fail
+  instead of passing: run them under the project interpreter. A test of an optional
+  surface skips only when its module is absent; a module that is there and fails to import
+  now raises. `layers.backend.python` is a declared `KEYS` row, read through the loader.

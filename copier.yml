@@ -200,6 +200,7 @@ _exclude:
   - "{% if not showcase %}tests/unit/backend/test_showcase.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_repo.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_api.py{% endif %}"
+  - "{% if not showcase %}tests/integration/test_showcase_live_levels.py{% endif %}"
   - "{% if not showcase %}tests/unit/scripts/test_export_showcase_static.py{% endif %}"
   - "{% if not showcase %}tests/unit/scripts/test_build_llms_txt.py{% endif %}"
   # The e2e journey walks the /api/* surface the prune above deletes, so shipping
@@ -438,20 +439,23 @@ ci_pipeline:
 # tests/integration/test_copier_generator_contract.py holds every command to it.
 #
 # THE RISK, stated plainly: `src/frontend/<stack>` is a real app directory that a
-# project is expected to have edited, so these commands can delete work. That is the
-# honest meaning of changing the answer, and it is bounded by copier's own
-# preconditions: update refuses a dirty subproject and requires git, so the deleted
-# tree is always recoverable with `git checkout -- <path>`. Do not extend this list
-# to a path a project could have authored FROM SCRATCH, where no such history exists.
-# The one exception is a CI adapter (config/project.json ci_pipeline.adapters): a
-# project may write its own `.gitlab-ci.yml` or edit `ci.yml`, so keep_edited_retired
-# (the first entry) removes the declined one only when it is byte-equal to what
-# keel last rendered, and otherwise keeps it and says on stderr why and what to do.
+# project is expected to have edited, so a retirement can lose work. It does not:
+# every retirement is a `--prune` of keep_edited_retired, which removes a file only
+# when the template rendered it at `--from` and the project left it, and keeps and
+# names the rest. What it removes is therefore unedited template output, and it is
+# bounded by copier's own preconditions: update refuses a dirty subproject and
+# requires git, so a removed file is recoverable with `git checkout -- <path>`.
+# A path a project could have authored FROM SCRATCH may be listed: the job keeps
+# what the template did not write.
+# The CI adapter retirement, `--retire`, is the same judgement for a file chosen by
+# an answer: keep_edited_retired (the first entry) removes the declined adapter only
+# when the template rendered it at `--from` and the project left it as written
+# (`is_edited`), and otherwise keeps it and says on stderr why and what to do.
 #
 # `_stage == 'after'` on every entry: they must see the NEW answers, which are only
 # on disk in the `after` stage. The conditions re-read the answer rather than
 # comparing old to new, so a project that never had the path just runs a harmless
-# no-op `rm`.
+# no-op prune.
 _migrations:
   # Each script migration below passes `--finish-with` and copier's interpreter:
   # copier stops at the first migration that fails, so a job that refuses over
@@ -465,8 +469,8 @@ _migrations:
   # project edited (any byte but the frontmatter `updated:` stamp) and names it on
   # stderr, so moving keel's ADRs to docs/adr/keel/ cannot silently drop a
   # project's edit (docs/adr/keel/K-0013-template-and-project-adr-number-spaces.md).
-  # It must judge those deletions before the answer-driven `rm` entries below,
-  # which must still win over it, and before the restamp, which stays LAST. A list,
+  # It must judge those deletions before the answer-driven `--prune` entries below,
+  # which still win over it, and before the restamp, which stays LAST. A list,
   # so no shell; `--from` is the commit the project was generated from. copier
   # runs it for a `_commit` with no tag ancestry too: dunamai versions such a
   # commit `0.0.0.postN.devM` (project-jarvis's 72fd224, measured).
@@ -491,60 +495,57 @@ _migrations:
   # adapter that answer never chose is the project's own file and is left alone.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--answer-key", "ci_pipeline", "--answer-all", "both", "--marker", "# keel-adapter: {adapter}", "--carry", "AGENT.md:AGENTS.md", "--retire={% if ci_pipeline == 'gitlab' %}github:.github/workflows/ci.yml{% endif %}", "--retire={% if ci_pipeline == 'github' %}gitlab:.gitlab-ci.yml{% endif %}", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
+  # Every path an answer retires goes through keep_edited_retired's `--prune`, the
+  # one place a retirement is judged: a file is removed only when the template at
+  # `--from` rendered it (its blob, or its `.jinja` twin rendered with HEAD's
+  # answers) and the project left it as written (`is_edited`: any byte but the
+  # frontmatter `updated:` value); a directory loses its owned files one by one,
+  # then the empty directories they leave. Every other file is kept and named on
+  # stderr with the reason and `git rm`, and a link is never followed. That is what
+  # keeps a project's own file at one of these paths (a pages workflow it wrote
+  # under `frontend_stack: none`, a file it added under `src/frontend`).
   # Mirrors the frontend-stack prunes.
-  - command: "rm -rf src/frontend/react-vite"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/frontend/react-vite", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and frontend_stack != 'react-vite' }}"
-  - command: "rm -rf src/frontend/astro"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/frontend/astro", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and frontend_stack != 'astro' }}"
-  - command: "rm -rf src/frontend"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/frontend", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and frontend_stack == 'none' }}"
   # ...and the workflow that BUILDS the astro stack, whose build job would `npm ci`
-  # in the directory the entry above just removed.
-  - command: "rm -f .github/workflows/pages.yml"
+  # in the directory the entry above just pruned.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", ".github/workflows/pages.yml", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and frontend_stack != 'astro' }}"
   # Mirrors the transport prunes.
-  - command: "rm -rf api/grpc"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/grpc", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'grpc' not in transports }}"
-  - command: "rm -f tests/unit/api/test_grpc_server.py"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "tests/unit/api/test_grpc_server.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'grpc' not in transports }}"
-  - command: "rm -rf api/edge_nginx"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/edge_nginx", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'edge_nginx' not in transports }}"
-  # Mirrors the showcase prunes. Safe under the rule stated above — every path here
-  # is keel-authored and arrives only by generation, so nothing a project could have
-  # written from scratch is in reach.
-  - command: "rm -rf src/backend/showcase"
+  # Mirrors the showcase prunes.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/backend/showcase", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
-  - command: "rm -f api/rest_fastapi/showcase_api.py
-              scripts/jobs/export_showcase_static.py
-              scripts/jobs/build_llms_txt.py
-              tests/unit/backend/test_showcase.py
-              tests/integration/test_showcase_repo.py
-              tests/integration/test_showcase_api.py
-              tests/unit/scripts/test_export_showcase_static.py
-              tests/unit/scripts/test_build_llms_txt.py
-              tests/e2e/test_showcase_journey.py
-              docs/guides/showcase-site.md"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/unit/scripts/test_export_showcase_static.py", "--prune", "tests/unit/scripts/test_build_llms_txt.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
-  # The generated views the showcase renders. Unlike the code above these are
-  # rebuildable outputs, so leaving them would present a demo the project can no
-  # longer serve — `wiki/corpus.json` is NOT here, because mcp/ and the agents read
-  # it and it outlives the showcase.
-  - command: "rm -f wiki/llms.txt wiki/llms-full.txt"
+  # The generated views the showcase renders. The template holds none of them (a
+  # project builds them with `make site-data`), so the job keeps each and names it
+  # rather than judge a file keel never wrote; `git rm` retires it. `wiki/corpus.json`
+  # is NOT here, because mcp/ and the agents read it and it outlives the showcase.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "wiki/llms.txt", "--prune", "wiki/llms-full.txt", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
   # Not answer-driven, but the same defect: keel's meta-tests are pruned at
   # generation, so no CURRENT project has them — but a project generated BEFORE that
   # prune existed still carries them, and `copier update` is precisely what hands it
   # the newer `ci.yml` that installs the `template` extra and runs them. They then
   # fail on copier.yml and the `.jinja` twins, neither of which exists downstream.
-  # Named exactly, not globbed, so a project's own `test_copier_*.py` is never hit.
-  - command: "rm -f tests/integration/test_copier_generation.py
-              tests/integration/test_copier_generator_contract.py
-              tests/integration/test_copier_update.py"
+  # Named exactly, not globbed, so a project's own `test_copier_*.py` is never hit,
+  # and a project's own file at one of these names is kept like any other.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "tests/integration/test_copier_generation.py", "--prune", "tests/integration/test_copier_generator_contract.py", "--prune", "tests/integration/test_copier_update.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
   # Same shape for keel's hardening plan: projects generated before that prune
   # landed still carry it, and only a migration can retire what `_exclude` can
   # merely stop shipping. Named exactly — `docs/design/` itself must survive.
-  - command: "rm -f docs/design/keel-hardening-plan.md"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "docs/design/keel-hardening-plan.md", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
   # Not answer-driven: `layers.app` arrived in config/project.json with a value
   # (src/app) that a project which deleted src/app, as the template's README then

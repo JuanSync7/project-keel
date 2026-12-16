@@ -1,0 +1,6 @@
+- **Action tool arguments require their declared types (KEEL-MCPBOOL-1).**
+  `mcp/action_server.py` rejects a non-boolean `execute` or a non-string `out`
+  before calling the doer. The string `"false"` returns a tool error instead of
+  enabling a write. Only boolean `true` enables writes; boolean `false` or an
+  omitted `execute` keeps the dry run.
+

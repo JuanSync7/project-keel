@@ -1,0 +1,7 @@
+- `scripts/jobs/finish_update.py`, the command a refused update names, takes its
+  template from the `_src_path` HEAD's `.copier-answers.yml` records and runs
+  that checkout's migrations; editing the answers file in the work tree no longer
+  chooses what it runs. A work-tree `_src_path` that differs from HEAD's is
+  refused naming both and `--template`, which is how to accept another source;
+  a HEAD with no answers file is refused, and one that records no `_src_path`
+  needs `--template`.

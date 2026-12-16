@@ -1,0 +1,7 @@
+- **The gate runner sees a mode change of a path git calls clean.** A tracked
+  file going from 0644 to 0600, or an executable bit under
+  `core.filemode=false`, left the tree snapshot equal, so a gate that did it
+  passed the unchanged-tree check. The snapshot now records every tracked
+  path's working mode, and a clean submodule's own snapshot digest (its HEAD,
+  branch, listed state and modes). It costs about 20 ms more on a 1800-file
+  repository.

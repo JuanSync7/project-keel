@@ -312,7 +312,7 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     manifest.write_text(text, encoding="utf-8")
     if case in ("unsettlable", "escape"):
         monkeypatch.setattr(dna, "head_manifest", lambda _root: {})
-        # A manifest settle can change, so the escape case reaches confined_path.
+        # A manifest settle can change, so the escape case reaches confined_entry.
         manifest.write_text(
             json.dumps(
                 {
@@ -332,7 +332,7 @@ def test_a_refusal_names_the_finish_command_under_an_update(
             raise dna.PathEscape("escapes")
 
         monkeypatch.setattr(
-            dna, "settle" if case == "unsettlable" else "confined_path", refuse
+            dna, "settle" if case == "unsettlable" else "confined_entry", refuse
         )
     if case == "git":
 
@@ -515,3 +515,26 @@ def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypat
 
     assert str(error) == "[Errno 28] No space left on device"
     assert "could not be removed" not in str(error)
+
+
+def test_a_manifest_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "project"
+    (root / "config").mkdir(parents=True)
+    kept = root / "kept.json"
+    kept.write_text(
+        json.dumps(
+            {
+                "layers": {"app": {"path": "src/app"}},
+                "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = kept.read_bytes()
+    (root / "config" / "project.json").symlink_to("../kept.json")
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    rc = dna.main(["--root", str(root)])
+    assert kept.read_bytes() == before
+    assert rc == ExitCode.USAGE

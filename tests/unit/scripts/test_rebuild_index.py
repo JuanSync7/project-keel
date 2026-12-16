@@ -3,6 +3,7 @@ title: Confined rebuild_index mutations
 summary: External sentinel preservation, usable internal links and explicit output policy.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -51,3 +52,32 @@ def test_explicit_outside_root(escaped, monkeypatch):
         job.main(["--root", str(root), "--out", str(outside / "INDEX.md")])
         == ExitCode.OK
     )
+
+
+def test_a_write_that_fails_leaves_the_earlier_index_whole(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "INDEX.md").write_bytes(b"the earlier index\n")
+
+    def full(_fd):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError, match="No space left on device"):
+        job.main(["--root", str(root), "--out", "INDEX.md"])
+    assert (root / "INDEX.md").read_bytes() == b"the earlier index\n"
+    assert sorted(p.name for p in root.iterdir()) == ["INDEX.md"]
+
+
+def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "project"
+    root.mkdir()
+    kept = root / "kept.md"
+    kept.write_bytes(b"a file of the project that a link names")
+    (root / "INDEX.md").symlink_to("kept.md")
+    monkeypatch.chdir(root)
+    rc = job.main(["--root", str(root), "--out", "INDEX.md"])
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert rc == ExitCode.USAGE

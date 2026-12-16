@@ -6,6 +6,7 @@ summary: A committed generated project refuses a bad message through its own sub
 """
 
 import ast
+import fnmatch
 import json
 import os
 import random
@@ -1119,6 +1120,192 @@ def test_every_answer_driven_prune_has_a_retirement_migration():
     )
 
 
+def _removed_module_names(prunes, condition):
+    """{import name: repo path} of every Python module or package an `_exclude`
+    entry under *condition* prunes: a file under src/ is imported by its dotted
+    path below src/, any other file by its stem (every other directory that
+    holds Python is a search root of config/project.json import_layers)."""
+    names = {}
+    for entry, path in prunes:
+        if _EXCLUDE_CONDITION.search(entry).group(1).strip() != condition:
+            continue
+        if path.startswith("src/"):
+            names[path[len("src/") :].replace("/", ".")] = path
+        elif path.endswith(".py"):
+            names[os.path.basename(path)[: -len(".py")]] = path
+    return names
+
+
+def _pruned_imports_are_guarded(text, modules):
+    """Accept only function-local imports immediately after a same-file skip.
+
+    The closed shape is `if not (_ROOT / <file>).is_file(): pytest.skip(reason)`.
+    A presence expression elsewhere cannot prevent an import from executing.
+    """
+    tree = ast.parse(text)
+    imports = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names = [node.module or ""]
+        else:
+            continue
+        paths = {
+            path
+            for name in names
+            for module, path in modules.items()
+            if name == module or name.startswith(module + ".")
+        }
+        if paths:
+            imports[node] = paths
+    guarded = set()
+    for function in ast.walk(tree):
+        if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for before, statement in zip(function.body, function.body[1:], strict=False):
+            paths = imports.get(statement, set())
+            if not paths or not isinstance(before, ast.If) or before.orelse:
+                continue
+            if len(before.body) != 1 or not isinstance(before.body[0], ast.Expr):
+                continue
+            skip = before.body[0].value
+            if (
+                not isinstance(skip, ast.Call)
+                or ast.unparse(skip.func) != "pytest.skip"
+                or skip.keywords
+                or len(skip.args) != 1
+                or not isinstance(skip.args[0], ast.Constant)
+                or not isinstance(skip.args[0].value, str)
+                or not skip.args[0].value.strip()
+            ):
+                continue
+            if all(
+                ast.dump(before.test)
+                == ast.dump(
+                    ast.parse("not (_ROOT / %r).is_file()" % path, mode="eval").body
+                )
+                for path in paths
+            ):
+                guarded.add(statement)
+    return bool(imports) and imports.keys() <= guarded
+
+
+def test_a_test_that_imports_a_module_the_showcase_answer_prunes_is_pruned_with_it():
+    """`showcase=false` removes the read model, its router and its two jobs, and
+    every test file that imports one of them must go with them, in both halves
+    of the contract: `_exclude` at generation and a `_migrations` command on
+    update. A test file left behind fails to collect in the generated project,
+    and that is seen only when somebody renders with the answer and runs the
+    suite. So this reads the class from the files, not from a list: each file
+    under tests/ with an import of a pruned module is named in both halves, or
+    is a template meta-test (`tests/integration/test_copier_*.py`, pruned by
+    one glob), or each pruned import is function-local, immediately after an
+    `if not (_ROOT / <same module file>).is_file(): pytest.skip(reason)`.
+    Other shapes are refused rather than guessed safe."""
+    cfg, prunes = _answer_driven_prunes()
+    modules = _removed_module_names(prunes, "not showcase")
+    assert {"backend.showcase", "showcase_api"} <= set(modules), (
+        "the showcase answer no longer prunes the read model or its router "
+        "(%s); re-derive this check rather than leaving it vacuous" % sorted(modules)
+    )
+    pruned = {path for entry, path in prunes if "not showcase" in entry}
+    retired = [
+        _command_text(m["command"] if isinstance(m, dict) else m)
+        for m in cfg.get("_migrations", [])
+        if "not showcase" in str(m.get("when", "") if isinstance(m, dict) else "")
+    ]
+    importer = re.compile(
+        r"^[ \t]*(?:from|import)[ \t]+(?:%s)\b"
+        % "|".join(re.escape(name) for name in sorted(modules)),
+        re.MULTILINE,
+    )
+    unpruned = []
+    seen = 0
+    for dirpath, _dirs, files in check_structure.walk(str(_ROOT / "tests")):
+        for name in sorted(files):
+            if not name.endswith(".py"):
+                continue
+            path = os.path.join(dirpath, name)
+            rel = os.path.relpath(path, str(_ROOT)).replace(os.sep, "/")
+            text = Path(path).read_text(encoding="utf-8", errors="replace")
+            if not importer.search(text):
+                continue
+            seen += 1
+            if fnmatch.fnmatch(rel, "tests/integration/test_copier_*.py"):
+                continue
+            if _pruned_imports_are_guarded(text, modules):
+                continue
+            in_migration = any(
+                re.search(r"(?<![\w./-])%s(?![\w./-])" % re.escape(rel), command)
+                for command in retired
+            )
+            if rel not in pruned or not in_migration:
+                unpruned.append((rel, rel in pruned, in_migration))
+    assert seen, "no test imports a pruned module: the scan reads nothing"
+    assert not unpruned, (
+        "these tests import a module `showcase=false` removes but are not "
+        "pruned with it in copier.yml (file, in _exclude, in _migrations); "
+        "add each to both lists:\n" + "\n".join("  %s %s %s" % u for u in unpruned)
+    )
+
+
+@pytest.mark.parametrize(
+    "source, guarded",
+    [
+        (
+            "from showcase_api import build_showcase_router\n"
+            'Path("scripts/jobs/build_llms_txt.py").is_file()\n',
+            False,
+        ),
+        (
+            "from export_showcase_static import main\n"
+            'Path("scripts/jobs/export_showcase_static.py").is_file()\n',
+            False,
+        ),
+        (
+            "def test_export():\n"
+            '    if not (_ROOT / "scripts/jobs/build_llms_txt.py").is_file():\n'
+            '        pytest.skip("not shipped")\n'
+            "    import export_showcase_static\n",
+            False,
+        ),
+        (
+            "def test_export():\n"
+            "    import export_showcase_static\n"
+            '    if not (_ROOT / "scripts/jobs/export_showcase_static.py").is_file():\n'
+            '        pytest.skip("not shipped")\n',
+            False,
+        ),
+        (
+            "def test_export():\n"
+            '    if not (_ROOT / "scripts/jobs/export_showcase_static.py").is_file():\n'
+            '        pytest.skip("not shipped")\n'
+            "    import export_showcase_static\n",
+            True,
+        ),
+    ],
+    ids=["unrelated-file", "presence-only", "wrong-module", "too-late", "guarded"],
+)
+def test_static_showcase_prune_guard_belongs_to_the_import(
+    tmp_path, monkeypatch, source, guarded
+):
+    cfg, prunes = _answer_driven_prunes()
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_unpruned.py").write_text(source, encoding="utf-8")
+    monkeypatch.setitem(globals(), "_ROOT", tmp_path)
+    monkeypatch.setitem(globals(), "_answer_driven_prunes", lambda: (cfg, prunes))
+    gate = (
+        test_a_test_that_imports_a_module_the_showcase_answer_prunes_is_pruned_with_it
+    )
+    if guarded:
+        gate()
+    else:
+        with pytest.raises(AssertionError, match="test_unpruned.py"):
+            gate()
+
+
 # Shipped-verbatim surfaces that name paths. Each ships into every generated
 # project unrendered, so any directory they hardcode must survive the answers.
 _VERBATIM_PATH_SURFACES = ("Makefile", ".github/workflows", "scripts")
@@ -1253,6 +1440,7 @@ _SHOWCASE_PATHS = (
     "tests/unit/backend/test_showcase.py",
     "tests/integration/test_showcase_repo.py",
     "tests/integration/test_showcase_api.py",
+    "tests/integration/test_showcase_live_levels.py",
     "tests/unit/scripts/test_export_showcase_static.py",
     "tests/unit/scripts/test_build_llms_txt.py",
     "tests/e2e/test_showcase_journey.py",
@@ -3538,7 +3726,7 @@ def test_a_generated_projects_children_never_follow_the_hooks_repository(
             "-c",
             "import sys; sys.path.insert(0, 'scripts'); "
             "sys.path.insert(0, 'scripts/jobs'); import review_docs; "
-            "print(review_docs._git(sys.argv[1], 'rev-parse', '--absolute-git-dir'))",
+            "print(review_docs.git_output(sys.argv[1], 'rev-parse', '--absolute-git-dir'))",
             str(other),
         ],
         cwd=str(dest),
@@ -3661,6 +3849,14 @@ def test_a_generated_projects_children_never_receive_a_credentialed_proxy(
         text=True,
     )
     assert r.returncode == 0, "the gate cannot see values:\n" + r.stdout + r.stderr
+    out = r.stdout + r.stderr
+    for check, label in (("check_H", "tests.cache_dir"), ("check_M", "Ruff")):
+        lines = [line for line in out.splitlines() if check + ":" in line]
+        assert len(lines) == 1, out
+        assert lines[0].startswith("WARN"), lines
+        assert label in lines[0] and "unverified" in lines[0], lines
+        assert "HTTPS_PROXY" in lines[0], lines
+    assert "secret@" not in out, "the gate printed the proxy's credential"
 
     edited = json.loads(shipped)
     edited["child_env"]["credentialed_values"] = {

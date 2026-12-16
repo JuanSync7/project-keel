@@ -17,7 +17,6 @@ import datetime
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 from typing import Dict, List, Tuple
@@ -63,6 +62,7 @@ import changed_cache  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
+import git_tree  # noqa: E402
 import playbook_lock  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
@@ -142,25 +142,28 @@ def target_date(today, last_commit):
     return max(today, committed)
 
 
-def _git(root, *args):
-    """git's stdout at *root*, or None when git is absent or the call fails."""
-    if shutil.which("git") is None:
-        return None
-    try:
-        # The judge's read-only argv: no index write-back, and no command the
-        # repository's own config names (fsmonitor, filters, gpg).
-        argv = review_docs.git_argv(root, *args)
-    except review_docs.GitConfigError:  # noqa: DROP001 -- None when git is absent or fails, as documented
-        return None
-    proc = subprocess.run(
-        argv,
-        cwd=root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=True,
-        env=child_env.build_child_env(),
+class GitUnreadable(RestampError):
+    """The repository is there and git could not read it: unknown, not absent.
+    A subclass, so a caller that only reports a refusal stays right, and one
+    that must tell it from a bad date can."""
+
+
+def _unreadable_git(exc):
+    return GitUnreadable(
+        "git could not be read: %s" % exc,
+        "repair the repository (or mark the directory safe), then run again",
     )
-    return proc.stdout if proc.returncode == 0 else None
+
+
+def _git(root, *args):
+    """git's stdout at *root*, or None when there is no git to ask (the judge's
+    read-only call, `review_docs.git_output`). A repository git cannot read is
+    a RestampError, never "no git": a worklist built from it would be empty
+    or would restamp every file."""
+    try:
+        return review_docs.git_output(root, *args)
+    except git_tree.GitFailedError as exc:
+        raise _unreadable_git(exc) from exc
 
 
 def _split(out):
@@ -284,15 +287,22 @@ def worklist(root, today, skipped=None):
     paths = set(
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))
     )
-    if _git(root, "rev-parse", "--verify", "-q", "HEAD") is None:
-        paths.update(_split(_git(root, "ls-files", "-z", "--", "*.md")))
-    else:
-        # The judge's reader, root-relative below the repository top and
-        # read-only: `git diff HEAD` would rewrite .git/index (measured).
-        paths.update(
-            p for p in review_docs.modified_paths(root) or () if p.endswith(".md")
-        )
-    records = review_docs.collect(root) or []
+    try:
+        unborn = git_tree.head_commit(root) is None
+        if unborn:
+            paths.update(_split(_git(root, "ls-files", "-z", "--", "*.md")))
+        else:
+            # The judge's reader, root-relative below the repository top and
+            # read-only: `git diff HEAD` would rewrite .git/index (measured).
+            changed = review_docs.modified_paths(root)
+            if changed is None:
+                raise RestampError("git gave no list of changed files")
+            paths.update(p for p in changed if p.endswith(".md"))
+        records = review_docs.collect(root)
+    except git_tree.GitFailedError as exc:
+        raise _unreadable_git(exc) from exc
+    if records is None:
+        raise RestampError("git gave no list of governed documents")
     floors = {relpath: last_commit for relpath, _u, last_commit, _m in records}
     for finding in review_docs.stale_findings(records, today.isoformat()):
         paths.add(finding["path"])

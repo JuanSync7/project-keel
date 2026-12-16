@@ -33,13 +33,13 @@ repos:
         pass_filenames: false
         always_run: true
       - id: aad-schema
-        name: AAD schema in sync with the model (skips if pydantic absent)
+        name: AAD schema in sync with the model (fails naming the extra if pydantic is absent)
         entry: python3 scripts/agent_surface/generate_aad_schema.py --check
         language: system
         pass_filenames: false
         always_run: true
       - id: openapi
-        name: openapi.json in sync with the app (skips if FastAPI absent)
+        name: openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
         entry: python3 api/rest_fastapi/export_openapi.py --check
         language: system
         pass_filenames: false

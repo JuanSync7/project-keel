@@ -3,7 +3,7 @@
 title: Export showcase static job
 kind: script
 layer: n/a
-summary: Deterministic: snapshot the showcase API + agent front door to static files so the frontend runs with no backend (static hosting, e.g. GitHub Pages). Before any mutation, confined_path checks every output: configured outputs must resolve inside --root (CONFIG on refusal), as must relative --out-dir paths (USAGE on refusal); an explicit absolute --out-dir authorizes its own output root. Internal links and missing targets remain usable. A link swapped after a check is not caught.
+summary: Deterministic: snapshot the showcase API + agent front door to static files so the frontend runs with no backend (static hosting, e.g. GitHub Pages). Before any mutation, confined_entry checks every output: configured outputs must resolve inside --root (CONFIG on refusal), as must relative --out-dir paths (USAGE on refusal); an explicit absolute --out-dir authorizes its own output root. Internal parent links and missing targets remain usable; a link as an output itself is refused with the same exit. Each output is published through scripts/atomic_write.py, so a failed write leaves the earlier file whole. A link swapped after a check is not caught.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -29,8 +29,15 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import config_loader  # noqa: E402
+import optional_import  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
+
+# The showcase domain is product-specific: a project that left it out (or has no
+# backend package) lacks exactly these modules. An ImportError raised by anything
+# else, the domain's own files included, is a failure, not an absence.
+_SHOWCASE_MODULES = ("backend.showcase", "backend")
 
 
 def _declared_frontend_public(root: str) -> str | None:
@@ -54,10 +61,8 @@ def _declared_frontend_public(root: str) -> str | None:
 
 
 def _write_json(path: str, obj: object) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
-        fh.write("\n")
+    text = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n"
+    write_if_changed(path, text)
 
 
 def main(argv=None) -> int:
@@ -92,8 +97,20 @@ def main(argv=None) -> int:
     try:
         from backend.showcase import load_showcase, to_jsonable
     except ImportError as exc:
-        # The showcase domain is product-specific; without it there is nothing to
-        # snapshot. Skip gracefully (like the optional contract checks) rather than fail.
+        if optional_import.absent_module(exc, _SHOWCASE_MODULES) is None:
+            return report(
+                ExitCode.FAILED,
+                "export_showcase_static: the showcase domain failed to import",
+                "%s: %s (raised at %s)"
+                % (
+                    type(exc).__name__,
+                    exc,
+                    optional_import.failure_site(exc, args.root),
+                ),
+                "fix that file; the job skips only when backend.showcase is absent",
+            )
+        # Without the domain there is nothing to snapshot. Skip gracefully (like the
+        # optional contract checks) rather than fail.
         sys.stderr.write(
             "export_showcase_static skipped (backend.showcase unavailable: %s)\n" % exc
         )
@@ -138,7 +155,9 @@ def main(argv=None) -> int:
         )
     ] + [os.path.join(out, name) for name in ("llms.txt", "llms-full.txt")]
     try:
-        destinations = {path: confined_path(boundary, path) for path in outputs}
+        destinations = {
+            path: confined_entry(boundary, path, refuse_link=True) for path in outputs
+        }
     except PathEscape as exc:
         return report(
             ExitCode.USAGE if args.out_dir else ExitCode.CONFIG,
@@ -163,7 +182,17 @@ def main(argv=None) -> int:
             "set corpus.served_visibilities to members of %s, then rerun; nothing was written"
             % ", ".join(config_loader.VISIBILITY_ORDER),
         )
-    sc = load_showcase(args.root, served_visibilities=served)
+    try:
+        sc = load_showcase(args.root, served_visibilities=served)
+    except config_loader.ConfigError as exc:
+        # An unreadable or unusable corpus, or one with no record of what its
+        # build left out, cannot be judged: nothing is written.
+        return report(
+            ExitCode.CONFIG,
+            "%s: the corpus cannot be judged" % WHO,
+            "; ".join(exc.lines) or exc.path,
+            "rebuild the corpus with scripts/jobs/build_corpus.py, then rerun; nothing was written",
+        )
 
     def write_json(path: str, obj: object) -> None:
         """Write to the destination returned by the batch preflight."""
@@ -194,16 +223,21 @@ def main(argv=None) -> int:
     with open(os.path.join(args.root, "wiki", "corpus.json"), encoding="utf-8") as fh:
         corpus = json.load(fh)
     nodes: dict = {}
-    for n in corpus.get("nodes", []):
-        nid = n.get("node_id")
-        detail = sc.node(nid)
-        # None for a node outside corpus.served_visibilities too: the read model
-        # never holds one, so a hidden node is absent from the snapshot.
-        if detail is None:
-            continue
-        payload = to_jsonable(detail)
-        payload["markdown"] = sc.markdown(nid)  # renderable body, baked in
-        nodes[nid] = payload
+    # One reading of the tree for every node: each node is judged by the level
+    # its file states now, and a walk of the tree per node is quadratic
+    # (about 2.5 minutes over this repo's corpus, measured).
+    with sc.reading():
+        for n in corpus.get("nodes", []):
+            nid = n.get("node_id")
+            detail = sc.node(nid)
+            # None for a node outside corpus.served_visibilities too: the read
+            # model never holds one, so a hidden node is absent from the
+            # snapshot.
+            if detail is None:
+                continue
+            payload = to_jsonable(detail)
+            payload["markdown"] = sc.markdown(nid)  # renderable body, baked in
+            nodes[nid] = payload
     write_json(os.path.join(api, "wiki", "nodes.json"), nodes)
 
     # 3) Agent front door, colocated with the deployed site so it resolves under
@@ -214,9 +248,7 @@ def main(argv=None) -> int:
         ("llms-full.txt", sc.llms_full()),
     ):
         p = destinations[os.path.join(out, name)]
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        write_if_changed(p, text)
 
     rel = os.path.relpath(out, args.root)
     print(

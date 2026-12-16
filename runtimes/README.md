@@ -10,7 +10,7 @@ tags: [runtime, orchestration, control-flow, agents]
 summary: Execute an agent's control flow as a neutral Plan — engines (in-process, LangGraph) are adapters behind one contract.
 id: runtimes-readme
 created: 2026-06-22
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -63,8 +63,8 @@ test.
 |------------|---------------|----------------|------------------|
 | **Visualize** | `plan.to_mermaid()` | renders the graph | same (it's a graph) |
 | **Stream** | `run(..., on_event=cb)` — `cb` gets `{step, effect, ran, skipped_reason}` per step | per-step callback | per-node callback |
-| **Durable / resume** | `run(..., checkpointer=cp, run_key=k)`; resume with `run(..., resume=value)` | snapshot at each step, re-enter at cursor | rebuild graph at `entry=cursor` |
-| **Human-in-the-loop** | a step calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)`; resume with `run(..., resume=human_value)` | raise → pause; inject on resume | same hook, caught around `invoke` |
+| **Durable / resume** | `run(..., checkpointer=cp, run_key=k, identity=req)`; resume with `run(..., resume=value, identity=req)` | snapshot at each step, re-enter at cursor | rebuild graph at `entry=cursor` |
+| **Human-in-the-loop** | a step calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)`; resume with `run(..., resume=human_value, identity=req)` | raise → pause; inject on resume | same hook, caught around `invoke` |
 | **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | LangGraph **`Send`** (concurrent) |
 
 **Durability boundary.** A snapshot is written after *every* step. The `effect`
@@ -73,6 +73,33 @@ commit points where a crash loses work); snapshotting after `read-only` steps
 too is a harmless over-approximation that simply lets a resume skip re-running
 cheap steps. Use `MemoryCheckpointer` for in-process pauses/tests and
 `FileCheckpointer` for crash recovery across processes (state must be JSON-able).
+A `FileCheckpointer` key is its file name, so a key with a character outside
+`a-z0-9._-` (upper case included, because `Job` and `job` are one file on a
+case-insensitive filesystem) or longer than `MAX_KEY_LENGTH` (128) characters is
+refused with a `ValueError` that says what to pass, never rewritten onto the
+file of another key.
+
+**A resume is bound to its request.** `identity` is the request a run serves:
+the fields its caller declares (the root, the agent's own request such as the
+practice and gate, the authorisation flags and the bounds). A checkpointer
+records it, as canonical JSON and its SHA-256 digest, in every snapshot, and a
+resume continues the snapshot only when its own `identity` is equal. Another
+request, a snapshot that records none (one an earlier version wrote) and a
+resume that names none each raise `ResumeRefused` before any step, naming the
+differing field and the snapshot to remove; both engines apply the same check
+(`runtimes/_identity.py`), and the snapshot is kept.
+
+A runtime resume restores the snapshot's state and cursor. Agents validate the
+saved execution context before requesting a resume. Practice-refactor compares
+root by resolved path, gate and execute with the caller's values, and checks
+the approved model and remaining model-call count for execute runs. A changed
+or unrecorded execution field raises `models.RunNotApproved` before any step,
+with instructions to remove the checkpoint to start afresh.
+
+`FileCheckpointer` publishes JSON through a unique sibling temporary file,
+created exclusively with mode `0600` and `O_NOFOLLOW`, then replaced atomically.
+The in-process runtime checks `max_steps` before each step; a cap of one permits
+exactly one step, including its effects and checkpoint.
 
 ## Engines are interchangeable (the vendor stays in one file)
 

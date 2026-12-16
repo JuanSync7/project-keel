@@ -10,7 +10,7 @@ tags: [agent, enforcer, index, corpus]
 summary: Enforces conventions and builds/maintains the accountable wiki corpus.
 id: agents-index-enforcer-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -39,7 +39,11 @@ else `models.RunNotApproved`), counted under the root the saved run fills. A
 saved run also resumes only with the `execute` and `fix_gaps` it was started
 with, else `models.RunNotApproved` before any step with the snapshot kept,
 because a resume routes by the snapshot's flags but sends the levels this call
-serves; `tests/integration/test_index_enforcer_durability.py` holds all four. The fill
+serves. It also resumes only under the `root` it was started for (that root, the
+flags and the run's state are one request), else `runtimes.ResumeRefused` names
+the differing field before any step with the snapshot kept, which matters when a
+caller's own checkpointer holds one snapshot per run key whatever the root;
+`tests/integration/test_index_enforcer_durability.py` holds each case. The fill
 sends only gaps that `scripts/config_loader.py` `is_served_now` serves: the
 stricter of the corpus level and the level the gap's file states on disk now,
 read by `scripts/corpus_level.py` `stated_now`, must be in `config/project.json`

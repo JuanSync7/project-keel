@@ -25,7 +25,8 @@ So the decision lives here rather than in each module:
   local `make verify` without FastAPI reported the REST suites as skipped.
 * A module guarding an import names the surface that import belongs to.
 * Declared  -> a real import, whose ImportError is a hard collection error.
-* Undeclared -> `importorskip`, so a bare local clone still skips gracefully.
+* Undeclared -> a skip when the module is absent, so a bare local clone still
+  skips gracefully; a module that is there and fails to import still raises.
 
 Keep `DELIBERATELY_OPTIONAL` honest: an entry there is a promise that the surface
 is opt-in, not a place to silence an install problem.
@@ -43,6 +44,7 @@ if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
 import config_loader  # noqa: E402
+import optional_import  # noqa: E402
 
 _ENABLED = ("transports", "enabled")
 _TRANSPORT_EXTRAS = ("transports", "extras")
@@ -88,7 +90,11 @@ def required_extras(loaded=None):
     """The surfaces CI declared and the enabled transports owe, validated
     against `SURFACES`; *loaded* is the config to read, this checkout's when
     None."""
-    declared = {p.strip() for p in os.environ.get(ENV_VAR, "").split(",") if p.strip()}
+    declared = {
+        p.strip()
+        for p in os.environ.get("KEEL_REQUIRED_EXTRAS", "").split(",")
+        if p.strip()
+    }
     served = served_extras(loaded)
     for source, names in (
         (ENV_VAR, declared),
@@ -122,7 +128,14 @@ def importorskip(module, extra, loaded=None):
         return importlib.import_module(module)
     try:
         return importlib.import_module(module)
-    except ImportError:
+    except ImportError as exc:
+        # Only an absent module is a skip, judged by the import system
+        # (scripts/optional_import.py). A module that is there and fails to
+        # import (a missing symbol, a dependency of its own, a project fault) is
+        # a broken install or a defect, and hiding it is the silent green this
+        # module exists to remove.
+        if optional_import.absent_module(exc, (module,)) is None:
+            raise
         # Explicit skipping works at the supported pytest floor and handles
         # ImportError without depending on pytest's changing importorskip default.
         pytest.skip(

@@ -2,7 +2,7 @@
 title: Eval verdicts and reports — the closed vocabularies, the threshold rule and canonical JSON
 layer: n/a
 public_api: no
-summary: verdict turns one suite's outcomes into a result and its reasons, comparing the exact rational score with the threshold so a score equal to it passes; an errored or stale case fails a suite whatever its score, an absent backend is its own result unless the cases that ran already prove a fail, and so is a suite with a case not run because the backend went absent earlier, and zero cases is refused. aggregate folds suite results into the run's result, and render writes a Report as canonical JSON (sorted keys, suites by name, cases by id, two-space indent, one trailing newline) with no clock, host or absolute path, so two runs over the same tree write the same bytes. OUTCOMES, REASONS and RESULTS are the closed vocabularies config/evals/eval-report.schema.json is held equal to.
+summary: verdict turns one suite's outcomes into a result and its reasons, comparing the exact rational score with the threshold so a score equal to it passes; an errored, stale or credential-bearing unjudged case fails a suite whatever its score, an absent backend is its own result unless the cases that ran already prove a fail, and so is a suite with a case not run because the backend went absent earlier, and zero cases is refused. aggregate folds suite results into the run's result, and render writes a Report as canonical JSON (sorted keys, suites by name, cases by id, two-space indent, one trailing newline) with no clock, host or absolute path, so two runs over the same tree write the same bytes. OUTCOMES, REASONS and RESULTS are the closed vocabularies config/evals/eval-report.schema.json is held equal to.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ __all__ = [
     "verdict",
 ]
 
-OUTCOMES = ("pass", "fail", "stale", "error", "absent", "not-run")
+OUTCOMES = ("pass", "fail", "stale", "error", "absent", "not-run", "unjudged")
 REASONS = (
     "below-threshold",
     "case-error",
@@ -33,6 +33,7 @@ REASONS = (
     "cap-exceeded",
     "refused",
     "incomplete",
+    "case-unjudged",
 )
 RESULTS = ("pass", "fail", "absent", "refused", "incomplete")
 
@@ -45,6 +46,7 @@ _OUTCOME_REASON = {
     "stale": "stale-recording",
     "absent": "backend-absent",
     "not-run": "backend-absent",
+    "unjudged": "case-unjudged",
 }
 _UNJUDGED = ("absent", "not-run")
 

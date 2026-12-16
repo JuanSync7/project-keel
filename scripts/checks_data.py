@@ -24,7 +24,7 @@ CHECKS = (
     {
         "id": "CHECK-C",
         "check": "check_C",
-        "enforces": "Python source directories declare a package and public API.",
+        "enforces": "Python source directories declare a package whose __init__.py holds one literal __all__, judged from the syntax tree.",
         "twin": "tests/unit/scripts/test_check_faults.py::test_missing_package_boundary_fails",
     },
     {

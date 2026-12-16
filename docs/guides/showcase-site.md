@@ -10,7 +10,7 @@ tags: [showcase, demo, frontend, astro, fastapi, wiki, guide]
 summary: How the docs/wiki frontend presents the template as a product and stays in sync with the backend.
 id: docs-guides-showcase-site
 created: 2026-06-19
-updated: 2026-11-24
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -64,19 +64,45 @@ reload the page → the wiki, counts, and search reflect it. No frontend rebuild
 
 The read model holds only the corpus nodes at a level in the read checkout's
 `config/project.json` `corpus.served_visibilities`, `public` and `internal` by
-default (CONVENTIONS §1). `Showcase` cuts the corpus once, when it is built, so
-node detail, search, the doc tree, links, children, parent, counts and both
-llms files read the same cut. A node at any other level is absent rather than
+default (CONVENTIONS §1). `Showcase` cuts the corpus when it is built, and
+every read cuts it again to the nodes whose file states a served level now
+(`config_loader.is_served_now`), so node detail, search, the doc tree, links,
+children, parent, counts and both llms files read the same cut. A node at any other level is absent rather than
 redacted, and so is a corpus row with no `visibility` field (a document that
 states no level is built as `internal`, so it is served): `/api/wiki/node` answers 404
-`unknown node`, as for an id the corpus never had. The node route and the
-markdown body also ask the level the file states on disk now
-(`config_loader.is_served_now`), because the body is read from the file: a
-document reclassified after the corpus was built, or one whose level cannot be
-read now, answers 404 too. The doc tree, search, counts, a served node's
-neighbour refs, the `/llms.txt` index, the heading and path `/llms-full.txt`
-prints above a withheld body, and the static export's `tree.json` list it from
-the corpus as built until `make site-data` rebuilds it. The router reads the key on
+`unknown node`, as for an id the corpus never had. A document
+reclassified after the corpus was built, or one whose level cannot be read now
+(deleted, a directory, not UTF-8, no frontmatter), is absent from every route
+the same way: the node route answers 404, and no search hit, tree entry,
+neighbour ref, count, curated feature or principle link, `/llms.txt` line or
+`/llms-full.txt` heading names it, though the router keeps the model it
+loaded. A curated entry whose link is dropped stays, without that link: its
+text is the project's own prose, and a link to a page that answers 404 helps
+no one. The level is judged over the `README.md` chain the corpus build ranks
+the node by, which includes the `README.md` of every directory a link reaches
+the file from, so reclassifying that one is seen. The view makes that walk over
+the tree the build walked: `build_corpus.py` records the directories it left
+out (`structure.excluded_trees` entries git ignores, and `tests.cache_dir`) as
+`leave_out` in `wiki/corpus.json`, the live walk skips exactly those, and a
+corpus with nodes and no usable `leave_out` is refused (the router answers
+500, each job exits 14, nothing is written) until `make site-data` rebuilds it.
+Un-excluding a tree, or git tracking a file under one, is seen only after that
+rebuild. Each read takes the SHA-256
+of the file and of each `README.md` on the chain and parses again only when
+one differs; size and times are never consulted, since a rewrite of the same
+length inside one timestamp tick leaves them as they were. A `README.md` that
+is a directory, a dangling link or unreadable serves nothing, as does a file
+in any of those states. A body is the bytes the judgement was made on, read
+once and never from a second open of the path, so a file replaced between the
+two cannot be served; a judgement is a snapshot, and a `README.md` on the chain
+that tightens after it is seen by the next request. One request reads the tree once (a walk of every
+file, about 0.03 s over this repo), and the static export holds one reading
+for all its nodes. The router reloads when the SHA-256 of
+`config/project.json`, `config/practices.json` or `wiki/corpus.json` changes
+or one stops reading, so a config narrowed with its modification time set back
+is served narrowed. An unreadable `config/project.json` is refused with 500
+by the served-levels loader; an unreadable practices registry renders as empty.
+The router reads the key on
 each reload, and the export and llms jobs on each run, so a project that serves
 only `public` changes the key, not code. A level outside the vocabulary is a
 config fault: the router answers 500 and each job exits 14 with nothing
@@ -174,3 +200,4 @@ REST for another transport, is a new thin adapter, not a rewrite.
 - `tests/unit/backend/test_showcase.py` — the read model, in-memory (no disk).
 - `tests/integration/test_showcase_repo.py` — `load_showcase` over the real repo.
 - `tests/integration/test_showcase_api.py` — the REST router via `TestClient`.
+- `tests/integration/test_showcase_live_levels.py` — every route and export file stops naming a node whose file or README.md chain now states a level the project does not serve.

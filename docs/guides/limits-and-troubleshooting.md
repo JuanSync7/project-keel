@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-11
+updated: 2026-12-15
 visibility: internal
 canonical: true
 ---
@@ -250,6 +250,15 @@ a decision on whether it should fail instead.
   only. An import made through `importlib`, `__import__`, or a `sys.path`
   entry no search root names is invisible to it, and an import under
   `TYPE_CHECKING` or in `try/except ImportError` counts as a real edge.
+- **Temporary import roots.** `tests/integration/test_test_package_imports.py`
+  collects static checkout roots and refuses unresolved mutations.
+  It collects no root for `monkeypatch.syspath_prepend(tmp_path)` when both
+  names are parameters of the same enclosing function and neither is rebound
+  before the call. The path may join string literals with `/` and may be
+  wrapped in `str()`. Pytest restores this fresh per-test path at teardown.
+  Temporary paths through `sys.path.insert`, `append` or `extend`, aliases,
+  helpers, another fixture's return, `tmp_path_factory`, lambdas or computed
+  expressions remain refused.
 - **Heuristic comment gate.** `tests/integration/test_change_comment_gate.py`
   reads only the opening words of a comment, so `# The cache, which used to
   be a dict, ...` passes; review catches a change reported mid-sentence.
@@ -260,8 +269,14 @@ a decision on whether it should fail instead.
   `from mod import NAME`), and a helper of the same module. A path handed in
   as a parameter, an attribute of a module imported inside a function or
   relatively, a function of another module that opens what it is given, a
-  method called through an object, a variable name the code holds in a
-  variable, and a read through `subprocess` or `importlib` all pass. In a
+  method called through an object, and a read through `subprocess` or
+  `importlib` all pass. A key the code holds in a variable, a copy of the whole
+  environment, and the environment handed to a call are findings of their own,
+  excused only by a `config_reads.generic` entry with a non-blank `reason`
+  and the exact positive `sites` count. Both the config-read and settings-reference
+  gates expose every site when the count differs. The environment grammar
+  judges literal text keys only; it follows no assignments, constants, class
+  attributes or parameters. In a
   generated project its two finding tests judge through
   `scripts/expiring_tier.py`: a direct read under config/project.json
   `config_reads.roots` that `expiring_tier.baseline` records warns until
@@ -562,8 +577,8 @@ and holds their conflict and duplicate-key paths to this contract.
 
 | Script | Exit |
 |--------|------|
-| `api/rest_fastapi/export_openapi.py` | 0, 1 |
-| `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2 |
+| `api/rest_fastapi/export_openapi.py` | 0, 1, 13, 14 |
+| `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2, 13, 14 |
 | `scripts/assemble_fragments.py` | 0, 1, 2, 14 |
 | `scripts/cdmon_sync.py` | 0, 2, 14, passes through |
 | `scripts/check_python_version.py` | 0, 1 |
@@ -1010,6 +1025,7 @@ for the evidence about the browser runner's settings.
 | `make secret-scan` exits 13 with `the repository has no commit` | the project was never committed, so there is no history to judge | `git add -A && git commit`, then run it again |
 | `scripts/scan_secrets.py --staged` exits 13 with `nothing is staged` | it was run by hand with a stage that adds or changes no file; the commit hook runs `--staged-or-history`, which scans every commit then, and pre-commit skips the hook at a commit that adds or changes no file | stage the files to commit with `git add`; `make secret-scan` judges the history |
 | `make secret-scan` exits 13 with `reaches no commit` | `secrets.scanner.history_log_opts` select no commit (such as `--max-count=0`, or an `--author` or `--since` that matches nothing), so the scan would judge nothing | widen the options until `git log` with them lists at least one commit |
+| a scan exits 14 naming `secrets.scanner.history_log_opts` | the loader refuses an empty list or a token outside the closed read-only set, including an output option or a token holding whitespace | use only the filters and revisions listed in [deterministic-checks.md](deterministic-checks.md#15-committed-secrets-the-keyed-gate-and-the-scanner--testsintegrationtest_committed_secrets_gatepy-scriptsscan_secretspy); filter values use `--author=<value>` or `--since=<value>`, and numeric limits use `--max-count=<digits>` or `-n<digits>` |
 | a scan exits 11 with `exited <n>, its own error`, `without a report` or `not a JSON list of findings` | the scanner crashed or is not the program the adapter expects, so it gave no verdict; no credential is implicated | read the scanner's stderr the scan prints above, run `make secrets-install` to install it again, then run the scan again |
 | a scan exits 14 with `adapts gitleaks only` | `secrets.scanner.name` names a scanner `scripts/scan_secrets.py` has no adapter for | set it back to `gitleaks`, or write an adapter for the other scanner first |
 | a scan exits 2 with `git failed` | git could not read the repository (a broken `.git`, a corrupt `HEAD`, or an option in `secrets.scanner.history_log_opts` git refuses) | fix what git's stderr in the message names, then run the scan again |
@@ -1057,6 +1073,8 @@ for the evidence about the browser runner's settings.
 | `make canary` ends with exit 14 and `an answer set names a question copier.yml does not ask`, each `<set>.<key>` | a key of a config/project.json `canary.answer_sets` set is not a question copier.yml asks, as with a misspelt name; copier would ignore it and render that question's default | spell the key as copier.yml names its question, or drop it from the set |
 | `make canary` ends with exit 1 and `the template's copier.yml could not be read` | PyYAML, which copier brings, is not installed for the interpreter `make` runs, or copier.yml does not parse to a mapping | install the template extra with `pip install -e '.[template]'`, or fix copier.yml as the message says |
 | `make canary` ends with exit 14 and `a canary run path escapes its scratch root` or `the canary scratch outputs are refused` | a run directory, answer-set output or scratch environment file resolves outside `canary.scratch_root`, loops or has an unreadable ancestor | replace the escaping link or path with a destination inside the configured scratch root, then rerun. |
+| `make canary` ends with exit 14 and `a canary run path is a link or escapes its scratch root` | the canary refuses a link at a project directory or an entry that escapes `canary.scratch_root` while preparing the render pairs | remove the link the message names and keep run entries inside `canary.scratch_root`, then rerun |
+| `make canary` ends with exit 14 and `a canary output path is refused` | a render pair encounters an output entry that the canary's path confinement refuses, including a link at its unmerged-file listing | remove the link the message names and keep outputs inside `canary.scratch_root`, then rerun |
 | `make canary` ends with exit 14 and `the canary's scratch root is refused` | config/project.json `canary.scratch_root`, or `KEEL_CANARY_SCRATCH` when it is set, is under the system temporary directory, or is inside the checkout and git tracks a file in it or does not ignore it | point it at a directory of the checkout that `.gitignore` names, or at local disk outside the system temporary directory |
 | `make canary` ends with exit 1 and `git could not answer about the template checkout` or `the template checkout could not be snapshotted` | the canary was run outside a keel git checkout, or git failed while it cloned the checkout and committed its uncommitted files | run it from a keel git checkout whose `git status` succeeds; the message says which git step failed and quotes its last output lines |
 | `scripts/launch.py` ends with exit 12 and `the farm did not start the command within launcher.farm.wait_seconds` | the farm had no free slot within the wait, and the load per cpu of the host it was called on was over `launcher.spare.max_load_per_cpu` or unknown, so nothing ran | run it again later, or raise config/project.json `launcher.farm.wait_seconds` |
@@ -1125,6 +1143,7 @@ for the evidence about the browser runner's settings.
 | `make eval-live` refuses naming `evals.live.model` or `evals.live.max_calls` | the shipped model is `null` and the shipped cap is `0`, so no live run is approved | set both, and `evals.live.model_options`, as `evals/README_run.md` says; the cap must be at least the number of cases |
 | `make doc-review-apply`, or an agent CLI with `--execute`, refuses with exit 2 saying `over the approved cap` | config/project.json `agents.max_model_calls` is below the run's bound (`--max-chunks`, `--max-nodes`, or one call for triage); it ships as `0`, which approves no run | set `agents.max_model_calls` to the bound or more, or lower the flag the message names; a model call costs money, so the cap is an owner's decision |
 | an agent CLI with `--execute` refuses with exit 2 saying `the saved run resumes on model` or `the saved run has N model call(s) left` | a run stopped part-way left a snapshot under `wiki/.runtime/`, and this run names another model (no `--model` is the registry default) or a bound below the calls the snapshot has left; a resume takes its work from the snapshot, so it would run past what this run approves | rerun with the `--model` the message names, or approve the calls left, or remove the snapshot file it names to start afresh |
+| an agent CLI with `--execute` refuses with exit 2 saying `the saved run was made for another request` and naming a field (`practice`, `practice definition`, `gate`, `root`, `max_nodes`, `max_chunks` or `execute`), or `records no request identity`; the index enforcer's `execute` and `fix_gaps` are judged before that, and refuse with `the saved run was started with` (`models.RunNotApproved`) instead | a run stopped part-way left a snapshot under `wiki/.runtime/`, and this run asks for something else than the run that made it; a resume takes its state from the snapshot, so it would continue the old request under the new one's name. A snapshot written before snapshots recorded their request has no identity and is refused the same way; `practice definition` differs when `config/practices.json` holds other text for the practice than when the run began | rerun with the value the message names for that field, or remove the snapshot file it names to start afresh |
 | an agent CLI or Stop hook with `--execute` fails with exit 1 saying `the run was stopped at its approved N model call(s)` | the run's work needed more model calls than its bound (`--max-chunks`, `--max-nodes`, or one call for triage); every call is counted, and the call past the bound is never made | rerun to resume a saved run where it stopped; if the work needs more calls, raise the flag within `agents.max_model_calls` |
 | `wiki_answer` on `mcp/qa_server.py` returns a tool error naming `agents.max_model_calls` | the server holds each question to config/project.json `agents.max_model_calls`, read at start; the shipped `0` approves no call | set the key to 1 or more and restart the server; the count is per question, and `agents.max_session_model_calls` caps what a client asking many questions spends |
 | `wiki_answer` on `mcp/qa_server.py` returns a tool error `SessionCapReached` naming `agents.max_session_model_calls` | the server process has made N of the model calls config/project.json `agents.max_session_model_calls` approves over its lifetime, and the next question may make `agents.max_model_calls` more, which would pass it; the shipped `0` admits no question | set the key to the total the server may spend and restart it; a restart starts the count at 0, so the total bounds one process, not a day |
@@ -1154,3 +1173,4 @@ for the evidence about the browser runner's settings.
 | `scripts/run_make_target.py` exits 1 with `the gate is red because a process outside make's session still holds its output`, naming each pid and command | a process the target started moved itself into a session of its own (`setsid`, a daemonizing server) and still held make's output when the run ended; the runner signals nothing outside make's session, so it is still running | end it with the `kill` command the message gives, then make the recipe stop every process it starts |
 | `scripts/run_make_target.py` exits 1 with `the gate is red because make's exit status is unknown` | another waiter in the runner's process reaped make first, so the status is lost and the run is no verdict; the runner signalled nothing after it | run the gate from a process where nothing else waits on its children, and check each process `leaked` names with `ps -o pid,sid,args -p <pid>` before ending it (a shell, not a wrapper that ignores it); the output says whether anything make left was ended |
 | `scripts/run_make_target.py` exits 14 naming `make_targets.gate_timeout_seconds` or `make_targets.gate_stop_grace_seconds` | the key holds something other than a whole number in its range: 1 to 604800 for the timeout, 1 to 3600 for the grace | correct the key, or remove it to take the default [settings.md](../reference/settings.md) gives |
+| `scripts/run_make_target.py` exits 14 saying `PY` is not a Python this gate can identify (or names no executable file, or is below the floor, or reports an executable that is not itself) | the `PY` the caller passed or exported is a program that did not answer the runner's one probe run with a version at or above `pyproject.toml` `requires-python` and its own executable (`/usr/bin/true` exits 0 and prints nothing, so every `$(PY)` recipe would pass without running Python); a wrapper or shim that starts another Python reports that one's path | name the interpreter itself, for example `.venv/bin/python`, or leave `PY` out so the Makefile's default applies |

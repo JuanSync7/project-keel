@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-11
+updated: 2026-12-15
 visibility: internal
 canonical: true
 ---
@@ -152,9 +152,16 @@ readers check the file now:
   before each model call;
 - the doc reviewer, for each finding's file and for the style rules it
   retrieves through `query_corpus.py`;
-- the showcase's node detail and markdown body, which reads the file, and
-  through them the static export's node pages and each body in
-  `/llms-full.txt`.
+- the showcase (`src/backend/showcase`), through every accessor: node detail
+  and its neighbour refs, the markdown body, search, the doc tree, the counts,
+  both llms files, and the links of the curated features and principles (a
+  link whose target is not served now is dropped and its entry kept), and
+  through them the static export. It takes the `README.md` chain the corpus
+  build ranks a node by, the `README.md` of every directory a link reaches
+  the file from included, and keeps a parsed level only while the SHA-256 of
+  the file and of each `README.md` on that chain is the one it was read
+  under; a `README.md` that is a directory, a dangling link or unreadable
+  serves nothing.
 
 These five readers, `query_corpus.py` and the three agents with the MCP
 server, read a corpus only with the files of the checkout that keeps it. A
@@ -171,11 +178,7 @@ the checkout out from the path as written and never resolves a symlink, so a
 `wiki/` or a `corpus.json` linked into another checkout is still the corpus of
 the checkout that holds the link (`tests/unit/scripts/test_corpus_level.py`).
 
-The rest act on the corpus as built, and still list a reclassified node's
-title and summary until `make site-data` rebuilds it: the showcase's doc tree,
-search, counts and the neighbour refs in a served node's detail; the
-`/llms.txt` index; the heading and path `/llms-full.txt` prints above a
-withheld body; and the static export's `tree.json`. The index enforcer
+The rest act on the corpus as built. The index enforcer
 (`agents/index_enforcer/_brain.py`) fills only a gap `config_loader.is_served`
 serves on the levels of the corpus its report step loaded, and never asks
 `stated_now`. A fresh run on a clean tree runs `scripts/jobs/build_corpus.py`
@@ -462,7 +465,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Corpus canonical | a path-like `canonical` pointer resolves to a real file |
 | Corpus lifecycle | `status: deprecated` and `status: superseded` both require `superseded_by` |
 | Closed taxonomy (§2) | every non-hidden top-level directory is a §2 row or declared in `config/project.json` `structure.extra_toplevel`; a declared name exists and is not already a row; every top-level directory and every directory directly under `agents/` (each `agents/<name>/` and `agents/tools/`) has both `README.md` and `CLAUDE.md`; an undeclared symlinked directory warns; `structure.project_checks` is absent, null or a declared name, and a declared project-checks directory holds at least one module |
-| Package boundary (§3) | every `src/` dir with `.py` has an `__init__.py` that defines `__all__` |
+| Package boundary (§3) | every `src/` dir with `.py` has an `__init__.py` whose `__all__` is one top-level literal list or tuple of strings, each name bound by a plain top-level statement and listed once (a name the tree cannot show bound is a "cannot be judged" finding; a star import or a module `__getattr__` can only add a name, so a plainly bound name stays bound, while any reference to exec, eval, globals, vars or locals, or an edit of `sys.modules`, can remove one and makes every listed name unjudgeable; `__all__` must occur exactly once in the module, as its one assignment), judged from the syntax tree by `standard_checks.judge_init`; `scripts/standard_checks.py` runs the same rule on any repository |
 | `__init__` is the API (§3) | no absolute import of another package's `_private` module, no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a private submodule or subpackage from outside `pkg/` (a relative import that climbs out of the package is judged the same) |
 | Unparseable source (error) | a `.py` file a check reads but cannot parse is one error naming it; a `SyntaxError` under an interpreter older than `config/project.json` `layers.backend.python`'s floor is instead one warning per run that counts the files and names both versions, and `make check-all` and `make verify`, which reach `check-python` first, judge them |
 | Import layer order (§3) | not a `check_structure.py` letter: `tests/integration/test_import_layers_gate.py` (`make test`) resolves every import through `import_layers.search_roots` and fails one that points into a higher layer of `import_layers.order`, a file no prefix places, a prefix on disk that places no file, a malformed block and a walk with no edge. It cannot see an import made through `importlib`, `__import__` or a `sys.path` entry no search root names |
@@ -698,7 +701,8 @@ shared. A `kind: tool` spec (`agents/tools/<name>.tool.md`) is a **thin
 adapter** that tells any LLM agent how to invoke a `scripts/` doer — the
 tool's logic stays in the script (cross-ref §7/§9). Frontmatter:
 `public_api` (the wrapped script, validated to exist), `tool_command`
-(the exact argv), `tool_effect` (a word of the enum in
+(the exact argv, which runs that script as the program, as the first argument
+of a python interpreter, or as its `-m` module), `tool_effect` (a word of the enum in
 `config/tool_spec/tool-spec.schema.json`, the only owner of the vocabulary and
 of the keys a spec adds; `check_F` reads it through `tool_spec.schema`),
 and a real `owner`. Body sections, gated in this order (`check_F`): Command,

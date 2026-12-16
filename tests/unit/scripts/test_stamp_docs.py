@@ -6,6 +6,7 @@ summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-d
 """
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import check_structure as cs  # noqa: E402
 import conflict_guard  # noqa: E402
 import corpus_level  # noqa: E402
 import stamp_docs  # noqa: E402
+from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -360,11 +362,21 @@ def _declare_cache(root, folder):
     _write(root, "config/project.json", '{"tests": {"cache_dir": "%s"}}\n' % folder)
 
 
+def _ignore_in_new_repo(root, line):
+    """Make *root* a git work tree whose .gitignore holds *line*: a declared
+    cache is left out of the walk only while git ignores it."""
+    _write(root, ".gitignore", line + "\n")
+    subprocess.run(
+        ["git", "init", "-q"], cwd=str(root), env=build_child_env(), check=True
+    )
+
+
 def test_the_loop_cache_the_gate_leaves_out_is_not_stamped(tmp_path):
-    """check_structure's walk never enters the declared cache, so the writer
-    must not rewrite what the gate does not judge; a folder of the same name
-    elsewhere is still walked, since the gate matches the real path."""
+    """check_structure's walk never enters a declared cache git ignores, so the
+    writer must not rewrite what the gate does not judge; a folder of the same
+    name elsewhere is still walked, since the gate matches the real path."""
     _declare_cache(tmp_path, "loop-cache")
+    _ignore_in_new_repo(tmp_path, "/loop-cache/")
     _write(tmp_path, "README.md", _FM)
     cached = _write(tmp_path, "loop-cache/README.md", _FM)
     elsewhere = _write(tmp_path, "pkg/loop-cache/README.md", _FM)
@@ -375,6 +387,32 @@ def test_the_loop_cache_the_gate_leaves_out_is_not_stamped(tmp_path):
     assert cached.read_bytes() == before
     assert LINE in elsewhere.read_text(encoding="utf-8")
     assert LINE in (tmp_path / "README.md").read_text(encoding="utf-8")
+
+
+def test_a_declared_cache_with_no_git_to_judge_it_is_walked(tmp_path):
+    """Nothing shows a declared cache is ignored, so the gate's walk enters it
+    and the writer stamps what the gate would judge."""
+    _declare_cache(tmp_path, "loop-cache")
+    cached = _write(tmp_path, "loop-cache/README.md", _FM)
+
+    assert _run(tmp_path) == ExitCode.OK
+
+    assert LINE in cached.read_text(encoding="utf-8")
+
+
+def test_a_declared_cache_git_tracks_files_in_is_walked(tmp_path):
+    """A cache naming a directory with tracked files is refused, so it is
+    judged like any other directory."""
+    _declare_cache(tmp_path, "loop-cache")
+    _ignore_in_new_repo(tmp_path, "/other/")
+    cached = _write(tmp_path, "loop-cache/README.md", _FM)
+    subprocess.run(
+        ["git", "add", "-A"], cwd=str(tmp_path), env=build_child_env(), check=True
+    )
+
+    assert _run(tmp_path) == ExitCode.OK
+
+    assert LINE in cached.read_text(encoding="utf-8")
 
 
 def test_a_cache_the_manifest_does_not_declare_is_walked(tmp_path):

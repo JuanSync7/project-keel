@@ -563,10 +563,17 @@ def _scanner_exit_code(value: Any) -> bool:
     return bool(3 <= value <= 125)
 
 
+_HISTORY_LOG_TOKEN = re.compile(
+    r"(?:--(?:all|branches|tags|remotes|first-parent|no-merges)"
+    r"|--max-count=[0-9]+|-n[0-9]+"
+    r"|--(?:since|until|author|committer)=\S+|[^\s-]\S*)"
+)
+
+
 def _log_options(value: Any) -> bool:
-    # The scanner splits its git log options on single spaces, so an option
-    # holding whitespace would reach git as two words.
-    return bool(value) and all(v and v.split() == [v] for v in value)
+    # Both git and the scanner receive these tokens; arbitrary git options
+    # can write files, and whitespace splits a scanner token into arguments.
+    return bool(value) and all(_HISTORY_LOG_TOKEN.fullmatch(v) for v in value)
 
 
 def _extra_names(value: Any) -> bool:
@@ -750,6 +757,18 @@ def _is_any_reason_map(value: Any) -> bool:
     return isinstance(value, dict) and all(_is_nonempty_str(v) for v in value.values())
 
 
+def _root_config_excuses(value: Any) -> bool:
+    return all(
+        _is_nonempty_str(scope)
+        and isinstance(entry, dict)
+        and set(entry) == {"reason", "sites"}
+        and _is_nonempty_str(entry["reason"])
+        and _is_int(entry["sites"])
+        and entry["sites"] > 0
+        for scope, entry in value.items()
+    )
+
+
 def _is_nonempty_map(value: Any) -> bool:
     # Only the count is judged here: a consumer that echoes no hostile entry
     # checks each entry's reason itself, since a refused entry is named.
@@ -791,6 +810,18 @@ def _any_reasoned_paths(value: Any) -> bool:
     # Empty allowed: an exclusion list only lifts judgement, so empty is the
     # strictest setting.
     return _is_any_reason_map(value) and _relative_posix_keys(value)
+
+
+def _counted_env_sites(value: Any) -> bool:
+    """Repo paths mapped to a reason and a positive unjudged-site count."""
+    return _relative_posix_keys(value) and all(
+        isinstance(entry, dict)
+        and set(entry) == {"reason", "sites"}
+        and _is_nonempty_str(entry["reason"])
+        and _is_int(entry["sites"])
+        and entry["sites"] > 0
+        for entry in value.values()
+    )
 
 
 def _ship_set_paths(value: Any) -> bool:
@@ -1315,6 +1346,17 @@ KEYS = tuple(
                 "variable directly, mapped to the reason",
             ),
             _row(
+                ("config_reads", "generic"),
+                "object",
+                {},
+                "each file that reads the environment through a name or a mapping "
+                "no variable name can be read from, mapped to reason and sites",
+                accepts=(
+                    _counted_env_sites,
+                    "repo paths mapped to {reason: non-blank string, sites: positive integer}",
+                ),
+            ),
+            _row(
                 ("config_reads", "roots"),
                 "list_of_str",
                 NONE,
@@ -1332,6 +1374,13 @@ KEYS = tuple(
                 "object",
                 NONE,
                 "the end-to-end policy tests/live_server.py validates",
+            ),
+            _row(
+                ("e2e", "apps"),
+                "object",
+                {},
+                "the HTTP apps beyond a transport's own that the end-to-end gate "
+                "derives endpoints for, by name",
             ),
             _row(
                 ("import_layers",),
@@ -1598,6 +1647,12 @@ KEYS = tuple(
                 "the JSON schema that owns a module header's keys and its "
                 "effect and rerun words",
             ),
+            _row(
+                ("make_targets", "pattern_rule_exempt"),
+                "object",
+                {},
+                "pattern rules excused from effect judgement: makefile:target maps to a nonblank reason and positive pinned count; stale counts are refused",
+            ),
             # 4 h: a full `make verify` took 3 h 12 min (11 520 s) on the
             # slowest host keel runs on (2026-10); 4 h leaves a quarter more,
             # so a slow run that is progressing is not ended as a hang.
@@ -1698,7 +1753,12 @@ KEYS = tuple(
                 "the git log options the history scan passes the scanner",
                 accepts=(
                     _log_options,
-                    "a non-empty list of options, none blank or holding whitespace",
+                    "a non-empty list of whitespace-free tokens: --all, --branches, "
+                    "--tags, --remotes, --first-parent, --no-merges, "
+                    "--max-count=<digits>, -n<digits>, --since=<value>, "
+                    "--until=<value>, --author=<value>, --committer=<value>, "
+                    "or a ref or ref..ref range not starting with '-' "
+                    "(digits are ASCII; values are non-empty)",
                 ),
             ),
             _row(
@@ -1807,6 +1867,14 @@ KEYS = tuple(
                 240,
                 "the maximum characters preflight shows from a browser probe stderr line",
                 accepts=(_at_least_one, "a value >= 1"),
+            ),
+            _row(
+                ("layers", "backend", "python"),
+                "nonempty_str",
+                NONE,
+                "the Python version specifier the backend supports, whose first "
+                "clause's lower bound is the oldest interpreter that must parse "
+                "the project's own files",
             ),
             _row(
                 ("structure", "excluded_trees"),
@@ -1984,7 +2052,9 @@ KEYS = tuple(
                 "nonempty_str",
                 ".pytest_cache",
                 "the checkout-relative, git-ignored pytest cache used only by "
-                "make test-changed; check_H refuses an escaping or tracked path",
+                "make test-changed and left out of every walk; check_H refuses "
+                "an escaping path, the checkout itself or a link to it, and a "
+                "directory git tracks a file in or does not ignore",
             ),
             _row(
                 ("tests", "cache_max_entries"),
@@ -2027,6 +2097,17 @@ KEYS = tuple(
                 NONE,
                 "what a test of each tier marker may reach on the network, "
                 "writes and stores axes",
+            ),
+            _row(
+                ("tests", "root_config", "excused"),
+                "object",
+                {},
+                "per scope tests/root_config_cli.py cannot follow, its reason "
+                "and exact call count; empty: every such call is refused",
+                accepts=(
+                    _root_config_excuses,
+                    "scope entries with a non-blank reason and positive integer sites count",
+                ),
             ),
             _row(
                 ("tests", "ship_set"),

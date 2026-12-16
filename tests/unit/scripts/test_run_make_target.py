@@ -2,7 +2,7 @@
 title: Unit — run_make_target (the read-only gate runner)
 kind: tests
 layer: n/a
-summary: run_target runs a make target only when its effect label, closed over its prerequisites, falls inside config/project.json `make_targets.gate_effects`; it refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable, a variable outside `make_targets.gate_vars` (make's control variables, the guard and the unattended variables among them), a value that is not one path-like word, a tree without git and a project without the policy, all without calling the runner. It passes the gate-runner variable last, so the Makefile's WRITE_GUARD refuses whatever the caller supplied, and fails a green run that changed the tree, naming the paths. A `make_targets.gate_vars` value found in the runner's own environment is forwarded on make's command line under the same one-word rule, an explicit one wins, and a bad one is refused before make runs. make and git get the allowlisted environment from scripts/child_env.py, never the runner's own. An allowlist that cannot be built, or that would copy a gate variable carrying a credential, is a refusal before anything runs and before any message could quote the value; a gate value, explicit or forwarded, that carries a credential is refused by name even when opted in, and no refusal quotes a value; and a ChildEnvError during the run or a tree that cannot be re-read afterwards is red, never a traceback. The runner and the snapshot are injected for those cases, so no make or git process runs in them. The default runner's own cases put a fake `make` (a short Python script) first on PATH that starts a grandchild, and prove that a timeout, a KeyboardInterrupt and a SIGTERM to the runner end the whole group, that an ignored SIGTERM is followed by SIGKILL after the grace, that a SIGTERM handler gets that grace, and that a process left behind after make exits is ended, named by pid and command, and turns a green make red while a failing make keeps its own status; each polls with a bound and kills only the pids it started. Further cases prove that the stop and the leak count reach every process in make's session, a process that left make's group for one of its own (GNU `timeout`) included; that output a process outside the session still holds makes the run red, naming it, without signalling it; that no signal goes to an id once make is reaped (an os.killpg recorder, in a child interpreter where a SIGTERM is sent at the moment under test) and that make stays unreaped while its leftovers are signalled; that a Ctrl-C or SIGTERM landing inside Popen still ends make, with the Ctrl-C child explicitly installing Python's interrupt handler so an inherited ignored SIGINT cannot swallow the injection; that a background job ending just after make is not a leak; that under an ignored SIGCHLD a stop just after make exits signals only held ids, a green make keeps its status, a leftover is ended, and the caller's SIGCHLD is put back, while off the main thread the run is refused before make starts; that a make another waiter reaped is red at once, a stop after that reap sends nothing, and its leftovers are named as not ended (settled first), or said to be unlisted and possibly still running without /proc; that output held by holders the runner cannot list is still an unlisted escape; that a SIGTERM after a timed-out make is reaped sends nothing; and that a runner killed with SIGKILL leaves none of make's tree running, through the watcher scripts/resource_limits.py starts beside make. The time limit and grace come from config/project.json `make_targets` through scripts/config_loader.py, the loader's default when the key is absent, a bad value or one past its row's upper bound is CONFIG or a refusal naming the key, `--timeout` overrides the configured limit within the same bound, and the configured grace outlasts `e2e.server.stop_timeout_s`. A policy refusal it passes on keeps configured text holding an `@` hidden.
+summary: run_target runs a make target only when its effect label, closed over its prerequisites, falls inside config/project.json `make_targets.gate_effects`; it refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable, a variable outside `make_targets.gate_vars` (make's control variables, the guard and the unattended variables among them), a value that is not one path-like word, a tree without git and a project without the policy, all without calling the runner. It passes the gate-runner variable last, so the Makefile's WRITE_GUARD refuses whatever the caller supplied, and fails a green run that changed the tree, naming the paths. A `make_targets.gate_vars` value found in the runner's own environment is forwarded on make's command line under the same one-word rule, an explicit one wins, and a bad one is refused before make runs. make and git get the allowlisted environment from scripts/child_env.py, never the runner's own. An allowlist that cannot be built, or that would copy a gate variable carrying a credential, is a refusal before anything runs and before any message could quote the value; a gate value, explicit or forwarded, that carries a credential is refused by name even when opted in, and no refusal quotes a value; and a ChildEnvError during the run or a tree that cannot be re-read afterwards is red, never a traceback. The runner and the snapshot are injected for those cases, so no make or git process runs in them. The default runner's own cases put a fake `make` (a short Python script) first on PATH that starts a grandchild, and prove that a timeout, a KeyboardInterrupt and a SIGTERM to the runner end the whole group, that an ignored SIGTERM is followed by SIGKILL after the grace, that a SIGTERM handler gets that grace, and that a process left behind after make exits is ended, named by pid and command, and turns a green make red while a failing make keeps its own status; each polls with a bound and kills only the pids it started. Further cases prove that the stop and the leak count reach every process in make's session, a process that left make's group for one of its own (GNU `timeout`) included; that output a process outside the session still holds makes the run red, naming it, without signalling it; that no signal goes to an id once make is reaped (an os.killpg recorder, in a child interpreter where a SIGTERM is sent at the moment under test) and that make stays unreaped while its leftovers are signalled; that a Ctrl-C or SIGTERM landing inside Popen still ends make, with the Ctrl-C child explicitly installing Python's interrupt handler so an inherited ignored SIGINT cannot swallow the injection; that a background job ending just after make is not a leak; that under an ignored SIGCHLD a stop just after make exits signals only held ids, a green make keeps its status, a leftover is ended, and the caller's SIGCHLD is put back, while off the main thread the run is refused before make starts; that a make another waiter reaped is red at once, a stop after that reap sends nothing, and its leftovers are named as not ended (settled first), or said to be unlisted and possibly still running without /proc; that output held by holders the runner cannot list is still an unlisted escape; that a SIGTERM after a timed-out make is reaped sends nothing; and that a runner killed with SIGKILL leaves none of make's tree running, through the watcher scripts/resource_limits.py starts beside make. The time limit and grace come from config/project.json `make_targets` through scripts/config_loader.py, the loader's default when the key is absent, a bad value or one past its row's upper bound is CONFIG or a refusal naming the key, `--timeout` overrides the configured limit within the same bound, and the configured grace outlasts `e2e.server.stop_timeout_s`. A policy refusal it passes on keeps configured text holding an `@` hidden. A `PY` is also judged as an interpreter: the real probe runs in the last cases, and a program that is not a Python (`/usr/bin/true`, a name nothing answers to, a script that never answers), a Python below the `requires-python` floor and a script that reports an executable other than itself are each refused before make with ExitCode.CONFIG from the command line and no value quoted, while a link to a real Python is accepted and a gate variable other than `PY` is not probed; every other case replaces the probe, since its PY names no file.
 """
 
 import base64
@@ -12,6 +12,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,6 +47,18 @@ _MAKEFILE = (
 )
 
 
+@pytest.mark.parametrize(
+    "directive", ["include $(EXTRA)", "include missing.mk", "include *.mk"]
+)
+def test_unread_include_refuses_before_runner_or_snapshot(proj, directive):
+    (proj / "Makefile").write_text(directive + "\n" + _MAKEFILE, encoding="utf-8")
+    runner = _fake(0)
+    result = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert not result["ok"]
+    assert "Makefile:" in result["refused"]
+    assert runner.calls == []
+
+
 @pytest.fixture(autouse=True)
 def _no_gate_vars_in_env(monkeypatch):
     """`make PY=... test` exports PY to this suite, and the runner forwards a gate
@@ -53,6 +66,26 @@ def _no_gate_vars_in_env(monkeypatch):
     about what the caller passed, so the inherited value is removed."""
     for name in _POLICY["gate_vars"]:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _interpreters_are_not_probed(monkeypatch):
+    """The cases below pass a PY that names no file (`/opt/py/bin/python3`) to
+    judge the argv the runner builds; the interpreter probe has its own section
+    at the end of this file, which puts the real one back."""
+    monkeypatch.setattr(
+        rmt,
+        "_probe_python",
+        lambda path, root, **kwargs: ((3, 99, 0), os.path.realpath(path)),
+        raising=False,
+    )
+
+
+@pytest.fixture
+def real_probe(monkeypatch):
+    """The runner's own probe, for the cases that run a real interpreter."""
+    monkeypatch.undo()
+    monkeypatch.delenv("PY", raising=False)
 
 
 @pytest.fixture
@@ -2068,3 +2101,274 @@ def test_a_tree_identity_change_uses_a_readable_label(
     assert res["changed"] == [identity]
     assert "\0" not in res["output"]
     assert res["output"].endswith(identity + "\n")
+
+
+# --- a PY the gate cannot identify as a Python is refused -------------------------------
+# KEEL-GATEPY-1: the format rule admits /usr/bin/true, a program that exits 0
+# without running anything, so every recipe driven through $(PY) would pass.
+
+
+def _no_make(cmd, cwd, timeout):
+    raise AssertionError("a refused interpreter must never reach make")
+
+
+def _script(path, body):
+    path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    path.chmod(0o755)
+    return str(path)
+
+
+def _refused_py(proj, value, *, environ=False, monkeypatch=None):
+    if environ:
+        monkeypatch.setenv("PY", value)
+    return rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=[] if environ else ["PY=" + value],
+        runner=_no_make,
+        snapshot=_snaps({}, {}),
+    )
+
+
+def test_a_program_that_is_not_python_is_refused_before_make(proj, real_probe):
+    res = _refused_py(proj, "/usr/bin/true")
+    assert res["ok"] is False and res["returncode"] is None
+    assert res["refused"] and "PY" in res["refused"], res
+    assert "/usr/bin/true" not in res["output"]
+
+
+def test_the_environments_py_is_judged_the_same_way(proj, real_probe, monkeypatch):
+    res = _refused_py(proj, "/usr/bin/true", environ=True, monkeypatch=monkeypatch)
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_bare_name_is_resolved_on_the_path_before_it_is_judged(proj, real_probe):
+    res = _refused_py(proj, "true")
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_name_no_file_answers_to_is_refused(proj, real_probe):
+    res = _refused_py(proj, "no-such-interpreter-here")
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_script_that_claims_to_be_python_by_a_wrong_executable_is_refused(
+    proj, real_probe, tmp_path
+):
+    liar = _script(
+        tmp_path / "liar",
+        "echo '[[3, 99, 0], \"/somewhere/else/python3\"]'\n",
+    )
+    res = _refused_py(proj, liar)
+    assert res["refused"] and "executable" in res["refused"], res
+
+
+def test_a_program_that_never_answers_is_refused(
+    proj, real_probe, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(rmt, "_PROBE_TIMEOUT_SECONDS", 1, raising=False)
+    slow = _script(tmp_path / "slow", "sleep 30\n")
+    res = _refused_py(proj, slow)
+    assert res["refused"] and "PY" in res["refused"], res
+
+
+def test_a_python_below_the_floor_is_refused(proj, real_probe):
+    (proj / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=99.0"\n', encoding="utf-8"
+    )
+    res = _refused_py(proj, sys.executable)
+    assert res["refused"] and "99.0" in res["refused"], res
+
+
+def test_a_real_python_through_a_link_is_accepted(proj, real_probe, tmp_path):
+    link = tmp_path / "py"
+    link.symlink_to(sys.executable)
+    runner = _fake(0)
+    res = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["PY=" + str(link)],
+        runner=runner,
+        snapshot=_snaps({}, {}),
+    )
+    assert res["refused"] is None and res["ok"] is True, res
+    assert runner.calls[0][0][2] == "PY=" + str(link)
+
+
+def test_a_refused_interpreter_exits_with_config_from_main(
+    proj, real_probe, capsys, monkeypatch
+):
+    monkeypatch.setattr(rmt, "tree_snapshot", _snaps({}, {}))
+    code = rmt.main(["check", "--dir", str(proj), "--make-arg", "PY=/usr/bin/true"])
+    assert code == rmt.ExitCode.CONFIG
+    assert "/usr/bin/true" not in capsys.readouterr().err
+
+
+def test_a_non_interpreter_variable_is_not_probed(proj, real_probe):
+    policy = dict(_POLICY, gate_vars=["PY", "TOOL"])
+    (proj / "config" / "project.json").write_text(
+        json.dumps({"make_targets": policy}), encoding="utf-8"
+    )
+    runner = _fake(0)
+    res = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["TOOL=/usr/bin/true"],
+        runner=runner,
+        snapshot=_snaps({}, {}),
+    )
+    assert res["refused"] is None, res
+
+
+@pytest.mark.parametrize("target", ["missing", "plain", "fmt", "sneaky"])
+def test_target_admission_precedes_any_interpreter_probe(proj, monkeypatch, target):
+    calls = []
+
+    def probe(path, root, *args, **kwargs):
+        calls.append(path)
+        return (3, 99, 0), path
+
+    monkeypatch.setattr(rmt, "_probe_python", probe)
+    res = rmt.run_target(
+        target,
+        cwd=str(proj),
+        extra=["PY=/candidate"],
+        runner=_no_make,
+        snapshot=_never,
+    )
+    assert res["refused"], res
+    assert calls == []
+
+
+@pytest.mark.parametrize("identified", [True, False])
+def test_probe_changes_are_inside_the_snapshot_boundary(proj, monkeypatch, identified):
+    state = {}
+    events = []
+
+    def snapshot(root):
+        events.append("snapshot")
+        return dict(state)
+
+    def probe(path, root, *args, **kwargs):
+        events.append("probe")
+        state["probe-output"] = "changed"
+        if not identified:
+            raise ValueError("unidentified")
+        return (3, 99, 0), path
+
+    monkeypatch.setattr(rmt, "_probe_python", probe)
+    runner = _fake(0) if identified else _no_make
+    res = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["PY=/candidate"],
+        runner=runner,
+        snapshot=snapshot,
+    )
+    assert events == ["snapshot", "probe", "snapshot"]
+    assert res["ok"] is False
+    assert res["changed"] == ["probe-output"]
+    assert bool(res["refused"]) is not identified
+    assert "probe-output" in res["output"]
+
+
+@pytest.fixture
+def supervised_probe(monkeypatch, real_probe):
+    """Exercise the shared runner with simulated children, never a fault program."""
+    events = []
+    session = SimpleNamespace(
+        wait_exit=lambda deadline: 0,
+        settled=lambda: (False, []),
+        held=lambda: True,
+        end=lambda: events.append("end"),
+    )
+    reader = SimpleNamespace(
+        eof=True,
+        over=False,
+        holders=None,
+        finish=lambda wait: events.append("finish") or b'[[3, 99, 0], "/candidate"]',
+    )
+
+    @contextlib.contextmanager
+    def supervised(child):
+        assert child is session
+        events.append("supervised")
+        try:
+            yield child
+        finally:
+            events.append("released")
+
+    def start(child, cmd, cwd, stdin, stderr):
+        assert child is session
+        assert cmd == ["/candidate", *rmt._PROBE_ARGS]
+        events.append("start")
+        return SimpleNamespace(stdout=object())
+
+    def pipe(stream, cap=None):
+        events.append(("cap", cap))
+        return reader
+
+    def no_popen(*args, **kwargs):
+        raise AssertionError("the probe must use the shared supervised child path")
+
+    monkeypatch.setattr(rmt.subprocess, "Popen", no_popen)
+    monkeypatch.setattr(rmt.resource_limits, "ChildSession", lambda grace: session)
+    monkeypatch.setattr(rmt.resource_limits, "supervised", supervised)
+    monkeypatch.setattr(rmt.resource_limits, "start_child", start)
+    monkeypatch.setattr(rmt.resource_limits, "PipeReader", pipe)
+    return session, reader, events
+
+
+def test_probe_uses_the_shared_supervisor_with_bounded_output(proj, supervised_probe):
+    _session, _reader, events = supervised_probe
+    assert rmt._probe_python("/candidate", str(proj)) == ((3, 99, 0), "/candidate")
+    caps = [item[1] for item in events if isinstance(item, tuple)]
+    assert len(caps) == 1 and isinstance(caps[0], int) and 0 < caps[0] <= 4096
+    assert events[0:2] == ["supervised", "start"]
+    assert events[-2:] == ["finish", "released"]
+
+
+def test_probe_interrupt_ends_the_session_and_releases_output(proj, supervised_probe):
+    session, _reader, events = supervised_probe
+
+    def interrupt(deadline):
+        raise KeyboardInterrupt
+
+    session.wait_exit = interrupt
+    with pytest.raises(KeyboardInterrupt):
+        rmt._probe_python("/candidate", str(proj))
+    assert events[-3:] == ["end", "finish", "released"]
+
+
+def test_probe_refuses_output_over_its_cap(proj, supervised_probe):
+    _session, reader, events = supervised_probe
+    reader.over = True
+    with pytest.raises(ValueError, match="output"):
+        rmt._probe_python("/candidate", str(proj))
+    assert events[-2:] == ["finish", "released"]
+
+
+def test_probe_ends_and_reports_a_descendant_holding_stdout(proj, supervised_probe):
+    session, _reader, events = supervised_probe
+    session.settled = lambda: (True, [(123, "descendant")])
+    with pytest.raises(ValueError, match="123 descendant"):
+        rmt._probe_python("/candidate", str(proj))
+    assert "end" in events
+    assert events[-2:] == ["finish", "released"]
+
+
+@pytest.mark.parametrize("outcome", ["timeout", "leak"])
+def test_probe_reports_escaped_output_holders_on_other_failures(
+    proj, supervised_probe, outcome
+):
+    session, reader, events = supervised_probe
+    reader.eof = False
+    reader.holders = [(456, "escaped")]
+    if outcome == "timeout":
+        session.wait_exit = lambda deadline: None
+    else:
+        session.settled = lambda: (True, [(123, "descendant")])
+    with pytest.raises(ValueError, match="456 escaped.*kill"):
+        rmt._probe_python("/candidate", str(proj))
+    assert "end" in events
+    assert events[-2:] == ["finish", "released"]

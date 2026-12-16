@@ -8,6 +8,7 @@ summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_pa
 
 import datetime
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -316,3 +317,41 @@ def test_absolute_configured_baseline_is_refused(tmp_path):
     config.write_text(json.dumps(doc))
     assert _main(root, _runner(_record([_A]))) == ExitCode.CONFIG
     assert out.read_bytes() == b"sentinel"
+
+
+def test_a_write_that_fails_leaves_the_earlier_baseline_whole(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    assert _main(root, _runner(_record([_A, _B]))) == ExitCode.OK
+    before = (root / _BASELINE).read_bytes()
+    monkeypatch.setattr(os, "fsync", _full)
+    with pytest.raises(OSError, match="No space left on device"):
+        _main(root, _runner(_record([_A])))
+    assert (root / _BASELINE).read_bytes() == before
+    assert sorted(p.name for p in (root / "config").iterdir()) == [
+        "gate-baseline.json",
+        "project.json",
+    ]
+
+
+def _full(_fd):
+    raise OSError(28, "No space left on device")
+
+
+def test_a_baseline_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path,
+):
+    root = _project(tmp_path)
+    kept = root / "kept.json"
+    kept.write_text(rgb.render({"checks": _record(), "commit": "old"}))
+    before = kept.read_bytes()
+    (root / _BASELINE).symlink_to("../kept.json")
+    calls = []
+
+    def run(*args):
+        calls.append(args)
+        return _runner(_record([_A]))(*args)
+
+    code = _main(root, run)
+    assert kept.read_bytes() == before
+    assert code == ExitCode.CONFIG
+    assert calls == []

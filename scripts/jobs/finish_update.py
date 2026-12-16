@@ -3,7 +3,7 @@
 title: finish_update — runs the `after` migrations a stopped `copier update` never ran
 kind: script
 layer: n/a
-summary: The command every migration refusal names under an update. copier 9.x writes the new render, `.copier-answers.yml` with the new `_commit` included, into the project before its `after` migrations run, and stops at the first one that fails (TaskError), leaving the tree dirty with no later migration run; a second `copier update` then refuses the dirty tree, and committing first would record the new `_commit`, so the next update would never replay the migrations (copier 9.17, measured). Once the operator has resolved the files a refusal named, this job replays them. Preconditions, each a one-line exit 2 naming the fix: the project is a git work tree; `.copier-answers.yml` parses in the work tree and at HEAD (read-only, through review_docs' `git_argv`); the two record different `_commit` values, or no update is in progress. The template is `--template PATH`, else the answers' `_src_path` expanded the way copier's `get_repo` does (gh:/gl: shorthands, git URL prefixes, a local repository or bundle), else an exit 2 asking for `--template`; it is cloned into a temporary directory, checked out at the work tree's `_commit` and removed afterwards. Its copier.yml (or copier.yaml) is read with yaml.safe_load; `_envops`, `_jinja_extensions`, an `_answers_file` other than the one read, or a migration key other than `command` and `when` exit 2 naming it, since this job could not render them as copier does. Each migration is rendered in a sandboxed Jinja environment with StrictUndefined, so a name it does not supply fails closed: the answers that do not start with `_`, `_stage` (after), `_version_from` (HEAD's `_commit`), `_version_to` (the work tree's), `_copier_python` (this interpreter), `_copier_operation` (update) and `_copier_conf` (src_path, the checkout; dst_path, the project; answers_file). `when` goes through `cast_to_bool`, which mirrors copier's own (copier/_tools.py); a list command runs as argv, a string under /bin/sh, both from the project root in the allowlisted environment, in copier.yml's order. The first that exits non-zero stops the run, exit 2 naming it. `--dry-run` prints each kept command as one JSON line on stdout and runs nothing. It never stages, commits or edits the answers; the operator reviews and commits. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports, or the answers file it declares reading, holds a conflict hunk, and if one does it names each file and its own rerun command and exits 2.
+summary: The command every migration refusal names under an update. copier 9.x writes the new render, `.copier-answers.yml` with the new `_commit` included, into the project before its `after` migrations run, and stops at the first one that fails (TaskError), leaving the tree dirty with no later migration run; a second `copier update` then refuses the dirty tree, and committing first would record the new `_commit`, so the next update would never replay the migrations (copier 9.17, measured). Once the operator has resolved the files a refusal named, this job replays them. Preconditions, each a one-line exit 2 naming the fix: the project is a git work tree; `.copier-answers.yml` exists at HEAD and parses there and in the work tree (read-only, through review_docs' `git_argv`); the two record different `_commit` values, or no update is in progress. The template is `--template PATH` (the operator's explicit choice of a source, whatever the answers say), else the `_src_path` HEAD's answers record, expanded the way copier's `get_repo` does (gh:/gl: shorthands, git URL prefixes, a local repository or bundle), else an exit 2 asking for `--template`. The source is the one committed at HEAD and never the one the work tree names, because the migrations of the checkout it clones run as commands: a work-tree `_src_path` that differs from HEAD's exits 2 naming both and `--template`, a work tree with no `_src_path` uses HEAD's, a HEAD that records no `_src_path` needs `--template`, and a HEAD with no answers file exits 2 even with `--template`, since it records neither a source nor the commit the update started from; it is cloned into a temporary directory, checked out at the work tree's `_commit` and removed afterwards. Its copier.yml (or copier.yaml) is read with yaml.safe_load; `_envops`, `_jinja_extensions`, an `_answers_file` other than the one read, or a migration key other than `command` and `when` exit 2 naming it, since this job could not render them as copier does. Each migration is rendered in a sandboxed Jinja environment with StrictUndefined, so a name it does not supply fails closed: the answers that do not start with `_`, `_stage` (after), `_version_from` (HEAD's `_commit`), `_version_to` (the work tree's), `_copier_python` (this interpreter), `_copier_operation` (update) and `_copier_conf` (src_path, the checkout; dst_path, the project; answers_file). `when` goes through `cast_to_bool`, which mirrors copier's own (copier/_tools.py); a list command runs as argv, a string under /bin/sh, both from the project root in the allowlisted environment, in copier.yml's order. The first that exits non-zero stops the run, exit 2 naming it. `--dry-run` prints each kept command as one JSON line on stdout and runs nothing. It never stages, commits or edits the answers; the operator reviews and commits. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports, or the answers file it declares reading, holds a conflict hunk, and if one does it names each file and its own rerun command and exits 2.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_finish_update.py
@@ -49,6 +49,7 @@ if __name__ == "__main__":
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import exit_codes  # noqa: E402 -- The module, not its names: `finish` here is this job's own function.
+import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 
@@ -191,11 +192,17 @@ def _answers(text, where):
 
 
 def update_in_progress(root):
-    """(answers in the work tree, the `_commit` HEAD's answers record): the
-    update copier stopped. FinishError when there is none to finish."""
+    """(answers in the work tree, the answers HEAD records): the update copier
+    stopped. FinishError when there is none to finish, or when HEAD holds no
+    answers file: it records neither the source the project came from nor the
+    commit the update started at."""
     try:
         inside = _read_git(root, "rev-parse", "--is-inside-work-tree")
-    except FinishError:  # noqa: DROP001 -- an empty answer fails the work-tree check below, which raises FinishError
+    except FinishError:
+        # No repository at or above the root is "not a work tree"; a repository
+        # git could not read is a different fact, so its own message stands.
+        if os.path.isdir(root) and git_tree.inside_a_repository(root):
+            raise
         inside = b""
     if inside.strip() != b"true":
         raise FinishError("%s is not a git work tree; copier update needs one" % root)
@@ -205,6 +212,13 @@ def update_in_progress(root):
             current = _answers(fh.read(), ANSWERS_FILE)
     except OSError as e:
         raise FinishError("%s cannot be read: %s" % (ANSWERS_FILE, e)) from e
+    if not _read_git(root, "ls-tree", "--name-only", "HEAD", "--", ANSWERS_FILE):
+        raise FinishError(
+            "HEAD holds no %s, so it records neither the template this project "
+            "came from nor the commit the update started at; commit the answers "
+            "file the project was generated with, or run the migrations by hand "
+            "from the template's copier.yml" % ANSWERS_FILE
+        )
     head_text = _read_git(root, "cat-file", "blob", "HEAD:" + ANSWERS_FILE)
     head = _answers(head_text.decode("utf-8"), "HEAD:" + ANSWERS_FILE)
     if current["_commit"] == head["_commit"]:
@@ -212,7 +226,41 @@ def update_in_progress(root):
             "no update in progress: %s records the commit HEAD does (%s)"
             % (ANSWERS_FILE, head["_commit"])
         )
-    return current, head["_commit"]
+    return current, head
+
+
+def recorded_source(answers, head, root, template):
+    """The git source to clone: *template* when the operator passed one, else
+    the `_src_path` HEAD's answers record. A work-tree `_src_path` that
+    differs from HEAD's is refused, naming both: the checkout's migrations
+    run as commands, so an edit of the answers file must not choose them."""
+    if template is not None:
+        source = template_source(os.path.abspath(template), root)
+        if source is None:
+            raise FinishError("--template %s is not a git repository" % template)
+        return source
+    src_path = head.get("_src_path")
+    if not isinstance(src_path, str):
+        raise FinishError(
+            "HEAD:%s records no `_src_path`; pass --template a clone of the "
+            "template the project was generated from" % ANSWERS_FILE
+        )
+    named = answers.get("_src_path")
+    if named is not None and named != src_path:
+        raise FinishError(
+            "the work tree's %s names the template %s (_src_path) and HEAD's "
+            "names %s; this job runs the migrations of the template HEAD "
+            "records, so it will not take another from an edited file; if the "
+            "update really came from %s, pass --template a clone of it"
+            % (ANSWERS_FILE, named, src_path, named)
+        )
+    source = template_source(src_path, root)
+    if source is None:
+        raise FinishError(
+            "the template %s (_src_path) cannot be found; pass --template "
+            "a clone of it" % src_path
+        )
+    return source
 
 
 def checkout(source, commit, dest):
@@ -344,19 +392,9 @@ def run_steps(root, commands):
 
 def finish(root, template=None, *, dry_run=False):
     """Finish the update copier stopped in *root*; return the commands kept."""
-    answers, version_from = update_in_progress(root)
-    if template is not None:
-        source = template_source(os.path.abspath(template), root)
-        if source is None:
-            raise FinishError("--template %s is not a git repository" % template)
-    else:
-        src_path = answers.get("_src_path")
-        source = template_source(src_path, root) if isinstance(src_path, str) else None
-        if source is None:
-            raise FinishError(
-                "the template %s (_src_path) cannot be found; pass --template "
-                "a clone of it" % src_path
-            )
+    answers, head = update_in_progress(root)
+    version_from = head["_commit"]
+    source = recorded_source(answers, head, root, template)
     scratch = tempfile.mkdtemp(prefix="finish_update.")
     try:
         checkout_dir = os.path.join(scratch, "template")
@@ -384,7 +422,7 @@ def main(argv=None):
         "--template",
         metavar="PATH",
         default=None,
-        help="a clone of the template (default: the answers' _src_path)",
+        help="a clone of the template (default: the _src_path HEAD's answers record); the only way to take a different source",
     )
     parser.add_argument(
         "--dry-run",

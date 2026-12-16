@@ -421,7 +421,9 @@ def test_config_first_cases_match_the_scripts_derived_from_root_config_reads():
 
     selected, exclusions = root_config_cli.select_cases(_ROOT, _ROOT_CONFIG_FIRST)
     derived = root_config_cli.derive_scripts(
-        _ROOT, source_tree.import_layers(_ROOT)["search_roots"]
+        _ROOT,
+        source_tree.import_layers(_ROOT)["search_roots"],
+        root_config_cli.excused_sites(_ROOT),
     )
     root_config_cli.check_cases(
         derived,
