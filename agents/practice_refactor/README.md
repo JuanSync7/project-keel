@@ -10,7 +10,7 @@ tags: [agent, refactor, practices, corpus, gate]
 summary: Walks the corpus KG and refactors each chunk toward a named practice, gating every edit on make verify.
 id: agents-practice-refactor-readme
 created: 2026-07-07
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -33,7 +33,7 @@ never reaches a prompt; the propose step asks the file's level again. It gates a
 through `apply_refactor` — which gates on `make verify` and attempts to restore
 planned files one at a time on red. A failed restore is `RollbackError`, naming
 every unrestored file; startup replays interrupted targets from the durable journal. So the agent **cannot mark a chunk done unless it satisfies
-the very rule the gate encodes**.
+the very rule the gate encodes**. The model call is text-only by construction, not by the prompt's say-so: the `claude-code-headless` adapter passes the CLI no tool, ignores its settings, hooks and MCP servers and runs it in an empty directory (`models/README.md`), so `propose` cannot run a command or write a file whatever the host's Claude Code settings hold.
 
 It is thin: policy + prompt only. The real work lives in `scripts/` doers,
 invoked as **tools** (per the specs in `agents/tools/`, declared in `tools.md`);
@@ -45,7 +45,29 @@ with no path (which spends no call). The eval harness (`evals/_doers.py`) drives
 **defaults to dry-run**: `refactor("<practice>")` walks the graph, gates the
 read-only baseline, and reports the candidate chunks + the prompt it *would*
 send, writing nothing; `refactor("<practice>", execute=True)` proposes and applies
-the gated edits, with a durable per-chunk loop that resumes after a crash.
+the gated edits, with a durable per-chunk loop that resumes after a crash. A saved
+run resumes only for the request that made it: its root, practice, a digest of
+the practice's `config/practices.json` definition as resolved at the start
+(`practice definition`), `gate`, `max_nodes` and `execute` are recorded with the
+snapshot, and a resume under
+another is refused, naming the field, before any step, with the snapshot kept:
+a changed root, `gate` or `execute` raises `models.RunNotApproved` (the flag
+check below runs first), and a changed practice, practice definition or
+`max_nodes` raises `runtimes.ResumeRefused`; `scripts/refactor_practice.py` ends it with exit 2 through
+`report`. `tests/integration/test_practice_refactor.py` holds the case.
+The registry is read through `scripts/config_loader.py` under the requested
+root. Only a found row or a valid registry with no matching row (`None`) can
+be digested. A missing, unreadable or malformed registry raises `ConfigError`
+before any step or cached definition is used; `scripts/refactor_practice.py`
+reports it through `report` as exit CONFIG (USAGE for merge conflicts).
+`tests/integration/test_practice_refactor.py` holds the read and parse failures.
+
+Before a resume, `refactor` compares the saved root by resolved path, gate and
+execute with the caller's values. A difference or an unrecorded field raises
+`models.RunNotApproved` before any step, naming the field and the checkpoint
+to remove to start afresh. Execute resumes also compare the approved model
+and require the remaining model-call count to fit this run's approval.
+`tests/unit/agents/test_practice_refactor_step.py` pins execution-field refusals.
 
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`

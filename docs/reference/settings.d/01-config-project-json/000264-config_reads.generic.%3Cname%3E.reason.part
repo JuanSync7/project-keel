@@ -1,0 +1,1 @@
+| `config_reads.generic.<name>.reason` | string | per-file explanation | non-blank string | `scripts/config_loader.py`; both environment gates | Explains why the counted environment references remain unjudged. | direct declared-variable reads: `config_reads.allowed.<name>` | always |

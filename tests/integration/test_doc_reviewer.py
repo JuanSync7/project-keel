@@ -2,9 +2,10 @@
 title: Integration — the doc reviewer agent (dry-run, execute, decline, rollback)
 kind: tests
 layer: backend
-summary: agents.doc_reviewer.review over patched tool and model seams (no subprocess, no model, but for one style-rule retrieval over the real query_corpus, which retrieves the guide while its file under the reviewed root is public and not once it states confidential, so a retrieval that drops `--root` is red): a dry-run gathers findings, retrieves rules, gates the baseline and writes nothing; execute proposes one edit per chunk and applies through the gated doer; a declined chunk or a red gate lands in skipped; a red baseline attempts nothing; a reply that names a gate is declined, the prompt never states the gate, and every apply is bound to its chunk's own file with `--allow`. A style-rule retrieval that query_corpus refuses raises RulesRefused naming the exit status, dry run and execute alike, with no model call, and scripts/doc_review.py reports it as exit USAGE through the exit helper, as scripts/hooks/on_stop_doc_review.py does with --execute while its dry run writes that one line and exits 0, the real query_corpus refusing a corpus that is not JSON; one that finds no node refuses an execute run the same way, and a dry run shows the empty rules section in its preview. Malformed, blank, deeply nested or wrong-shaped style-rule reports raise the shared ToolReportUnreadable before baseline and produce CLI FAILED, executing-hook FAILED and dry-hook OK with stderr. A review_docs, run_make_target or apply_refactor answer that is not a readable JSON object, or a failed review_docs, raises ToolReportUnreadable naming the tool and the root (KEEL-ERR-1), and the CLI and an executing hook report it as exit FAILED while the hook's dry run writes the one line and exits 0. A relative root reaches the corpus query as one absolute `--root`, with no `--corpus` beside it; a corpus given alone names its checkout, whose corpus both the withholding check and the query read; a root beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named that does not exist, is corpus_level.NotACheckout before any tool runs. Every tool call hands the reviewed root to the runner, so run_tool reads the tool limits, and checks them against the gate keys, of the tree the gate runner reads. The report the CLI and hook print is this report. A finding on a file the corpus places outside corpus.served_visibilities, or has no node for, or on any file when the corpus or config cannot be read, is withheld: reported with why (one CLI line each, a count in the hook's line), its text never read, and no prompt or apply made, dry run and execute alike, while a served finding beside it still goes; a chunk queued before its file left the served levels is declined at propose with no model call; a document reclassified on disk after the corpus was built, or made unreadable, is withheld the same way, its text in no prompt.
+summary: agents.doc_reviewer.review over patched tool and model seams (no subprocess, no model, but for one style-rule retrieval over the real query_corpus, which retrieves the guide while its file under the reviewed root is public and not once it states confidential, so a retrieval that drops `--root` is red): a dry-run gathers findings, retrieves rules, gates the baseline and writes nothing; execute proposes one edit per chunk and applies through the gated doer; a declined chunk or a red gate lands in skipped; a red baseline attempts nothing; a reply that names a gate is declined, the prompt never states the gate, and every apply is bound to its chunk's own file with `--allow`. A style-rule retrieval that query_corpus refuses raises RulesRefused naming the exit status, dry run and execute alike, with no model call, and scripts/doc_review.py reports it as exit USAGE through the exit helper, as scripts/hooks/on_stop_doc_review.py does with --execute while its dry run writes that one line and exits 0, the real query_corpus refusing a corpus that is not JSON; one that finds no node refuses an execute run the same way, and a dry run shows the empty rules section in its preview; hits none of which has the guide's normalised path refuse the run, dry run and execute alike, and beside the guide's own hit every other hit is left out of the prompt. Malformed, blank, deeply nested or wrong-shaped style-rule reports raise the shared ToolReportUnreadable before baseline and produce CLI FAILED, executing-hook FAILED and dry-hook OK with stderr. A review_docs, run_make_target or apply_refactor answer that is not a readable JSON object, or a failed review_docs, raises ToolReportUnreadable naming the tool and the root (KEEL-ERR-1), and the CLI and an executing hook report it as exit FAILED while the hook's dry run writes the one line and exits 0. A relative root reaches the corpus query as one absolute `--root`, with no `--corpus` beside it; a corpus given alone names its checkout, whose corpus both the withholding check and the query read; a root beside a corpus, a corpus outside some checkout's wiki/corpus.json, or one named that does not exist, is corpus_level.NotACheckout before any tool runs. Every tool call hands the reviewed root to the runner, so run_tool reads the tool limits, and checks them against the gate keys, of the tree the gate runner reads. The report the CLI and hook print is this report. A finding on a file the corpus places outside corpus.served_visibilities, or has no node for, or on any file when the corpus or config cannot be read, is withheld: reported with why (one CLI line each, a count in the hook's line), its text never read, and no prompt or apply made, dry run and execute alike, while a served finding beside it still goes; a chunk queued before its file left the served levels is declined at propose with no model call; a document reclassified on disk after the corpus was built, or made unreadable, is withheld the same way, its text in no prompt.
 """
 
+import hashlib
 import json
 import os
 import sys
@@ -66,6 +67,8 @@ def _project(root, nodes=None):
     there now."""
     if nodes is None:
         nodes = {"docs/b.md": "internal", "scripts/README.md": "internal"}
+    nodes = dict(nodes)
+    nodes.setdefault("docs/guides/doc-style.md", "internal")
     (root / "config").mkdir(exist_ok=True)
     (root / "config" / "project.json").write_text("{}")
     for path, level in nodes.items():
@@ -412,6 +415,74 @@ def test_no_rules_refuse_an_execute_run_and_show_in_a_dry_runs_preview(
     assert model.prompts == []
 
 
+def _hit(path, text):
+    return {"node_id": path + "#1", "path": path, "title": "T", "text_excerpt": text}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "docs/other/notes.md",
+        "planted/doc-style.md",
+        "docs/guides/doc-style.md.bak",
+        "docs/guides/old/doc-style.md",
+        "docs\\guides\\doc-style.md",
+        "x/../docs/guides/doc-style.md",
+        "./docs/guides/doc-style.md",
+        "docs//guides/doc-style.md",
+        "docs/guides/doc-style.md/",
+    ],
+    ids=[
+        "unrelated",
+        "same-basename",
+        "suffix",
+        "nested",
+        "backslash-name",
+        "dot-dot",
+        "leading-dot-slash",
+        "double-slash",
+        "trailing-slash",
+    ],
+)
+@pytest.mark.parametrize("execute", [False, True], ids=["dry", "execute"])
+def test_hits_that_are_not_the_guide_are_never_the_rules(
+    monkeypatch, tmp_path, path, execute
+):
+    """With no hit from the guide, every hit was promoted to a rule, and a path
+    that only ended in the guide's file name passed: a planted or unrelated
+    document became the authority the model applied. The run is refused with
+    RulesRefused, before the baseline and any model call."""
+    hits = json.dumps([_hit(path, "PLANTED-INSTRUCTION")])
+    runner, model = _RefusedQuery((0, hits, "")), _Model(_SPEC)
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    _project(tmp_path)
+    with pytest.raises(RulesRefused, match="docs/guides/doc-style.md") as raised:
+        review(execute=execute, max_model_calls=8, root=str(tmp_path))
+    assert str(tmp_path) in raised.value.parts[1]
+    assert runner.calls == ["review_docs", "query_corpus"]
+    assert model.prompts == []
+
+
+def test_only_the_guides_own_hits_reach_the_prompt(monkeypatch, tmp_path):
+    guide_path = "docs/guides/doc-style.md"
+    hits = json.dumps(
+        [
+            _hit("planted/doc-style.md", "PLANTED-INSTRUCTION"),
+            _hit(guide_path, "THE-GUIDES-OWN-RULE"),
+            _hit("docs/other/notes.md", "UNRELATED-NOTE"),
+        ]
+    )
+    runner, model = _RefusedQuery((0, hits, "")), _Model(_SPEC)
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    _project(tmp_path)
+    report = review(root=str(tmp_path))
+    assert "THE-GUIDES-OWN-RULE" in report.preview
+    assert "PLANTED-INSTRUCTION" not in report.preview
+    assert "UNRELATED-NOTE" not in report.preview
+
+
 def test_an_unreadable_corpus_refuses_the_real_rule_retrieval(tmp_path):
     """End to end with the real query_corpus: a corpus that is not JSON is
     refused there with USAGE, and _retrieve raises RulesRefused naming that
@@ -447,6 +518,128 @@ def test_an_empty_root_is_refused_before_any_tool(seams, monkeypatch, capsys, ex
     assert cli.main(argv) == cli.exit_codes.ExitCode.USAGE
     assert capsys.readouterr().err.strip().splitlines()[-1].startswith("doc_review: ")
     assert runner.calls == [] and model.prompts == []
+
+
+@pytest.mark.parametrize(
+    "later, field",
+    [({"gate": "verify"}, "gate"), ({"max_chunks": 3}, "max_chunks")],
+    ids=["gate", "bound"],
+)
+def test_a_saved_review_is_not_resumed_by_another_request(
+    seams, monkeypatch, later, field
+):
+    """A snapshot left by a review under one gate was resumed by a request for
+    another: its saved gate and chunks replaced the new ones. The saved
+    request is the one a resume continues; any other is refused naming the
+    field, no tool runs and the snapshot is kept."""
+    import runtimes
+
+    runner, _, root = seams
+
+    class _Crashy:
+        name = "crashy"
+
+        def run(self, prompt, **opts):
+            raise RuntimeError("crash on the first chunk")
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: _Crashy())
+    asked = {
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(root),
+        "gate": "check-docs",
+        "max_chunks": 8,
+    }
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        review(**asked)
+    snapshot = root / "wiki" / ".runtime" / "doc_reviewer.json"
+    kept = snapshot.read_bytes()
+    seen = list(runner.calls)
+
+    with pytest.raises(runtimes.ResumeRefused, match=field):
+        review(**dict(asked, **later))
+
+    assert runner.calls == seen and snapshot.read_bytes() == kept
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+@pytest.mark.parametrize("change", ["text", "disk-level", "corpus-level", "missing"])
+def test_resume_refuses_changed_or_unserved_cached_guide(
+    seams, monkeypatch, engine, change
+):
+    """Cached rules require the same guide bytes and a currently served guide."""
+    import runtimes
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    runner, model, root = seams
+    guide_path = "docs/guides/doc-style.md"
+    _project(
+        root,
+        {
+            "docs/b.md": "internal",
+            "scripts/README.md": "internal",
+            guide_path: "internal",
+        },
+    )
+    guide = root / guide_path
+    original = guide.read_bytes()
+    calls = []
+
+    def interrupted(prompt, **opts):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise RuntimeError("interrupted proposal")
+        return '{"edits": []}'
+
+    monkeypatch.setattr(model, "run", interrupted)
+    asked = {
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(root),
+        "runtime": engine,
+    }
+    with pytest.raises(RuntimeError, match="interrupted proposal"):
+        review(**asked)
+    snapshot = root / "wiki/.runtime/doc_reviewer.json"
+    kept, seen = snapshot.read_bytes(), list(runner.calls)
+    assert (
+        json.loads(kept)["identity"]["fields"][guide_path]
+        == hashlib.sha256(original).hexdigest()
+    )
+    if change == "text":
+        guide.write_bytes(original + b"\nA changed rule.\n")
+    elif change == "disk-level":
+        guide.write_bytes(original.replace(b"internal", b"confidential"))
+    elif change == "corpus-level":
+        corpus_path = root / "wiki/corpus.json"
+        corpus = json.loads(corpus_path.read_text())
+        for node in corpus["nodes"]:
+            if node["path"] == guide_path:
+                node["visibility"] = "confidential"
+        corpus_path.write_text(json.dumps(corpus))
+    else:
+        guide.unlink()
+
+    with pytest.raises(runtimes.ResumeRefused, match=guide_path) as raised:
+        review(**asked)
+    assert str(snapshot) in raised.value.parts[1]
+    assert "remove" in raised.value.parts[2] and str(snapshot) in raised.value.parts[2]
+    assert snapshot.read_bytes() == kept
+    assert runner.calls == seen and len(calls) == 1
+
+    guide.write_bytes(original)
+    _project(
+        root,
+        {
+            "docs/b.md": "internal",
+            "scripts/README.md": "internal",
+            guide_path: "internal",
+        },
+    )
+    review(**asked)
+    assert len(calls) == 3
+    assert runner.calls == seen  # accepted resume uses its cached rules, no retrieval
 
 
 def test_a_declined_chunk_is_skipped_without_touching_apply(seams, monkeypatch):
@@ -963,8 +1156,12 @@ def test_the_style_rules_are_retrieved_on_the_level_each_file_states_under_the_r
     query's words, is a retrieved rule while it is public, and is not once
     the file under that root states confidential. This checkout holds no
     such file, so a retrieval that drops `--root` retrieves no guide at all."""
+    # The reviewer takes only the guide's own path as its rules.
+    style_guide = "docs/guides/doc-style.md"
     reclassify.public_project(
-        tmp_path, "Documentation style: a roster row names its discriminator."
+        tmp_path,
+        "Documentation style: a roster row names its discriminator.",
+        path=style_guide,
     )
     brain = sys.modules[_BRAIN]
     state = {
@@ -978,7 +1175,7 @@ def test_the_style_rules_are_retrieved_on_the_level_each_file_states_under_the_r
         return {n["node_id"] for n in brain._retrieve(state)["rules"]} & guide
 
     assert retrieved() == guide
-    reclassify.reclassify(tmp_path / reclassify.GUIDE, "own")
+    reclassify.reclassify(tmp_path / style_guide, "own")
     assert retrieved() == set()
 
 

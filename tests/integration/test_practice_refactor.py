@@ -17,7 +17,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
 from agents.practice_refactor import WalkRefused, refactor  # noqa: E402
-from models import ModelMeter  # noqa: E402
+from models import ModelMeter, RunNotApproved  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 from scripts import corpus_level  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
@@ -148,6 +148,7 @@ def _files(root):
     (root / "config" / "project.json").write_text(
         json.dumps({"corpus": {"served_visibilities": ["public", "internal"]}})
     )
+    (root / "config" / "practices.json").write_text('{"practices": []}')
     for node in _NODES:
         f = root / node["path"]
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -732,6 +733,206 @@ def test_crash_mid_refactor_resumes_without_reapplying(engine, tmp_path, monkeyp
     assert runner.calls.count("apply_refactor") == 2
 
 
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+@pytest.mark.parametrize(
+    "later, field",
+    [
+        ({"practice": "narrow-optional"}, "practice"),
+        ({"gate": "verify"}, "gate"),
+        ({"max_nodes": 3}, "max_nodes"),
+    ],
+    ids=["practice", "gate", "bound"],
+)
+def test_a_saved_run_is_not_resumed_by_another_request(
+    engine, later, field, tmp_path, monkeypatch
+):
+    """A snapshot left by one practice under one gate was resumed by a new
+    request for another: the saved state replaced the new one, so chunks were
+    proposed and applied for the old practice under the old gate and the
+    report was labelled with the new one. The saved request is the one a
+    resume continues; any other is refused naming the field, no tool runs and
+    the snapshot is kept."""
+    import runtimes
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    _files(tmp_path)
+    runner, calls = _Runner(), {"n": 0}
+
+    class _Crashy:
+        name = "crashy"
+
+        def run(self, prompt):
+            calls["n"] += 1
+            raise RuntimeError("crash on the first chunk")
+
+    _patch(monkeypatch, runner, _Crashy())
+    asked = {
+        "practice": "precise-container-types",
+        "gate": "check-docs",
+        "max_nodes": 8,
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+        "run_key": "job",
+    }
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+    snapshot = tmp_path / "wiki" / ".runtime" / "job.json"
+    kept = snapshot.read_bytes()
+    seen = list(runner.calls)
+
+    # A changed gate is refused by the flag check, which runs before the
+    # runtime's identity check; the identity check refuses the other fields.
+    refusal = RunNotApproved if field == "gate" else runtimes.ResumeRefused
+    with pytest.raises(refusal, match=field) as raised:
+        refactor(**dict(asked, **later))
+
+    assert "job.json" in raised.value.parts[1]
+    assert runner.calls == seen and calls["n"] == 1  # nothing ran for the new ask
+    assert snapshot.read_bytes() == kept
+    # the same request still resumes (and here crashes again, in the model)
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+def test_a_saved_run_is_not_resumed_under_another_definition_of_its_practice(
+    engine, tmp_path, monkeypatch
+):
+    """The walk caches the practice's definition in the snapshot, so a resume
+    after config/practices.json changed that practice's text continued under
+    the old text with no refusal. The identity holds a digest of the definition
+    as resolved at the start; a resume under another is refused naming
+    "practice definition", before any tool runs, and the snapshot is kept."""
+    import runtimes
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    _files(tmp_path)
+    registry = tmp_path / "config" / "practices.json"
+
+    def define(text):
+        registry.write_text(
+            json.dumps(
+                {"practices": [{"id": "precise-container-types", "summary": text}]}
+            )
+        )
+
+    define("annotate containers with their element types")
+    runner, calls = _Runner(), {"n": 0}
+
+    class _Crashy:
+        name = "crashy"
+
+        def run(self, prompt):
+            calls["n"] += 1
+            raise RuntimeError("crash on the first chunk")
+
+    _patch(monkeypatch, runner, _Crashy())
+    asked = {
+        "practice": "precise-container-types",
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+        "run_key": "job",
+    }
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+    snapshot = tmp_path / "wiki" / ".runtime" / "job.json"
+    kept = snapshot.read_bytes()
+    seen = list(runner.calls)
+
+    define("annotate nothing at all")
+    with pytest.raises(runtimes.ResumeRefused, match="practice definition") as raised:
+        refactor(**asked)
+
+    assert "job.json" in raised.value.parts[1]
+    assert runner.calls == seen and calls["n"] == 1
+    assert snapshot.read_bytes() == kept
+    # the unchanged definition still resumes (and crashes again, in the model)
+    define("annotate containers with their element types")
+    with pytest.raises(RuntimeError, match="crash on the first chunk"):
+        refactor(**asked)
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+@pytest.mark.parametrize(
+    "broken",
+    ["missing", "directory", "json", "utf8", "duplicate", "constant"],
+)
+def test_broken_registry_cannot_resume_an_unregistered_practice(
+    engine, broken, tmp_path, monkeypatch, capsys
+):
+    """A failed registry read never hashes as a valid registry's absent row."""
+    import refactor_practice as cli
+    from scripts import config_loader
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    _files(tmp_path)
+    registry = tmp_path / "config/practices.json"
+    registry.write_text('{"practices": []}')
+    (tmp_path / "config/project.json").write_text('{"agents": {"max_model_calls": 8}}')
+    runner, calls = _Runner(), []
+
+    class Interrupted:
+        name = "interrupted"
+
+        def run(self, prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                raise RuntimeError("interrupted proposal")
+            return '{"edits": []}'
+
+    _patch(monkeypatch, runner, Interrupted())
+    asked = {
+        "practice": "unregistered-practice",
+        "execute": True,
+        "max_model_calls": 8,
+        "root": str(tmp_path),
+        "runtime": engine,
+    }
+    with pytest.raises(RuntimeError, match="interrupted proposal"):
+        refactor(**asked)
+    snapshot = tmp_path / "wiki/.runtime/practice_refactor.json"
+    kept, seen = snapshot.read_bytes(), list(runner.calls)
+    if broken in ("missing", "directory"):
+        registry.unlink()
+        if broken == "directory":
+            registry.mkdir()
+    else:
+        registry.write_bytes(
+            {
+                "json": b"{",
+                "utf8": b"\xff",
+                "duplicate": b'{"practices": [], "practices": []}',
+                "constant": b'{"practices": [], "unused": NaN}',
+            }[broken]
+        )
+    with pytest.raises(config_loader.ConfigError) as raised:
+        refactor(**asked)
+    assert "config/practices.json" in str(raised.value)
+    assert (
+        cli.main(
+            [
+                "unregistered-practice",
+                "--execute",
+                "--root",
+                str(tmp_path),
+                "--runtime",
+                engine,
+            ]
+        )
+        == cli.exit_codes.ExitCode.CONFIG
+    )
+    assert "config/practices.json" in capsys.readouterr().err
+    assert snapshot.read_bytes() == kept
+    assert runner.calls == seen and len(calls) == 1
+
+
 def test_cli_entrypoint_dry_run_reports_candidates_as_json(
     tmp_path, monkeypatch, capsys
 ):
@@ -793,6 +994,7 @@ def test_a_doc_reclassified_after_the_build_never_reaches_a_prompt(
     a chunk a saved run queued before the change is declined at propose with
     no model call."""
     nodes = reclassify.public_project(tmp_path, _CODEWORD)
+    (tmp_path / "config/practices.json").write_text('{"practices": []}')
     runner, model = _Runner(nodes=nodes), _Recording()
     _patch(monkeypatch, runner, model)
 

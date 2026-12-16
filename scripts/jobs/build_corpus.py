@@ -3,7 +3,7 @@
 title: Build corpus job
 kind: script
 layer: n/a
-summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time.
+summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time. The corpus also records the directories its walk left out (`leave_out`), so a reader that checks a file now walks the tree the build's way.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
@@ -44,6 +44,7 @@ from check_structure import (  # noqa: E402
     _unfenced_lines,
     code_spans,
     kept_markdown,
+    left_out_dirs,
     markdown_paragraphs,
     served_chain,
     sorted_walk,
@@ -53,12 +54,13 @@ from corpus_level import (  # noqa: E402
     UNREADABLE_README,
     docstring_meta,
     is_import_stub,
+    leave_out_record,
     read_readme,
     readmes_upward,
     split_frontmatter,
 )
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_path  # noqa: E402
+from git_tree import PathEscape, confined_entry  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.
@@ -711,7 +713,15 @@ def build_corpus(root: str) -> dict:
         n["children"].sort()
     _attach_reference_edges(nodes, refs)
     nodes.sort(key=lambda n: n["node_id"])
-    return {"schema_version": SCHEMA_VERSION, "root": ".", "nodes": nodes}
+    # The directories the walk above left out, which a reader that checks a
+    # file now cannot ask git for: it walks the tree the same way from this
+    # record, so it ranks a file by the chain the build did.
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "root": ".",
+        "leave_out": leave_out_record(root, left_out_dirs(root)),
+        "nodes": nodes,
+    }
 
 
 def _duplicate_ids(nodes):
@@ -766,7 +776,7 @@ def main(argv=None) -> int:
     out = args.out if os.path.isabs(args.out) else os.path.join(args.root, args.out)
     try:
         boundary = os.path.dirname(out) if os.path.isabs(args.out) else args.root
-        out = confined_path(boundary, out)
+        out = confined_entry(boundary, out, refuse_link=True)
     except PathEscape as exc:
         return report(
             ExitCode.USAGE,

@@ -45,6 +45,80 @@ _WHERE = "config/project.json"
 _SENTINEL = "tok-SENTINEL"
 
 
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--output=/outside-project",
+        "--output",
+        "--pretty=raw",
+        "--format=%s",
+        "--patch",
+        "--full-history",
+        "--all=refs/heads/main",
+        "--branches=main",
+        "--max-count=-1",
+        "--max-count=1x",
+        "--max-count=２",
+        "-n",
+        "-n-1",
+        "--since=",
+        "--until=",
+        "--author=",
+        "--committer=",
+        "--since=last week",
+        "--all\n--output=/outside-project",
+        "--",
+        "-main..HEAD",
+        "",
+    ],
+)
+def test_history_log_options_refuse_tokens_outside_the_closed_grammar(option):
+    path = ("secrets", "scanner", "history_log_opts")
+    with pytest.raises(WrongValue, match="history_log_opts"):
+        resolve(
+            {"secrets": {"scanner": {"history_log_opts": [option]}}},
+            config_loader.rows(path),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--all",
+        "--branches",
+        "--tags",
+        "--remotes",
+        "--first-parent",
+        "--no-merges",
+        "--max-count=0",
+        "--max-count=123",
+        "-n0",
+        "-n123",
+        "--since=2026-01-01",
+        "--until=yesterday",
+        "--author=nobody-wrote-this",
+        "--committer=alice",
+        "HEAD",
+        "HEAD~3",
+        "refs/heads/topic-with-hyphens",
+        "v1.0..HEAD",
+    ],
+)
+def test_history_log_options_keep_supported_filters_and_revisions(option):
+    path = ("secrets", "scanner", "history_log_opts")
+    got = resolve(
+        {"secrets": {"scanner": {"history_log_opts": ["--all", option]}}},
+        config_loader.rows(path),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    )
+    assert got[path] == ["--all", option]
+
+
 def test_compile_pattern_accepts_keels_character_bound() -> None:
     pattern = "x" * 65536
     compiled = config_loader.compile_pattern(pattern, "patterns.example", _WHERE)
@@ -966,6 +1040,47 @@ def test_a_seconds_limit_at_timeout_max_is_kept(path, value):
         stream=io.StringIO(),
     )
     assert got == {path: value}
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "old reason",
+        {"reason": "", "sites": 1},
+        {"reason": "   ", "sites": 1},
+        {"reason": "a reason"},
+        {"reason": "a reason", "sites": 0},
+        {"reason": "a reason", "sites": -1},
+        {"reason": "a reason", "sites": True},
+        {"reason": "a reason", "sites": "1"},
+        {"reason": "a reason", "sites": 1, "extra": 1},
+    ],
+)
+def test_root_config_excuses_require_a_reason_and_positive_site_count(entry):
+    path = ("tests", "root_config", "excused")
+    with pytest.raises(WrongValue, match=r"tests\.root_config\.excused"):
+        resolve(
+            _nested(path, {"scripts/cli.py:plan": entry}),
+            config_loader.rows(path),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+@pytest.mark.parametrize(
+    "value", [{}, {"scripts/cli.py:plan": {"reason": "why", "sites": 2}}]
+)
+def test_root_config_excuses_accept_counted_entries_and_the_empty_map(value):
+    path = ("tests", "root_config", "excused")
+    got = resolve(
+        _nested(path, value),
+        config_loader.rows(path),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    )
+    assert got[path] == value
 
 
 def test_a_refused_map_names_each_entry_it_refuses():
@@ -1902,3 +2017,37 @@ def test_bare_and_joined_keep_printable_unicode_and_punctuation():
     text = "café/東京 'quoted' \\path"
     assert config_loader.shown(text, bare=True) == text
     assert config_loader.joined([text, "next"]) == text + ", next"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "legacy reason",
+        {"reason": "why"},
+        {"reason": "why", "sites": True},
+        {"reason": "why", "sites": -1},
+        {"reason": "why", "sites": 0},
+        {"reason": "", "sites": 1},
+        {"reason": "why", "sites": 1, "extra": 2},
+    ],
+)
+def test_generic_environment_exceptions_require_reason_and_positive_site_count(entry):
+    with pytest.raises(WrongValue, match=r"config_reads.generic"):
+        resolve(
+            {"config_reads": {"generic": {"src/a.py": entry}}},
+            config_loader.rows(("config_reads", "generic")),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+
+
+def test_generic_environment_exception_accepts_counted_sites():
+    value = {"src/a.py": {"reason": "builds env", "sites": 2}}
+    assert resolve(
+        {"config_reads": {"generic": value}},
+        config_loader.rows(("config_reads", "generic")),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    ) == {("config_reads", "generic"): value}

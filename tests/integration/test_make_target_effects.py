@@ -51,9 +51,9 @@ def _policy(root):
 
 
 def _local_targets(root):
-    return sorted(
-        t for t, (labels, _) in cs.target_effects(str(root)).items() if labels == _LOCAL
-    )
+    effects, diagnostics = cs.target_effects(str(root))
+    assert diagnostics == [], diagnostics
+    return sorted(t for t, (labels, _) in effects.items() if labels == _LOCAL)
 
 
 def _home_snapshot(home):

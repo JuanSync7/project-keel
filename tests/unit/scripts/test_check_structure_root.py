@@ -2,7 +2,7 @@
 title: Unit — check_structure judges a root it is given
 kind: tests
 layer: n/a
-summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. A valid cache declaration also passes before git init. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
+summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. A valid cache declaration also passes before git init. A refused child environment warns that cache/excluded-tree git state and tracked Ruff sources are unverified, prints no credential, preserves path-shape errors and leaves unverified trees visible. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
 """
 
 import json
@@ -38,7 +38,7 @@ _POLICY = {
     "gate_vars": ["PY"],
 }
 _GUARD = (
-    "WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),"
+    "override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),"
     "$(error refusing $@: make ignores recipe errors))"
     '@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing $@" >&2; '
     "exit 1; fi\n"
@@ -96,6 +96,66 @@ def test_a_tree_without_git_accepts_a_valid_cache_path(tmp_path):
     root = _tree(tmp_path, {"tests": {"cache_dir": ".cache/loop"}})
     assert not (root / ".git").exists()
     assert cs.run_checks(str(root)) == []
+
+
+def test_child_environment_refusal_warns_without_omitting_trees(tmp_path, monkeypatch):
+    root = _tree(
+        tmp_path,
+        {
+            "tests": {"cache_dir": "src/cache"},
+            "structure": {"excluded_trees": {"src/vendor": "imported sources"}},
+        },
+    )
+    (root / "config/practices.json").write_text(json.dumps({"rulesets": {}}))
+    (root / "pyproject.toml").write_text("")
+    for name in ("src/cache", "src/vendor"):
+        (root / name).mkdir()
+        (root / name / "visible.txt").write_text("visible\n")
+    proxy = "http://user:sentinel-password@proxy.invalid:9"
+    monkeypatch.setenv("HTTPS_PROXY", proxy)
+    findings = cs.run_checks(str(root))
+    assert [f for f in findings if f[1] == "error"] == []
+    for check, label in (("H", "tests.cache_dir"), ("M", "Ruff")):
+        warnings = [
+            m for letter, tier, m in findings if letter == check and tier == "warning"
+        ]
+        assert len(warnings) == 1, warnings
+        assert label in warnings[0]
+        assert "unverified" in warnings[0]
+        assert "HTTPS_PROXY" in warnings[0]
+    assert "structure.excluded_trees" in next(
+        message for letter, _tier, message in findings if letter == "H"
+    )
+    assert "sentinel-password" not in str(findings)
+    left = cs.changed_cache.left_out_trees(str(root))
+    assert left.dirs == ()
+    assert {name for name, _why in left.refused} == {"src/vendor", "tests.cache_dir"}
+    walked = {
+        (Path(directory) / name).relative_to(root).as_posix()
+        for directory, _dirs, names in cs.sorted_walk(str(root))
+        for name in names
+    }
+    assert {"src/cache/visible.txt", "src/vendor/visible.txt"} <= walked
+
+
+def test_child_environment_refusal_preserves_path_shape_errors(tmp_path, monkeypatch):
+    root = _tree(
+        tmp_path,
+        {
+            "structure": {
+                "excluded_trees": {
+                    "src/vendor": "imported sources",
+                    "../outside": "invalid path",
+                }
+            }
+        },
+    )
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:sentinel-password@proxy.invalid:9")
+    findings = cs.run_checks(str(root))
+    errors = [m for letter, tier, m in findings if letter == "H" and tier == "error"]
+    assert len(errors) == 1, findings
+    assert "../outside" in errors[0]
+    assert "sentinel-password" not in str(findings)
 
 
 def test_bad_numbered_heading_is_reported_once_across_checks(tmp_path):

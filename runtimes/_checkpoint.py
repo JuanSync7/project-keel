@@ -2,7 +2,7 @@
 title: Checkpointer implementations
 layer: backend
 public_api: no
-summary: In-memory and JSON-file Checkpointer backends for durable/ resumable runs; FileCheckpointer.where names the snapshot file a user removes to start a run afresh.
+summary: In-memory and JSON-file Checkpointer backends for durable/ resumable runs; FileCheckpointer.where names the snapshot file a user removes to start a run afresh, and a key outside a-z0-9._- or over 128 characters is a ValueError saying what to pass, so two keys never share a file.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_runtime_durability.py
@@ -13,11 +13,24 @@ from __future__ import annotations
 import copy
 import json
 import os
+import string
+import uuid
 from typing import Optional
 
 from .contracts import Checkpointer
 
 __all__ = ["MemoryCheckpointer", "FileCheckpointer"]
+
+# A key is its file name, so it must be one a second key cannot also produce.
+# Rewriting an unsafe character made "a b" and "a_b" one file; refusing it keeps
+# every key's file its own, on every filesystem, with no path separator in it.
+# Lower case only: "Job" and "job" are one file on a case-insensitive filesystem.
+_SAFE = frozenset(string.ascii_lowercase + string.digits + "._-")
+# A file name is at most 255 bytes on the common filesystems; the key plus the
+# ".json" suffix and the ".tmp" an atomic save adds (9 bytes) must fit, with room
+# left for a longer suffix, so an oversized key is refused here by name rather
+# than failing later with an OS error.
+MAX_KEY_LENGTH = 128
 
 
 class MemoryCheckpointer(Checkpointer):
@@ -48,7 +61,10 @@ class MemoryCheckpointer(Checkpointer):
 class FileCheckpointer(Checkpointer):
     """JSON-file checkpointer for cross-process crash recovery.
 
-    Each ``key`` is a ``<key>.json`` file under a directory. State must be
+    Each ``key`` is a ``<key>.json`` file under a directory; a key holding a
+    character outside ``a-z0-9._-``, an empty key or one longer than
+    ``MAX_KEY_LENGTH`` characters raises ValueError, so no two keys can name one
+    file, on a case-insensitive filesystem too. State must be
     JSON-serialisable (the price of surviving a process exit). Writes are atomic
     (temp file + rename) so a crash mid-write can't corrupt the snapshot.
     """
@@ -58,8 +74,24 @@ class FileCheckpointer(Checkpointer):
         os.makedirs(directory, exist_ok=True)
 
     def _path(self, key):
-        safe = "".join(c if (c.isalnum() or c in "-_.") else "_" for c in key)
-        return os.path.join(self.directory, safe + ".json")
+        if (
+            not isinstance(key, str)
+            or not key
+            or len(key) > MAX_KEY_LENGTH
+            or not set(key) <= _SAFE
+        ):
+            suggestion = (
+                "".join(c if c in _SAFE else "_" for c in str(key).lower())[
+                    :MAX_KEY_LENGTH
+                ]
+                or "run"
+            )
+            raise ValueError(
+                "checkpoint key %r is not a file name of its own: a key is "
+                "1 to %d lower-case letters, digits, '.', '_' and '-' only "
+                "(a-z0-9._-); pass a key such as %r" % (key, MAX_KEY_LENGTH, suggestion)
+            )
+        return os.path.join(self.directory, key + ".json")
 
     def where(self, key):
         """The snapshot file under ``key``, which a user removes to start afresh."""
@@ -68,10 +100,17 @@ class FileCheckpointer(Checkpointer):
     def save(self, key, snapshot):
         """Atomically write ``snapshot`` as JSON (temp file + os.replace)."""
         path = self._path(key)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(snapshot, fh, sort_keys=True)
-        os.replace(tmp, path)
+        tmp = path + ".%s.tmp" % uuid.uuid4().hex
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(snapshot, fh, sort_keys=True)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
 
     def load(self, key) -> Optional[dict]:
         """Return the JSON snapshot under ``key``, or None if absent."""

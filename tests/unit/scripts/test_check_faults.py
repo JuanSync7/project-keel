@@ -71,6 +71,23 @@ def test_mutable_marked_config_fails(repo):
     assert "not provably immutable" in cs.errors[0], cs.errors
 
 
+def test_rebound_frozen_alias_names_the_rebinding_line(repo):
+    _write(
+        repo,
+        "config/practices.json",
+        json.dumps({"tokens": {"config_marker": "practice: frozen-config"}}),
+    )
+    _write(
+        repo,
+        "src/pkg/mod.py",
+        "from attrs import frozen as seal\ndef seal(cls): return cls\n"
+        "# practice: frozen-config\n@seal\nclass Settings: pass\n",
+    )
+    cs.check_K()
+    assert len(cs.errors) == 1, cs.errors
+    assert "name 'seal' is rebound at line 2" in cs.errors[0], cs.errors
+
+
 def test_tensor_without_shape_warns(repo):
     _write(
         repo,

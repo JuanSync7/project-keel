@@ -36,6 +36,7 @@ import exit_code_table  # noqa: E402
 import review_docs  # noqa: E402
 import traceability  # noqa: E402
 from child_env import build_child_env  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 from scripts.bounded_match import match_spans  # noqa: E402
 from test_e2e_coverage import EXEMPT_KEY  # noqa: E402
 
@@ -1130,14 +1131,25 @@ def exit_code_findings(guide, text, root, scripts):
 
 def _command_items(command):
     """(scripts, removed paths) one `_tasks`/`_migrations` command names: a
-    list command runs its `.py`; a string command is `rm` over the paths after
+    list command runs its `.py` and removes the paths each `--prune` names; a string command is `rm` over the paths after
     its flags (yaml folds a multi-line string, so whitespace splits it)."""
     if isinstance(command, dict):
         command = command.get("command")
     if isinstance(command, list):
-        scripts = [c for c in command if isinstance(c, str) and c.endswith(".py")]
+        # `--prune PATH` is how keep_edited_retired.py retires a path; the path
+        # is a removed path even when it ends in `.py`, never a script.
+        pruned = [
+            command[i + 1]
+            for i, c in enumerate(command[:-1])
+            if c == "--prune" and isinstance(command[i + 1], str)
+        ]
+        scripts = [
+            c
+            for c in command
+            if isinstance(c, str) and c.endswith(".py") and c not in pruned
+        ]
         if scripts:
-            return scripts, []
+            return scripts, pruned
     if isinstance(command, str):
         words = command.split()
         if words and words[0] == "rm":
@@ -3215,6 +3227,14 @@ def test_dropping_a_waivers_row_reds_it_though_the_guide_names_it_elsewhere(
         assert len(findings) == 1 and waiver in findings[0], (waiver, findings)
 
 
+def test_the_openapi_guide_states_the_status_when_fastapi_is_absent(markdown):
+    text = markdown["docs/guides/deterministic-checks.md"]
+    section = text.split("### 3. OpenAPI drift", 1)[1].split("### 4.", 1)[0]
+    assert "exit 0" not in section
+    for status in (ExitCode.FAILED, ExitCode.NOTHING_JUDGED, ExitCode.CONFIG):
+        assert "%s (exit %d)" % (status.name, status.value) in section
+
+
 def test_the_limits_guide_names_every_gate_exit_code(entry, markdown):
     guide = entry["limits_guide"]
     assert guide in markdown, "%s does not exist" % guide
@@ -3571,3 +3591,14 @@ def test_forbidden_match_then_backtrack_refuses_within_deadline(tmp_path: Path) 
             timeout=0.5,
         )
     assert time.monotonic() - started < 5
+
+
+def test_gate_interpreter_usage_stays_out_of_the_accepted_adr() -> None:
+    """The interpreter rule is usage guidance added after the accepted decision."""
+    adr = (_ROOT / "docs/adr/keel/K-0011-make-target-effect-labels.md").read_text(
+        encoding="utf-8"
+    )
+    decision = adr.split("## Decision\n", 1)[1].split("## Consequences\n", 1)[0]
+    assert "requires-python" not in decision
+    guide = (_ROOT / "docs/guides/dev-loops.md").read_text(encoding="utf-8")
+    assert "requires-python" in guide and "-I -S -c" in guide

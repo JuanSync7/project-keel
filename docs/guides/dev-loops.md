@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-09
+updated: 2026-12-11
 visibility: internal
 canonical: true
 ---
@@ -352,6 +352,35 @@ Why these guardrails:
   interrupt the runner ends every process in make's session, so no test server
   or copier run outlives the pass.
 
+The gate runner identifies an explicit or inherited `PY` before make runs.
+It first admits the target by its effect label, then snapshots the tree, then
+runs the interpreter probe, so a refused target runs no caller-named program.
+The final snapshot includes changes made by a probe even when identification
+fails and make never starts.
+
+A bare interpreter name resolves on the allowlisted PATH make receives.
+A value containing a slash resolves from the project root.
+The fixed probe (`-I -S -c` and code that prints the version and executable)
+runs under the allowlisted environment with a 10-second timeout and a
+4096-byte combined output cap.
+It uses the same `scripts/resource_limits.py` session supervisor as make.
+On timeout or interruption the supervisor ends the session with TERM, then
+KILL after `make_targets.gate_stop_grace_seconds`, and releases its output.
+A descendant left in the session after the probe exits is ended and reported.
+A process that leaves the session and holds output open is reported with an
+instruction to end it; the supervisor does not signal outside its session.
+
+Identification requires exit 0, the version and executable answer, a version
+at or above `pyproject.toml`'s `requires-python` floor, and an executable whose
+real path equals the candidate's.
+Failure refuses make with ExitCode.CONFIG.
+A forwarding wrapper or shim, including one from pyenv, is refused with an
+instruction to name the interpreter it starts; a symlink to Python is accepted.
+The probe identifies an interpreter; it does not authenticate a program that
+deliberately lies about itself or prove what its later code executes.
+Other gate variables that name programs have only the tree snapshot as a
+backstop, which sees only what git lists.
+
 When you want this loop to run unattended (a program, not you, driving it), encode
 it as a durable `Plan` and let a `Runtime` checkpoint and resume it — see
 [agent-runtimes.md](agent-runtimes.md). A true fresh-context-per-pass run is the
@@ -377,12 +406,25 @@ transport serves is named by no scenario. A scenario names one with
 `grpc /thing.v1.ThingService/CreateThing`. The gate derives the endpoints from
 the code, as config/project.json `e2e.sources` says per transport: `openapi`
 runs the REST app's exporter (`e2e.openapi_exporter`) and reads its
-OpenAPI document, after a child walks every route the app serves and fails
-one the document cannot list (anything but an API route in the schema, bar
-the documentation routes the app's own settings name), `mcp-stdio` asks each `__main__`-guarded MCP server for
+OpenAPI document, after a child enters the app's lifespan and walks its routes, and fails
+one the document cannot list, or whose method and path the document leaves out, and
+an operation the document lists that no route serves (anything but an API route in the schema, bar
+the documentation routes FastAPI itself added, told by the route's endpoint and not by the app's docs settings), `mcp-stdio` asks each `__main__`-guarded MCP server for
 `tools/list` over its stdio, `proto` reads each `.proto` service's `rpc`
-lines, and `none` declares a transport with no endpoint of its own. Each
-child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
+lines, and `none` declares a transport with no endpoint of its own. An HTTP app
+that is no transport's own, such as a second FastAPI app, is declared in
+`e2e.apps` (its directory, `module:attribute`, `factory` flag and `kind`, the
+deriver that reads its routes: `fastapi-openapi` is the only one, any other word
+is refused) and judged by the same walk and OpenAPI document; its ids start with the app's name, as
+`adapter GET /v1/models`, never a transport's name. A declared app is never
+skipped: a framework that is not installed, a directory that is missing, a
+module that fails to import or a lifespan that fails to start is red, naming the app, the cause and the fix.
+The child checks the module's origin and each parent package's origin against
+the declared directory before importing them, resolving links before comparison.
+The route walk and the declared app's OpenAPI document are captured inside lifespan;
+the comparison uses the framework's `path_format`, which omits path converters.
+Paths answered by middleware, including CORS preflight OPTIONS, are not in the inventory.
+Each child a derivation or a scenario starts is killed after `e2e.list_timeout_s`
 (`30`) seconds. A REST scenario takes the `rest_server` fixture of
 `tests/e2e/conftest.py`, which starts the real app under uvicorn on
 `e2e.server.host` (`127.0.0.1`) at a port the OS picks, so there is no port

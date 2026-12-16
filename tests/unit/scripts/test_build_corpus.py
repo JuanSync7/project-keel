@@ -99,3 +99,17 @@ def test_readers_see_only_complete_replacements(
         assert json.loads(path.read_text("utf-8")) == corpus
     assert len(seen) == 1
     assert list(path.parent.iterdir()) == ([path] if path.exists() else [])
+
+
+def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "project"
+    root.mkdir()
+    kept = root / "kept.json"
+    kept.write_bytes(b"a file of the project that a link names")
+    (root / "corpus.json").symlink_to("kept.json")
+    monkeypatch.setattr(job, "build_corpus", lambda root: {"nodes": []})
+    rc = job.main(["--root", str(root), "--out", "corpus.json"])
+    assert kept.read_bytes() == b"a file of the project that a link names"
+    assert rc == ExitCode.USAGE

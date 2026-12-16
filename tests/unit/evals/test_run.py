@@ -2,7 +2,7 @@
 title: Unit — eval replay and the capped live run
 kind: tests
 layer: n/a
-summary: replay drives each case's real doer against a recording backend, so a case whose prompt hash matches is scored, a case whose prompt changed is stale with the new hash named, and a doer that calls the model twice is an error; run_live refuses a null model and a case count above evals.live.max_calls before the backend factory runs, turns an unknown model name or a bad option into a config refusal, stops at an absent backend and marks the rest not-run, so a later suite is absent too, records any other exception as that case's error, raises SpendCapExceeded when a doer breaches the cap mid-run, and writes into each candidate the reply the backend returned, not the doer's output, so a promoted candidate replays green. An option the adapter refuses with a ValueError is a config refusal, and a case detail has each passed secret, or by default the value of each credential variable declared for the model, replaced by `<hidden>`. No disk, no network: backends are small in-memory classes.
+summary: replay drives each case's real doer against a recording backend, so a case whose prompt hash matches is scored, a case whose prompt changed is stale with the new hash named, and a doer that calls the model twice is an error; run_live refuses a null model and a case count above evals.live.max_calls before the backend factory runs, turns an unknown model name or a bad option into a config refusal, stops at an absent backend and marks the rest not-run, so a later suite is absent too, records any other exception as that case's error, raises SpendCapExceeded when a doer breaches the cap mid-run, and writes into each candidate the reply the backend returned, not the doer's output, so a promoted candidate replays green. An option the adapter refuses with a ValueError is a config refusal, and a case detail has each passed secret, or by default the value of each credential variable declared for the model, replaced by `<hidden>`, and in the reply a candidate records; a reply with a replacement is unjudged without scoring and fails the run at any threshold, including when an adapter redacted it before a doer strips it. No disk, no network: backends are small in-memory classes.
 """
 
 import hashlib
@@ -274,6 +274,24 @@ def test_live_details_never_carry_a_declared_credential_value(monkeypatch):
     assert "sk-declared-canary" not in detail and "<hidden>" in detail, detail
 
 
+def test_a_reply_never_carries_a_secret_into_a_scorer_detail_or_a_candidate():
+    """Credential-bearing replies are unjudged and candidates keep safe text."""
+    suite = _suite(_line("a", "Reply ACK a.", "ACK"))
+    backend = _Scripted(["not ACK but canary-key"])
+    run = run_live(
+        [suite],
+        _config(),
+        backend_factory=_Factory(backend),
+        secrets=("canary-key",),
+    )
+    (outcome,) = run.results[0].cases
+    assert outcome.outcome == "unjudged" and "canary-key" not in outcome.detail
+    assert outcome.detail == "unjudged: reply contained a credential"
+    ((_name, (cand,)),) = run.candidates
+    assert "canary-key" not in json.dumps(cand)
+    assert cand["recorded"]["response"] == "not ACK but <hidden>"
+
+
 def test_the_declared_secrets_are_read_through_the_config_loader(monkeypatch):
     """Each credential variable is read by scripts/config_loader.py `env`, so
     a name config/project.json does not declare is refused, never read."""
@@ -317,3 +335,81 @@ def test_live_records_the_model_reply_not_the_doer_output():
     assert [o.outcome for o in replay([promoted], 1.0, doers=shouting)[0].cases] == [
         "pass"
     ]
+
+
+@pytest.mark.parametrize(
+    "secret, reply, scorer",
+    [
+        ("A", "ACK", {"name": "exact", "params": {"expected": "ACK"}}),
+        (
+            "credential-canary",
+            "credential-canary",
+            {"name": "contains", "params": {"substring": "hidden"}},
+        ),
+    ],
+)
+def test_a_redacted_reply_is_unjudged_never_scored(secret, reply, scorer):
+    from dataclasses import replace
+
+    line = json.loads(_line("a", "Reply ACK.", "ACK"))
+    line["scorer"] = scorer
+    cfg = replace(_config(), threshold=0.01)
+    run = run_live(
+        [_suite(json.dumps(line))],
+        cfg,
+        backend_factory=_Factory(_Scripted([reply])),
+        secrets=(secret,),
+    )
+    (outcome,) = run.results[0].cases
+    assert outcome.outcome == "unjudged"
+    assert outcome.detail == "unjudged: reply contained a credential"
+    assert outcome.response_sha256 is None
+    assert run.results[0].result == "fail"
+    assert secret not in run.candidates[0][1][0]["recorded"]["response"]
+
+
+def test_a_reply_redacted_by_the_adapter_is_unjudged_after_doer_strips_it(monkeypatch):
+    from models import get_model
+    from models import openai_compatible as adapter
+    from scripts.child_env import load_policy
+
+    policy = load_policy()._replace(
+        allowed_hosts={"openai-compatible": ("llm.example",)}
+    )
+    monkeypatch.setattr(adapter, "load_policy", lambda: policy)
+    monkeypatch.setenv("OPENAI_API_KEY", "credential-canary")
+    backend = get_model(
+        "openai-compatible",
+        base_url="https://llm.example/v1",
+        transport=lambda *a: {
+            "choices": [{"message": {"content": "credential-canary"}}]
+        },
+    )
+    doers = dict(DOERS, prompt=lambda text, b: b.run(text).strip())
+    run = run_live(
+        [_suite(_line("a", "Reply ACK.", "ACK"))],
+        _config(model="openai-compatible"),
+        backend_factory=_Factory(backend),
+        doers=doers,
+    )
+    assert run.results[0].cases[0].outcome == "unjudged"
+    assert run.candidates[0][1][0]["recorded"]["response"] == "<hidden>"
+
+
+@pytest.mark.parametrize("error", [RuntimeError, ModelUnavailable])
+def test_a_redacted_reply_is_retained_unjudged_when_the_doer_refuses_it(error):
+    def refusing(text, backend):
+        backend.run(text)
+        raise error("cannot parse redacted reply")
+
+    run = run_live(
+        [_suite(_line("a", "Reply ACK.", "ACK"))],
+        _config(),
+        backend_factory=_Factory(_Scripted(["credential-canary"])),
+        doers=dict(DOERS, prompt=refusing),
+        secrets=("credential-canary",),
+    )
+    assert run.results[0].cases[0].outcome == "unjudged"
+    assert run.results[0].cases[0].detail == "unjudged: reply contained a credential"
+    assert run.candidates[0][1][0]["recorded"]["response"] == "<hidden>"
+    assert run.results[0].result == "fail"

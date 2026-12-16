@@ -1,0 +1,9 @@
+- **BREAKING:** `secrets.scanner.history_log_opts` accepts only the closed
+  read-only Git filter and revision set documented in
+  [deterministic checks](docs/guides/deterministic-checks.md#15-committed-secrets-the-keyed-gate-and-the-scanner--testsintegrationtest_committed_secrets_gatepy-scriptsscan_secretspy).
+  Unknown options, including `--output=...`, return `CONFIG` (14) before
+  any child runs; projects using other options must replace them with
+  supported filters or revisions. The default `["--all"]` is supported.
+  Wiki questions follow `--` in the query tool arguments, so `--help`
+  and other leading-hyphen questions are retrieved as text.
+

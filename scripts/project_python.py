@@ -14,6 +14,7 @@ from typing import List, Optional
 
 # Running by path puts scripts/ on sys.path; mypy's configured path is src/ only.
 import config_loader  # type: ignore[import-not-found]
+import git_tree  # type: ignore[import-not-found]
 from child_env import ChildEnvError, build_child_env  # type: ignore[import-not-found]
 from exit_codes import ExitCode, finish, report  # type: ignore[import-not-found]
 
@@ -31,6 +32,20 @@ def _git(*args: str) -> str:
         stderr=subprocess.PIPE,
         universal_newlines=True,
     ).strip()
+
+
+def _repository_present(exc: Exception) -> bool:
+    """True when git failed although a .git entry is at or above the directory:
+    a broken repository, not the wrong directory. Git being absent is not."""
+    if isinstance(exc, FileNotFoundError):
+        return False
+    return git_tree.inside_a_repository(os.getcwd())
+
+
+def _first_line(exc: Exception) -> str:
+    """The first line git wrote to stderr, else the exception's own text."""
+    text = getattr(exc, "stderr", None) or str(exc)
+    return text.strip().splitlines()[0] if text.strip() else "no message"
 
 
 def _executable(path: str) -> bool:
@@ -55,7 +70,15 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
     try:
         try:
             tree = _git("rev-parse", "--show-toplevel")
-        except (OSError, subprocess.CalledProcessError):
+        except (OSError, subprocess.CalledProcessError) as exc:
+            if _repository_present(exc):
+                return report(
+                    ExitCode.USAGE,
+                    "project_python: git failed in a repository (USAGE)",
+                    os.getcwd(),
+                    "read git's own message (%s), repair the repository, then run again"
+                    % _first_line(exc),
+                )
             return report(
                 ExitCode.USAGE,
                 "project_python: no work tree (USAGE)",

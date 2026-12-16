@@ -1,0 +1,10 @@
+- `make check-openapi`, `make check-aad`, the REST server (`serve.py`) and the showcase jobs
+  (`build_llms_txt.py`, `export_showcase_static.py`) no longer read every `ImportError` as
+  a dependency that is not installed. A module is absent only when the import system says
+  so: a `ModuleNotFoundError` that names a declared optional module (`fastapi`, `pydantic`,
+  `uvicorn`, `backend.showcase`) and no spec or file for it, never the exception's text or
+  name alone. A module that exists but fails to import, one that shadows its package and a
+  package whose `__init__` raises the absent name are the project's own failure: the
+  check exits non-zero and names the file and line. A generated project whose app did not
+  import and whose `--check` was green will go red until that file is fixed.
+  `scripts/optional_import.py` is the shared judge.

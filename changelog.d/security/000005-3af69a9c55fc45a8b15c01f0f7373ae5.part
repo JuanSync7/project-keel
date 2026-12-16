@@ -1,0 +1,20 @@
+- **A document reclassified after the corpus was built is named by no showcase
+  route.** The node route and the markdown body already asked the level the
+  file states now. Search, the wiki tree, a served node's parent, children and
+  related refs, the overview counts, `/llms.txt`, the headings of
+  `/llms-full.txt` and the links of the curated features and principles read
+  the corpus as it was cut at load, so a file made stricter, unreadable or
+  deleted since kept its title, path and summary on an unauthenticated API
+  until `make site-data` rebuilt the corpus. Every accessor of `Showcase`
+  (`src/backend/showcase`) now asks the same check,
+  `config_loader.is_served_now`, over the `README.md` chain the corpus build
+  ranks the node by (a directory a link reaches the file from counts), and a
+  level that cannot be read serves nothing, a `README.md` that is a
+  directory, a dangling link or unreadable included. A curated link to a node
+  that is not served is dropped and its entry kept. A level is kept only
+  while the SHA-256 of the file and of each `README.md` on its chain is
+  unchanged, never by size or times, and the router reloads on the content of
+  its config files, so narrowing `corpus.served_visibilities` takes effect
+  with the file's modification time set back. The static export reads the
+  same model; existing projects must run `make site-data` once to write the
+  build's `leave_out` record, as the following breaking change describes.

@@ -1,0 +1,4 @@
+- The structure gate warns that cache/excluded-tree git state and tracked Ruff
+  sources are unverified when the child environment is refused. It retains
+  path-shape errors, leaves unverified trees visible, and prints no credential
+  values.

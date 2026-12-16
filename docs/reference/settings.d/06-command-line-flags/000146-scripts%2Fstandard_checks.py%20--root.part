@@ -1,0 +1,1 @@
+| `scripts/standard_checks.py --root` | string | `'.'` | a folder | `scripts/standard_checks.py` | The repository to judge. It needs no `config/project.json`; a path that is not a folder exits 2. | the code roots: `scripts/standard_checks.py --roots` | always |

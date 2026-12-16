@@ -30,6 +30,26 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+def test_unsafe_history_option_is_config_before_any_child_runs(monkeypatch, capsys):
+    monkeypatch.setattr(
+        config_loader,
+        "read",
+        lambda root: {
+            "secrets": {"scanner": {"history_log_opts": ["--output=/outside-project"]}}
+        },
+    )
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(args)
+        raise AssertionError("unsafe history options reached a child process")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert scan_secrets.main(["--history"], root=str(_ROOT)) == ExitCode.CONFIG
+    assert calls == []
+    assert "history_log_opts" in capsys.readouterr().err
+
+
 def test_record_parent_symlink_cannot_escape_project(project, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -616,3 +636,15 @@ def test_record_uses_resolved_destination(tmp_path, monkeypatch):
     )
     assert sentinel.read_bytes() == b"external sentinel"
     assert (real / "record.json").is_file()
+
+
+def test_a_record_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(
+    project,
+):
+    kept = project.root / "kept.json"
+    kept.write_bytes(b"a file of the project that a link names")
+    (project.root / "scanner.json").symlink_to("kept.json")
+    project.scanner(record_file="scanner.json")
+    with pytest.raises(scan_secrets.git_tree.PathEscape):
+        project.record()
+    assert kept.read_bytes() == b"a file of the project that a link names"

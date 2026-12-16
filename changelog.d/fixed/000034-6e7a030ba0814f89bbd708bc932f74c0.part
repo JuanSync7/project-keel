@@ -1,0 +1,5 @@
+- `check_V` counts calls to the public writers exported by
+  `scripts/atomic_write.py` through unaliased function or module imports.
+  A caller must declare `effect: writes` and `rerun:`; an honest header no
+  longer warns that no write is visible. Alias and wildcard imports of that
+  writer API are refused as cannot-judge.

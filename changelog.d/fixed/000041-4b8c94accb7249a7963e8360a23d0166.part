@@ -1,0 +1,3 @@
+- Upgrade-audit arrival tests include `make_targets.pattern_rule_exempt` for
+  projects generated before that key was introduced. Both arrival sets remain
+  exact.

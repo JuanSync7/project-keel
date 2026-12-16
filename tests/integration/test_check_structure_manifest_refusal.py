@@ -145,7 +145,9 @@ def test_a_tree_with_an_error_of_its_own_still_shows_one_refusal(populated_tree)
     (package / "__init__.py").symlink_to(package / "absent.py")
     own = _errors(populated_tree)
     added = _new_findings(own, before)
-    assert any("cannot read" in finding for finding in added), own
+    init_findings = [f for f in added if "src/zz_own/__init__.py:" in f]
+    assert len(init_findings) == 1, added
+    assert "is a dangling symlink" in init_findings[0], init_findings
     path = populated_tree / "config" / "project.json"
     path.write_bytes(b'{"zz": 1, "zz": 2}')
     new = _new_findings(_errors(populated_tree), own)

@@ -629,6 +629,8 @@ version rather than a bare commit:
 - A gate holds each of the eight formats issue 39 names to one owner file or a written reason it has none. `config/project.json` `format_owners` lists them (`scripts/format_owners.py` `FORMATS` is the closed list) under `owners`, mapped to the config key that holds the file's path, or under `reasons`; `tests/integration/test_format_owners_gate.py` fails a format in both maps or neither, an id outside the list, a key that holds no repo-relative path, a file the config loader cannot read and two formats that share a file. The tool spec, the module header, the eval case and report, the gate record and the traceability matrix have owner files; document frontmatter and the agent surface carry a reason.
 - A module header's keys and its `effect` and `rerun` words live in one owner file, `config/module_header/module-header.schema.json`, which `config/project.json` `module_header.schema` names and `check_O` and `check_V` read through the config loader; the `_EFFECTS` and `_RERUNS` lists and the key list in `scripts/check_structure.py` are gone. A missing or malformed file is an error naming `module_header.schema`, and no built-in list stands in. A generated project's header words are the file's enums: to add one, add it there.
 - A project whose `src/` code starts child processes declares `packaged_child_env.path` in `config/project.json` and runs `make child-env-copy`: keel writes and verifies a copy of the child-environment helper inside the product package, and check_X accepts the import name derived from that path; `make check-child-env-copy` is in `check-all`.
+- `config/project.json` `e2e.apps` declares an HTTP app beyond a transport's own (a second FastAPI app, an MCP server's HTTP mode) as a name, the directory its module is imported from (a link that leads outside the project is refused), its `module:attribute` (its module must be found under that directory: a name that clashes with an already imported module such as `json` is refused), a `factory` flag and a `kind`, the deriver that reads its routes (`fastapi-openapi` is the only one; any other word is refused). `tests/integration/test_e2e_coverage.py` derives its operations from the app's OpenAPI document under that name, as `<name> <METHOD> <path>`, and fails one that no `@pytest.mark.endpoint` scenario names or `e2e.exempt` excuses. A declared app is never skipped: a missing framework, a missing directory or a module that fails to import fails the gate naming the app, the cause and the fix. The key is optional and defaults to no apps, so a project that does not declare one changes nothing.
+- BREAKING for a package whose `__all__` lists a name that no plain top-level statement binds. `scripts/standard_checks.py` judges the `__all__` rule from the syntax tree on any repository root, with `--root DIR` and `--roots DIR...` and no `config/project.json` needed. It exits 13 when it finds nothing to judge and when a folder or `__init__.py` it cannot read is left unjudged, and 1 when a file fails. `check_C` calls the same function, so it no longer finds `__all__` by substring: a comment or a string that holds the word fails it, as do an `__all__` that is computed or not a list or tuple of string literals, and one that lists a name twice. A name passes when an import, def, class or assignment with a value stands directly in the module body and nothing can unbind it; a submodule file or folder beside the `__init__.py` passes too. A name that nothing in the module binds fails as "does not bind". These newly fail as "cannot be judged", each with its line, because the tree cannot show the name bound on every path (fix: bind the name by a plain top-level statement, or remove it from `__all__`): a name bound only inside an `if`, `try`, loop, `with` or `match`, including `if TYPE_CHECKING:` and `except ImportError: x = None`, or by a walrus or a function that says `global`; a name that is the target of a `del` or of `except ... as`; and any name not bound by a plain statement when the module holds a star import or a module-level `__getattr__`, which can only add a name, so a plainly bound name stays bound beside them. An arbitrary namespace edit can remove a name, so when the module holds one every listed name, plainly bound or not, cannot be judged, with the line of the edit and the fix of removing the dynamic namespace edit or keeping the `__init__.py` free of it: any reference to `exec`, `eval`, `globals`, `vars` or `locals` at any depth, in a def or class body too, and a store, delete or method call, a `setattr` or a `delattr` on `sys.modules` or a module taken from it. `__all__` itself is judged only when the name occurs exactly once in the module, at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function or lambda, a comprehension, a parameter or a local of that name, a `global` or `nonlocal` line, an import or def of it) cannot be judged, with its line and the fix of writing it once as one literal, so a local named `__all__` is not told from the module's.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -938,6 +940,66 @@ version rather than a bare commit:
   `AGENT.md` to `AGENTS.md` and replace the `CLAUDE.md` symlink with the
   one-line file by hand. check_I names each `CLAUDE.md` that is still a
   symlink.
+- The `claude-code-headless` model backend starts the Claude Code CLI text-only:
+  no built-in tool, no user, project or local settings file, no hook, plugin,
+  skill or MCP server, no permission prompt, no saved session, and an empty
+  temporary working directory, so what the model may do no longer depends on the
+  settings the CLI finds on the host. A project that relied on that CLI reading
+  its own `.claude/` settings, tools or MCP servers during a model call loses
+  that; run such work as an agent session, not through `get_model`.
+- BREAKING: check_W judges every definition of `WRITE_GUARD` in every walked
+  makefile. WRITE_GUARD must be defined exactly once as
+  `override WRITE_GUARD = ...` (or `:=`), outside every conditional branch.
+  A second definition is refused even when its value is a sound guard.
+- BREAKING: a saved agent run is resumed only by the request that made it. The runtime contract takes `identity=`, the fields of the request (the root, the practice and a digest of its `config/practices.json` definition, the gate, the bound, the authorisation flags), a checkpointer records it in every snapshot, and `Runtime.run` refuses a resume, in both runtimes, as `runtimes.ResumeRefused` naming the differing field when the identity differs, when the snapshot records none or when the resume names none. Before, `models.approve_resume` checked only the model and the calls left, so a snapshot left by one practice under one gate was resumed by a request for another and ran for the old one under the new one's name; `practice_refactor`, `doc_reviewer` and `index_enforcer` now declare their fields (the index enforcer's `execute` and `fix_gaps` are judged earlier, by `models.approve_same_flags`, and refuse as `models.RunNotApproved`, not `ResumeRefused`), and the three CLIs end a refusal with exit 2. A project that calls `Runtime.run` with `resume=` passes the same `identity=` on both calls; a snapshot written before this change is refused, so remove it (`wiki/.runtime/`) to start afresh.
+- `make check-openapi` and `make check-aad` no longer exit 0 when they could not run
+  (FastAPI or pydantic absent, or an interpreter older than `layers.backend.python`). With
+  `rest` in `transports.enabled` they fail and name the `transports.extras` extra to
+  install; with it not enabled they exit `NOTHING_JUDGED` (13). The pre-commit `openapi` and
+  `aad-schema` hooks on a host whose `python3` is older than the floor therefore fail
+  instead of passing: run them under the project interpreter. A test of an optional
+  surface skips only when its module is absent; a module that is there and fails to import
+  now raises. `layers.backend.python` is a declared `KEYS` row, read through the loader.
+- check_M reads every spelling of a ruff ignore from the parsed `pyproject.toml`,
+  not only the `[tool.ruff.lint.per-file-ignores]` table. A per-file ignore
+  written as an inline table, a dotted key, `extend-per-file-ignores` or one of
+  ruff's legacy top-level keys must now be declared in
+  `rulesets.ruff.per_file_ignores` like the table form, and an `ignore` or
+  `extend-ignore` code that reaches a declared `extend_select` family is an
+  error unless a `# practice-ok` sits on its line. A `pyproject.toml` that does
+  not parse is an error, and so is an interpreter with no TOML reader (the 3.6
+  pre-commit one): run `make check` under Python 3.11 or install `tomli`. A
+  project that already carries such an ignore declares it in
+  `config/practices.json` or waives it on its line.
+- BREAKING: check_W holds a makefile to what its reader models, and the write guard to
+  one definition. A recipe after a `;` on an annotated rule line, a
+  `.RECIPEPREFIX` assignment, an `include` named through a variable or wildcard
+  (check_P reports it too, as an error where it was a warning) and a
+  `WRITE_GUARD` definition inside an `if` block are errors naming their line.
+  Any eval call, target-specific variable assignment, double-colon rule or
+  target with two recipes is also an error. Pattern rules require a
+  `make_targets.pattern_rule_exempt` entry keyed by `makefile:target`, with a
+  nonblank `reason` and positive pinned `count`; stale counts are errors.
+  Blanket `define` refusal is pending because the template uses one.
+  The gate runner refuses when its makefile walk or grammar checks report any
+  diagnostic, including an unread include, before starting make.
+  `WRITE_GUARD` must be defined exactly once as `override WRITE_GUARD = ...` (or
+  `:=`): a plain or `?=` definition can be replaced by a value on make's
+  command line or under `make -e`. A project whose Makefile defines the guard
+  without `override` adds the word; one that needs an `include $(VAR)` names
+  the file literally.
+- BREAKING: check_M refuses a `ruff.toml` or `.ruff.toml` anywhere in the tree and an
+  `extend` key in `[tool.ruff]`, because ruff would apply a configuration the
+  check does not judge: keep ruff's settings in `pyproject.toml`. A per-file
+  ignore with no `rulesets.ruff.per_file_ignores` declaration is an error, and
+  so is a declaration of the wrong type (it used to stop the run with a
+  traceback). A waiver or key spelled with quotes or spaces in the TOML is read
+  as the same key.
+  A tracked nested `pyproject.toml` with a real `tool.ruff` table is refused too.
+  TOML key paths retain their parsed components, so `["tool.ruff.lint"]` cannot
+  stand in for `[tool.ruff.lint]`. A tracked Python file with a file-level
+  `# ruff: noqa` comment must match the declared `rulesets.ruff.per_file_ignores`
+  paths; comments are read with `tokenize`, leaving string contents alone.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1223,6 +1285,132 @@ version rather than a bare commit:
 
 - Changelog assembly refuses entries already published in the newest dated section and names the files to delete after an interrupted release.
 - check_Q refuses missing changelogs and headings outside the configured title, release and category grammar.
+- **A `tests.cache_dir` that names source is no longer skipped by the gates.**
+  Every walk of the checkout used to leave the configured cache directory out
+  on its spelling alone, so a value naming a tracked directory such as `src`,
+  or a link that leads back to the checkout, made the gates judge none of its
+  files. The cache now gets the judgement a `structure.excluded_trees` entry
+  gets: it is left out only when it is not the checkout, git tracks nothing at
+  or under it and git ignores it. The structure check (check_H) names
+  `tests.cache_dir` when it is refused. A refused cache gets no configured
+  walk exemption; fixed name skips still apply (`check_structure.IGNORE_DIRS`
+  and `corpus_level.WALK_SKIP_DIRS`). Only confirmed absence of a git work tree,
+  such as a fresh render, exempts the cache from refusal; it gets no exemption
+  beyond those fixed name skips. Missing git and other git failures refuse the
+  cache with a message naming `tests.cache_dir` and saying git could not be run.
+  If `check_H` now refuses your cache, point it at a
+  directory your `.gitignore` lists, or add the ignore line.
+- `runtimes.FileCheckpointer` refuses a run key with a character outside `a-z0-9._-` (upper case included), an empty one or one over 128 characters with a `ValueError` that says what to pass. It used to rewrite each such character to `_`, so the keys `a b` and `a_b` shared one snapshot file (and `Job` and `job` are one file on a case-insensitive filesystem, and a key past the file-name limit failed later with an OS error): saving one overwrote the other and clearing one removed both. A project that passes its own `run_key` with another character renames it; the agents' own keys are inside the alphabet.
+- `scripts/git_tree.py` `confined_entry` confines a path's parent and keeps its last component as spelled, for a delete, replace or write that must act on the entry itself. The release canary no longer removes the scratch root, or a sibling project, through a link where it expects a run or cleanup directory (it refuses with exit 14), the template snapshot replaces a path HEAD tracks as a link instead of overwriting the link's target, and the audit's copied answers file is removed as itself.
+- `tests/source_tree.py` `env_reads`, the finder behind the config-reads gate, now finds a read of an environment variable through `getenv` imported from `os` (also `getenvb` and the `key=` keyword), `... not in os.environ`, `environ` or `environb` imported from `os` under any name, and a name assigned from `os.environ`. It found only `os.environ`, `environ`, `<anything>.getenv(...)` and `... in environ` before, so the gate passed a direct read of a declared variable in those spellings. If the gate now reports one, read the variable through `scripts/config_loader.py`; a name held in a variable and an environ handed on as an argument are still not seen.
+- The assertion-quality gate finds a self-comparison inside a boolean operation: `assert x == x and y == y`, `assert (x == x) or flag` and `assert not (x != x)` now fail as tautologies, as the bare `assert x == x` already did. A test whose only assertion has one of those forms fails the gate; the fix is to assert a value the test computed.
+- check_C, check_F, check_K, check_S and the file inventories of checks Q, R, T and V now judge the parsed thing instead of a text match. A `src/` package `__init__.py` must assign `__all__` at module level, and an `__all__ +=` or `.extend(...)` is an error; a `tool_command` must run the `public_api` script (as the program, after a python interpreter, or as its `-m` module); a decorator or base class proves frozen config only through the file's own import from `dataclasses`, `typing` or `attr`/`attrs`; a README registered as a roster needs the exact `## What ships here` section; and a dangling symlink is an error and no link target. A project that wrote such a form gets an error naming the file and what to write; edit that file, there is nothing to migrate.
+- A failed git call is no longer read as "no git repository". The freshness judge (`review_docs.py --strict`), the restamp job, the update finisher and the project interpreter launcher now tell a repository git cannot read (a corrupt index, a directory git refuses as unsafe, a malformed config) from a directory in no repository: the first ends exit 2 naming git's message, where the judge used to print "freshness unverified" and exit 0. A directory in no repository behaves as before.
+- **The gate runner refuses a `PY` that is not a Python.** A one-word path such as
+  `/usr/bin/true` passed the format rule, so every recipe run through `$(PY)`
+  exited 0 without running anything and the runner reported ok. It now runs the
+  value once with a fixed probe and refuses it (exit 14) unless it reports a
+  version at or above the `requires-python` floor and its own executable. Name
+  the interpreter itself, not a wrapper that starts another one.
+- The end-to-end gate no longer exempts a route of the REST app because its path is the app's `docs_url`. A project's own route at `/docs` in an app built with `FastAPI(openapi_url=None)`, which serves no documentation route yet keeps a default `docs_url`, passed with no scenario; the gate now exempts a route only when its endpoint is one FastAPI's own `setup` made.
+- `make check-openapi`, `make check-aad`, the REST server (`serve.py`) and the showcase jobs
+  (`build_llms_txt.py`, `export_showcase_static.py`) no longer read every `ImportError` as
+  a dependency that is not installed. A module is absent only when the import system says
+  so: a `ModuleNotFoundError` that names a declared optional module (`fastapi`, `pydantic`,
+  `uvicorn`, `backend.showcase`) and no spec or file for it, never the exception's text or
+  name alone. A module that exists but fails to import, one that shadows its package and a
+  package whose `__init__` raises the absent name are the project's own failure: the
+  check exits non-zero and names the file and line. A generated project whose app did not
+  import and whose `--check` was green will go red until that file is fixed.
+  `scripts/optional_import.py` is the shared judge.
+- Retirement migrations run `scripts/jobs/keep_edited_retired.py --prune`: a
+  file under a retired path is removed only when its bytes (discounting the
+  frontmatter `updated:` value) and HEAD's git mode equal what the template at
+  `--from` would render. A `.jinja` twin rendered with HEAD's answers takes
+  precedence over its plain sibling; a twin that cannot render keeps the file.
+  Mode-only edits are kept and named, including files copier already deleted.
+  Old exclusions are not evaluated: a project-made file identical in bytes and
+  mode to the template's render is removed too, even under `frontend_stack: none`;
+  it can be restored from the template. Other files stay and are named on stderr
+  with their reason and `git rm <path>`. Empty directories are removed; listing
+  errors and nonempty parents after failed child listings fail with the directory
+  named. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template never held,
+  stay when the showcase is declined: run `git rm` on them.
+- **The gate runner sees a mode change of a path git calls clean.** A tracked
+  file going from 0644 to 0600, or an executable bit under
+  `core.filemode=false`, left the tree snapshot equal, so a gate that did it
+  passed the unchanged-tree check. The snapshot now records every tracked
+  path's working mode, and a clean submodule's own snapshot digest (its HEAD,
+  branch, listed state and modes). It costs about 20 ms more on a 1800-file
+  repository.
+- The checkout-config discovery helper fails with file and line on forms it used to resolve silently to "not derived": a starred or `**` call to a helper whose parameter has a default, a reader helper called from a class, lambda or nested def when no followed path reads the root, and a name that may hold the parsed root assigned a second time outside the shapes it judges. Those shapes are one assignment, `root = args.root` followed by a fallback inside `if root is None:` or `if not root:`, and `args.root or fallback`; any other second assignment, including `root = args.root` then `root = '/fixed'` and a binding by augmented assignment, loop, `with` or walrus, is refused with both lines. Two forms that were resolved silently now derive instead: the fallback shape above keeps the parsed root, and the loader imported as `from scripts import config_loader` is followed. A project script written in one of the refused forms fails the discovery test until its read is moved to a form the helper follows.
+- Optional imports reject dotted children of plain modules as project failures and search
+  every namespace package location without executing package code. A blocked submodule
+  whose file exists is a failure, not an absent optional dependency. The showcase jobs
+  therefore fail when a plain module shadows their backend package. The OpenAPI and AAD
+  tests use temporary manifests with explicit Python floors, independent of Copier answers;
+  the OpenAPI guide states the nonzero statuses when FastAPI is absent.
+- The doc reviewer sends the model only the style guide's own corpus nodes as its rules. A node counts only when its path, as the corpus stores it, is exactly `docs/guides/doc-style.md` (a `..`, a leading `./` or a backslash in a POSIX file name is another file); before, a hit whose path merely ended in `doc-style.md` passed, and when no hit came from the guide every hit became a rule, so an unrelated or planted document was the authority the model applied. A retrieval with hits but none from the guide now raises `RulesRefused`, in a dry run and an execute run alike, before the baseline gate and any model call.
+- `scripts/jobs/finish_update.py`, the command a refused update names, takes its
+  template from the `_src_path` HEAD's `.copier-answers.yml` records and runs
+  that checkout's migrations; editing the answers file in the work tree no longer
+  chooses what it runs. A work-tree `_src_path` that differs from HEAD's is
+  refused naming both and `--template`, which is how to accept another source;
+  a HEAD with no answers file is refused, and one that records no `_src_path`
+  needs `--template`.
+- BREAKING: `tests/source_tree.py` `env_scan` judges a closed set of literal text-key environment operations through module-top imports bound once. Assignments, constants, class attributes and parameters are not followed. Every unsupported source reference, including `getattr(os, anything)`, byte APIs, mutators, dynamic keys and environment handoffs, is reported with its line. `config_reads.generic` entries use `{"reason": "why", "sites": 1}` instead of a reason string; both the config-read and settings-reference gates require the exact unjudged-site count, so adding a reference in an excused file fails. `SOURCE_DATE_EPOCH` and `GIT_CEILING_DIRECTORIES` retain settings rows marked dynamic because the closed grammar cannot derive their readers. `tests/optional_deps.py` reads `KEEL_REQUIRED_EXTRAS` with a literal key so its settings row retains its always-shipped reader. `config_reads.allowed` still excuses direct operations on declared variables. In a generated project a new finding is red until `make gate-baseline` records it, then warns until `expiring_tier.expires`.
+- A bare repository (including one nested in a checkout), an object store git cannot read and a failing git inside `make audit-project` are no longer read as "no repository" or an unborn HEAD. `git_tree.head_commit` returns None for an unborn branch, when git is not installed or when there is no repository, so strict freshness and `restamp_docs.py` no longer treat every committed document as modified over history they could not read; a bare repository is refused with a message instead of passing as "freshness unverified"; and `audit_project.py` exits 2 naming the directory when git fails in the template checkout or where the project is in a repository, instead of listing freshness as not checked and exiting 0. Template revision lookups accept only a silent exit 1 as an absent revision; other lookup, describe, change-list and commit-count failures refuse the audit.
+- `scripts/check_structure.py` no longer stops at a check that raises: the crash is one error under that check's letter naming the exception and saying the check did not complete, the other checks still report, and the exit status is a failure. Two inputs that crashed a check are one error each: a non-string member of `tokens.stdlib_exception_modules` in `config/practices.json`, and a row of the checks catalogue whose Script cell is only whitespace in backticks. Write the member as a module name and the cell as the script path.
+- The end-to-end gate compares the (method, path) pairs the walk saw the app serve with the operations of the OpenAPI document it reads, for the REST app and for each app in `e2e.apps`. A route the app serves that its document leaves out, because the app customises or caches the document, and an operation the document lists that no route serves, are each a finding naming the route; before, only the document was read.
+- The gate baseline writer, the index rebuild job, the static showcase export and the playbook copy sync publish each file through `scripts/atomic_write.py`, so a kill or a full disk mid-write leaves the earlier file whole instead of an empty or partial one that a rerun could not read.
+- **BREAKING: checkout-config discovery uses counted excuses and a stricter callable grammar.** The helper refuses reader calls it cannot follow from a lambda, class or nested def even when another path reads the parsed root. It also refuses calls on call results, calls through lambda bindings and calls to functions returning a lambda or nested def, without requiring a known reader behind them. Rewrite these as plain calls where possible, or declare their scope in config/project.json `tests.root_config.excused` (`<file>:<function>`, or `<file>:<module>` outside every function) with an object holding exactly `reason` and `sites`. Migrate each string-only excuse to a non-blank reason explaining the root flow and a positive integer counting the scope's distinct unfollowed source calls. Counts below or above the observed count fail, and repeated discovery through several scripts counts each source call once. The config loader refuses malformed entries, and the gate fails stale excuses. Projects without excuses keep the empty default map.
+- `scripts/check_structure.py` reports a directory it cannot list as one error naming it, once per run, where it used to read it as empty and pass the files under it unjudged. Restore read access, or leave the directory out of the checkout.
+- The endpoint inventory enters app lifespan before walking routes or reading a declared app’s OpenAPI document, reports startup failures, refuses linked app modules and dotted parent packages outside their declared directory before importing them, and compares converter routes using the framework’s normalized paths. The development-loop guide states that paths answered by middleware are outside the inventory.
+- Each writer of one named output file (the corpus build and link jobs, the index rebuild, the `llms.txt` job, the static showcase export, the AAD schema generator, the no-app manifest job, the secret scanner's record and its installer's program and archive) refuses a link as the output itself with its usual exit instead of replacing the file the link names; a link as a parent directory inside the project is still followed. The release canary does the same for every entry it owns, so a link left in an earlier run directory can no longer redirect the next run's write into a kept project.
+- **`make -e` cannot empty `WRITE_GUARD`.** The Makefile assigned the guard
+  with a plain `=`, so `make -e` or `MAKEFLAGS=e` let an environment
+  `WRITE_GUARD` replace it and a `[write]` target ran under CI or a gate run.
+  It is now defined with `override`. A project that defines its own guard
+  should do the same.
+- **Gate interpreter probes follow admission and snapshotting.** Refused
+  targets run no caller-named interpreter. The probe shares make's session
+  supervisor, with bounded output and cleanup on interruption or timeout;
+  leaked descendants fail identification. The unchanged-tree check includes
+  probe changes even when make never starts. Interpreter usage guidance lives
+  in the development-loop guide; the accepted effect-label ADR retains its
+  decision text.
+- `check_V` counts calls to the public writers exported by
+  `scripts/atomic_write.py` through unaliased function or module imports.
+  A caller must declare `effect: writes` and `rerun:`; an honest header no
+  longer warns that no write is visible. Alias and wildcard imports of that
+  writer API are refused as cannot-judge.
+- `scripts/check_structure.py` refuses frozen-config import proofs when a name is rebound anywhere in the module, naming the rebinding line. Package export declarations must use `__all__` exactly once in one direct top-level assignment; nested mutations and other uses now produce a cannot-judge error. Interpreter deferral warnings explicitly name check_C among the checks not run, while retaining their warning status.
+- The model adapters no longer let text the far side controls carry a credential
+  out. A reply from `openai-compatible` or `claude-code-headless` has the value
+  of each variable `models.credential_env` declares for it replaced by
+  `<hidden>` (`models.redact`, `models.declared_secrets`); an unexpected reply is
+  described by its type and member count and no longer by its member names; an
+  HTTP error status is a `RuntimeError` naming the endpoint and the code, no
+  longer the `urllib.error.HTTPError` with the server's reason phrase, so a
+  caller that caught `HTTPError` from the adapter catches `RuntimeError`
+  instead; the CLI's stderr in an error is redacted and cut to 500 characters;
+  and a live eval run applies the same step to the reply a scorer quotes and a
+  candidate records.
+- Optional imports recognize a missing parent package of a declared submodule
+  when the import system proves that parent absent. `scripts/optional_import.py`
+  names the absent parent in its explanation; present parents, unrelated names,
+  children of declared names and bare `ImportError` still report failures.
+  Tests requesting an optional submodule skip when its parent is not installed.
+- Generated-project git-tree contract tests judge their own scripts roster
+  without reading a consumed `.jinja` twin. Template checkouts still require
+  both roster rows, including a missing twin as a failure.
+- Upgrade-audit arrival tests include `make_targets.pattern_rule_exempt` for
+  projects generated before that key was introduced. Both arrival sets remain
+  exact.
+- The structure gate warns that cache/excluded-tree git state and tracked Ruff
+  sources are unverified when the child environment is refused. It retains
+  path-shape errors, leaves unverified trees visible, and prints no credential
+  values.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -1430,6 +1618,85 @@ version rather than a bare commit:
   `@tailwindcss/typography`, and it parses the project's own stylesheets.
   `docs/guides/deterministic-checks.md` section 16 says how to accept a risk.
 
+- BREAKING: `build_aad_router` requires `auth_dependency` with
+  `auth_kind="api_key"` or `auth_kind="bearer"`; passing either kind alone
+  raises `ValueError`. Supply a FastAPI dependency that enforces the declared
+  authentication; Keel supplies no credential checker. The router runs it
+  through `Depends` before `/ask` calls the surface. `auth_kind="none"`
+  refuses a dependency, and unsupported kinds raise `ValueError`.
+  The default `none` without a dependency keeps `/ask` public for development;
+  the descriptor and health endpoints remain public.
+
+- **A document reclassified after the corpus was built is named by no showcase
+  route.** The node route and the markdown body already asked the level the
+  file states now. Search, the wiki tree, a served node's parent, children and
+  related refs, the overview counts, `/llms.txt`, the headings of
+  `/llms-full.txt` and the links of the curated features and principles read
+  the corpus as it was cut at load, so a file made stricter, unreadable or
+  deleted since kept its title, path and summary on an unauthenticated API
+  until `make site-data` rebuilt the corpus. Every accessor of `Showcase`
+  (`src/backend/showcase`) now asks the same check,
+  `config_loader.is_served_now`, over the `README.md` chain the corpus build
+  ranks the node by (a directory a link reaches the file from counts), and a
+  level that cannot be read serves nothing, a `README.md` that is a
+  directory, a dangling link or unreadable included. A curated link to a node
+  that is not served is dropped and its entry kept. A level is kept only
+  while the SHA-256 of the file and of each `README.md` on its chain is
+  unchanged, never by size or times, and the router reloads on the content of
+  its config files, so narrowing `corpus.served_visibilities` takes effect
+  with the file's modification time set back. The static export reads the
+  same model; existing projects must run `make site-data` once to write the
+  build's `leave_out` record, as the following breaking change describes.
+- Durable doc reviews bind their cached rules to a SHA-256 digest of the style guide's current bytes and recheck its corpus and on-disk visibility on resume. A changed, unreadable or unserved `docs/guides/doc-style.md` raises `ResumeRefused`, naming the guide and checkpoint to remove, before cached rules reach a model. Practice refactors read their registry through `scripts/config_loader.py`: a missing, unreadable or malformed registry raises a configuration error instead of hashing as an unregistered practice, and the CLI reports CONFIG through `report` (USAGE for merge conflicts).
+- **Action tool arguments require their declared types (KEEL-MCPBOOL-1).**
+  `mcp/action_server.py` rejects a non-boolean `execute` or a non-string `out`
+  before calling the doer. The string `"false"` returns a tool error instead of
+  enabling a write. Only boolean `true` enables writes; boolean `false` or an
+  omitted `execute` keeps the dry run.
+
+- **Checkpointed refactors bind execution to the caller (KEEL-CKPT-1).**
+  Practice-refactor refuses a resume when root (by resolved path), gate or
+  execute differs or was not recorded, naming the checkpoint to discard.
+  File checkpoints publish through exclusive, unique sibling files with
+  `O_NOFOLLOW` and mode `0600`, preserving a fixed `.tmp` symlink's target.
+  The in-process runtime checks its step cap before executing a step, so a
+  cap of one runs exactly one step.
+- **BREAKING:** `secrets.scanner.history_log_opts` accepts only the closed
+  read-only Git filter and revision set documented in
+  [deterministic checks](docs/guides/deterministic-checks.md#15-committed-secrets-the-keyed-gate-and-the-scanner--testsintegrationtest_committed_secrets_gatepy-scriptsscan_secretspy).
+  Unknown options, including `--output=...`, return `CONFIG` (14) before
+  any child runs; projects using other options must replace them with
+  supported filters or revisions. The default `["--all"]` is supported.
+  Wiki questions follow `--` in the query tool arguments, so `--help`
+  and other leading-hyphen questions are retrieved as text.
+
+- **Credential-bearing model replies are never judged after redaction.**
+  HTTP transport failures expose only the endpoint, exception class and status;
+  adapters refuse non-text replies by type name. Live evals mark replies with
+  any credential replacement unjudged and fail the run while retaining redacted
+  candidates. Redaction covers literal, percent-encoded and standard/urlsafe
+  base64 forms; other re-encodings are not covered. Non-empty declared
+  credentials shorter than eight characters are refused by variable name.
+  Explicitly relative CLI binary paths resolve against the caller's directory
+  before the CLI enters its empty working directory.
+
+- **BREAKING: The live showcase ranks a file by the build's chain and serves the bytes it
+  judged.** The live walk entered the trees the corpus build leaves out
+  (`structure.excluded_trees`), so under a `corpus.served_visibilities` with a
+  gap (such as `public` and `restricted`) a README.md in such a tree could
+  make a file the build hides read as served. `build_corpus.py` now records
+  those trees as `leave_out` in `wiki/corpus.json` and the view walks the tree
+  exactly as the build did (one function, `corpus_level.chain_walk`, for
+  both); a corpus with nodes and no usable record is refused, the router
+  answering 500 and the export and llms jobs exiting 14, until it is rebuilt.
+  A node's markdown body, `/llms-full.txt` and the static export are made of
+  the bytes the level was judged from, read once, so a file replaced between
+  the judgement and a second open of its path cannot be served. A search with
+  no term answers empty before the tree is read. `showcase=false` now also
+  prunes `tests/integration/test_showcase_live_levels.py`, and a test in the
+  template holds every test that imports a pruned module to the prune.
+  **Hand step for existing projects:** run the site-data build, `make site-data`,
+  once after updating to write the record before serving or exporting the site.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

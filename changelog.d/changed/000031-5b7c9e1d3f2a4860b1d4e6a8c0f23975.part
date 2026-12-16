@@ -1,0 +1,17 @@
+- BREAKING: check_W holds a makefile to what its reader models, and the write guard to
+  one definition. A recipe after a `;` on an annotated rule line, a
+  `.RECIPEPREFIX` assignment, an `include` named through a variable or wildcard
+  (check_P reports it too, as an error where it was a warning) and a
+  `WRITE_GUARD` definition inside an `if` block are errors naming their line.
+  Any eval call, target-specific variable assignment, double-colon rule or
+  target with two recipes is also an error. Pattern rules require a
+  `make_targets.pattern_rule_exempt` entry keyed by `makefile:target`, with a
+  nonblank `reason` and positive pinned `count`; stale counts are errors.
+  Blanket `define` refusal is pending because the template uses one.
+  The gate runner refuses when its makefile walk or grammar checks report any
+  diagnostic, including an unread include, before starting make.
+  `WRITE_GUARD` must be defined exactly once as `override WRITE_GUARD = ...` (or
+  `:=`): a plain or `?=` definition can be replaced by a value on make's
+  command line or under `make -e`. A project whose Makefile defines the guard
+  without `override` adds the word; one that needs an `include $(VAR)` names
+  the file literally.

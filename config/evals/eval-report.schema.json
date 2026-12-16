@@ -73,7 +73,8 @@
           "backend-absent",
           "cap-exceeded",
           "refused",
-          "incomplete"
+          "incomplete",
+          "case-unjudged"
         ]
       }
     },
@@ -139,7 +140,8 @@
                 "backend-absent",
                 "cap-exceeded",
                 "refused",
-                "incomplete"
+                "incomplete",
+                "case-unjudged"
               ]
             }
           },
@@ -163,14 +165,15 @@
                   "pattern": "^[a-z0-9][a-z0-9-]{0,63}(?!\\n)$"
                 },
                 "outcome": {
-                  "description": "pass/fail: scored; stale: the prompt changed since recording, not scored; error: the doer or backend raised; absent: the backend could not run here; not-run: skipped after an absent backend.",
+                  "description": "pass/fail: scored; stale: the prompt changed since recording, not scored; error: the doer or backend raised; absent: the backend could not run here; not-run: skipped after an absent backend; unjudged: reply contained a credential, never scored and fails the run.",
                   "enum": [
                     "pass",
                     "fail",
                     "stale",
                     "error",
                     "absent",
-                    "not-run"
+                    "not-run",
+                    "unjudged"
                   ]
                 },
                 "scorer": {
