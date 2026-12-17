@@ -837,6 +837,20 @@ A deeply nested model reply or an unreadable query, baseline or apply report
 raises `WalkRefused`, which that script reports at exit 2 (`USAGE`).
 The refusal names the input or tool and gives the repair or retry command.
 
+`scripts/tool_reports.py` checks decoded tool reports with the shared walk and
+raises `ToolReportUnreadable` past the limit.
+`scripts/bounded_match.py` checks decoded regex-child output in the parent and
+raises its existing JSON-parse refusal past the limit.
+`scripts/apply_refactor.py` checks decoded journal evidence and raises
+`JournalConflict` past the limit before validating recovery targets.
+`scripts/query_corpus.py` checks the decoded corpus and reports its existing
+nesting refusal at exit 2 (`USAGE`).
+The doc reviewer checks its decoded visibility corpus and model edit replies
+through `backend.util.check_json_depth`.
+Excessive corpus nesting withholds every finding as an unreadable corpus;
+excessive model-reply nesting declines the chunk with `None`, as unparseable JSON does.
+Both paths also catch decoder `RecursionError`.
+
 `scripts/jobs/declare_no_app.py` refuses a manifest edit it cannot decode,
 including excessive nesting and an app-object text match that is not JSON,
 through its existing `SettleError` at exit 1 (`FAILED`).
