@@ -1030,9 +1030,11 @@ version rather than a bare commit:
   `# ruff: noqa` comment must match the declared `rulesets.ruff.per_file_ignores`
   paths; comments are read with `tokenize`, leaving string contents alone.
 - BREAKING: JSON read through the configuration loader, playbook lock reader,
-  project audit and no-app migration, project identity, showcase JSON files
-  and practice-refactor model replies is refused past 100 nested objects or
-  arrays, with scalars at depth zero. The decoded value is checked iteratively;
+  project audit and no-app migration, project identity, showcase JSON files,
+  practice-refactor model replies, tool reports (`tool_reports.py`), regex-child
+  replies (`bounded_match.py`), refactor journals (`apply_refactor.py`), query
+  corpora (`query_corpus.py`), and doc-reviewer visibility corpora and model
+  replies is refused past 100 nested objects or arrays, with scalars at depth zero. The decoded value is checked iteratively;
   the refusal message matches the reader's decoder-recursion refusal on every
   supported Python version. Configuration copies and diagnostic rendering use
   the same limit for values built in code. Keep project JSON at or below this
