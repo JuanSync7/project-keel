@@ -1,0 +1,4 @@
+- Traceability tests share a plain requirement fixture builder, keeping the
+  unit suite independent of the Copier renderer module and the configured
+  ship set equal to the renderer modules.
+

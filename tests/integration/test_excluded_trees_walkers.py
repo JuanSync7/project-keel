@@ -823,7 +823,7 @@ _INVENTORY = {
         "snapshots a temporary generated project",
     ),
     "tests/integration/test_copier_generation.py": (
-        13,
+        12,
         "not-source",
         "lists generated destinations; the one glob of the checkout tests directory names the template-only meta-test modules; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",
     ),
@@ -1017,6 +1017,11 @@ _INVENTORY = {
         3,
         "not-source",
         "freezes and thaws a render cache directory",
+    ),
+    "tests/requirement_fixture.py": (
+        1,
+        "not-source",
+        "lists the specs of a scratch project to append one requirement",
     ),
     "tests/source_tree.py": (
         3,

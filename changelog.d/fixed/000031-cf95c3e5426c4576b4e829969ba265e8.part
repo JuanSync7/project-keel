@@ -1,0 +1,5 @@
+- Requirement field tests assert the parsed results so generated projects pass
+  the assertion-quality gate. Copier's unnamed-requirement fixture includes
+  Status, EARS and Rationale lines so it tests an uncovered unit (`fail`),
+  while a separate command test pins missing fields to `refused`. The audit's
+  pre-field-project arrival pin includes the three field vocabulary keys.

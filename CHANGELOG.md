@@ -960,6 +960,35 @@ version rather than a bare commit:
   instead of passing: run them under the project interpreter. A test of an optional
   surface skips only when its module is absent; a module that is there and fails to import
   now raises. `layers.backend.python` is a declared `KEYS` row, read through the loader.
+- BREAKING: every requirement in a spec now carries three field lines, and
+  `make trace` exits 2, naming the file, line, requirement and field, for one
+  that lacks any of them (requirement wording follows the owner's rule: EARS
+  sentence, status, rationale; the id and title are the heading, the criteria
+  stay `- AC-<n>:` lines, and the test link stays `@pytest.mark.req`). Below
+  each requirement heading in your `docs/specs/*.md`, add, at the left margin,
+  `- EARS: <sentence>`, `- Status: <word>` and `- Rationale: <text>`. The
+  sentence is one of config/project.json `traceability.ears_patterns`
+  (`The <system> shall <response>`, `When <trigger>, the <system> shall
+  <response>`, `While <state>, the <system> shall <response>`, `If
+  <condition>, then the <system> shall <response>` or `Where <feature>, the
+  <system> shall <response>`), the status is one of `traceability.statuses`
+  (`proposed`, `accepted`, `implemented`, `withdrawn`), and none has a
+  default. `copier update` adds the three keys to the `traceability` block (resolve
+  the hunk if you edited that block) and brings the shipped
+  `docs/specs/example-feature.md` if you did not edit it; a requirement of
+  your own is edited by hand. docs/specs/README.md gives the grammar.
+- BREAKING: a heading in a `kind: spec` document is an ATX heading only
+  (`## REQ-0001 Title`), and `make trace` exits 2, naming the file and line,
+  for a line of only `=` or only `-` (up to three spaces of indent) directly
+  under a text line, because a renderer reads it as a heading underline or as a
+  break and the gate cannot tell which. A heading written as text with `---`
+  or `===` under it, and a break glued to the line above it, are both refused.
+  Hand step: rewrite each underlined heading in your `docs/specs/*.md` as
+  `## Title` (`#` for a `===` underline), and put a blank line before a
+  `---` that is a break. A `kind` other than `spec` is not held to this. A
+  missing or mistyped `traceability.statuses`, `traceability.ears_patterns` or
+  `traceability.ears_modal` now exits 14 (a config fault, with the loader's
+  line) instead of 2. docs/specs/README.md gives the grammar.
 - check_M reads every spelling of a ruff ignore from the parsed `pyproject.toml`,
   not only the `[tool.ruff.lint.per-file-ignores]` table. A per-file ignore
   written as an inline table, a dotted key, `extend-per-file-ignores` or one of
@@ -1336,6 +1365,11 @@ version rather than a bare commit:
   errors and nonempty parents after failed child listings fail with the directory
   named. `wiki/llms.txt` and `wiki/llms-full.txt`, which the template never held,
   stay when the showcase is declined: run `git rm` on them.
+- Requirement field tests assert the parsed results so generated projects pass
+  the assertion-quality gate. Copier's unnamed-requirement fixture includes
+  Status, EARS and Rationale lines so it tests an uncovered unit (`fail`),
+  while a separate command test pins missing fields to `refused`. The audit's
+  pre-field-project arrival pin includes the three field vocabulary keys.
 - **The gate runner sees a mode change of a path git calls clean.** A tracked
   file going from 0644 to 0600, or an executable bit under
   `core.filemode=false`, left the tree snapshot equal, so a gate that did it
@@ -1351,6 +1385,10 @@ version rather than a bare commit:
   tests use temporary manifests with explicit Python floors, independent of Copier answers;
   the OpenAPI guide states the nonzero statuses when FastAPI is absent.
 - The doc reviewer sends the model only the style guide's own corpus nodes as its rules. A node counts only when its path, as the corpus stores it, is exactly `docs/guides/doc-style.md` (a `..`, a leading `./` or a backslash in a POSIX file name is another file); before, a hit whose path merely ended in `doc-style.md` passed, and when no hit came from the guide every hit became a rule, so an unrelated or planted document was the authority the model applied. A retrieval with hits but none from the guide now raises `RulesRefused`, in a dry run and an execute run alike, before the baseline gate and any model call.
+- Traceability tests share a plain requirement fixture builder, keeping the
+  unit suite independent of the Copier renderer module and the configured
+  ship set equal to the renderer modules.
+
 - `scripts/jobs/finish_update.py`, the command a refused update names, takes its
   template from the `_src_path` HEAD's `.copier-answers.yml` records and runs
   that checkout's migrations; editing the answers file in the work tree no longer

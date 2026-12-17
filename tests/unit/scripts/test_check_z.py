@@ -567,3 +567,10 @@ def test_generated_work_grammar_is_guarded(monkeypatch, key, marker, fault):
         policy, faults = cs.work_naming_policy({"work_naming": _BLOCK})
     assert policy is None and len(faults) == 1
     assert "work_naming." + key in faults[0] and "secret" not in faults[0]
+
+
+def test_a_table_under_an_empty_heading_has_no_campaign_scope():
+    # An empty ATX heading (`##` alone) is a heading: it ends the section of
+    # the campaign above it, so the table below it has no scope.
+    plan = "## CMP-1\n\n##\n\n| Slice |\n|---|\n| CMP-1.S1 |\n"
+    assert cs.parse_plan(plan, _BLOCK, "demo")["tables"][0]["scope"] is None

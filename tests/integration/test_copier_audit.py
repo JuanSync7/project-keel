@@ -1035,12 +1035,14 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     KEEL-VOCAB-1, and the
     `audit_project` and `reference_fragments` blocks a generated project
     carries so its config loader stays silent, and the `packaged_child_env`
-    block of the packaged copy of the child-environment helper, and the
-    `e2e.apps` key of the `e2e` block, `{}` for no declared app, arrive too. The audit
-    reports exactly those keys and the newer
-    `make_targets.pattern_rule_exempt` declaration as arrivals and the list as
-    changed, owes no X error, and a real update leaves the run date block as the
-    template ships it with its variable on the allowlist."""
+    block of the packaged copy of the child-environment helper,
+    `traceability.statuses`, `traceability.ears_modal` and
+    `traceability.ears_patterns`, the requirement field vocabularies the
+    trace command reads, and the `e2e.apps` key of the `e2e` block, `{}` for
+    no declared app, arrive too. The audit reports exactly those keys and the
+    newer `make_targets.pattern_rule_exempt` declaration as arrivals and the
+    list as changed, owes no X error, and a real update leaves the run date
+    block as the template ships it with its variable on the allowlist."""
     project, env = pre_c5_2
     dest = tmp_path / "dest"
     _git(tmp_path, "clone", "-q", "--no-hardlinks", str(project), str(dest), env=env)
@@ -1118,6 +1120,9 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "tests",
         "tool_spec",
         "toolchain",
+        "traceability.statuses",
+        "traceability.ears_modal",
+        "traceability.ears_patterns",
         "transports.extras",
         "transports.grpc",
         "transports.serve",

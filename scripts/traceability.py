@@ -13,7 +13,7 @@ import keyword
 import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import changed_cache
 import check_structure as cs
@@ -24,6 +24,7 @@ __all__ = [
     "BLOCK",
     "EMPTY_KEY",
     "FAMILIES",
+    "FIELD_LABELS",
     "FINDING_KINDS",
     "GAPS_KEY",
     "MANIFEST",
@@ -34,6 +35,7 @@ __all__ = [
     "Bounds",
     "Catalogue",
     "Citation",
+    "EarsPattern",
     "Judgement",
     "Policy",
     "Prefix",
@@ -42,11 +44,14 @@ __all__ = [
     "TraceId",
     "Unit",
     "build_matrix",
+    "check_fields",
+    "ears_pattern",
     "id_shaped",
     "is_prefix_shape",
     "judge",
     "load_policy",
     "parse_criterion_line",
+    "parse_field_line",
     "parse_id",
     "parse_listed_id",
     "read_bounds",
@@ -85,6 +90,13 @@ RESULTS = ("pass", "fail", "incomplete", "refused")
 _STOPPED = ("incomplete", "refused")
 
 AC_SEP = "#AC-"
+# The labels of the three field lines a requirement carries below its heading,
+# written `- <label>: <text>` like a criterion. The words each may hold are
+# config: `traceability.statuses`, `.ears_patterns` and `.ears_modal`.
+FIELD_EARS = "EARS"
+FIELD_STATUS = "Status"
+FIELD_RATIONALE = "Rationale"
+FIELD_LABELS = (FIELD_EARS, FIELD_STATUS, FIELD_RATIONALE)
 _CRITERION_WORD = "AC-"
 _LIST_MARKERS = ("-", "*", "+")
 _ORDERED_ENDS = (".", ")")
@@ -93,8 +105,8 @@ _BLANKS = " \t"
 _WRAPPERS = "*_`~[]()<>\"'"
 # The punctuation a sentence puts after a word.
 _CLOSERS = ".,:;!?"
-# The deepest indentation at which CommonMark still reads `#` as a heading.
-_HEADING_INDENT_MAX = 3
+# The optional closing run of `#` marks of an ATX heading is not its text.
+_CLOSING_HASHES = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
 
 _BLOCK_KEYS = (
     "id_prefixes",
@@ -105,7 +117,11 @@ _BLOCK_KEYS = (
     "no_requirements",
     "matrix_path",
     "matrix_schema",
+    "statuses",
+    "ears_patterns",
+    "ears_modal",
 )
+_EARS_KEYS = ("pattern", "opener", "separator")
 _ROW_KEYS = ("prefix", "family", "digits", "source")
 _PATH_KEYS = ("specs_root", "tests_root", "matrix_path", "matrix_schema")
 # How much of a spec's or config's own text an error message quotes.
@@ -131,6 +147,17 @@ class Prefix:
 
 
 @dataclass(frozen=True)
+class EarsPattern:
+    """One `traceability.ears_patterns` row: the pattern's name, the word a
+    sentence of it opens with, and what joins its condition to its response
+    (None when the sentence has no condition)."""
+
+    name: str
+    opener: str
+    separator: str | None
+
+
+@dataclass(frozen=True)
 class Policy:
     """The `traceability` block, validated."""
 
@@ -142,6 +169,9 @@ class Policy:
     no_requirements: str | None
     matrix_path: str
     matrix_schema: str
+    statuses: tuple[str, ...]
+    ears: tuple[EarsPattern, ...]
+    modal: str
 
 
 @dataclass(frozen=True)
@@ -162,6 +192,7 @@ class Requirement:
     id: str
     where: str
     criteria: Mapping[int, str]
+    fields: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -374,6 +405,22 @@ def parse_criterion_line(line: str) -> int | None:
     return criterion
 
 
+def parse_field_line(line: str) -> tuple[str, str] | None:
+    """(label, text) when *line* is a field line `- <label>: <text>` at the
+    left margin for one of FIELD_LABELS, else None. A label with no text after
+    `: ` raises TraceError rather than leaving a field the gate never saw."""
+    for label in FIELD_LABELS:
+        opener = "- %s:" % label
+        if line.startswith(opener):
+            text = line[len(opener) :]
+            if not text.startswith(" ") or not text.strip():
+                raise TraceError(
+                    "the %s line has no text after `%s `" % (label, opener)
+                )
+            return label, text.strip()
+    return None
+
+
 # ------------------------------------------------------------------ the policy
 
 
@@ -413,12 +460,12 @@ def _prefix_row(row: object, index: int) -> Prefix:
     name = "id_prefixes[%d]" % index
     if not isinstance(row, dict):
         raise TraceError("%s must be an object" % _key(name))
-    for field in _ROW_KEYS:
-        if field not in row:
-            raise TraceError("%s is missing `%s`" % (_key(name), field))
-    for field in sorted(row):
-        if field not in _ROW_KEYS:
-            raise TraceError("%s has an unknown key `%s`" % (_key(name), field))
+    for item in _ROW_KEYS:
+        if item not in row:
+            raise TraceError("%s is missing `%s`" % (_key(name), item))
+    for item in sorted(row):
+        if item not in _ROW_KEYS:
+            raise TraceError("%s has an unknown key `%s`" % (_key(name), item))
     if not is_prefix_shape(row["prefix"]):
         raise TraceError(
             "%s `prefix` must be upper-case words each ending in a dash" % _key(name)
@@ -431,6 +478,43 @@ def _prefix_row(row: object, index: int) -> Prefix:
     if row["source"] not in SOURCES:
         raise TraceError("%s `source` must be one of %s" % (_key(name), SOURCES))
     return Prefix(row["prefix"], row["family"], digits, row["source"])
+
+
+def _word(value: object, name: str) -> str:
+    """A single word: text with no whitespace in it."""
+    if not isinstance(value, str) or not value or value.split() != [value]:
+        raise TraceError("%s must be one word with no whitespace" % _key(name))
+    return value
+
+
+def _word_list(value: object, name: str) -> tuple[str, ...]:
+    if not isinstance(value, list) or not value:
+        raise TraceError("%s must be a non-empty list of words" % _key(name))
+    words = tuple(_word(item, name) for item in value)
+    if len(set(words)) != len(words):
+        raise TraceError("%s lists a word twice" % _key(name))
+    return words
+
+
+def _ears_row(row: object, index: int) -> EarsPattern:
+    name = "ears_patterns[%d]" % index
+    if not isinstance(row, dict):
+        raise TraceError("%s must be an object" % _key(name))
+    for item in _EARS_KEYS:
+        if item not in row:
+            raise TraceError("%s is missing `%s`" % (_key(name), item))
+    for item in sorted(row):
+        if item not in _EARS_KEYS:
+            raise TraceError("%s has an unknown key `%s`" % (_key(name), item))
+    pattern = row["pattern"]
+    if not isinstance(pattern, str) or not pattern.strip():
+        raise TraceError("%s `pattern` must be a name" % _key(name))
+    separator = row["separator"]
+    if separator is not None and (
+        not isinstance(separator, str) or not separator.strip()
+    ):
+        raise TraceError("%s `separator` must be null or text" % _key(name))
+    return EarsPattern(pattern, _word(row["opener"], name + ".opener"), separator)
 
 
 def load_policy(manifest: object) -> Policy:
@@ -476,6 +560,12 @@ def load_policy(manifest: object) -> Policy:
             "%s must be null, or the reason this project has no requirement yet"
             % _key("no_requirements")
         )
+    ears_rows = block["ears_patterns"]
+    if not isinstance(ears_rows, list) or not ears_rows:
+        raise TraceError("%s must be a non-empty list of rows" % _key("ears_patterns"))
+    ears = tuple(_ears_row(row, i) for i, row in enumerate(ears_rows))
+    if len({p.name for p in ears}) != len(ears):
+        raise TraceError("%s lists a pattern twice" % _key("ears_patterns"))
     return Policy(
         prefixes=prefixes,
         specs_root=paths["specs_root"],
@@ -485,6 +575,9 @@ def load_policy(manifest: object) -> Policy:
         no_requirements=empty,
         matrix_path=paths["matrix_path"],
         matrix_schema=paths["matrix_schema"],
+        statuses=_word_list(block["statuses"], "statuses"),
+        ears=ears,
+        modal=_word(block["ears_modal"], "ears_modal"),
     )
 
 
@@ -552,33 +645,60 @@ def _read(root: str, rel: str) -> str:
         raise TraceError("%s cannot be read (%s)" % (rel, type(exc).__name__)) from None
 
 
-def _heading(lines: Sequence[str], index: int) -> tuple[int, str, bool] | None:
-    """(level, text, plain) when `lines[index]` is a Markdown heading, else
-    None. *plain* is true for the one form that defines a requirement: `#`
-    marks at the left margin. It is false for a heading indented by up to
-    three spaces and for a setext heading (a text line with a line of `=` or
-    `-` under it), which a renderer shows as headings just the same."""
-    line = lines[index]
-    plain = cs._ATX_HEADING.fullmatch(line)
-    if plain is not None:
-        return len(line) - len(line.lstrip("#")), plain.group(1), True
-    inner = line.lstrip(" ")
-    indent = len(line) - len(inner)
-    if 0 < indent <= _HEADING_INDENT_MAX:
-        indented = cs._ATX_HEADING.fullmatch(inner)
-        if indented is not None:
-            return len(inner) - len(inner.lstrip("#")), indented.group(1), False
-    below = lines[index + 1] if index + 1 < len(lines) else ""
-    # A list item with a rule under it stays a list item, so a criterion line
-    # is never mistaken for a heading's text.
+# A line of only `=` or only `-` (0 to 3 spaces of indent, trailing blanks)
+# right under a text line is a setext underline to one renderer and a break or
+# plain text to another, and the gate cannot tell which block holds the line
+# above it. A spec heading is ATX only, so such a line is refused, not read.
+# A table delimiter holds `|` or `:`, a break of `*` or `_` holds neither
+# character, and a break under a blank line has no text line above it: none of
+# them matches.
+_UNDERLINE_LOOKALIKE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
+# Four columns of indent make a line indented code, which is no ATX heading.
+_CODE_INDENT = 4
+
+
+def _headings(lines: Sequence[str], start: int) -> dict[int, tuple[int, str, bool]]:
+    """Index -> (level, text, plain) for each ATX heading in `lines[start:]`.
+    *plain* is true for the one form that defines a requirement: `#` marks at
+    the left margin. It is false for a heading indented by up to three spaces,
+    which a renderer shows as a heading just the same.
+
+    An ATX heading is 1 to 6 `#` marks, 0 to 3 spaces of indent, then a space,
+    a tab or the end of the line, so `##` alone is an empty heading; a closing
+    run of `#` is not its text. A heading inside a quote or a list item is not
+    read, and a fence is already blank in *lines*. Setext headings are not
+    read: `_refuse_an_underline` refuses the lines that would make one."""
+    found: dict[int, tuple[int, str, bool]] = {}
+    for index in range(start, len(lines)):
+        line = lines[index].expandtabs(_CODE_INDENT)
+        atx = cs._ATX_HEADING_ANY.fullmatch(line)
+        if atx is None:
+            continue
+        text = line.lstrip(" ")
+        title = _CLOSING_HASHES.sub("", atx.group(1) or "")
+        found[index] = (
+            len(text) - len(text.lstrip("#")),
+            title,
+            len(line) == len(text),
+        )
+    return found
+
+
+def _refuse_an_underline(lines: Sequence[str], index: int, start: int) -> None:
+    """Raise TraceError when `lines[index]` could underline the non-blank line
+    above it, which must itself be a body line (at or after *start*), so the
+    frontmatter's closing rule is not one."""
     if (
-        line.strip()
-        and below.strip()
-        and cs._SETEXT_UNDERLINE.fullmatch(below)
-        and _list_item(line) is None
+        index > start
+        and lines[index - 1].strip()
+        and _UNDERLINE_LOOKALIKE.fullmatch(lines[index]) is not None
     ):
-        return (1 if "=" in below else 2), line.strip(), False
-    return None
+        raise TraceError(
+            "a line of only `=` or `-` directly under text is read as a heading "
+            "underline or as a break, depending on the renderer; write the "
+            "heading as an ATX heading (## Title), or put a blank line before a "
+            "thematic break"
+        )
 
 
 def _names_requirement(word: str, prefixes: Sequence[Prefix]) -> bool:
@@ -595,7 +715,7 @@ def _refuse_a_heading_that_hides_an_id(
     text: str, *, plain: bool, prefixes: Sequence[Prefix]
 ) -> None:
     """Raise TraceError for a heading that is not a definition yet reads like
-    one to its author: an id-shaped first word on an indented or setext
+    one to its author: an id-shaped first word on an indented
     heading, an id wrapped in Markdown as the first word, or a requirement id
     that is not the first word. Each would otherwise define nothing, silently."""
     words = text.split()
@@ -606,8 +726,8 @@ def _refuse_a_heading_that_hides_an_id(
     if id_shaped(first, prefixes) or id_shaped(_bare(first), prefixes):
         if not plain:
             raise TraceError(
-                "heading id %s sits on an indented or underlined heading; a "
-                "requirement is defined by `#` marks at the left margin" % shown
+                "heading id %s sits on an indented heading; a requirement is "
+                "defined by `#` marks at the left margin" % shown
             )
         raise TraceError(
             "heading id %s is wrapped in Markdown; write the id bare as the "
@@ -624,8 +744,16 @@ def _refuse_a_heading_that_hides_an_id(
 
 
 def _spec_requirements(
-    rel: str, text: str, policy: Policy, found: dict[str, Requirement]
+    rel: str,
+    text: str,
+    policy: Policy,
+    found: dict[str, Requirement],
+    *,
+    grammar: bool,
 ) -> None:
+    """Read one document's requirements into *found*. *grammar* is true for a
+    `kind: spec` document, which is held to the heading grammar; any other
+    kind only has its definitions counted."""
     lines, open_fence = cs._fence_scan(text)
     if open_fence:
         # Every line after it is blanked as code, so a requirement written
@@ -635,16 +763,31 @@ def _spec_requirements(
             "is read as code" % (rel, open_fence)
         )
     body_starts = cs._frontmatter_end(text.split("\n"))
+    headings = _headings(lines, body_starts)
     open_req: str | None = None
     open_level = 0
     criteria: dict[str, dict[int, str]] = {}
+    texts: dict[str, dict[str, str]] = {}
     for number, line in enumerate(lines, 1):
         if number <= body_starts:
             continue
         where = "%s:%d" % (rel, number)
-        heading = _heading(lines, number - 1)
+        heading = headings.get(number - 1)
         try:
+            if grammar:
+                _refuse_an_underline(lines, number - 1, body_starts)
             if heading is None:
+                # Outside a requirement a field-like line is an ordinary list
+                # item, so it is not even parsed: an empty one defines nothing.
+                labelled = parse_field_line(line) if open_req is not None else None
+                if labelled is not None:
+                    if labelled[0] in texts[open_req]:
+                        raise TraceError(
+                            "the %s line of %s is defined twice"
+                            % (labelled[0], open_req)
+                        )
+                    texts[open_req][labelled[0]] = labelled[1]
+                    continue
                 criterion = parse_criterion_line(line)
                 if criterion is None:
                     continue
@@ -662,7 +805,9 @@ def _spec_requirements(
                 _refuse_a_heading_that_hides_an_id(
                     title, plain=plain, prefixes=policy.prefixes
                 )
-                if plain and open_req is not None and level <= open_level:
+                # Any heading form _heading reads closes a section the same
+                # way, so a field or criterion below it is not credited above.
+                if open_req is not None and level <= open_level:
                     open_req = None
                 continue
             if open_req is not None and level <= open_level:
@@ -694,7 +839,10 @@ def _spec_requirements(
             raise TraceError("%s: %s" % (where, exc)) from None
         open_req, open_level = parsed.req, level
         criteria[open_req] = {}
-        found[open_req] = Requirement(open_req, where, criteria[open_req])
+        texts[open_req] = {}
+        found[open_req] = Requirement(
+            open_req, where, criteria[open_req], texts[open_req]
+        )
 
 
 def read_specs(root: str, policy: Policy) -> Catalogue:
@@ -714,12 +862,12 @@ def read_specs(root: str, policy: Policy) -> Catalogue:
         if front is None:
             raise TraceError("%s has a missing or unterminated frontmatter block" % rel)
         if front.get("kind") == _SPEC_KIND:
-            _spec_requirements(rel, text, policy, found)
+            _spec_requirements(rel, text, policy, found, grammar=True)
             continue
         kind = ascii(str(front.get("kind"))[:_SHOWN_MAX])
         unread: dict[str, Requirement] = {}
         try:
-            _spec_requirements(rel, text, policy, unread)
+            _spec_requirements(rel, text, policy, unread, grammar=False)
         except TraceError as exc:
             raise TraceError(
                 "%s; this document's frontmatter says kind %s, and only `kind: "
@@ -921,6 +1069,117 @@ def judge(
     )
 
 
+def _lead(separator: str | None) -> str:
+    """The punctuation a separator opens with (`,` of `, the `): where a
+    condition's clauses are cut, so a clause opening with another pattern's
+    opener is found."""
+    text = (separator or "").strip()
+    end = 0
+    while end < len(text) and not text[end].isalnum():
+        end += 1
+    return text[:end]
+
+
+def ears_pattern(sentence: str, policy: Policy) -> str | None:
+    """The name of the first `traceability.ears_patterns` row *sentence*
+    matches, else None. A sentence matches a row when it opens with the row's
+    opener and a space; when the row has a separator, a condition then sits
+    before the first separator that leaves a response, and the rest reads
+    `<system> <modal> <response>` with each part non-blank. A condition that
+    opens with the opener of a row that has a separator, or holds a clause
+    after a separator's punctuation that does, combines two patterns and
+    matches none."""
+
+    def clause(text: str) -> bool:
+        system, found, response = text.partition(" %s " % policy.modal)
+        return bool(found) and bool(system.strip()) and bool(response.strip())
+
+    openers = tuple(r.opener.casefold() + " " for r in policy.ears if r.separator)
+    leads = tuple(_lead(r.separator) for r in policy.ears if r.separator)
+
+    def combined(condition: str) -> bool:
+        """True when *condition* itself opens with, or after a separator's
+        punctuation holds, another conditional row's opener."""
+        parts = [condition]
+        for lead in {lead for lead in leads if lead}:
+            parts = [piece for part in parts for piece in part.split(lead)]
+        return any(p.strip().casefold().startswith(openers) for p in parts)
+
+    for row in policy.ears:
+        head = row.opener + " "
+        if not sentence.startswith(head):
+            continue
+        rest = sentence[len(head) :]
+        if row.separator is None:
+            if clause(rest):
+                return row.name
+            continue
+        at = rest.find(row.separator)
+        while at >= 0:
+            if (
+                rest[:at].strip()
+                and not combined(rest[:at])
+                and clause(rest[at + len(row.separator) :])
+            ):
+                return row.name
+            at = rest.find(row.separator, at + 1)
+    return None
+
+
+def _form(row: EarsPattern, modal: str) -> str:
+    """How a row's sentences are written, for a message that says what to write."""
+    if row.separator is None:
+        return "%s <system> %s <response>" % (row.opener, modal)
+    return "%s <condition>%s<system> %s <response>" % (row.opener, row.separator, modal)
+
+
+def _field_faults(req: Requirement, policy: Policy) -> list[str]:
+    faults = []
+    forms = "; ".join(
+        "%s: `%s`" % (row.name, _form(row, policy.modal)) for row in policy.ears
+    )
+    for label in FIELD_LABELS:
+        text = req.fields.get(label)
+        if text is None:
+            hint = {
+                FIELD_EARS: "one of %s" % forms,
+                FIELD_STATUS: "one of %s" % ", ".join(policy.statuses),
+                FIELD_RATIONALE: "why the requirement exists",
+            }[label]
+            faults.append(
+                "has no `- %s: <text>` line; add one at the left margin below the heading, written as %s"
+                % (label, hint)
+            )
+        elif label == FIELD_STATUS and text not in policy.statuses:
+            faults.append(
+                "has `- Status: %s` outside the vocabulary; write one of %s"
+                % (ascii(text[:_SHOWN_MAX]), ", ".join(policy.statuses))
+            )
+        elif label == FIELD_EARS and ears_pattern(text, policy) is None:
+            faults.append(
+                "has an `- EARS:` sentence that matches no pattern; write one of %s"
+                % forms
+            )
+    return faults
+
+
+def check_fields(catalogue: Catalogue, policy: Policy) -> None:
+    """Raise TraceError naming each requirement that lacks its EARS sentence,
+    its status or its rationale, whose status is outside
+    `traceability.statuses`, or whose sentence matches no
+    `traceability.ears_patterns` row. Each fault says which requirement, which
+    field and what to write; no field has a default."""
+    lines = []
+    for req_id in sorted(catalogue.requirements):
+        req = catalogue.requirements[req_id]
+        lines.extend(
+            "%s: %s %s" % (req.where, req_id, fault)
+            for fault in _field_faults(req, policy)
+        )
+    if lines:
+        raise TraceError("; ".join(lines))
+
+
 def trace_tree(
     root: str, policy: Policy, rule: Sequence[Sequence[str]]
 ) -> tuple[Catalogue, Judgement]:
@@ -928,6 +1187,7 @@ def trace_tree(
     composition the command and the gate test both run, so neither can judge
     a different tree from the other."""
     catalogue = read_specs(root, policy)
+    check_fields(catalogue, policy)
     citations, findings = scan_tests(root, policy, rule)
     return catalogue, judge(catalogue, citations, policy, findings)
 
