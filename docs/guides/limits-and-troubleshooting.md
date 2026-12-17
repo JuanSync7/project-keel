@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-16
+updated: 2026-12-17
 visibility: internal
 canonical: true
 ---
@@ -809,8 +809,16 @@ Three more codes come from the tools around these scripts:
 
 ## Direct decoder refusals
 
+keel's own limit is 100 nested objects or arrays, with a scalar at depth zero,
+so the refusal is the same on every Python release (the decoder's own recursion
+depth is not: 2000 nested arrays raise on 3.11 and parse on 3.14). A walk of the
+decoded value, run right after `json.loads`, enforces it without recursion.
+Scripts read the limit as `scripts/config_loader.py` `JSON_MAX_DEPTH`; `src/`
+and agent code read it as `backend.util.JSON_MAX_DEPTH`, and a unit test holds the
+two equal. The decoder's `RecursionError` is still caught beside the limit.
+
 The backend identity reader raises `backend.shared.IdentityUnreadable` when
-config/project.json is nested beyond the decoder's limit, is not an object,
+config/project.json is nested beyond 100 containers, is not an object,
 or gives `name` a non-string value.
 The showcase reader raises `config_loader.ConfigUnreadable` for excessive nesting in its
 manifest, corpus or practices file.
@@ -832,7 +840,7 @@ The refusal names the input or tool and gives the repair or retry command.
 `scripts/jobs/declare_no_app.py` refuses a manifest edit it cannot decode,
 including excessive nesting and an app-object text match that is not JSON,
 through its existing `SettleError` at exit 1 (`FAILED`).
-A committed manifest nested beyond the decoder's limit raises `GitError`,
+A committed manifest nested beyond 100 containers raises `GitError`,
 which the job reports at exit 2 (`USAGE`).
 `scripts/audit_project.py` reports excessive YAML or JSON nesting through its
 existing `AuditError` or destination refusal at exit 2 (`USAGE`).
@@ -869,16 +877,18 @@ line quoted here is not one the loader writes.
   before any goal runs. Add each key a line names; settings.md gives its type
   and shipped value.
 
-`read` refuses a file nested beyond the JSON decoder's recursion limit as
+`read` refuses a file nested beyond `JSON_MAX_DEPTH` (100 containers) as
 `ConfigUnreadable`, naming the file without the configured value or the
-RecursionError's text. `resolve` refuses an accepted configured value whose
-copy raises RecursionError as `WrongValue`, naming the source and key before
-the entry point exits CONFIG. A default's copy remains unguarded because the
-default is code, so a default nested too deeply still raises RecursionError.
-These limits follow the interpreter's recursion budget, not a configured depth.
+RecursionError's text. `resolve` refuses an accepted configured value nested
+past that depth, or whose copy raises RecursionError, as `WrongValue`, naming
+the source and key before the entry point exits CONFIG. A default's copy remains
+unguarded by the `WrongValue` path because the default is code, so a default
+nested too deeply still raises RecursionError. The limit is one named constant,
+not an interpreter's recursion budget.
 
-`shown` and `quoted` return `<hidden: nested too deep to show>` when canonical
-JSON or Python's `repr`, respectively, raises RecursionError. `quoted` puts
+`shown` and `quoted` return `<hidden: nested too deep to show>` for a value
+nested past `JSON_MAX_DEPTH`, or when canonical JSON or Python's `repr`,
+respectively, raises RecursionError. `quoted` puts
 single quotes around that marker for a string. The iterative `@` check runs
 first, so a value holding an `@` still shows `<hidden: it holds an @>`.
 Refused and repeated members are deduplicated by canonical JSON when it
