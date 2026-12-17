@@ -190,6 +190,7 @@ def settle(text, markers, targets):
     SettleError unless the result parses to exactly that manifest."""
     try:
         manifest = json.loads(text)
+        config_loader.check_json_depth(manifest)
     except (ValueError, RecursionError) as e:
         raise SettleError(
             "config/project.json cannot be decoded; repair its JSON and nesting"
@@ -214,9 +215,12 @@ def settle(text, markers, targets):
     out = text
     if app is not None:
         try:
-            spans = [
-                m.span(1) for m in _APP.finditer(out) if json.loads(m.group(1)) == app
-            ]
+            spans = []
+            for match in _APP.finditer(out):
+                candidate = json.loads(match.group(1))
+                config_loader.check_json_depth(candidate)
+                if candidate == app:
+                    spans.append(match.span(1))
         except (ValueError, RecursionError) as e:
             raise SettleError(
                 "config/project.json app objects cannot be decoded; repair layers.app by hand"
@@ -229,6 +233,7 @@ def settle(text, markers, targets):
         out = _insert(out, key, new)
     try:
         result = json.loads(out)
+        config_loader.check_json_depth(result)
     except (ValueError, RecursionError) as e:
         raise SettleError(
             "config/project.json edit cannot be decoded; repair the manifest by hand"
@@ -269,7 +274,9 @@ def head_manifest(root):
         return None
     blob = _git(root, "cat-file", "blob", "HEAD:config/project.json")
     try:
-        return json.loads(blob.decode("utf-8"))
+        manifest = json.loads(blob.decode("utf-8"))
+        config_loader.check_json_depth(manifest)
+        return manifest
     except RecursionError as e:
         raise GitError(
             "HEAD:config/project.json is nested too deeply; repair the committed manifest"

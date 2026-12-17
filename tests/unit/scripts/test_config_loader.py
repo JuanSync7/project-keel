@@ -1241,20 +1241,8 @@ def _deep(value, depth):
 
 @pytest.fixture
 def rendering_depth():
-    # Measure from the test's call stack, because fixture setup has a different
-    # recursion budget from the renderer the test calls afterwards.
-    return _first_unrenderable_depth
-
-
-def _first_unrenderable_depth():
-    value = "leaf"
-    for depth in range(sys.getrecursionlimit() + 1):
-        try:
-            json.dumps(value, sort_keys=True)
-        except RecursionError:
-            return depth
-        value = [value]
-    pytest.fail("json.dumps accepted nesting past the interpreter recursion limit")
+    # Direct callers can supply values built in code without going through read.
+    return lambda: config_loader.JSON_MAX_DEPTH + 1
 
 
 def test_shown_hides_a_value_too_deep_for_canonical_json(rendering_depth):
@@ -1273,12 +1261,6 @@ def test_shown_rendering_failure_never_echoes_the_exception(monkeypatch):
 
 def test_quoted_hides_a_value_too_deep_for_repr(rendering_depth):
     value = _deep("leaf", rendering_depth())
-    while True:
-        try:
-            repr(value)
-        except RecursionError:  # noqa: DROP001 -- the probe found repr's limit
-            break
-        value = [value]
     assert config_loader.quoted(value) == "<hidden: nested too deep to show>"
 
 
@@ -1735,9 +1717,9 @@ _CONFLICT = "{\n%s ours\n}\n%s\n}\n%s theirs\n" % ("<" * 7, "=" * 7, ">" * 7)
         (_CONFLICT, ConfigUnreadable),
         (
             '{"nested":'
-            + "[" * sys.getrecursionlimit()
+            + "[" * config_loader.JSON_MAX_DEPTH
             + "0"
-            + "]" * sys.getrecursionlimit()
+            + "]" * config_loader.JSON_MAX_DEPTH
             + "}",
             ConfigUnreadable,
         ),
@@ -2053,3 +2035,43 @@ def test_generic_environment_exception_accepts_counted_sites():
         environ={},
         stream=io.StringIO(),
     ) == {("config_reads", "generic"): value}
+
+
+@pytest.mark.parametrize("shape", ["list", "object", "mixed"])
+@pytest.mark.parametrize("extra", [0, 1])
+def test_read_nesting_boundary(tmp_path, shape, extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    text = "0"
+    for level in range(depth - 1):
+        if shape == "object" or (shape == "mixed" and level % 2):
+            text = '{"branch":' + text + "}"
+        else:
+            text = "[" + text + "]"
+    text = '{"nested":' + text + "}"
+    (tmp_path / "c.json").write_text(text, encoding="utf-8")
+    if extra:
+        with pytest.raises(ConfigUnreadable) as caught:
+            config_loader.read(str(tmp_path), "c.json")
+        assert caught.value.lines == ["c.json cannot be read as JSON (nested too deep)"]
+    else:
+        assert config_loader.read(str(tmp_path), "c.json") == json.loads(text)
+
+
+@pytest.mark.parametrize("renderer", ["shown", "quoted"])
+def test_rendering_accepts_the_nesting_boundary(renderer):
+    value = _deep("leaf", config_loader.JSON_MAX_DEPTH)
+    expected = json.dumps(value, sort_keys=True) if renderer == "shown" else repr(value)
+    assert getattr(config_loader, renderer)(value) == expected
+
+
+def test_copy_accepts_the_nesting_boundary():
+    value = {"leaf": _deep("leaf", config_loader.JSON_MAX_DEPTH - 1)}
+    result = resolve(
+        {"nested": value},
+        (_key(("nested",), "object"),),
+        _WHERE,
+        environ={},
+        stream=io.StringIO(),
+    )
+    assert result[("nested",)] == value
+    assert result[("nested",)] is not value

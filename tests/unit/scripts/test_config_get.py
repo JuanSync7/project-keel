@@ -151,44 +151,10 @@ def test_recursive_config_is_config_naming_the_file_without_output(
     monkeypatch.setattr(loader, "KEYS", (row,))
     root = _project(tmp_path, None)
     target = root / relpath
-    if fault == "decoder":
-        depth = sys.getrecursionlimit() + 1
-    else:
-        value: object = "leaf"
-        depth = 0
-        while depth <= sys.getrecursionlimit():
-            try:
-                json.dumps(value, sort_keys=True)
-            except RecursionError:  # noqa: DROP001 -- the probe found JSON's limit
-                break
-            value = [value]
-            depth += 1
-        else:
-            pytest.fail("json.dumps accepted nesting past the recursion limit")
-    # Work down from the rendering boundary to find a value the decoder accepts
-    # but resolve cannot use; decoder and copying limits differ by runtime.
-    for nesting in range(depth, 0, -1):
-        member = "[" * nesting + '"private-probe"' + "]" * nesting
-        body = '{"leaf":' + member + "}" if fault == "copy" else "[" + member + "]"
-        target.write_text('{"nested":' + body + "}", encoding="utf-8")
-        if fault == "decoder":
-            break
-        try:
-            loaded = loader.read(str(root), relpath)
-        except loader.ConfigUnreadable as exc:
-            # Too deep to decode: the refusal still names the file and never
-            # the value, then the loop tries a shallower nesting.
-            assert exc.path == relpath and "private-probe" not in str(exc), exc
-            continue
-        try:
-            loader.resolve(loaded, (row,), relpath, environ={}, stream=io.StringIO())
-        except RecursionError:  # noqa: DROP001 -- the base's resolution crash is the fixture
-            break
-        except loader.ConfigError as exc:
-            if fault == "copy" or "<hidden: nested too deep to show>" in str(exc):
-                break
-    else:
-        pytest.skip("no nesting decodes but fails resolution on this runtime")
+    depth = loader.JSON_MAX_DEPTH + 1
+    member = "[" * (depth - 2) + '"private-probe"' + "]" * (depth - 2)
+    body = '{"leaf":' + member + "}" if fault == "copy" else "[" + member + "]"
+    target.write_text('{"nested":' + body + "}", encoding="utf-8")
     code, out, err = _run(root, "nested")
     assert (code, out) == (ExitCode.CONFIG, ""), err
     assert relpath in err and "nested" in err, err
@@ -233,3 +199,26 @@ def test_keel_s_own_config_answers_every_non_secret_row(monkeypatch):
         code, out, err = _run(_ROOT, key)
         assert code == ExitCode.OK, (key, err)
         assert out.endswith("\n") and out.count("\n") == 1, (key, out)
+
+
+@pytest.mark.parametrize("relpath", ["config/project.json", "config/practices.json"])
+def test_config_get_accepts_the_nesting_boundary(tmp_path, monkeypatch, relpath):
+    loader = config_get.config_loader
+    row = loader.Key(
+        ("nested",),
+        "object",
+        loader.NONE,
+        secret=False,
+        meaning="nesting boundary",
+        env=None,
+        file=relpath,
+        accepts=None,
+    )
+    monkeypatch.setattr(loader, "KEYS", (row,))
+    root = _project(tmp_path, None)
+    depth = loader.JSON_MAX_DEPTH - 2
+    body = '{"leaf":' + "[" * depth + "0" + "]" * depth + "}"
+    (root / relpath).write_text('{"nested":' + body + "}", encoding="utf-8")
+    code, out, err = _run(root, "nested")
+    assert code == ExitCode.OK, err
+    assert json.loads(out) == json.loads(body)
