@@ -10,6 +10,7 @@ import re
 import pytest
 
 from backend.showcase import CHECKS, FEATURES, Showcase, to_jsonable
+from backend.util import JSON_MAX_DEPTH
 
 
 def test_showcase_decode_refusal_names_file_and_repair(tmp_path):
@@ -19,7 +20,8 @@ def test_showcase_decode_refusal_names_file_and_repair(tmp_path):
 
     (tmp_path / "wiki").mkdir()
     (tmp_path / "wiki" / "corpus.json").write_text(
-        "[" * 2000 + "0" + "]" * 2000, encoding="utf-8"
+        "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1),
+        encoding="utf-8",
     )
     with pytest.raises(config_loader.ConfigUnreadable, match=r"corpus.json.*rebuild"):
         load_showcase(str(tmp_path), served_visibilities={"internal"})
@@ -809,3 +811,25 @@ def test_a_curated_link_whose_target_is_not_served_is_dropped_and_its_entry_stay
         assert [p.slug for p in principles] == [p.slug for p in PRINCIPLES]
         assert not [ln for f in (*feats, *principles) for ln in f.links]
         assert all(f.title and f.summary for f in feats)
+
+
+@pytest.mark.parametrize(
+    "path", ["config/project.json", "wiki/corpus.json", "config/practices.json"]
+)
+@pytest.mark.parametrize("depth", [JSON_MAX_DEPTH, JSON_MAX_DEPTH + 1])
+def test_showcase_json_depth_boundary(tmp_path, path, depth):
+    from scripts import config_loader
+
+    from backend.showcase import load_showcase
+
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        '{"extra": ' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}",
+        encoding="utf-8",
+    )
+    if depth > JSON_MAX_DEPTH:
+        with pytest.raises(config_loader.ConfigUnreadable, match="nested too deeply"):
+            load_showcase(str(tmp_path), served_visibilities={"internal"})
+    else:
+        assert load_showcase(str(tmp_path), served_visibilities={"internal"}).overview()

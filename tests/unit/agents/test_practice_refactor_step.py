@@ -17,6 +17,8 @@ sys.path.insert(0, str(_ROOT))
 from agents.practice_refactor import propose  # noqa: E402
 from models import ModelBackend  # noqa: E402
 
+from backend.util import JSON_MAX_DEPTH  # noqa: E402
+
 pytestmark = pytest.mark.unit
 
 
@@ -110,7 +112,14 @@ def test_registry_decode_refusal_names_file_and_repair(tmp_path, text):
 
 def test_model_decode_refusal_names_reply_and_retry():
     with pytest.raises(RuntimeError, match=r"model reply.*retry"):
-        propose("p", {}, _NODE, backend=_Seen("[" * 2000 + "0" + "]" * 2000))
+        propose(
+            "p",
+            {},
+            _NODE,
+            backend=_Seen(
+                "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
+            ),
+        )
 
 
 @pytest.mark.parametrize(
@@ -271,3 +280,17 @@ def test_cli_checkout_refusal_names_the_folder_without_host_path(
     assert captured.out == ""
     assert "reviewed-checkout" in captured.err
     assert str(tmp_path) not in captured.err
+
+
+def test_model_spec_at_depth_limit_is_accepted():
+    text = (
+        json.dumps({"edits": [_EDIT]})[:-1]
+        + ', "extra": '
+        + "[" * (JSON_MAX_DEPTH - 1)
+        + "0"
+        + "]" * (JSON_MAX_DEPTH - 1)
+        + "}"
+    )
+    spec = propose("p", {}, _NODE, backend=_Seen(text))
+    assert spec["edits"] == [_EDIT]
+    assert spec["practice"] == "p"
