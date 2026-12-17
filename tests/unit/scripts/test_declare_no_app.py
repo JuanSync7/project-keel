@@ -94,7 +94,9 @@ def test_settle_is_a_fixed_point():
 @pytest.mark.parametrize(
     "text",
     [
-        "[" * 2000 + "0" + "]" * 2000,
+        "[" * (dna.config_loader.JSON_MAX_DEPTH + 1)
+        + "0"
+        + "]" * (dna.config_loader.JSON_MAX_DEPTH + 1),
         _TEXT.replace('"_comment":', '"unrelated": {"app": {"x": "}"}}, "_comment":'),
     ],
 )
@@ -105,7 +107,15 @@ def test_settle_decode_refusal_names_manifest_and_repair(text):
 
 def test_head_decode_refusal_names_manifest_and_repair(monkeypatch):
     replies = iter(
-        [b"sha", b"config/project.json", ("[" * 2000 + "0" + "]" * 2000).encode()]
+        [
+            b"sha",
+            b"config/project.json",
+            (
+                "[" * (dna.config_loader.JSON_MAX_DEPTH + 1)
+                + "0"
+                + "]" * (dna.config_loader.JSON_MAX_DEPTH + 1)
+            ).encode(),
+        ]
     )
     monkeypatch.setattr(dna, "_git", lambda *args: next(replies))
     with pytest.raises(dna.GitError, match=r"config/project.json.*repair"):
@@ -538,3 +548,32 @@ def test_a_manifest_that_is_a_link_to_a_file_of_the_project_is_refused_not_writt
     rc = dna.main(["--root", str(root)])
     assert kept.read_bytes() == before
     assert rc == ExitCode.USAGE
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_settle_nesting_boundary(extra):
+    depth = dna.config_loader.JSON_MAX_DEPTH + extra - 1
+    nested = "[" * depth + "0" + "]" * depth
+    text = _TEXT.replace('"_comment":', '"nested":' + nested + ', "_comment":')
+    if extra:
+        with pytest.raises(
+            dna.SettleError, match="config/project.json cannot be decoded"
+        ):
+            _settled(text)
+    else:
+        assert json.loads(_settled(text))["nested"] == json.loads(nested)
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_head_manifest_nesting_boundary(monkeypatch, extra):
+    depth = dna.config_loader.JSON_MAX_DEPTH + extra - 1
+    body = b'{"nested":' + b"[" * depth + b"0" + b"]" * depth + b"}"
+    replies = iter([b"sha", b"config/project.json", body])
+    monkeypatch.setattr(dna, "_git", lambda *args: next(replies))
+    if extra:
+        with pytest.raises(
+            dna.GitError, match="HEAD:config/project.json is nested too deeply"
+        ):
+            dna.head_manifest("unused")
+    else:
+        assert dna.head_manifest("unused") == json.loads(body)

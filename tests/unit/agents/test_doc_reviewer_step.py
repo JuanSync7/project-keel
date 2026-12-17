@@ -97,3 +97,73 @@ def test_cli_checkout_refusal_names_the_folder_without_host_path(
     assert captured.out == ""
     assert "reviewed-checkout" in captured.err
     assert str(tmp_path) not in captured.err
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at-limit", "past-limit"])
+def test_model_depth_boundary(extra):
+    from backend.util import JSON_MAX_DEPTH
+
+    depth = JSON_MAX_DEPTH + extra
+    reply = json.dumps({"edits": [_EDIT]})[:-1] + ', "extra":' + "[" * (depth - 1)
+    reply += "0" + "]" * (depth - 1) + "}"
+    result = propose(_RULES, _CHUNK, backend=_Seen(reply))
+    if extra:
+        assert result is None
+    else:
+        assert result["edits"] == [_EDIT]
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at-limit", "past-limit"])
+def test_visibility_corpus_depth_boundary(tmp_path, monkeypatch, extra):
+    from agents.doc_reviewer import review
+    from scripts import config_loader
+
+    from backend.util import JSON_MAX_DEPTH
+
+    depth = JSON_MAX_DEPTH + extra
+    monkeypatch.setattr(config_loader, "served_visibilities", lambda root: {"public"})
+    path = tmp_path / "wiki" / "corpus.json"
+    path.parent.mkdir()
+    node = {"path": "doc.md", "visibility": "public"}
+    path.write_text(
+        json.dumps({"nodes": [node]})[:-1]
+        + ', "extra":'
+        + "[" * (depth - 1)
+        + "0"
+        + "]" * (depth - 1)
+        + "}",
+        encoding="utf-8",
+    )
+    (tmp_path / "doc.md").write_text("---\nvisibility: public\n---\nText\n")
+
+    def run(args, **kwargs):
+        if args[0] == "scripts/jobs/review_docs.py":
+            return (
+                0,
+                json.dumps(
+                    {
+                        "unresolved_mentions": [
+                            {"path": "doc.md", "line": 4, "mention": "missing"}
+                        ]
+                    }
+                ),
+                "",
+            )
+        if args[0] == "scripts/query_corpus.py":
+            return 0, "[]", ""
+        return 0, '{"ok": true}', ""
+
+    monkeypatch.setattr("agents.doc_reviewer._brain._run", run)
+    result = review(root=str(tmp_path))
+    if extra:
+        assert result.withheld == (
+            (
+                "mention:doc.md:4",
+                f"the corpus at {path} cannot be read (decoded JSON is nested too deeply), "
+                "so no file's level is known",
+            ),
+        )
+        assert result.candidates == ()
+    else:
+        assert result.withheld == ()
+        assert result.candidates == ("mention:doc.md:4",)
