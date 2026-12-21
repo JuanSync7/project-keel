@@ -45,7 +45,11 @@ def _repository_present(exc: Exception) -> bool:
 def _first_line(exc: Exception) -> str:
     """The first line git wrote to stderr, else the exception's own text."""
     text = getattr(exc, "stderr", None) or str(exc)
-    return text.strip().splitlines()[0] if text.strip() else "no message"
+    return (
+        config_loader.shown(text.strip().splitlines()[0], bare=True)
+        if text.strip()
+        else "no message"
+    )
 
 
 def _executable(path: str) -> bool:
@@ -133,7 +137,7 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
         return report(
             ExitCode.USAGE,
             "project_python: cannot locate or start the project interpreter (USAGE)",
-            str(exc),
+            config_loader.shown(str(exc), bare=True),
             _BUILD,
         )
     # The exit gate requires an explicit ending; a successful exec never returns.

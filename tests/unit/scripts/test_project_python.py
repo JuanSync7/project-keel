@@ -16,6 +16,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import config_loader  # noqa: E402
+import project_python  # noqa: E402
 from child_env import build_child_env, load_policy  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 from jobs.conflict_guard import job_closure  # noqa: E402
@@ -260,3 +261,25 @@ def test_a_directory_in_no_repository_is_still_no_work_tree(tmp_path):
     )
     assert result.returncode == ExitCode.USAGE
     assert "no work tree" in result.stderr
+
+
+@pytest.mark.parametrize("stage", ["first-read", "fallback-read", "exec"])
+def test_git_and_exec_refusals_redact_urls(monkeypatch, capsys, stage):
+    source = "https://user:sample-token@example.invalid/template.git"
+
+    def git(*args):
+        if stage == "first-read" or args != ("rev-parse", "--show-toplevel"):
+            raise subprocess.CalledProcessError(128, ["git", source], stderr=source)
+        return "/project"
+
+    def failed_exec(*args, **kwargs):
+        raise OSError(source)
+
+    monkeypatch.setattr(project_python, "_git", git)
+    monkeypatch.setattr(project_python, "_repository_present", lambda exc: True)
+    monkeypatch.setattr(project_python, "_executable", lambda path: stage == "exec")
+    monkeypatch.setattr(project_python.os, "execve", failed_exec)
+    assert project_python.main(["script.py"]) == ExitCode.USAGE
+    stderr = capsys.readouterr().err
+    assert "sample-token" not in stderr
+    assert "<hidden: it holds an @>" in stderr

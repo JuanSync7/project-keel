@@ -408,6 +408,132 @@ def test_a_work_tree_src_path_that_differs_from_heads_is_refused_and_runs_nothin
     assert _state(project) == before
 
 
+@pytest.mark.parametrize("credential_source", ["head", "work-tree"])
+def test_source_mismatch_refusal_hides_credentials(
+    monkeypatch, capsys, credential_source
+):
+    job = _module()
+    source = "https://user:sample-token@example.invalid/template.git"
+    answers = {"_commit": "v2", "_src_path": "other-template"}
+    head = {"_commit": "v1", "_src_path": "original-template"}
+    if credential_source == "head":
+        head["_src_path"] = source
+    else:
+        answers["_src_path"] = source
+    monkeypatch.setattr(job, "update_in_progress", lambda root: (answers, head))
+
+    assert job.main([]) == job.exit_codes.ExitCode.USAGE
+    stderr = capsys.readouterr().err
+    assert "sample-token" not in stderr
+    assert "<hidden: it holds an @>" in stderr
+    assert "--template" in stderr
+
+
+@pytest.mark.parametrize("flag", [False, True])
+def test_missing_source_refusal_hides_credentials(monkeypatch, capsys, flag):
+    job = _module()
+    source = "https://user:sample-token@example.invalid/template.git"
+    answers = {"_commit": "v2", "_src_path": source}
+    head = {"_commit": "v1", "_src_path": source}
+    monkeypatch.setattr(job, "update_in_progress", lambda root: (answers, head))
+    monkeypatch.setattr(job, "template_source", lambda *args: None)
+
+    assert (
+        job.main(["--template", source] if flag else [])
+        == job.exit_codes.ExitCode.USAGE
+    )
+    stderr = capsys.readouterr().err
+    assert "sample-token" not in stderr
+    assert "<hidden: it holds an @>" in stderr
+    assert "--template" in stderr
+
+
+@pytest.mark.parametrize("step", ["clone", "checkout"])
+def test_checkout_source_refusal_hides_credentials(monkeypatch, capsys, step):
+    job = _module()
+    source = "https://user:sample-token@example.invalid/template.git"
+
+    def failed_git(argv, cwd, what):
+        if argv[1] == "clone" and step == "checkout":
+            return b""
+        raise job.FinishError(what)
+
+    monkeypatch.setattr(job, "_run_git", failed_git)
+    monkeypatch.setattr(
+        job, "finish", lambda *args, **kwargs: job.checkout(source, "v2", "unused")
+    )
+    assert job.main([]) == job.exit_codes.ExitCode.USAGE
+    stderr = capsys.readouterr().err
+    assert "sample-token" not in stderr
+    assert "<hidden: it holds an @>" in stderr
+
+
+@pytest.mark.parametrize("failure", ["stderr", "oserror", "yaml"])
+def test_source_in_underlying_error_is_redacted(monkeypatch, capsys, failure):
+    job = _module()
+    source = "https://user:sample-token@example.invalid/template.git"
+
+    def failed_run(*args, **kwargs):
+        if failure == "oserror":
+            raise OSError(source)
+        return subprocess.CompletedProcess(args[0], 128, b"", source.encode())
+
+    monkeypatch.setattr(job.subprocess, "run", failed_run)
+    if failure == "yaml":
+        monkeypatch.setattr(
+            job,
+            "finish",
+            lambda *args, **kwargs: job._answers(
+                "_src_path: [" + source + "\n_commit: v2", job.ANSWERS_FILE
+            ),
+        )
+    else:
+        monkeypatch.setattr(
+            job,
+            "finish",
+            lambda *args, **kwargs: job._run_git(["git"], None, "reading template"),
+        )
+    assert job.main([]) == job.exit_codes.ExitCode.USAGE
+    stderr = capsys.readouterr().err
+    assert "sample-token" not in stderr
+    assert "<hidden: it holds an @>" in stderr
+
+
+@pytest.mark.parametrize(
+    "failure", ["answers-file", "migration-key", "step", "step-oserror", "render"]
+)
+def test_migration_refusals_redact_urls(tmp_path, monkeypatch, capsys, failure):
+    job = _module()
+    source = "https://user:sample-token@example.invalid/template.git"
+
+    def failed_run(*args, **kwargs):
+        if failure == "step-oserror":
+            raise OSError(source)
+        return subprocess.CompletedProcess(args[0], 1)
+
+    def refused_finish(*args, **kwargs):
+        if failure == "answers-file":
+            (tmp_path / "copier.yml").write_text("_answers_file: " + source)
+            return job.template_config(str(tmp_path))
+        if failure == "migration-key":
+            return job.migrations(
+                {"_migrations": [{"command": "unused", source: True}]}
+            )
+        if failure == "render":
+            return job.steps(
+                {"_migrations": ["{{ values['" + source + "'] }}"]},
+                {"values": {}, "_stage": "after"},
+            )
+        return job.run_steps("unused", [[source]])
+
+    monkeypatch.setattr(job.subprocess, "run", failed_run)
+    monkeypatch.setattr(job, "finish", refused_finish)
+    assert job.main([]) == job.exit_codes.ExitCode.USAGE
+    stderr = capsys.readouterr().err
+    assert "sample-token" not in stderr
+    assert "<hidden: it holds an @>" in stderr
+
+
 def test_a_template_flag_accepts_a_different_source_than_heads(tmp_path):
     _template, project, env = _make(tmp_path)
     other = _other_template(tmp_path, env)

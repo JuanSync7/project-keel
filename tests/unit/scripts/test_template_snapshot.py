@@ -162,6 +162,24 @@ def test_a_failed_clone_raises_naming_the_step(tmp_path):
     assert "git clone" in str(caught.value)
 
 
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_failed_clone_redacts_source_in_child_output(tmp_path, monkeypatch, stream):
+    source = "https://user:sample-token@example.invalid/template.git"
+    output = {"stdout": "", "stderr": ""}
+    output[stream] = "fatal: cannot clone " + source
+    monkeypatch.setattr(
+        ts.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 128, **output),
+    )
+    with pytest.raises(ts.SnapshotError) as caught:
+        ts.snapshot_working_tree(source, str(tmp_path), {})
+    message = str(caught.value)
+    assert "sample-token" not in message
+    assert "<hidden: it holds an @>" in message
+    assert "git clone" in message
+
+
 @pytest.mark.parametrize("name", ["gitconfig", "copier-settings.yml", "tmp"])
 def test_external_output_preserved(tmp_path, name):
     scratch = tmp_path / "scratch"

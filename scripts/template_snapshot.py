@@ -23,6 +23,7 @@ for _dir in (_SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
         sys.path.insert(0, _dir)
 
 import child_env  # noqa: E402
+import config_loader  # noqa: E402
 import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
@@ -100,7 +101,13 @@ def _child(argv, cwd, extra, what):
         lines = [ln for ln in (proc.stderr or proc.stdout).splitlines() if ln.strip()]
         raise SnapshotError(
             "%s failed (exit %d): %s"
-            % (what, proc.returncode, " | ".join(lines[-_TAIL:]) or "no output")
+            % (
+                what,
+                proc.returncode,
+                config_loader.shown(" | ".join(lines[-_TAIL:]), bare=True)
+                if lines
+                else "no output",
+            )
         )
     return proc.stdout
 
@@ -114,7 +121,8 @@ def _untracked(template):
         )
     except review_docs.GitConfigError as exc:
         raise SnapshotError(
-            "cannot list the template's filter drivers: %s" % exc
+            "cannot list the template's filter drivers: %s"
+            % config_loader.shown(str(exc), bare=True)
         ) from exc
     out = _child(argv, template, None, "listing the template's untracked files")
     return {p for p in out.split("\0") if p and not p.endswith("/")}
@@ -149,7 +157,8 @@ def snapshot_working_tree(template, scratch, extra, skip=(), label="snapshot"):
         dirty = review_docs.modified_paths(template)
     except git_tree.GitFailedError as exc:
         raise SnapshotError(
-            "git could not list the template checkout's changes: %s" % exc
+            "git could not list the template checkout's changes: %s"
+            % config_loader.shown(str(exc), bare=True)
         ) from exc
     if dirty is None:
         raise SnapshotError("git refused to list the template checkout's changes")

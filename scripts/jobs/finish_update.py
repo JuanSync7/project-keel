@@ -164,10 +164,15 @@ def _run_git(argv, cwd, what):
             argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env
         )
     except (OSError, child_env.ChildEnvError) as e:
-        raise FinishError("%s: %s" % (what, e)) from e
+        raise FinishError(
+            "%s: %s" % (what, config_loader.shown(str(e), bare=True))
+        ) from e
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise FinishError("%s: %s" % (what, err[-1] if err else "git failed"))
+        raise FinishError(
+            "%s: %s"
+            % (what, config_loader.shown(err[-1], bare=True) if err else "git failed")
+        )
     return proc.stdout
 
 
@@ -176,7 +181,9 @@ def _read_git(root, *args):
     try:
         argv = review_docs.git_argv(root, *args)
     except review_docs.GitConfigError as e:
-        raise FinishError("git %s: %s" % (args[0], e)) from e
+        raise FinishError(
+            "git %s: %s" % (args[0], config_loader.shown(str(e), bare=True))
+        ) from e
     return _run_git(argv, root, "git %s" % args[0])
 
 
@@ -185,7 +192,10 @@ def _answers(text, where):
     try:
         data = _yaml().safe_load(text)
     except Exception as e:  # any YAML error is a stated stop
-        raise FinishError("%s is not YAML (%s); resolve it" % (where, e)) from e
+        raise FinishError(
+            "%s is not YAML (%s); resolve it"
+            % (where, config_loader.shown(str(e), bare=True))
+        ) from e
     if not isinstance(data, dict) or not isinstance(data.get("_commit"), str):
         raise FinishError("%s records no `_commit`" % where)
     return data
@@ -237,7 +247,10 @@ def recorded_source(answers, head, root, template):
     if template is not None:
         source = template_source(os.path.abspath(template), root)
         if source is None:
-            raise FinishError("--template %s is not a git repository" % template)
+            raise FinishError(
+                "--template %s is not a git repository"
+                % config_loader.shown(template, bare=True)
+            )
         return source
     src_path = head.get("_src_path")
     if not isinstance(src_path, str):
@@ -252,13 +265,18 @@ def recorded_source(answers, head, root, template):
             "names %s; this job runs the migrations of the template HEAD "
             "records, so it will not take another from an edited file; if the "
             "update really came from %s, pass --template a clone of it"
-            % (ANSWERS_FILE, named, src_path, named)
+            % (
+                ANSWERS_FILE,
+                config_loader.shown(named, bare=True),
+                config_loader.shown(src_path, bare=True),
+                config_loader.shown(named, bare=True),
+            )
         )
     source = template_source(src_path, root)
     if source is None:
         raise FinishError(
             "the template %s (_src_path) cannot be found; pass --template "
-            "a clone of it" % src_path
+            "a clone of it" % config_loader.shown(src_path, bare=True)
         )
     return source
 
@@ -268,13 +286,13 @@ def checkout(source, commit, dest):
     _run_git(
         ["git", "clone", "--quiet", "--no-checkout", source, dest],
         None,
-        "cloning the template %s" % source,
+        "cloning the template %s" % config_loader.shown(source, bare=True),
     )
     _run_git(
         ["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", commit],
         dest,
         "the template %s has no commit %s; pass --template a clone that holds it"
-        % (source, commit),
+        % (config_loader.shown(source, bare=True), commit),
     )
 
 
@@ -294,7 +312,10 @@ def template_config(checkout_dir):
         try:
             config = _yaml().safe_load(fh.read())
         except Exception as e:  # any YAML error is a stated stop
-            raise FinishError("the template's %s: %s" % (found[0], e)) from e
+            raise FinishError(
+                "the template's %s: %s"
+                % (found[0], config_loader.shown(str(e), bare=True))
+            ) from e
     if not isinstance(config, dict):
         raise FinishError("the template's %s is not a mapping" % found[0])
     for key in UNSUPPORTED_SETTINGS:
@@ -306,7 +327,8 @@ def template_config(checkout_dir):
     answers_file = config.get("_answers_file", ANSWERS_FILE)
     if answers_file != ANSWERS_FILE:
         raise FinishError(
-            "the template's answers file is %s, not %s" % (answers_file, ANSWERS_FILE)
+            "the template's answers file is %s, not %s"
+            % (config_loader.shown(answers_file, bare=True), ANSWERS_FILE)
         )
     return config
 
@@ -324,7 +346,7 @@ def migrations(config):
         if extra:
             raise FinishError(
                 "migration %d sets %s, which this job cannot replay; finish "
-                "the update by hand" % (i, ", ".join(extra))
+                "the update by hand" % (i, config_loader.joined(extra))
             )
         out.append((entry["command"], entry.get("when", DEFAULT_WHEN)))
     return out
@@ -359,7 +381,10 @@ def steps(config, ctx):
         try:
             return env.from_string(text).render(**ctx)
         except jinja2.TemplateError as e:
-            raise FinishError("migration %d cannot be rendered: %s" % (i, e)) from e
+            raise FinishError(
+                "migration %d cannot be rendered: %s"
+                % (i, config_loader.shown(str(e), bare=True))
+            ) from e
 
     out = []
     for i, (command, when) in enumerate(migrations(config), 1):
@@ -382,11 +407,14 @@ def run_steps(root, commands):
                 argv, cwd=root, env=child_env.build_child_env()
             ).returncode
         except (OSError, child_env.ChildEnvError) as e:
-            raise FinishError("step %d of %d: %s" % (i, len(commands), e)) from e
+            raise FinishError(
+                "step %d of %d: %s"
+                % (i, len(commands), config_loader.shown(str(e), bare=True))
+            ) from e
         if code != 0:
             raise FinishError(
                 "step %d of %d exited %d: %s"
-                % (i, len(commands), code, json.dumps(command))
+                % (i, len(commands), code, config_loader.shown(command))
             )
 
 
