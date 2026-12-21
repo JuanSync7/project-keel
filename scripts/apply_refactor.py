@@ -641,6 +641,7 @@ def _validated(path: Path, root: str) -> dict[str, Any]:
     """Read and validate all replay evidence before touching any target."""
     try:
         journal = json.loads(path.read_bytes(), object_pairs_hook=_journal_object)
+        config_loader.check_json_depth(journal)
         if (
             not isinstance(journal, dict)
             or type(journal["schema"]) is not int

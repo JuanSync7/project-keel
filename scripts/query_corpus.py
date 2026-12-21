@@ -265,6 +265,7 @@ def main(argv=None) -> int:
     try:
         with open(path, encoding="utf-8") as fh:
             corpus = json.load(fh)
+        config_loader.check_json_depth(corpus)
     except OSError as exc:
         # str(exc) repeats the absolute filename; keep only the OS reason.
         corpus, fault = None, exc.strerror or "OS read error"

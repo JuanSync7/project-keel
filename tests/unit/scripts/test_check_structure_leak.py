@@ -17,6 +17,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -841,7 +842,7 @@ def test_a_doc_mechanism_with_no_such_section_hides_the_path():
 @pytest.mark.parametrize("leaf", ["leaf", _AT], ids=["deep", "deep-hidden"])
 def test_a_deep_non_string_mechanism_is_a_finding(monkeypatch, leaf, letter):
     value = leaf
-    for _ in range(sys.getrecursionlimit()):
+    for _ in range(config_loader.JSON_MAX_DEPTH + 1):
         value = [value]
     errors, _ = _run(
         monkeypatch,
@@ -858,7 +859,7 @@ def test_a_deep_non_string_mechanism_is_a_finding(monkeypatch, leaf, letter):
 
 def test_a_deep_practice_id_is_shown_before_policy_reachability_sorts():
     pid = _AT
-    for _ in range(sys.getrecursionlimit()):
+    for _ in range(config_loader.JSON_MAX_DEPTH + 1):
         pid = [pid]
     errors = cs._policy_reachability_findings(
         {"practices": [{"id": pid, "enforced_by": ["doc:docs/target.md"]}]},

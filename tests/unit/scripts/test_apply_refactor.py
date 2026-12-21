@@ -1624,3 +1624,45 @@ def test_committed_recovery_cleans_only_matching_targets(tmp_path, monkeypatch, 
     assert json.loads(capsys.readouterr().out)["recovered"] == []
     assert not journal.exists()
     assert [p.read_bytes() for p in (f, b)] == [b"keep = 2\n"] * 2
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at-limit", "past-limit"])
+def test_journal_depth_boundary(tmp_path, monkeypatch, extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    monkeypatch.setattr(ar, "_identity", lambda root: {})
+    data = {
+        "schema": 1,
+        "checkout": {},
+        "state": "prepared",
+        "temp_prefix": ".refactor-tmp-",
+        "directories": ["."],
+        "targets": [
+            {
+                "path": "missing.py",
+                "prior": None,
+                "prior_sha256": ar._hash(None),
+                "mode": 0o644,
+                "intended_sha256": None,
+            }
+        ],
+    }
+    path = tmp_path / "journal.json"
+    path.write_text(
+        json.dumps(data)[:-1]
+        + ', "extra":'
+        + "[" * (depth - 1)
+        + "0"
+        + "]" * (depth - 1)
+        + "}",
+        encoding="utf-8",
+    )
+    if extra:
+        with pytest.raises(ar.JournalConflict) as caught:
+            ar._validated(path, str(tmp_path))
+        assert str(caught.value) == (
+            f"{path}: JSON nesting exceeds keel's limit; preserve the journal and "
+            "reconcile the evidence before retrying; a human may abandon recovery "
+            "with --discard-journal --yes (keeps current targets)"
+        )
+    else:
+        assert ar._validated(path, str(tmp_path))["targets"] == data["targets"]

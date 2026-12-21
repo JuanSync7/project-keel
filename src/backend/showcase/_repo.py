@@ -2,7 +2,7 @@
 title: Showcase repository facade
 layer: backend
 public_api: yes
-summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond the decoder's limit and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value, as does a corpus with nodes and no usable `leave_out` record of the trees its build left out, which the live walk needs to rank a node by the build's chain; a node file is read once and its body is those bytes.
+summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond 100 containers and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value, as does a corpus with nodes and no usable `leave_out` record of the trees its build left out, which the live walk needs to rank a node by the build's chain; a node file is read once and its body is those bytes.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Any
 from scripts import config_loader, corpus_level
 
 from backend.shared import display_title
+from backend.util import JsonTooDeep, check_json_depth
 
 from . import _content, _data, _llms, _query
 from ._models import (
@@ -506,8 +507,9 @@ def _read_json(path: str) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
+        check_json_depth(data)
         return data if isinstance(data, dict) else {}
-    except RecursionError as exc:
+    except (RecursionError, JsonTooDeep) as exc:
         raise config_loader.ConfigUnreadable(
             path,
             ["%s is nested too deeply; repair the file or rebuild the corpus" % path],
@@ -527,7 +529,7 @@ def load_showcase(root: str, *, served_visibilities: Collection[str]) -> Showcas
     usable (empty corpus) so the overview/features/checks pages render and the
     operator sees that the index needs rebuilding (scripts/jobs/build_corpus.py).
     The practices registry is optional too (empty when absent).
-    A file nested beyond the JSON decoder's limit raises ConfigUnreadable,
+    A file nested beyond 100 JSON containers raises ConfigUnreadable,
     naming the file and how to repair or rebuild it.
     """
     project = _read_json(os.path.join(root, "config", "project.json"))

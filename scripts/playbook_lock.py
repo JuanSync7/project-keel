@@ -96,12 +96,12 @@ def _no_duplicate(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
 
 def decode(data: bytes, shown: str) -> Any:
     """The JSON value of *data*, read strictly: UTF-8 only, a member name that
-    appears twice at any depth refused, and nesting past the decoder's limit
+    appears twice at any depth refused, and nesting past JSON_MAX_DEPTH
     refused. Raises LockUnreadable naming *shown*, never another exception."""
     try:
-        return json.loads(data.decode("utf-8"), object_pairs_hook=_no_duplicate)
-    # RecursionError: the decoder recurses once per nesting level, so a file of
-    # nothing but opening brackets would otherwise end the run in a traceback.
+        value = json.loads(data.decode("utf-8"), object_pairs_hook=_no_duplicate)
+        config_loader.check_json_depth(value)
+        return value
     except RecursionError as exc:
         raise LockUnreadable("%s nests too deep to read" % shown) from exc
     except ValueError as exc:  # JSONDecodeError and UnicodeError are ValueErrors

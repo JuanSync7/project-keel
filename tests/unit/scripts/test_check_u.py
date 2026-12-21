@@ -14,6 +14,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -196,10 +197,9 @@ def test_no_agent_rules_file_is_silent():
 @pytest.mark.parametrize("has_policy", [False, True])
 def test_a_nonstring_ref_gets_a_grammar_finding_before_prefix_or_path(has_policy):
     member = []
-    for _ in range(sys.getrecursionlimit() * 2):
+    for _ in range(config_loader.JSON_MAX_DEPTH + 1):
         member = [member]
-    with pytest.raises(RecursionError):
-        str(member)
+    assert config_loader.quoted(member) == "<hidden: nested too deep to show>"
     docs = {"AGENTS.md": ""}
     if has_policy:
         docs["docs/guides/style.md"] = "# S\n"
@@ -209,10 +209,9 @@ def test_a_nonstring_ref_gets_a_grammar_finding_before_prefix_or_path(has_policy
 
 def test_a_nonstring_id_gets_a_grammar_finding_before_collection():
     member = []
-    for _ in range(sys.getrecursionlimit() * 2):
+    for _ in range(config_loader.JSON_MAX_DEPTH + 1):
         member = [member]
-    with pytest.raises(RecursionError):
-        str(member)
+    assert config_loader.quoted(member) == "<hidden: nested too deep to show>"
     reg = {"practices": [{"id": member, "enforced_by": ["doc:d.md"]}]}
     errs = _find(reg, {"AGENTS.md": "", "d.md": "# D\n"})
     assert len(errs) == 1 and "id" in errs[0] and "grammar" in errs[0], errs

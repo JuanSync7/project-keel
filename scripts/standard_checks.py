@@ -10,7 +10,6 @@ effect: read-only
 import argparse
 import ast
 import os
-import symtable
 import sys
 from typing import Iterator, List, Optional, Sequence, Set, Tuple
 
@@ -84,7 +83,14 @@ def _outer_parts(node):
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
         args = node.args
         found = list(getattr(node, "decorator_list", ())) + list(args.defaults)
-        return found + [d for d in args.kw_defaults if d is not None]
+        found += [d for d in args.kw_defaults if d is not None]
+        found += [
+            a.annotation
+            for a in ast.walk(args)
+            if isinstance(a, ast.arg) and a.annotation
+        ]
+        returns = getattr(node, "returns", None)
+        return found + ([returns] if returns is not None else [])
     if isinstance(node, ast.ClassDef):
         return (
             list(node.decorator_list)
@@ -92,15 +98,30 @@ def _outer_parts(node):
             + [k.value for k in node.keywords]
         )
     if isinstance(node, _COMPREHENSIONS):
-        walrus = [n for n in ast.walk(node) if isinstance(n, _NAMED_EXPR)]
+        walrus = list(_comprehension_walruses(node))
         return [node.generators[0].iter] + walrus
     return None
 
 
+def _comprehension_walruses(node):
+    """Walrus expressions belonging to the comprehension's containing scope.
+
+    A nested comprehension shares that containing scope; a lambda body owns
+    its locals, while the lambda's defaults still run in the containing scope.
+    """
+    if isinstance(node, _NAMED_EXPR):
+        yield node
+    parts = _outer_parts(node) if isinstance(node, ast.Lambda) else None
+    for child in ast.iter_child_nodes(node) if parts is None else parts:
+        yield from _comprehension_walruses(child)
+
+
 def _module_nodes(node):
-    """Every node that runs in the module's own scope, the node itself first.
-    The body of a def, class, lambda or comprehension runs in a scope of its own
-    and is left to symtable, which answers which names it shares with the module."""
+    """Every node in one lexical scope, including outer parts of child scopes.
+
+    Comprehension targets stay local even when the compiler inlines them
+    (PEP 709, Python 3.12); their walruses bind in the containing scope.
+    """
     yield node
     parts = _outer_parts(node)
     for child in ast.iter_child_nodes(node) if parts is None else parts:
@@ -140,10 +161,31 @@ def _plain_binds(stmt):
     return set()
 
 
-def _tables(table):
-    for child in table.get_children():
-        yield child
-        yield from _tables(child)
+def _scope_binds(nodes):
+    """Names stored, deleted, annotated or declared in one lexical scope."""
+    found = set()
+    for node in nodes:
+        found |= _declared(node)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            found.add(node.id)
+    return found
+
+
+def _global_changes(tree):
+    """Module names a nested function or class explicitly declares and changes."""
+    found = set()
+    for scope in ast.walk(tree):
+        if not isinstance(scope, _DEFINITIONS):
+            continue
+        nodes = [node for stmt in scope.body for node in _module_nodes(stmt)]
+        declared = {
+            name
+            for node in nodes
+            if isinstance(node, ast.Global)
+            for name in node.names
+        }
+        found |= declared & _scope_binds(nodes)
+    return found
 
 
 def _is_namespace(node):
@@ -241,7 +283,7 @@ def _edited(line, text, edit):
     )
 
 
-def _verdicts(tree, nodes, table, names, package_dir):
+def _verdicts(tree, nodes, names, package_dir):
     """A finding per listed name that is not bound. With an arbitrary namespace
     edit anywhere in the module every name cannot be judged, since the edit can
     remove a plainly bound one. Otherwise a name is bound when a plain statement
@@ -258,21 +300,9 @@ def _verdicts(tree, nodes, table, names, package_dir):
         n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Del)
     }
     unbinds |= {n.name for n in nodes if isinstance(n, ast.ExceptHandler) and n.name}
-    bound_somewhere = set()
-    for scope in _tables(table):
-        # a function that says `global x` and binds or deletes x reaches the module
-        bound_somewhere |= {
-            s.get_name()
-            for s in scope.get_symbols()
-            if s.is_declared_global()
-            and (s.is_assigned() or s.is_imported() or s.is_namespace())
-        }
+    bound_somewhere = _global_changes(tree)
     unbinds |= bound_somewhere
-    bound_somewhere |= {
-        s.get_name()
-        for s in table.get_symbols()
-        if s.is_assigned() or s.is_imported() or s.is_namespace()
-    }
+    bound_somewhere |= _scope_binds(nodes)
     adds = _adds_names(tree)
     if "__getattr__" in bound_somewhere:
         adds.append("a module-level __getattr__")
@@ -307,7 +337,9 @@ def judge_init(source, package_dir=None):
     listed submodule counts as bound. Raises SyntaxError or ValueError for text
     that does not parse: a caller reports that its own way."""
     tree = ast.parse(source)
-    table = symtable.symtable(source, "<__init__>", "exec")
+    # ast.parse accepts a module-level return or nonlocal; the compiler rejects
+    # those contexts without executing the module or supplying binding facts.
+    compile(tree, "<__init__>", "exec", dont_inherit=True)
     nodes = list(_module_nodes(tree))
     stmt, lines = _all_occurrences(tree)
     if stmt is None and not lines:
@@ -340,7 +372,7 @@ def judge_init(source, package_dir=None):
         if text in seen:
             found.append((line, "__all__ lists %r twice" % text))
         seen.add(text)
-    found.extend(_verdicts(tree, nodes, table, names, package_dir))
+    found.extend(_verdicts(tree, nodes, names, package_dir))
     return sorted(found)
 
 

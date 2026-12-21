@@ -133,6 +133,12 @@ def test_the_runner_reports_an_unparseable_init(tmp_path, capsys):
     assert code == ExitCode.FAILED and "cannot parse" in out, out
 
 
+@pytest.mark.parametrize("statement", ["return", "nonlocal x"])
+def test_invalid_module_scope_is_refused(statement):
+    with pytest.raises(SyntaxError):
+        sc.judge_init("__all__ = []\n" + statement + "\n")
+
+
 @pytest.mark.parametrize(
     "text, phrase",
     [
@@ -336,6 +342,27 @@ _ROWS = {
     "bound only in a comprehension": (
         "y = [x for x in range(2)]\n" + _TAIL,
         {"x": "unbound"},
+    ),
+    "comprehension lambda local walrus": (
+        "y = [(lambda: (x := 1)) for n in range(2)]\n" + _TAIL,
+        {"x": "unbound"},
+    ),
+    "comprehension lambda default walrus": (
+        "y = [(lambda a=(x := 1): a) for n in range(2)]\n" + _TAIL,
+        _CANNOT,
+    ),
+    "nested comprehension walrus": (
+        "y = [[(x := n) for n in range(2)] for m in range(2)]\n" + _TAIL,
+        _CANNOT,
+    ),
+    "function comprehension walrus stays local": (
+        "def f():\n    return [(x := n) for n in range(2)]\n" + _TAIL,
+        {"x": "unbound"},
+    ),
+    "function global comprehension walrus": (
+        "x = 1\ndef f():\n    global x\n    return [(x := n) for n in range(2)]\n"
+        + _TAIL,
+        _CANNOT,
     ),
     # CANNOT JUDGE: bound only inside a compound statement, or a walrus
     "if False": ("if False:\n    x = 1\n" + _TAIL, _CANNOT),

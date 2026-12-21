@@ -293,7 +293,13 @@ def test_the_path_predicate_accepts_a_plain_relative_path():
 
 @pytest.mark.parametrize(
     "data",
-    [b"\xff", b'{"a": 1, "a": 2}', b'[{"a": 1, "a": 2}]', b"[" * 2000 + b"]" * 2000],
+    [
+        b"\xff",
+        b'{"a": 1, "a": 2}',
+        b'[{"a": 1, "a": 2}]',
+        b"[" * (config_loader.JSON_MAX_DEPTH + 1)
+        + b"]" * (config_loader.JSON_MAX_DEPTH + 1),
+    ],
     ids=["not UTF-8", "twice", "twice, nested", "too deep"],
 )
 def test_the_strict_decode_refuses_with_the_readers_own_exception(data):
@@ -306,3 +312,16 @@ def test_the_strict_decode_returns_the_value_of_valid_json():
     assert playbook_lock.decode(b'{"a": [1, {"b": null}]}', "x") == {
         "a": [1, {"b": None}]
     }
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_lock_decode_nesting_boundary(extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    body = b"[" * depth + b"0" + b"]" * depth
+    if extra:
+        with pytest.raises(
+            playbook_lock.LockUnreadable, match="the.lock nests too deep to read"
+        ):
+            playbook_lock.decode(body, "the.lock")
+    else:
+        assert playbook_lock.decode(body, "the.lock") == json.loads(body)

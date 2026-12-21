@@ -10,8 +10,10 @@ import json
 from typing import TYPE_CHECKING, Any, Dict, List, Type, Union, overload
 
 if TYPE_CHECKING or __package__:
+    from .config_loader import check_json_depth
     from .module_identity import register_module
 else:
+    from config_loader import check_json_depth
     from module_identity import register_module
 
 __all__ = ["read_report", "ToolReportUnreadable"]
@@ -76,6 +78,7 @@ def read_report(
 
     try:
         report = json.loads(out)
+        check_json_depth(report)
     except (ValueError, RecursionError) as exc:
         raise unreadable("output that cannot be read as JSON (%s)" % exc) from exc
     if container is dict:

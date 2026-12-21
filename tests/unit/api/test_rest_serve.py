@@ -24,6 +24,7 @@ from exit_codes import ExitCode  # noqa: E402
 from scripts import config_loader, resource_limits  # noqa: E402
 
 from backend.shared import IdentityUnreadable  # noqa: E402
+from backend.util import JSON_MAX_DEPTH  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -133,7 +134,18 @@ def test_a_limit_out_of_bound_is_config_before_anything_serves(
 
 
 @pytest.mark.parametrize("reload", [False, True])
-@pytest.mark.parametrize("manifest", ["[]", json.dumps({"name": 123}), "[" * 2000])
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        "[]",
+        json.dumps({"name": 123}),
+        '{"name": "depth-refusal", "extra": '
+        + "[" * JSON_MAX_DEPTH
+        + "0"
+        + "]" * JSON_MAX_DEPTH
+        + "}",
+    ],
+)
 def test_unreadable_identity_is_config_before_server_or_reload_starts(
     serve, tmp_path, monkeypatch, capsys, reload, manifest
 ):
@@ -208,3 +220,21 @@ def test_a_uvicorn_that_fails_inside_is_a_failure_not_an_absence(
     err = capsys.readouterr().err
     assert rc is ExitCode.FAILED, err
     assert "not installed" not in err and "__init__.py" in err, err
+
+
+@pytest.mark.parametrize("reload", [False, True])
+def test_identity_at_depth_limit_is_accepted(serve, tmp_path, monkeypatch, reload):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        '{"name": "depth-boundary", "extra": '
+        + "[" * (JSON_MAX_DEPTH - 1)
+        + "0"
+        + "]" * (JSON_MAX_DEPTH - 1)
+        + "}",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(serve, "_ROOT", str(tmp_path))
+    assert (
+        serve.main(["--port", "8123"] + (["--reload"] if reload else [])) is ExitCode.OK
+    )
+    assert len(serve.runs) == 1

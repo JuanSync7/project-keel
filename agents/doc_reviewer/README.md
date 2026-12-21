@@ -10,7 +10,7 @@ tags: [agent, documentation, review, rosters, freshness]
 summary: Reviews the documentation against docs/guides/doc-style.md — the deterministic findings first, then one judged edit per chunk, each gated on make check-docs with journalled restoration attempted on red.
 id: agents-doc-reviewer
 created: 2026-09-02
-updated: 2026-12-11
+updated: 2026-12-17
 visibility: internal
 canonical: true
 ---
@@ -73,6 +73,13 @@ resumed after its file left the served levels declines that chunk with no model
 call. `scripts/doc_review.py` prints one `withheld <id>: <why>` line per finding,
 and the hook's line counts them. `tests/integration/test_doc_reviewer.py` holds
 each case.
+
+The decoded visibility corpus and model edit replies are checked by
+`backend.util.check_json_depth` against `JSON_MAX_DEPTH` (100 nested objects
+or arrays, scalars at depth zero). Excessive corpus nesting withholds every
+finding through the unreadable-corpus path. Excessive model-reply nesting
+declines the chunk with `None`, as unparseable JSON does. Decoder
+`RecursionError` takes these same paths.
 
 A style-rule retrieval that `scripts/query_corpus.py` refuses raises
 `RulesRefused`, a `RuntimeError`
