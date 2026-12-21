@@ -360,3 +360,51 @@ def test_a_prune_listing_error_fails_and_names_the_directory(
         assert "d: cannot remove the directory" in err, err
         assert "not empty" in err.lower(), err
     assert (blocked / "keep.txt").read_text() == "unread\n"
+
+
+@pytest.mark.parametrize("error_type", [PermissionError, OSError])
+def test_a_prune_read_error_fails_and_names_the_finish_command(
+    tmp_path, monkeypatch, capsys, error_type
+):
+    directory = tmp_path / "d"
+    directory.mkdir()
+    removable = directory / "a-removable.txt"
+    blocked = directory / "z-unreadable.txt"
+    removable.write_bytes(b"template\n")
+    blocked.write_bytes(b"unread\n")
+    open_file = open
+
+    def unreadable(path, *args, **kwargs):
+        if os.fspath(path) == str(blocked):
+            raise error_type(errno.EIO, "cannot read", str(blocked))
+        return open_file(path, *args, **kwargs)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(ker, "open", unreadable, raising=False)
+    monkeypatch.setattr(ker, "_resolve", lambda *a: "base")
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
+    monkeypatch.setattr(ker, "_head_answers", lambda *a: None)
+    monkeypatch.setattr(ker, "_keel_render", lambda *a: (b"template\n", None))
+    monkeypatch.setattr(ker, "_mode_reason", lambda *a: None)
+    finish = "/opt/py 3/bin/python"
+
+    status = ker.main(
+        [
+            "--template",
+            str(tmp_path),
+            "--from",
+            "HEAD",
+            "--prune",
+            "d",
+            "--finish-with",
+            finish,
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert status == ExitCode.USAGE, captured.err
+    assert "keep_edited_retired: d/z-unreadable.txt: cannot read" in captured.err
+    assert conflict_guard.finish_rerun(finish) in captured.err
+    assert "1 pruned, 0 kept under --prune, 1 failed" in captured.out
+    assert not removable.exists()
+    assert blocked.read_bytes() == b"unread\n"
