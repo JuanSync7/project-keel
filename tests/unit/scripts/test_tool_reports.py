@@ -113,7 +113,7 @@ def test_both_import_orders_share_one_module_and_error(monkeypatch, first):
         package = importlib.import_module("scripts")
         assert initial is bare and bare is dotted
         assert package.tool_reports is bare
-        assert bare.__all__ == ["read_report", "ToolReportUnreadable"]
+        assert bare.__all__ == ["read_report", "require_field", "ToolReportUnreadable"]
         with pytest.raises(dotted.ToolReportUnreadable):
             bare.read_report("scripts/tool.py", 0, "", "", "/checkout", container=dict)
         with pytest.raises(bare.ToolReportUnreadable):
