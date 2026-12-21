@@ -324,6 +324,26 @@ def test_an_unlabelled_child_with_a_recipe_warns(repo):
     assert len(warns) == 1 and "`helper`" in warns[0] and "`verify`" in warns[0]
 
 
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "helper: ; echo checked",
+        "helper: input ; echo checked # ordinary comment",
+        "helper sibling: ; @echo checked",
+    ],
+)
+def test_an_unannotated_inline_recipe_cannot_enter_the_gate(repo, rule):
+    errs, _ = _run(repo, rule + "\ncheck: helper ## [local] Check\n")
+    assert any(
+        "Makefile:1" in e and "recipe after a `;`" in e and "helper" in e for e in errs
+    ), errs
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and diagnostics, (effects, diagnostics)
+    assert any("Makefile:1" in e and "recipe after a `;`" in e for e in diagnostics), (
+        diagnostics
+    )
+
+
 def test_a_recursion_this_check_cannot_resolve_warns(repo):
     errs, warns = _run(
         repo, "sub: ## [local] s\n\t$(MAKE) -C api all\n\t$(MAKE) $(NEXT)\n"

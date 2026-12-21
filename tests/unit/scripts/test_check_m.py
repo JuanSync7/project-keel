@@ -794,6 +794,32 @@ def test_file_level_noqa_path_must_match_declared_carve_out(bare_repo):
     assert cs.errors == []
 
 
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "# ruff: noqa",
+        "# ruff: noqa: I001",
+        "# ruff: noqa: B904, I001",
+        "# ruff: noqa:",
+        "# ruff: noqaAnything",
+        "# ruff: noqa: B904,",
+        "# ruff: noqa: B904 garbage",
+        "# ruff: noqa: B904; I001",
+        "# ruff: noqa: B9040",
+    ],
+)
+def test_file_level_noqa_cannot_exceed_declared_codes(bare_repo, comment):
+    _declare(bare_repo)
+    (bare_repo / "config/practices.json").write_text(
+        '{"rulesets":{"ruff":{"per_file_ignores":{"module.py":["B904"]}}}}',
+        encoding="utf-8",
+    )
+    (bare_repo / "module.py").write_text(comment + "\n", encoding="utf-8")
+    cs.check_M()
+    assert len(cs.errors) == 1, cs.errors
+    assert "module.py:1" in cs.errors[0] and "per_file_ignores" in cs.errors[0]
+
+
 def test_tracked_ruff_sources_are_checked_even_in_a_walk_ignored_directory(bare_repo):
     _declare(bare_repo)
     folder = bare_repo / "node_modules"
