@@ -31,6 +31,8 @@ from scripts import config_loader, corpus_level, tool_reports
 from scripts.resource_limits import run_tool
 from scripts.tool_reports import ToolReportUnreadable
 
+from backend.util import check_json_depth
+
 __all__ = ["review", "DocReviewReport", "RulesRefused", "ToolReportUnreadable"]
 
 
@@ -141,10 +143,11 @@ def _withhold(root):
     try:
         with open(corpus_path, encoding="utf-8") as fh:
             corpus = json.load(fh)
+        check_json_depth(corpus)
         nodes = corpus.get("nodes", []) if isinstance(corpus, dict) else None
         if not isinstance(nodes, list):
             raise ValueError("it holds no list of nodes")
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         unread = "the corpus at %s cannot be read (%s), so no file's level is known" % (
             corpus_path,
             exc,
@@ -278,7 +281,8 @@ def _parse_spec(reply):
         text = "\n".join(lines).strip()
     try:
         data = json.loads(text)
-    except ValueError:  # noqa: DROP001 -- a reply that is not JSON declines the chunk, as documented
+        check_json_depth(data)
+    except (ValueError, RecursionError):  # noqa: DROP001 -- a reply that is not JSON declines the chunk, as documented
         return None
     if not isinstance(data, dict):
         return None

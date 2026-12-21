@@ -63,7 +63,12 @@ def test_reader_utf8_refusal_names_file_and_repair(template, reader_kind, rel):
     [
         ({"copier.yml": "x: " + "[" * 2000 + "0" + "]" * 2000}, "copier.yml"),
         (
-            {"copier.yml": "{}", "config/project.json": "[" * 2000 + "0" + "]" * 2000},
+            {
+                "copier.yml": "{}",
+                "config/project.json": "[" * (ap.config_loader.JSON_MAX_DEPTH + 1)
+                + "0"
+                + "]" * (ap.config_loader.JSON_MAX_DEPTH + 1),
+            },
             "config/project.json",
         ),
         (
@@ -97,7 +102,8 @@ def test_dest_decode_refusal_names_file_and_repair(tmp_path, rel):
         "_src_path: template\n_commit: sha\n", encoding="utf-8"
     )
     (tmp_path / ap.MANIFEST).write_text("{}", encoding="utf-8")
-    (tmp_path / rel).write_text("[" * 2000 + "0" + "]" * 2000, encoding="utf-8")
+    depth = ap.config_loader.JSON_MAX_DEPTH + 1 if rel == ap.MANIFEST else 2000
+    (tmp_path / rel).write_text("[" * depth + "0" + "]" * depth, encoding="utf-8")
     with pytest.raises(ap._Refusal) as caught:
         ap._load_dest(str(tmp_path), yaml)
     assert rel in str(caught.value)
@@ -116,7 +122,12 @@ def test_migration_decode_refusal_names_file_and_repair(tmp_path):
 
 def test_config_decode_refusal_names_file_and_repair(tmp_path):
     (tmp_path / "config").mkdir()
-    (tmp_path / ap.MANIFEST).write_text("[" * 2000 + "0" + "]" * 2000, encoding="utf-8")
+    (tmp_path / ap.MANIFEST).write_text(
+        "[" * (ap.config_loader.JSON_MAX_DEPTH + 1)
+        + "0"
+        + "]" * (ap.config_loader.JSON_MAX_DEPTH + 1),
+        encoding="utf-8",
+    )
     with pytest.raises(ap.AuditError, match=r"config/project.json.*repair"):
         ap._read_dest_json(str(tmp_path), ap.MANIFEST)
 
@@ -2103,3 +2114,33 @@ def test_a_copy_destination_that_is_a_link_names_the_link_not_its_target(tmp_pat
     (root / "other.yml").write_text("other\n", encoding="utf-8")
     (root / ap.ANSWERS).symlink_to("other.yml")
     assert ap._copy_path(str(root), ap.ANSWERS) == str(root / ap.ANSWERS)
+
+
+@pytest.mark.parametrize("reader", ["render", "dest", "json"])
+@pytest.mark.parametrize("extra", [0, 1])
+def test_audit_json_nesting_boundary(tmp_path, reader, extra):
+    import yaml
+
+    depth = ap.config_loader.JSON_MAX_DEPTH + extra - 1
+    body = '{"nested":' + "[" * depth + "0" + "]" * depth + "}"
+    (tmp_path / "config").mkdir()
+    (tmp_path / ap.MANIFEST).write_text(body, encoding="utf-8")
+    (tmp_path / ap.ANSWERS).write_text(
+        "_src_path: template\n_commit: sha\n", encoding="utf-8"
+    )
+
+    def read():
+        if reader == "render":
+            return ap.render_configs({"copier.yml": "{}", ap.MANIFEST: body}.get, {})[
+                0
+            ][ap.MANIFEST]
+        if reader == "dest":
+            return ap._load_dest(str(tmp_path), yaml)[1]
+        return ap._read_dest_json(str(tmp_path), ap.MANIFEST)
+
+    if extra:
+        error = ap._Refusal if reader == "dest" else ap.AuditError
+        with pytest.raises(error, match="config/project.json.*repair"):
+            read()
+    else:
+        assert read() == json.loads(body)

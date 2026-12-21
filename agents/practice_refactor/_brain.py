@@ -36,6 +36,8 @@ from runtimes import (
 from scripts import config_loader, corpus_level, tool_reports
 from scripts.resource_limits import run_tool
 
+from backend.util import JsonTooDeep, check_json_depth
+
 __all__ = ["refactor", "propose", "RefactorReport", "WalkRefused"]
 
 
@@ -186,7 +188,7 @@ def _parse_spec(reply, practice):
     Tolerates a ```json ...``` fence. Returns None on unparseable text, an
     empty edit list or a reply that names a gate, so a chunk the model can't
     safely edit is simply skipped — never a half-formed write.
-    Excessive nesting raises WalkRefused with a bounded-reply remedy.
+    More than 100 nested JSON containers raises WalkRefused with a bounded-reply remedy.
     """
     text = reply.strip()
     if text.startswith("```"):
@@ -197,7 +199,8 @@ def _parse_spec(reply, practice):
         text = "\n".join(lines).strip()
     try:
         data = json.loads(text)
-    except RecursionError as exc:
+        check_json_depth(data)
+    except (RecursionError, JsonTooDeep) as exc:
         raise WalkRefused(
             "model reply cannot be decoded",
             "the edit spec is nested too deeply",

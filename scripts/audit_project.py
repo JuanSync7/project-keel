@@ -410,6 +410,7 @@ def render_configs(reader, answers, *, paths=None):
             continue
         try:
             configs[rel] = json.loads(text)
+            config_loader.check_json_depth(configs[rel])
         except (ValueError, RecursionError) as exc:
             raise AuditError(
                 "%s renders to invalid JSON; repair its template and nesting" % rel
@@ -562,6 +563,7 @@ def _load_dest(dest, yaml):
     try:
         with open(path, encoding="utf-8") as fh:
             manifest = json.load(fh)
+            config_loader.check_json_depth(manifest)
     except FileNotFoundError:
         problems.append("%s: missing" % MANIFEST)
     except (OSError, ValueError, RecursionError):
@@ -1526,6 +1528,7 @@ def _read_dest_json(dest, rel):
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
+            config_loader.check_json_depth(data)
     except RecursionError as exc:
         raise AuditError("%s is nested too deeply; repair its JSON" % rel) from exc
     except (OSError, ValueError):

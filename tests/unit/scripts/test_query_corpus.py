@@ -584,3 +584,28 @@ def test_corpus_oserror_does_not_repeat_the_host_path(tmp_path, capsys):
     assert "Is a directory" in captured.err
     assert str(tmp_path) not in captured.err
     assert tempfile.gettempdir() not in captured.err
+
+
+@pytest.mark.parametrize("extra", [0, 1], ids=["at-limit", "past-limit"])
+def test_corpus_depth_boundary(tmp_path, monkeypatch, capsys, extra):
+    depth = qc.config_loader.JSON_MAX_DEPTH + extra
+    monkeypatch.setattr(qc.config_loader, "served_visibilities", lambda root: _SERVED)
+    path = _corpus_file(tmp_path)
+    path.write_text(
+        '{"nodes": [], "extra":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}",
+        encoding="utf-8",
+    )
+    result = qc.main(["query", "--root", str(tmp_path)])
+    captured = capsys.readouterr()
+    if extra:
+        assert result is qc.ExitCode.USAGE
+        assert captured.out == ""
+        assert captured.err == (
+            "query_corpus: the corpus cannot be read: "
+            f"{tmp_path.name}/wiki/corpus.json (it is nested too deeply to parse); "
+            "run `make site-data` in its checkout to rebuild it, then rerun\n"
+        )
+    else:
+        assert result is qc.ExitCode.OK
+        assert captured.out == "[]\n"
+        assert captured.err == ""
