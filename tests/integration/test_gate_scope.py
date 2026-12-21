@@ -1041,35 +1041,70 @@ def _precommit_python3_commands():
     ]
 
 
+def _catches_import_error(handler: ast.ExceptHandler) -> bool:
+    """Whether the handler names an import error, bare or in a tuple."""
+    types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+    return any(
+        isinstance(exc, ast.Name) and exc.id in {"ImportError", "ModuleNotFoundError"}
+        for exc in types
+    )
+
+
+def _optional_import_statement(stmt: ast.stmt) -> bool:
+    """Accept only inert fallback statements and recursively guarded imports."""
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Assign):
+        return all(
+            isinstance(target, ast.Name) for target in stmt.targets
+        ) and isinstance(stmt.value, (ast.Name, ast.Constant))
+    if isinstance(stmt, ast.Return):
+        return stmt.value is None or isinstance(stmt.value, ast.Constant)
+    if isinstance(stmt, ast.Try):
+        return (
+            not stmt.orelse
+            and not stmt.finalbody
+            and bool(stmt.handlers)
+            and all(
+                isinstance(child, (ast.Import, ast.ImportFrom))
+                or _optional_import_statement(child)
+                for child in stmt.body
+            )
+            and all(
+                _catches_import_error(handler)
+                and all(_optional_import_statement(child) for child in handler.body)
+                for handler in stmt.handlers
+            )
+        )
+    return False
+
+
 def _imported_names(path: Path) -> list[tuple[str, bool, bool]]:
     """(top-level name, is relative, is optional) for every import in *path*.
 
-    Only direct import statements in a try body are optional, and only when a
-    handler names ImportError or ModuleNotFoundError, bare or in a tuple.
-    Nested tries qualify independently; broad handlers do not qualify.
+    Only direct import statements in a try body are optional, and only when
+    matching handlers name ImportError or ModuleNotFoundError and contain only
+    the closed fallback grammar in _optional_import_statement. Nested tries
+    qualify independently; broad handlers do not qualify.
     """
     tree = ast.parse(path.read_text(), str(path))
     optional = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Try):
             continue
-        for handler in node.handlers:
-            types = (
-                handler.type.elts
-                if isinstance(handler.type, ast.Tuple)
-                else [handler.type]
+        handlers = [
+            handler for handler in node.handlers if _catches_import_error(handler)
+        ]
+        if handlers and all(
+            _optional_import_statement(stmt)
+            for handler in handlers
+            for stmt in handler.body
+        ):
+            optional.update(
+                stmt
+                for stmt in node.body
+                if isinstance(stmt, (ast.Import, ast.ImportFrom))
             )
-            if any(
-                isinstance(exc, ast.Name)
-                and exc.id in {"ImportError", "ModuleNotFoundError"}
-                for exc in types
-            ):
-                optional.update(
-                    stmt
-                    for stmt in node.body
-                    if isinstance(stmt, (ast.Import, ast.ImportFrom))
-                )
-                break
     out = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -1193,6 +1228,96 @@ def test_old_python_safety_follows_relative_siblings(
     (scripts / "dependency.py").write_text(dependency, encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
     assert _old_python_safe(entry) is expected
+
+
+@pytest.mark.parametrize(
+    "handler",
+    ["raise", "sys.exit(1)", "raise RuntimeError('missing') from None"],
+)
+@pytest.mark.parametrize("exception", ["ImportError", "ModuleNotFoundError"])
+def test_propagating_import_handler_does_not_exempt_the_floor(
+    tmp_path, monkeypatch, handler, exception
+):
+    entry = tmp_path / "entry.py"
+    entry.write_text(
+        "import sys\ntry:\n    import unavailable_backend\n"
+        "except %s:\n    %s\n" % (exception, handler),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert ("unavailable_backend", False, False) in _imported_names(entry)
+    assert not _old_python_safe(entry)
+    assert _floor_exempt("python3 entry.py", set(), "python3 floor.py") is None
+
+
+@pytest.mark.parametrize(
+    "handler, expected",
+    [
+        ("pass", True),
+        ("backend = None", True),
+        ("backend = fallback", True),
+        ("return", True),
+        ("return None", True),
+        (
+            "try:\n    import fallback_backend\nexcept ImportError:\n    return None",
+            True,
+        ),
+        (
+            "try:\n    from fallback_backend import backend\n"
+            "except ModuleNotFoundError:\n    backend = None",
+            True,
+        ),
+        (
+            "try:\n    import fallback_backend\nexcept ImportError:\n"
+            "    try:\n        import last_backend\n"
+            "    except ImportError:\n        return None",
+            True,
+        ),
+        ("import fallback_backend", False),
+        ("from fallback_backend import backend", False),
+        ("handle_missing()", False),
+        ("backend = handle_missing()", False),
+        ("return handle_missing()", False),
+        ("return fallback", False),
+        ("backend.attr = None", False),
+        ("for backend in backends:\n    pass", False),
+        ("with context:\n    pass", False),
+        ("if enabled:\n    pass", False),
+        ("try:\n    import fallback_backend\nexcept ImportError:\n    raise", False),
+        ("try:\n    import fallback_backend\nexcept Exception:\n    pass", False),
+        (
+            "try:\n    handle_missing()\n    import fallback_backend\n"
+            "except ImportError:\n    pass",
+            False,
+        ),
+        (
+            "try:\n    import fallback_backend\nexcept ImportError:\n    pass\n"
+            "else:\n    handle_missing()",
+            False,
+        ),
+        (
+            "try:\n    import fallback_backend\nexcept ImportError:\n    pass\n"
+            "finally:\n    handle_missing()",
+            False,
+        ),
+    ],
+)
+def test_optional_import_handler_uses_a_closed_recursive_grammar(
+    tmp_path, monkeypatch, handler, *, expected
+):
+    entry = tmp_path / "entry.py"
+    entry.write_text(
+        "def load():\n    try:\n        import unavailable_backend\n"
+        "    except ImportError:\n"
+        + "".join("        " + line + "\n" for line in handler.splitlines()),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert ("unavailable_backend", False, expected) in _imported_names(entry)
+    assert _old_python_safe(entry) is expected
+    assert (
+        _floor_exempt("python3 entry.py", set(), "python3 floor.py") is not None
+    ) is expected
 
 
 def _py_commands(rule):
