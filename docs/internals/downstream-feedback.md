@@ -1172,7 +1172,7 @@ so.
 | 65 | `authorization:Service bin` is a false positive | defect | low | |
 | 66 | check_W misses a guard in an unlabelled prerequisite, a `$(MAKE)` call or a variable | missing-check | low | |
 | 67 | `make setup` is not adopted | feature | low | |
-| 68 | `_tiers` and `_floor_report` read only the root Makefile | defect | low | |
+| 68 | `_tiers` and `_floor_report` read only the root Makefile | defect | low | open: `_floor_report` follows `check_structure.walk_makefiles` and refuses an unreadable or unresolved include closure; a scratch fixture pins guarded and unguarded targets in nested includes. The `_tiers` half in `tests/integration/test_empty_selection.py` remains open for its owning lane. |
 | 69 | `copy_makefiles` does not follow an include named by a variable | defect | low | `tests/makefile_copy.py` |
 | 70 | npm writes to `~/.npm` | defect | low | |
 | 71 | `make new-test` is absent | feature | low | closed: `make new-test SOURCE=src/<pkg>/<mod>.py` creates the mirror under `tests/unit/` with a failing placeholder and refuses overwrites; `tests/unit/scripts/test_new_test.py` proves a second run leaves files unchanged |
@@ -1190,7 +1190,7 @@ so.
 | 83 | `make trace` collects from source | defect | low | |
 | 84 | A refused `traceability` block leaves the earlier matrix standing | defect | low | |
 | 85 | jarvis `kind_evidence` | decision | low | |
-| 86 | `run_evals.py --help` prints the header's `kind:` line | defect | low | fixed: reproduced by `tests/unit/scripts/test_run_evals.py::test_help_describes_the_command_without_module_metadata`; the command uses a user-facing description independent of header positions. The other header-derived help descriptions remain a follow-up: `scripts/doc_review.py`, `scripts/refactor_practice.py`, `scripts/hooks/on_stop_doc_review.py`, `scripts/hooks/on_stop_triage.py`, `scripts/jobs/review_docs.py` expose `summary:`, and `scripts/jobs/rebuild_index.py` exposes `rerun_proof:`. |
+| 86 | `run_evals.py --help` prints the header's `kind:` line | defect | low | fixed: `run_evals.py` and all six leaking follow-ups use user-facing descriptions independent of header positions. `tests/integration/test_gate_scope.py::test_script_help_contains_no_module_header_keys` discovers argparse scripts under `scripts/`, `api/` and `mcp/`, runs only `--help` and refuses metadata keys or zero discovered scripts. The base reproduced six leaks; no leaking description was found outside the owned files. |
 | 87 | Typed inputs and the log helper | feature | low | cut from Campaign 5 |
 | 88 | The pattern-match allowlist may only shrink | missing-check | low | CMP-5.S4, unstarted: see the CMP-5.S4 note |
 | 89 | jarvis's proposals (store migration, removal tests, docstring claims named by a test, closed lists, one home per grammar, load margin in config, an example for an ignored config, lane placeholders, the browser-automation ignore) | feature | low | none built |

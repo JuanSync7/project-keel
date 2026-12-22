@@ -35,7 +35,9 @@ _CALLS = 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
+    ap = argparse.ArgumentParser(
+        description="Triage an event payload; preview by default, run the model with --execute."
+    )
     ap.add_argument(
         "payload", nargs="?", default="-", help="event payload, or '-' to read stdin"
     )

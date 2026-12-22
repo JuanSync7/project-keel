@@ -70,7 +70,9 @@ def build_index(root: str, output_dir: str | None = None) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
+    ap = argparse.ArgumentParser(
+        description="Regenerate a Markdown document index from the project tree."
+    )
     ap.add_argument("--root", default=ROOT, help="tree to index (default: repo root)")
     ap.add_argument("--out", default="-", help="output file, or '-' for stdout")
     ap.add_argument(

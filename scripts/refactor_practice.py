@@ -64,7 +64,9 @@ def _as_dict(report):
 
 @child_env_errors
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
+    ap = argparse.ArgumentParser(
+        description="Review one coding practice across the corpus; preview by default."
+    )
     ap.add_argument("practice", help="the config/practices.json practice id to apply")
     ap.add_argument(
         "--execute",

@@ -47,7 +47,9 @@ def _said(what, on, next_step):
 
 @child_env_errors
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
+    ap = argparse.ArgumentParser(
+        description="Review documentation when a session ends; preview by default."
+    )
     ap.add_argument(
         "payload",
         nargs="?",

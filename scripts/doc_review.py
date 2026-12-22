@@ -71,7 +71,9 @@ def _as_dict(report):
 
 @child_env_errors
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
+    ap = argparse.ArgumentParser(
+        description="Review documentation findings; preview by default, apply with --execute."
+    )
     ap.add_argument(
         "--execute",
         action="store_true",

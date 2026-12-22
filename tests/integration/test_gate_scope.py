@@ -2,7 +2,7 @@
 title: Integration — the gate's scope is the whole corpus, not a hand-written subset
 kind: tests
 layer: n/a
-summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. Imports nothing optional: this pin must never itself skip.
+summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. Imports nothing optional: this pin must never itself skip. (9) Discovered argparse scripts under scripts/, api/ and mcp/ expose no module header key in --help; zero scripts fails. Interpreter-floor reports follow the Makefile include closure and refuse an unreadable or unresolved include.
 """
 
 import ast
@@ -1351,12 +1351,27 @@ def _floor_exempt(command, precommit, floor_command):
     return None
 
 
-def _floor_report():
+def _floor_report() -> tuple[dict[str, list[str]], dict[str, list[str]], list[str]]:
     """({target: [needy command]}, {target: reason it is floor-free}) for every
-    target of keel's Makefile, and the targets missing the floor."""
-    rules = {}
-    for rule in cs.make_target_rules((_ROOT / "Makefile").read_text()):
-        rules.setdefault(rule.target, rule)
+    target of keel's Makefile include closure, and the targets missing the floor."""
+    rules: dict[str, cs.MakeRule] = {}
+    problems: list[str] = []
+    makefiles = cs.walk_makefiles(str(_ROOT), problems.append)
+    assert makefiles, "no Makefile read -- zero targets judged"
+    assert not problems, "\n".join(problems)
+    for _relpath, text in makefiles:
+        for rule in cs.make_target_rules(text):
+            earlier = rules.get(rule.target)
+            # Make joins every rule that names one target: the prerequisites
+            # may be in the root file and the recipe in an included one.
+            rules[rule.target] = (
+                rule
+                if earlier is None
+                else rule._replace(
+                    prereqs=[*earlier.prereqs, *rule.prereqs],
+                    recipe=[*earlier.recipe, *rule.recipe],
+                )
+            )
     floor = rules[_FLOOR_TARGET]
     (floor_command,) = [c for _i, c in _py_commands(floor)]
     precommit = set(_precommit_python3_commands())
@@ -1392,6 +1407,97 @@ def _floor_report():
         if _FLOOR_TARGET not in closure(name) and not guarded_line:
             missing.append(name)
     return needy, safe, missing
+
+
+def test_interpreter_floor_report_reads_nested_makefile_includes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\ninclude area.mk\n", encoding="utf-8"
+    )
+    (tmp_path / "area.mk").write_text("include nested.mk\n", encoding="utf-8")
+    (tmp_path / "nested.mk").write_text(
+        "unguarded:\n\t$(PY) -m pytest\nguarded: check-python\n\t$(PY) -m pytest\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    needy, _safe, missing = _floor_report()
+    assert set(needy) == {"guarded", "unguarded"}
+    assert missing == ["unguarded"]
+
+
+def test_interpreter_floor_report_joins_a_target_split_across_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\nunit: other\nguarded: check-python\n"
+        "other:\n\t@true\ninclude area.mk\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "area.mk").write_text(
+        "unit:\n\t$(PY) -m pytest\nguarded:\n\t$(PY) -m pytest\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    needy, _safe, missing = _floor_report()
+    assert set(needy) == {"guarded", "unit"}
+    assert missing == ["unit"]
+
+
+@pytest.mark.parametrize("include", ["absent.mk", "$(AREA)/rules.mk"])
+def test_interpreter_floor_report_refuses_an_include_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, include: str
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\ninclude " + include + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    with pytest.raises(AssertionError, match=re.escape(include.rsplit("/")[0])):
+        _floor_report()
+
+
+def _help_scripts() -> list[str]:
+    paths = []
+    for dirname in ("scripts", "api", "mcp"):
+        for path in source_tree.glob_outside_left_out(
+            _ROOT, _ROOT / dirname, "**/*.py"
+        ):
+            tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+            if any(
+                isinstance(node, ast.Import)
+                and any(alias.name == "argparse" for alias in node.names)
+                or isinstance(node, ast.ImportFrom)
+                and node.module == "argparse"
+                for node in ast.walk(tree)
+            ):
+                paths.append(str(path.relative_to(_ROOT)))
+    assert paths, "no argparse scripts discovered -- zero help commands judged"
+    return paths
+
+
+@pytest.mark.parametrize("script", _help_scripts())
+def test_script_help_contains_no_module_header_keys(script: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-B", str(_ROOT / script), "--help"],
+        cwd=str(_ROOT),
+        env=child_env.build_child_env(root=str(_ROOT)),
+        capture_output=True,
+        text=True,
+        timeout=config_loader.resolve(
+            config_loader.read(str(_ROOT)),
+            config_loader.rows(("tests", "child_timeout_seconds")),
+            config_loader.CONFIG_FILE,
+        )[("tests", "child_timeout_seconds")],
+    )
+    assert result.returncode == 0, script + ": --help failed"
+    assert "usage:" in result.stdout, script + ": --help printed no usage line"
+    assert not re.search(
+        r"\b(?:title|summary|layer|effect|rerun|rerun_proof|kind):",
+        result.stdout + result.stderr,
+    ), script + ": --help exposes module header metadata"
 
 
 def test_every_target_that_needs_the_project_interpreter_checks_it_first():

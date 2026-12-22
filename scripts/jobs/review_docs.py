@@ -963,7 +963,9 @@ def roster_rows(root):
 
 
 def _main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
+    ap = argparse.ArgumentParser(
+        description="Report documentation freshness, prose advisories and roster rows."
+    )
     ap.add_argument(
         "--root", default=ROOT, help="repository root (default: this checkout)"
     )
