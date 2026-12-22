@@ -2,7 +2,7 @@
 title: Integration — every endpoint an enabled transport serves is named by an e2e scenario or exempt with a reason
 kind: tests
 layer: n/a
-summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list, or that it leaves out although the walk saw it served, and an operation it lists that no route serves (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read or that applies to no test pytest collects, an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge; an app `e2e.apps` declares never skips, because declaring it says it exists: a missing framework, directory or import is red, naming the app, the cause and the fix.
+summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list, or that it leaves out although the walk saw it served, and an operation it lists that no route serves (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read, in a file `python_files` excludes, that applies to no test the reader can prove pytest collects (unresolved inherited methods and imported/assigned test-like names included), or whose tests all have source-visible unconditional skips or first applicable false-run xfail marks (read by scripts/pytest_markers.py `nonrunning_tests`, with the same limits as requirement tracing), an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Each fault-injection twin plants one fault and asserts exactly one more finding; the unreadable-file case asserts one warning for its one planted file. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge; an app `e2e.apps` declares never skips, because declaring it says it exists: a missing framework, directory or import is red, naming the app, the cause and the fix.
 """
 
 import ast
@@ -19,7 +19,14 @@ from pathlib import Path
 
 import pytest
 from scripts.child_env import build_child_env
-from scripts.pytest_markers import attached_markers, dir_recursed, full_rule
+from scripts.pytest_markers import (
+    CollectionRule,
+    dir_recursed,
+    file_collected,
+    full_rule,
+    marked_tests,
+    nonrunning_tests,
+)
 from scripts.pytest_markers import is_marker as _is_marker
 
 import bounded_cache
@@ -651,10 +658,13 @@ def _skipped_directory(root, path, rule):
     return None
 
 
-def scan_markers(root, rule):
+def scan_markers(
+    root: Path, rule: CollectionRule
+) -> tuple[dict[str, list[str]], list[str]]:
     """(named, errors): every `pytest.mark.<marker>("<id>")` under tests/ that
     applies to a test *rule* collects, as {id: [path:line, ...]}, and every
-    marker the gate cannot read or that applies to no collected test.
+    marker the gate cannot read or that applies to no collected, running test.
+    File patterns and source-visible nonrunning tests use the shared reader.
     Unreadable files below skipped directories warn with their path and reason;
     failures reading collected files propagate."""
     root = Path(root)
@@ -662,7 +672,8 @@ def scan_markers(root, rule):
     apps = declared_apps(root, transports)
     marker = _expect(e2e.get("marker"), str, "e2e.marker")
     scenario_dir = _expect(e2e.get("scenario_dir"), str, "e2e.scenario_dir").rstrip("/")
-    named, errors = {}, []
+    named: dict[str, list[str]] = {}
+    errors: list[str] = []
     for path in _py_files(root, root / _TESTS_DIR):
         rel = _rel(root, path)
         skipped = _skipped_directory(root, path, rule)
@@ -681,7 +692,8 @@ def scan_markers(root, rule):
             )
             continue
         called = set()
-        attached = attached_markers(tree, marker, rule[:2])
+        applies = marked_tests(tree, marker, rule)
+        nonrunning = nonrunning_tests(tree, rule)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and _is_marker(node.func, marker):
                 called.add(id(node.func))
@@ -698,12 +710,27 @@ def scan_markers(root, rule):
                         % (where, marker, scenario_dir)
                     )
                     continue
-                if id(node) not in attached:
+                if not file_collected(rel, rule[2]):
                     errors.append(
-                        "%s: an `%s` marker that %s names nothing: put it on a "
-                        "test function or class (`python_functions` %s, "
-                        "`python_classes` %s) or in a `pytestmark`"
+                        "%s: an `%s` marker in a file `python_files` %s excludes "
+                        "names nothing" % (where, marker, list(rule[2]))
+                    )
+                    continue
+                tests = applies.get(id(node), [])
+                if not tests:
+                    errors.append(
+                        "%s: an `%s` marker that %s names nothing: attach it to a "
+                        "collectible test definition (`python_functions` %s, "
+                        "`python_classes` %s); see "
+                        "docs/guides/limits-and-troubleshooting.md for source-reading limits"
                         % (where, marker, _UNATTACHED, list(rule[0]), list(rule[1]))
+                    )
+                    continue
+                if not set(tests) - nonrunning:
+                    errors.append(
+                        "%s: an `%s` marker applies only to tests that cannot run "
+                        "(source-visible skip or xfail with run=False): put it "
+                        "on a running scenario" % (where, marker)
                     )
                     continue
                 args = node.args
@@ -1189,6 +1216,268 @@ def test_a_marker_on_a_collected_test_names_its_endpoint(tmp_path, collect_rule)
         e: ws for e, ws in named.items() if any("tests/e2e/test_x.py" in w for w in ws)
     }
     assert sorted(mine) == ["rest GET /%s" % c for c in "abcde"], named
+
+
+@pytest.mark.parametrize(
+    "source, credited",
+    [
+        ("pytestmark = pytest.mark.endpoint('rest GET /sample')\n", False),
+        (
+            "@pytest.mark.endpoint('rest GET /sample')\n"
+            "class TestEmpty:\n    def helper(self): pass\n",
+            False,
+        ),
+        (
+            "class TestEmpty:\n"
+            "    pytestmark = pytest.mark.endpoint('rest GET /sample')\n",
+            False,
+        ),
+        (
+            "pytestmark: object = pytest.mark.endpoint('rest GET /sample')\n"
+            "def test_one(): pass\n",
+            True,
+        ),
+        (
+            "class TestBox:\n"
+            "    pytestmark: object = pytest.mark.endpoint('rest GET /sample')\n"
+            "    def test_one(self): pass\n",
+            True,
+        ),
+    ],
+    ids=[
+        "empty-module",
+        "empty-class",
+        "empty-class-mark",
+        "annotated-module",
+        "annotated-class",
+    ],
+)
+def test_endpoint_scope_requires_a_collected_test(
+    tmp_path: Path, collect_rule: CollectionRule, source: str, *, credited: bool
+) -> None:
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_scope.py"
+    target.parent.mkdir(parents=True)
+    target.write_text("import pytest\n" + source, encoding="utf-8")
+    named, errors = scan_markers(root, collect_rule)
+    if credited:
+        assert named == {
+            "rest GET /sample": [
+                "tests/e2e/test_scope.py:2"
+                if source.startswith("pytestmark")
+                else "tests/e2e/test_scope.py:3"
+            ]
+        }
+        assert errors == []
+    else:
+        assert named == {}
+        assert len(errors) == 1 and _UNATTACHED in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Base:\n    def test_one(self): pass\n"
+        "@pytest.mark.skip\nclass TestChild(Base): pass\n",
+        "class Base:\n    @pytest.mark.skip\n    def test_one(self): pass\n"
+        "class TestChild(Base): pass\n",
+        "pytestmark = [pytest.mark.endpoint('rest GET /sample'), pytest.mark.skip]\n"
+        "class Base:\n    def test_one(self): pass\nclass TestChild(Base): pass\n",
+        "pytest.skip('off', allow_module_level=True)\n"
+        "class Base:\n    def test_one(self): pass\nclass TestChild(Base): pass\n",
+        "@unittest.skip('off')\nclass TestChild(unittest.TestCase):\n"
+        "    def test_one(self): pass\n",
+        "class TestChild(unittest.TestCase): pass\n",
+        "from helper import TestClient\n",
+        "from helper import make\ntest_client = make()\n",
+        "from helper import Base\nclass TestChild(Base): pass\n",
+        "class First:\n    test_one = None\n"
+        "class Second:\n    def test_one(self): pass\n"
+        "class TestChild(First, Second): pass\n",
+        "class Base:\n    __test__ = False\n    def test_one(self): pass\n"
+        "class TestChild(Base):\n    def test_two(self): pass\n",
+    ],
+    ids=[
+        "class-skip",
+        "method-skip",
+        "module-mark",
+        "module-skip",
+        "skipped-testcase",
+        "empty-testcase",
+        "imported-nontest",
+        "assigned-nontest",
+        "imported-base",
+        "mro-shadow",
+        "inherited-test-false",
+    ],
+)
+def test_endpoint_scope_requires_proven_running_tests(tmp_path, collect_rule, source):
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_scope.py"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import pytest\nimport unittest\n"
+        "pytestmark = pytest.mark.endpoint('rest GET /sample')\n" + source,
+        encoding="utf-8",
+    )
+    named, errors = scan_markers(root, collect_rule)
+    assert named == {}
+    assert errors
+
+
+@pytest.mark.parametrize("placement", ["decorator", "class", "module"])
+def test_endpoint_scope_includes_inherited_tests(
+    tmp_path: Path, collect_rule: CollectionRule, placement: str
+) -> None:
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_inherited.py"
+    target.parent.mkdir(parents=True)
+    source = "import pytest\nclass Base:\n    def test_one(self): pass\n"
+    mark = "pytest.mark.endpoint('rest GET /sample')"
+    if placement == "module":
+        source += "pytestmark = %s\n" % mark
+    if placement == "decorator":
+        source += "@%s\n" % mark
+    source += "class TestChild(Base):\n"
+    source += "    pytestmark = %s\n" % mark if placement == "class" else "    pass\n"
+    target.write_text(source, encoding="utf-8")
+    named, errors = scan_markers(root, collect_rule)
+    assert set(named) == {"rest GET /sample"}
+    assert errors == []
+
+
+@pytest.mark.parametrize(
+    "location, files, norecurse, venv, credited, explanation",
+    [
+        ("helpers.py", ("test_*.py",), (), False, False, "python_files"),
+        ("test_sample.py", ("case_*.py",), (), False, False, "python_files"),
+        ("case_sample.py", ("case_*.py",), (), False, True, ""),
+        ("test_sample.py", ("tests/e2e/*.py",), (), False, True, ""),
+        ("scen.py", ("e2e/*.py",), (), False, True, ""),
+        (
+            "omitted/test_sample.py",
+            ("*.py",),
+            ("omitted",),
+            False,
+            False,
+            "pytest skips",
+        ),
+        ("environment/test_sample.py", ("*.py",), (), True, False, "pytest skips"),
+    ],
+    ids=[
+        "helper-file",
+        "renamed-files-excluded",
+        "renamed-files-collected",
+        "path-pattern",
+        "suffix-path-pattern",
+        "norecursedirs",
+        "virtualenv",
+    ],
+)
+def test_endpoint_files_follow_pytest_collection(
+    *,
+    tmp_path: Path,
+    collect_rule: CollectionRule,
+    location: str,
+    files: tuple[str, ...],
+    norecurse: tuple[str, ...],
+    venv: bool,
+    credited: bool,
+    explanation: str,
+) -> None:
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e" / location
+    target.parent.mkdir(parents=True)
+    if venv:
+        (target.parent / "pyvenv.cfg").write_text("", encoding="utf-8")
+    target.write_text(
+        "import pytest\n@pytest.mark.endpoint('rest GET /sample')\n"
+        "def test_one(): pass\n",
+        encoding="utf-8",
+    )
+    rule = collect_rule._replace(files=files, norecurse=norecurse)
+    named, errors = scan_markers(root, rule)
+    if credited:
+        assert named == {"rest GET /sample": ["tests/e2e/%s:2" % location]}
+        assert errors == []
+    else:
+        assert named == {}
+        assert len(errors) == 1 and explanation in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "source, credited",
+    [
+        ("@pytest.mark.skip\ndef test_one(): pass\n", False),
+        ("@pytest.mark.skip(reason='off')\ndef test_one(): pass\n", False),
+        ("@pytest.mark.xfail(run=False)\ndef test_one(): pass\n", False),
+        ("pytestmark = pytest.mark.skip\ndef test_one(): pass\n", False),
+        ("@pytest.mark.skip\nclass TestBox:\n    def test_one(self): pass\n", False),
+        (
+            "@pytest.mark.skip\nclass Base: pass\nclass TestBox(Base):\n    def test_one(self): pass\n",
+            False,
+        ),
+        ("pytest.skip('off', allow_module_level=True)\ndef test_one(): pass\n", False),
+        ("@pytest.mark.parametrize('x', [])\ndef test_one(x): pass\n", False),
+        (
+            "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip)])\ndef test_one(x): pass\n",
+            False,
+        ),
+        ("@pytest.mark.skip\ndef test_off(): pass\ndef test_live(): pass\n", True),
+        ("@pytest.mark.xfail\ndef test_one(): pass\n", True),
+        (
+            "@pytest.mark.xfail(False, run=False, reason='live')\ndef test_one(): pass\n",
+            True,
+        ),
+        (
+            "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.xfail\ndef test_one(): pass\n",
+            True,
+        ),
+        (
+            "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip), 2])\ndef test_one(x): pass\n",
+            True,
+        ),
+    ],
+    ids=[
+        "bare-skip",
+        "skip-call",
+        "xfail-false-run",
+        "module-skip",
+        "class-skip",
+        "base-skip",
+        "module-level-skip",
+        "empty-parameters",
+        "skipped-parameters",
+        "live-sibling",
+        "running-xfail",
+        "false-xfail",
+        "closest-xfail",
+        "live-parameter",
+    ],
+)
+def test_endpoint_markers_require_a_source_visible_running_test(
+    tmp_path: Path, collect_rule: CollectionRule, source: str, *, credited: bool
+) -> None:
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_running.py"
+    target.parent.mkdir(parents=True)
+    module_skip = ""
+    if source.startswith("pytest.skip("):
+        module_skip, source = source.split("\n", 1)
+        module_skip += "\n"
+    target.write_text(
+        "import pytest\n" + module_skip + "@pytest.mark.endpoint('rest GET /sample')\n"
+        "class TestScenario:\n"
+        + "".join("    " + line + "\n" for line in source.splitlines()),
+        encoding="utf-8",
+    )
+    named, errors = scan_markers(root, collect_rule)
+    if credited:
+        assert named == {"rest GET /sample": ["tests/e2e/test_running.py:2"]}
+        assert errors == []
+    else:
+        assert named == {}
+        assert len(errors) == 1 and "cannot run" in errors[0], errors
 
 
 _ELSEWHERE = "elsewhere_routes"
@@ -1863,3 +2152,46 @@ def test_a_project_route_at_a_docs_path_is_red_though_the_framework_serves_none(
     message = str(caught.value)
     assert "route `/docs`" in message, message
     assert message.count("\n") == 0, message  # exactly one finding
+
+
+@pytest.mark.parametrize(
+    "source, credited",
+    [
+        ("@pytest.fixture\ndef test_client(): pass\n", False),
+        ("@pytest.fixture()\ndef test_client(): pass\n", False),
+        ("from pytest import fixture as f\n@f\ndef test_client(): pass\n", False),
+        ("class TestC:\n    @property\n    def test_a(self): pass\n", False),
+        (
+            "class B:\n    def test_a(self): pass\nclass TestC(B): pass\nB.__test__ = False\n",
+            False,
+        ),
+        ("class TestC:\n    def test_a(self): pass\nTestC.__test__ = False\n", False),
+        ("@pytest.mark.skipif(True, reason='off')\ndef test_a(): pass\n", False),
+        ("@unittest.skipIf(True, 'off')\ndef test_a(): pass\n", False),
+        ("@unittest.skipUnless(False, 'off')\ndef test_a(): pass\n", False),
+        (
+            "from helper import Base\nclass TestC(Base):\n    def test_a(self): pass\n",
+            True,
+        ),
+        (
+            "from typing import Generic, TypeVar\nT = TypeVar('T')\nclass TestC(Generic[T]):\n    def test_a(self): pass\n",
+            True,
+        ),
+    ],
+)
+def test_endpoint_review_collection_and_skip_forms(
+    tmp_path, collect_rule, source, credited
+):
+    root = _write_config(tmp_path, lambda data: None)
+    target = root / "tests/e2e/test_review.py"
+    target.parent.mkdir(parents=True)
+    target.write_text(
+        "import pytest\nimport unittest\n"
+        "pytestmark = pytest.mark.endpoint('rest GET /sample')\n"
+        + source
+        + "\n@pytest.mark.skip\ndef test_off(): pass\n",
+        encoding="utf-8",
+    )
+    named, errors = scan_markers(root, collect_rule)
+    assert bool(named) is credited
+    assert bool(errors) is not credited

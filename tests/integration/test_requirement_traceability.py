@@ -2,7 +2,7 @@
 title: Integration — requirement traceability (every requirement is named by a test or is a documented gap)
 kind: tests
 layer: n/a
-summary: The gate test judges this tree in process with scripts/traceability.py under the running session's collection rule: every requirement a `kind: spec` document under config/project.json `traceability.specs_root` defines is covered or a `traceability.gaps` row, with no finding, and zero requirements passes only under a `traceability.no_requirements` reason. Each planted fault in a scratch copy of the project adds exactly its findings: a requirement no test names, numbered criteria named only by the bare id, one criterion of three unnamed, a marker naming an undefined id or an unlisted prefix, a marker on a helper, on a test a later definition replaces or in a class pytest refuses, marked files below a directory pytest skips, a stale id through an imported `mark`, an unreadable marker, a gap for an undefined, covered or malformed id, an empty specs root, and a stale no-requirements reason. scripts/trace_requirements.py run as a command writes one schema-valid matrix and nothing else, a second run changes no byte, and its exit code is 0, 1 or 2 by the kind of red; a run that stops leaves a red matrix; a matrix path the filesystem will not write is exit 2 with one line and no temporary file, and `--help` describes the command by its header title. A child `pytest --collect-only` says which collected tests carry which id, and that equals what the reader found, in this tree and after each fault of collection; the comparison is shown to fail on a marker through an alias, a conftest `collect_ignore` and an inherited constructor, which source cannot show. A matrix path, specs root or spec file reached through a symlink is refused before anything outside the project is read or written, with and without git; an absolute, `..` or un-ignored matrix path and a broken repository are refused. The marker is registered in the parsed pytest ini and the command is reachable from `make verify`.
+summary: The gate test judges this tree in process with scripts/traceability.py under the running session's collection rule: every requirement a `kind: spec` document under config/project.json `traceability.specs_root` defines is covered or a `traceability.gaps` row, with no finding, and zero requirements passes only under a `traceability.no_requirements` reason. Each planted fault in a scratch copy of the project adds exactly its findings: a requirement no test names, numbered criteria named only by the bare id, one criterion of three unnamed, a marker naming an undefined id or an unlisted prefix, a marker on a helper, on a test a later definition replaces or in a class pytest refuses, marked files below a directory pytest skips, a stale id through an imported `mark`, an unreadable marker, a gap for an undefined, covered or malformed id, an empty specs root, and a stale no-requirements reason. scripts/trace_requirements.py run as a command writes one schema-valid matrix and nothing else, a second run changes no byte, and its exit code is 0, 1 or 2 by the kind of red; a run that stops leaves a red matrix; a matrix path the filesystem will not write is exit 2 with one line and no temporary file, and `--help` describes the command by its header title. A child `pytest --collect-only` says which collected tests carry which id, and that equals what the reader found, in this tree and after each fault of collection, including exception and match captures, bare annotations, comprehension targets and walruses; the comparison is shown to fail on a marker through an alias, a conftest `collect_ignore`, which source cannot show; same-file inherited constructors are refused. A matrix path, specs root or spec file reached through a symlink is refused before anything outside the project is read or written, with and without git; an absolute, `..` or un-ignored matrix path and a broken repository are refused. The marker is registered in the parsed pytest ini and the command is reachable from `make verify`.
 """
 
 import ast
@@ -636,6 +636,307 @@ def test_the_reader_and_pytest_agree_on_which_test_names_which_id(tmp_path, rule
     assert ours == theirs
 
 
+@pytest.mark.parametrize(
+    "statement, live",
+    [
+        (
+            "try:\n    raise ValueError\nexcept ValueError as test_one:\n    pass\n",
+            False,
+        ),
+        ("match 1:\n    case test_one:\n        pass\n", False),
+        ("match [1]:\n    case [*test_one]:\n        pass\n", False),
+        ("match {}:\n    case {**test_one}:\n        pass\n", False),
+        ("test_one: object\n", True),
+        ("[test_one for test_one in [1]]\n", True),
+        ("{test_one for test_one in [1]}\n", True),
+        ("{test_one: 0 for test_one in [1]}\n", True),
+        ("(test_one for test_one in [1])\n", True),
+        ("[(test_one := 1) for item in [1]]\n", False),
+        ("(test_one := 1)\n", False),
+    ],
+    ids=[
+        "except-as",
+        "match-as",
+        "match-star",
+        "match-rest",
+        "bare-annotation",
+        "list-comprehension",
+        "set-comprehension",
+        "dict-comprehension",
+        "generator-expression",
+        "comprehension-walrus",
+        "walrus",
+    ],
+)
+def test_source_bindings_agree_with_pytest(
+    tmp_path: Path, rule: pytest_markers.CollectionRule, statement: str, *, live: bool
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    script_copy.copy_with_imports(repo, _ROOT, ["config/project.json"])
+    (repo / "pytest.ini").write_text(
+        "[pytest]\nmarkers = req: requirement\n", encoding="utf-8"
+    )
+    tests = repo / _policy(repo).tests_root
+    tests.mkdir(parents=True)
+    target = tests / "test_bindings.py"
+    target.write_text(
+        "import pytest\n@pytest.mark.req('REQ-0001')\ndef test_one(): pass\n"
+        + statement,
+        encoding="utf-8",
+    )
+    theirs = named_by_pytest(repo, tmp_path)[1]
+    assert bool(theirs) is live
+    assert named_by_collection_reader(repo, rule) == theirs
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class Base:\n    def test_one(self): pass\n"
+        "class Middle(Base): pass\n@pytest.mark.req('REQ-0001')\n"
+        "class TestChild(Middle): pass\n",
+        "class Base:\n    def test_one(self): pass\n"
+        "class TestChild(Base):\n    pytestmark = pytest.mark.req('REQ-0001')\n",
+        "pytestmark = pytest.mark.req('REQ-0001')\n"
+        "class Base:\n    def test_one(self): pass\nclass TestChild(Base): pass\n",
+        "pytestmark = pytest.mark.req('REQ-0001')\nfrom helper import test_one\n",
+        "pytestmark = pytest.mark.req('REQ-0001')\nfrom helper import *\n",
+        "pytestmark = pytest.mark.req('REQ-0001')\n"
+        "from helper import helper\ntest_one = helper\n",
+        "pytestmark = pytest.mark.req('REQ-0001')\n"
+        "from helper import helper\ntest_one, = [helper]\n",
+        "from helper import ImportedBase\n@pytest.mark.req('REQ-0001')\n"
+        "class TestChild(ImportedBase): pass\n",
+    ],
+    ids=[
+        "inherited-decorator",
+        "inherited-class-mark",
+        "inherited-module-mark",
+        "imported-test",
+        "star-imported-tests",
+        "assigned-test",
+        "unpacked-assigned-test",
+        "imported-base",
+    ],
+)
+def test_scope_marks_credit_tests_pytest_collects(
+    tmp_path: Path, rule: pytest_markers.CollectionRule, source: str
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    script_copy.copy_with_imports(repo, _ROOT, ["config/project.json"])
+    (repo / "pytest.ini").write_text(
+        "[pytest]\nmarkers = req: requirement\n", encoding="utf-8"
+    )
+    tests = repo / _policy(repo).tests_root
+    tests.mkdir(parents=True)
+    (tests / "helper.py").write_text(
+        "def test_one(): pass\ndef helper(): pass\n"
+        "class ImportedBase:\n    def test_one(self): pass\n",
+        encoding="utf-8",
+    )
+    (tests / "test_scope.py").write_text("import pytest\n" + source, encoding="utf-8")
+    theirs = named_by_pytest(repo, tmp_path)[1]
+    ours = named_by_collection_reader(repo, rule)
+    assert theirs
+    assert named_by_the_reader(repo, rule) == ours
+    if source.startswith("class Base") or "class TestChild(Base)" in source:
+        assert ours == theirs
+    else:
+        assert ours == {}
+
+
+@pytest.mark.parametrize(
+    "source, count, credited",
+    [
+        (
+            "class Base:\n    def test_one(self): pass\n"
+            "@pytest.mark.skip\nclass TestChild(Base): pass\n",
+            1,
+            False,
+        ),
+        (
+            "class Base:\n    @pytest.mark.skip\n    def test_one(self): pass\n"
+            "class TestChild(Base): pass\n",
+            1,
+            False,
+        ),
+        (
+            "pytestmark = pytest.mark.skip\n"
+            "class Base:\n    def test_one(self): pass\n"
+            "@pytest.mark.req('REQ-0001')\nclass TestChild(Base): pass\n",
+            1,
+            False,
+        ),
+        (
+            "pytest.skip('off', allow_module_level=True)\n"
+            "class Base:\n    def test_one(self): pass\nclass TestChild(Base): pass\n",
+            0,
+            False,
+        ),
+        (
+            "@unittest.skip('off')\nclass TestChild(unittest.TestCase):\n"
+            "    def test_one(self): pass\n",
+            1,
+            False,
+        ),
+        (
+            "class TestChild(unittest.TestCase):\n"
+            "    @unittest.skip('off')\n    def test_one(self): pass\n"
+            "    @pytest.mark.skip\n    def test_two(self): pass\n",
+            2,
+            False,
+        ),
+        ("class TestChild(unittest.TestCase): pass\n", 0, False),
+        (
+            "class CheckCase(unittest.TestCase):\n    def test_one(self): pass\n",
+            1,
+            True,
+        ),
+        (
+            "class CheckCase(unittest.TestCase):\n    def runTest(self): pass\n",
+            1,
+            True,
+        ),
+        ("from helper import TestClient\n", 0, False),
+        ("from helper import make\ntest_client = make()\n", 0, False),
+        ("from helper import Base\nclass TestChild(Base): pass\n", 1, False),
+        (
+            "from helper import Base\nclass TestChild(Base):\n"
+            "    def test_two(self): pass\n",
+            2,
+            False,
+        ),
+        (
+            "class Base:\n    def test_one(self): pass\nclass TestChild(Base): pass\n",
+            1,
+            True,
+        ),
+        (
+            "class Base:\n    __test__ = False\n    def test_one(self): pass\n"
+            "class TestChild(Base):\n    def test_two(self): pass\n",
+            0,
+            False,
+        ),
+        (
+            "class First:\n    test_one = None\n"
+            "class Second:\n    def test_one(self): pass\n"
+            "class TestChild(First, Second): pass\n",
+            0,
+            False,
+        ),
+        (
+            "class Base:\n    @pytest.mark.xfail(run=False)\n"
+            "    def test_one(self): pass\nclass TestChild(Base): pass\n",
+            1,
+            False,
+        ),
+        (
+            "@pytest.mark.xfail(run=False)\nclass Base:\n"
+            "    def test_one(self): pass\nclass TestChild(Base): pass\n",
+            1,
+            False,
+        ),
+    ],
+    ids=[
+        "inherited-class-skip",
+        "inherited-method-skip",
+        "inherited-module-mark",
+        "inherited-module-skip",
+        "skipped-testcase",
+        "skipped-testcase-methods",
+        "empty-testcase",
+        "testcase-name",
+        "testcase-runTest",
+        "imported-nontest",
+        "assigned-nontest",
+        "imported-skipped-base",
+        "imported-skipped-base-own-method",
+        "inherited-running",
+        "inherited-test-false",
+        "mro-shadow",
+        "inherited-method-xfail",
+        "inherited-class-xfail",
+    ],
+)
+def test_only_proven_running_tests_receive_credit(
+    tmp_path, rule, source, count, credited
+):
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    script_copy.copy_with_imports(repo, _ROOT, ["config/project.json"])
+    (repo / "pytest.ini").write_text(
+        "[pytest]\nmarkers = req: requirement\n", encoding="utf-8"
+    )
+    tests = repo / _policy(repo).tests_root
+    tests.mkdir(parents=True)
+    (tests / "helper.py").write_text(
+        "import pytest\nclass TestClient: pass\ndef make(): return object()\n"
+        "@pytest.mark.skip\nclass Base:\n    def test_one(self): pass\n",
+        encoding="utf-8",
+    )
+    (tests / "test_case.py").write_text(
+        "import pytest\nimport unittest\npytestmark = pytest.mark.req('REQ-0001')\n"
+        + source,
+        encoding="utf-8",
+    )
+    collection = tmp_path / "collection"
+    collection.mkdir()
+    assert named_by_pytest(repo, collection)[0] == count
+    execution = tmp_path / "execution"
+    execution.mkdir()
+    theirs = named_by_pytest(repo, execution, execute=True)[1]
+    assert bool(theirs) is credited
+    policy = _policy(repo)
+    citations, faults = tr.scan_tests(str(repo), policy, rule)
+    assert all("<unresolved>" not in test for c in citations for test in c.tests)
+    # An unresolved imported base can hide a skip, but its child's own method
+    # still receives source credit; only pytest can see that inherited skip.
+    reader_credited = credited or (
+        "from helper import Base" in source and "test_two" in source
+    )
+    assert bool(named_by_the_reader(repo, rule)) is reader_credited
+    assert (named_by_the_reader(repo, rule) == theirs) is (reader_credited == credited)
+    catalogue = tr.Catalogue({"REQ-0001": tr.Requirement("REQ-0001", "sample:1", {})})
+    judgement = tr.judge(catalogue, citations, policy, faults)
+    bounds = tr.read_bounds(
+        json.loads((_ROOT / policy.matrix_schema).read_text("utf-8"))
+    )
+    matrix = tr.build_matrix(policy, bounds, catalogue, judgement)
+    assert "<unresolved>" not in tr.render(matrix)
+    assert bool(judgement.units[0].tests) is reader_credited
+    tree = ast.parse((tests / "test_case.py").read_text("utf-8"))
+    if (not count and "pytest.skip(" not in source) or (
+        "from helper" in source and not reader_credited
+    ):
+        assert not pytest_markers.attached_markers(tree, policy.marker, rule)
+
+
+def test_relative_python_files_suffix_agrees_with_pytest(
+    tmp_path: Path, rule: pytest_markers.CollectionRule
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    script_copy.copy_with_imports(repo, _ROOT, ["config/project.json"])
+    (repo / "pytest.ini").write_text(
+        "[pytest]\nmarkers = req: requirement\npython_files = e2e/*.py\n",
+        encoding="utf-8",
+    )
+    tests = repo / _policy(repo).tests_root / "e2e"
+    tests.mkdir(parents=True)
+    (tests / "scen.py").write_text(
+        "import pytest\n@pytest.mark.req('REQ-0001')\ndef test_one(): pass\n",
+        encoding="utf-8",
+    )
+    theirs = named_by_pytest(repo, tmp_path)[1]
+    assert theirs == {"tests/e2e/scen.py::test_one": ["REQ-0001"]}
+    assert (
+        named_by_collection_reader(repo, rule._replace(files=("e2e/*.py",))) == theirs
+    )
+    assert named_by_the_reader(repo, rule._replace(files=("e2e/*.py",))) == theirs
+
+
 _RUNNING_CASES = [
     ("bare-unittest", "@unittest.skip\n", False),
     ("imported-unittest", "from unittest import skip\n@skip('off')\n", False),
@@ -708,6 +1009,7 @@ _RUNNING_CASES = [
     ),
     ("skipif-empty", "@pytest.mark.skipif(reason='off')\n", False),
     ("skipif-conditional", "@pytest.mark.skipif(False, reason='off')\n", True),
+    ("skipif-true", "@pytest.mark.skipif(True, reason='off')\n", False),
     ("xfail-zero", "@pytest.mark.xfail(run=0)\n", False),
     (
         "xfail-conditional",
@@ -774,6 +1076,11 @@ _RUNNING_CASES = [
     ),
     ("closest-function", "@pytest.mark.xfail(run=False)\n@pytest.mark.xfail\n", True),
     ("augmented-module", "pytestmark = []\npytestmark += [pytest.mark.skip]\n", False),
+    (
+        "bare-annotation",
+        "pytestmark = pytest.mark.skip\npytestmark: object\n",
+        False,
+    ),
     ("module-skip", "pytest.skip('off', allow_module_level=True)\n", False),
     ("class-skip", "@pytest.mark.skip\nclass TestBox:\n", False),
     ("unittest-class", "@unittest.skip('off')\nclass TestBox:\n", True),
@@ -802,7 +1109,12 @@ _RUNNING_CASES = [
 
 _LIMIT_CASES = [
     ("raised-skip", "raise unittest.SkipTest('off')\n", False, True),
-    ("conditional-skip", "@pytest.mark.skipif(True, reason='off')\n", False, True),
+    (
+        "conditional-skip",
+        "OFF = True\n@pytest.mark.skipif(OFF, reason='off')\n",
+        False,
+        True,
+    ),
     (
         "conditional-xfail",
         "@pytest.mark.xfail(True, run=False, reason='off')\n",
@@ -840,12 +1152,6 @@ _LIMIT_CASES = [
         False,
         True,
     ),
-    (
-        "bare-annotation",
-        "pytestmark = pytest.mark.skip\npytestmark: object\n",
-        False,
-        True,
-    ),
 ]
 
 
@@ -857,7 +1163,7 @@ _LIMIT_CASES = [
 def test_source_visible_nonrunning_forms_agree_with_pytest(
     tmp_path, rule, case, source, runs, credited
 ):
-    """The policy keeps conditional marks; pytest supplies mark precedence."""
+    """Nonliteral conditions remain limits; pytest supplies mark precedence."""
     repo = tmp_path / "repo"
     (repo / "config").mkdir(parents=True)
     script_copy.copy_with_imports(repo, _ROOT, ["config/project.json"])
@@ -891,6 +1197,237 @@ def test_source_visible_nonrunning_forms_agree_with_pytest(
     assert bool(theirs) is runs, case
     assert bool(ours) is credited, case
     assert (ours == theirs) is (runs == credited), case
+
+
+# One pytest invocation executes every sample, so the oracle observes actual
+# collection and skip decisions without paying for a process per row.
+_REVIEW_CASES = [
+    ("fixture-bare", "@pytest.fixture\ndef test_client(): pass\n", False, False),
+    ("fixture-called", "@pytest.fixture()\ndef test_client(): pass\n", False, False),
+    (
+        "fixture-import",
+        "from pytest import fixture\n@fixture\ndef test_client(): pass\n",
+        False,
+        False,
+    ),
+    (
+        "fixture-alias",
+        "from pytest import fixture as f\n@f()\ndef test_client(): pass\n",
+        False,
+        False,
+    ),
+    (
+        "fixture-module-alias",
+        "import pytest as p\n@p.fixture\ndef test_client(): pass\n",
+        False,
+        False,
+    ),
+    (
+        "async-fixture",
+        "import pytest_asyncio\n@pytest_asyncio.fixture\ndef test_client(): pass\n",
+        False,
+        False,
+    ),
+    (
+        "async-fixture-alias",
+        "from pytest_asyncio import fixture as f\n@f()\ndef test_client(): pass\n",
+        False,
+        False,
+    ),
+    (
+        "property",
+        "class TestC:\n    @property\n    def test_a(self): pass\n",
+        False,
+        False,
+    ),
+    (
+        "property-alias",
+        "from builtins import property as p\nclass TestC:\n    @p\n    def test_a(self): pass\n",
+        False,
+        False,
+    ),
+    (
+        "base-off",
+        "class Base:\n    def test_a(self): pass\nclass TestC(Base): pass\nBase.__test__ = False\n",
+        False,
+        False,
+    ),
+    (
+        "child-off",
+        "class Base:\n    def test_a(self): pass\nclass TestC(Base): pass\nTestC.__test__ = False\n",
+        False,
+        False,
+    ),
+    (
+        "base-off-override",
+        "class Base:\n    def test_a(self): pass\nBase.__test__ = False\nclass TestC(Base):\n    __test__ = True\n",
+        True,
+        True,
+    ),
+    (
+        "skipif-true",
+        "@pytest.mark.skipif(True, reason='off')\ndef test_a(): pass\n",
+        False,
+        False,
+    ),
+    (
+        "skipif-keyword",
+        "@pytest.mark.skipif(condition=True, reason='off')\ndef test_a(): pass\n",
+        False,
+        False,
+    ),
+    (
+        "skipif-false",
+        "@pytest.mark.skipif(False, reason='live')\ndef test_a(): pass\n",
+        True,
+        True,
+    ),
+    ("skipIf", "@unittest.skipIf(True, 'off')\ndef test_a(): pass\n", False, False),
+    (
+        "skipUnless",
+        "@unittest.skipUnless(False, 'off')\ndef test_a(): pass\n",
+        False,
+        False,
+    ),
+    (
+        "skipIf-class",
+        "@unittest.skipIf(True, 'off')\nclass TestC(unittest.TestCase):\n    def test_a(self): pass\n",
+        False,
+        False,
+    ),
+    (
+        "skipUnless-class",
+        "@unittest.skipUnless(False, 'off')\nclass TestC(unittest.TestCase):\n    def test_a(self): pass\n",
+        False,
+        False,
+    ),
+    (
+        "skipIf-plain-class",
+        "@unittest.skipIf(True, 'off')\nclass TestC:\n    def test_a(self): pass\n",
+        True,
+        True,
+    ),
+    (
+        "imported-own",
+        "from base import Plain\nclass TestC(Plain):\n    def test_a(self): pass\n",
+        True,
+        True,
+    ),
+    (
+        "generic-own",
+        "from typing import Generic, TypeVar\nT = TypeVar('T')\nclass TestC(Generic[T]):\n    def test_a(self): pass\n",
+        True,
+        True,
+    ),
+    (
+        "imported-inherited",
+        "from base import Inherited\nclass TestC(Inherited): pass\n",
+        True,
+        False,
+    ),
+    (
+        "rebound-own",
+        "class Base: pass\nclass TestC(Base):\n    def test_a(self): pass\nBase = None\n",
+        True,
+        True,
+    ),
+    # The remaining mismatches are deliberate limits of the source reader.
+    ("try-def", "try:\n    def test_a(): pass\nexcept Exception: pass\n", True, False),
+    (
+        "base-rebound",
+        "class Base:\n    def test_a(self): pass\nclass TestC(Base): pass\nBase = None\n",
+        True,
+        False,
+    ),
+    (
+        "nested-shadow",
+        "class Base:\n    def test_a(self): pass\nclass TestOuter:\n    class TestC(Base):\n        Base = None\n",
+        True,
+        True,
+    ),
+    (
+        "method-replaced",
+        "class TestC:\n    def test_a(self): pass\nTestC.test_a = None\n",
+        False,
+        True,
+    ),
+    (
+        "external-mark",
+        "class B: pass\nclass TestC(B):\n    def test_a(self): pass\nB.pytestmark = [pytest.mark.skip]\n",
+        False,
+        True,
+    ),
+    (
+        "unknown-skip",
+        "from base import Skipped\nclass TestC(Skipped):\n    def test_a(self): pass\n",
+        False,
+        True,
+    ),
+    (
+        "unknown-off",
+        "from base import Off\nclass TestC(Off):\n    def test_a(self): pass\n",
+        False,
+        True,
+    ),
+    (
+        "nonliteral-skipif",
+        "OFF = True\n@pytest.mark.skipif(OFF, reason='off')\ndef test_a(): pass\n",
+        False,
+        True,
+    ),
+    (
+        "nonliteral-skipIf",
+        "OFF = True\n@unittest.skipIf(OFF, 'off')\ndef test_a(): pass\n",
+        False,
+        True,
+    ),
+    (
+        "nonliteral-skipUnless",
+        "ON = False\n@unittest.skipUnless(ON, 'off')\ndef test_a(): pass\n",
+        False,
+        True,
+    ),
+]
+
+
+def test_review_table_compares_reader_with_one_real_pytest_run(tmp_path, rule):
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    script_copy.copy_with_imports(repo, _ROOT, ["config/project.json"])
+    (repo / "pytest.ini").write_text(
+        "[pytest]\nmarkers = req: requirement\n", encoding="utf-8"
+    )
+    tests = repo / _policy(repo).tests_root
+    tests.mkdir(parents=True)
+    (tests / "base.py").write_text(
+        "import pytest\nclass Plain: pass\nclass Inherited:\n    def test_a(self): pass\n"
+        "@pytest.mark.skip\nclass Skipped: pass\nclass Off:\n    __test__ = False\n",
+        encoding="utf-8",
+    )
+    # The optional asyncio plugin is absent in the check environment. Re-export
+    # pytest's real fixture decorator to exercise its resolved module spelling.
+    (tests / "pytest_asyncio.py").write_text(
+        "from pytest import fixture\n", encoding="utf-8"
+    )
+    for case, source, _, _ in _REVIEW_CASES:
+        (tests / ("test_" + case.replace("-", "_") + ".py")).write_text(
+            "import pytest\nimport unittest\npytestmark = pytest.mark.req('REQ-0001')\n"
+            + source
+            + "\n@pytest.mark.skip\ndef test_off(): pass\n",
+            encoding="utf-8",
+        )
+    ours = named_by_the_reader(repo, rule)
+    theirs = named_by_pytest(repo, tmp_path, execute=True)[1]
+    mismatches = []
+    for case, _, runs, credited in _REVIEW_CASES:
+        prefix = _policy(repo).tests_root + "/test_" + case.replace("-", "_") + ".py::"
+        actual = any(test.startswith(prefix) for test in theirs)
+        read = any(test.startswith(prefix) for test in ours)
+        if actual is not runs or read is not credited:
+            mismatches.append((case, actual, read, runs, credited))
+    assert not mismatches, (
+        "(case, pytest, reader, expected pytest, expected reader): %s" % mismatches
+    )
 
 
 _STATIC_FAULTS = [
@@ -944,7 +1481,6 @@ def _class_inherits_a_constructor(repo, rule):
     [
         _marker_through_an_alias,
         _conftest_ignores_the_marked_file,
-        _class_inherits_a_constructor,
     ],
     ids=lambda f: f.__name__.lstrip("_"),
 )
@@ -959,6 +1495,15 @@ def test_the_comparison_fails_on_what_only_pytest_can_see(tmp_path, rule, fault)
     work = tmp_path / "faulted"
     work.mkdir()
     assert named_by_the_reader(repo, rule) != named_by_pytest(repo, work)[1]
+
+
+def test_the_reader_refuses_an_inherited_constructor(tmp_path, rule):
+    repo, _ = build_scratch(tmp_path, git=False)
+    _class_inherits_a_constructor(repo, rule)
+    citations, faults = tr.scan_tests(str(repo), _policy(repo), rule)
+    assert any(fault["kind"] == "marker-unattached" for fault in faults)
+    assert not any("TestPlanted" in test for c in citations for test in c.tests)
+    assert named_by_the_reader(repo, rule) == named_by_pytest(repo, tmp_path)[1]
 
 
 # --------------------------------------------------------------- the command
