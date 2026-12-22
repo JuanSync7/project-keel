@@ -137,7 +137,7 @@ def template_source(src_path, root):
     if os.path.isdir(path):
         try:
             top = os.fsdecode(_read_git(path, "rev-parse", "--show-toplevel")).strip()
-        except FinishError:
+        except FinishError:  # noqa: DROP001 -- a folder Git cannot read is not a template source, and the caller reports None as an unusable _src_path
             return None
         if os.path.realpath(top) == os.path.realpath(path):
             return os.path.normpath(path)

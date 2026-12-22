@@ -472,7 +472,7 @@ def _shadow(symbols: Dict[str, Tuple[str, Optional[str]]], name: str) -> None:
 def _is_tautology(test: ast.expr, scope: "_Scope", bindings: "_BindingIndex") -> bool:
     try:
         return _truth(test, scope, bindings, new_rules=_new_rules_fit(test)) is True
-    except RecursionError:
+    except RecursionError:  # noqa: DROP001 -- an expression too deep to judge is not proven a tautology
         # Stack exhaustion is uncertainty, independently of interpreter limits.
         return False
 

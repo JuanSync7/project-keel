@@ -430,7 +430,7 @@ def _overlaps(first: str, second: str) -> bool:
 def _check_cache(boundary: Path, directory: str, playbook: str) -> None:
     try:
         manifest = config_loader.read(str(boundary))
-    except config_loader.ConfigAbsent:
+    except config_loader.ConfigAbsent:  # noqa: DROP001 -- a tree with no manifest has no cache setting, so the key's default is used
         # Explicit arguments also work in a tree with no project manifest.
         manifest = {}
     cache_key = ("tests", "cache_dir")
