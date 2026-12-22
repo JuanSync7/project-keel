@@ -402,6 +402,8 @@ def test_an_exception_while_the_child_runs_ends_its_session(tmp_path, monkeypatc
 
     def interrupted(session, deadline):
         while not pidfile.exists() or not pidfile.read_text():
+            assert session.exit_status() is None, "child exited before readiness"
+            assert time.monotonic() < deadline, "readiness deadline expired"
             time.sleep(0.02)
         raise KeyboardInterrupt
 
@@ -412,6 +414,39 @@ def test_an_exception_while_the_child_runs_ends_its_session(tmp_path, monkeypatc
         assert _gone_within(int(pidfile.read_text()), 5)
     finally:
         _kill(pidfile)
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_exception_probe_refuses_a_child_that_never_becomes_ready(
+    tmp_path, monkeypatch, ended
+):
+    calls = []
+
+    def bounded_sleep(seconds):
+        calls.append(seconds)
+        if len(calls) > 2:
+            raise RuntimeError("unbounded readiness loop")
+
+    def run_probe(*args):
+        session = resource_limits.ChildSession(0)
+        monkeypatch.setattr(session, "exit_status", lambda: 1 if ended else None)
+        return session.wait_exit(0)
+
+    monkeypatch.setattr(time, "sleep", bounded_sleep)
+    monkeypatch.setattr(resource_limits, "run_bounded", run_probe)
+    with pytest.raises(AssertionError, match="child exited|deadline"):
+        test_an_exception_while_the_child_runs_ends_its_session(tmp_path, monkeypatch)
+
+
+def test_exception_probe_refuses_a_child_that_exits_immediately(tmp_path, monkeypatch):
+    run_bounded = resource_limits.run_bounded
+
+    def run_empty_child(*args):
+        return run_bounded([_PY, "-c", "pass"], 5, 64)
+
+    monkeypatch.setattr(resource_limits, "run_bounded", run_empty_child)
+    with pytest.raises(AssertionError, match="child exited before readiness"):
+        test_an_exception_while_the_child_runs_ends_its_session(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])

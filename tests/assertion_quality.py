@@ -1,6 +1,6 @@
 """
 title: Assertion quality — a test function shows it can fail
-summary: Judges test functions without executing them: reports missing assertions, any recognised tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself, identity membership, stable boolean complements, walrus values and unshadowed builtin quantifiers through the AST, respecting lexical and comprehension scopes. Counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits deferred generator calls only when consumed by iteration, unpacking, delegation or configured bare callees in their declared argument position; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
+summary: Judges test functions without executing them: reports missing assertions, any recognised tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself, identity membership, stable boolean complements, walrus values and unshadowed builtin quantifiers through the AST, respecting lexical and comprehension scopes. Counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits generator helpers when iterated with the matching sync or async protocol or handed to a call or with item, coroutine helpers when awaited or handed to a call or with item, and deferred generator expressions only when consumed by iteration, unpacking, delegation or configured bare callees in their declared argument position; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
 """
 
 import ast
@@ -781,7 +781,7 @@ class _Body(NamedTuple):
     real: int
     tautology: List[int]
     swallowed: List[int]
-    calls: List[ast.Call]
+    calls: List[Tuple[ast.Call, Set[str]]]
 
 
 class _Binding(NamedTuple):
@@ -860,6 +860,8 @@ class _Scope:
 
 
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+# What a consumer receives whole and can iterate: its items are run, not it.
+_HELD = (ast.Starred, ast.List, ast.Tuple, ast.Set, ast.Dict, *_COMPREHENSIONS)
 _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 
@@ -1027,7 +1029,8 @@ class _Execution:
         self.scopes = bindings.scopes
         self.module_bindings = bindings.scope
         self.active: Dict[ast.AST, _Scope] = {}
-        self.consumed: Set[Tuple[ast.expr, _Scope, bool]] = set()
+        self.consumed: Set[Tuple[ast.expr, _Scope, str]] = set()
+        self.resumed: Dict[ast.Call, Set[str]] = {}
         self.consumers = consumers
         for statement in func.body:
             self._walk(statement, self.scope)
@@ -1069,17 +1072,64 @@ class _Execution:
     def _consume(
         self, value: ast.expr, scope: _Scope, *, asynchronous: bool = False
     ) -> None:
-        if (value, scope, asynchronous) in self.consumed:
+        self._resume(value, scope, "async" if asynchronous else "sync")
+
+    def _resume(self, value: ast.expr, scope: _Scope, mode: str) -> None:
+        """Record iteration or awaiting through aliases without running a helper."""
+        if (value, scope, mode) in self.consumed:
             return
-        self.consumed.add((value, scope, asynchronous))
+        self.consumed.add((value, scope, mode))
+        if isinstance(value, ast.Name):
+            binding = scope.lookup(value.id)
+            if binding and binding.value is not None:
+                if binding.kind == "alias":
+                    self._resume(binding.value, binding.scope, mode)
+                elif binding.kind == "display":
+                    self._resume_items(binding.value, binding.scope, mode)
+        elif isinstance(value, ast.IfExp):
+            self._resume(value.body, scope, mode)
+            self._resume(value.orelse, scope, mode)
+        elif isinstance(value, ast.BoolOp):
+            for operand in value.values:
+                self._resume(operand, scope, mode)
+        elif isinstance(value, ast.NamedExpr):
+            self._resume(value.value, scope, mode)
+        elif mode == "consumer" and isinstance(value, _HELD):
+            self._resume_items(value, scope, mode)
+        elif isinstance(value, ast.Call):
+            self.resumed.setdefault(value, set()).add(mode)
+        elif isinstance(value, ast.GeneratorExp) and mode in ("sync", "async"):
+            if self._async_generator(value) != (mode == "async"):
+                return
+            self._comprehension(value, scope, consumed=True)
+
+    def _resume_items(self, value: ast.expr, scope: _Scope, mode: str) -> None:
+        """Resume what a container holds: whoever receives the container, or
+        loops over it, can run each item."""
+        if (value, scope, "items of " + mode) in self.consumed:
+            return
+        self.consumed.add((value, scope, "items of " + mode))
         if isinstance(value, ast.Name):
             binding = scope.lookup(value.id)
             if binding and binding.kind == "alias" and binding.value is not None:
-                self._consume(binding.value, binding.scope, asynchronous=asynchronous)
-        elif isinstance(value, ast.GeneratorExp):
-            if self._async_generator(value) != asynchronous:
-                return
-            self._comprehension(value, scope, consumed=True)
+                self._resume_items(binding.value, binding.scope, mode)
+        elif isinstance(value, ast.Starred):
+            self._resume_items(value.value, scope, mode)
+        elif isinstance(value, ast.IfExp):
+            self._resume_items(value.body, scope, mode)
+            self._resume_items(value.orelse, scope, mode)
+        elif isinstance(value, (ast.List, ast.Tuple, ast.Set)):
+            for item in value.elts:
+                if isinstance(item, ast.Starred):
+                    self._resume_items(item.value, scope, mode)
+                else:
+                    self._resume(item, scope, mode)
+        elif isinstance(value, ast.Dict):
+            for item in value.values:
+                self._resume(item, scope, mode)
+        elif isinstance(value, _COMPREHENSIONS):
+            held = value.value if isinstance(value, ast.DictComp) else value.elt
+            self._resume(held, self.scopes[value], mode)
 
     def _comprehension(
         self, node: _Comprehension, scope: _Scope, *, consumed: bool
@@ -1112,6 +1162,14 @@ class _Execution:
                 node, scope, consumed=not isinstance(node, ast.GeneratorExp)
             )
             return
+        if isinstance(node, ast.Call):
+            for argument in node.args + [keyword.value for keyword in node.keywords]:
+                self._resume(argument, scope, "consumer")
+        elif isinstance(node, ast.withitem):
+            self._resume(node.context_expr, scope, "consumer")
+        elif isinstance(node, ast.Return) and node.value is not None:
+            # The caller of a helper that returns a coroutine can await it.
+            self._resume(node.value, scope, "consumer")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             name = node.func.id
             entries = self.module_bindings.bindings.get(name, [])
@@ -1143,6 +1201,8 @@ class _Execution:
             self._consume(node.iter, scope, asynchronous=isinstance(node, ast.AsyncFor))
         elif isinstance(node, (ast.Starred, ast.YieldFrom)):
             self._consume(node.value, scope)
+        elif isinstance(node, ast.Await):
+            self._resume(node.value, scope, "await")
         for child in ast.iter_child_nodes(node):
             self._walk(child, scope)
 
@@ -1186,7 +1246,7 @@ def _read(
     calls it makes in its own scope, including nested blocks; a nested
     function contributes assertions only when called as a helper."""
     real, tautology, swallowed = 0, [], []
-    calls: List[ast.Call] = []
+    calls: List[Tuple[ast.Call, Set[str]]] = []
     execution = _Execution(func, consumers, bindings)
     nodes = execution.active
     # A call through a comprehension's own name cannot reach a helper of
@@ -1218,7 +1278,7 @@ def _read(
             elif _is_expectation(node, symbols, entered=node in entered):
                 real += 1
             elif node not in shadowed:
-                calls.append(node)
+                calls.append((node, execution.resumed.get(node, set())))
         elif isinstance(node, ast.ExceptHandler) and _swallows(node):
             swallowed.append(node.lineno)
     return _Body(real, tautology, swallowed, calls)
@@ -1279,7 +1339,7 @@ class _Judge:
 
     def helpers_assert(
         self,
-        calls: List[ast.Call],
+        calls: List[Tuple[ast.Call, Set[str]]],
         module: _Module,
         cls: Optional[str],
         caller: _Function,
@@ -1295,13 +1355,24 @@ class _Judge:
         tautologies: Set[Tuple[str, int]] = set()
         if level > self.depth:
             return real, tautologies
-        for call in calls:
+        for call, resumed in calls:
             target = self.callee(call, module, cls, caller)
             if target is None or target in seen:
                 continue
             helper_module = self.module(target[0])
             found = helper_module.lookup(target[1])
             if found is None:
+                continue
+            generator = any(
+                isinstance(node, (ast.Yield, ast.YieldFrom))
+                for node in source_tree.scope_nodes(found[0])
+            )
+            mode = None
+            if isinstance(found[0], ast.AsyncFunctionDef):
+                mode = "async" if generator else "await"
+            elif generator:
+                mode = "sync"
+            if mode is not None and mode not in resumed and "consumer" not in resumed:
                 continue
             body = _read(
                 found[0],

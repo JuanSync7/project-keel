@@ -43,6 +43,43 @@ def _bytes(root):
     }
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import pkg.nested.mod",
+        "from pkg.nested.mod import value",
+        "from pkg.nested import mod",
+    ],
+)
+@pytest.mark.parametrize("entry", ["entry.py", "pkg/entry.py"])
+def test_a_copy_runs_package_initializers_and_their_imports(tmp_path, statement, entry):
+    src, dest = tmp_path / "src", tmp_path / "dest"
+    _tree(
+        src,
+        {
+            entry: "import sys\nsys.path.insert(0, '.')\n" + statement + "\n",
+            "pkg/__init__.py": "from .dependency import value\nimport builtins\nbuiltins.root_value = value\n",
+            "pkg/dependency.py": "value = 7\n",
+            "pkg/nested/__init__.py": "import builtins\nbuiltins.package_value = builtins.root_value\n",
+            "pkg/nested/mod.py": "import builtins\nvalue = builtins.package_value\nassert value == 7\n",
+        },
+    )
+    written = script_copy.copy_with_imports(dest, src, [entry])
+    assert "pkg/__init__.py" in written
+    assert "pkg/nested/__init__.py" in written
+    assert "pkg/dependency.py" in written
+    done = subprocess.run(
+        [sys.executable, str(dest / entry)],
+        cwd=dest,
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=child_timeout(),
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+
+
 _SIBLINGS = {
     "scripts/a.py": "import json\nimport b\n\nprint(b.VALUE)\n",
     "scripts/b.py": "VALUE = 1\n\n\ndef late():\n    import c\n\n    return c\n",

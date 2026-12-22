@@ -1040,13 +1040,13 @@ def _bind(scope, target, value):
     if not isinstance(target, ast.Name):
         return
     name = target.id
+    parts = _parts(value, scope)
+    seg = _segments(value, scope)
     scope["paths"].pop(name, None)
     scope["parts"].pop(name, None)
-    parts = _parts(value, scope)
     if parts is not None and not isinstance(value, ast.Name):
         scope["parts"][name] = parts
         return
-    seg = _segments(value, scope)
     if seg is not None:
         scope["paths"][name] = seg
 
@@ -1066,15 +1066,6 @@ def _assigns(body):
             out.append((node.lineno, node.target, node.value))
         stack.extend(ast.iter_child_nodes(node))
     return sorted(out, key=lambda item: item[0])
-
-
-def _scope_at(base, assigns, lineno):
-    """*base* updated by the *assigns* made before *lineno*."""
-    scope = dict(base, paths=dict(base["paths"]), parts=dict(base["parts"]))
-    for line, target, value in assigns:
-        if line < lineno:
-            _bind(scope, target, value)
-    return scope
 
 
 def _mentions(node, names):
@@ -1131,24 +1122,6 @@ def _handed(call, func, indexes):
             for keyword in call.keywords
             if index < len(params) and keyword.arg == params[index]
         )
-    return out
-
-
-def _calls_by_scope(tree):
-    """`(call, function or None)` for every call, with the innermost
-    function that holds it."""
-    out = []
-
-    def visit(node, func):
-        for child in ast.iter_child_nodes(node):
-            inner = func
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                inner = child
-            if isinstance(child, ast.Call):
-                out.append((child, inner))
-            visit(child, inner)
-
-    visit(tree, None)
     return out
 
 
@@ -1215,6 +1188,29 @@ def imported_paths(root, tree, search_roots):
     return {"modules": modules, "names": names}
 
 
+def _with_definition_parts(owner):
+    """The nodes of *owner*'s scope, with the parts of a nested definition that
+    run in it: decorators, defaults, bases and class keywords. A lambda's body
+    is its own scope, so it is an owner here and never a part."""
+    statements = [ast.Expr(owner.body)] if isinstance(owner, ast.Lambda) else owner.body
+    pending = [ast.Module(body=list(statements), type_ignores=[])]
+    nodes = []
+    while pending:
+        for node in scope_nodes(pending.pop()):
+            nodes.append(node)
+            parts = list(getattr(node, "decorator_list", ()))
+            if isinstance(node, ast.ClassDef):
+                parts += node.bases + [keyword.value for keyword in node.keywords]
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+                parts += node.args.defaults
+                parts += [part for part in node.args.kw_defaults if part is not None]
+            if parts:
+                pending.append(
+                    ast.Module(body=[ast.Expr(part) for part in parts], type_ignores=[])
+                )
+    return nodes
+
+
 def config_path_reads(tree, declared, imported=None):
     """`(lineno, path)` for every read in *tree* of a file in *declared*
     (repo-relative posix paths), sorted. A read is an `open`/`io.open`/`.open`
@@ -1222,45 +1218,169 @@ def config_path_reads(tree, declared, imported=None):
     is a string constant naming the file, a join or pathlib construction of
     constants whose last segments are its parts (a `*NAME` of a tuple of
     constants, or `*TEXT.split(...)` of such a string, included), a name bound
-    to one at module level or earlier in the same function, a path constant
+    to one anywhere in its binding scope, a path constant
     of another project module bound by name (`from mod import NAME`), or
     `mod.NAME` of such a constant (*imported* is imported_paths); or a call
     to a module-level function of *tree* that opens the parameter the path is
     handed to. A path handed in from outside, opened by a function of
     another module, or built from a value that is not a constant is not seen;
-    neither is a probe such as getmtime or exists, which reads no content."""
+    neither is a probe such as getmtime or exists, which reads no content.
+    Class bindings are invisible to methods. A lambda's body is read as a
+    function's; a decorator, default or base in the scope around it. Only a straight sequence ending
+    in a known safe path before the read refines the assignment union."""
     wanted = [(p, _split(p)) for p in sorted(declared)]
     if not wanted:
         raise SourceTreeError("no declared config file to look for -- zero items")
     imported = imported or {}
     module = {
-        "paths": dict(imported.get("names", {})),
+        "paths": {
+            name: {tuple(parts)} for name, parts in imported.get("names", {}).items()
+        },
         "parts": {},
         "modules": dict(imported.get("modules", {})),
     }
-    for _line, target, value in _assigns(tree.body):
-        _bind(module, target, value)
     functions = {
         node.name: node
-        for node in tree.body
+        for node in scope_nodes(tree)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
     opens = _opening_params(functions)
-    assigns = {}
     found = set()
-    for call, func in _calls_by_scope(tree):
-        if func is None:
-            scope = module
-        else:
-            if func not in assigns:
-                assigns[func] = _assigns(func.body)
-            scope = _scope_at(module, assigns[func], call.lineno)
-        exprs = list(_read_paths(call))
-        callee = _callee(call.func)
-        if isinstance(call.func, ast.Name) and opens.get(callee):
-            exprs += _handed(call, functions[callee], opens[callee])
-        for expr in exprs:
-            path = _declared(_segments(expr, scope), wanted)
-            if path is not None:
-                found.add((call.lineno, path))
+    suffix_size = max(len(parts) for _, parts in wanted)
+
+    def variants(expression, scope):
+        # Only names this expression reads need alternatives. Unrelated
+        # branches never multiply the states used to judge a read.
+        scopes = [{"paths": {}, "parts": {}, "modules": scope["modules"]}]
+        names = {node.id for node in ast.walk(expression) if isinstance(node, ast.Name)}
+        for name in sorted(names):
+            for kind in ("paths", "parts"):
+                values = scope[kind].get(name, ())
+                if values:
+                    scopes = [
+                        dict(state, **{kind: dict(state[kind], **{name: list(value)})})
+                        for state in scopes
+                        for value in values
+                    ]
+        return scopes
+
+    def visit(owner, enclosing, lexical):
+        nodes = _with_definition_parts(owner)
+        body = [] if isinstance(owner, ast.Lambda) else owner.body
+        assignments = _assigns(body)
+        scope = {
+            "paths": dict(enclosing["paths"]),
+            "parts": dict(enclosing["parts"]),
+            "modules": enclosing["modules"],
+        }
+        local = {
+            node.id
+            for node in nodes
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        }
+        local.update(
+            node.name
+            for node in nodes
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        )
+        if isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = owner.args
+            local.update(
+                arg.arg for arg in args.posonlyargs + args.args + args.kwonlyargs
+            )
+            local.update(
+                arg.arg for arg in (args.vararg, args.kwarg) if arg is not None
+            )
+        for name in local:
+            scope["paths"].pop(name, None)
+            scope["parts"].pop(name, None)
+        # Each name holds the union of assignments in its binding scope.
+        # Keeping only a declared path's suffix makes loop propagation finite.
+        changed = True
+        while changed:
+            changed = False
+            for _, target, value in assignments:
+                if not isinstance(target, ast.Name):
+                    continue
+                for state in variants(value, scope):
+                    _bind(state, target, value)
+                    for kind in ("paths", "parts"):
+                        if target.id not in state[kind]:
+                            continue
+                        option = tuple(state[kind][target.id][-suffix_size:])
+                        values = scope[kind].setdefault(target.id, set())
+                        if option not in values:
+                            scope[kind][target.id] = values | {option}
+                            changed = True
+
+        direct = {id(stmt) for stmt in body}
+        straight = {}
+        for stmt in nodes:
+            if isinstance(stmt, ast.Assign):
+                pairs = [(target, stmt.value) for target in stmt.targets]
+            elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
+                pairs = [(stmt.target, stmt.value)]
+            else:
+                continue
+            for target, value in pairs:
+                if isinstance(target, ast.Name):
+                    straight.setdefault(target.id, []).append((stmt, value))
+
+        def overwritten(expr, call):
+            if not isinstance(expr, ast.Name):
+                return False
+            pairs = straight.get(expr.id, [])
+            # Refine only a straight sequence with a known safe final path. Aliases,
+            # branches, loops and reads in nested scopes keep the full union.
+            if len(pairs) < 2 or any(id(stmt) not in direct for stmt, _ in pairs):
+                return False
+            earlier = [
+                (stmt, value)
+                for stmt, value in pairs
+                if (stmt.lineno, stmt.col_offset) < (call.lineno, call.col_offset)
+            ]
+            if len(earlier) < 2:
+                return False
+            last = max(earlier, key=lambda pair: (pair[0].lineno, pair[0].col_offset))[
+                1
+            ]
+            if any(
+                isinstance(node, ast.Name) and node.id in straight
+                for node in ast.walk(last)
+            ):
+                return False
+            segments = [_segments(last, state) for state in variants(last, scope)]
+            return bool(segments) and all(
+                seg
+                and _declared(seg, wanted) is None
+                and (
+                    None not in seg or all(seg[-1] != parts[-1] for _, parts in wanted)
+                )
+                for seg in segments
+            )
+
+        for node in nodes:
+            if not isinstance(node, ast.Call):
+                continue
+            exprs = list(_read_paths(node))
+            callee = _callee(node.func)
+            if isinstance(node.func, ast.Name) and opens.get(callee):
+                exprs += _handed(node, functions[callee], opens[callee])
+            for expr in exprs:
+                if overwritten(expr, node):
+                    continue
+                for state in variants(expr, scope):
+                    path = _declared(_segments(expr, state), wanted)
+                    if path is not None:
+                        found.add((node.lineno, path))
+        child_lexical = lexical if isinstance(owner, ast.ClassDef) else scope
+        for node in nodes:
+            if isinstance(
+                node,
+                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda),
+            ):
+                parent = scope if isinstance(node, ast.ClassDef) else child_lexical
+                visit(node, parent, child_lexical)
+
+    visit(tree, module, module)
     return sorted(found)

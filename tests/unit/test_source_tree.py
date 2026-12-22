@@ -17,6 +17,120 @@ import source_tree as st
 pytestmark = pytest.mark.unit
 
 
+def test_config_reader_accepts_python_without_try_star(monkeypatch):
+    monkeypatch.delattr(ast, "TryStar", raising=False)
+    tree = ast.parse("try:\n    open('config/project.json')\nexcept OSError:\n    pass")
+    assert st.config_path_reads(tree, ["config/project.json"]) == [
+        (2, "config/project.json")
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "match value:\n    case 1:\n        p = 'config/project.json'\n        open(p)",
+        "if flag:\n    def read():\n        open(p)\np = 'config/project.json'",
+        "try:\n    def read():\n        open(p)\nexcept OSError:\n    pass\np = 'config/project.json'",
+        "class Reader:\n    def read(self):\n        open(p)\np = 'config/project.json'",
+        "p = 'config/project.json'\nclass Reader:\n    p = 'other'\n    def read(self):\n        open(p)",
+        "p = 'other'\nfor item in items:\n    open(p)\n    p = 'config/project.json'",
+        "p = 'other'\nwhile flag:\n    open(p)\n    p = 'config/project.json'",
+        "p = 'config/project.json'\nq = p\np = 'other'\nopen(q)",
+    ],
+)
+def test_config_reads_keep_every_possible_scoped_binding(source):
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"])
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "read = lambda: open(PATH).read()",
+        "def load(file):\n    return open(file)\nread = lambda: load(PATH)",
+        "def read(file=open(PATH)):\n    pass",
+        "def read(*, file=open(PATH)):\n    pass",
+        "read = lambda file=open(PATH): file",
+        "@register(open(PATH))\ndef read():\n    pass",
+        "@register(open(PATH))\nclass Reader:\n    pass",
+        "class Reader(make(open(PATH))):\n    pass",
+        "class Reader(metaclass=make(open(PATH))):\n    pass",
+        "def outer():\n    def read(file=open(PATH)):\n        pass",
+    ],
+)
+def test_config_reads_in_definition_parts_and_lambdas_are_seen(statement):
+    source = "PATH = 'config/project.json'\n" + statement
+    reads = st.config_path_reads(ast.parse(source), ["config/project.json"])
+    assert [path for _, path in reads] == ["config/project.json"]
+
+
+def test_a_lambda_parameter_hides_the_path_of_the_same_name():
+    source = "PATH = 'config/project.json'\nread = lambda PATH: open(PATH)"
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == []
+
+
+def test_config_branch_analysis_does_not_enumerate_branch_states(monkeypatch):
+    original = st._segments
+    calls = []
+
+    def bounded_segments(node, scope):
+        calls.append(node)
+        assert len(calls) <= 1000, "branch states multiplied"
+        return original(node, scope)
+
+    monkeypatch.setattr(st, "_segments", bounded_segments)
+    source = "\n".join(
+        "if flag:\n    p%d = 'config/project.json'\nelse:\n    p%d = 'other'\nopen(p%d)"
+        % (index, index, index)
+        for index in range(18)
+    )
+    assert len(st.config_path_reads(ast.parse(source), ["config/project.json"])) == 18
+
+
+def test_import_edges_keep_only_the_deepest_module(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pkg/mod.py").write_text("", encoding="utf-8")
+    (tmp_path / "caller.py").write_text("import pkg.mod", encoding="utf-8")
+    assert st.import_edges(tmp_path, ["caller.py"], [""]) == [
+        ("caller.py", 1, "pkg/mod.py")
+    ]
+
+
+def test_an_import_root_is_not_itself_a_loaded_package(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "scripts/support.py").write_text("", encoding="utf-8")
+    (tmp_path / "scripts/tool.py").write_text("import support", encoding="utf-8")
+    assert st.import_edges(tmp_path, ["scripts/tool.py"], ["scripts/", ""]) == [
+        ("scripts/tool.py", 1, "scripts/support.py")
+    ]
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ("p = 'config/project.json'\nopen(p)\np = 'other'", True),
+        ("p = 'config/project.json'; open(p); p = 'other'", True),
+        ("p = 'other'\np = 'config/project.json'\nopen(p)", True),
+        ("p = 'config/project.json'\np = 'other'\nopen(p)", False),
+        (
+            "if condition:\n    p = 'config/project.json'\nelse:\n    p = 'other'\nopen(p)",
+            True,
+        ),
+        ("p = 'config/project.json'\nif condition:\n    p = 'other'\nopen(p)", True),
+        ("p = 'other'\nif condition:\n    p = 'config/project.json'\nopen(p)", True),
+    ],
+)
+@pytest.mark.parametrize("in_function", [False, True])
+def test_config_reads_use_bindings_at_the_read(body, expected, in_function):
+    if in_function:
+        body = "def read_config():\n" + "\n".join(
+            "    " + line for line in body.splitlines()
+        )
+    reads = st.config_path_reads(ast.parse(body), ["config/project.json"])
+    assert bool(reads) is expected
+
+
 @pytest.mark.parametrize("head", ["mcp", "docs"])
 @pytest.mark.parametrize(
     "statement", ["import {head}.types", "from {head}.types import Item"]

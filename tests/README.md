@@ -159,7 +159,11 @@ config/project.json `test_quality.assertions.roots` through
 truthy constant, compares one name or attribute chain with itself, or has a
 handler in its body that only passes or continues. An assertion in a helper
 counts when the test calls it by name and it lives in the same module or in a
-module under the roots the test imports. Assert the result the code returns
+module under the roots the test imports. A generator helper contributes only
+when its result is iterated or handed to a call or `with` item; a coroutine
+helper contributes when awaited or handed to a call or `with` item.
+The scanner follows these operations through local aliases and requires async
+iteration for an async generator. Assert the result the code returns
 or leaves behind. A test whose contract is only that a call does not raise,
 and whose call returns nothing, gets its node id and the reason in
 `test_quality.assertions.exempt`. `unit/test_assertion_quality.py` plants each
@@ -168,6 +172,29 @@ fault in a temporary tree.
 The scanner leaves self-inequality undecided: `not (value != value)` can fail
 for NaN and remains a real check, including inside boolean expressions and
 `unittest` assertions.
+
+`integration/test_realness_gate.py` resolves a fixture's request for its own
+name in the next outer scope, including a known plugin fixture. It identifies
+cycles by definition and caches fixture signals within each test module's
+scope. A shared signal site contributes one witness path, so a diamond of
+dependencies does not multiply the output. An outer autouse fixture still
+requests a nearer override of its name. Imports in module-level compound
+statements, imports within the test, fixture or their nested helpers, and
+test-class decorators (including same-file base classes) contribute replacement
+signals.
+
+`integration/test_idempotence.py` credits a case's `@covers` docstring only
+when `scripts/pytest_markers.py` maps that definition to a collected test under
+the project's collection rule. A source-visible unconditional skip contributes
+no proof, including a direct `pytest.skip()` call in its body; dynamic skip
+conditions remain undecided.
+
+`child_read.read_child` reads an untouched child pipe through a newline or EOF
+within one monotonic deadline. The shutdown scenarios and the refactor recovery
+checkpoint use it so silence or a partial line reaches their cleanup.
+`unit/test_child_read.py` proves silence, partial output and buffered text
+wrappers. `unit/scripts/test_resource_limits.py` bounds its exception probe's
+readiness wait by both the child's status and its deadline.
 
 `source_tree.env_scan` reports a use of the imported `os` module itself as an
 unjudged handoff when it is assigned, passed or returned. It never follows the
@@ -210,7 +237,8 @@ copy changes nothing.
 A test that copies scripts or test helpers into a scratch project lists the
 files it runs and copies them with `script_copy.copy_with_imports`, never with
 its own copy loop. The helper adds every project module a listed Python file
-imports, followed to its end, resolved against the importer's own directory,
+imports, including parent package initializers and their imports, followed to
+its end, resolved against the importer's own directory,
 then `scripts/`, then the repo root, so `from scripts import x` and
 `from scripts.x import y` are followed too. When a script starts importing a
 new sibling, every copy then still starts; a hand-kept list stops with
@@ -234,6 +262,13 @@ the Python helpers directly under config/project.json
 `config_reads.test_helpers_root` (`tests`), alongside `config_reads.roots`.
 The helper walk leaves out `conftest.py`, `test_*.py` and nested modules,
 which read and write config to build fixtures.
+
+`source_tree.config_path_reads` unions possible path bindings within each
+lexical scope. Match arms and loop-carried assignments contribute bindings, and
+methods see their enclosing globals without class-variable shadowing. A direct
+read after a straight sequence of assignments ending in a known safe path is
+excluded. Other later reassignments and alternate safe branches cannot hide a
+direct read. The scan does not enumerate combinations of unrelated branches.
 
 A test that runs in keel and in every generated project reads a list from the
 project's config, never keel's value of it: the ADR files from the

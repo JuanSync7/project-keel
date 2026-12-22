@@ -2,7 +2,7 @@
 title: E2E — server shutdown and harness parent death
 kind: tests
 layer: backend
-summary: Each server entry point is started as a real process on loopback or its own stdio, sent SIGTERM while it serves, and must exit 0 with its shutdown owner's `<name>: stopping on SIGTERM` line and its memory-cap line on stderr - the REST transport through api/rest_fastapi/serve.py on a port the OS picks, and the MCP action server after one JSON-RPC exchange with its stdin still open. The live-server harness is also driven through startup and serving with a minimal child module: SIGKILL of its runner stops the child even with a second server suspended; a completed launching thread leaves its server alive and answering; and the launcher preserves python -m uvicorn module search and import state. The gRPC owner has no scenario here, since no gate generates its stubs; tests/unit/api/test_grpc_server.py drives it against a fake server.
+summary: Each server entry point is started as a real process on loopback or its own stdio, sent SIGTERM while it serves, and must exit 0 with its shutdown owner's `<name>: stopping on SIGTERM` line and its memory-cap line on stderr - the REST transport through api/rest_fastapi/serve.py on a port the OS picks, and the MCP action server after one JSON-RPC exchange with its stdin still open. The live-server harness is also driven through startup and serving with a minimal child module: SIGKILL of its runner stops the child even with a second server suspended, and a completed launching thread leaves its server alive and answering. tests/integration/test_live_server_launcher.py covers the launcher itself with a stub server. The gRPC owner has no scenario here, since no gate generates its stubs; tests/unit/api/test_grpc_server.py drives it against a fake server.
 """
 
 import json
@@ -22,6 +22,7 @@ import pytest
 import live_server
 import optional_deps
 import process_state
+from child_read import read_child
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
@@ -187,50 +188,6 @@ def test_pipe_closed_before_watcher_start_still_stops_the_server(tmp_path):
         _end_group(proc)
 
 
-def test_a_child_outlives_its_launching_thread(tmp_path, monkeypatch):
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "project.json").write_text(
-        json.dumps(live_server.config_loader.read(str(_ROOT))), encoding="utf-8"
-    )
-    ready, request, answer = (
-        tmp_path / name for name in ("ready", "request", "answer")
-    )
-    (tmp_path / "uvicorn.py").write_text(
-        "import os, time\nwith open(%r, 'w'): pass\n"
-        "while not os.path.exists(%r): time.sleep(0.01)\n"
-        "with open(%r, 'w'): pass\ntime.sleep(60)\n"
-        % (str(ready), str(request), str(answer)),
-        encoding="utf-8",
-    )
-    config = live_server.load_server_config(str(_ROOT))
-
-    def wait_ready(proc, *args):
-        deadline = time.monotonic() + config["ready_timeout_s"]
-        while not ready.exists():
-            assert proc.poll() is None
-            assert time.monotonic() < deadline
-            time.sleep(config["probe_interval_s"])
-
-    monkeypatch.setattr(live_server, "free_port", lambda host: 0)
-    monkeypatch.setattr(live_server, "_wait_ready", wait_ready)
-    context = live_server.live_server(str(tmp_path), str(tmp_path))
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        server = pool.submit(context.__enter__).result(
-            timeout=config["ready_timeout_s"]
-        )
-    try:
-        # Executor shutdown joins the OS thread; ask for a reply afterwards,
-        # so a signal pending delivery cannot look like a surviving server.
-        request.touch()
-        deadline = time.monotonic() + config["ready_timeout_s"]
-        while not answer.exists():
-            assert process_state.alive(server.pid)
-            assert time.monotonic() < deadline
-            time.sleep(config["probe_interval_s"])
-    finally:
-        context.__exit__(None, None, None)
-
-
 def test_a_server_outlives_the_thread_that_started_it():
     optional_deps.importorskip("uvicorn", extra="transport")
     optional_deps.importorskip("fastapi", extra="transport")
@@ -245,60 +202,6 @@ def test_a_server_outlives_the_thread_that_started_it():
         assert status == 200
     finally:
         context.__exit__(None, None, None)
-
-
-def test_the_launcher_preserves_module_search_and_import_state(tmp_path, monkeypatch):
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "project.json").write_text(
-        json.dumps(live_server.config_loader.read(str(_ROOT))), encoding="utf-8"
-    )
-    record = tmp_path / "imports.json"
-    (tmp_path / "uvicorn.py").write_text(
-        "import sys, json\n"
-        "with open(%r, 'w') as stream:\n"
-        "    json.dump({'path': sys.path, 'argv': sys.argv, 'modules': {name: getattr(module, '__file__', None) "
-        "for name, module in sys.modules.copy().items()}}, stream)\n" % str(record),
-        encoding="utf-8",
-    )
-    config = live_server.load_server_config(str(_ROOT))
-    timeout = config["ready_timeout_s"]
-    args = [
-        "unused:app",
-        "--app-dir",
-        str(tmp_path),
-        "--host",
-        config["host"],
-        "--port",
-        "0",
-    ]
-    subprocess.run(
-        [sys.executable, "-m", "uvicorn", *args],
-        cwd=str(tmp_path),
-        env=build_child_env(root=str(_ROOT)),
-        check=True,
-        timeout=timeout,
-    )
-    expected = json.loads(record.read_text(encoding="utf-8"))
-    record.write_text("null", encoding="utf-8")
-
-    def wait_ready(proc, *args):
-        assert proc.wait(timeout=timeout) == 0
-
-    monkeypatch.setattr(live_server, "free_port", lambda host: 0)
-    monkeypatch.setattr(live_server, "_wait_ready", wait_ready)
-    with live_server.live_server(str(tmp_path), str(tmp_path), app="unused:app"):
-        actual = json.loads(record.read_text(encoding="utf-8"))
-    assert actual["path"] == expected["path"]
-    assert actual["argv"] == expected["argv"]
-    assert actual["modules"] == expected["modules"], {
-        "extra": sorted(set(actual["modules"]) - set(expected["modules"])),
-        "missing": sorted(set(expected["modules"]) - set(actual["modules"])),
-        "different": sorted(
-            name
-            for name in set(actual["modules"]) & set(expected["modules"])
-            if actual["modules"][name] != expected["modules"][name]
-        ),
-    }
 
 
 def test_the_rest_server_exits_zero_on_sigterm():
@@ -352,10 +255,10 @@ def test_the_mcp_server_exits_zero_on_sigterm_with_its_stdin_open():
         )
         proc.stdin.flush()
         # One answered request: the server is up and waiting for the next line.
-        reply = json.loads(proc.stdout.readline())
+        reply = json.loads(read_child(proc.stdout, timeout, line=True))
         proc.send_signal(signal.SIGTERM)
         code = proc.wait(timeout=timeout)
-        err = proc.stderr.read()
+        err = read_child(proc.stderr, timeout).decode("utf-8", "replace")
     finally:
         _end_group(proc)
         for stream in (proc.stdin, proc.stdout, proc.stderr):

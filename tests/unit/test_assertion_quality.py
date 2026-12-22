@@ -34,6 +34,89 @@ def check(value):
 """
 
 
+@pytest.mark.parametrize(
+    "helper, statement",
+    [
+        (
+            "from contextlib import contextmanager\n@contextmanager\ndef check():\n    assert value\n    yield\n",
+            "with check():\n        pass",
+        ),
+        ("async def check():\n    assert value\n", "asyncio.run(check())"),
+        (
+            "async def check():\n    assert value\n",
+            "await asyncio.gather(check(), check())",
+        ),
+        ("async def check():\n    assert value\n", "consume(check())"),
+        (
+            "async def check():\n    assert value\n",
+            "await asyncio.gather(*[check() for _ in range(2)])",
+        ),
+        (
+            "async def check():\n    assert value\n",
+            "await asyncio.gather(*(check() for _ in range(2)))",
+        ),
+        (
+            "async def check():\n    assert value\n",
+            "tasks = [check(), check()]\nawait asyncio.gather(*tasks)",
+        ),
+        ("async def check():\n    assert value\n", "await asyncio.wait([check()])"),
+        (
+            "async def check():\n    assert value\n\ndef start():\n    return check()\n",
+            "await start()",
+        ),
+        (
+            "async def check():\n    assert value\n",
+            "await (check() if flag else check())",
+        ),
+        ("async def check():\n    assert value\n", "await (pending := check())"),
+    ],
+)
+def test_lazy_helpers_are_credited_when_handed_to_a_consumer(
+    tmp_path, helper, statement
+):
+    source = helper + "async def test_a():\n" + textwrap.indent(statement, "    ")
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["[check(), check()]", "tasks = [check()]", "[check() for _ in range(2)]"],
+)
+def test_a_held_coroutine_nobody_receives_asserts_nothing(tmp_path, statement):
+    source = "async def check():\n    assert value\n\nasync def test_a():\n    "
+    findings = _scan(tmp_path, {_TEST: source + statement + "\n"})[1]
+    assert [finding.kind for finding in findings] == [aq.NO_ASSERTION]
+
+
+@pytest.mark.parametrize("kind", ["generator", "coroutine", "async-generator"])
+@pytest.mark.parametrize("executed", [False, True])
+@pytest.mark.parametrize("alias", [False, True])
+def test_lazy_helper_asserts_only_when_executed(tmp_path, kind, executed, alias):
+    asynchronous = kind != "generator"
+    helper = ("async " if asynchronous else "") + "def check(value):\n"
+    helper += "    assert value == 2\n"
+    if kind != "coroutine":
+        helper += "    yield value\n"
+    expression = "pending" if alias else "check(value)"
+    statement = "pending = check(value)\n    " if alias else ""
+    if not executed:
+        statement += expression
+    elif kind == "coroutine":
+        statement += "await " + expression
+    else:
+        statement += (
+            ("async " if asynchronous else "")
+            + "for item in "
+            + expression
+            + ":\n        pass"
+        )
+    source = helper + "\n" + ("async " if asynchronous else "")
+    source += "def test_a(value):\n    " + statement + "\n"
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [f.kind for f in findings] == ([] if executed else [aq.NO_ASSERTION])
+
+
 def _tree(tmp_path, files):
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "config/project.json").write_text(
