@@ -2,7 +2,7 @@
 title: Unit — check_toolchain (the configured Node major, and the versions CI installs)
 kind: tests
 layer: n/a
-summary: scripts/check_toolchain.py driven with an injected config object and an injected runner, so no case reads config/project.json or spawns node. Mode `node` compares the major of `node --version` with config/project.json `toolchain.node_major`: the configured major passes, a pre-release suffix included, another major is FAILED naming both majors and the key, and a node that is absent, exits non-zero or prints something that is not a version is FAILED with a message and never a traceback. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>` one per line, for a workflow step's `$GITHUB_OUTPUT`, read from config and checked with non-default values so a literal cannot pass. A value the loader refuses is CONFIG naming the key, and an unknown mode is USAGE.
+summary: scripts/check_toolchain.py driven with an injected config object and an injected runner, so no case reads config/project.json or spawns node. Mode `node` compares the major of `node --version` with config/project.json `toolchain.node_major`: the configured major passes, a pre-release suffix included, another major is FAILED naming both majors and the key, and a node that is absent, exits non-zero or prints something that is not a version is FAILED with a message and never a traceback. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>` plus `python_next=<toolchain.python_next>` only when set, one per line, for a workflow step's `$GITHUB_OUTPUT`, read from config and checked with non-default values so a literal cannot pass. A value the loader refuses is CONFIG naming the key, and an unknown mode is USAGE.
 @covers scripts/check_toolchain.py
 """
 
@@ -129,3 +129,20 @@ def test_child_environment_refusal_is_config(refusal, monkeypatch, capsys):
     assert "row174-secret" not in err
     assert "Traceback" not in err
     assert ";" in err
+
+
+@pytest.mark.parametrize("value", [None, "3.14", "3.15.1"])
+def test_versions_mode_prints_python_next_only_when_set(value, capsys):
+    loaded = _config(20, "3.12")
+    loaded["toolchain"]["python_next"] = value
+    assert check_toolchain.main(["versions"], loaded=loaded) is ExitCode.OK
+    extra = "" if value is None else "python_next=%s\n" % value
+    assert capsys.readouterr().out == "node=20\npython=3.12\n" + extra
+
+
+@pytest.mark.parametrize("value", ["", "3.x", 314])
+def test_versions_mode_refuses_invalid_python_next(value, capsys):
+    loaded = _config()
+    loaded["toolchain"]["python_next"] = value
+    assert check_toolchain.main(["versions"], loaded=loaded) is ExitCode.CONFIG
+    assert "toolchain.python_next" in capsys.readouterr().err

@@ -162,24 +162,28 @@ def _run_twins(rows, tmp_path, *, silent):
     plugin = _TwinRun(rows, silent=silent)
     # Keep the outer session's scratch/environment setup and isolation guard:
     # reimporting conftest would reset process-global state mid-test.
-    status = pytest.main(
-        [
-            "-n",
-            "0",
-            "-p",
-            "no:cacheprovider",
-            "-p",
-            "no:terminal",
-            "-o",
-            "addopts=",
-            "--confcutdir",
-            str(_ROOT / "tests/unit/scripts"),
-            "--basetemp",
-            str(tmp_path),
-            *plugin.rows,
-        ],
-        plugins=[plugin],
-    )
+    # -o addopts= clears the configured options, never the caller's variable, and
+    # an option of the disabled terminal plugin there (-v) is a usage error.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv("PYTEST_ADDOPTS", raising=False)
+        status = pytest.main(
+            [
+                "-n",
+                "0",
+                "-p",
+                "no:cacheprovider",
+                "-p",
+                "no:terminal",
+                "-o",
+                "addopts=",
+                "--confcutdir",
+                str(_ROOT / "tests/unit/scripts"),
+                "--basetemp",
+                str(tmp_path),
+                *plugin.rows,
+            ],
+            plugins=[plugin],
+        )
     assert status in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED), status
     assert all(
         report.passed for _, report, _ in plugin.reports if report.when != "call"
@@ -189,6 +193,12 @@ def _run_twins(rows, tmp_path, *, silent):
     assert len(judged) > 0, "CHECK registry: zero twins judged; restore the registry"
     assert judged == set(plugin.rows), "Every registered twin must run"
     return calls
+
+
+def test_the_twin_run_ignores_the_callers_pytest_options(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTEST_ADDOPTS", "-v")
+    row = _read_rows(_ROOT)[0]
+    assert _run_twins([row], tmp_path / "run", silent=False)
 
 
 def test_each_twin_fails_with_a_silent_check(tmp_path):

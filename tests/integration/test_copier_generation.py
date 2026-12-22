@@ -1400,6 +1400,8 @@ def test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them(
     env = dict(os.environ)
     env[optional_deps.ENV_VAR] = "template,dev,transport"  # as CI declares it
     env["PYTHONPATH"] = "src:."
+    # The summary line is matched below, and a caller's -v changes its form.
+    env.pop("PYTEST_ADDOPTS", None)
     # Only the meta-modules. The generated project's OTHER integration tests read a
     # corpus that `make site-data` builds, so collecting the whole directory here
     # would fail for a reason that has nothing to do with what this test asserts.
@@ -4401,6 +4403,23 @@ def test_a_generated_project_canary_target_names_the_template_checkout(
     assert ran.returncode == 2, ran.stdout + ran.stderr
     assert "canary runs from the template checkout" in ran.stdout, ran.stdout
     assert "_src_path" in ran.stdout, ran.stdout
+
+
+_PYTHON_NEXT_ONLY = (
+    ".github/workflows/python-next.yml",
+    "tests/integration/test_python_next_wiring.py",
+)
+
+
+def test_a_generated_project_omits_keels_next_python_job(tmp_path, generate):
+    """A generated project's release coverage is independent of keel's CI."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="demo_proj")
+    for rel in _PYTHON_NEXT_ONLY:
+        assert not (dest / rel).exists(), rel
+    manifest = json.loads((dest / "config/project.json").read_text("utf-8"))
+    assert manifest["toolchain"]["python_next"] is None
+    assert manifest["toolchain"]["python"] == "3.11"
 
 
 # The two static toolchain gates CMP-6.S1 added, and the checker they hold the

@@ -303,9 +303,10 @@
     "python_index": null
   },
   "toolchain": {
-    "_comment": "The toolchain versions, one home each; read by scripts/check_toolchain.py. node_major is the Node major every frontend app's lockfile is resolved under: make fe-install refuses another (check_toolchain.py node), and CI's setup-node installs it. python is the release CI's setup-python installs; it must satisfy layers.backend.python and pyproject.toml requires-python (tests/integration/test_toolchain_gate.py), and a generated project takes it from the copier answer toolchain_python, whose validator refuses a release backend_python does not allow. Each workflow job reads both from a step with id toolchain that runs check_toolchain.py versions into $GITHUB_OUTPUT, whose outputs are node and python, never a literal. runner_images is every runs-on label a workflow may use: pinned images only, never a label ending -latest, which moves under the project.",
+    "_comment": "The toolchain versions, one home each; read by scripts/check_toolchain.py. node_major is the Node major every frontend app's lockfile is resolved under: make fe-install refuses another (check_toolchain.py node), and CI's setup-node installs it. python is the release CI's setup-python installs; it must satisfy layers.backend.python and pyproject.toml requires-python (tests/integration/test_toolchain_gate.py), and a generated project takes it from the copier answer toolchain_python, whose validator refuses a release backend_python does not allow. python_next is an optional newer release tested by a second CI job; a project that sets it adds the GitHub workflow whose setup-python step reads it, which generation does not ship; null means no second release is tested, and generated projects default to null. When set it must satisfy both Python constraints and be newer than python (tests/integration/test_toolchain_gate.py). Each workflow job reads versions from a step with id toolchain that runs check_toolchain.py versions into $GITHUB_OUTPUT, whose outputs are node and python, plus python_next only when set, never a literal. runner_images is every runs-on label a workflow may use: pinned images only, never a label ending -latest, which moves under the project.",
     "node_major": 24,
     "python": "{{ toolchain_python }}",
+    "python_next": null,
     "runner_images": ["ubuntu-24.04"]
   },
   "venv": {

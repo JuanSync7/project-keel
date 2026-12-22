@@ -3,7 +3,7 @@
 title: check_toolchain — the configured Node major, and the versions CI installs
 kind: script
 layer: n/a
-summary: One home for the toolchain versions config/project.json `toolchain` declares. Mode `node` runs `node --version` and compares its major with `toolchain.node_major`; another major, a node that is not on PATH, one that exits non-zero, or output that is not `v<major>.<minor>.<patch>` is FAILED with a three-part message, so `make fe-install` refuses before npm resolves a tree under the wrong runtime. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>`, one per line, for a CI step that appends them to `$GITHUB_OUTPUT` (the step id is `toolchain`), so setup-node and setup-python read the config and never a literal. A value the loader refuses is CONFIG naming the key; an unknown mode is USAGE. It writes nothing. Stdlib-only and 3.6-safe, because `make fe-install` may run it under an interpreter older than requires-python.
+summary: One home for the toolchain versions config/project.json `toolchain` declares. Mode `node` runs `node --version` and compares its major with `toolchain.node_major`; another major, a node that is not on PATH, one that exits non-zero, or output that is not `v<major>.<minor>.<patch>` is FAILED with a three-part message, so `make fe-install` refuses before npm resolves a tree under the wrong runtime. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>`, plus `python_next=<toolchain.python_next>` only when set, one per line, for a CI step that appends them to `$GITHUB_OUTPUT` (the step id is `toolchain`), so setup-node and setup-python read the config and never a literal. A value the loader refuses is CONFIG naming the key; an unknown mode is USAGE. It writes nothing. Stdlib-only and 3.6-safe, because `make fe-install` may run it under an interpreter older than requires-python.
 """
 
 import argparse
@@ -22,7 +22,11 @@ from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
-_KEYS = (("toolchain", "node_major"), ("toolchain", "python"))
+_KEYS = (
+    ("toolchain", "node_major"),
+    ("toolchain", "python"),
+    ("toolchain", "python_next"),
+)
 _NODE = ["node", "--version"]
 # `node --version` prints `v<major>.<minor>.<patch>`, a pre-release or build
 # suffix after it (Node's documented release format). 3.6 has no stdlib version
@@ -48,7 +52,7 @@ def _parse(argv):
         "mode",
         choices=("node", "versions"),
         help="node: refuse a Node whose major is not toolchain.node_major; "
-        "versions: print node=<major> and python=<version> for $GITHUB_OUTPUT.",
+        "versions: print node=<major>, python=<version>, and python_next=<version> when set for $GITHUB_OUTPUT.",
     )
     return parser.parse_args(argv)
 
@@ -118,6 +122,8 @@ def main(argv=None, runner=None, loaded=None):
     major, python = values[_KEYS[0]], values[_KEYS[1]]
     if args.mode == "versions":
         sys.stdout.write("node=%d\npython=%s\n" % (major, python))
+        if values[_KEYS[2]] is not None:
+            sys.stdout.write("python_next=%s\n" % values[_KEYS[2]])
         return ExitCode.OK
     return _node(major, _run if runner is None else runner)
 

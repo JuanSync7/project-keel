@@ -149,6 +149,9 @@ _exclude:
   - "tests/unit/scripts/test_template_snapshot.py"
   - "tests/integration/test_canary_wiring.py"
   - ".github/workflows/canary.yml"
+  # Keel's additional release coverage is not a generated project's CI policy.
+  - "tests/integration/test_python_next_wiring.py"
+  - ".github/workflows/python-next.yml"
   # Answer-driven pruning: keep only the chosen frontend stack (the two reference
   # apps are self-contained under src/frontend/<stack>/, so pruning one is clean).
   - "{% if frontend_stack != 'react-vite' %}src/frontend/react-vite{% endif %}"

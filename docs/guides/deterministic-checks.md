@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-16
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -1356,20 +1356,27 @@ config/project.json `toolchain`, and three checks hold the tree to it:
   or prints no `v<major>.<minor>.<patch>`. `make fe-install` runs it before
   any `npm install`, and only when the Makefile's `FE_APPS` names an app.
   `scripts/check_toolchain.py versions` prints `node=<toolchain.node_major>`
-  and `python=<toolchain.python>`; every workflow job that installs either
+  and `python=<toolchain.python>`, plus `python_next=<toolchain.python_next>`
+  only when set; every workflow job that installs either
   runs it first as the step with id `toolchain`, appending to
   `$GITHUB_OUTPUT`.
 - `tests/integration/test_toolchain_gate.py` fails a workflow job whose
   `runs-on` is not in `toolchain.runner_images` (a `-latest` label, which
   moves under the project, is refused there by the loader), a setup-node or
   setup-python step whose version is not `${{ steps.toolchain.outputs.node }}`
-  or `${{ steps.toolchain.outputs.python }}` from an earlier `toolchain` step
+  or, for Python, `${{ steps.toolchain.outputs.python }}` or
+  `${{ steps.toolchain.outputs.python_next }}` from an earlier `toolchain` step
   of the same job, a `toolchain.python` below `layers.backend.python` or
   `pyproject.toml` `requires-python` (judged by `packaging`, the specifier
   library pytest depends on), and an `fe-install` recipe that reaches
   `npm install` before the Node check; it then runs `make fe-install` in a
   scratch copy against a stub `node` of the wrong major and of the configured
   one, and holds that the first never reaches npm.
+  A set `toolchain.python_next` satisfies both Python constraints and is newer
+  than `toolchain.python`. At least one GitHub workflow installs it when set, and
+  keel's GitLab adapter has no such job; an
+  installer reading its output while the key is null fails the gate.
+  Null means no second release is tested.
 - `tests/integration/test_frontend_lockfile_gate.py` asks git, through
   `git ls-files`, for every `package.json` the Makefile's `FE_APPS` glob names
   and fails one whose `package-lock.json` is untracked or absent, whose
