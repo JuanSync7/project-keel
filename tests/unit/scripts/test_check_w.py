@@ -741,6 +741,69 @@ def test_an_inline_recipe_after_a_semicolon_on_an_annotated_rule_errors(repo):
     assert "';'" in errs[0] or "`;`" in errs[0], errs
 
 
+@pytest.mark.parametrize("annotated", [False, True])
+@pytest.mark.parametrize("suffix", ["", " ", "\t  "])
+def test_empty_inline_recipe_keeps_effects(repo, annotated, suffix):
+    label = " ## [local] Force" if annotated else ""
+    errs, _ = _run(
+        repo,
+        "FORCE:" + label + "\nFORCE: ;" + suffix + "\ncheck: FORCE ## [local] Check\n",
+    )
+    assert errs == []
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert diagnostics == []
+    assert effects["check"] == (("local",), None)
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+@pytest.mark.parametrize("recipe", ["# shell comment", "echo checked", ";"])
+def test_nonempty_inline_recipe_refused(repo, annotated, recipe):
+    label = "FORCE: ## [local] Force\n" if annotated else ""
+    errs, _ = _run(
+        repo, label + "FORCE: ; " + recipe + "\ncheck: FORCE ## [local] Check\n"
+    )
+    assert any("recipe after a `;`" in error for error in errs)
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and diagnostics
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        r"helper: a\#b ; rm -rf out",
+        "helper: a( ; rm -rf out",
+        "helper: $$( ; rm -rf out",
+        "helper: $(X #) dep ; rm -rf out",
+    ],
+)
+def test_no_prerequisite_text_hides_an_inline_recipe(repo, rule):
+    """An escaped hash or a lone bracket is not a comment or a reference, so the
+    recipe behind it is still refused."""
+    errs, _ = _run(repo, rule + "\ncheck: helper ## [local] Check\n")
+    assert any("Makefile:1" in e and "recipe after a `;`" in e for e in errs), errs
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and diagnostics, (effects, diagnostics)
+
+
+@pytest.mark.parametrize(
+    "rule", ["helper: ${X:)=} ; rm -rf out", 'helper: ; printf "%s: x" a']
+)
+def test_an_inline_recipe_another_judge_names_first_is_still_refused(repo, rule):
+    errs, _ = _run(repo, rule + "\ncheck: helper ## [local] Check\n")
+    assert any("Makefile:1" in e for e in errs), errs
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and diagnostics, (effects, diagnostics)
+
+
+@pytest.mark.parametrize(
+    "body", [r"a\\# x ; y", r"a\;b", "$(X ;) dep", "${X ;} dep # a ; b"]
+)
+def test_a_commented_escaped_or_referenced_semicolon_opens_no_recipe(body):
+    found = []
+    cs.make_target_rules("helper: " + body + "\n", unmodelled=found)
+    assert found == []
+
+
 def test_a_semicolon_inside_a_function_call_is_not_an_inline_recipe(repo):
     errs, _ = _run(
         repo, _GUARD + "check: $(shell a;b) ## [local] Validate\n\tpython3 check.py\n"

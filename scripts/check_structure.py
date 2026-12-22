@@ -7255,19 +7255,32 @@ def _recursions(cmd):
 _RECIPEPREFIX_ASSIGN = re.compile(r"\.RECIPEPREFIX\s*(?:::?|[?+!])?=")
 
 
-def _inline_recipe(body):
-    """True when a rule line's text after its colon (a comment already cut off)
-    holds a `;` outside any `$(...)` or `${...}` reference: make reads what follows
-    it as the first line of the recipe."""
-    depth = 0
-    for ch in body:
-        if ch in "({":
-            depth += 1
-        elif ch in ")}":
-            depth = max(0, depth - 1)
-        elif ch == ";" and not depth:
-            return True
-    return False
+def _rule_stop(body):
+    """Index of the first `;` or `#` that ends a rule line's prerequisites, or
+    None: a `;` opens the inline recipe, a `#` opens a make comment.
+
+    One scan answers both, as make's own does. It skips a `$(...)` or `${...}`
+    reference, counting only that reference's own kind of bracket, and a
+    character behind an odd number of backslashes, which make reads literally.
+    """
+    index, escaped = 0, False
+    while index < len(body):
+        ch = body[index]
+        if ch == "$" and index + 1 < len(body):
+            opening = body[index + 1]
+            index += 2
+            closing = {"(": ")", "{": "}"}.get(opening)
+            depth = 1 if closing else 0
+            while depth and index < len(body):
+                depth += (body[index] == opening) - (body[index] == closing)
+                index += 1
+            escaped = False
+            continue
+        if ch in ";#" and not escaped:
+            return index
+        escaped = ch == "\\" and not escaped
+        index += 1
+    return None
 
 
 def make_target_rules(text, specials=None, unmodelled=None):
@@ -7284,7 +7297,8 @@ def make_target_rules(text, specials=None, unmodelled=None):
     name) for each construct this reader does not model and a gate must not pass
     in silence: kind "recipeprefix" for a `.RECIPEPREFIX` assignment (which moves
     where a recipe starts), kind "inline" for any rule whose recipe
-    follows a `;` on the rule line (name is its first target)."""
+    follows a `;` on the rule line with non-whitespace text after it (name is
+    its first target). An empty inline recipe contributes no prerequisites."""
     rules, current, define_depth = [], [], 0
     for first, line in _logical_lines(text):
         start = first - 1
@@ -7330,8 +7344,12 @@ def make_target_rules(text, specials=None, unmodelled=None):
             current = []
             continue
         names, rest = _make_words(m.group(1)), m.group(3)
-        hash_at = rest.find("#")
-        body = rest if hash_at < 0 else rest[:hash_at]
+        stop = _rule_stop(rest)
+        inline_at = stop if stop is not None and rest[stop] == ";" else None
+        # After the `;` a hash belongs to the shell recipe, yet a `## ` there is
+        # still read as help so the refusal can name an annotated target.
+        hash_at = rest.find("#", stop) if stop is not None else -1
+        body = rest if stop is None else rest[:stop]
         help_ = None
         if hash_at >= 0:
             hm = re.match(r"##(?:\s+(.*)|\s*$)", rest[hash_at:])
@@ -7344,7 +7362,11 @@ def make_target_rules(text, specials=None, unmodelled=None):
         ):
             current = []
             continue
-        if unmodelled is not None and _inline_recipe(body):
+        if (
+            inline_at is not None
+            and unmodelled is not None
+            and rest[inline_at + 1 :].strip()
+        ):
             unmodelled.append((start + 1, "inline", names[0]))
         prereqs, unresolved = [], []
         for word in _make_words(body):
