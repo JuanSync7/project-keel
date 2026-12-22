@@ -1,0 +1,1 @@
+- The gate runner explains why processes may remain running without `os.waitid` or `/proc`, and names the interpreter-floor reader when refusing an older Python, including its fallback floor.

@@ -20,3 +20,4 @@ Two or more real components together, named by scenario. Do **not** mirror sourc
 | Member | For | Not for |
 |---|---|---|
 | `test_ci_pipeline_gate.py` | Adapter parity, CI cancellation, explicit permissions, deployment-scoped Pages writes and pinned external workflow references. | Canary cadence and uploads belong to the template's release checks. |
+| `test_live_server_launcher.py` | Drives `tests/live_server.py` with a stub server to check launching-thread independence and `python -m uvicorn` module search and import state. | Real server shutdown and harness death belong to `tests/e2e/test_server_shutdown.py`. |

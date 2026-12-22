@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1164,6 +1165,35 @@ def _leaks(status):
         raise rmt.LeftRunning(status, "made it\n", [(4242, "python -c sleep")])
 
     return runner
+
+
+@pytest.mark.parametrize("leftovers", [[], [(4242, "worker")]])
+def test_unended_leftovers_explain_both_missing_host_capabilities(
+    proj: Path, leftovers: list[tuple[int, str]]
+) -> None:
+    def runner(cmd: Sequence[str], cwd: str | None, timeout: int) -> tuple[int, str]:
+        raise rmt.LeftRunning(0, "", leftovers, ended=False)
+
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=lambda _: {}
+    )
+    assert not result["ok"] and result["leaked"]
+    output = str(result["output"])
+    assert "without os.waitid, polling reaps make" in output
+    assert "without /proc, make is reaped after settling" in output
+    assert "may still be running" in output
+    assert "were ended" not in output
+
+
+def test_fallback_floor_message_names_the_reader(
+    proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rmt, "_resolve_program", lambda value, root: "/python")
+    monkeypatch.setattr(rmt, "_probe_python", lambda *a, **k: ((3, 9, 0), "/python"))
+    fault = rmt.interpreter_fault(str(proj), ["PY=python"], grace=1)
+    assert fault is not None
+    assert "3.10 floor read by scripts/check_python_version.py" in fault
+    assert "pyproject.toml requires-python sets" not in fault
 
 
 def test_the_cli_fails_a_green_target_that_leaked_a_process(proj, monkeypatch, capsys):

@@ -67,6 +67,14 @@ is judged. A sqlite name that starts `file:` is judged as a URI and as a file
 of that name in the working directory, so a test that opens a `file:` URI
 changes directory to `tmp_path` first. `docs/adr/keel/K-0024-what-a-test-may-reach.md` is the decision.
 
+## The live-server launcher
+
+`tests/integration/test_live_server_launcher.py` drives `tests/live_server.py`
+with a stub server to check that its child survives the launching thread and
+sees the module search and import state of `python -m uvicorn`.
+Real server shutdown and harness-death scenarios belong to
+`tests/e2e/test_server_shutdown.py`.
+
 ## Where test scratch lives
 
 `conftest.py` points tempfile and pytest's numbered basetemp at
