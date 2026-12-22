@@ -174,6 +174,7 @@ each twin to its plain file:
 
 In a checkout of keel, `make new DEST=../my-project` runs the same `copier copy`
 against the checkout. `VCS_REF` picks the commit and defaults to `HEAD`. It
+resolves a relative `DEST` from the template checkout folder. It
 refuses, with exit 2:
 
 - without `DEST` (it prints the usage line);
@@ -185,8 +186,12 @@ refuses, with exit 2:
 
 It records the checkout's absolute local path as `_src_path`, so
 `copier update` then works only where that path exists. Generate from a git URL
-for a project you will share. A generated project ships the `new` target too,
-where it has no template to run; refusing it there is queued for a decision.
+for a project you will share. A generated project ships the `new` target too.
+Its first recipe line refuses with exit 2 before checking `DEST` or Python,
+because `scripts/audit_project.py` is absent there. The shared refusal guidance
+for `new`, `audit-project` and `canary` names `_src_path` in
+`.copier-answers.yml`: run the target in that local template folder, or clone
+a remote template source first and run the target in the clone.
 
 ## Adopting keel into an existing repository
 

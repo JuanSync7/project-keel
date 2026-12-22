@@ -1255,9 +1255,9 @@ def test_the_shipped_audit_target_points_back_at_the_template(generated):
             text=True,
         )
         assert r.returncode == 2, r.stdout + r.stderr
-        assert "make -C" in r.stdout and "_src_path" in r.stdout, r.stdout
-        assert r.stdout.rstrip().endswith("DEST=%s" % os.path.abspath(str(dest))), (
-            r.stdout
+        assert "make -C" in r.stderr and "_src_path" in r.stderr, r.stderr
+        assert r.stderr.rstrip().endswith("DEST=%s" % os.path.abspath(str(dest))), (
+            r.stderr
         )
     manifest = json.loads((project / "config" / "project.json").read_text())
     assert "audit-project" in manifest["make_targets"]["effect_proof_skip"]

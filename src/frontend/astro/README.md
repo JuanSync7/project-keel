@@ -28,15 +28,17 @@ changes the site reflects it on the next load. See the worked guide:
 
 ```bash
 make site-data    # build wiki/corpus.json (the data the site reads)
-make run-api      # FastAPI on :8000  (project interpreter / venv)
+make run-api      # FastAPI on transports.rest.port (default 8000)
 make run-web      # Astro on :4321; proxies /api to the backend
 ```
 
 Same-origin by default: the client fetches relative `/api` and the dev server
 proxies it to the backend, so nothing host-specific is baked into the bundle.
-Env knobs — `API_PROXY_TARGET` (proxy destination; `make run-web` defaults it to
-`http://localhost:8000`, and `astro.config.mjs` falls back to `http://127.0.0.1:8000`
-when `npm run dev` is started without it), `ASTRO_ALLOWED_HOSTS` (open the dev server by FQDN),
+Env knobs — `API_PROXY_TARGET` (proxy destination; `make run-web` reads
+`transports.rest.port` from `config/project.json` through `scripts/config_get.py`
+and uses it for the default proxy URL. A direct `npm run dev` bypasses that
+export, so `astro.config.mjs` uses the loader's shipped default port, 8000,
+when the variable is unset; set `API_PROXY_TARGET` for a custom port in that mode), `ASTRO_ALLOWED_HOSTS` (open the dev server by FQDN),
 and `PUBLIC_API_BASE` (only to hit a cross-origin API directly, bypassing the
 proxy).
 

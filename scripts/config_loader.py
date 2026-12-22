@@ -2385,6 +2385,13 @@ KEYS = tuple(
                 accepts=(_port, "a value from 1 to 65535"),
             ),
             _row(
+                ("transports", "rest", "port"),
+                "int",
+                8000,
+                "the TCP port make run-api serves and make run-web proxies to by default",
+                accepts=(_port, "a value from 1 to 65535"),
+            ),
+            _row(
                 ("transports", "serve", "memory_cap_mb"),
                 "int_or_null",
                 4096,

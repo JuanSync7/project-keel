@@ -455,11 +455,14 @@ def _fe_app_dirs(root=_ROOT):
     *root*."""
     text = (root / "Makefile").read_text("utf-8")
     m = re.search(
-        r"^FE_APPS\s*:?=\s*\$\(dir \$\(wildcard ([^)\s]+)\)\)\s*$", text, re.MULTILINE
+        r"^FE_APPS\s*:?=\s*(?P<sorted>\$\(sort )?\$\(dir \$\(wildcard "
+        r"(?P<glob>[^)\s]+)\)\)(?(sorted)\))\s*$",
+        text,
+        re.MULTILINE,
     )
     assert m, "the Makefile no longer discovers FE_APPS by a package.json glob"
     return sorted(
-        p.parent for p in source_tree.glob_outside_left_out(root, root, m.group(1))
+        p.parent for p in source_tree.glob_outside_left_out(root, root, m.group("glob"))
     )
 
 
@@ -1433,10 +1436,32 @@ def _old_python3():
     return None
 
 
+def _floor_message(root, target):
+    """The generated-project new stub precedes its interpreter floor check."""
+    if target == "new" and not (root / "scripts/audit_project.py").is_file():
+        return "template checkout"
+    return "requires Python >="
+
+
+@pytest.mark.parametrize("template", [False, True])
+@pytest.mark.parametrize("target", ["new", "unit", "test", "new-test"])
+def test_floor_message_branch_choice_without_make(tmp_path, template, target):
+    if template:
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / "scripts/audit_project.py").touch()
+    expected = (
+        "template checkout"
+        if target == "new" and not template
+        else "requires Python >="
+    )
+    assert _floor_message(tmp_path, target) == expected
+
+
 def test_needy_targets_fail_with_the_floor_message_on_an_old_python3(tmp_path):
     """The belt to the derivation above: on a host with an old python3, every
-    needy target, run with PY pointed at it, stops on the floor's message -- never
-    a traceback. In a scratch copy of the Makefile (with every makefile it
+    needy target, run with PY pointed at it, stops on the floor's message, except
+    new in a generated project must give its template-checkout refusal first.
+    Neither branch accepts a traceback. In a scratch copy of the Makefile (with every makefile it
     includes), pyproject.toml and scripts/, so
     nothing a recipe would do can touch this checkout. A target whose every needy
     command runs a script this checkout lacks is a keel-only doer copier left
@@ -1473,8 +1498,9 @@ def test_needy_targets_fail_with_the_floor_message_on_an_old_python3(tmp_path):
         stub = len(scripts) == len(needy[target]) and not any(
             (_ROOT / s).exists() for s in scripts
         )
-        if not stub:
-            assert "requires Python >=" in out, (target, out)
+        expected = _floor_message(_ROOT, target)
+        if expected == "template checkout" or not stub:
+            assert expected in out, (target, out)
             held.append(target)
     # Non-vacuity: the stub exception never covers the targets that motivated
     # the floor, in keel or in a generated project.
@@ -1911,6 +1937,62 @@ def _recipe(target):
             break
         out.append(line[1:])
     return out
+
+
+def test_frontend_selection_is_sorted_before_taking_the_first_app():
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(
+        r"^FE_APPS\s*:=\s*\$\(sort \$\(dir \$\(wildcard src/frontend/\*/package.json\)\)\)$",
+        text,
+        re.MULTILINE,
+    ), "FE_APPS must sort discovery before a target takes its first word"
+
+
+def test_rest_run_targets_read_the_same_configured_port():
+    for target in ("run-api", "run-web"):
+        recipe = "\n".join(_recipe(target))
+        assert "scripts/config_get.py transports.rest.port" in recipe, target
+        assert "|| exit" in recipe, "a refused port must stop " + target
+        assert "8000" not in recipe, target
+    assert '--port "$$port"' in "\n".join(_recipe("run-api"))
+    assert "$${API_PROXY_TARGET:-" in "\n".join(_recipe("run-web"))
+
+
+@pytest.mark.skipif(
+    not (_ROOT / "src/frontend/astro/astro.config.mjs").is_file(),
+    reason="Astro frontend was not selected",
+)
+def test_standalone_astro_proxy_fallback_matches_the_rest_default():
+    text = (_ROOT / "src/frontend/astro/astro.config.mjs").read_text()
+    fallback = re.search(r"const apiTarget = .*:(\d+)'", text)
+    assert fallback, "Astro must declare its standalone fallback"
+    row = config_loader.rows(("transports", "rest", "port"))[0]
+    assert int(fallback[1]) == row.default
+
+
+def test_new_refuses_a_generated_project_before_other_work():
+    recipe = _recipe("new")
+    assert "[ -f scripts/audit_project.py ]" in recipe[0]
+    assert "exit_fail" in recipe[0] and "scripts/exit_codes.sh" in recipe[0]
+    assert "$(call template_checkout_hint,new DEST=../my-new-project)" in recipe[0]
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^new:\s*##", text, re.MULTILINE), (
+        "a prerequisite must not run ahead of the generated-project refusal"
+    )
+
+
+def test_new_test_target_is_a_tree_writer_using_the_mirror_scaffold():
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^new-test: check-python ## \[tree\]", text, re.MULTILINE)
+    assert 'scripts/new_test.py "$(SOURCE)"' in "\n".join(_recipe("new-test"))
+
+
+@pytest.mark.skipif(
+    not (_ROOT / "api" / "grpc").is_dir(), reason="gRPC transport was not selected"
+)
+def test_grpc_generation_declares_its_tree_effect():
+    text = (_ROOT / "api" / "grpc" / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^gen: ## \[tree\]", text, re.MULTILINE)
 
 
 def test_pre_commit_runs_the_recorded_secret_scanner_and_builds_none():

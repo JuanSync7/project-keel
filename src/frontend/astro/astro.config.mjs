@@ -17,6 +17,9 @@ const allowedHosts =
 // Same-origin API: proxy /api and /health to the backend so the browser only
 // ever talks to this dev server (no cross-port reachability/CORS issues). The
 // backend URL is configurable (API_PROXY_TARGET) — never hardcoded to a host.
+// A direct npm run dev bypasses make's config_get export, so this standalone
+// fallback matches the loader's transports.rest.port default; test_gate_scope
+// checks that they agree. A custom port needs API_PROXY_TARGET in that mode.
 const apiTarget = process.env.API_PROXY_TARGET?.trim() || 'http://127.0.0.1:8000'
 
 // Site base path. A GitHub Pages *project* site serves under /<repo>/, so a

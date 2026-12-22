@@ -224,7 +224,7 @@ doc/module/script:
 
 ```bash
 make site-data   # build the wiki corpus the site reads
-make run-api     # FastAPI on :8000  (project interpreter / venv)
+make run-api     # FastAPI on transports.rest.port (default 8000)
 make run-web     # the dev server of the first app under src/frontend (it prints its URL)
 ```
 

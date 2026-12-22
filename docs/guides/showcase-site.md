@@ -10,7 +10,7 @@ tags: [showcase, demo, frontend, astro, fastapi, wiki, guide]
 summary: How the docs/wiki frontend presents the template as a product and stays in sync with the backend.
 id: docs-guides-showcase-site
 created: 2026-06-19
-updated: 2026-12-11
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -130,7 +130,7 @@ are the agent projection of the one source.
 
 ```bash
 make site-data    # build wiki/corpus.json (the data the site reads)
-make run-api      # FastAPI on :8000  (run under the project interpreter / venv)
+make run-api      # FastAPI on transports.rest.port (default 8000)
 make run-web      # Astro dev on :4321; proxies /api to the backend
 ```
 
@@ -143,9 +143,13 @@ so the browser only ever talks to the Astro origin (no cross-port/CORS/firewall
 surprises). The knobs, all via the environment:
 
 - `API_PROXY_TARGET` — where the dev server forwards `/api` and `/health`.
-  `make run-web` defaults it to `http://localhost:8000` (the Makefile), and
-  `src/frontend/astro/astro.config.mjs` falls back to `http://127.0.0.1:8000`
-  when the dev server is started without it; both name the `make run-api` port.
+  `make run-web` reads `config/project.json` `transports.rest.port` through
+  `scripts/config_get.py` and uses it for the default proxy URL. A direct
+  `npm run dev` bypasses that export, so `src/frontend/astro/astro.config.mjs`
+  falls back to the loader's shipped default port, 8000, when the variable is
+  unset. Set `API_PROXY_TARGET` for a custom port in that mode.
+  `test_standalone_astro_proxy_fallback_matches_the_rest_default` in
+  `tests/integration/test_gate_scope.py` holds the fallback to the loader default.
 - `ASTRO_ALLOWED_HOSTS` — comma-separated hostnames allowed to reach the dev
   server (or `true` for any); needed to open it by FQDN rather than localhost.
 - `PUBLIC_API_BASE` — set this only to point the browser *directly* at a

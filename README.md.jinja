@@ -212,7 +212,7 @@ doc/module/script:
 
 ```bash
 make site-data   # build the wiki corpus the site reads
-make run-api     # FastAPI on :8000  (project interpreter / venv)
+make run-api     # FastAPI on transports.rest.port (default 8000)
 {% if frontend_stack == "astro" %}make run-web   # the Astro site on :4321, proxying /api to the backend{% elif frontend_stack == "react-vite" %}make run-web   # your Vite app's dev server (it prints its URL); it does not proxy /api{% endif %}
 ```
 

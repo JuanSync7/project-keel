@@ -4444,8 +4444,8 @@ def test_a_generated_project_canary_target_names_the_template_checkout(
         assert not (dest / rel).exists(), rel
     ran = _make_in(dest, "canary")
     assert ran.returncode == 2, ran.stdout + ran.stderr
-    assert "canary runs from the template checkout" in ran.stdout, ran.stdout
-    assert "_src_path" in ran.stdout, ran.stdout
+    assert "canary runs from the template checkout" in ran.stderr, ran.stderr
+    assert "_src_path" in ran.stderr, ran.stderr
 
 
 # The two static toolchain gates CMP-6.S1 added, and the checker they hold the

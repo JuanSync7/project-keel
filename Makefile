@@ -13,7 +13,7 @@ PYTHONPATH ?= src:.
 # Frontend apps = any src/frontend/* that has a package.json. The FE
 # gates iterate over whatever exists, so they are framework-agnostic and
 # a no-op on backend-only repos.
-FE_APPS := $(dir $(wildcard src/frontend/*/package.json))
+FE_APPS := $(sort $(dir $(wildcard src/frontend/*/package.json)))
 
 # Every Python root the gate must see. MUST equal CODE_ROOTS in
 # scripts/check_structure.py — that list is the repo's single declaration of
@@ -102,8 +102,14 @@ VCS_REF ?= HEAD
 # --trust: copier.yml's `_tasks` stamp the new project's documents, and copier
 # refuses a template that runs tasks without it
 # (docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md).
-new: check-python ## [local] Generate a NEW project from this template into DEST (interactive Q&A). Needs the 'template' extra.
+define template_checkout_hint
+read _src_path in .copier-answers.yml; for a local template folder run make -C <template-folder> $(1); for a remote source (including gh:), clone it first and run make -C <clone-folder> $(1)
+endef
+
+new: ## [local] Generate a NEW project from this template into DEST (interactive Q&A); refuses a generated project. Needs the 'template' extra.
+	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "new runs from the template checkout" "this generated project" "$(call template_checkout_hint,new DEST=../my-new-project); DEST is relative to the template folder"; }
 	@test -n "$(DEST)" || { echo "usage: make new DEST=../my-new-project"; exit 2; }
+	$(PY) scripts/check_python_version.py
 	@dest="$$($(PY) -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$(DEST)")" || exit 2; \
 	case "$$dest/" in "$$(pwd -P)/"*) echo "refusing: DEST must be outside the template checkout" >&2; exit 2;; esac
 	@git rev-parse --git-dir >/dev/null 2>&1 || { \
@@ -116,6 +122,10 @@ new: check-python ## [local] Generate a NEW project from this template into DEST
 		echo "it. Commit or stash first, or re-run with ALLOW_DIRTY=1."; exit 2; }
 	$(PY) -m copier copy --trust --vcs-ref "$(VCS_REF)" "$(abspath .)" "$(DEST)"
 
+.PHONY: new-test
+new-test: check-python ## [tree] Create a failing mirror test for SOURCE=src/<pkg>/<mod>.py; refuses overwrites and colliding pytest import names
+	$(PY) scripts/new_test.py "$(SOURCE)"
+
 # DEST is never written: the update is predicted in a scratch copy removed on
 # exit, and DEST's files are data, never imported, made or hooked. Keel-only
 # doer (copier.yml `_exclude`); in a generated project this target only says
@@ -124,7 +134,7 @@ new: check-python ## [local] Generate a NEW project from this template into DEST
 # prerequisite: a prerequisite would run first, so a generated project's stub,
 # or a call without DEST, would answer with the interpreter's version instead.
 audit-project: ## [local] Report what DEST, another keel project, would fail under this template's current gates after `copier update`, judged on a real update of a scratch copy; never writes DEST
-	@[ -f scripts/audit_project.py ] || { echo "audit-project runs from the template checkout: make -C <the _src_path in .copier-answers.yml> audit-project DEST=$(abspath $(or $(DEST),$(CURDIR)))"; exit 2; }
+	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "audit-project runs from the template checkout" "this generated project" "$(call template_checkout_hint,audit-project DEST=$(abspath $(or $(DEST),$(CURDIR))))"; }
 	@test -n "$(DEST)" || { echo "usage: make audit-project DEST=../my-project"; exit 2; }
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/audit_project.py "$(DEST)"
@@ -137,7 +147,7 @@ audit-project: ## [local] Report what DEST, another keel project, would fail und
 # audit-project does. CANARY_FLAGS passes `--set NAME` and `--path` through.
 CANARY_FLAGS =
 canary: ## [read] Render each configured answer set fresh and as an update from the previous tag, and run its make verify (keel checkout only)
-	@[ -f scripts/canary.py ] || { echo "canary runs from the template checkout: make -C <the _src_path in .copier-answers.yml> canary"; exit 2; }
+	@[ -f scripts/canary.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "canary runs from the template checkout" "this generated project" "$(call template_checkout_hint,canary)"; }
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/canary.py $(CANARY_FLAGS)
 
@@ -434,15 +444,17 @@ site-static: site-data ## [local] Snapshot the showcase to static files (no back
 		$(PY) scripts/jobs/export_showcase_static.py --base-url "$(BASE_URL)" \
 			$(if $(strip $(FE_APPS)),--out-dir "$(firstword $(FE_APPS))public"); \
 	else echo "skip static snapshot (this project declined the showcase)"; fi
-run-api: check-python ## [local] Serve the showcase REST API (uvicorn :8000; needs the project interpreter)
-	$(PY) api/rest_fastapi/serve.py --reload --port 8000
+run-api: check-python ## [local] Serve the showcase REST API on config/project.json transports.rest.port (needs the project interpreter)
+	@port="$$($(PY) scripts/config_get.py transports.rest.port)" || exit $$?; \
+	$(PY) api/rest_fastapi/serve.py --reload --port "$$port"
 # The frontend directory is DISCOVERED (FE_APPS), never named: copier prunes the
 # un-chosen stack, so a literal `src/frontend/astro` here was ENOENT in every
 # project that did not answer "astro" — including the default one. Pinned by
 # tests/integration/test_copier_generation.py.
 run-web: ## [local] Serve the showcase frontend (dev server); proxies /api to the backend
 	@test -n "$(strip $(FE_APPS))" || { echo "no frontend app under src/frontend (backend-only project)"; exit 2; }
-	cd $(firstword $(FE_APPS)) && API_PROXY_TARGET=$${API_PROXY_TARGET:-http://localhost:8000} npm run dev
+	@port="$$($(PY) scripts/config_get.py transports.rest.port)" || exit $$?; \
+	cd $(firstword $(FE_APPS)) && API_PROXY_TARGET=$${API_PROXY_TARGET:-http://localhost:$$port} npm run dev
 demo: check-python ## [local] Run the demo
 	$(PY) demo/run_demo.py
 openapi: check-python ## [tree] Regenerate the committed OpenAPI contract from the live app; make check-openapi is the gate

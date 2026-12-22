@@ -3,6 +3,7 @@ title: Integration — local recipe guards without invoking make
 summary: Execute recipe shells with substitutions for make variables to check stated frontend skips, PYTHONPATH spaces and generation destination boundaries; no make target or copier process runs.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,13 @@ def _shell(
 ) -> subprocess.CompletedProcess[str]:
     for key, value in values.items():
         recipe = recipe.replace("$(%s)" % key, value)
+    text = (ROOT / "Makefile").read_text()
+    hint = text.split("define template_checkout_hint\n", 1)[1].split("\nendef", 1)[0]
+    recipe = re.sub(
+        r"\$\(call template_checkout_hint,([^()]*)\)",
+        lambda match: hint.replace("$(1)", match[1]),
+        recipe,
+    )
     assert "$(" not in recipe.replace("$$(", ""), recipe
     return subprocess.run(
         ["/bin/sh", "-c", recipe.replace("$$", "$")],
@@ -49,6 +57,59 @@ def _shell(
         text=True,
         timeout=30,
     )
+
+
+def _template_scripts(root: Path) -> None:
+    scripts = root / "scripts"
+    scripts.mkdir()
+    (scripts / "audit_project.py").touch()
+    (scripts / "check_python_version.py").write_text("pass\n")
+
+
+def test_generation_refuses_a_generated_project_before_python_or_copier(
+    tmp_path: Path,
+) -> None:
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "exit_codes.sh").write_bytes(
+        (ROOT / "scripts/exit_codes.sh").read_bytes()
+    )
+    result = _shell(
+        _recipe("new"),
+        tmp_path,
+        PY="/nonexistent-python",
+        DEST="",
+        ALLOW_DIRTY="1",
+        VCS_REF="HEAD",
+        **{"abspath .": str(tmp_path)},
+    )
+    assert result.returncode == 2
+    assert "template checkout" in result.stderr
+    assert (
+        "make -C" in result.stderr
+        and "_src_path in .copier-answers.yml" in result.stderr
+    )
+    assert "nonexistent-python" not in result.stderr
+    assert "DEST is relative to the template folder" in result.stderr
+
+
+@pytest.mark.parametrize("target", ["new", "audit-project", "canary"])
+def test_template_only_refusal_explains_local_and_remote_sources(tmp_path, target):
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "exit_codes.sh").write_bytes(
+        (ROOT / "scripts/exit_codes.sh").read_bytes()
+    )
+    result = _shell(
+        _recipe(target).splitlines()[0],
+        tmp_path,
+        **{"abspath $(or $(DEST),$(CURDIR))": "../project"},
+    )
+    assert result.returncode == 2
+    assert "clone it first" in result.stderr
+    assert "make -C <template-folder> " + target in result.stderr
+    assert "make -C <clone-folder> " + target in result.stderr
+    assert "make -C <the _src_path" not in result.stderr
 
 
 @pytest.mark.parametrize("target", ["lint-fe", "typecheck-fe"])
@@ -105,6 +166,7 @@ def test_verify_refuses_missing_frontend_installs_before_skippable_checks() -> N
 def test_generation_refuses_destination_in_checkout_before_invoking_copier(
     tmp_path: Path, destination: str
 ) -> None:
+    _template_scripts(tmp_path)
     (tmp_path / "linked").symlink_to(tmp_path, target_is_directory=True)
     recipe = _recipe("new")
     # git and copier are stubs: this exercises only the recipe's guards.
@@ -130,6 +192,7 @@ def test_generation_allows_destinations_outside_checkout(
 ) -> None:
     checkout = tmp_path / "template"
     checkout.mkdir()
+    _template_scripts(checkout)
     outside = tmp_path / "template-project"
     (checkout / "outside").symlink_to(tmp_path, target_is_directory=True)
     destination = {

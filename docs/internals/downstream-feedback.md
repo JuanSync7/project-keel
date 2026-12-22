@@ -1123,7 +1123,7 @@ so.
 | 16 | The optional surfaces (wiki, evals, containers) have no copier question, and a deleted one returns on update | feature | medium | `copier.yml` questions |
 | 17 | `react-vite` ships no lockfile | defect | medium | closed: `src/frontend/react-vite` and `src/frontend/astro` each commit `package-lock.json`, so `make fe-audit` audits both apps the Makefile's `FE_APPS` lists |
 | 18 | `docs/specs/example-feature.md` arrives on update and turns `make trace` red | defect | medium | unchanged |
-| 19 | `api/grpc/Makefile` is outside the effect-label walk | missing-check | medium | its `gen` target has no label |
+| 19 | `api/grpc/Makefile` is outside the effect-label walk | missing-check | medium | partly closed: `gen` declares `[tree]`; the root-and-includes effect walk still omits this standalone Makefile, requiring the lane that owns `scripts/check_structure.py` |
 | 20 | The `PY` gate variable names a program | defect | medium | `make_targets.gate_vars` |
 | 21 | No mutation runner; mutants are written by hand | feature | medium | queued since Campaign 4 |
 | 22 | CMP-5.S4, the tree-wide checks and the features-row rule | feature | medium | done, except open items 11 and 88 |
@@ -1134,7 +1134,7 @@ so.
 | 27 | `review_docs` and `restamp_docs` each keep a skip-directory list | defect | low | `_SKIP_DIRS`, `WALK_SKIP_DIRS` |
 | 28 | `ALLOW_DIRTY` copies untracked files | defect | low | `Makefile` `new` |
 | 29 | The copier 9.3.0 floor is checked statically, never run | missing-check | low | `tests/integration/test_copier_generator_contract.py` |
-| 30 | `FE_APPS` is not sorted, and a target takes its first word | defect | low | `Makefile` |
+| 30 | `FE_APPS` is not sorted, and a target takes its first word | defect | low | closed: `FE_APPS` sorts discovered directories before a target takes its first word; `tests/integration/test_gate_scope.py` reads the assignment |
 | 31 | Taxonomy parity with the CONVENTIONS §2 table | missing-check | low | closed: `tests/integration/test_doc_drift.py` requires every `TAXONOMY` member in the table and permits additional rows declared in `structure.extra_toplevel` |
 | 32 | `copier.yml` `_exclude` names a root `tmp` | defect | low | |
 | 33 | A `TAXONOMY` directory that is a symlink passes check_B | missing-check | low | |
@@ -1160,7 +1160,7 @@ so.
 | 53 | A bare ADR mention is not checked | missing-check | low | check_Y reads links only |
 | 54 | A project can edit `adr.template_adrs` | defect | low | |
 | 55 | A test file run alone whose tests all skip exits 5 | decision | low | accepted |
-| 56 | `make run` readiness is not checked | missing-check | low | |
+| 56 | `make run` readiness is not checked | missing-check | low | open: `scripts/run_app.py` runs the declared module in-process and has no readiness probe to reuse; a readiness contract needs a new mechanism |
 | 57 | `pytest_selections` reads only the first pytest line of a recipe | defect | low | |
 | 58 | K-0011 lists `run` among the skipped targets; config skips `run-api` and `run-web` | doc-drift | low | K-0011 is accepted: a one-clause fix |
 | 59 | A stamp hunk next to a content hunk is left for a person | defect | low | |
@@ -1175,11 +1175,11 @@ so.
 | 68 | `_tiers` and `_floor_report` read only the root Makefile | defect | low | |
 | 69 | `copy_makefiles` does not follow an include named by a variable | defect | low | `tests/makefile_copy.py` |
 | 70 | npm writes to `~/.npm` | defect | low | |
-| 71 | `make new-test` is absent | feature | low | |
+| 71 | `make new-test` is absent | feature | low | closed: `make new-test SOURCE=src/<pkg>/<mod>.py` creates the mirror under `tests/unit/` with a failing placeholder and refuses overwrites; `tests/unit/scripts/test_new_test.py` proves a second run leaves files unchanged |
 | 72 | The agent and playbook contract has no design document | doc-drift | low | |
 | 73 | The D0 decisions are not made | decision | low | |
-| 74 | `make new` is not refused inside a generated project | defect | low | |
-| 75 | Port 8000 is written in the `Makefile`, not read from config | defect | low | |
+| 74 | `make new` is not refused inside a generated project | defect | low | closed: `new` checks for the template-only audit script before any other work and refuses through `scripts/exit_codes.sh`, naming `make -C` and the answers file's `_src_path` |
+| 75 | Port 8000 is written in the `Makefile`, not read from config | defect | low | closed: both REST development recipes read `transports.rest.port` through `scripts/config_get.py` and stop on a refusal; the loader bounds it to 1 through 65535 |
 | 76 | Whether a missing browser stays red | decision | low | |
 | 77 | The grpc exemption | decision | low | `config/project.json.jinja` |
 | 78 | A SIGKILL orphans the uvicorn test server | defect | low | `tests/live_server.py` |

@@ -772,6 +772,11 @@ _INVENTORY = {
         "reader",
         "_walked asks left_out_trees once and skips what it names",
     ),
+    "scripts/new_test.py": (
+        (("_collected_tests", "os.walk(start, followlinks=True, onerror=unreadable)"),),
+        "not-source",
+        "checks pytest's configured testpaths and norecursedirs against its import-name uniqueness rule; follows directory links with an ancestor real-path loop guard, because leaving out a collected test could hide a collision",
+    ),
     "scripts/playbook_copies.py": (
         (
             ("_unrecorded", "current.iterdir()"),
