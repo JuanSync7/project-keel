@@ -10,6 +10,7 @@ import fcntl
 import importlib
 import io
 import json
+import sys
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 
@@ -19,15 +20,19 @@ from scripts.tool_reports import ToolReportUnreadable
 
 import hermetic_git
 
-pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_ROOT / "scripts"))
+
+import apply_refactor as ar  # noqa: E402
+
+pytestmark = pytest.mark.integration
 _CASES = ["find", "protected", "lock", "journal", "config"]
 # Refused after the startup journal check, so the tool can vouch for the tree.
 _CHECKED = ("find", "protected")
 _ORIGINAL, _EDITED = b"keep = 1\n", b"keep = 2\n"
 
 
-def _interrupt(ar, root, names=("m.py",)):
+def _interrupt(root, names=("m.py",)):
     """Leave the state a run killed during its gate leaves: edits and journal."""
     for name in names:
         (root / name).write_bytes(_EDITED)
@@ -57,7 +62,7 @@ def _interrupt(ar, root, names=("m.py",)):
     return journal
 
 
-def _refused(ar, monkeypatch, root, spec, *extra):
+def _refused(monkeypatch, root, spec, *extra):
     """The JSON report of one refused CLI run."""
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(spec)))
     out = io.StringIO()
@@ -71,7 +76,6 @@ def refusal(tmp_path, monkeypatch, request):
     """Run the actual CLI entry point against a private, tracked git tree."""
     import subprocess
 
-    ar = importlib.import_module("scripts.apply_refactor")
     for key, value in hermetic_git.git_env_vars(tmp_path).items():
         monkeypatch.setenv(key, value)
     manifest = config_loader.read(str(_ROOT))
@@ -201,9 +205,8 @@ def test_recovered_field_remains_required(monkeypatch, tmp_path, agent, recovere
 @pytest.mark.parametrize("seam", ["replay", "restore", "cleanup"])
 def test_incomplete_recovery_withholds_verdict(refusal, monkeypatch, seam):
     root, spec, _expected, _output = refusal
-    ar = importlib.import_module("scripts.apply_refactor")
     target = root / "m.py"
-    journal = _interrupt(ar, root)
+    journal = _interrupt(root)
     target.write_bytes(_ORIGINAL)
 
     def denied(*args, **kwargs):
@@ -214,7 +217,7 @@ def test_incomplete_recovery_withholds_verdict(refusal, monkeypatch, seam):
         {"replay": "_clean", "restore": "_publish", "cleanup": "_remove"}[seam],
         denied,
     )
-    report = _refused(ar, monkeypatch, root, spec)
+    report = _refused(monkeypatch, root, spec)
     assert "recovery denied" in report["error"]
     assert "applied" not in report
     assert journal.exists() and target.read_bytes() == _ORIGINAL
@@ -249,16 +252,15 @@ def test_no_verdict_while_an_interrupted_edit_remains(
     refusal, monkeypatch, fault, extra
 ):
     root, spec, _expected, _output = refusal
-    ar = importlib.import_module("scripts.apply_refactor")
     (root / "n.py").write_bytes(_ORIGINAL)
-    journal = _interrupt(ar, root, ("m.py", "n.py"))
+    journal = _interrupt(root, ("m.py", "n.py"))
     config = root / "config/project.json"
     manifest = config.read_bytes()
     if fault == "conflict":
         (root / "n.py").write_bytes(b"someone else's edit\n")
     elif fault == "config":
         config.write_text("{")
-    report = _refused(ar, monkeypatch, root, spec, *extra)
+    report = _refused(monkeypatch, root, spec, *extra)
     assert "applied" not in report
     assert (root / "m.py").read_bytes() == _EDITED and journal.exists()
     config.write_bytes(manifest)
@@ -271,8 +273,7 @@ def test_a_journal_removed_but_not_synced_has_no_verdict(refusal, monkeypatch, e
     """The unlink landed and its directory fsync failed: no journal is on disk,
     and the tool still cannot promise that its removal or the restore is durable."""
     root, spec, _expected, _output = refusal
-    ar = importlib.import_module("scripts.apply_refactor")
-    journal = _interrupt(ar, root)
+    journal = _interrupt(root)
     remove = ar._remove
 
     def unsynced(path):
@@ -280,7 +281,7 @@ def test_a_journal_removed_but_not_synced_has_no_verdict(refusal, monkeypatch, e
         raise OSError("fsync failed")
 
     monkeypatch.setattr(ar, "_remove", unsynced)
-    report = _refused(ar, monkeypatch, root, spec, *extra)
+    report = _refused(monkeypatch, root, spec, *extra)
     assert "fsync failed" in report["error"] and "applied" not in report
     assert not journal.exists()
     (root / "m.py").write_bytes(_ORIGINAL)

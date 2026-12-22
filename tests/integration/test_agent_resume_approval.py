@@ -45,7 +45,7 @@ def _tools(args, stdin=None, *, root):
         return 0, json.dumps({"ok": True}), ""
     if "apply_refactor.py" in joined:
         files = [e["file"] for e in json.loads(stdin)["edits"]]
-        return 0, json.dumps({"applied": True, "files": files}), ""
+        return 0, json.dumps({"applied": True, "files": files, "recovered": []}), ""
     if "review_docs.py" in joined:
         return 0, json.dumps(_FRESH_REVIEW), ""
     if "query_corpus.py" in joined and "documentation style" in joined:
@@ -60,6 +60,7 @@ _FRESH_REVIEW = {
     "unresolved_mentions": [
         {"path": "docs/d%d.md" % i, "line": 1, "mention": "gone.py"} for i in range(5)
     ],
+    "change_openers": None,
     "rosters": [],
 }
 # The style guide's own node: the doc reviewer takes only that path as its rules.
