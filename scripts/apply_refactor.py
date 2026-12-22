@@ -3,7 +3,9 @@
 title: Apply a gated refactor (refactor doer)
 kind: script
 layer: n/a
-summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false only after the startup journal check proves no edit remains; an earlier refusal, a lock or journal conflict, incomplete recovery or restoration and RollbackError omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
+summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false for early usage refusals (this invocation applied nothing) or after the startup journal check proves no edit remains; a lock or journal conflict, incomplete recovery or restoration and RollbackError omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
+With --json, every command-line parsing and early usage refusal emits an
+error, recovered paths and applied false before the journal check.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -27,7 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterator, NamedTuple
+from typing import Any, Iterator, NamedTuple, NoReturn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -999,13 +1001,14 @@ def _recovery_context(error: Exception, recovered: Sequence[str]) -> str:
     return str(error) + ("; recovered: " + ", ".join(recovered) if recovered else "")
 
 
-def _refusal_json(error: Exception, recovered: Sequence[str]) -> None:
-    """Emit `applied: false` only when this run found and left no edit.
+def _refusal_json(
+    error: Exception, recovered: Sequence[str], *, before_journal_check: bool = False
+) -> None:
+    """Emit `applied: false` for an early refusal or a settled transaction.
 
-    A refusal before the startup journal check, a lock or journal conflict, and
-    an interrupted replay or restoration all omit the verdict: an earlier run's
-    edit may still be in the tree. The verdict does not cover a run that starts
-    after that check; the next call meets its lock or its journal.
+    An early refusal applied nothing in this invocation; it has not inspected
+    an earlier run's journal. A lock or journal conflict and an interrupted
+    replay or restoration omit the verdict because edits may remain.
     """
     result: dict[str, object] = {"error": str(error), "recovered": list(recovered)}
     state = _REFUSAL_STATE.get()
@@ -1014,16 +1017,23 @@ def _refusal_json(error: Exception, recovered: Sequence[str]) -> None:
             journal_conflict=isinstance(error, JournalConflict),
             lock_busy=isinstance(error, LockBusy),
         )
-    elif state is not None and state.settled:
+    elif before_journal_check or (state is not None and state.settled):
         result["applied"] = False
     json.dump(result, sys.stdout, indent=2, sort_keys=True)
     sys.stdout.write("\n")
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        raise RefactorError(message)
+
+
 @child_env_errors
 def main(argv: Sequence[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(
-        description="Recover interrupted edits, then apply one journalled refactor and commit after a green gate."
+    argv = list(sys.argv[1:] if argv is None else argv)
+    ap = _Parser(
+        description="Recover interrupted edits, then apply one journalled refactor and commit after a green gate.",
+        allow_abbrev=False,
     )
     ap.add_argument(
         "--spec",
@@ -1073,8 +1083,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="confirm --discard-journal (human only)",
     )
     ap.add_argument("--json", action="store_true", help="emit the result as JSON")
-    args = ap.parse_args(argv)
+    try:
+        args = ap.parse_args(argv)
+    except RefactorError as exc:
+        if any(arg == "--json" or arg.startswith("--json=") for arg in argv):
+            _refusal_json(exc, [], before_journal_check=True)
+        usage_status: int = report(
+            ExitCode.USAGE,
+            "apply_refactor: the command line was refused",
+            str(exc),
+            "read --help and correct the arguments, then rerun",
+        )
+        return usage_status
     if not os.path.isdir(args.root):
+        if args.json:
+            _refusal_json(
+                RefactorError("apply_refactor: the root is not an existing directory"),
+                [],
+                before_journal_check=True,
+            )
         return report(
             ExitCode.USAGE,
             "apply_refactor: the root is not an existing directory",
@@ -1082,6 +1109,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             "pass --root a checkout directory that exists, then rerun",
         )
     if args.discard_journal != args.yes:
+        if args.json:
+            _refusal_json(
+                RefactorError(
+                    "apply_refactor: journal discard requires explicit confirmation"
+                ),
+                [],
+                before_journal_check=True,
+            )
         return report(
             ExitCode.USAGE,
             "apply_refactor: journal discard requires explicit confirmation",
@@ -1094,6 +1129,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         else run_make_target.limit_fault(run_make_target.LIMIT_KEYS[0], args.timeout)
     )
     if fault is not None:
+        if args.json:
+            _refusal_json(
+                RefactorError("apply_refactor: --timeout must be %s seconds" % fault),
+                [],
+                before_journal_check=True,
+            )
         return report(
             ExitCode.USAGE,
             "apply_refactor: --timeout must be %s seconds" % fault,
@@ -1155,6 +1196,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             "restore each named file from the retained journal or version control "
             "and inspect the tree before running another refactor",
         )
+    except (
+        run_make_target.child_env.ChildEnvError,
+        run_make_target.spawn_env.ChildEnvError,
+    ) as exc:
+        if args.json:
+            _refusal_json(exc, recovered)
+        env_status: int = report(
+            ExitCode.CONFIG,
+            "apply_refactor: the child environment is refused",
+            str(exc),
+            "correct the named environment variable or child_env policy, then rerun",
+        )
+        return env_status
     except config_loader.ConfigError as exc:
         if args.json:
             _refusal_json(exc, recovered)

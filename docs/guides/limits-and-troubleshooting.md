@@ -106,7 +106,13 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   is not counted. A process outside the session that still holds make's
   output is named and turns the run red, but is not ended: a person ends it.
   One that left the session and closed its output is not seen.
-  Without `/proc` the leftovers cannot be named. The runner sends a signal
+  Without `/proc` the leftovers cannot be named. Membership queries send no
+  stop signal: an unreaped exited leader makes membership unknown because
+  its zombie also answers a signal-0 probe. Timeout cleanup keeps that leader
+  unreaped through SIGTERM, its grace and SIGKILL. After a normal exit and
+  the settle, the leader is reaped and the group probed again: an absent
+  group is clean; a remaining group makes the run red as an unlisted leftover
+  and is not ended because its identity is no longer held. The runner sends a signal
   only while make is unreaped, so the id cannot have passed to another
   process; without `os.waitid` make is reaped as it exits, and a leftover is
   then named as still running rather than ended. An inherited SIGCHLD set to
@@ -337,9 +343,11 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   a SIGTERM or SIGHUP to a caller that does not handle it, a SIGKILL to the
   caller, and a REST, gRPC or MCP server returning after a stop signal each
   end the child's whole session. What the child left in its session after it
-  exits is ended and named by pid and program in a log warning; a process
-  outside the session that still holds its output is named the same way and
-  is not signalled.
+  exits is ended and named by pid and program in a log warning when `/proc`
+  and `os.waitid` are available. Without either capability, leftovers may be
+  reported but left running because the exited leader has been reaped and
+  no longer holds the session identity. A process outside the session that
+  still holds its output is named the same way and is not signalled.
 - **A server left behind by a killed run.** `tests/live_server.py` stops the
   REST server in a `finally`, and from a handler when SIGTERM or SIGHUP ends
   the run. A pytest killed by SIGKILL, or by the out-of-memory killer, runs

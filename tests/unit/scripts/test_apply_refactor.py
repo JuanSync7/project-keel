@@ -27,6 +27,92 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize(
+    "flags, message",
+    [
+        (["--timeout", "0"], "--timeout"),
+        (["--root", "missing"], "root"),
+        (["--discard-journal"], "confirmation"),
+        (["--yes"], "confirmation"),
+        (["--timeout", "abc"], "--timeout"),
+        (["--recover", "--dry-run"], "--dry-run"),
+        (["--unknown"], "--unknown"),
+        (["--root"], "--root"),
+    ],
+)
+def test_early_usage_refusals_emit_json_with_applied_false(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    message: str,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert ar.main(["--json", *flags]) == ExitCode.USAGE
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert message in result["error"]
+    assert result["recovered"] == []
+    assert result["applied"] is False
+    assert output.err
+
+
+def test_early_usage_refusal_does_not_inherit_an_outer_tree_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = ar._REFUSAL_STATE.set(ar._RefusalState(settled=True))
+    try:
+        assert (
+            ar.main(["--root", str(tmp_path), "--timeout", "0", "--json"])
+            == ExitCode.USAGE
+        )
+        assert json.loads(capsys.readouterr().out)["applied"] is False
+        assert ar._REFUSAL_STATE.get().settled is True
+    finally:
+        ar._REFUSAL_STATE.reset(token)
+
+
+def test_json_flag_abbreviations_are_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ar.main(["--js", "--bogus"]) == ExitCode.USAGE
+    output = capsys.readouterr()
+    assert not output.out
+    assert "--js" in output.err
+
+
+def test_json_flag_with_a_value_emits_a_usage_refusal(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ar.main(["--json=1"]) == ExitCode.USAGE
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert "--json" in result["error"]
+    assert result["applied"] is False
+    assert result["recovered"] == []
+
+
+@pytest.mark.parametrize("module", ["child_env", "spawn_env"])
+def test_json_child_environment_refusal_emits_the_object(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    module: str,
+) -> None:
+    def refused(*args: object, **kwargs: object) -> None:
+        raise getattr(ar.run_make_target, module).ChildEnvError(
+            "child_env.names: refused"
+        )
+
+    monkeypatch.setattr(ar, "_run", refused)
+    assert ar.main(["--root", str(tmp_path), "--json"]) == ExitCode.CONFIG
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert result["error"] == "child_env.names: refused"
+    assert result["recovered"] == []
+    assert output.err
+
+
 @pytest.fixture(autouse=True)
 def _hermetic_git(tmp_path_factory, monkeypatch):
     """Every git call here, the doer's own included, under the hermetic git

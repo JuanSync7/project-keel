@@ -4,6 +4,16 @@ title: launch — decide where a long script runs, and say why in one line
 kind: script
 layer: n/a
 summary: The one place that decides where a long script runs, and the one that runs it, called as `launch.py [--root DIR] [--dry-run] -- <command>...`. It works out three facts from what is true now and fails closed toward the least shared harm. The host kind is `own` only when this host's lower-cased name matches an fnmatch pattern in the git-ignored file config/project.json `launcher.own_hosts_file` names; an absent, unreadable, malformed, empty or unmatched file means `shared`, and a set `inside_env` variable of the active farm adapter means `in-farm-job`. The script length comes from the launch key, argv with variable assignments and absolute paths removed: `long-listed` when `launcher.long_scripts` lists it, `long-recorded` when its last recorded run in `launcher.durations_file` took more than `launcher.long_after_seconds`, `short` only when its last run succeeded within that, and `unknown` otherwise, which counts as long. The farm is the `launcher.farm.adapters` entry `launcher.farm.adapter` names, behind the Farm interface: kind `none` (NoFarm) is no farm and is never asked to submit, and kind `argv` (ArgvFarm) submits through a config argv with the config env it renders. A farm job, an own host or a short script runs here; a long or unknown script on a shared host runs here limited (os.nice of `launcher.limited.niceness`, nothing else) when it is `launcher.local_only` or there is no farm, and goes to the farm otherwise. The command starts with `build_child_env` (scripts/child_env.py), given the model adapter `launcher.credentials` names for the launch key and, for a farm submission only, the adapter's rendered env; a launch whose environment would hold a credential name that key's `launcher.credentials` entry does not list is refused before anything runs. After a farm submission the status passes through, the command re-runs here limited when the farm did not allocate and the host is spare (max(load1, load5) per cpu at most `launcher.spare.max_load_per_cpu`; an unknown load is not spare), stops with ExitCode.NO_CAPACITY and runs nothing when it is not, and ends with exit 2 when the farm refused. Every decision is one stderr line naming the decision and its three reasons, never a host name or an absolute path; a fallback adds a second. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a config block that load_launcher_config rejects is CONFIG. It refuses with exit 2 a state path reached through a symlink (scripts/git_tree.py `through_symlink`), a state path git would list, and a git that ran and failed. `--dry-run` prints the decision and runs and writes nothing. A refusal it builds from configured text, a value, a list member, a key name or a state path, and a credential variable's name, shows it through scripts/config_loader.py `shown`, `quoted` and `listed`, so text holding an `@` reads `<hidden: it holds an @>` and a harmless member beside it still shows. A run writes the durations file whole: an `incomplete` entry before the command starts, then the outcome, the whole seconds, the status and where it ran, one canonical-JSON entry per launch key, written to a temporary file in the same directory and moved over the old one; an interrupt is recorded as `interrupted` with status 130, a submission the farm refused or whose submit program is absent restores the entry it replaced, and a farm that did not start the command on a host with no spare compute records `no-capacity`. Neither `incomplete` nor `no-capacity` replaces an entry whose measured duration is over `launcher.long_after_seconds` (`unmeasured_record`): no run was measured, so that one stays the last, and a full farm or a killed launch never hides a long script from long_scripts.py. Stdlib-only and 3.6-safe, because its shebang runs it under the host python3. It is defence in depth for shared compute, not a scheduler: it neither queues, retries nor caps CPU or memory (docs/adr/keel/K-0020-shared-compute-launcher.md). load_launcher_config checks the load threshold range before math.isfinite, so an integer too large for float conversion is a named CONFIG refusal.
+Each duration update holds an exclusive flock across the read and atomic
+replacement, using a persistent lock in `.launch/` named by the resolved record
+path digest. The lock gets the state-path ignore and symlink checks, requires no
+custom sibling ignore rule and is never unlinked between writers. Nonblocking
+acquisition retries for at most _LOCK_WAIT_S (2) seconds: before the command a
+timeout refuses the launch; afterwards it warns and preserves the command status.
+Placeholder preservation reads and decides under that same lock. Restoration
+replaces only its own placeholder, preserving a newer concurrent record.
+_LOCK_WAIT_S and _LOCK_POLL_S are module timing constants, not config keys.
+A dry run takes no lock and creates nothing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -16,7 +26,9 @@ rerun_proof: test:tests/integration/test_idempotence.py
 
 import argparse
 import contextlib
+import fcntl
 import fnmatch
+import hashlib
 import json
 import math
 import os
@@ -26,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from typing import NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -104,6 +117,14 @@ PLACEHOLDERS = (
     "wait_seconds",
 )
 _TOKEN = re.compile(r"\{([^{}]*)\}")
+
+# The shipped ignore rule covers this launcher-owned state directory. Locks
+# survive record replacement and never require a custom record's sibling rule.
+_STATE_DIR = ".launch"
+# Lock contention must not hold a launch indefinitely; two seconds covers a
+# small JSON replacement. Polling controls responsiveness, not project policy.
+_LOCK_WAIT_S = 2.0
+_LOCK_POLL_S = 0.05
 
 _TOP_KEYS = (
     "credentials",
@@ -618,7 +639,7 @@ def host_kind(hostname, patterns_text, inside_job, *, unreadable=False):
 
 
 def _valid_record(record):
-    if not isinstance(record, dict) or set(record) != {
+    if not isinstance(record, dict) or set(record) - {"launch_id"} != {
         "outcome",
         "seconds",
         "status",
@@ -628,6 +649,7 @@ def _valid_record(record):
     seconds, status = record["seconds"], record["status"]
     return (
         record["outcome"] in RUN_OUTCOMES
+        and ("launch_id" not in record or isinstance(record["launch_id"], str))
         and record["where"] in RUN_WHERE
         and (seconds is None or (type(seconds) is int and seconds >= 0))
         and (status is None or type(status) is int)
@@ -1014,10 +1036,17 @@ def _durations(path):
     return data if isinstance(data, dict) else None
 
 
+def _duration_lock(root: str, path: str) -> str:
+    """The stable lock in the default state directory for a resolved record."""
+    digest = hashlib.sha256(os.fsencode(os.path.realpath(path))).hexdigest()
+    return os.path.join(root, _STATE_DIR, "durations-" + digest + ".lock")
+
+
 def _unsafe_state(root, cfg):
     """(what is wrong, what to do) for a state path that is linked, listed or
     unknowable, else None; main refuses with it."""
-    state = [cfg.durations_file, cfg.own_hosts_file]
+    lock = _duration_lock(root, os.path.join(root, cfg.durations_file))
+    state = [cfg.durations_file, os.path.relpath(lock, root), cfg.own_hosts_file]
     linked = git_tree.through_symlink(root, state)
     if linked:
         return (
@@ -1081,11 +1110,34 @@ def _write_whole(path, text):
         raise
 
 
-def _save(path, key, record):
+def _save(path, key, record, lock_path):
     """Make *record* the entry for *key*, None to drop it, keeping every other
-    entry as the file holds it now: re-read, so a concurrent launch of another
-    key is kept unless it writes between this read and this write."""
-    _write_whole(path, durations_text(_durations(path), key, record))
+    entry under a lock shared by all writers of this durations file. A callable
+    record chooses its replacement from the current valid entry under that
+    same lock; the previous entry and the replacement are returned."""
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    # The record's inode changes on replacement, so its lock must be separate.
+    with open(lock_path, "a") as lock:
+        deadline = time.monotonic() + _LOCK_WAIT_S
+        while True:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("duration record lock wait expired") from None
+                time.sleep(min(_LOCK_POLL_S, remaining))
+        try:
+            durations = _durations(path)
+            previous = (durations or {}).get(key)
+            previous = previous if _valid_record(previous) else None
+            if callable(record):
+                record = record(previous)
+            _write_whole(path, durations_text(durations, key, record))
+            return previous, record
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
 def _record(outcome, seconds, status, where):
@@ -1170,7 +1222,8 @@ def _stopped(problem, key, submitting, adapter):
         return _refuse(
             "the run record under config/project.json launcher.durations_file "
             "could not be written (%s)" % detail,
-            "make the launcher's state directory writable, then run it again",
+            "wait for another record writer to finish, check that the launcher's "
+            "state directory is writable, then run it again",
         )
     if kind == "absent" and submitting:
         return report(
@@ -1262,6 +1315,7 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
     host = host_kind(socket.gethostname(), text, inside, unreadable=unreadable)
     key = script_key(command, root)
     path = os.path.join(root, cfg.durations_file)
+    lock_path = _duration_lock(root, path)
     durations = _durations(path)
     length = script_length(key, cfg, durations)
     decision = decide(host, length, cfg, key)
@@ -1278,14 +1332,26 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
     credentials_for = credential.model_adapter if credential is not None else None
     submitting = decision.where == "farm"
     extra = farm.submit_env_extra(size_for(key, cfg), cfg) if submitting else None
-    previous = (durations or {}).get(key)
-    previous = previous if _valid_record(previous) else None
+    replaced = []
     hooks = (runner, clock or time.monotonic, nicer or os.nice)
 
     def placeholder(where):
-        return lambda: _save(
-            path, key, unmeasured_record(previous, cfg, "incomplete", where)
-        )
+        def record(previous):
+            value = unmeasured_record(previous, cfg, "incomplete", where).copy()
+            value["launch_id"] = uuid.uuid4().hex
+            return value
+
+        def write():
+            previous, pending = _save(
+                path,
+                key,
+                record,
+                lock_path,
+            )
+            # A local retry must restore the entry from before the farm attempt.
+            replaced[:] = [replaced[0] if replaced else previous, pending]
+
+        return write
 
     where = run_where(decision.where, host[0])
     returncode, seconds, problem = _attempt(
@@ -1298,7 +1364,7 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
     if problem is None and submitting:
         state = farm.classify(returncode)
         if state == "refused":
-            _restore(path, key, previous)
+            _restore(path, key, replaced, lock_path)
             return report(
                 ExitCode.USAGE,
                 "launch: the farm refused the submission, so nothing ran",
@@ -1309,7 +1375,14 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
         if state == "not-allocated":
             free = spare((loadavg or _loadavg)(), _ncpu(), cfg.max_load_per_cpu)
             if not free[0]:
-                _keep(path, key, unmeasured_record(previous, cfg, "no-capacity", where))
+                _keep(
+                    path,
+                    key,
+                    lambda previous: unmeasured_record(
+                        previous, cfg, "no-capacity", where
+                    ),
+                    lock_path,
+                )
                 return report(
                     ExitCode.NO_CAPACITY,
                     "launch: the farm did not start the command within "
@@ -1342,28 +1415,37 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
             )
     if problem is not None and problem[0] == "interrupted":
         _keep(
-            path, key, _record("interrupted", seconds, int(ExitCode.INTERRUPTED), where)
+            path,
+            key,
+            _record("interrupted", seconds, int(ExitCode.INTERRUPTED), where),
+            lock_path,
         )
         return _stopped(problem, key, submitting, farm.name)
     if problem is not None:
         if problem[0] == "absent":
-            _restore(path, key, previous)
+            _restore(path, key, replaced, lock_path)
         return _stopped(problem, key, submitting, farm.name)
     outcome, status = run_outcome(returncode)
-    _keep(path, key, _record(outcome, seconds, status, where))
+    _keep(path, key, _record(outcome, seconds, status, where), lock_path)
     return passthrough(returncode)
 
 
-def _restore(path, key, previous):
-    """Put back the entry a run that never started replaced."""
-    _keep(path, key, previous)
+def _restore(path, key, replaced, lock_path):
+    """Restore an unstarted run's entry only while its placeholder remains."""
+    previous, placeholder = replaced
+    _keep(
+        path,
+        key,
+        lambda current: previous if current == placeholder else current,
+        lock_path,
+    )
 
 
-def _keep(path, key, record):
+def _keep(path, key, record, lock_path):
     """_save, saying so on stderr instead of raising: the run's own status
     outranks its record, so a record that cannot be written never hides it."""
     try:
-        _save(path, key, record)
+        _save(path, key, record, lock_path)
     except (OSError, ValueError) as exc:
         sys.stderr.write(
             "launch: the run record could not be written (%s); the exit status "

@@ -2,14 +2,20 @@
 title: Unit — launch (where a long script runs, decided from what is true now)
 kind: tests
 layer: n/a
-summary: The launcher's decision core as pure functions, with every fact injected and no disk, process or network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, an attempt that measured nothing keeps a measured record over the threshold, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings. Oversized integer load thresholds are named refusals; ordinary loads, boolean refusals, non-finite floats and range refusals retain their behavior.
+summary: The launcher's decision core with injected facts, plus duration writes and bounded lock contention in private scratch; no network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, an attempt that measured nothing keeps a measured record over the threshold, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings. Oversized integer load thresholds are named refusals; ordinary loads, boolean refusals, non-finite floats and range refusals retain their behavior.
 """
 
 import ast
 import copy
 import json
+import os
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -33,10 +39,13 @@ _OWN = json.dumps({"own_hosts": ["*.example.com"]})
 _ROOT_DIR = "/work/project"
 
 
-def _manifest():
+def _manifest() -> dict[str, Any]:
     """keel's own config/project.json, read once per test, so the tests judge
     the block that ships."""
-    return json.loads((_ROOT / "config" / "project.json").read_text(encoding="utf-8"))
+    data: dict[str, Any] = json.loads(
+        (_ROOT / "config" / "project.json").read_text(encoding="utf-8")
+    )
+    return data
 
 
 def _cfg(adapter=None, local_only=None, manifest=None):
@@ -804,3 +813,302 @@ def test_durations_json_depth_boundary(tmp_path, extra):
     path = tmp_path / "durations.json"
     path.write_text(text)
     assert launch._durations(str(path)) == (None if extra else json.loads(text))
+
+
+def test_concurrent_duration_saves_preserve_both_launch_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = str(tmp_path / "state" / "durations.json")
+    lock = launch._duration_lock(str(tmp_path), path)
+    first_writing = threading.Event()
+    second_saved = threading.Event()
+    write = launch._write_whole
+
+    def delayed_write(destination: str, text: str) -> None:
+        if "first" in json.loads(text) and "second" not in json.loads(text):
+            first_writing.set()
+            second_saved.wait(0.5)
+            write(destination, text)
+        else:
+            write(destination, text)
+            second_saved.set()
+
+    monkeypatch.setattr(launch, "_write_whole", delayed_write)
+    record = {"outcome": "succeeded", "seconds": 1, "status": 0, "where": "shared-host"}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(launch._save, path, "first", record, lock)
+        assert first_writing.wait(5)
+        second = pool.submit(launch._save, path, "second", record, lock)
+        first.result(timeout=5)
+        second.result(timeout=5)
+    expected = {"first": record, "second": record}
+    assert launch._durations(path) == expected
+    before = Path(path).read_bytes()
+    launch._save(path, "first", record, lock)
+    assert Path(path).read_bytes() == before
+
+
+@pytest.mark.parametrize("fault", ["linked", "listed"])
+def test_duration_lock_gets_the_state_path_checks(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    cfg = SimpleNamespace(
+        durations_file=".launch/durations.json", own_hosts_file=".launch/own.json"
+    )
+    lock = os.path.relpath(
+        launch._duration_lock(str(_ROOT), str(_ROOT / cfg.durations_file)), str(_ROOT)
+    )
+    monkeypatch.setattr(
+        launch.git_tree,
+        "through_symlink",
+        lambda _root, paths: [p for p in paths if p == lock and fault == "linked"],
+    )
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda _root, path: path != lock)
+    problem = launch._unsafe_state(str(_ROOT), cfg)
+    assert problem is not None
+    assert lock in problem[0]
+
+
+def test_custom_duration_name_needs_no_sibling_ignore_rule(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cfg = SimpleNamespace(
+        durations_file="custom.json", own_hosts_file=".launch/own.json"
+    )
+    monkeypatch.setattr(
+        launch.git_tree,
+        "is_ignored",
+        lambda root, path: path == "custom.json" or path.startswith(".launch/"),
+    )
+    assert launch._unsafe_state(str(tmp_path), cfg) is None
+
+
+def test_duration_locks_use_the_resolved_record_path(tmp_path: Path) -> None:
+    one = str(tmp_path / "one.json")
+    alias = str(tmp_path / "folder" / ".." / "one.json")
+    lock = launch._duration_lock(str(tmp_path), one)
+    assert lock == launch._duration_lock(str(tmp_path), alias)
+    assert lock != launch._duration_lock(str(tmp_path), str(tmp_path / "two.json"))
+    assert Path(lock).parent == tmp_path / ".launch"
+
+
+@pytest.mark.parametrize("interleave", ["before-placeholder", "before-restore"])
+def test_a_refused_launch_preserves_a_concurrent_launch_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interleave: str
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    lock = launch._duration_lock(str(tmp_path), path)
+    old, newer = _record("succeeded", 1), _record("succeeded", 900)
+    launch._save(path, "probe", old, lock)
+    paused, resume = threading.Event(), threading.Event()
+    real_save = launch._save
+    first_thread: list[int] = []
+
+    def save(*args: Any, **kwargs: Any) -> Any:
+        if threading.get_ident() in first_thread and not paused.is_set():
+            paused.set()
+            assert resume.wait(10)
+        return real_save(*args, **kwargs)
+
+    if interleave == "before-placeholder":
+        monkeypatch.setattr(launch, "_save", save)
+
+    def absent(*args: Any, **kwargs: Any) -> None:
+        if interleave == "before-restore":
+            paused.set()
+            assert resume.wait(10)
+        raise FileNotFoundError("missing command")
+
+    def first() -> int:
+        first_thread.append(threading.get_ident())
+        return int(
+            launch.main(
+                ["--root", str(tmp_path), "--", "probe"],
+                runner=absent,
+                nicer=lambda n: None,
+            )
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        refused = pool.submit(first)
+        try:
+            assert paused.wait(10)
+            assert (
+                launch.main(
+                    ["--root", str(tmp_path), "--", "probe"],
+                    runner=lambda *args, **kwargs: SimpleNamespace(returncode=0),
+                    clock=iter([0, 900]).__next__,
+                    nicer=lambda n: None,
+                )
+                == 0
+            )
+        finally:
+            resume.set()
+        assert refused.result(timeout=10) == launch.ExitCode.USAGE
+    assert launch._durations(path)["probe"] == newer
+
+
+def test_farm_fallback_to_an_absent_command_restores_the_original_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    cfg = _cfg()
+    adapter = _argv_adapter(cfg)
+    manifest["launcher"]["farm"]["adapter"] = adapter
+    manifest["launcher"]["long_scripts"]["probe"] = manifest["launcher"]["default_size"]
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    monkeypatch.setattr(launch, "host_kind", lambda *args, **kwargs: ("shared", "test"))
+    monkeypatch.setattr(launch, "_ncpu", lambda: 8)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    lock = launch._duration_lock(str(tmp_path), path)
+    original = _record("succeeded", 1)
+    launch._save(path, "probe", original, lock)
+    attempts: list[list[str]] = []
+
+    def run(argv: list[str], **kwargs: Any) -> SimpleNamespace:
+        attempts.append(argv)
+        if len(attempts) == 1:
+            return SimpleNamespace(
+                returncode=cfg.adapters[adapter].not_allocated_status
+            )
+        raise FileNotFoundError("missing command")
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=run,
+            nicer=lambda n: None,
+            loadavg=lambda: (0, 0, 0),
+        )
+        == launch.ExitCode.USAGE
+    )
+    assert len(attempts) == 2
+    assert launch._durations(path)["probe"] == original
+
+
+def test_restore_preserves_another_launch_with_the_same_placeholder_contents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    second_started, first_restored = threading.Event(), threading.Event()
+    second_record: list[dict[str, Any]] = []
+    second_runs: list[Any] = []
+
+    def second_runner(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        second_record.append(launch._durations(path)["probe"])
+        second_started.set()
+        assert first_restored.wait(10)
+        return SimpleNamespace(returncode=0)
+
+    def second() -> int:
+        return launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=second_runner,
+            nicer=lambda n: None,
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def absent(*args: Any, **kwargs: Any) -> None:
+            second_runs.append(pool.submit(second))
+            assert second_started.wait(10)
+            raise FileNotFoundError("missing command")
+
+        try:
+            assert (
+                launch.main(
+                    ["--root", str(tmp_path), "--", "probe"],
+                    runner=absent,
+                    nicer=lambda n: None,
+                )
+                == launch.ExitCode.USAGE
+            )
+            assert launch._durations(path).get("probe") == second_record[0]
+        finally:
+            first_restored.set()
+        assert second_runs[0].result(timeout=10) == 0
+
+
+def test_a_real_duration_lock_times_out_without_changing_the_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "custom.json"
+    path.write_text("{}\n")
+    lock_path = Path(launch._duration_lock(str(tmp_path), str(path)))
+    lock_path.parent.mkdir()
+    monkeypatch.setattr(launch, "_LOCK_WAIT_S", 0.02)
+    with lock_path.open("a") as held:
+        launch.fcntl.flock(held.fileno(), launch.fcntl.LOCK_EX | launch.fcntl.LOCK_NB)
+        start = time.monotonic()
+        with pytest.raises(TimeoutError):
+            launch._save(str(path), "probe", None, str(lock_path))
+        assert time.monotonic() - start < 1
+    assert path.read_text() == "{}\n"
+
+
+@pytest.mark.parametrize("when", ["dry", "before", "after", "retry"])
+def test_duration_lock_contention_is_bounded_and_preserves_a_finished_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    when: str,
+) -> None:
+    manifest = _manifest()
+    manifest["launcher"]["durations_file"] = "custom.json"
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(json.dumps(manifest))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    ticks = iter(i * (0.01 if when == "retry" else 100) for i in range(1000))
+    monkeypatch.setattr(launch.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(launch.time, "sleep", lambda seconds: None)
+    acquired: list[bool] = []
+    ran: list[bool] = []
+
+    def flock(fd: int, operation: int) -> None:
+        if operation == launch.fcntl.LOCK_UN:
+            return
+        assert operation & launch.fcntl.LOCK_NB, "a blocking lock has no deadline"
+        acquired.append(True)
+        if when == "before" or (when == "after" and ran):
+            raise BlockingIOError("held")
+        if when == "retry" and len(acquired) == 1:
+            raise BlockingIOError("held briefly")
+
+    monkeypatch.setattr(launch.fcntl, "flock", flock)
+
+    def runner(*args: object, **kwargs: object) -> SimpleNamespace:
+        ran.append(True)
+        return SimpleNamespace(returncode=7)
+
+    flags = ["--dry-run"] if when == "dry" else []
+    rc = launch.main(
+        ["--root", str(tmp_path), *flags, "--", "probe"],
+        runner=runner,
+        clock=lambda: 0,
+        nicer=lambda n: None,
+    )
+    if when == "dry":
+        assert rc == launch.ExitCode.OK
+        assert not acquired and not ran
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["config"]
+    elif when == "before":
+        assert rc == launch.ExitCode.USAGE and not ran
+        assert not (tmp_path / "custom.json").exists()
+    else:
+        assert rc == 7 and ran == [True]
+        record = launch._durations(str(tmp_path / "custom.json"))["probe"]
+        assert record["outcome"] == ("incomplete" if when == "after" else "failed")
+        if when == "after":
+            assert "could not be written" in capsys.readouterr().err
+    assert not (tmp_path / "custom.json.lock").exists()
