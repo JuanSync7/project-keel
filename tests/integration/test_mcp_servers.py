@@ -60,7 +60,10 @@ def _tiny_corpus(tmp_path: Path) -> str:
     )
     p = tmp_path / "wiki" / "corpus.json"
     p.parent.mkdir(exist_ok=True)
-    p.write_text(json.dumps({"schema_version": 1, "nodes": [node]}), encoding="utf-8")
+    p.write_text(
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": [node]}),
+        encoding="utf-8",
+    )
     return str(p)
 
 
@@ -779,10 +782,27 @@ def test_each_question_is_held_to_the_tool_limits_its_root_configures(
     assert _Counted.prompts == []
 
 
-@pytest.mark.parametrize("contents", ["{}", '{"nodes": []}'])
-def test_qa_empty_corpus_refuses_without_a_model_call(tmp_path, monkeypatch, contents):
+def test_qa_corpus_with_no_node_list_refuses_without_a_model_call(
+    tmp_path, monkeypatch
+):
     corpus = Path(_tiny_corpus(tmp_path))
-    corpus.write_text(contents, "utf-8")
+    corpus.write_text("{}", "utf-8")
+    monkeypatch.setitem(registry._REGISTRY, "fake", _Counted)
+    monkeypatch.setattr(_Counted, "prompts", [])
+    server = build_qa_server(
+        model="fake", corpus=str(corpus), max_model_calls=1, max_session_model_calls=1
+    )
+    result = server.call_tool("wiki_answer", {"question": "what is keel"})
+    assert result["isError"] is True
+    text = result["content"][0]["text"]
+    assert "nodes" in text and "is not a list" in text
+    assert str(tmp_path) not in text
+    assert _Counted.prompts == []
+
+
+def test_qa_empty_corpus_refuses_without_a_model_call(tmp_path, monkeypatch):
+    corpus = Path(_tiny_corpus(tmp_path))
+    corpus.write_text('{"nodes": []}', "utf-8")
     monkeypatch.setitem(registry._REGISTRY, "fake", _Counted)
     monkeypatch.setattr(_Counted, "prompts", [])
     server = build_qa_server(

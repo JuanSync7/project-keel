@@ -23,6 +23,40 @@ from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize(
+    "data", ["{broken", "[]", "{}", '{"nodes": null}', '{"nodes": 5}', '{"nodes": [5]}']
+)
+def test_malformed_corpus_counts_are_unknown(tmp_path, monkeypatch, data):
+    corpus = tmp_path / "wiki/corpus.json"
+    corpus.parent.mkdir()
+    corpus.write_text(data, "utf-8")
+    calls = []
+
+    def run(args):
+        calls.append(args[0])
+        return 0, "[]", ""
+
+    monkeypatch.setattr("agents.index_enforcer._brain._run", run)
+    with pytest.raises(ToolReportUnreadable, match="unknown") as raised:
+        enforce(root=str(tmp_path), checkpointer=MemoryCheckpointer())
+    assert "wiki/corpus.json" in raised.value.parts[1]
+    assert "scripts/accountability_report.py" not in calls
+
+
+def test_missing_corpus_is_unknown_before_owner_report(tmp_path, monkeypatch):
+    calls = []
+
+    def run(args):
+        calls.append(args[0])
+        return 0, "[]", ""
+
+    monkeypatch.setattr("agents.index_enforcer._brain._run", run)
+    with pytest.raises(ToolReportUnreadable, match="unknown") as raised:
+        enforce(root=str(tmp_path))
+    assert "wiki/corpus.json" in raised.value.parts[1]
+    assert "scripts/accountability_report.py" not in calls
+
+
 @pytest.mark.parametrize("stage", ["report", "commit"])
 @pytest.mark.parametrize(
     "depth", [config_loader.JSON_MAX_DEPTH, config_loader.JSON_MAX_DEPTH + 1, 10000]
@@ -191,7 +225,7 @@ def test_unreadable_owner_report_fails_the_run(tmp_path, monkeypatch, execute, o
 
 
 @pytest.mark.parametrize("execute", [False, True], ids=["dry-run", "execute"])
-def test_absent_corpus_reads_the_owner_tool(tmp_path, monkeypatch, execute):
+def test_absent_corpus_refuses_before_the_owner_tool(tmp_path, monkeypatch, execute):
     calls = []
 
     def run(args):
@@ -203,15 +237,9 @@ def test_absent_corpus_reads_the_owner_tool(tmp_path, monkeypatch, execute):
         )
 
     monkeypatch.setattr("agents.index_enforcer._brain._run", run)
-    report = enforce(root=str(tmp_path), execute=execute)
-    assert calls[-1] == [
-        "scripts/accountability_report.py",
-        "--corpus",
-        str(tmp_path / "wiki/corpus.json"),
-        "--json",
-    ]
-    assert report.nodes == 0 and report.owner_gaps == ()
-    assert report.dry_run is not execute
+    with pytest.raises(ToolReportUnreadable, match="unknown"):
+        enforce(root=str(tmp_path), execute=execute)
+    assert not any(args[0] == "scripts/accountability_report.py" for args in calls)
 
 
 @pytest.mark.parametrize("execute", [False, True], ids=["dry-run", "execute"])

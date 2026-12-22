@@ -30,6 +30,66 @@ pytestmark = pytest.mark.unit
 _CODEWORD = "CODEWORD-ZEBRA"
 
 
+@pytest.mark.parametrize(
+    "data", [b"{broken", b"\xff", b"[]", b"{}", b'{"nodes": null}', b'{"nodes": {}}']
+)
+def test_broken_corpus_preserves_both_exports(tmp_path, capsys, data):
+    _project(tmp_path)
+    (tmp_path / "wiki/corpus.json").write_bytes(data)
+    out = tmp_path / "site"
+    out.mkdir()
+    for name in ("llms.txt", "llms-full.txt"):
+        (out / name).write_bytes(b"previous export")
+    assert llms.main(["--root", str(tmp_path), "--out-dir", "site"]) == ExitCode.CONFIG
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == {
+        "llms.txt": b"previous export",
+        "llms-full.txt": b"previous export",
+    }
+    assert "corpus.json" in capsys.readouterr().err
+
+
+def test_valid_corpus_exports_are_a_fixed_point(tmp_path):
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert llms.main(args) == ExitCode.OK
+    before = _written(tmp_path / "site")
+    assert llms.main(args) == ExitCode.OK
+    assert _written(tmp_path / "site") == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list chmod 000 directories")
+def test_unlistable_directory_preserves_both_exports(tmp_path, capsys):
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert llms.main(args) == ExitCode.OK
+    out = tmp_path / "site"
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    blocked = tmp_path / "docs"
+    blocked.chmod(0)
+    try:
+        assert llms.main(args) == ExitCode.CONFIG
+    finally:
+        blocked.chmod(0o700)
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+    assert "docs" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("path", [5, True, [], {}])
+def test_malformed_node_path_preserves_both_exports(tmp_path, capsys, path):
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert llms.main(args) == ExitCode.OK
+    out = tmp_path / "site"
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    corpus_path = tmp_path / "wiki/corpus.json"
+    corpus = json.loads(corpus_path.read_text("utf-8"))
+    corpus["nodes"][0]["path"] = path
+    corpus_path.write_text(json.dumps(corpus), encoding="utf-8")
+    assert llms.main(args) == ExitCode.CONFIG
+    assert {p.name: p.read_bytes() for p in out.iterdir()} == before
+    assert "corpus.json" in capsys.readouterr().err
+
+
 def _doc(doc_id, body, visibility=None):
     head = "---\ntitle: %s\nkind: doc\nsummary: About %s.\nid: %s\nowner: alice\n" % (
         doc_id,

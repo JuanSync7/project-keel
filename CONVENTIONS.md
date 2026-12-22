@@ -92,8 +92,10 @@ name, and no sort order, decides its level, and renaming a directory cannot
 publish it. A `README.md` that cannot be read, a dangling or
 looping link or a link to a directory included, passes on
 `unreadable-readme`, a value outside the vocabulary that outranks every level,
-so check_corpus refuses each node below it: one such `README.md` blocks every
-node in its directory and below until it is repaired. So in the corpus no child is ever
+so live readers serve no node below it: one such `README.md` blocks every
+node in its directory and below until it is repaired. The corpus build refuses a listed
+Markdown or Python source it cannot read as confined UTF-8 before publishing
+any output, naming that source; a source link outside the tree is refused too. So in the corpus no child is ever
 at a looser level than a `README.md` above it: to make a child `public`, lower
 the `README.md` above it. A governed document that states a less restrictive
 level than a `README.md` above it is an error naming that `README.md`
@@ -192,8 +194,13 @@ last checkpoint names, with the corpus that checkpoint saved; past the report
 step it neither rebuilds nor reads a file's level again. So a file made
 stricter between the crash and the resume can still have its gap sent to a
 model, and the commit step writes the saved corpus back.
-`stated_now` reads the README.md chain of the path the corpus keeps and of the
-file it really is (`readme_chain`). The corpus build also ranks a file by the
+`query_corpus.py` and the showcase pass the full walked chain to the live
+level reader, including every alias and the build exclusions.
+A directory that cannot be listed raises `corpus_level.ChainWalkRefused`;
+the showcase serves no file judged under that incomplete chain, and retrieval
+exits CONFIG naming the directory before printing any nodes.
+Other callers of `stated_now` read the README.md chain of the path the corpus
+keeps and of the file it really is (`readme_chain`). The corpus build also ranks a file by the
 chain of every other path that links to it (`scripts/check_structure.py`
 `served_chain`). A README.md that only another link's path passes through, made
 stricter after the build, takes effect at the next build.

@@ -174,14 +174,10 @@ def test_tool_report_error_export_is_shared():
 
 
 def _nested_report():
-    """The shallowest array nesting json.loads refuses at this call depth."""
-    out = "0"
-    while True:
-        out = "[" + out + "]"
-        try:
-            json.loads(out)
-        except RecursionError:
-            return out
+    """A report beyond the shared reader's limit on every interpreter."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize("execute", [False, True])

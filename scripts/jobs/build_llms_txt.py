@@ -3,7 +3,7 @@
 title: Build llms.txt job
 kind: script
 layer: n/a
-summary: Deterministically write wiki/llms.txt + wiki/llms-full.txt from the corpus, each published atomically through a sibling temporary file; a refused manifest writes neither, exiting 2 for a hunk and 14 otherwise. An explicit absolute --out-dir authorizes that directory; relative outputs are confined to --root. Escapes exit USAGE before either file is written. Internal links and missing targets are allowed; checks judge paths at call time.
+summary: Deterministically write wiki/llms.txt + wiki/llms-full.txt from the corpus, each published atomically through a sibling temporary file; a refused manifest writes neither, exiting 2 for a hunk and 14 otherwise. An explicit absolute --out-dir authorizes that directory; relative outputs are confined to --root. Escapes exit USAGE before either file is written. A present corpus that cannot be read as a JSON object with a usable node list, including string or null paths, exits CONFIG before replacing either export. An unlistable visibility-chain directory exits CONFIG naming that directory before replacing either export. Internal links and missing targets are allowed; checks judge paths at call time.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py

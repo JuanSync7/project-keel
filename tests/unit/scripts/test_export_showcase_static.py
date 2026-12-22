@@ -20,12 +20,103 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import build_corpus as bc  # noqa: E402
+import build_llms_txt as llms  # noqa: E402
 import export_showcase_static as export  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
 _CODEWORD = "CODEWORD-ZEBRA"
+
+
+@pytest.mark.parametrize("job", [export, llms], ids=["static", "llms"])
+@pytest.mark.parametrize(
+    "visibility", ["internal", "confidential"], ids=["served", "hidden"]
+)
+@pytest.mark.parametrize(
+    "field",
+    [
+        "nodes",
+        "node_id",
+        "title",
+        "summary",
+        "text_excerpt",
+        "path",
+        "parent",
+        "tags",
+        "children",
+        "links",
+    ],
+)
+@pytest.mark.parametrize("wrong", [5, [5], None], ids=["scalar", "member", "null"])
+def test_whole_corpus_shape_refused_before_any_export_write(
+    tmp_path, capsys, job, visibility, field, wrong
+):
+    if wrong is None and field in ("path", "parent"):
+        pytest.skip("the corpus shape explicitly permits null here")
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert job.main(args) == ExitCode.OK
+    out = tmp_path / "site"
+    for path in out.rglob("*"):
+        if path.is_file():
+            path.write_bytes(b"previous export: " + path.name.encode())
+    before = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    corpus_path = tmp_path / "wiki/corpus.json"
+    corpus = json.loads(corpus_path.read_text("utf-8"))
+    if field == "nodes":
+        corpus[field] = wrong
+    else:
+        # Visibility filtering must not conceal a malformed later node.
+        corpus["nodes"][-1][field] = wrong
+        corpus["nodes"][-1]["visibility"] = visibility
+    corpus_path.write_text(json.dumps(corpus), encoding="utf-8")
+    capsys.readouterr()
+    assert job.main(args) == ExitCode.CONFIG
+    err = capsys.readouterr().err
+    assert field in err and "corpus.json" in err
+    if field != "nodes":
+        assert "node %d" % (len(corpus["nodes"]) - 1) in err
+    assert {
+        p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()
+    } == before
+
+
+@pytest.mark.parametrize("job", [export, llms], ids=["static", "llms"])
+@pytest.mark.parametrize("field", ["path", "parent"])
+def test_nullable_node_fields_still_export(tmp_path, job, field):
+    _project(tmp_path)
+    corpus_path = tmp_path / "wiki/corpus.json"
+    corpus = json.loads(corpus_path.read_text("utf-8"))
+    for node in corpus["nodes"]:
+        node[field] = None
+    corpus_path.write_text(json.dumps(corpus), encoding="utf-8")
+    assert job.main(["--root", str(tmp_path), "--out-dir", "site"]) == ExitCode.OK
+
+
+@pytest.mark.parametrize("job", [export, llms], ids=["static", "llms"])
+@pytest.mark.parametrize("target", [5, [5], None])
+def test_link_target_shape_refused_before_export_write(tmp_path, capsys, job, target):
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert job.main(args) == ExitCode.OK
+    out = tmp_path / "site"
+    for path in out.rglob("*"):
+        if path.is_file():
+            path.write_bytes(b"previous export")
+    before = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    corpus_path = tmp_path / "wiki/corpus.json"
+    corpus = json.loads(corpus_path.read_text("utf-8"))
+    corpus["nodes"][-1]["links"] = [{"to": target}]
+    corpus_path.write_text(json.dumps(corpus), encoding="utf-8")
+    capsys.readouterr()
+    assert job.main(args) == ExitCode.CONFIG
+    err = capsys.readouterr().err
+    assert "links" in err and "to" in err
+    assert "node %d" % (len(corpus["nodes"]) - 1) in err
+    assert {
+        p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()
+    } == before
 
 
 def _doc(doc_id, body, visibility=None):
@@ -67,6 +158,25 @@ def _written(out):
     files = sorted(p for p in out.rglob("*") if p.is_file())
     assert files, "the export wrote nothing"
     return {p.relative_to(out).as_posix(): p.read_text(encoding="utf-8") for p in files}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list chmod 000 directories")
+def test_unlistable_directory_preserves_every_export(tmp_path, capsys):
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert export.main(args) == ExitCode.OK
+    out = tmp_path / "site"
+    before = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    blocked = tmp_path / "docs"
+    blocked.chmod(0)
+    try:
+        assert export.main(args) == ExitCode.CONFIG
+    finally:
+        blocked.chmod(0o700)
+    assert {
+        p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()
+    } == before
+    assert "docs" in capsys.readouterr().err
 
 
 def test_no_file_the_export_writes_holds_a_confidential_node(tmp_path):

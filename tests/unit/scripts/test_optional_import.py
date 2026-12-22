@@ -280,10 +280,29 @@ def test_an_enabled_transport_owes_its_extra(tmp_path):
     assert oi.enabled_extra(root, "grpc") is None
 
 
-def test_an_enabled_transport_with_no_extra_owes_none(tmp_path):
+def test_an_enabled_transport_with_no_extra_declares_none(tmp_path):
     root = _transports(tmp_path, ["mcp"], {"rest": "transport"})
-    assert oi.enabled_extra(root, "mcp") is None
+    assert oi.enabled_extra(root, "mcp") == ""
     assert oi.enabled_extra(root, "rest") is None
+
+
+def test_enabled_transport_without_extra_is_still_enabled(tmp_path):
+    root = _transports(tmp_path, ["mcp"], {"rest": "transport"})
+    verdict, what, on, next_step = oi.unrun_lines(
+        "contract", "dependency absent", root, "mcp"
+    )
+    assert verdict == "failed"
+    assert "mcp" in on and "no extra" in on
+    assert "does not list" not in on
+    assert "install" not in next_step
+    assert what and next_step
+
+
+@pytest.mark.parametrize("extra", [None, "", 5, [], {}])
+def test_present_malformed_extra_is_refused(tmp_path, extra):
+    root = _transports(tmp_path, ["mcp"], {"mcp": extra})
+    with pytest.raises(config_loader.ConfigError, match="transports.extras"):
+        oi.enabled_extra(root, "mcp")
 
 
 def test_a_manifest_that_cannot_be_read_is_a_config_error(tmp_path):

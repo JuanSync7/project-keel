@@ -2,7 +2,7 @@
 title: optional_import — an absent optional dependency told apart from the project's own import failure
 kind: script
 layer: n/a
-summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is a declared optional module or a parent package on a dotted component boundary and the import system itself proves that named module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure; the loader logs rejected values, but file-read faults leave only the original SyntaxError for the caller to report. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
+summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is a declared optional module or a parent package on a dotted component boundary and the import system itself proves that named module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, an empty string when it declares no extra, and None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure; the loader logs rejected values, but file-read faults leave only the original SyntaxError for the caller to report. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
 effect: read-only
 """
 
@@ -132,9 +132,10 @@ def environment_gap(exc, declared, root):
 
 def enabled_extra(root, transport):
     """The extra config/project.json `transports.extras` names for *transport*
-    when `transports.enabled` lists it, else None (not enabled, or enabled
-    with no extra). Raises config_loader.ConfigError for a manifest it cannot
-    read; the caller returns CONFIG."""
+    when `transports.enabled` lists it: an omitted entry returns "" (enabled
+    with no extra), and a disabled transport returns None.
+    Raises config_loader.ConfigError for an unreadable manifest or an enabled
+    transport with a present malformed extras entry; the caller returns CONFIG."""
     values = config_loader.resolve(
         config_loader.read(root),
         config_loader.rows(_ENABLED, _EXTRAS),
@@ -142,7 +143,9 @@ def enabled_extra(root, transport):
     )
     if transport not in values[_ENABLED]:
         return None
-    return values[_EXTRAS].get(transport)
+    if transport not in values[_EXTRAS]:
+        return ""
+    return values[_EXTRAS][transport]
 
 
 def unrun_lines(what, gap, root, transport):
@@ -150,7 +153,7 @@ def unrun_lines(what, gap, root, transport):
     --check writes when it could not run on this host (*gap* is what
     environment_gap said). The caller hands them to exit_codes.report with the
     member the verdict names: "failed" is FAILED (the manifest enables
-    *transport*, which owes its packages on every host, so the extra is named),
+    *transport*, with its extra named when it declares one),
     "nothing_judged" is NOTHING_JUDGED (it does not, so the gate should not
     have reached the check), "config" is CONFIG (the manifest cannot say).
     Never a pass: a contract that was not compared is not a contract that
@@ -172,6 +175,14 @@ def unrun_lines(what, gap, root, transport):
             % (config_loader.CONFIG_FILE, transport),
             "leave this check out of a gate for a project that does not serve "
             "%s, or enable the transport" % transport,
+        )
+    if extra == "":
+        return (
+            "failed",
+            "%s could not run, so nothing was compared: %s" % (what, gap),
+            "%s transports.enabled lists %s, which declares no extra"
+            % (config_loader.CONFIG_FILE, transport),
+            "repair the enabled transport's dependencies or run it under the project interpreter",
         )
     return (
         "failed",

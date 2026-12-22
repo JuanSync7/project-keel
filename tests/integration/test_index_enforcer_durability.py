@@ -132,14 +132,10 @@ def test_unreadable_owner_report_fails(tmp_path, monkeypatch, execute, rc, out):
 
 
 def _deep_report():
-    """Build the shallowest nesting this parser refuses without changing its limit."""
-    text = "0"
-    while True:
-        text = "[" + text + "]"
-        try:
-            json.loads(text)
-        except RecursionError:
-            return text
+    """A report beyond the shared reader's limit on every interpreter."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize("execute", [False, True])
@@ -208,14 +204,9 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
     (tmp_path / "config").mkdir()
     config = tmp_path / "config/project.json"
     config.write_text("{}")
-    report = enforce(root=str(tmp_path), fix_gaps=True)
-    assert report.owner_gaps == () and report.nodes == 0
-    assert calls[-1] == [
-        "scripts/accountability_report.py",
-        "--corpus",
-        str(corpus),
-        "--json",
-    ]
+    with pytest.raises(ToolReportUnreadable, match="unknown"):
+        enforce(root=str(tmp_path), fix_gaps=True)
+    assert not any(args[0] == "scripts/accountability_report.py" for args in calls)
     assert list(tmp_path.iterdir()) == [tmp_path / "config"]
     assert list(config.parent.iterdir()) == [config] and config.read_text() == "{}"
 

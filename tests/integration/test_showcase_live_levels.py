@@ -45,6 +45,29 @@ SECTION_ID = "conventions#2-directory-taxonomy"
 GUIDE = "docs/deep/pubguide.md"
 
 
+def test_an_unlistable_alias_directory_refuses_the_guide(tmp_path, monkeypatch):
+    from backend.showcase import load_showcase
+
+    root = _project(tmp_path)
+    showcase = load_showcase(str(root), served_visibilities={"public", "internal"})
+    assert showcase.node(GUIDE_ID) is not None
+    (root / "z/README.md").write_text(_readme("confidential"), encoding="utf-8")
+    scandir = os.scandir
+    refused = []
+
+    def cannot_list_alias(path):
+        if os.fspath(path) == str(root / "z"):
+            refused.append(path)
+            raise PermissionError("cannot list alias directory")
+        return scandir(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", cannot_list_alias)
+        node = showcase.node(GUIDE_ID)
+    assert refused, "the walk must encounter the listing failure"
+    assert node is None
+
+
 def _readme(level):
     return "---\ntitle: Dir\nvisibility: %s\n---\n# Dir\n" % level
 

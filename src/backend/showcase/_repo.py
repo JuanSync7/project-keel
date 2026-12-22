@@ -2,7 +2,7 @@
 title: Showcase repository facade
 layer: backend
 public_api: yes
-summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond 100 containers and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value, as does a corpus with nodes and no usable `leave_out` record of the trees its build left out, which the live walk needs to rank a node by the build's chain; a node file is read once and its body is those bytes.
+summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond 100 containers and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value, as does a corpus with nodes and no usable `leave_out` record of the trees its build left out, which the live walk needs to rank a node by the build's chain; a node file is read once and its body is those bytes. An unlistable visibility-chain directory raises ConfigUnreadable at load, naming the directory before exports write; an already-loaded model caches a refused walk for its lifetime and serves no file; a present unreadable or malformed JSON object, or a field refused by corpus_level.shape_fault, raises ConfigUnreadable before exports write.
 """
 
 from __future__ import annotations
@@ -129,6 +129,7 @@ class Showcase:
             ],
         ] = {}
         self._tls = threading.local()
+        self._walk_refusal: corpus_level.ChainWalkRefused | None = None
 
     @contextmanager
     def reading(self) -> Iterator[None]:
@@ -182,7 +183,7 @@ class Showcase:
         # link reaches the file from counts too, so reclassifying one of them
         # is seen. The walk that finds those links is repeated on each
         # reading, never kept: a link added later changes the chain.
-        if not path:
+        if not path or self._walk_refusal is not None:
             return None, None
         if path in reading.found:
             return reading.found[path]
@@ -193,7 +194,14 @@ class Showcase:
         except (OSError, ValueError):  # noqa: DROP001 -- a file that cannot be read states no level, so it serves nothing
             reading.found[path] = (None, None)
             return reading.found[path]
-        walked = reading.walked()
+        try:
+            walked = reading.walked()
+        except corpus_level.ChainWalkRefused as exc:
+            # Retrying for every node repeats an expensive walk without making
+            # its incomplete chain usable. Only a fresh model may try again.
+            self._walk_refusal = exc
+            reading.found[path] = (None, None)
+            return reading.found[path]
         names = [full, *corpus_level.served_chain(full, self._root, walked)]
         key = ((full, corpus_level.content_state_of(data)),) + tuple(
             (name, reading.state(name)) for name in names[1:]
@@ -508,14 +516,28 @@ def _read_json(path: str) -> dict[str, Any]:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
         check_json_depth(data)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        return data
     except (RecursionError, JsonTooDeep) as exc:
         raise config_loader.ConfigUnreadable(
             path,
             ["%s is nested too deeply; repair the file or rebuild the corpus" % path],
         ) from exc
-    except (OSError, ValueError):  # noqa: DROP001 -- a missing corpus or registry renders as empty, as load_showcase documents
-        return {}
+    except FileNotFoundError as exc:
+        if not os.path.lexists(path):
+            return {}  # An absent generated view is allowed; a broken link is not.
+        raise config_loader.ConfigUnreadable(
+            path, ["%s cannot be read; repair the file or rebuild the corpus" % path]
+        ) from exc
+    except (OSError, ValueError) as exc:
+        raise config_loader.ConfigUnreadable(
+            path,
+            [
+                "%s cannot be read as a JSON object; repair the file or rebuild the corpus"
+                % path
+            ],
+        ) from exc
 
 
 def load_showcase(root: str, *, served_visibilities: Collection[str]) -> Showcase:
@@ -529,11 +551,34 @@ def load_showcase(root: str, *, served_visibilities: Collection[str]) -> Showcas
     usable (empty corpus) so the overview/features/checks pages render and the
     operator sees that the index needs rebuilding (scripts/jobs/build_corpus.py).
     The practices registry is optional too (empty when absent).
+    A present file that cannot be read as a JSON object, or a corpus without
+    the shape corpus_level.shape_fault defines, raises ConfigUnreadable before
+    any export writes. Every node is validated, hidden nodes included.
+    An unlistable visibility-chain directory raises ConfigUnreadable naming
+    the directory before any export
+    writes; an already-loaded model caches a refused walk for its lifetime
+    and withholds all files until the model is loaded again.
     A file nested beyond 100 JSON containers raises ConfigUnreadable,
     naming the file and how to repair or rebuild it.
     """
     project = _read_json(os.path.join(root, "config", "project.json"))
     corpus = _read_json(os.path.join(root, "wiki", "corpus.json"))
+    fault = corpus_level.shape_fault(corpus)
+    if os.path.lexists(os.path.join(root, "wiki", "corpus.json")) and fault:
+        raise config_loader.ConfigUnreadable(
+            "wiki/corpus.json",
+            ["wiki/corpus.json: %s; rebuild the corpus" % fault],
+        )
+    try:
+        corpus_level.chain_walk(root, _recorded_leave_out(root, corpus))
+    except corpus_level.ChainWalkRefused as exc:
+        raise config_loader.ConfigUnreadable(
+            exc.directory,
+            [
+                "visibility chain cannot be walked: %s; restore directory listing access"
+                % exc.directory
+            ],
+        ) from exc
     practices = _read_json(os.path.join(root, "config", "practices.json"))
     present = frozenset(
         c.script for c in _data.CHECKS if os.path.isfile(os.path.join(root, c.script))

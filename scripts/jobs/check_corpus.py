@@ -3,7 +3,7 @@
 title: Check corpus job
 kind: script
 layer: n/a
-summary: Deterministic: validate wiki/corpus.json integrity and that build is reproducible.
+summary: Deterministic: validate wiki/corpus.json integrity and that build is reproducible. An unlistable visibility-chain directory or an unreadable corpus source exits CONFIG naming that directory or source.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import config_loader  # noqa: E402
 from build_corpus import build_corpus, config_fault  # noqa: E402
 from check_structure import VISIBILITY_ORDER  # noqa: E402
+from corpus_level import ChainWalkRefused  # noqa: E402
 from corpus_vocabulary import OWNER_SOURCES  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from link_corpus import link_corpus  # noqa: E402
@@ -270,6 +271,13 @@ def main(argv=None) -> int:
         )
     try:
         return _check(args)
+    except ChainWalkRefused as exc:
+        return report(
+            ExitCode.CONFIG,
+            "check_corpus: visibility chain cannot be walked",
+            exc.directory,
+            "restore directory listing access, then rerun",
+        )
     except config_loader.ConfigError as exc:
         what, where, then = config_fault(exc, "check_corpus", "rerun")
         return report(

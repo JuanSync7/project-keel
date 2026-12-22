@@ -3,7 +3,7 @@
 title: Build corpus job
 kind: script
 layer: n/a
-summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time. The corpus also records the directories its walk left out (`leave_out`), so a reader that checks a file now walks the tree the build's way.
+summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time. Unreadable, non-UTF-8 or unconfined source paths exit CONFIG naming the source before publication. The corpus also records the directories its walk left out (`leave_out`), so a reader that checks a file now walks the tree the build's way.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
@@ -47,20 +47,21 @@ from check_structure import (  # noqa: E402
     left_out_dirs,
     markdown_paragraphs,
     served_chain,
-    sorted_walk,
     walked_paths,
 )
 from corpus_level import (  # noqa: E402
     UNREADABLE_README,
+    ChainWalkRefused,
     docstring_meta,
     is_import_stub,
     leave_out_record,
     read_readme,
     readmes_upward,
+    sorted_tree,
     split_frontmatter,
 )
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_entry  # noqa: E402
+from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
 # or doc suffix, no spaces. `docs/guides/x.md`, `scripts/`, `src/thing.py`.
@@ -205,12 +206,12 @@ def _default_owner(root):
 
 def config_fault(exc: config_loader.ConfigError, who: str, again: str) -> tuple:
     """(what failed, on which input, what to do next) for `report`, when
-    *who* could not use config/project.json. resolve has already written a
+    *who* could not use an input. resolve has already written a
     refused value's own line, so that line is not repeated; a file that
     cannot be read is named with the reason, since nothing was written."""
     if isinstance(exc, config_loader.ConfigUnreadable):
         return (
-            "%s: config/project.json cannot be used" % who,
+            "%s: %s cannot be used" % (who, exc.path),
             "; ".join(exc.lines),
             "repair the file the line names, then %s" % again,
         )
@@ -372,10 +373,16 @@ def _doc_and_sections(
         # keeps its U+FEFF, so split_frontmatter never sees a leading `---` and
         # the doc drops out of the corpus silently — the ADR-K-0008 drop class,
         # for the node kind that dominates the graph. Byte-identical otherwise.
-        with open(path, encoding="utf-8-sig") as fh:
+        with open(confined_path(root, path), encoding="utf-8-sig") as fh:
             text = fh.read()
-    except (OSError, ValueError):  # noqa: DROP001 -- a file that does not decode is not a corpus doc (ValueError covers UnicodeDecodeError)
-        return  # not decodable -> not a corpus doc
+    except (OSError, ValueError, PathEscape) as exc:
+        raise config_loader.ConfigUnreadable(
+            rel,
+            [
+                "%s: corpus source cannot be read as confined UTF-8; repair the source or its link"
+                % rel
+            ],
+        ) from exc
     fm, body = split_frontmatter(text)
     if fm is None:
         return  # only frontmatter-bearing markdown is a corpus doc
@@ -490,6 +497,13 @@ def _readme_pairs(readmes, root):
     *readmes*, in order, read by scripts/corpus_level.py read_readme, the
     reader check_A judges a README.md by, skipping one that is not there."""
     for readme in readmes:
+        try:
+            confined_path(root, readme)
+        except PathEscape as exc:
+            rel = _rel(readme, root)
+            raise config_loader.ConfigUnreadable(
+                rel, ["%s: corpus source README is not confined; repair its link" % rel]
+            ) from exc
         fm, _ = read_readme(readme)
         if fm is not None:
             # An unreadable README may state any level and name any owner.
@@ -555,10 +569,19 @@ def _module_and_symbols(path: str, root: str, walked: dict, nodes: list, default
     try:
         # utf-8-sig: keep BOM'd (valid, importable) modules indexable — the
         # twin read in check_structure does the same (ADR-K-0008 review).
-        with open(path, encoding="utf-8-sig") as fh:
+        with open(confined_path(root, path), encoding="utf-8-sig") as fh:
             src = fh.read()
+    except (OSError, ValueError, PathEscape) as exc:
+        raise config_loader.ConfigUnreadable(
+            rel,
+            [
+                "%s: corpus source cannot be read as confined UTF-8; repair the source or its link"
+                % rel
+            ],
+        ) from exc
+    try:
         tree = ast.parse(src, filename=path)
-    except (OSError, ValueError, SyntaxError):  # noqa: DROP001 -- a module that does not parse is not a corpus module; ruff reports it (unreadable / NUL byte / bad syntax)
+    except (ValueError, SyntaxError):  # noqa: DROP001 -- syntax validation belongs to ruff; only parseable documented modules have corpus nodes
         return  # not parseable -> not a corpus module
     doc = ast.get_docstring(tree)
     if not doc:
@@ -682,12 +705,13 @@ def build_corpus(root: str) -> dict:
     summaries; nodes with none are emitted with summary_source == "" (a gap the
     index_enforcer fills later, marking it "generated"). No model is ever called.
     """
+    root = os.path.abspath(root)
     nodes = []
     refs = []  # (writing node, kind, via, spec) — resolved once every node exists
     default = _default_owner(root)
     walked = walked_paths(root)
     kept = kept_markdown(walked)
-    for dirpath, _, filenames in sorted_walk(root):
+    for dirpath, _, filenames in sorted_tree(root, left_out_dirs(root)):
         top = _rel(dirpath, root).split(os.sep)[0]
         for f in filenames:
             full = os.path.join(dirpath, f)
@@ -755,6 +779,13 @@ def main(argv=None) -> int:
         )
     try:
         corpus = build_corpus(args.root)
+    except ChainWalkRefused as exc:
+        return report(
+            ExitCode.CONFIG,
+            "build_corpus: visibility chain cannot be walked",
+            exc.directory,
+            "restore directory listing access, then build again; nothing was written",
+        )
     except config_loader.ConfigError as exc:
         what, where, then = config_fault(
             exc, "build_corpus", "build again; nothing was written"

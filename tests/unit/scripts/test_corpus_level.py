@@ -23,6 +23,39 @@ import corpus_level  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("fault", [FileNotFoundError, NotADirectoryError])
+def test_vanished_directory_is_absent_from_the_walk(tmp_path, monkeypatch, fault):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    _write(tmp_path, "kept/doc.md", "body")
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(gone):
+            raise fault(2, "directory disappeared", str(gone))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+    walked = corpus_level.chain_walk(str(tmp_path), ())
+    assert list(walked) == [str(tmp_path / "kept/doc.md")]
+
+
+def test_unlistable_chain_is_a_named_refusal(tmp_path, monkeypatch):
+    blocked = tmp_path / "aliases"
+    blocked.mkdir()
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(blocked):
+            raise PermissionError(13, "listing refused", str(blocked))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+    with pytest.raises(OSError, match="aliases") as raised:
+        corpus_level.chain_walk(str(tmp_path), ())
+    assert type(raised.value).__name__ == "ChainWalkRefused"
+
+
 def _write(root, rel, text):
     f = root / rel
     f.parent.mkdir(parents=True, exist_ok=True)

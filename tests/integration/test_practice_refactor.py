@@ -169,14 +169,10 @@ def _checkpointer(tmp_path):
 
 
 def _deep_report():
-    """Build the shallowest nesting this parser refuses without changing its limit."""
-    text = "0"
-    while True:
-        text = "[" + text + "]"
-        try:
-            json.loads(text)
-        except RecursionError:
-            return text
+    """A report beyond the shared reader's limit on every interpreter."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize(

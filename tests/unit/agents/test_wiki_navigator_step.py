@@ -257,7 +257,9 @@ def _one_node_corpus(tmp_path):
     (tmp_path / node["path"]).write_text("---\nvisibility: public\n---\n", "utf-8")
     path = tmp_path / "wiki" / "corpus.json"
     path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps({"schema_version": 1, "nodes": [node]}), "utf-8")
+    path.write_text(
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": [node]}), "utf-8"
+    )
     return str(path)
 
 
@@ -472,7 +474,7 @@ def test_answer_refuses_an_empty_corpus_before_building_a_model(tmp_path):
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text("{}", "utf-8")
     (tmp_path / "wiki").mkdir()
-    (tmp_path / "wiki" / "corpus.json").write_text("{}", "utf-8")
+    (tmp_path / "wiki" / "corpus.json").write_text('{"nodes": []}', "utf-8")
     built = []
     seen = _Seen("should not be called")
 

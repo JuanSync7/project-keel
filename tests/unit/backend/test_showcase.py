@@ -5,12 +5,78 @@ layer: backend
 summary: Mirrors src/backend/showcase/. Exercises the read model via the public API with no disk, except the two agreement tests, which read the document each curated table must agree with: the catalogue of deterministic checks for CHECKS, and the feature catalogue config/project.json `doc_drift.features_reference` names for FEATURES.
 """
 
+import json
+import os
 import re
 
 import pytest
 
 from backend.showcase import CHECKS, FEATURES, Showcase, to_jsonable
 from backend.util import JSON_MAX_DEPTH
+
+
+def test_loaded_model_keeps_a_walk_refusal_across_nodes_and_readings(
+    tmp_path, monkeypatch
+):
+    from scripts import corpus_level
+
+    from backend.showcase import load_showcase
+
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "docs").mkdir()
+    for rel in ("README.md", "docs/guide.md"):
+        (tmp_path / rel).write_text("---\nvisibility: internal\n---\nbody\n", "utf-8")
+    (tmp_path / "wiki/corpus.json").write_text(json.dumps(_corpus()), "utf-8")
+    model = load_showcase(str(tmp_path), served_visibilities=_SERVED)
+    calls = []
+
+    def refused(root, leave_out):
+        calls.append(root)
+        raise corpus_level.ChainWalkRefused("blocked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(corpus_level, "chain_walk", refused)
+        with model.reading():
+            assert model.node("readme") is None
+            assert model.node("guide") is None
+        assert model.node("guide") is None
+        assert model.node("readme") is None
+    assert calls == [str(tmp_path)]
+    assert model.node("readme") is None
+    fresh = load_showcase(str(tmp_path), served_visibilities=_SERVED)
+    assert fresh.node("readme") is not None
+
+
+@pytest.mark.parametrize("path", [5, True, [], {}])
+def test_load_refuses_malformed_node_path_before_serving(tmp_path, path):
+    from scripts import config_loader
+
+    from backend.showcase import load_showcase
+
+    (tmp_path / "wiki").mkdir()
+    corpus = _corpus()
+    corpus["nodes"][0]["path"] = path
+    (tmp_path / "wiki/corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
+    with pytest.raises(config_loader.ConfigUnreadable, match=r"corpus.json.*path"):
+        load_showcase(str(tmp_path), served_visibilities=_SERVED)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list chmod 000 directories")
+def test_load_refuses_unlistable_directory(tmp_path):
+    from scripts import config_loader
+
+    from backend.showcase import load_showcase
+
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki/corpus.json").write_text(json.dumps(_corpus()), encoding="utf-8")
+    blocked = tmp_path / "blocked"
+    blocked.mkdir()
+    blocked.chmod(0)
+    try:
+        with pytest.raises(config_loader.ConfigUnreadable, match="blocked"):
+            load_showcase(str(tmp_path), served_visibilities=_SERVED)
+    finally:
+        blocked.chmod(0o700)
 
 
 def test_showcase_decode_refusal_names_file_and_repair(tmp_path):
@@ -825,7 +891,7 @@ def test_showcase_json_depth_boundary(tmp_path, path, depth):
     target = tmp_path / path
     target.parent.mkdir(parents=True)
     target.write_text(
-        '{"extra": ' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}",
+        '{"nodes": [], "extra": ' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}",
         encoding="utf-8",
     )
     if depth > JSON_MAX_DEPTH:
