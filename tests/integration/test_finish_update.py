@@ -234,6 +234,108 @@ def test_a_repository_git_cannot_read_is_not_called_a_missing_work_tree(tmp_path
     assert "git rev-parse" in r.stderr, r.stderr
 
 
+@pytest.mark.parametrize("flag", [False, True], ids=["recorded", "template-flag"])
+def test_a_template_git_refuses_keeps_gits_reason(tmp_path, flag):
+    template, project, env = _make(tmp_path)
+    (template / ".git" / "config").write_text("[core\n\tbroken", encoding="utf-8")
+    before = _state(project)
+
+    result = _finish(project, env, *(["--template", str(template)] if flag else []))
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "bad config line 1" in result.stderr, result.stderr
+    assert "git rev-parse" in result.stderr, result.stderr
+    assert "Traceback" not in result.stderr
+    assert _state(project) == before
+
+
+def test_an_unsafe_template_reports_the_fatal_reason_before_gits_hint(
+    tmp_path, monkeypatch
+):
+    job = _module()
+    source = tmp_path / "template"
+    source.mkdir()
+    env = hermetic_git.git_env(tmp_path)
+    _git(source, env, "init", "-q")
+    build_env = job.child_env.build_child_env
+
+    def different_owner():
+        return dict(build_env(), GIT_TEST_ASSUME_DIFFERENT_OWNER="1")
+
+    monkeypatch.setattr(job.child_env, "build_child_env", different_owner)
+    with pytest.raises(job.FinishError, match="fatal: detected dubious ownership"):
+        job.template_source(str(source), str(tmp_path))
+
+
+def test_a_plain_template_directory_keeps_the_clone_next_step(tmp_path):
+    job = _module()
+    source = tmp_path / "plain"
+    source.mkdir()
+    answers = {"_src_path": str(source)}
+
+    with pytest.raises(
+        job.FinishError, match="cannot be found; pass --template a clone of it"
+    ):
+        job.recorded_source(answers, answers, str(tmp_path), None)
+
+
+def test_a_plain_directory_is_judged_on_disk_not_by_gits_words(tmp_path, monkeypatch):
+    job = _module()
+    source = tmp_path / "plain"
+    source.mkdir()
+    refusal = job.FinishError("git rev-parse: Schwerwiegend: Kein Git-Repository")
+
+    def translated(*args, **kwargs):
+        raise refusal
+
+    monkeypatch.setattr(job, "_read_git", translated)
+    assert job.template_source(str(source), str(tmp_path)) is None
+
+
+def test_a_dangling_git_pointer_keeps_gits_reason(tmp_path):
+    job = _module()
+    source = tmp_path / "template"
+    source.mkdir()
+    (source / ".git").write_text("gitdir: missing\n", encoding="utf-8")
+    with pytest.raises(job.FinishError, match="the template .*git rev-parse: .*fatal: "):
+        job.template_source(str(source), str(tmp_path))
+
+
+def test_a_git_that_never_ran_is_not_an_absent_repository(tmp_path, monkeypatch):
+    job = _module()
+    source = tmp_path / "plain"
+    source.mkdir()
+
+    def absent(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr(job.subprocess, "run", absent)
+    with pytest.raises(job.FinishError, match="the template "):
+        job.template_source(str(source), str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "stderr, reason",
+    [
+        (b"hint\nerror: cannot read\nfatal: later failure\nhelp", "error: cannot read"),
+        (b"hint\nlast detail", "last detail"),
+        (b"", "git failed"),
+    ],
+)
+def test_git_refusal_uses_the_first_error_or_the_last_detail(
+    monkeypatch, stderr, reason
+):
+    job = _module()
+    monkeypatch.setattr(
+        job.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 128, b"", stderr),
+    )
+    with pytest.raises(job.FinishError) as caught:
+        job._run_git(["git"], None, "reading template")
+    assert str(caught.value) == "reading template: " + reason
+
+
 def test_a_directory_in_no_repository_is_still_not_a_work_tree(tmp_path):
     # Compatibility test, green before and after: it holds the "no repository"
     # message in place beside the failed-read test above, which is the one that
@@ -524,7 +626,12 @@ def test_source_in_underlying_error_is_redacted(monkeypatch, capsys, failure):
     def failed_run(*args, **kwargs):
         if failure == "oserror":
             raise OSError(source)
-        return subprocess.CompletedProcess(args[0], 128, b"", source.encode())
+        return subprocess.CompletedProcess(
+            args[0],
+            128,
+            b"",
+            ("fatal: " + source + "\nhint: repair the source").encode(),
+        )
 
     monkeypatch.setattr(job.subprocess, "run", failed_run)
     if failure == "yaml":

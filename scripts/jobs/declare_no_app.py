@@ -3,7 +3,7 @@
 title: declare_no_app — a project whose composition root is gone stays green across copier update
 kind: script
 layer: n/a
-summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:./config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1; a write of the manifest that fails with an OSError is reported, exit 1, and leaves the manifest's bytes as they were, since the new text replaces it in one rename (a temporary that could not be removed is named in the report). A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and any other unusable manifest is refused with exit CONFIG (14); an absent manifest is left untouched; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:./config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each literal Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. Rule heads join odd trailing backslashes, but recipe comments are checked on each physical line and a final continued line is read. Nested `$(...)` and `${...}` expansions stay whole; a standalone function call does not replace the current targets. An app runner target holding an expansion is named with its Makefile line and "cannot be declared, name it by hand": the literal targets are declared and the job then exits 1. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1; a write of the manifest that fails with an OSError is reported, exit 1, and leaves the manifest's bytes as they were, since the new text replaces it in one rename (a temporary that could not be removed is named in the report). A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and any other unusable manifest is refused with exit CONFIG (14); an absent manifest is left untouched; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_update_without_app.py
@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import List
+from typing import List, Optional, Set, Tuple
 
 _JOBS = os.path.dirname(os.path.abspath(__file__))
 _SCRIPTS = os.path.dirname(_JOBS)
@@ -76,7 +76,6 @@ PROJECT_PATHS_NOT_READ = (
 SMOKE_REASON = "no composition root to smoke (layers.app is null)"
 RUN_REASON = "no composition root (layers.app is null)"
 
-_TARGET = re.compile(r"^([A-Za-z0-9_.-]+(?:[ \t]+[A-Za-z0-9_.-]+)*)\s*:(?!=)")
 _APP = re.compile(r'"app"\s*:\s*(\{[^{}]*\})')
 
 
@@ -88,15 +87,76 @@ class GitError(Exception):
     """git failed at the project."""
 
 
-def runner_targets(makefile_text):
-    """The Makefile targets, sorted, with a recipe line that runs RUNNER."""
-    found = set()
-    targets: List[str] = []
-    for line in makefile_text.splitlines():
-        if line.startswith("\t"):
-            if not line.lstrip().startswith("#") and RUNNER in line:
-                found.update(targets)
+def _rule_head(line: str) -> Optional[Tuple[List[str], Optional[str]]]:
+    """(target words, rest) outside nested make expansions, or None for a
+    non-rule. A standalone expansion is returned with no rest."""
+    words: List[str] = []
+    closers: List[str] = []
+    start = 0
+    pos = 0
+    while pos < len(line):
+        char = line[pos]
+        if line[pos : pos + 2] in ("$(", "${"):
+            closers.append(")" if line[pos + 1] == "(" else "}")
+            pos += 2
             continue
+        if closers:
+            if char == closers[-1]:
+                closers.pop()
+            elif (char, closers[-1]) in (("(", ")"), ("{", "}")):
+                closers.append(closers[-1])
+        elif char in "=#":
+            return None
+        elif char == ":":
+            if line[pos:].lstrip(":").startswith("="):
+                return None
+            # The `&` of a grouped rule (`a b &:`) is make syntax, not a target.
+            last = line[start:pos].removesuffix("&")
+            if last:
+                words.append(last)
+            return words, line[pos + 1 :]
+        elif char.isspace():
+            if pos > start:
+                words.append(line[start:pos])
+            start = pos + 1
+        pos += 1
+    stripped = line.strip()
+    if not closers and not words and stripped.startswith(("$(", "${")):
+        return [stripped], None
+    return None
+
+
+def _runner_rules(makefile_text: str) -> List[Tuple[str, int]]:
+    """The (target, head line) pairs whose recipes run RUNNER, without
+    evaluating make variables. Only non-recipe lines are joined."""
+    found: Set[Tuple[str, int]] = set()
+    targets: List[str] = []
+    pending = ""
+    pending_line = 0
+    head_line = 0
+    recipe_continued = False
+    for number, line in enumerate(makefile_text.splitlines() + [""], 1):
+        continued = (len(line) - len(line.rstrip("\\"))) % 2
+        if not pending and (line.startswith("\t") or recipe_continued):
+            if not line.lstrip().startswith("#") and RUNNER in line:
+                found.update((target, head_line) for target in targets)
+            recipe_continued = bool(continued)
+            continue
+        if not pending:
+            pending_line = number
+        pending += line
+        head = _rule_head(pending)
+        inline = (
+            head is not None
+            and head[1] is not None
+            and ";" in head[1]
+            and "#" not in head[1].partition(";")[0]
+        )
+        if continued and not inline:
+            pending = pending[:-1] + " "
+            continue
+        recipe_continued = bool(continued) and inline
+        line, pending = pending, ""
         stripped = line.strip()
         if (
             not stripped
@@ -104,17 +164,27 @@ def runner_targets(makefile_text):
             or re.match(r"(?:ifeq|ifneq|ifdef|ifndef|else|endif)(?:\s|\(|$)", stripped)
         ):
             continue
-        match = _TARGET.match(line)
-        targets = match.group(1).split() if match else []
-        if match:
-            prerequisites, _, recipe = line[match.end() :].partition(";")
-            if (
-                "#" not in prerequisites
-                and not recipe.lstrip().startswith("#")
-                and RUNNER in recipe
-            ):
-                found.update(targets)
+        if head is None:
+            targets = []
+            continue
+        names, rest = head
+        if rest is None:
+            continue
+        targets = names
+        head_line = pending_line
+        prerequisites, _, recipe = rest.partition(";")
+        if (
+            "#" not in prerequisites
+            and not recipe.lstrip().startswith("#")
+            and RUNNER in recipe
+        ):
+            found.update((target, head_line) for target in targets)
     return sorted(found)
+
+
+def runner_targets(makefile_text: str) -> List[str]:
+    """The sorted targets whose recipes run RUNNER; expansions stay literal."""
+    return sorted({target for target, _line in _runner_rules(makefile_text)})
 
 
 def _mark_name(node):
@@ -419,7 +489,9 @@ def main(argv=None):
     path = manifest["layers"]["app"]["path"]
     text = _read(root, MANIFEST)
     markers = module_markers(_read(root, SMOKE_TEST) or "")
-    targets = runner_targets(_read(root, "Makefile"))
+    rules = _runner_rules(_read(root, "Makefile"))
+    unresolved = [(name, line) for name, line in rules if "$(" in name or "${" in name]
+    targets = sorted({name for name, _line in rules} - {name for name, _ in unresolved})
     try:
         out = settle(text, markers, targets)
     except SettleError as e:
@@ -467,6 +539,17 @@ def main(argv=None):
             "declared %s in make_targets.empty_test_selections and added %s to "
             "make_targets.effect_proof_skip (no composition root)"
             % (path, markers, targets)
+        )
+    if unresolved:
+        for name, line in unresolved:
+            _say("Makefile:%d: %s cannot be declared, name it by hand" % (line, name))
+        return report(
+            ExitCode.FAILED,
+            "declare_no_app: app runner target names need expansion",
+            "Makefile",
+            "add the names each expands to under make_targets.effect_proof_skip in "
+            "config/project.json (the rest is declared), then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     return ExitCode.OK
 

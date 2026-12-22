@@ -177,47 +177,100 @@ def test_an_edit_that_lands_in_the_wrong_object_is_refused():
         _settled(text)
 
 
-def test_runner_targets_reads_the_makefile():
-    makefile = (
-        "run: check-python ## [local] Run it\n"
-        "\tPYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_app.py\n"
-        "serve:\n\t$(PY) scripts/run_app.py --port 1\n"
-        "test: ## [local] Tests\n\t$(PY) -m pytest\n"
-        "# run_app.py named in a comment is not a recipe\n"
-    )
-    assert dna.runner_targets(makefile) == ["run", "serve"]
-    assert dna.runner_targets("") == []
-
-
 @pytest.mark.parametrize(
-    "recipe",
+    "text, expected",
     [
-        "run:\n\n\t$(PY) scripts/run_app.py\n",
-        "run:\n# comment\n\t$(PY) scripts/run_app.py\n",
-        "run:\nifdef ENABLE\n\t$(PY) scripts/run_app.py\nelse\n\t@true\nendif\n",
-        "run: ; $(PY) scripts/run_app.py\n",
-        "run serve: check-python\n\t$(PY) scripts/run_app.py\n",
-        "run serve: ; $(PY) scripts/run_app.py\n",
-        'run: ; printf "#"; $(PY) scripts/run_app.py\n',
-    ],
-)
-def test_runner_targets_handles_recipe_shapes(recipe):
-    expected = ["run", "serve"] if "run serve:" in recipe else ["run"]
-    assert dna.runner_targets(recipe) == expected
-
-
-def test_runner_targets_does_not_read_non_recipe_mentions():
-    assert (
-        dna.runner_targets(
+        ("", []),
+        (
+            "run: check-python ## [local] Run it\n"
+            "\tPYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_app.py\n"
+            "serve:\n\t$(PY) scripts/run_app.py --port 1\n"
+            "test: ## [local] Tests\n\t$(PY) -m pytest\n"
+            "# run_app.py named in a comment is not a recipe\n",
+            ["run", "serve"],
+        ),
+        ("run:\n\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run:\n# comment\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        (
+            "run:\nifdef ENABLE\n\t$(PY) scripts/run_app.py\nelse\n\t@true\nendif\n",
+            ["run"],
+        ),
+        ("run: ; $(PY) scripts/run_app.py\n", ["run"]),
+        ("run serve: check-python\n\t$(PY) scripts/run_app.py\n", ["run", "serve"]),
+        ("run serve: ; $(PY) scripts/run_app.py\n", ["run", "serve"]),
+        ('run: ; printf "#"; $(PY) scripts/run_app.py\n', ["run"]),
+        (
             "run: scripts/run_app.py # scripts/run_app.py\n"
             "\t@true\n"
             "VALUE := scripts/run_app.py\n"
             "test:\n\t@true\n"
             "unused: # comment; scripts/run_app.py\n"
-            "other: ; # scripts/run_app.py\n"
-        )
-        == []
+            "other: ; # scripts/run_app.py\n",
+            [],
+        ),
+        ("run bin/serve:\n\t$(PY) scripts/run_app.py\n", ["bin/serve", "run"]),
+        ("$(RUNS):\n\t$(PY) scripts/run_app.py\n", ["$(RUNS)"]),
+        ("run: first \\\n second; $(PY) scripts/run_app.py\n", ["run"]),
+        ("run: first \\\n second\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run: first \\\n second \\\n third; $(PY) scripts/run_app.py\n", ["run"]),
+        ("run: first " + "\\" * 3 + "\n second; $(PY) scripts/run_app.py\n", ["run"]),
+        ("X := a:b\n\t$(PY) scripts/run_app.py\n", []),
+        ("X ::= y\n\t$(PY) scripts/run_app.py\n", []),
+        ("run: first \\\\\nother:\n\t$(PY) scripts/run_app.py\n", ["other"]),
+        ("run:\n\t# start it \\\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run: ; # start it \\\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run:\n\t$(PY) scripts/run_app.py " + chr(92), ["run"]),
+        ("run: ; $(PY) scripts/run_app.py " + chr(92), ["run"]),
+        ("$(SRCS:.c=.o):\n\t$(PY) scripts/run_app.py\n", ["$(SRCS:.c=.o)"]),
+        ("${SRCS:.c=.o}:\n\t$(PY) scripts/run_app.py\n", ["${SRCS:.c=.o}"]),
+        (
+            "$(addprefix bin/,$(RUNS)): ; $(PY) scripts/run_app.py\n",
+            ["$(addprefix bin/,$(RUNS))"],
+        ),
+        (
+            "${addprefix bin/,${RUNS}}: ; $(PY) scripts/run_app.py\n",
+            ["${addprefix bin/,${RUNS}}"],
+        ),
+        ("a b &:\n\t$(PY) scripts/run_app.py\n", ["a", "b"]),
+        ("a b&: c ; $(PY) scripts/run_app.py\n", ["a", "b"]),
+        ("run:\n$(info mode: x)\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run:\n${info mode: ${MODE}}\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run:\n$(info mode: $(MODE))\n\t$(PY) scripts/run_app.py\n", ["run"]),
+    ],
+)
+def test_runner_targets_reads_logical_rule_heads(text, expected):
+    assert dna.runner_targets(text) == expected
+
+
+@pytest.mark.parametrize("target", ["$(RUNS)", "${RUNS}", "bin/$(RUNS:.c=.o)"])
+def test_variable_runner_is_named_and_everything_else_is_declared(
+    tmp_path, monkeypatch, capsys, target
+):
+    (tmp_path / "config").mkdir()
+    manifest = tmp_path / "config/project.json"
+    manifest.write_text(_TEXT, encoding="utf-8")
+    (tmp_path / "Makefile").write_text(
+        "# app runners\n"
+        + target
+        + ":\n\t$(PY) scripts/run_app.py\nrun:\n\t$(PY) scripts/run_app.py\n",
+        encoding="utf-8",
     )
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+
+    status = dna.main(["--root", str(tmp_path)])
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILED
+    assert "Makefile:2: " + target in err
+    assert "cannot be declared, name it by hand" in err
+    assert "make_targets.effect_proof_skip" in err
+    written = json.loads(manifest.read_text(encoding="utf-8"))
+    assert written["layers"]["app"] is None
+    assert "run" in written["make_targets"]["effect_proof_skip"]
+    assert target not in written["make_targets"]["effect_proof_skip"]
+
+    # The step it names is enough: the next run finds nothing left to settle.
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.OK
 
 
 def test_module_markers_reads_bare_pytestmark():

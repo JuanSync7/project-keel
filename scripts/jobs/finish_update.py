@@ -120,7 +120,7 @@ def cast_to_bool(value):
 def template_source(src_path, root):
     """The git source copier's `get_repo` makes of *src_path*, or None when it
     makes none. A relative local path is read from *root*, where an update
-    is run."""
+    is run. A local git refusal raises FinishError with git's sanitized reason."""
     url = src_path
     for pattern, replacement in _REPLACEMENTS:
         url = pattern.sub(replacement, url)
@@ -137,11 +137,27 @@ def template_source(src_path, root):
     if os.path.isdir(path):
         try:
             top = os.fsdecode(_read_git(path, "rev-parse", "--show-toplevel")).strip()
-        except FinishError:  # noqa: DROP001 -- a folder Git cannot read is not a template source, and the caller reports None as an unusable _src_path
-            return None
+        except FinishError as e:
+            # A directory outside any repository needs the clone hint from
+            # recorded_source; a refused repository needs git's own reason. The
+            # disk decides which, since git's words follow the locale. A cause
+            # means the read stopped before git judged the directory.
+            if e.__cause__ is None and _outside_a_repository(path):
+                return None
+            raise FinishError(
+                "the template %s: %s" % (config_loader.shown(src_path, bare=True), e)
+            ) from e
         if os.path.realpath(top) == os.path.realpath(path):
             return os.path.normpath(path)
     return None
+
+
+def _outside_a_repository(path):
+    """True when no repository, readable or refused, holds *path*."""
+    try:
+        return git_tree.repository_kind(path) == git_tree.NO_REPOSITORY
+    except git_tree.GitFailedError:  # noqa: DROP001 -- git refused a repository that is there; the caller reports git's reason
+        return False
 
 
 def _yaml():
@@ -174,10 +190,11 @@ def _run_git(argv, cwd, what):
         ) from e
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise FinishError(
-            "%s: %s"
-            % (what, config_loader.shown(err[-1], bare=True) if err else "git failed")
+        reason = next(
+            (line for line in err if line.lstrip().startswith(("fatal:", "error:"))),
+            err[-1] if err else "git failed",
         )
+        raise FinishError("%s: %s" % (what, config_loader.shown(reason, bare=True)))
     return proc.stdout
 
 
@@ -185,7 +202,7 @@ def _read_git(root, *args):
     """A read-only git call in the project (review_docs' `git_argv`)."""
     try:
         argv = review_docs.git_argv(root, *args)
-    except review_docs.GitConfigError as e:
+    except (OSError, child_env.ChildEnvError, review_docs.GitConfigError) as e:
         raise FinishError(
             "git %s: %s" % (args[0], config_loader.shown(str(e), bare=True))
         ) from e

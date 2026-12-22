@@ -2,7 +2,7 @@
 title: Unit — keep_edited_retired (the rule that says a retired file was edited)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group shares this byte comparison; the guard separately compares HEAD and template git modes. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one `os.replace`; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
+summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group shares this byte comparison; the guard separately compares HEAD and template git modes. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one atomic publication; a deleted carry source is read from HEAD straight into the new name, and interruptions before publication or a failed write leave the old name deleted so a retry still judges it; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
 """
 
 import errno
@@ -189,6 +189,132 @@ def _carry_project(tmp_path):
     return project
 
 
+@pytest.mark.parametrize("mode", ["100644", "100755"])
+@pytest.mark.parametrize(
+    "stop", ["before-carry", "publish", "published", "write-error", "judge-error"]
+)
+def test_interrupted_carry_retries_from_head_without_restoring_old_first(
+    tmp_path, monkeypatch, capsys, mode, stop
+):
+    project = tmp_path / "project"
+    project.mkdir()
+    target = project / "AGENTS.md"
+    target.write_bytes(b"template\n")
+    old = project / "AGENT.md"
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(
+        ker, "deleted_paths", lambda *a: [] if old.exists() else [old.name]
+    )
+    monkeypatch.setattr(ker, "_resolve", lambda *a: "base")
+    monkeypatch.setattr(ker, "_successors", lambda *a: {old.name: target.name})
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a: False)
+
+    def tree(root, ref, *args, **kwargs):
+        if root != str(project):
+            name = old.name if ref == "base" else target.name
+            return {name: ("100644", "template")}
+        return {old.name: (mode, "project")}
+
+    monkeypatch.setattr(ker, "_tree", tree)
+    monkeypatch.setattr(
+        ker,
+        "_blob",
+        lambda root, sha: b"project\n" if sha == "project" else b"template\n",
+    )
+    flags = [
+        "--template",
+        "template",
+        "--from",
+        "base",
+        "--carry",
+        "AGENT.md:AGENTS.md",
+    ]
+    replace = os.replace
+
+    def interrupted(*args, **kwargs):
+        if stop == "published":
+            replace(*args, **kwargs)
+        if stop == "write-error":
+            raise OSError("cannot publish the carry")
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        if stop == "judge-error":
+
+            def refuse_git(*args, **kwargs):
+                raise ker.GuardError("git cannot judge this time")
+
+            patch.setattr(ker, "_successors", refuse_git)
+            assert ker.main(flags) == ExitCode.USAGE
+            captured = capsys.readouterr()
+            assert "git cannot judge this time" in captured.err
+            assert "left deleted for carry retry" in captured.err
+            assert "HEAD:AGENT.md" in captured.err
+        elif stop == "before-carry":
+            patch.setattr(ker, "carry", interrupted)
+        else:
+            patch.setattr(os, "replace", interrupted)
+        if stop == "write-error":
+            assert ker.main(flags) == ExitCode.USAGE
+            captured = capsys.readouterr()
+            assert "HEAD:AGENT.md" in captured.err
+            assert "kept AGENT.md" not in captured.err
+            assert "1 judged, 0 kept, 0 left deleted, 1 failed" in captured.out
+        elif stop != "judge-error":
+            with pytest.raises(KeyboardInterrupt):
+                ker.main(flags)
+
+    assert not old.exists()
+    assert ker.main(flags) == ExitCode.OK, capsys.readouterr().err
+    assert target.read_bytes() == b"project\n"
+    assert target.stat().st_mode & 0o777 == (0o755 if mode == "100755" else 0o644)
+    assert not old.exists()
+    before = target.read_bytes(), target.stat().st_mode
+    assert ker.main(flags) == ExitCode.OK, capsys.readouterr().err
+    assert (target.read_bytes(), target.stat().st_mode) == before
+    assert not old.exists()
+
+
+@pytest.mark.parametrize("reason", ["tracked", "edited-target", "missing-target"])
+def test_a_deferred_carry_refusal_restores_head_at_the_old_name(
+    tmp_path, monkeypatch, reason
+):
+    old = tmp_path / "AGENT.md"
+    target = tmp_path / "AGENTS.md"
+    if reason != "missing-target":
+        target.write_bytes(b"target\n")
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {old.name: ("100755", "sha")})
+    monkeypatch.setattr(ker, "_blob", lambda *a: b"project\n")
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a: reason == "tracked")
+    monkeypatch.setattr(ker, "_not_the_templates", lambda *a: "the target was edited")
+
+    result = ker.carry(
+        str(tmp_path),
+        [(old.name, "edited and retired", True)],
+        {old.name: target.name},
+        str(tmp_path),
+    )
+
+    carried, refused, failed = result
+    assert carried == [] and failed == []
+    assert refused[old.name][0] == target.name
+    assert old.read_bytes() == b"project\n"
+    assert old.stat().st_mode & 0o777 == 0o755
+    if reason != "missing-target":
+        assert target.read_bytes() == b"target\n"
+    else:
+        assert not target.exists()
+    assert (
+        ker.carry(
+            str(tmp_path),
+            [(old.name, "edited and retired", True)],
+            {old.name: target.name},
+            str(tmp_path),
+        )
+        == result
+    )
+
+
 @pytest.mark.parametrize("edited", [True, False], ids=["edited", "not-judged"])
 def test_carry_moves_only_a_file_judged_edited_and_retired(
     tmp_path, monkeypatch, edited
@@ -322,7 +448,7 @@ def test_carry_refuses_a_directory_reached_through_a_link_and_a_root_behind_one_
 
 
 def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capsys
 ):
     project = _carry_project(tmp_path)
     monkeypatch.setattr(ker, "_head_holds_entry", lambda *a, **k: False)
@@ -347,6 +473,26 @@ def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
     assert "it is at a/AGENT.md" in failures[0] and "by hand" in failures[0]
     assert (project / "a/AGENT.md").read_text() == "old\n"
     assert (project / "a/AGENTS.md").read_text() == "new\n"
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(
+        ker, "judge", lambda *a, **k: ([("a/AGENT.md", "why", True)], [], [])
+    )
+    assert (
+        ker.main(
+            [
+                "--template",
+                str(project),
+                "--from",
+                "HEAD",
+                "--carry",
+                "AGENT.md:AGENTS.md",
+            ]
+        )
+        == ExitCode.USAGE
+    )
+    captured = capsys.readouterr()
+    assert "kept a/AGENT.md" in captured.err
+    assert "1 judged, 1 kept, 0 left deleted, 1 failed" in captured.out
 
 
 def test_a_failed_carry_exits_2_and_its_next_step_is_the_move_not_a_git_restore(
