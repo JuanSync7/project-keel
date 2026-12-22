@@ -30,6 +30,11 @@ the others hold a gate rule a command and its gate test share, not app logic.
 Anything else reused by the app belongs in `src/`, not here. Project generation is `copier`-based (the repo root
 is the template; see [ADR-K-0004](../docs/adr/keel/K-0004-project-templating-copier.md)).
 
+The template checkout’s release canary gives each render its own installed
+`.venv` before running make. A nonblocking per-run-id lock protects its run
+directory through cleanup; a concurrent run with that id exits 14 before any
+replacement. Generated projects direct `make canary` back to the template.
+
 ## What ships here
 
 | Member | Purpose | Not for | Run by |
