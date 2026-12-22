@@ -1984,6 +1984,34 @@ adapters are written by hand, not generated.
 through `tests/ci_adapters.py`, and fails an adapter that drops, adds,
 reorders or changes a step or its env, and an empty list.
 
+The GitHub parity judge requires workflow permissions of exactly
+`contents: read` and rejects job permission overrides.
+It requires the concurrency group `${{ github.workflow }}-${{ github.ref }}`
+with `cancel-in-progress: true`, so a newer run cancels stale work on its ref
+while different refs remain independent.
+`tests/integration/test_ci_pipeline_gate.py` also checks every present
+workflow, including reusable workflow calls and every step's `uses` reference.
+Workflow-level write permissions fail; grant writes only to the job needing them.
+Every job needs explicit workflow or job permissions rather than repository defaults.
+Only a job with an `actions/deploy-pages` step may hold `pages: write`;
+the check does not assume workflow or job names, and does not judge
+`id-token: write`, which cloud login and signing jobs need.
+Local `./` references are allowed.
+Platform-owned `actions/<repo>` references and their subpaths may use a
+major-version tag or a full 40-hex commit id.
+Every other action or reusable workflow reference requires a full 40-hex
+commit id and a trailing version comment, so a moved upstream tag cannot
+silently replace third-party code and reviewers can identify the release.
+A `docker://` step requires an `@sha256:` digest.
+An empty workflow set fails in the template, which ships workflows; a generated
+project may have none. Optional Pages and canary files need not exist.
+These workflow checks include files authored by a generated project.
+The adapter ownership marker identifies CI adapters only; it does not identify
+ownership across all workflows.
+When upgrading, projects must set explicit permissions, move workflow write
+rights to jobs, reserve `pages: write` for jobs that deploy, and pin
+third-party references with a trailing version comment in their own workflows.
+
 The GitLab judge guards whether keel's `test` job runs and exactly what it
 runs, never where it runs or what else the project runs. It compares with
 keel's file the `test` job, the top-level keys GitLab applies to every job

@@ -7,6 +7,13 @@
 # removes it only while it is what keel rendered; an edited one is kept.
 name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
+# A newer run makes this workflow's run on the same ref stale.
+# Keep different refs independent so one branch cannot cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     # A named image, not ubuntu-latest: the machine the gate runs on changes

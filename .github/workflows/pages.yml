@@ -20,8 +20,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # One deploy at a time. Do NOT cancel in progress: killing a run between
 # upload-pages-artifact and deploy-pages can leave the Pages deployment failed
@@ -33,6 +31,10 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # configure-pages reads the existing site's configuration; it does not enable Pages.
+      pages: read
     steps:
       - uses: actions/checkout@v7
 
@@ -101,6 +103,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -213,6 +213,13 @@ JSON, and the frontend reads those files instead of a live backend.
   snapshot, runs `npm run build` in static mode, and deploys. It's a thin
   vendor adapter (the doers are the `scripts/jobs/` jobs + Astro).
 
+The workflow grants `contents: read` by default.
+The build job adds `pages: read` for `configure-pages` to read the existing
+site configuration; automatic Pages enablement stays disabled.
+`upload-pages-artifact` uses the artifact service without a repository write grant.
+Only the deploy job receives `pages: write` and `id-token: write`.
+`tests/integration/test_ci_pipeline_gate.py` checks this permission split.
+
 One-time: repo **Settings → Pages → Source = "GitHub Actions"**. Build locally
 with `make site-static BASE_URL=/<repo>` then
 `PUBLIC_DATA_MODE=static PUBLIC_BASE_PATH=/<repo> npm --prefix src/frontend/astro run build`.
