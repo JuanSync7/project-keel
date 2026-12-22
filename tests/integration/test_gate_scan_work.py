@@ -16,6 +16,7 @@ import pytest
 import test_check_structure_manifest_refusal as manifest_refusal
 
 pytestmark = pytest.mark.integration
+_ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize(
@@ -60,6 +61,10 @@ def test_section_case_takes_only_the_baseline_it_compares(
     )
 
 
+@pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="template-only: a generated project has no renderer derivation",
+)
 @pytest.mark.parametrize(
     "outer",
     [
@@ -70,9 +75,8 @@ def test_section_case_takes_only_the_baseline_it_compares(
 def test_renderer_function_names_are_walked_once_across_fixture_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outer: str
 ) -> None:
-    ship_set = pytest.importorskip(
-        "test_copier_ship_set", reason="renderer derivation is template-only"
-    )
+    import test_copier_ship_set as ship_set
+
     tests = tmp_path / "tests"
     tests.mkdir()
     (tests / "conftest.py").write_text(

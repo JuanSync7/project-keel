@@ -702,6 +702,8 @@ _INVENTORY = {
             ("_render", "folder.iterdir()"),
             ("_table", "folder.iterdir()"),
             ("assemble", "base.glob('*' + folder_suffix)"),
+            ("assemble", "directory.iterdir()"),
+            ("assemble", "folder.iterdir()"),
             ("changelog_plan", "base.iterdir()"),
         ),
         "not-source",
