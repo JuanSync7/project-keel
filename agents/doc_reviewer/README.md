@@ -10,7 +10,7 @@ tags: [agent, documentation, review, rosters, freshness]
 summary: Reviews the documentation against docs/guides/doc-style.md — the deterministic findings first, then one judged edit per chunk, each gated on make check-docs with journalled restoration attempted on red.
 id: agents-doc-reviewer
 created: 2026-09-02
-updated: 2026-12-17
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -102,10 +102,22 @@ writes the same line to stderr and exits 0, since it never blocks the event.
 An unreadable tool report raises `ToolReportUnreadable`, re-exported from
 `scripts/tool_reports.py`, with the same three diagnostic parts naming the
 tool, status, root, stderr and remedy. Review, baseline and apply reports
-require JSON objects; style-rule reports require lists of objects. Blank,
+require JSON objects; style-rule reports require lists of objects. The review
+object must contain `findings`, `unresolved_mentions` and `rosters` as lists of
+objects, and `change_openers` as a list of objects or null. Each unresolved
+mention requires string `path` and `mention` fields; each roster row requires
+string `path`, `member` and `not_for` fields; each change opener requires string
+`path` and `phrase` fields. These rows also require integer `line` fields;
+booleans are not accepted as integers. Blank,
 non-JSON, too deeply nested and wrong-shaped output is refused before a
 verdict is selected. A nonzero review status also raises this error, while
-readable nonzero baseline and apply reports keep their verdicts.
+readable nonzero baseline and apply reports keep their typed verdicts unless
+apply reports a rollback failure or omits `applied`.
+The agent calls `require_field` for the consumed fields: baseline `ok` and
+apply `applied` are booleans; `recovered` and, on success, `files` are lists of
+strings. Optional `journal_conflict` and `lock_busy` must be booleans and
+`error` a string when present. A missing or mistyped required field raises
+`ToolReportUnreadable`, except the missing `applied` stop described below.
 `scripts/doc_review.py` reports the error with exit 1 through `report`.
 The executing hook also exits 1; its dry run writes the diagnostic to stderr
 and exits 0. Neither unreadable review output nor unreadable style rules can
@@ -118,5 +130,10 @@ vendor-specific skill is `.claude/skills/doc-review/`. The nightly schedule
 deterministic doer, not this agent: a schedule has no one to read a judgment.
 
 The apply doer recovers before applying the next spec and logs recovered paths.
+A refusal after the startup journal check that leaves no edit in the tree carries `applied: false`; an ordinary
+refusal skips the chunk and logs its error.
 A `journal_conflict: true` or `lock_busy: true` report stops the loop for
-evidence inspection or retry after the lock is released.
+evidence inspection or retry after the lock is released. A rollback failure
+(`error` starting with `RollbackError:`) or an unexplained missing `applied` verdict also
+stops before another chunk or model call, naming the chunk and warning that
+the tree may be unrestored. Inspect the tree and retained journal before retrying.

@@ -10,7 +10,7 @@ tags: [tool, refactor, gate, apply, rollback]
 summary: Recover interrupted refactors, then journal one bounded spec and commit it after a green gate; retain failed restores for replay.
 id: tool-apply-refactor
 created: 2026-07-07
-updated: 2026-12-09
+updated: 2026-12-22
 visibility: internal
 canonical: true
 tool_command: python3 scripts/apply_refactor.py --spec - --root . --gate verify --json
@@ -60,6 +60,14 @@ A human may abandon even corrupt evidence with `--discard-journal --yes`; this
 unlinks only the configured journal and leaves every target untouched. Without
 `--yes`, discard refuses before creating artifacts. These modes and `--dry-run`
 are mutually exclusive. Both agents keep their existing argument sets.
+
+JSON refusals after the startup journal check that leave no edit in the tree carry `applied: false` and
+`recovered` paths. Ordinary refusals skip the chunk and log the error in both
+brains. Lock and journal conflicts stop for inspection or retry first. Only
+`RollbackError` or an unexplained missing verdict raises the unrestored warning.
+A refusal before that check (an unreadable config, an empty gate), a lock or
+journal conflict, and incomplete replay or restoration omit the verdict,
+because an earlier run's edit may still be in the tree.
 
 ## When to use
 - To apply one proposed, bounded refactor with a durable journal and restoration

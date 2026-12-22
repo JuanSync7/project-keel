@@ -1,0 +1,7 @@
+- **Require typed agent tool-report fields and stop on failed rollback.**
+  The document reviewer and practice refactor require the consumed report
+  fields with their exact JSON types. Refusals after the startup journal check that leave no edit carry `applied: false`;
+  ordinary refusals skip the chunk and log its error. Lock and journal conflicts
+  stop for inspection or retry. Only a rollback failure or unexplained missing `applied`
+  verdict stops before another chunk or model call and names the chunk,
+  warning that the tree may be unrestored and its retained journal needs inspection.

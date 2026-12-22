@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-17
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -254,8 +254,9 @@ a decision on whether it should fail instead.
   collects static checkout roots and refuses unresolved mutations.
   It collects no root for `monkeypatch.syspath_prepend(tmp_path)` when both
   names are parameters of the same enclosing function and neither is rebound
-  before the call. The path may join string literals with `/` and may be
-  wrapped in `str()`. Pytest restores this fresh per-test path at teardown.
+  before the call. The path may join nonempty literal child names with `/`
+  and may be wrapped in `str()`. A child name may contain no separator or colon
+  and may not be `..`. Pytest restores this fresh per-test path at teardown.
   Temporary paths through `sys.path.insert`, `append` or `extend`, aliases,
   helpers, another fixture's return, `tmp_path_factory`, lambdas or computed
   expressions remain refused.
@@ -833,8 +834,16 @@ Direct imports of `api/rest_fastapi/app.py` still raise the domain exception.
 The practice refactor agent raises `ConfigUnreadable` for excessive registry
 nesting or a registry without a `practices` list of objects.
 `scripts/refactor_practice.py` reports that error at exit 14 (`CONFIG`).
-A deeply nested model reply or an unreadable query, baseline or apply report
-raises `WalkRefused`, which that script reports at exit 2 (`USAGE`).
+A deeply nested model reply or a nonzero corpus query raises `WalkRefused`,
+which that script reports at exit 2 (`USAGE`). An unreadable query, baseline or
+apply report, or a missing or mistyped consumed field, raises
+`ToolReportUnreadable`, reported at exit 1 (`FAILED`). A rollback failure or
+unexplained missing `applied` verdict stops with the chunk and a warning that the tree may
+be unrestored; inspect the tree and retained journal before retrying.
+An ordinary refusal after the startup journal check that leaves no edit in the tree carries `applied: false`;
+both brains skip that chunk and log its error. Lock or journal conflicts stop
+for inspection or retry before the unrestored-warning check. Incomplete replay
+or restoration withholds the verdict, including an error with a retained journal.
 The refusal names the input or tool and gives the repair or retry command.
 
 `scripts/tool_reports.py` checks decoded tool reports with the shared walk and

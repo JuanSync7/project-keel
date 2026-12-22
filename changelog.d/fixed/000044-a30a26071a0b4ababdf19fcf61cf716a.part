@@ -1,0 +1,4 @@
+- **Keep the generic-solution advisor running on current Python releases.**
+  `check_generic.py` collects supported literals through `ast.Constant` and
+  skips nonliteral assertion operands without accessing removed AST node
+  types. Its supported interpreter floor is Python 3.10.
