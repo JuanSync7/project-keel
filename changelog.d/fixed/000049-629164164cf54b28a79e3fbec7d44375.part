@@ -1,0 +1,18 @@
+- **Makefile and documentation readers retain their judged inputs.** Help
+  parity follows assignment operators and export/override modifiers, ignores
+  recipe assignments, leaves conditional and computed patterns unverified, judges every target on a rule and
+  reports unsupported grep flags as unverified. Catalogue parity counts
+  script invocations rather than mentions, retaining HEAD's broad path scan
+  for unmodelled commands. Effect reachability refuses
+  embedded variables and wrapped make calls into other directories, including
+  quoted directory commands and split-string environments. A shared shell reader
+  follows substitutions, shell command strings and eval, distinguishes command
+  positions from literal mentions and lookup probes, and retains opaque script
+  paths. Variable-named rules cause no global refusal. Effect parsing keeps every
+  grouped target, skips definition bodies while refusing eval, and unfolds
+  only odd trailing backslash runs. Cross-reference checks read wrapped
+  links, refuse unparsed destinations, accept non-nested destination parentheses,
+  empty destinations and parenthesized titles,
+  decode heading fragments, preserve explicit HTML anchors inside HTML blocks,
+  include ATX and setext headings in quotes and lists, preserve code-span
+  separation and compute a document's anchors once per run.

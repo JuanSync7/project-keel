@@ -4686,15 +4686,9 @@ def check_O():
 # selecting grep in the pipeline, an include it cannot resolve — each is a
 # WARN that says 'unverified', never a pass.
 
-# A target line as the ANNOTATION convention defines it: a name, a colon that
-# is not part of `:=`, anything, then `## `. Deliberately wider than any help
-# recipe's pattern — the gap between the two IS the finding. Excludes what no
-# help output could list by name: a `$(VAR)`-named target and the dotted
-# special targets (`.PHONY`, `.SUFFIXES`, ...). One line naming two targets
-# (`a b: ## x`) is outside both patterns and so outside this check.
-_ANNOTATED_TARGET = re.compile(r"^(?!\.[A-Z_]+\s*:)([^\s:#=$]+)\s*:(?!=)[^#\n]*##\s")
+# make_target_rules gives every explicit name on a rule its own annotation
+# verdict; the recipe's grep pattern independently decides whether it is listed.
 _INCLUDE_LINE = re.compile(r"^\s*(-?include|sinclude)\s+(.+?)\s*$", re.MULTILINE)
-_HELP_TARGET = re.compile(r"^help\s*:(?!=)", re.MULTILINE)
 # One grep in a pipeline: the command, its flags, its quoted pattern, and the
 # operands up to the next pipe.
 _GREP_CALL = re.compile(
@@ -4703,10 +4697,10 @@ _GREP_CALL = re.compile(
 )
 _MAKE_VAR = re.compile(r"\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]")
 _MAKE_ASSIGN = re.compile(
-    r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[:?+]?=\s*(.*?)\s*$", re.MULTILINE
+    r"^ *(?:(?:export|override) +)*([A-Za-z_][A-Za-z0-9_]*)\s*(:::=|::=|[:?+!]?=)\s*(.*?)\s*$",
+    re.MULTILINE,
 )
 _MAKE_CONDITIONAL = re.compile(r"^(ifeq|ifneq|ifdef|ifndef|else|endif)\b")
-_UNFOLD = re.compile(r"\\\n[ \t]*")
 _MAKEFILE_LIST = "$(MAKEFILE_LIST)"
 # POSIX bracket classes grep -E accepts and Python's re does not — translated so
 # the widening a user is most likely to write does not turn the check dark.
@@ -4727,42 +4721,90 @@ def _recipe_command(line):
     cmd = line.lstrip("\t ").lstrip("@-+").lstrip()
     if cmd.startswith("#"):
         return ""
-    quote = None
+    quote, escaped, word_start = None, False, True
     for i, ch in enumerate(cmd):
-        if quote:
+        if escaped:
+            escaped = False
+            word_start = False
+        elif ch == "\\" and quote != "'":
+            escaped = True
+        elif quote:
             if ch == quote:
                 quote = None
         elif ch in "'\"":
             quote = ch
-        elif ch == "#" and i > 0 and cmd[i - 1] in " \t":
+            word_start = False
+        elif ch == "#" and word_start:
             return cmd[:i].rstrip()
+        else:
+            word_start = ch.isspace()
     return cmd
 
 
 def _help_recipe(text):
     """The `help` target's recipe as one string (continuations unfolded, blank
     and comment lines skipped as make skips them), or None without a `help:`."""
-    m = _HELP_TARGET.search(text)
-    if not m:
-        return None
-    recipe = []
-    for line in _UNFOLD.sub(" ", text[m.end() :]).split("\n")[1:]:
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        if not line.startswith("\t"):
-            break
-        recipe.append(line.strip())
-    return " ".join(recipe)
+    for rule in make_target_rules(text):
+        if rule.target == "help":
+            return " ".join(rule.recipe)
+    return None
 
 
 def _expand_make_vars(pattern, makefiles):
-    """`$(NAME)` / `${NAME}` replaced from a plain `NAME = value` assignment in
-    any of the makefiles (one level, no functions). Unknown names stay put."""
-    assigned = {}
+    """Expand plain make variables with recursive and immediate assignment
+    semantics. Unknown, conditional, computed and cyclic references stay unresolved."""
+    assigned, immediate, uncertain, overridden = {}, set(), set(), set()
+
+    def expand(value, seen=()):
+        def replace(match):
+            name = match.group(1)
+            if name not in assigned or name in seen or name in uncertain:
+                return match.group(0)
+            if name in immediate:
+                return assigned[name]
+            return expand(assigned[name], seen + (name,))
+
+        return _MAKE_VAR.sub(replace, value)
+
     for _, text in makefiles:
-        for name, value in _MAKE_ASSIGN.findall(text):
-            assigned.setdefault(name, value)
-    return _MAKE_VAR.sub(lambda m: assigned.get(m.group(1), m.group(0)), pattern)
+        depth = 0
+        for _lineno, line in _logical_lines(text, skip_defines=True):
+            if line.startswith("\t"):
+                continue
+            if _CONDITIONAL_OPEN.match(line):
+                depth += 1
+            elif _CONDITIONAL_CLOSE.match(line):
+                depth = max(0, depth - 1)
+            match = _MAKE_ASSIGN.fullmatch(line)
+            if not match:
+                continue
+            name, op, value = match.groups()
+            override = "override" in line[: match.start(1)].split()
+            if name in overridden and not override:
+                continue
+            if depth:
+                uncertain.add(name)
+                continue
+            if override:
+                overridden.add(name)
+            if op in ("!=", ":::="):
+                uncertain.add(name)
+                continue
+            value = _strip_make_comment(value)
+            if op == "?=" and name in assigned:
+                continue
+            if op == "+=":
+                if name in immediate:
+                    value = expand(value)
+                if name in assigned:
+                    value = assigned[name] + " " + value
+            elif op in (":=", "::="):
+                value = expand(value)
+                immediate.add(name)
+            else:
+                immediate.discard(name)
+            assigned[name] = value
+    return expand(pattern)
 
 
 def _compile_grep(pattern, flags, where):
@@ -4823,7 +4865,7 @@ def _help_parity_findings(makefiles):
     greps = [
         (
             m.group("cmd"),
-            m.group("flags").replace("-", ""),
+            re.sub(r"[-\s]", "", m.group("flags")),
             m.group("sq") if m.group("sq") is not None else m.group("dq"),
             m.group("rest"),
         )
@@ -4843,6 +4885,14 @@ def _help_parity_findings(makefiles):
             + "the help recipe's grep -F matches fixed strings, which this check does not model"
         )
         return errs, warns
+    for index, (_cmd, grep_flags, _raw, _rest) in enumerate(greps):
+        allowed = "hHEPi" if index == 0 else "hHvEPi"
+        if any(flag not in allowed for flag in grep_flags):
+            warns.append(
+                unverified + "the help recipe uses grep flags this check does not "
+                "model -- use only -h, -H, -E, -P and -i, plus -v on exclusion greps"
+            )
+            return errs, warns
     if cmd != "egrep" and "E" not in flags and "P" not in flags:
         warns.append(
             unverified + "the help recipe's grep uses basic-regex semantics (no -E), "
@@ -4886,10 +4936,12 @@ def _help_parity_findings(makefiles):
         return errs, warns
     targets = []
     for relpath, text in makefiles:
-        for lineno, line in enumerate(text.split("\n"), 1):
-            m = _ANNOTATED_TARGET.match(line)
-            if m:
-                targets.append((relpath, lineno, line, m.group(1)))
+        lines = dict(_logical_lines(text))
+        targets.extend(
+            (relpath, rule.lineno, lines[rule.lineno], rule.target)
+            for rule in make_target_rules(text)
+            if rule.help is not None
+        )
     try:
         matches = _grep_matches(listed, [t[2] for t in targets], help_in)
         missed = [t for i, t in enumerate(targets) if not matches[i]]
@@ -4969,7 +5021,7 @@ def check_P():
 
 _INLINE_CODE = re.compile(r"(`+)(.+?)\1")
 _MD_LINK = re.compile(
-    r"!?\[[^\]]*\]\(\s*(?:<([^>]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
+    r"!?\[[^\]]*\]\(\s*(?:<([^>]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?\s*\)"
 )
 _URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _ATX_HEADING = re.compile(r"^#{1,6}(?:\s+(.*?))?\s*$")
@@ -5269,16 +5321,13 @@ def _prose_lines(text):
     out = []
     at = 0
     # A span may wrap onto the next line, so spans are read on the paragraph
-    # (code_spans), then cut out of each of its lines; numbering is kept.
+    # (code_spans), then blanked in each of its lines; numbering is kept.
     for _rel, _first, paragraph, _starts in markdown_paragraphs(
         [("", i, line) for i, line in enumerate(lines, 1)]
     ):
         count = paragraph.count("\n") + 1
         joined = "\n".join(lines[at : at + count])
-        gone = set()
-        for start, end, _width in code_spans(joined):
-            gone.update(range(start, end))
-        kept = "".join(c for i, c in enumerate(joined) if i not in gone or c == "\n")
+        kept = blank_code_spans(joined)
         out.extend(kept.split("\n"))
         at += count
     return out
@@ -5574,8 +5623,33 @@ def _markdown_headings(lines, *, skip_frontmatter=True):
     A caller that holds a body, its frontmatter already cut off, passes
     skip_frontmatter=False: a rule (`---`) that opens a body is prose."""
     start = _frontmatter_end(lines) if skip_frontmatter else 0
-    body = lines[start:]
+    body, containers = [], []
+    for line in lines[start:]:
+        stack, column = [], 0
+        # A heading belongs to its container's content column, after every
+        # quote or list marker, rather than to the document's first column.
+        while True:
+            marker = re.match(r"^ {0,3}(> ?|(?:[-*+]|\d{1,9}[.)])[ \t]+)", line)
+            if marker is None:
+                break
+            quote = marker.group(1).startswith(">")
+            column = 0 if quote else column + marker.end()
+            stack.append((quote, column))
+            line = line[marker.end() :]
+        body.append(line)
+        containers.append(stack)
     for i, line in enumerate(body):
+        underline = None
+        if i + 1 < len(body):
+            matched, rest, column = _continued(lines[start + i + 1], containers[i])
+            content, _indent, inside = _block_start(rest, column)
+            # A setext underline must continue its heading's whole container.
+            if (
+                matched == len(containers[i])
+                and inside
+                and _SETEXT_UNDERLINE.fullmatch(content)
+            ):
+                underline = content
         m = _ATX_HEADING_ANY.fullmatch(line)
         if m:
             heading = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", m.group(1) or "")
@@ -5584,10 +5658,9 @@ def _markdown_headings(lines, *, skip_frontmatter=True):
         elif (
             line.strip()
             and not line.lstrip().startswith(("|", "#", "-", "=", ">", "*", "+"))
-            and i + 1 < len(body)
-            and _SETEXT_UNDERLINE.fullmatch(body[i + 1])
+            and underline is not None
         ):
-            depth = 1 if body[i + 1].lstrip().startswith("=") else 2
+            depth = 1 if underline.startswith("=") else 2
             yield start + i + 1, depth, line.strip()
 
 
@@ -5601,7 +5674,11 @@ def _anchors(text):
         n = counts.get(slug, 0)
         counts[slug] = n + 1
         anchors.add(slug if n == 0 else "%s-%d" % (slug, n))
-    for line in lines[_frontmatter_end(lines) :]:
+    # The shared prose scanner must hide HTML blocks. Prefix tag openers for
+    # this anchor-only scan so they cannot open blocks, while comment openers
+    # and fence/container syntax retain their original meaning.
+    anchor_lines = _unfenced_lines(re.sub(r"<(?!!--)", "\x00<", text))
+    for line in anchor_lines[_frontmatter_end(anchor_lines) :]:
         anchors.update(_HTML_ANCHOR.findall(line))
     return anchors
 
@@ -5645,11 +5722,32 @@ def _resolve_link(base, path):
     return "" if resolved == "." else resolved
 
 
-def _link_findings(relpath, text, files, tree):
+def _link_findings(relpath, text, files, tree, anchors_of=None):
     errs = []
     base = posixpath.dirname(relpath)
-    for lineno, line in enumerate(_prose_lines(text), 1):
-        for m in _MD_LINK.finditer(line):
+    if anchors_of is None:
+        cache = {}
+
+        def anchors_of(doc):
+            if doc not in cache:
+                cache[doc] = _anchors(files[doc])
+            return cache[doc]
+
+    for _path, first, paragraph, _starts in markdown_paragraphs(
+        [(relpath, i, line) for i, line in enumerate(_prose_lines(text), 1)]
+    ):
+        parsed = list(_MD_LINK.finditer(paragraph))
+        for candidate in re.finditer(r"!?\[[^\]]*\]\(", paragraph):
+            if any(m.start() <= candidate.start() < m.end() for m in parsed):
+                continue
+            lineno = first + paragraph.count("\n", 0, candidate.start())
+            errs.append(
+                "%s:%d: cannot parse link target -- use a balanced destination "
+                "with non-nested parenthesis pairs or an angle-bracket destination"
+                % (relpath, lineno)
+            )
+        for m in parsed:
+            lineno = first + paragraph.count("\n", 0, m.start())
             target = m.group(1) if m.group(1) is not None else m.group(2)
             if _URL_SCHEME.match(target):
                 continue
@@ -5671,8 +5769,8 @@ def _link_findings(relpath, text, files, tree):
                     )
                     continue
             if fragment and doc.endswith(".md") and doc in files:
-                anchors = _anchors(files[doc])
-                if fragment not in anchors:
+                anchors = anchors_of(doc)
+                if unquote(fragment) not in anchors:
                     shown = sorted(anchors)
                     listed = ", ".join(shown[:8]) + (", ..." if len(shown) > 8 else "")
                     errs.append(
@@ -5755,6 +5853,12 @@ def _crossref_findings(files, tree, scan=None):
     generation tests' business); citations from every citing suffix."""
     errs = []
     cache = {}
+    anchor_cache = {}
+
+    def anchors_of(doc):
+        if doc not in anchor_cache:
+            anchor_cache[doc] = _anchors(files[doc])
+        return anchor_cache[doc]
 
     def sections_of(doc):
         if doc not in cache:
@@ -5770,7 +5874,7 @@ def _crossref_findings(files, tree, scan=None):
         text = files[relpath]
         name = posixpath.basename(relpath)
         if name.endswith(".md"):
-            errs.extend(_link_findings(relpath, text, files, tree))
+            errs.extend(_link_findings(relpath, text, files, tree, anchors_of))
         if name in _CITING_NAMES or name.endswith(_CITING_SUFFIXES):
             errs.extend(_citation_findings(relpath, text, files, tree, sections_of))
     return errs
@@ -5910,10 +6014,6 @@ _CHECK_ALL = "check-all"
 _GATE_TIERS = ("error", "error*", "report")
 _BACKTICKED = re.compile(r"`([^`]+)`")
 _PY_SCRIPT = re.compile(r"(?<![\w./-])([\w./-]+\.py)\b")
-_MAKE_RULE = re.compile(r"^([^\s:#=$]+)\s*:(?!=)([^#\n]*?)\s*(?:##.*)?$")
-_MAKE_RECURSION = re.compile(
-    r"\$[({]MAKE[)}]\s+(?:-\S+\s+)*([A-Za-z0-9_][A-Za-z0-9_.-]*)"
-)
 _TABLE_RULE = re.compile(r"^\|\s*:?-+")
 _HOOK_ID = re.compile(r"^\s*-\s*id:\s*(\S+)", re.MULTILINE)
 
@@ -5943,39 +6043,23 @@ def _make_rules(text):
     """{target: ([prerequisites], [recipe commands])} as make would read it:
     `\\`-continuations unfolded, blank and comment lines skipped, conditional
     directives transparent, `$(MAKE) target` in a recipe counted as an edge,
-    `$(...)` prerequisites and the dotted special targets dropped. Recipe
+    variable-bearing prerequisites and the dotted special targets dropped. Recipe
     lines are kept as the shell sees them (see _recipe_command)."""
-    rules, current = {}, None
-    for line in _UNFOLD.sub(" ", text).split("\n"):
-        if line.startswith("\t"):
-            if current is not None:
-                cmd = _recipe_command(line)
-                if cmd:
-                    rules[current][1].append(cmd)
-                    rules[current][0].extend(_MAKE_RECURSION.findall(cmd))
-            continue
-        if (
-            not line.strip()
-            or line.lstrip().startswith("#")
-            or _MAKE_CONDITIONAL.match(line)
-        ):
-            continue
-        m = _MAKE_RULE.fullmatch(line)
-        if not m or re.fullmatch(r"\.[A-Z_]+", m.group(1)):
-            current = None
-            continue
-        current = m.group(1)
-        prereqs = [x for x in m.group(2).split() if not x.startswith("$")]
-        rules.setdefault(current, ([], []))[0].extend(prereqs)
+    rules = {}
+    for rule in make_target_rules(text):
+        prereqs, recipe = rules.setdefault(rule.target, ([], []))
+        prereqs.extend(rule.prereqs)
+        prereqs.extend(rule.recursions)
+        recipe.extend(rule.recipe)
     return rules
 
 
 def _scripts_reachable_from(rules, target, unresolved=None):
-    """Every `*.py` path a recipe command mentions, over `target`, its
+    """Every `*.py` path a recipe command runs or an opaque command names, over `target`, its
     prerequisites and every goal of a `$(MAKE)` call in its recipe,
     transitively (a missing prerequisite is make's error, not this check's).
-    A recipe can hold the goals a gate runs (`make verify` runs its goals
-    through a driver's `$(MAKE)` line), so following prerequisites alone would
+    A recipe can hold the goals a gate runs (`make verify` hands its goals to
+    a driver as `-- $(MAKE) a b`), so following prerequisites alone would
     shrink the set. A call this cannot follow is appended to *unresolved*
     when the caller passes a list."""
     seen, stack, scripts = set(), [target], set()
@@ -5987,7 +6071,41 @@ def _scripts_reachable_from(rules, target, unresolved=None):
         prereqs, recipe = rules[t]
         stack.extend(prereqs)
         for cmd in recipe:
-            scripts.update(_PY_SCRIPT.findall(cmd))
+            commands, complete = _recipe_commands(cmd)
+            if not complete:
+                scripts.update(_PY_SCRIPT.findall(cmd))
+            for words in commands:
+                program = words[0]
+                if _PY_SCRIPT.fullmatch(program):
+                    scripts.add(program)
+                    if len(words) > 1:
+                        scripts.update(_PY_SCRIPT.findall(cmd))
+                elif re.fullmatch(
+                    r"(?:.*/)?python[0-9.]*|\$[({][A-Za-z_][A-Za-z0-9_]*[)}]",
+                    program,
+                ):
+                    args = words[1:]
+                    while args and args[0] in (
+                        "-B",
+                        "-E",
+                        "-I",
+                        "-O",
+                        "-OO",
+                        "-s",
+                        "-S",
+                        "-u",
+                        "-v",
+                        "-q",
+                    ):
+                        args = args[1:]
+                    if len(args) == 1 and _PY_SCRIPT.fullmatch(args[0]):
+                        scripts.add(args[0])
+                    elif args:
+                        # Modules and extra arguments may drive another script;
+                        # their named paths retain the catalogue's lower bound.
+                        scripts.update(_PY_SCRIPT.findall(cmd))
+                elif program not in _RUNS_NO_ARGUMENT:
+                    scripts.update(_PY_SCRIPT.findall(cmd))
             goals, cannot = _recursions(cmd)
             stack.extend(goals)
             if unresolved is not None:
@@ -7278,7 +7396,7 @@ _GUARD_DEFINE = re.compile(r"^\s*(?:(?:override|export)\s+)*define\s+WRITE_GUARD
 _GUARD_UNDEFINE = re.compile(
     r"^\s*(?:override\s+)?undefine\s+(?:[^#]*\s)?WRITE_GUARD\b"
 )
-_DEFINE_OPEN = re.compile(r"^\s*(?:(?:override|export)\s+)*define\b")
+_DEFINE_OPEN = re.compile(r"^\s*(?:(?:override|export)\s+)*define(?=\s|$)")
 _ENDEF = re.compile(r"^\s*endef\b")
 _CONDITIONAL = re.compile(r"^\s*(?:ifeq|ifneq|ifdef|ifndef|else|endif)\b")
 _GUARD_EXIT = re.compile(r"\bexit\s+1\b")
@@ -7309,7 +7427,9 @@ _GUARD_IGNORE_CLAUSE = "$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error 
 # without touching MAKEFLAGS (measured: the write ran, rc 0), so the clause above
 # cannot see it and check_W refuses the rule itself.
 _IGNORE_TARGET = ".IGNORE"
-_RECURSE = re.compile(r"\$[({]MAKE[)}]")
+_RECURSE = re.compile(
+    r"\$[({]MAKE[)}]|\$MAKE\b|(?<![\w./-])(?:[\w./-]+/)?g?make(?![\w./-])"
+)
 # make flags that consume the next word, and those that point make somewhere
 # this check cannot follow (another directory or another makefile).
 _FLAGS_WITH_ARG = ("-I", "-o", "-W", "--include-dir", "--old-file", "--what-if")
@@ -7417,45 +7537,296 @@ def _make_words(text):
     return words
 
 
-def _recursions(cmd):
-    """([targets], [unresolved]) for every `$(MAKE)` call in one recipe command.
+def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
+    """Return shell command argv lists and whether every part was understood.
 
-    A flag or NAME=VALUE is skipped; a call that changes directory or makefile,
-    or names its goal through a variable, is unresolved -- this check cannot see
-    what it runs, so it says so rather than assume nothing."""
+    Make references stay whole while shell substitutions and command-string
+    wrappers contribute their own commands. Unsupported syntax retains an
+    incomplete verdict so each caller can apply its conservative fallback.
+    """
+    commands = []  # type: List[List[str]]
+    complete = True
+    make_variables = {}  # type: Dict[str, str]
+
+    def make_reference(match: Any) -> str:
+        key = "KEELMAKEVARIABLE%dTOKEN" % len(make_variables)
+        while key in line:
+            key += "X"
+        make_variables[key] = match.group(0)
+        return key
+
+    def parse(source: str, depth: int = 0) -> None:
+        nonlocal complete
+        if depth > 64:
+            complete = False
+            return
+        source = source.lstrip("\t ").lstrip("@-+").lstrip()
+        masked = []  # type: List[str]
+        substitutions = {}  # type: Dict[str, str]
+        quote = None  # type: Optional[str]
+        i, word_start = 0, True
+
+        def protect(value: str) -> str:
+            key = "KEELRECIPEWORD%dTOKEN" % len(substitutions)
+            while key in source:
+                key += "X"
+            substitutions[key] = value
+            return key
+
+        while i < len(source):
+            ch = source[i]
+            if ch == "\\" and quote != "'":
+                masked.append(protect(""))
+                masked.append(source[i : i + 2])
+                i += 2
+                word_start = False
+                continue
+            if ch == "#" and quote is None and word_start:
+                end = source.find("\n", i)
+                i = len(source) if end < 0 else end
+                continue
+            opening = source[i : i + 2]
+            make_shell = re.match(r"\$\(shell\s+", source[i:])
+            if (
+                opening == "${"
+                or (quote != "'" and (opening == "$(" or ch == "`"))
+                or make_shell
+            ):
+                tick = ch == "`"
+                start = i + (1 if tick else 2)
+                end, level = start, 1
+                inner_quote = None  # type: Optional[str]
+                closer = "`" if tick else ("}" if opening == "${" else ")")
+                while end < len(source) and level:
+                    char = source[end]
+                    if char == "\\":
+                        end += 2
+                        continue
+                    if tick:
+                        level -= char == "`"
+                    elif char == inner_quote:
+                        inner_quote = None
+                    elif char in "'\"" and inner_quote is None:
+                        inner_quote = char
+                    elif inner_quote is None:
+                        level += (char == opening[1]) - (char == closer)
+                    end += 1
+                if level:
+                    complete = False
+                    masked.append(source[i:])
+                    break
+                value = source[i:end]
+                if opening != "${":
+                    body = source[start : end - 1]
+                    parse(
+                        body[make_shell.end() - 2 :] if make_shell else body, depth + 1
+                    )
+                    value = "KEELSUBSTITUTION"
+                masked.append(protect(value))
+                i = end
+                word_start = False
+                continue
+            if ch == quote:
+                quote = None
+            elif ch in "'\"" and quote is None:
+                quote = ch
+                # shlex removes quotes and escapes. A protected empty prefix
+                # keeps quoted punctuation and reserved words from splitting.
+                masked.append(ch + protect(""))
+                i += 1
+                word_start = False
+                continue
+            masked.append(";" if ch == "\n" and quote is None else ch)
+            word_start = quote is None and (ch.isspace() or ch in ";&|(){}")
+            i += 1
+        lexer = shlex.shlex("".join(masked), posix=True, punctuation_chars=";&|(){}!<>")
+        lexer.commenters = ""
+        lexer.whitespace_split = True
+        try:
+            tokens = list(lexer)
+        except ValueError:  # noqa: DROP001 -- unbalanced shell text marks the recipe incomplete, which its caller reports as unresolved
+            complete = False
+            return
+        words = []  # type: List[str]
+        segments = []  # type: List[List[str]]
+        redirect = False
+        for token in tokens + [";"]:
+            if re.fullmatch(r"[<>]+&?|&>", token):
+                if words and words[-1].isdigit():
+                    words.pop()
+                redirect = True
+                continue
+            if redirect:
+                if re.fullmatch(r"[;&|(){}!]+", token):
+                    complete = False
+                redirect = False
+                continue
+            if re.fullmatch(r"[;&|(){}!]+", token) or (
+                not words
+                and token
+                in (
+                    "if",
+                    "then",
+                    "else",
+                    "elif",
+                    "do",
+                    "while",
+                    "until",
+                )
+            ):
+                if words:
+                    segments.append(words)
+                words = []
+            else:
+                for key, value in substitutions.items():
+                    token = token.replace(key, value)
+                words.append(token)
+        if redirect:
+            complete = False
+        for words in segments:
+            while words:
+                if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+                    words = words[1:]
+                    continue
+                program = posixpath.basename(words[0])
+                if program in ("type", "which"):
+                    words = []
+                    break
+                if program not in ("env", "exec", "time", "nice", "nohup", "command"):
+                    break
+                words = words[1:]
+                while words and words[0].startswith("-"):
+                    option, words = words[0], words[1:]
+                    if option == "--":
+                        break
+                    if program == "command" and re.fullmatch(r"-[pvV]+", option):
+                        if "v" in option or "V" in option:
+                            words = []
+                            break
+                    elif program == "env" and option.startswith(
+                        ("-C", "--chdir", "-S", "--split-string")
+                    ):
+                        complete = False
+                        if (
+                            option in ("-C", "--chdir", "-S", "--split-string")
+                            and words
+                        ):
+                            value, words = words[0], words[1:]
+                        else:
+                            value = (
+                                option.split("=", 1)[-1]
+                                if option.startswith("--")
+                                else option[2:]
+                            )
+                        if option.startswith(("-S", "--split-string")):
+                            parse(value, depth + 1)
+                    elif (program == "env" and option in ("-u", "--unset")) or (
+                        program == "nice" and option in ("-n", "--adjustment")
+                    ):
+                        if words:
+                            words = words[1:]
+                        else:
+                            complete = False
+                    elif option not in ("-i", "--ignore-environment", "-p"):
+                        complete = False
+            if not words:
+                continue
+            program = posixpath.basename(words[0])
+            shell_c = next(
+                (
+                    n + 1
+                    for n, word in enumerate(words)
+                    if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word)
+                ),
+                None,
+            )
+            if program in ("bash", "sh", "dash", "ksh", "zsh") and shell_c is not None:
+                at = shell_c
+                if at < len(words):
+                    parse(words[at], depth + 1)
+                else:
+                    complete = False
+            elif program == "eval":
+                parse(" ".join(words[1:]), depth + 1)
+            else:
+                commands.append(words)
+
+    # Protect make's variable references before unescaping dollars, so a
+    # shell substitution such as $$(make) still runs its default goal.
+    source = re.sub(
+        r"\$\$|\$[({][A-Za-z_][A-Za-z0-9_]*[)}]",
+        lambda m: "$" if m.group(0) == "$$" else make_reference(m),
+        line,
+    )
+    parse(source)
+    for words in commands:
+        for i, word in enumerate(words):
+            for key, value in make_variables.items():
+                word = word.replace(key, value)
+            words[i] = word
+    return commands, complete
+
+
+# Commands that print or test their arguments and never run one of them.
+_RUNS_NO_ARGUMENT = frozenset(("echo", "printf", "test", "[", ":", "true", "false"))
+_MAKE_VARIABLE_WORD = re.compile(r"\$\(MAKE\)|\$\{MAKE\}|\$MAKE")
+_MAKE_PROGRAM = re.compile(r"make|gmake|.*/make")
+
+
+def _make_call(words):
+    """The make command *words* runs, from its program word on, or None.
+
+    make is the program itself, or an argument a driver runs: the make
+    variable anywhere, or a make program right after `--`. A command that only
+    prints its arguments runs none of them."""
+    for i, word in enumerate(words):
+        if _MAKE_VARIABLE_WORD.fullmatch(word) or (
+            _MAKE_PROGRAM.fullmatch(word) and (i == 0 or words[i - 1] == "--")
+        ):
+            return words[i:]
+        if i == 0 and word in _RUNS_NO_ARGUMENT:
+            return None
+    return None
+
+
+def _recursions(cmd):
+    """Return goals and unresolved calls from the make commands *cmd* runs,
+    itself or through a driver."""
+    commands, complete = _recipe_commands(cmd)
     targets, unresolved = [], []
-    for m in _RECURSE.finditer(cmd):
-        call = _SHELL_STOP.split(cmd[m.end() :], 1)[0]
-        goals, skip_next, elsewhere = [], False, False
-        for word in _make_words(call):
-            word = word.strip("'\"")
-            if "$(" not in word and "${" not in word:
-                word = word.rstrip(")")
-            if not word or word.isdigit():
-                continue  # a `-j 4` count, or a subshell's closing parenthesis
+    if not complete and _RECURSE.search(cmd.replace("$$", "$")):
+        return [], [cmd.strip()]
+    elsewhere = any(words[0] in ("cd", "pushd", "popd") for words in commands)
+    for command in commands:
+        words = _make_call(command)
+        if words is None:
+            continue
+        goals, skip_next, changed = [], False, elsewhere
+        for word in words[1:]:
             if skip_next:
                 skip_next = False
+                continue
+            if not word or word.isdigit():
                 continue
             if word.startswith("-"):
                 flag = word.split("=", 1)[0]
                 if flag in _FLAGS_ELSEWHERE or (
                     word[:2] in ("-C", "-f") and not word.startswith("--")
                 ):
-                    elsewhere = True
-                    break
+                    changed = True
                 if flag in _FLAGS_WITH_ARG and "=" not in word:
                     skip_next = True
                 continue
             if "=" in word.split("$", 1)[0]:
                 continue
             goals.append(word)
-        if elsewhere:
-            unresolved.append((m.group(0) + call).strip())
-            continue
-        if not goals:
-            unresolved.append("%s (its default goal)" % m.group(0))
-        for goal in goals:
-            (unresolved if goal.startswith("$") else targets).append(goal)
+        if changed:
+            unresolved.append(" ".join(words))
+        elif not goals:
+            unresolved.append("%s (its default goal)" % words[0])
+        else:
+            for goal in goals:
+                (unresolved if "$" in goal else targets).append(goal)
     return targets, unresolved
 
 
@@ -7464,9 +7835,9 @@ def _recursions(cmd):
 _RECIPEPREFIX_ASSIGN = re.compile(r"\.RECIPEPREFIX\s*(?:::?|[?+!])?=")
 
 
-def _rule_stop(body):
-    """Index of the first `;` or `#` that ends a rule line's prerequisites, or
-    None: a `;` opens the inline recipe, a `#` opens a make comment.
+def _rule_stop(body, stops=";#"):
+    """Index of the first unescaped delimiter in stops outside make references,
+    or None. By default, `;` opens a recipe and `#` opens a make comment.
 
     One scan answers both, as make's own does. It skips a `$(...)` or `${...}`
     reference, counting only that reference's own kind of bracket, and a
@@ -7485,7 +7856,7 @@ def _rule_stop(body):
                 index += 1
             escaped = False
             continue
-        if ch in ";#" and not escaped:
+        if ch in stops and not escaped:
             return index
         escaped = ch == "\\" and not escaped
         index += 1
@@ -7508,8 +7879,8 @@ def make_target_rules(text, specials=None, unmodelled=None):
     where a recipe starts), kind "inline" for any rule whose recipe
     follows a `;` on the rule line with non-whitespace text after it (name is
     its first target). An empty inline recipe contributes no prerequisites."""
-    rules, current, define_depth = [], [], 0
-    for first, line in _logical_lines(text):
+    rules, current = [], []
+    for first, line in _logical_lines(text, skip_defines=True):
         start = first - 1
         stripped = line.strip()
         if (
@@ -7518,12 +7889,6 @@ def make_target_rules(text, specials=None, unmodelled=None):
             and _RECIPEPREFIX_ASSIGN.search(_strip_make_comment(line))
         ):
             unmodelled.append((start + 1, "recipeprefix", ""))
-        if define_depth:
-            if re.match(r"^\s*(?:override\s+|export\s+)?define\b", line):
-                define_depth += 1
-            elif re.match(r"^\s*endef\b", line):
-                define_depth -= 1
-            continue
         if line.startswith("\t"):
             if not current:
                 continue
@@ -7545,14 +7910,14 @@ def make_target_rules(text, specials=None, unmodelled=None):
             or _MAKE_CONDITIONAL.match(stripped)
         ):
             continue
-        if re.match(r"^\s*(?:override\s+|export\s+)?define\b", line):
-            define_depth, current = 1, []
+        if _MAKE_ASSIGN.fullmatch(line):
+            current = []
             continue
-        m = _RULE_HEAD.fullmatch(line)
+        m = _RULE_HEAD.fullmatch(line) if _rule_stop(line, ":#") is not None else None
         if not m:
             current = []
             continue
-        names, rest = _make_words(m.group(1)), m.group(3)
+        names, rest = _make_words(m.group(1).rstrip("& ")), m.group(3)
         stop = _rule_stop(rest)
         inline_at = stop if stop is not None and rest[stop] == ";" else None
         # After the `;` a hash belongs to the shell recipe, yet a `## ` there is
@@ -7581,12 +7946,12 @@ def make_target_rules(text, specials=None, unmodelled=None):
         for word in _make_words(body):
             if word == "|":
                 continue
-            (unresolved if word.startswith("$") else prereqs).append(word)
+            (unresolved if "$" in word else prereqs).append(word)
         current = []
         for name in names:
             if _SPECIAL_TARGET.fullmatch(name) and specials is not None:
                 specials.append((name, start + 1))
-            if name.startswith("$") or _SPECIAL_TARGET.fullmatch(name):
+            if "$" in name or _SPECIAL_TARGET.fullmatch(name):
                 continue
             rec = {
                 "target": name,
@@ -8038,12 +8403,21 @@ def _closed_make_errors(makefiles, exemptions=None):
                     "%s:%d: cannot judge $(eval) in `%s` -- remove dynamic make rules"
                     % (path, lineno, head.strip())
                 )
+        for lineno, line in _logical_lines(text, skip_defines=True):
             if line.startswith("\t"):
                 continue
-            rule = _RULE_HEAD.fullmatch(head)
+            head = _strip_make_comment(line)
+            if _MAKE_ASSIGN.fullmatch(head):
+                continue
+            rule = (
+                _RULE_HEAD.fullmatch(head)
+                if _rule_stop(head, ":#") is not None
+                else None
+            )
             if rule is None:
                 continue
             names, colon, body = rule.groups()
+            names = names.rstrip("& ")
             stop = _rule_stop(body)
             body = body if stop is None else body[:stop]
             if colon == "::":
@@ -8224,9 +8598,9 @@ _CONDITIONAL_OPEN = re.compile(r"^\s*(?:ifeq|ifneq|ifdef|ifndef)\b")
 _CONDITIONAL_CLOSE = re.compile(r"^\s*endif\b")
 
 
-def _logical_lines(text):
+def _logical_lines(text, *, skip_defines=False):
     """[(first line number, text)]: each line with its backslash continuations
-    joined, as make reads it."""
+    joined, as make reads it. skip_defines omits nested definition bodies."""
     out, buf, start = [], None, 0
     for n, raw in enumerate(text.split("\n"), 1):
         raw = raw.rstrip("\r")
@@ -8234,13 +8608,28 @@ def _logical_lines(text):
             buf, start = raw, n
         else:
             buf += raw.lstrip(" \t")
-        if buf.endswith("\\"):
+        if (len(buf) - len(buf.rstrip("\\"))) % 2:
             buf = buf[:-1].rstrip(" \t") + " "
             continue
         out.append((start, buf))
         buf = None
     if buf is not None:
         out.append((start, buf))
+    if skip_defines:
+        visible, depth = [], 0
+        for first, line in out:
+            if not line.startswith("\t") and _DEFINE_OPEN.match(line):
+                depth += 1
+                if depth == 1:
+                    # Preserve a non-rule boundary so recipes cannot attach
+                    # through a definition to the preceding target.
+                    visible.append((first, "define"))
+            elif depth:
+                if not line.startswith("\t") and _ENDEF.match(line):
+                    depth -= 1
+            else:
+                visible.append((first, line))
+        return visible
     return out
 
 
