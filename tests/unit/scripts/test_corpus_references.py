@@ -168,3 +168,63 @@ def test_reference_edges_survive_the_deterministic_projection(repo):
     assert _edges(guide, "citation"), (
         "authored edges are part of what staleness compares"
     )
+
+
+@pytest.mark.parametrize("heading", ["##", "###"])
+def test_links_in_section_headings_are_references(repo, heading):
+    path = repo / "docs" / "guide.md"
+    path.write_text(
+        _fm("guide", "Guide") + heading + " [Scripts](../scripts/)\nText.\n"
+    )
+    section = next(
+        n
+        for n in _nodes(repo).values()
+        if n["kind"] == "section" and n["path"] == "docs/guide.md"
+    )
+    assert ("scripts-readme", "../scripts/") in _edges(section, "link")
+
+
+@pytest.mark.parametrize(
+    ("title", "body", "kind", "via"),
+    [
+        ("~~~ notation", "[o](other.md)", "link", "other.md"),
+        ("<details> blocks", "[o](other.md)", "link", "other.md"),
+        ("A `tick", "see `other.md`", "mention", "other.md"),
+    ],
+)
+def test_heading_markup_cannot_hide_body_references(repo, title, body, kind, via):
+    (repo / "other.md").write_text(_fm("other", "Other"))
+    (repo / "guide.md").write_text(
+        _fm("guide", "Guide") + "## " + title + "\n" + body + "\n"
+    )
+    section = next(
+        n
+        for n in _nodes(repo).values()
+        if n["kind"] == "section" and n["path"] == "guide.md"
+    )
+    assert ("other", via) in _edges(section, kind)
+
+
+def test_directory_link_to_repository_root_is_not_a_self_reference(repo):
+    (repo / "README.md").write_text(_fm("root", "Root"))
+    (repo / "docs" / "guide.md").write_text(_fm("guide", "Guide") + "[root](../)\n")
+    assert ("root", "../") in _edges(_nodes(repo)["guide"], "link")
+
+
+@pytest.mark.parametrize("directory", [False, True])
+@pytest.mark.parametrize("fragment", ["café", "caf%C3%A9"])
+def test_fragments_resolve_on_files_and_directory_readmes(repo, directory, fragment):
+    (repo / "docs" / "README.md").write_text(_fm("docs", "Docs") + "## Café\nText.\n")
+    target = "docs/" if directory else "docs/README.md"
+    link = target + "#" + fragment
+    (repo / "README.md").write_text(_fm("root", "Root") + "[section](" + link + ")\n")
+    assert ("docs#caf", link) in _edges(_nodes(repo)["root"], "link")
+
+
+@pytest.mark.parametrize("fragment", ["café", "caf%C3%A9"])
+def test_a_repeated_heading_resolves_to_its_first_section(repo, fragment):
+    body = "## Café\nFirst.\n\n## Café\nSecond.\n"
+    (repo / "docs" / "README.md").write_text(_fm("docs", "Docs") + body)
+    link = "docs/README.md#" + fragment
+    (repo / "README.md").write_text(_fm("root", "Root") + "[section](" + link + ")\n")
+    assert ("docs#caf", link) in _edges(_nodes(repo)["root"], "link")

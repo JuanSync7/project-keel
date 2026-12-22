@@ -102,8 +102,11 @@ def build_action_server(
         _validate_arguments(args, _REBUILD_SCHEMA)
         out = args.get("out", "wiki/INDEX.md")
         execute = args.get("execute", False)
+        dest = _safe_out(tree, out)
         # Always compute the would-be index (read-only, no write) for a byte count.
-        rc, content, err = _run_doer(tree, ["--out", "-"], limits)
+        rc, content, err = _run_doer(
+            tree, ["--out", "-", "--link-base", os.path.dirname(dest)], limits
+        )
         if rc != 0:
             raise RuntimeError("rebuild_index failed: %s" % err.strip())
         n_bytes = len(content.encode("utf-8"))
@@ -114,7 +117,6 @@ def build_action_server(
                 "bytes": n_bytes,
                 "preview": content[:200],
             }
-        dest = _safe_out(tree, out)  # refuse escapes before writing
         # the doer does the write
         rc, _, err = _run_doer(tree, ["--out", dest], limits)
         if rc != 0:

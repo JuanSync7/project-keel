@@ -124,11 +124,15 @@ def _slug(text: str) -> str:
 
 
 def _path_id(rel: str) -> str:
-    """Path-derived id that PRESERVES separators, so distinct paths never collide
-    (e.g. 'a/b.md' -> 'a/b-md' vs 'a-b.md' -> 'a-b-md'). _slug alone is not
-    injective because it maps '/', '-' and '.' all to '-'."""
+    """Path-derived id preserving separators and underscores. Other punctuation
+    can still collide; main refuses duplicate ids before publishing."""
     parts = [p for p in rel.replace("\\", "/").split("/") if p]
-    return "/".join(_slug(p) for p in parts) or "node"
+    return (
+        "/".join(
+            re.sub(r"[^a-z0-9_]+", "-", p.lower()).strip("-") or "node" for p in parts
+        )
+        or "node"
+    )
 
 
 def _rel(path: str, root: str) -> str:
@@ -256,7 +260,7 @@ def _first_sentence(text: str) -> str:
     text = " ".join(text.split())
     if not text:
         return ""
-    m = re.search(r"(.+?[.!?])(\s|$)", text)
+    m = re.match(r"(.+?[.!?])(\s|$)", text)
     return (m.group(1) if m else text)[:240]
 
 
@@ -283,7 +287,7 @@ def _raw_references(text: str, rel: str) -> list:
             doc = _resolve_link(base, unquote(path)) if path else rel
             if doc is None:
                 continue
-            refs.append(("link", target, (doc or rel, fragment)))
+            refs.append(("link", target, (doc, unquote(fragment))))
     refs.extend(
         (
             "citation",
@@ -318,13 +322,16 @@ def _attach_reference_edges(nodes: list, refs: list) -> None:
             by_path[n["path"]] = n["node_id"]
         elif n["kind"] == "section":
             by_anchor[(n["path"], n["anchor"])] = n["node_id"]
-            by_rendered[(n["path"], _heading_slug(n["title"]))] = n["node_id"]
+            # A renderer gives the bare slug to the first of repeated headings.
+            by_rendered.setdefault((n["path"], _heading_slug(n["title"])), n["node_id"])
             m = _NUMBERED_TITLE.match(n["title"])
             if m:
                 numbered.setdefault((n["path"], int(m.group(1))), n["node_id"])
 
     def node_at(path):
-        return by_path.get(path) or by_path.get(path + "/README.md")
+        return by_path.get(path) or by_path.get(
+            (path + "/" if path else "") + "README.md"
+        )
 
     edges = {}
     for source_id, kind, via, spec in refs:
@@ -333,6 +340,8 @@ def _attach_reference_edges(nodes: list, refs: list) -> None:
             doc, fragment = spec
             target = node_at(doc)
             if target and fragment:
+                if doc not in by_path:
+                    doc = (doc + "/" if doc else "") + "README.md"
                 target = (
                     by_anchor.get((doc, fragment))
                     or by_rendered.get((doc, fragment))
@@ -419,24 +428,45 @@ def _doc_and_sections(
     _sections(body, doc_id, rel, doc_res, visibility, nodes, refs, default)
 
 
+def _mask_owner_markers(body: str) -> str:
+    """*body* with the delimiters of each visible owner marker blanked.
+
+    Owner comments are declarations here, while other HTML comments stay
+    hidden. Blanking the delimiters lets the shared scanner judge fences
+    without erasing a real marker; line numbering stays intact. A marker that
+    already stands in a comment or a fence is left alone, because its closing
+    delimiter is the one that ends the comment around it."""
+    masked = body
+    for match in _SECTION_OWNER_RE.finditer(body):
+        start, end = match.span()
+        if _unfenced_lines(masked[:start] + "owner")[-1].endswith("owner"):
+            shown = match.group().replace("<", " ").replace(">", " ")
+            masked = masked[:start] + shown + masked[end:]
+    return masked
+
+
 def _sections(body, doc_id, rel, doc_res, doc_visibility, nodes, refs, default):
     lines = body.splitlines()
+    visible = _unfenced_lines(_mask_owner_markers(body))
     blocks = []
     cur = None
     preamble = []  # the doc's own prose before its first section
     for i, line in enumerate(lines):
-        m = _HEADING_RE.fullmatch(line)
+        prose = visible[i]
+        m = _HEADING_RE.fullmatch(prose)
         if m:
             if cur:
                 blocks.append(cur)
             cur = {
                 "level": len(m.group(1)),
-                "title": m.group(2),
+                "title": line[len(m.group(1)) :].strip(),
                 "lineno": i + 1,
                 "body": [],
+                "markers": [],
             }
         elif cur is not None:
             cur["body"].append(line)
+            cur["markers"].append(line if prose.strip() else "")
         else:
             preamble.append(line)
     if cur:
@@ -445,29 +475,36 @@ def _sections(body, doc_id, rel, doc_res, doc_visibility, nodes, refs, default):
         refs.append((doc_id, kind, via, spec))
 
     last_h2 = None
-    seen_anchors = {}
+    last_h2_res = doc_res
+    seen_anchors = set()
     for b in blocks:
         base = _slug(b["title"])
-        # disambiguate repeated heading slugs within one doc (Setup, setup-2, ...)
-        n = seen_anchors.get(base, 0) + 1
-        seen_anchors[base] = n
-        anchor = base if n == 1 else "%s-%d" % (base, n)
+        # A suffix can itself be another heading's base slug.
+        anchor = base
+        n = 1
+        while anchor in seen_anchors:
+            n += 1
+            anchor = "%s-%d" % (base, n)
+        seen_anchors.add(anchor)
         sec_id = "%s#%s" % (doc_id, anchor)
         btext = "\n".join(b["body"])
-        marker = _SECTION_OWNER_RE.search("\n".join(b["body"][:3]))
+        marker = _SECTION_OWNER_RE.search("\n".join(b["markers"][:3]))
         owner, osrc, oorigin = _resolve_owner(
             marker.group(1) if marker else None,
             "marker",
             "%s#%s" % (rel, anchor),
-            doc_res,
+            last_h2_res if b["level"] == 3 else doc_res,
             default,
         )
         parent = doc_id if b["level"] == 2 else (last_h2 or doc_id)
         if b["level"] == 2:
             last_h2 = sec_id
+            last_h2_res = owner, osrc, oorigin
         summ = _first_sentence(btext)
-        for kind, via, spec in _raw_references(btext, rel):
-            refs.append((sec_id, kind, via, spec))
+        # A heading cannot open a body fence, HTML block or multiline code span.
+        for source in ("#" * b["level"] + " " + b["title"], btext):
+            for kind, via, spec in _raw_references(source, rel):
+                refs.append((sec_id, kind, via, spec))
         nodes.append(
             {
                 "node_id": sec_id,
@@ -798,10 +835,16 @@ def main(argv=None) -> int:
         )
     dups = _duplicate_ids(corpus["nodes"])
     if dups:  # node_id is the corpus primary key — fail loudly, never silently collapse
+        sources = {}
+        for node in corpus["nodes"]:
+            if node["node_id"] in dups:
+                sources.setdefault(node["node_id"], set()).add(node["path"])
         return report(
             ExitCode.FAILED,
             "build_corpus: two nodes share a node_id, the corpus's primary key",
-            ", ".join(dups),
+            ", ".join(
+                "%s (%s)" % (nid, ", ".join(sorted(sources[nid]))) for nid in dups
+            ),
             "give each its own id, then build again; nothing was written",
         )
     out = args.out if os.path.isabs(args.out) else os.path.join(args.root, args.out)

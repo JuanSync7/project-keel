@@ -38,8 +38,10 @@ def _title_of(md_path: str) -> str:
     return os.path.relpath(md_path, ROOT)
 
 
-def build_index(root: str) -> str:
-    """Markdown index of every README.md under `root`. Pure + idempotent."""
+def build_index(root: str, output_dir: str | None = None) -> str:
+    """Index READMEs under `root`, linking from `output_dir` or the root for stdout."""
+    root = os.path.realpath(root)
+    output_dir = os.path.realpath(output_dir) if output_dir is not None else root
     rows = []
     # The trees the checkout declares left out hold no document of this project.
     left_out = changed_cache.left_out_trees(root).dirs
@@ -59,7 +61,7 @@ def build_index(root: str) -> str:
                 "- [%s](%s) — %s"
                 % (
                     os.path.relpath(dirpath, root) or ".",
-                    os.path.relpath(p, root),
+                    os.path.relpath(p, output_dir),
                     _title_of(p),
                 )
             )
@@ -71,6 +73,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
     ap.add_argument("--root", default=ROOT, help="tree to index (default: repo root)")
     ap.add_argument("--out", default="-", help="output file, or '-' for stdout")
+    ap.add_argument(
+        "--link-base",
+        default=None,
+        help="folder links are relative to (default: output folder, or root for stdout)",
+    )
     args = ap.parse_args(argv)
     if not os.path.isdir(args.root):
         return report(
@@ -80,7 +87,25 @@ def main(argv: list[str] | None = None) -> int:
             "pass an existing project root",
         )
     try:
-        index = build_index(args.root)
+        out = None
+        if args.out != "-":
+            boundary = (
+                os.path.dirname(args.out) if os.path.isabs(args.out) else args.root
+            )
+            out = confined_entry(boundary, args.out, refuse_link=True)
+        link_base = args.link_base
+        if link_base is not None and not os.path.isabs(link_base):
+            link_base = os.path.join(args.root, link_base)
+        if link_base is None and out is not None:
+            link_base = os.path.dirname(out)
+        index = build_index(args.root, link_base)
+    except PathEscape as exc:
+        return report(
+            ExitCode.USAGE,
+            "rebuild_index: output escapes its root",
+            str(exc),
+            "keep relative --out inside --root or choose an explicit absolute output",
+        )
     except config_loader.ConfigError as exc:
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
@@ -88,21 +113,9 @@ def main(argv: list[str] | None = None) -> int:
             str(exc),
             "correct the config file it names, then run it again",
         )
-    if args.out == "-":
+    if out is None:
         sys.stdout.write(index)
     else:
-        try:
-            boundary = (
-                os.path.dirname(args.out) if os.path.isabs(args.out) else args.root
-            )
-            out = confined_entry(boundary, args.out, refuse_link=True)
-        except PathEscape as exc:
-            return report(
-                ExitCode.USAGE,
-                "rebuild_index: output escapes its root",
-                str(exc),
-                "keep relative --out inside --root or choose an explicit absolute output",
-            )
         write_if_changed(out, index)
         print("wrote %s" % args.out)
     return ExitCode.OK

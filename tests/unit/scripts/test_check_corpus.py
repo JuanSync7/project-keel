@@ -310,3 +310,34 @@ def test_corpus_reader_json_depth_boundary(tmp_path, extra):
     assert cc._load_corpus(str(path)) == (
         (None, "JSON nesting exceeds keel's limit") if extra else (json.loads(text), "")
     )
+
+
+@pytest.mark.parametrize("field", cc.REQUIRED_FIELDS)
+def test_wrong_node_field_types_are_findings(field):
+    corpus = _one_edge("link")
+    corpus["nodes"][0][field] = {}
+    findings = cc.validate(corpus)
+    assert findings and any(field in finding for finding in findings)
+
+
+@pytest.mark.parametrize("field", ["to", "via", "source", "kind", "score"])
+def test_wrong_edge_field_types_are_findings(field):
+    corpus = _one_edge("link")
+    corpus["nodes"][0]["links"][0][field] = {}
+    findings = cc.validate(corpus)
+    assert findings and any(
+        field in finding or "links" in finding for finding in findings
+    )
+
+
+@pytest.mark.parametrize("field", ["children", "tags"])
+def test_unhashable_list_members_are_findings(field):
+    corpus = _one_edge("link")
+    corpus["nodes"][0][field] = [{}]
+    assert cc.validate(corpus)
+
+
+def test_a_boolean_is_not_a_numeric_link_score():
+    corpus = _one_edge("link")
+    corpus["nodes"][0]["links"][0]["score"] = True
+    assert any("score" in finding for finding in cc.validate(corpus))

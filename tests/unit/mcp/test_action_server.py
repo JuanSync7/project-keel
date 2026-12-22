@@ -6,6 +6,8 @@ summary: Rejects wrong argument types before any doer call; only boolean true re
 """
 
 import sys
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -15,6 +17,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "mcp"))
 
 import action_server  # noqa: E402
+from scripts.jobs import rebuild_index as index_job  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -55,7 +58,9 @@ def test_false_or_missing_execute_only_previews(action, arguments):
 
     assert result["isError"] is False
     assert result["structuredContent"]["executed"] is False
-    doer.assert_called_once_with(str(_ROOT), ["--out", "-"], None)
+    doer.assert_called_once_with(
+        str(_ROOT), ["--out", "-", "--link-base", str(_ROOT / "wiki")], None
+    )
 
 
 def test_true_execute_requests_the_write_after_the_preview(action):
@@ -65,7 +70,7 @@ def test_true_execute_requests_the_write_after_the_preview(action):
     assert result["isError"] is False
     assert result["structuredContent"]["executed"] is True
     assert doer.call_args_list == [
-        ((str(_ROOT), ["--out", "-"], None), {}),
+        ((str(_ROOT), ["--out", "-", "--link-base", str(_ROOT)], None), {}),
         ((str(_ROOT), ["--out", str(_ROOT / "index.md")], None), {}),
     ]
 
@@ -82,7 +87,14 @@ def test_relative_root_is_bound_to_callers_directory(tmp_path, monkeypatch):
     result = server.call_tool("rebuild_index", {"execute": True})
     assert result["isError"] is False
     assert doer.call_args_list == [
-        ((str(root), ["--out", "-"], str(tmp_path / "limits")), {}),
+        (
+            (
+                str(root),
+                ["--out", "-", "--link-base", str(root / "wiki")],
+                str(tmp_path / "limits"),
+            ),
+            {},
+        ),
         (
             (
                 str(root),
@@ -92,3 +104,26 @@ def test_relative_root_is_bound_to_callers_directory(tmp_path, monkeypatch):
             {},
         ),
     ]
+
+
+@pytest.mark.parametrize("out", ["wiki/INDEX.md", "wiki/generated/INDEX.md"])
+def test_preview_and_byte_count_match_executed_index(tmp_path, monkeypatch, out):
+    (tmp_path / "README.md").write_text("---\ntitle: Café\n---\n", encoding="utf-8")
+
+    def run_doer(root, args, limits_root):
+        stdout = StringIO()
+        with redirect_stdout(stdout):
+            rc = index_job.main(["--root", root] + args)
+        return rc, stdout.getvalue(), ""
+
+    monkeypatch.setattr(action_server, "_run_doer", run_doer)
+    server = action_server.build_action_server(root=str(tmp_path))
+    dry_run = server.call_tool("rebuild_index", {"out": out})
+    assert dry_run["isError"] is False
+    preview = dry_run["structuredContent"]
+    assert not (tmp_path / out).exists()
+    executed = server.call_tool("rebuild_index", {"out": out, "execute": True})
+    assert executed["isError"] is False
+    content = (tmp_path / out).read_bytes()
+    assert preview["preview"] == content.decode("utf-8")[:200]
+    assert preview["bytes"] == executed["structuredContent"]["bytes"] == len(content)
