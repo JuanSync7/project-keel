@@ -51,6 +51,17 @@ _TOOL = (
 )
 
 
+@pytest.mark.parametrize("source", ["", "value = 1\n", _TOOL.split("if __name__")[0]])
+def test_dropped_results_skips_the_reader_without_an_entry_block(monkeypatch, source):
+    tree = ast.parse(source)
+
+    def unread(*args):
+        raise AssertionError("an entryless module needs no status analysis")
+
+    monkeypatch.setattr(et, "_Reader", unread)
+    assert et.dropped_results(tree) == []
+
+
 def _project(tmp_path, helper=_HELPER_SOURCE, tool=_TOOL, newline="\n"):
     root = tmp_path / "proj"
     for folder in ("scripts", "config", "docs/guides"):

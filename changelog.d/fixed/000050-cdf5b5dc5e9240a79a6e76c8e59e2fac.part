@@ -1,0 +1,1 @@
+- Skip dropped-result analysis for modules without an entry block; refuse fragment outputs that overlap their inputs, and a reference set that also writes CHANGELOG.md, which replaced the released sections on the second run; name unreadable packaged-helper folders with a read-access remedy. Prove baseline-lock contention with a real second process and condition-bounded waits.

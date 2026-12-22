@@ -1111,12 +1111,39 @@ def test_module_beside_copy_prefix_is_refused(tmp_path, regular_package, prefix)
     assert cc.shape_refusals(_PATH, ["src"], str(root))
 
 
-def test_unreadable_copy_listing_is_a_refusal(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("folder", ["", "config", "scripts"])
+@pytest.mark.parametrize("check", [False, True])
+def test_unreadable_copy_listing_is_a_refusal(
+    tmp_path, monkeypatch, capsys, folder, check
+):
     root = _written(tmp_path)
+    blocked = root / _PATH / folder
+    before = {
+        path: (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in (root / _PATH).rglob("*")
+        if path.is_file()
+    }
+    listing = cc._listing
 
     def unreadable(directory):
-        raise PermissionError("listing refused")
+        if directory == str(blocked):
+            raise PermissionError("listing refused")
+        return listing(directory)
 
     monkeypatch.setattr(cc, "_listing", unreadable)
-    assert cc.main([], root=root) == ExitCode.USAGE
-    assert "cannot be listed" in capsys.readouterr().err
+    for _ in range(2):
+        assert cc.main(["--check"] if check else [], root=root) == (
+            ExitCode.FAILED if check else ExitCode.USAGE
+        )
+        error = capsys.readouterr().err
+        assert str(blocked) + " cannot be listed" in error
+        if not check:
+            assert "a folder of the copy is unreadable" in error
+            assert "make the named folder readable" in error
+            assert "entries it did not write" not in error
+            assert "move or remove" not in error
+    assert {
+        path: (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in (root / _PATH).rglob("*")
+        if path.is_file()
+    } == before

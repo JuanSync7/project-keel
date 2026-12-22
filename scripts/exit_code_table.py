@@ -835,6 +835,9 @@ def dropped_results(tree):
     A function counts when some `return` of its own carries a value.
     A value used directly (`print(f())` or a condition) is not dropped, and a
     value dropped by another callable (`asyncio.run(main())`) is not seen."""
+    blocks = entry_blocks(tree)
+    if not blocks:
+        return []
     returning = {
         node.name
         for node in tree.body
@@ -853,7 +856,7 @@ def dropped_results(tree):
         if name in reader.functions and reader.status_returning(reader.functions[name])
     }
     out = []
-    for block in entry_blocks(tree):
+    for block in blocks:
         nodes = list(ast.walk(block))
         used = {
             name.id
