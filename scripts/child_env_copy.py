@@ -234,6 +234,13 @@ def shape_refusals(path, roots, root):
     rel = path[len(own) + 1 :] if own else path
     names = rel.split("/")
     out = []
+    for index in range(1, len(names) + 1):
+        module = os.path.join(root, own, *names[:index]) + ".py"
+        if os.path.isfile(module):
+            out.append(
+                "%s is shadowed by the module %s beside its package prefix"
+                % (where, module)
+            )
     for other in roots:
         if _bare(other) == own:
             continue
@@ -373,7 +380,19 @@ def _on_disk(root, path, files):
         if not _is_plain_dir(here, found):
             blocked.add(folder)
             continue
-        strays = sorted(set(_listing(here) or ()) - children[folder] - {_PYCACHE})
+        try:
+            entries = _listing(here)
+        except OSError as exc:
+            found.append(
+                (
+                    "extra",
+                    "%s cannot be listed (%s)"
+                    % (here, exc.strerror or exc.__class__.__name__),
+                )
+            )
+            blocked.add(folder)
+            continue
+        strays = sorted(set(entries or ()) - children[folder] - {_PYCACHE})
         found.extend(
             (
                 "extra",

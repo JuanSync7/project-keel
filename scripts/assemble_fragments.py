@@ -328,8 +328,8 @@ def changelog_plan(
                 "changelog fragments disabled: categories must be empty and unsectioned null; release is unavailable"
             )
         return [], []
-    heading_categories, _unreleased, release_pattern = config_loader.changelog_headings(
-        manifest
+    heading_categories, unreleased_heading, release_pattern = (
+        config_loader.changelog_headings(manifest)
     )
     if any(
         name.casefold() not in {heading.casefold() for heading in heading_categories}
@@ -338,6 +338,7 @@ def changelog_plan(
         raise FragmentError(
             "changelog_fragments.categories: every folder must belong to changelog.headings.categories (case-folded)"
         )
+    category_headings = {heading.casefold(): heading for heading in heading_categories}
     base = _path(root, folder)
     names = [unsectioned, *categories]
     if (
@@ -363,16 +364,22 @@ def changelog_plan(
         text, entries = _changelog_entries(path, suffix)
         sources.extend(entries)
         if entries:
-            body += (f"### {name.title()}\n" if name != unsectioned else "") + text
+            body += (
+                f"### {category_headings[name.casefold()]}\n"
+                if name != unsectioned
+                else ""
+            ) + text
     output = root / "CHANGELOG.md"
     current = _text(output)
     headings = list(re.finditer(r"(?m)^## .*\n", current))
     unreleased = [
-        i for i, match in enumerate(headings) if match.group() == "## [Unreleased]\n"
+        i
+        for i, match in enumerate(headings)
+        if match.group() == f"## {unreleased_heading}\n"
     ]
     if len(unreleased) != 1:
         raise FragmentError(
-            "CHANGELOG.md: expected exactly one ## [Unreleased] heading"
+            f"CHANGELOG.md: expected exactly one ## {unreleased_heading} heading"
         )
     for i, match in enumerate(headings):
         dated = release_pattern.fullmatch(match.group()[3:-1])
@@ -405,7 +412,12 @@ def changelog_plan(
             )
         if not sources:
             raise FragmentError("changelog release has no entries")
-        body = f"\n## [{version}] — {date}\n" + body
+        release_heading = f"[{version}] — {date}"
+        if release_pattern.fullmatch(release_heading) is None:
+            raise FragmentError(
+                "release heading does not match changelog.headings.release_pattern"
+            )
+        body = f"\n## {release_heading}\n" + body
     return [(output, head + body + tail)], sources if version is not None else []
 
 

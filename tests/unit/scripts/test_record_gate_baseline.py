@@ -355,3 +355,16 @@ def test_a_baseline_that_is_a_link_to_a_file_of_the_project_is_refused_not_writt
     assert kept.read_bytes() == before
     assert code == ExitCode.CONFIG
     assert calls == []
+
+
+def test_overlapping_runner_cannot_restore_removed_findings(tmp_path):
+    root = _project(tmp_path)
+    assert _main(root, _runner(_record([_A, _B]))) == ExitCode.OK
+
+    def overlapping(project, record_path):
+        assert _main(root, _runner(_record([_A]))) == ExitCode.OK
+        return _runner(_record([_A, _B]))(project, record_path)
+
+    assert _main(root, overlapping) == ExitCode.FAILED
+    kept = json.loads((root / _BASELINE).read_text())
+    assert kept["checks"][_CHECK] == [_A_ID]

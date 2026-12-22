@@ -273,7 +273,7 @@ def own_nodes(func):
     while stack:
         node = stack.pop()
         yield node
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        if not isinstance(node, _DEFINITIONS + (ast.Lambda,)):
             stack.extend(ast.iter_child_nodes(node))
 
 
@@ -285,10 +285,8 @@ class _Reader:
         self.relpath = relpath
         self.bindings = helper_bindings(tree)
         self.quiet = quiet_names
-        self.functions = {
-            n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)
-        }
-        self.module_scope = self._bindings(own_nodes(tree)) + ({},)
+        self.functions = self._unique_functions(list(own_nodes(tree)), body=tree.body)
+        self.module_scope = self._bindings(own_nodes(tree)) + (self.functions,)
         # A name some function declares `global` or `nonlocal` can be rebound
         # from a scope other than the one that returns it.
         self.shared = {
@@ -297,6 +295,10 @@ class _Reader:
             if isinstance(node, (ast.Global, ast.Nonlocal))
             for name in node.names
         }
+        self._scopes = {}
+        self._parents = {}
+        self._defined = {}
+        self._index_scopes(tree, self.module_scope)
         self.names, self.passes, self.findings = set(), False, []
         # The functions whose result `finish` is handed: their status is the
         # script's own by definition.
@@ -352,6 +354,70 @@ class _Reader:
                 )
         return assigned, opaque
 
+    @classmethod
+    def _unique_functions(cls, nodes, parameters=(), body=None):
+        """Functions with exactly one definition and no competing binding."""
+        assigned, opaque = cls._bindings(
+            [node for node in nodes if not isinstance(node, ast.FunctionDef)],
+            parameters,
+        )
+        candidates = {}
+        direct = {id(node) for node in body} if body is not None else None
+        for node in nodes:
+            if isinstance(node, ast.FunctionDef):
+                candidates.setdefault(node.name, []).append(node)
+        return {
+            name: definitions[0]
+            for name, definitions in candidates.items()
+            if len(definitions) == 1
+            and name not in assigned
+            and name not in opaque
+            and (direct is None or id(definitions[0]) in direct)
+        }
+
+    def _resolve_function(self, name, scope):
+        """The sole function binding of a name, respecting local shadowing."""
+        if name in self.shared:
+            return None
+        where = self._binding_scope(name, scope)
+        return where[2].get(name)
+
+    def _binding_scope(self, name, scope):
+        """The nearest lexical scope binding *name*, or the module scope."""
+        while name not in scope[0] and name not in scope[1]:
+            parent = self._parents.get(id(scope))
+            if parent is None:
+                break
+            scope = parent
+        return scope
+
+    def _index_scopes(self, owner, scope):
+        """Cache function scopes and their enclosing lexical bindings."""
+        nodes = list(own_nodes(owner))
+        self._defined[id(scope)] = {
+            node.name for node in nodes if isinstance(node, ast.FunctionDef)
+        }
+        for node in nodes:
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            inner = list(own_nodes(node))
+            parameters = [a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)]
+            nested = self._bindings(inner, parameters) + (
+                self._unique_functions(inner, parameters),
+            )
+            self._scopes[id(node)] = nested
+            self._parents[id(nested)] = scope
+            self._index_scopes(node, nested)
+
+    def _known_function(self, name, scope):
+        """Whether a visible scope defines this name as a module helper."""
+        while True:
+            if name in self._defined.get(id(scope), ()):
+                return True
+            scope = self._parents.get(id(scope))
+            if scope is None:
+                return False
+
     def _finding(self, node, why):
         self.findings.append("%s:%d: %s" % (self.relpath, node.lineno, why))
 
@@ -395,9 +461,8 @@ class _Reader:
         """Follow a returned name to each value a plain assignment binds it
         to. A name bound any other way as well is a finding: the reader would
         be guessing which binding the return sees."""
+        scope = self._binding_scope(node.id, scope)
         assigned, opaque, _nested = scope
-        if node.id not in assigned and node.id not in opaque:
-            assigned, opaque, _nested = self.module_scope
         if node.id in opaque or node.id in self.shared:
             self._finding(
                 node,
@@ -443,8 +508,8 @@ class _Reader:
                     self._finding(node, _OWN_STATUS)
                 else:
                     self.passes = True
-            elif target in nested or target in self.functions:
-                self.function(nested.get(target) or self.functions[target])
+            elif self._resolve_function(target, scope) is not None:
+                self.function(self._resolve_function(target, scope))
             else:
                 self._finding(
                     node,
@@ -491,9 +556,7 @@ class _Reader:
             )
             return all(self.own_status(value, scope, seen) for value in operands)
         if isinstance(node, ast.Name):
-            where = scope
-            if node.id not in scope[0] and node.id not in scope[1]:
-                where = self.module_scope
+            where = self._binding_scope(node.id, scope)
             assigned, opaque, _nested = where
             values = assigned.get(node.id)
             if not values or node.id in opaque or node.id in self.shared:
@@ -509,7 +572,12 @@ class _Reader:
         target = node.func.id if isinstance(node.func, ast.Name) else None
         if target in self.entries:
             return True
-        func = scope[2].get(target) or self.functions.get(target)
+        func = self._resolve_function(target, scope)
+        if func is None and self._known_function(target, scope):
+            self._finding(
+                node, "calls `%s`, whose function binding is unresolved" % target
+            )
+            return False
         if func is None and self._builtin(target, scope):
             # `int(main())` converts the script's status; it reads no tool's.
             arguments = list(node.args) + [kw.value for kw in node.keywords]
@@ -532,9 +600,8 @@ class _Reader:
         level gives it another meaning."""
         if name is None or not hasattr(builtins, name):
             return False
-        return not any(
-            name in where[0] or name in where[1] for where in (scope, self.module_scope)
-        )
+        where = self._binding_scope(name, scope)
+        return name not in where[0] and name not in where[1]
 
     def status_returning(self, func, seen=frozenset()):
         """True for an entry function or a function whose value-carrying
@@ -565,15 +632,13 @@ class _Reader:
                 node.orelse, scope, seen
             )
         if isinstance(node, ast.Name):
-            where = scope
-            if node.id not in scope[0] and node.id not in scope[1]:
-                where = self.module_scope
+            where = self._binding_scope(node.id, scope)
             values = where[0].get(node.id)
             if not values or node.id in where[1] or node.id in self.shared:
                 return False
             return all(
                 id(value) not in seen
-                and self._status_value(value, scope, seen | {id(value)})
+                and self._status_value(value, where, seen | {id(value)})
                 for value in values
             )
         if not isinstance(node, ast.Call):
@@ -581,7 +646,7 @@ class _Reader:
         if helper_symbol(node.func, self.bindings) in (_REPORT, _PASSTHROUGH):
             return True
         target = node.func.id if isinstance(node.func, ast.Name) else None
-        func = scope[2].get(target) or self.functions.get(target)
+        func = self._resolve_function(target, scope)
         return func is not None and self.status_returning(func, seen)
 
     def handed_passthrough(self, node, seen=frozenset()):
@@ -603,11 +668,7 @@ class _Reader:
 
     def _scope(self, func):
         """(assigned, opaque, nested functions) of the function *func*."""
-        nodes = list(own_nodes(func))
-        parameters = [a.arg for a in ast.walk(func.args) if isinstance(a, ast.arg)]
-        return self._bindings(nodes, parameters) + (
-            {n.name: n for n in nodes if isinstance(n, ast.FunctionDef)},
-        )
+        return self._scopes[id(func)]
 
     def function(self, func):
         if id(func) in self._visited:
@@ -787,7 +848,9 @@ def dropped_results(tree):
     bindings = reader.bindings
     reader.entries.update(_called_functions(finish_calls(tree, bindings), reader))
     statuses = {
-        name for name in returning if reader.status_returning(reader.functions[name])
+        name
+        for name in returning
+        if name in reader.functions and reader.status_returning(reader.functions[name])
     }
     out = []
     for block in entry_blocks(tree):

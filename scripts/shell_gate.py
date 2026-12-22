@@ -12,6 +12,7 @@ rerun_proof: make:fmt-check-sh
 import argparse
 import collections
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -145,12 +146,38 @@ def shebang_interpreter(path):
         return None
     if os.path.basename(words[0]) != "env":
         return os.path.basename(words[0])
-    rest = iter(words[1:])
-    for word in rest:
+    rest = words[1:]
+    while rest:
+        word = rest.pop(0)
+        split_at = -1
+        if word.startswith("-") and not word.startswith("--"):
+            for index, option in enumerate(word[1:], 1):
+                if option == "S":
+                    split_at = index
+                    break
+                if "-" + option in _ENV_ARG_OPTIONS:
+                    if index == len(word) - 1:
+                        rest = rest[1:]
+                    break
+        if (
+            word.startswith("--split-string=")
+            or word == "--split-string"
+            or split_at > 0
+        ):
+            attached = (
+                word.partition("=")[2]
+                if word.startswith("--")
+                else word[split_at + 1 :]
+            )
+            try:
+                rest = shlex.split(" ".join([attached] + rest))
+            except ValueError:  # noqa: DROP001 -- env refuses an unclosed quote, so this line runs no interpreter
+                return None
+            continue
         if word == "--":
-            return next(rest, None)
-        if word in _ENV_ARG_OPTIONS:
-            next(rest, None)
+            return os.path.basename(rest[0]) if rest else None
+        if word in _ENV_ARG_OPTIONS and word.startswith("--"):
+            rest = rest[1:]
         elif word.startswith("-") or "=" in word:
             continue
         else:

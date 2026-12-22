@@ -1097,3 +1097,26 @@ def test_t8_pyproject_ships_the_frozen_file_with_the_package(name):
     is a copy that refuses every child (T7), so the line is held here."""
     text = (_ROOT / name).read_text(encoding="utf-8")
     assert _PACKAGE_DATA in text
+
+
+@pytest.mark.parametrize("regular_package", [False, True])
+@pytest.mark.parametrize("prefix", ["prod", "prod/kce"])
+def test_module_beside_copy_prefix_is_refused(tmp_path, regular_package, prefix):
+    root = _project(tmp_path)
+    folder = root / "src" / prefix
+    folder.mkdir(parents=True, exist_ok=True)
+    if regular_package:
+        (folder / "__init__.py").write_text("")
+    folder.with_suffix(".py").write_text("value = 1\n")
+    assert cc.shape_refusals(_PATH, ["src"], str(root))
+
+
+def test_unreadable_copy_listing_is_a_refusal(tmp_path, monkeypatch, capsys):
+    root = _written(tmp_path)
+
+    def unreadable(directory):
+        raise PermissionError("listing refused")
+
+    monkeypatch.setattr(cc, "_listing", unreadable)
+    assert cc.main([], root=root) == ExitCode.USAGE
+    assert "cannot be listed" in capsys.readouterr().err

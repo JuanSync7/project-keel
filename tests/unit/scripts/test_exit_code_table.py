@@ -1199,3 +1199,68 @@ def test_guide_os_errors_keep_the_reason_and_hide_the_path(
     assert reason in printed
     assert "<hidden: it holds an @>" in printed
     assert "GUIDE_SENTINEL" not in printed
+
+
+@pytest.mark.parametrize(
+    "shadow",
+    [
+        "def helper():\n    return ExitCode.FAILED\n",
+        "helper = lambda: ExitCode.FAILED\n",
+    ],
+)
+@pytest.mark.parametrize("nested", [False, True])
+def test_shadowed_helper_is_not_followed(shadow, nested):
+    helper = "def helper():\n    return ExitCode.OK\n" + shadow
+    if nested:
+        source = (
+            "def main():\n"
+            + "".join("    " + line + "\n" for line in helper.splitlines())
+            + "    return helper()\n"
+        )
+    else:
+        source = helper + "def main():\n    return helper()\n"
+    tree = ast.parse(
+        "from exit_codes import ExitCode, finish\n"
+        + source
+        + "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(tree, "tool.py", frozenset({"OK", "FAILED"}))
+    assert reading.findings
+    assert reading.names == frozenset()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def helper():\n    return ExitCode.FAILED\ndef main():\n    return passthrough(helper())\n",
+        "helper = lambda: ExitCode.FAILED\ndef main():\n    return passthrough(helper())\n",
+        "def mutate():\n    global helper\n    helper = lambda: ExitCode.FAILED\ndef main():\n    return helper()\n",
+        "def main():\n    helper = lambda: ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    helper = lambda: ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    def helper():\n        return ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    def mutate():\n        nonlocal helper\n        helper = lambda: ExitCode.FAILED\n    return helper()\n",
+    ],
+)
+def test_ambiguous_helper_bindings_are_findings_even_through_passthrough(body):
+    source = (
+        _PRELUDE
+        + "def helper():\n    return ExitCode.OK\n"
+        + body
+        + "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(ast.parse(source), "tool.py", frozenset({"OK", "FAILED"}))
+    assert reading.findings
+    assert not reading.names
+
+
+def test_unshadowed_enclosing_helper_is_followed():
+    source = (
+        _PRELUDE + "def main():\n"
+        "    def helper():\n        return ExitCode.OK\n"
+        "    def inner():\n        return helper()\n"
+        "    return inner()\n"
+        "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(ast.parse(source), "tool.py", frozenset({"OK"}))
+    assert not reading.findings
+    assert reading.names == frozenset({"OK"})

@@ -724,3 +724,127 @@ def test_check_d_reports_the_unparseable_init_that_check_c_skips(tmp_path, monke
     assert len(cs.errors) == 1, cs.errors
     assert "src/pkg/__init__.py" in cs.errors[0], cs.errors
     assert "cannot be parsed" in cs.errors[0], cs.errors
+
+
+def test_ordinary_modules_attribute_is_not_a_namespace_edit():
+    source = 'class Container:\n    modules = {}\nc = Container()\nc.modules.clear()\n__all__ = ["Container"]\n'
+    assert sc.judge_init(source) == []
+
+
+@pytest.mark.parametrize(
+    "binding, target",
+    [
+        ("import sys as runtime", "runtime.modules"),
+        ("from sys import modules", "modules"),
+        ("from sys import modules as loaded", "loaded"),
+    ],
+)
+def test_imported_sys_modules_edits_are_namespace_edits(binding, target):
+    source = binding + "\nvalue = 1\n" + target + '.clear()\n__all__ = ["value"]\n'
+    assert any("edit of sys.modules" in message for _, message in sc.judge_init(source))
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "lambda: globals().clear()",
+        "[globals().clear() for _ in [0]]",
+        "lambda: sys.modules.clear()",
+        "[sys.modules.clear() for _ in [0]]",
+    ],
+)
+def test_deferred_namespace_edits_remain_visible(expression):
+    source = "import sys\nvalue = 1\nedit = " + expression + '\n__all__ = ["value"]\n'
+    assert sc.judge_init(source)
+
+
+def test_local_parameter_does_not_resolve_to_imported_sys():
+    source = (
+        'import sys\ndef helper(sys):\n    sys.modules.clear()\n__all__ = ["helper"]\n'
+    )
+    assert sc.judge_init(source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "class C:\n    sys = object()\n    def edit():\n        sys.modules.clear()\n",
+        "edit = [sys for sys in [sys.modules.clear()]]\n",
+    ],
+)
+def test_class_and_comprehension_bindings_do_not_hide_outer_namespace_edits(body):
+    source = "import sys\nvalue = 1\n" + body + '__all__ = ["value"]\n'
+    assert sc.judge_init(source)
+
+
+@pytest.mark.parametrize(
+    "binding, target",
+    [
+        ("import os\nX = os.sys.modules[__name__]", "X"),
+        ("from os import sys", "sys.modules[__name__]"),
+        ("", '__import__("sys").modules[__name__]'),
+        ("X = resolve_module()", "X"),
+    ],
+)
+@pytest.mark.parametrize(
+    "edit",
+    [
+        'delattr({target}, "C")',
+        'setattr({target}, "C", 0)',
+        "del {target}.C",
+        'del {target}.__dict__["C"]',
+    ],
+)
+def test_unresolved_namespace_edit_cannot_certify_exports(binding, target, edit):
+    source = (
+        binding
+        + "\nclass C: pass\n"
+        + edit.format(target=target)
+        + '\n__all__ = ["C"]\n'
+    )
+    assert sc.judge_init(source)
+
+
+@pytest.mark.parametrize(
+    "edit", ['delattr(C, "value")', 'setattr(C, "value", 0)', "del C.value"]
+)
+def test_edits_to_a_plain_class_are_distinct_from_module_edits(edit):
+    source = "class C:\n    value = 1\n" + edit + '\n__all__ = ["C"]\n'
+    assert sc.judge_init(source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def f():\n    d = {'a': 1}\n    del d['a']\n",
+        "CACHE = {}\ndef f(k):\n    del CACHE[k]\n",
+        "class D:\n    def close(self):\n        del self._h\n",
+        "def f(self, v):\n    setattr(self, 'x', v)\n",
+        "def f(self, name, v):\n    setattr(self, name, v)\n",
+        "def f(o):\n    del o.__dict__['x']\n",
+        "def f(registry):\n    registry.modules.pop('x')\n",
+    ],
+)
+def test_an_edit_that_names_no_export_is_ordinary_code(body):
+    source = "class C: pass\n" + body + '__all__ = ["C"]\n'
+    assert sc.judge_init(source) == []
+
+
+@pytest.mark.parametrize(
+    "binding, target",
+    [
+        ("import sys\nm = sys", "m.modules"),
+        ("import sys\nm = sys.modules", "m"),
+        ("import os", "os.sys.modules"),
+        ("from os import sys", "sys.modules"),
+        ("", '__import__("sys").modules'),
+    ],
+)
+def test_an_alias_of_sys_does_not_hide_a_namespace_edit(binding, target):
+    source = (
+        binding
+        + "\nclass C: pass\n"
+        + target
+        + '[__name__].__dict__.pop("C")\n__all__ = ["C"]\n'
+    )
+    assert sc.judge_init(source)

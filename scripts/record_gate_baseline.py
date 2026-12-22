@@ -11,6 +11,7 @@ rerun_proof: test:tests/unit/scripts/test_record_gate_baseline.py
 
 import argparse
 import collections
+import fcntl
 import json
 import os
 import subprocess
@@ -264,24 +265,40 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
             "run those tests and fix what stops them before they judge, then "
             "rerun `make %s`" % expiring_tier.RECORD_TARGET,
         )
-    doc, refused = next_baseline(old, commit, record)
-    if doc is None:
-        for line in refused:
-            sys.stderr.write(line + "\n")
-        return report(
-            ExitCode.FAILED,
-            "%s: %d finding(s) are new since the commit the file records"
-            % (_TOOL, len(refused)),
-            policy.baseline,
-            "fix them; the file grows only after `copier update` moves `_commit`",
-        )
-    text = render(doc)
-    if old is not None and render(old) == text:
-        print("gate baseline unchanged: %s" % policy.baseline)
+    # Lock the stable project directory, not the baseline inode that atomic
+    # publication replaces, so overlapping writers serialize their final read.
+    lock_fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        try:
+            old = expiring_tier.read_baseline(root, os.path.relpath(path, root))
+        except expiring_tier.TierError as exc:
+            return report(
+                ExitCode.CONFIG,
+                "%s: %s" % (_TOOL, exc),
+                policy.baseline,
+                "correct the baseline, then rerun",
+            )
+        doc, refused = next_baseline(old, commit, record)
+        if doc is None:
+            for line in refused:
+                sys.stderr.write(line + "\n")
+            return report(
+                ExitCode.FAILED,
+                "%s: %d finding(s) are new since the commit the file records"
+                % (_TOOL, len(refused)),
+                policy.baseline,
+                "fix them; the file grows only after `copier update` moves `_commit`",
+            )
+        text = render(doc)
+        if old is not None and render(old) == text:
+            print("gate baseline unchanged: %s" % policy.baseline)
+            return ExitCode.OK
+        write_if_changed(path, text)
+        print("wrote the gate baseline: %s" % policy.baseline)
         return ExitCode.OK
-    write_if_changed(path, text)
-    print("wrote the gate baseline: %s" % policy.baseline)
-    return ExitCode.OK
+    finally:
+        os.close(lock_fd)
 
 
 if __name__ == "__main__":

@@ -735,3 +735,56 @@ def test_a_dangling_symlink_is_reported_once_across_the_checks_that_walk_it(
     found = _messages(tmp_path, monkeypatch, "QRT")
     mine = [m for m in found if "dangling symlink" in m and "probe.py" in m]
     assert len(mine) == 1, found
+
+
+@pytest.mark.parametrize("release", [False, True])
+def test_assembler_uses_configured_changelog_headings(tmp_path, monkeypatch, release):
+    import assemble_fragments
+
+    manifest = copy.deepcopy(cs.config_loader.read(str(_ROOT)))
+    manifest["changelog"]["headings"]["unreleased"] = "[Pending]"
+    manifest["changelog"]["headings"]["categories"] = ["API"]
+    manifest["changelog_fragments"] = {
+        "folder": "changelog.d",
+        "categories": ["api"],
+        "unsectioned": "general",
+    }
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    (tmp_path / "changelog.d/general").mkdir(parents=True)
+    folder = tmp_path / "changelog.d/api"
+    folder.mkdir()
+    (folder / ("000001-" + "b" * 32 + ".part")).write_text("- public interface\n")
+    (tmp_path / "CHANGELOG.md").write_text("# History\n\n## [Pending]\n")
+    writes, _ = assemble_fragments.changelog_plan(
+        tmp_path, "1.2.3" if release else None, "2026-12-22" if release else None
+    )
+    output, text = writes[0]
+    assert "### API\n" in text
+    output.write_text(text)
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(cs, "_CONFIG_READ", {})
+    monkeypatch.setattr(cs, "errors", [])
+    cs.check_Q()
+    assert cs.errors == []
+
+
+def test_assembler_refuses_release_outside_configured_pattern(tmp_path):
+    import assemble_fragments
+
+    manifest = copy.deepcopy(cs.config_loader.read(str(_ROOT)))
+    manifest["changelog"]["headings"]["release_pattern"] = r"Version ([0-9]+)"
+    manifest["changelog_fragments"] = {
+        "folder": "changelog.d",
+        "categories": ["fixed"],
+        "unsectioned": "general",
+    }
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    (tmp_path / "changelog.d/general").mkdir(parents=True)
+    folder = tmp_path / "changelog.d/fixed"
+    folder.mkdir()
+    (folder / ("000001-" + "c" * 32 + ".part")).write_text("- repair\n")
+    (tmp_path / "CHANGELOG.md").write_text("# History\n\n## [Unreleased]\n")
+    with pytest.raises(assemble_fragments.FragmentError, match="release_pattern"):
+        assemble_fragments.changelog_plan(tmp_path, "1.2.3", "2026-12-22")

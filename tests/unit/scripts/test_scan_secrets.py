@@ -262,6 +262,20 @@ def test_a_record_file_git_would_track_is_not_ignored(project):
     assert not scan_secrets.record_is_ignored(str(project.root), cfg)
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read an execute-only scanner")
+def test_execute_only_recorded_scanner_is_backend_absent(project, capsys):
+    program = project.stub_dir / _NAME
+    program.chmod(0o111)
+    try:
+        assert project.run("--history") == ExitCode.BACKEND_ABSENT
+        err = capsys.readouterr().err
+        assert str(program) in err and "Permission denied" in err
+        assert "make secrets-install" in err
+        assert project.calls() == []
+    finally:
+        program.chmod(0o700)
+
+
 def test_a_scanner_on_path_is_never_run_without_a_record(project, monkeypatch, capsys):
     """The commit hook and the history scan run one checked build: a program
     named like the scanner first on PATH is not it."""

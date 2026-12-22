@@ -662,3 +662,33 @@ def test_a_tree_that_is_not_a_repository_judges_nothing(project, capsys):
     assert project.run("lint") == ExitCode.NOTHING_JUDGED
     assert project.calls() == []
     assert "git" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options", ["-S", "-iS", "--split-string="])
+def test_env_split_string_shebang_finds_shell(tmp_path, options):
+    script = tmp_path / "entry"
+    separator = "" if options.endswith("=") else " "
+    script.write_text("#!/usr/bin/env " + options + separator + "'/bin/sh' -eu\n")
+    assert shell_gate.shebang_interpreter(str(script)) == "sh"
+
+
+def test_env_end_of_options_returns_basename(tmp_path):
+    script = tmp_path / "entry"
+    script.write_text("#!/usr/bin/env -- /bin/sh\n")
+    assert shell_gate.shebang_interpreter(str(script)) == "sh"
+
+
+@pytest.mark.parametrize("option", ["-u SHELL", "-uSHELL", "-C Src", "-CSrc"])
+@pytest.mark.parametrize("splitter", ["-S ", "-S", "-iS ", "--split-string="])
+@pytest.mark.parametrize("split_first", [False, True])
+def test_env_option_values_do_not_supply_split_option(
+    tmp_path, option, splitter, split_first
+):
+    options = (
+        splitter + option + " /bin/bash"
+        if split_first
+        else option + " " + splitter + "/bin/bash"
+    )
+    script = tmp_path / "hook"
+    script.write_text("#!/usr/bin/env " + options + "\n")
+    assert shell_gate.shebang_interpreter(str(script)) == "bash"

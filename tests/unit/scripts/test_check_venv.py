@@ -472,3 +472,33 @@ def test_a_missing_toml_reader_names_the_configured_index(
     assert _run(tmp_path, config=_config(index=index)) is ExitCode.FAILED
     err = capsys.readouterr().err
     assert "-m pip install -e \".[dev]\" --index-url '%s'" % index in err, err
+
+
+def test_distribution_extras_follow_two_levels_and_cycles():
+    project = {
+        "name": "demo",
+        "dependencies": ["first[one]"],
+        "optional-dependencies": {},
+    }
+    requires = {
+        "first": ['second[two]; extra == "one"'],
+        "second": ['missing; extra == "two"', 'first[one]; extra == "two"'],
+    }
+    judged, problems = check_venv.unmet(
+        project,
+        [],
+        {"first": "1", "second": "1"}.get,
+        lambda name: requires.get(name, []),
+    )
+    assert judged == 4
+    assert len(problems) == 1 and "missing is not installed" in problems[0]
+
+
+def test_unbounded_requirement_still_refuses_invalid_installed_version():
+    project = {"name": "demo", "dependencies": ["first"], "optional-dependencies": {}}
+    judged, problems = check_venv.unmet(
+        project, [], lambda name: "broken!", lambda name: []
+    )
+    assert judged == 1
+    assert len(problems) == 1 and "not a version" in problems[0]
+    assert "a version packaging can compare" in problems[0]
