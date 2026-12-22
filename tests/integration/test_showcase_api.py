@@ -7,6 +7,7 @@ summary: The FastAPI showcase router serves overview/features/checks/wiki/search
 
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,86 @@ from app import app  # noqa: E402
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("real_corpus")]
 
 client = TestClient(app)
+
+
+def test_slow_load_cannot_pair_an_old_model_with_a_new_signature(tmp_path, monkeypatch):
+    import showcase_api
+
+    old_loading = threading.Event()
+    new_stored = threading.Event()
+    finish_old = threading.Event()
+    finish_new = threading.Event()
+    version = ["old"]
+    results = []
+
+    class Model:
+        def __init__(self, name):
+            self.name = name
+
+        def overview(self):
+            return self.name
+
+    old, new = Model("old"), Model("new")
+
+    def load(*args, **kwargs):
+        if threading.current_thread().name == "slow-load":
+            old_loading.set()
+            assert finish_old.wait(5)
+            return old
+        return new
+
+    def trace(frame, event, arg):
+        if frame.f_code.co_name == "current" and event == "line":
+            cache = frame.f_locals.get("_cache", {})
+            values = list(cache.values())
+            if not new_stored.is_set() and any(
+                value is new
+                or (isinstance(value, tuple) and any(part is new for part in value))
+                for value in values
+            ):
+                new_stored.set()
+                assert finish_new.wait(5)
+        return trace
+
+    monkeypatch.setattr(
+        showcase_api.corpus_level, "content_state", lambda path: version[0]
+    )
+    monkeypatch.setattr(
+        showcase_api.config_loader, "served_visibilities", lambda root: {"internal"}
+    )
+    monkeypatch.setattr(showcase_api, "load_showcase", load)
+    router = showcase_api.build_showcase_router(str(tmp_path))
+    endpoint = next(
+        route.endpoint for route in router.routes if route.path == "/api/overview"
+    )
+
+    def request(*, traced=False):
+        if traced:
+            sys.settrace(trace)
+        try:
+            results.append(endpoint())
+        finally:
+            sys.settrace(None)
+
+    slow = threading.Thread(target=request, name="slow-load")
+    fast = threading.Thread(target=request, kwargs={"traced": True}, name="new-load")
+    slow.start()
+    try:
+        assert old_loading.wait(5)
+        version[0] = "new"
+        fast.start()
+        assert new_stored.wait(5)
+        finish_old.set()
+        slow.join(5)
+    finally:
+        finish_old.set()
+        finish_new.set()
+        slow.join(5)
+        if fast.ident is not None:
+            fast.join(5)
+    assert not slow.is_alive() and not fast.is_alive()
+    assert len(results) == 2
+    assert endpoint() == "new"
 
 
 def test_overview_is_live():

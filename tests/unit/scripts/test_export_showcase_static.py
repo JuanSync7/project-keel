@@ -191,6 +191,27 @@ def test_no_file_the_export_writes_holds_a_confidential_node(tmp_path):
     assert not set(hidden) & set(nodes)
 
 
+def test_export_shares_one_reading_and_is_a_fixed_point(tmp_path, monkeypatch):
+    from scripts import corpus_level
+
+    _project(tmp_path)
+    walks = []
+    real = corpus_level.chain_walk
+
+    def counted(*args, **kwargs):
+        walks.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(corpus_level, "chain_walk", counted)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert export.main(args) is ExitCode.OK
+    # Loading preflights the chain once; every rendered output shares one walk.
+    assert len(walks) == 2
+    before = _written(tmp_path / "site")
+    assert export.main(args) is ExitCode.OK
+    assert _written(tmp_path / "site") == before
+
+
 def test_the_export_serves_the_configured_levels(tmp_path):
     """With `["public"]` configured, the internal doc is absent too."""
     _project(tmp_path, served=["public"])

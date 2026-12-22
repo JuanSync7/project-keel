@@ -16,7 +16,7 @@ from backend.util import JSON_MAX_DEPTH
 
 
 def test_loaded_model_keeps_a_walk_refusal_across_nodes_and_readings(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
     from scripts import corpus_level
 
@@ -42,9 +42,126 @@ def test_loaded_model_keeps_a_walk_refusal_across_nodes_and_readings(
         assert model.node("guide") is None
         assert model.node("readme") is None
     assert calls == [str(tmp_path)]
+    assert sum("visibility chain" in record.message for record in caplog.records) == 1
+    assert "blocked" in caplog.text
     assert model.node("readme") is None
     fresh = load_showcase(str(tmp_path), served_visibilities=_SERVED)
     assert fresh.node("readme") is not None
+
+
+@pytest.mark.parametrize("fence", ["```python", "~~~~python", "   ```python"])
+def test_section_keeps_headings_inside_fences(tmp_path, fence):
+    body = (
+        "# Setup\n\n"
+        + fence
+        + "\n# comment\nprint(1)\n"
+        + fence.strip().rstrip("python")
+        + "\n\nafter\n# Next\nother"
+    )
+    (tmp_path / "README.md").write_text(
+        "---\nvisibility: internal\n---\n" + body, "utf-8"
+    )
+    corpus = _corpus()
+    corpus["nodes"][1]["lineno"] = 1
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("readme#setup") == body.split("\n# Next")[0]
+
+
+@pytest.mark.parametrize("separator", ["\f", "\u2028"])
+def test_section_preserves_non_newline_separators(tmp_path, separator):
+    body = "# Setup\ntext" + separator + "# still text\nend\n# Next\nother"
+    (tmp_path / "README.md").write_text(
+        "---\nvisibility: internal\n---\n" + body, "utf-8"
+    )
+    corpus = _corpus()
+    corpus["nodes"][1]["lineno"] = 1
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("readme#setup") == body.split("\n# Next")[0]
+
+
+@pytest.mark.parametrize("definition", ["def", "async def"])
+@pytest.mark.parametrize("documented", [True, False])
+def test_symbol_uses_last_definition_docstring(tmp_path, definition, documented):
+    text = '"""visibility: internal"""\nfrom typing import overload\n'
+    for doc in ("first stub", "second stub", "implementation"):
+        text += "@overload\n" if doc != "implementation" else ""
+        text += definition + " run(value):\n"
+        if doc != "implementation" or documented:
+            text += '    """' + doc + '"""\n'
+        text += "    ...\n"
+    (tmp_path / "sample.py").write_text(text, "utf-8")
+    corpus = {
+        "leave_out": [],
+        "nodes": [
+            {
+                "node_id": "run",
+                "kind": "symbol",
+                "path": "sample.py",
+                "anchor": "run",
+                "visibility": "internal",
+            }
+        ],
+    }
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("run") == ("implementation" if documented else "second stub")
+
+
+@pytest.mark.parametrize("accessor", ["features", "principles", "llms_index"])
+def test_curated_accessor_walks_once(tmp_path, monkeypatch, accessor):
+    from scripts import corpus_level
+
+    (tmp_path / "README.md").write_text("---\nvisibility: internal\n---\nbody", "utf-8")
+    from backend.showcase import PRINCIPLES
+
+    entries = FEATURES if accessor == "features" else PRINCIPLES
+    ids = {link.href for entry in entries for link in entry.links}
+    corpus = {
+        "leave_out": [],
+        "nodes": [
+            {
+                "node_id": nid,
+                "kind": "doc",
+                "path": "README.md",
+                "visibility": "internal",
+            }
+            for nid in ids
+        ],
+    }
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    walks = []
+    real = corpus_level.chain_walk
+
+    def counted(*args, **kwargs):
+        walks.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(corpus_level, "chain_walk", counted)
+    assert getattr(model, accessor)()
+    assert len(walks) == 1
 
 
 @pytest.mark.parametrize("path", [5, True, [], {}])
@@ -899,3 +1016,62 @@ def test_showcase_json_depth_boundary(tmp_path, path, depth):
             load_showcase(str(tmp_path), served_visibilities={"internal"})
     else:
         assert load_showcase(str(tmp_path), served_visibilities={"internal"}).overview()
+
+
+@pytest.mark.parametrize(
+    "middle",
+    [
+        "- ```sh\n  x\n  ```",
+        "1. ```sh\n   x\n   ```",
+        "<!--\n```sh\n-->",
+        "- ```sh\n  x",
+        "<!--\n## h\n-->",
+    ],
+)
+def test_section_stops_after_list_fences_and_html(tmp_path, middle):
+    body = "## A\n\n" + middle + "\n\n## B\nb"
+    (tmp_path / "README.md").write_text("---\nvisibility: internal\n---\n" + body)
+    corpus = _corpus()
+    corpus["nodes"][1]["lineno"] = 1
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("readme#setup") == body.split("\n## B")[0].strip("\n")
+
+
+@pytest.mark.parametrize("separator", [0x0C, 0x85, 0x2028], ids=["ff", "nel", "ls"])
+def test_a_section_after_an_unusual_separator_is_the_one_served(tmp_path, separator):
+    body = "# Intro\none" + chr(separator) + "two\n## Setup\nwanted\n## Next\nother"
+    (tmp_path / "README.md").write_text(
+        "---\nvisibility: internal\n---\n" + body, "utf-8"
+    )
+    corpus = _corpus()
+    corpus["nodes"][1]["lineno"] = body.splitlines().index("## Setup") + 1
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("readme#setup") == "## Setup\nwanted"
+
+
+def test_a_null_layer_and_a_comment_are_no_layers():
+    model = Showcase(
+        name="sample",
+        project={
+            "layers": {
+                "_comment": "what the layers are",
+                "app": None,
+                "backend": {"language": "python", "path": "src/backend"},
+            }
+        },
+        corpus={},
+        served_visibilities=_SERVED,
+    )
+    assert [layer.name for layer in model.overview().layers] == ["backend"]

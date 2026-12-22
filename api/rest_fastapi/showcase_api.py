@@ -54,13 +54,14 @@ def build_showcase_router(root: str) -> APIRouter:
         # state of its own, so the model loaded under the earlier one is
         # never reused and the reload then refuses what it cannot read.
         sig = tuple(corpus_level.content_state(f) for f in _watched)
-        if _cache.get("sig") != sig:
+        loaded = _cache.get("loaded")
+        if loaded is None or loaded[0] != sig:
             served = config_loader.served_visibilities(root)
-            _cache["showcase"] = load_showcase(root, served_visibilities=served)
-            # Set after the load: a refused config must not leave a cached model
-            # that a later request with the same content would reuse.
-            _cache["sig"] = sig
-        return _cache["showcase"]
+            loaded = (sig, load_showcase(root, served_visibilities=served))
+            # Publish the signature and its model together, after a successful
+            # load, so overlapping reloads cannot leave a mismatched pair.
+            _cache["loaded"] = loaded
+        return loaded[1]
 
     # -- human/agent JSON API ------------------------------------------------
     @router.get("/api/overview")

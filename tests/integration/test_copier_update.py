@@ -982,6 +982,7 @@ def test_update_retires_the_showcase_the_new_answer_declined(unshowcased):
             "scripts/jobs/export_showcase_static.py",
             "scripts/jobs/build_llms_txt.py",
             "tests/unit/backend/test_showcase.py",
+            "tests/integration/test_showcase_content_scan.py",
             "tests/integration/test_showcase_repo.py",
             "tests/integration/test_showcase_api.py",
             "tests/integration/test_showcase_live_levels.py",

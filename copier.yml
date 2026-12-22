@@ -199,6 +199,7 @@ _exclude:
   - "{% if not showcase %}scripts/jobs/export_showcase_static.py{% endif %}"
   - "{% if not showcase %}scripts/jobs/build_llms_txt.py{% endif %}"
   - "{% if not showcase %}tests/unit/backend/test_showcase.py{% endif %}"
+  - "{% if not showcase %}tests/integration/test_showcase_content_scan.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_repo.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_api.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_live_levels.py{% endif %}"
@@ -564,7 +565,7 @@ _migrations:
   # Mirrors the showcase prunes.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/backend/showcase", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
-  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/unit/scripts/test_export_showcase_static.py", "--prune", "tests/unit/scripts/test_build_llms_txt.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_content_scan.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/unit/scripts/test_export_showcase_static.py", "--prune", "tests/unit/scripts/test_build_llms_txt.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
   # The generated views the showcase renders. The template holds none of them (a
   # project builds them with `make site-data`), so the job keeps each and names it

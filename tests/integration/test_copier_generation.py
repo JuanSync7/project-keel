@@ -1482,6 +1482,7 @@ _SHOWCASE_PATHS = (
     "api/rest_fastapi/showcase_api.py",
     "scripts/jobs/export_showcase_static.py",
     "tests/unit/backend/test_showcase.py",
+    "tests/integration/test_showcase_content_scan.py",
     "tests/integration/test_showcase_repo.py",
     "tests/integration/test_showcase_api.py",
     "tests/integration/test_showcase_live_levels.py",

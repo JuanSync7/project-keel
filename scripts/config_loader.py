@@ -988,9 +988,70 @@ def _scope_chars(value: Any) -> bool:
     )
 
 
+def _showcase_layers(value: Any) -> bool:
+    """Whether every layer's displayed fields have their declared shapes. A
+    null layer is one the project does not have, and a `_` name is a comment."""
+    for name, spec in value.items():
+        if name.startswith("_") or spec is None:
+            continue
+        if not isinstance(spec, dict):
+            return False
+        for field in ("language", "path", "root", "stack"):
+            if field in spec and not _or_null(_is_str)(spec[field]):
+                return False
+        if "available" in spec and not _or_null(_is_list_of_str)(spec["available"]):
+            return False
+    return True
+
+
+def _showcase_transports(value: Any) -> bool:
+    """Whether transport names and directories can be projected safely."""
+    return ("enabled" not in value or _is_list_of_str(value["enabled"])) and (
+        "available" not in value or _is_any_reason_map(value["available"])
+    )
+
+
+def _showcase_models(value: Any) -> bool:
+    """Whether model names and directories can be projected safely."""
+    return ("default" not in value or _or_null(_is_str)(value["default"])) and (
+        "available" not in value or _is_any_reason_map(value["available"])
+    )
+
+
 KEYS = tuple(
     sorted(
         (
+            _row(("name",), "str", "", "the project identity shown by the showcase"),
+            _row(
+                ("layers",),
+                "object",
+                {},
+                "the layers shown by the showcase",
+                accepts=(
+                    _showcase_layers,
+                    "layer objects with string language, path, root and stack, and a string list of available stacks; a layer may be null",
+                ),
+            ),
+            _row(
+                ("transports",),
+                "object",
+                {},
+                "the transports shown by the showcase",
+                accepts=(
+                    _showcase_transports,
+                    "an enabled string list and available names mapped to string directories",
+                ),
+            ),
+            _row(
+                ("models",),
+                "object",
+                {},
+                "the adapters shown by the showcase",
+                accepts=(
+                    _showcase_models,
+                    "a string or null default and available names mapped to string directories",
+                ),
+            ),
             _row(
                 ("changelog", "headings", "categories"),
                 "list_of_str",
@@ -1747,6 +1808,13 @@ KEYS = tuple(
                 "object",
                 {},
                 "which domain practice profiles are on; empty: none",
+                accepts=(
+                    lambda value: all(
+                        name.startswith("_") or type(flag) is bool
+                        for name, flag in value.items()
+                    ),
+                    "profile names mapped to boolean flags",
+                ),
             ),
             _row(
                 ("runtimes", "max_steps"),
@@ -1886,6 +1954,18 @@ KEYS = tuple(
                 "the scanner release `make secrets-install` installs and the "
                 "record must name",
                 accepts=_ONE_PATH_PART,
+            ),
+            _row(
+                ("layers", "frontend", "stack"),
+                "str_or_null",
+                None,
+                "the selected frontend stack, or null when no frontend is declared",
+            ),
+            _row(
+                ("layers", "frontend", "root"),
+                "str",
+                "src/frontend",
+                "the project-relative directory holding frontend stacks",
             ),
             _row(
                 ("layers", "frontend", "journey", "browser_executable"),

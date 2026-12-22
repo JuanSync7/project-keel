@@ -53,11 +53,17 @@ def _declared_frontend_public(root: str) -> str | None:
         manifest = config_loader.read(root)
     except config_loader.ConfigAbsent:  # noqa: DROP001 -- an absent manifest declares no frontend to export
         return None
-    frontend = (manifest.get("layers") or {}).get("frontend")
-    if not frontend or not frontend.get("stack"):
+    values = config_loader.resolve(
+        manifest,
+        config_loader.rows(
+            ("layers", "frontend", "stack"), ("layers", "frontend", "root")
+        ),
+        config_loader.CONFIG_FILE,
+    )
+    stack = values[("layers", "frontend", "stack")]
+    if not stack:
         return None
-    base = frontend.get("root") or os.path.join("src", "frontend")
-    return os.path.join(base, frontend["stack"], "public")
+    return os.path.join(values[("layers", "frontend", "root")], stack, "public")
 
 
 def _write_json(path: str, obj: object) -> None:
@@ -117,7 +123,8 @@ def main(argv=None) -> int:
         return ExitCode.OK
 
     try:
-        out_dir = args.out_dir or _declared_frontend_public(args.root)
+        declared_out = _declared_frontend_public(args.root)
+        out_dir = args.out_dir or declared_out
     except config_loader.ConfigError as exc:
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
@@ -198,35 +205,40 @@ def main(argv=None) -> int:
         """Write to the destination returned by the batch preflight."""
         _write_json(destinations[path], obj)
 
-    # 1) Single object/list endpoints — mirror showcase_api.py exactly.
-    write_json(os.path.join(api, "overview.json"), to_jsonable(sc.overview()))
-    write_json(os.path.join(api, "features.json"), to_jsonable(list(sc.features())))
-    write_json(os.path.join(api, "principles.json"), to_jsonable(list(sc.principles())))
-    write_json(os.path.join(api, "models.json"), to_jsonable(list(sc.model_adapters())))
-    write_json(
-        os.path.join(api, "practices.json"), to_jsonable(list(sc.practice_items()))
-    )
-    write_json(
-        os.path.join(api, "profiles.json"), to_jsonable(list(sc.domain_profiles()))
-    )
-    write_json(os.path.join(api, "checks.json"), to_jsonable(list(sc.checks())))
-    write_json(os.path.join(api, "setup.json"), to_jsonable(list(sc.setup_steps())))
-    write_json(os.path.join(api, "wiki", "tree.json"), to_jsonable(list(sc.doc_tree())))
-
-    # 2) Per-node detail (incl. rendered markdown) for every corpus node, as one
-    #    map the client fetches once. This replaces the dynamic /api/wiki/node?id=
-    #    and powers client-side search — there is no server to query on static hosting.
-    #    Tradeoff: one file holds the whole corpus (grows linearly; ~1MB for a few
-    #    hundred nodes), fetched on the first wiki/search interaction and cached.
-    #    Fine while the corpus is repo-bounded; if it ever matters, shard into
-    #    per-node files (mirroring /api/wiki/node) + a small separate search index.
-    with open(os.path.join(args.root, "wiki", "corpus.json"), encoding="utf-8") as fh:
-        corpus = json.load(fh)
-    nodes: dict = {}
-    # One reading of the tree for every node: each node is judged by the level
-    # its file states now, and a walk of the tree per node is quadratic
-    # (about 2.5 minutes over this repo's corpus, measured).
     with sc.reading():
+        # 1) Single object/list endpoints — mirror showcase_api.py exactly.
+        write_json(os.path.join(api, "overview.json"), to_jsonable(sc.overview()))
+        write_json(os.path.join(api, "features.json"), to_jsonable(list(sc.features())))
+        write_json(
+            os.path.join(api, "principles.json"), to_jsonable(list(sc.principles()))
+        )
+        write_json(
+            os.path.join(api, "models.json"), to_jsonable(list(sc.model_adapters()))
+        )
+        write_json(
+            os.path.join(api, "practices.json"), to_jsonable(list(sc.practice_items()))
+        )
+        write_json(
+            os.path.join(api, "profiles.json"), to_jsonable(list(sc.domain_profiles()))
+        )
+        write_json(os.path.join(api, "checks.json"), to_jsonable(list(sc.checks())))
+        write_json(os.path.join(api, "setup.json"), to_jsonable(list(sc.setup_steps())))
+        write_json(
+            os.path.join(api, "wiki", "tree.json"), to_jsonable(list(sc.doc_tree()))
+        )
+
+        # 2) Per-node detail (incl. rendered markdown) for every corpus node, as one
+        #    map the client fetches once. This replaces the dynamic /api/wiki/node?id=
+        #    and powers client-side search — there is no server to query on static hosting.
+        #    Tradeoff: one file holds the whole corpus (grows linearly; ~1MB for a few
+        #    hundred nodes), fetched on the first wiki/search interaction and cached.
+        #    Fine while the corpus is repo-bounded; if it ever matters, shard into
+        #    per-node files (mirroring /api/wiki/node) + a small separate search index.
+        with open(
+            os.path.join(args.root, "wiki", "corpus.json"), encoding="utf-8"
+        ) as fh:
+            corpus = json.load(fh)
+        nodes: dict = {}
         for n in corpus.get("nodes", []):
             nid = n.get("node_id")
             detail = sc.node(nid)
@@ -238,17 +250,17 @@ def main(argv=None) -> int:
             payload = to_jsonable(detail)
             payload["markdown"] = sc.markdown(nid)  # renderable body, baked in
             nodes[nid] = payload
-    write_json(os.path.join(api, "wiki", "nodes.json"), nodes)
+        write_json(os.path.join(api, "wiki", "nodes.json"), nodes)
 
-    # 3) Agent front door, colocated with the deployed site so it resolves under
-    #    the static base (e.g. /my-project/llms.txt).
-    # The corpus-graph link must point at the snapshot file, not the live route.
-    for name, text in (
-        ("llms.txt", sc.llms_index(args.base_url, tree_url="/api/wiki/tree.json")),
-        ("llms-full.txt", sc.llms_full()),
-    ):
-        p = destinations[os.path.join(out, name)]
-        write_if_changed(p, text)
+        # 3) Agent front door, colocated with the deployed site so it resolves under
+        #    the static base (e.g. /my-project/llms.txt).
+        # The corpus-graph link must point at the snapshot file, not the live route.
+        for name, text in (
+            ("llms.txt", sc.llms_index(args.base_url, tree_url="/api/wiki/tree.json")),
+            ("llms-full.txt", sc.llms_full()),
+        ):
+            p = destinations[os.path.join(out, name)]
+            write_if_changed(p, text)
 
     rel = os.path.relpath(out, args.root)
     print(

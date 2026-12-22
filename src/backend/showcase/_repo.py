@@ -8,6 +8,7 @@ summary: Loads the live repo (project facts + corpus) into a Showcase the API re
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from collections.abc import Collection, Iterator
@@ -43,6 +44,7 @@ from ._models import (
 # (docs/reference/settings.md). A KEYS row in scripts/config_loader.py walks
 # object keys only and cannot name a key inside each `practices` entry.
 _UNNUMBERED_ROW = 9999
+_LOG = logging.getLogger(__name__)
 
 
 class _Reading:
@@ -98,6 +100,8 @@ class Showcase:
     bytes read once and served from that read: a README.md on the chain that
     tightens after it is seen by the next request. With no ``root`` the
     model reads no file, so the corpus level is the only one.
+    An incomplete visibility-chain walk is logged once and cached until this
+    model is replaced; repairing directory access requires a model reload.
     """
 
     def __init__(
@@ -113,6 +117,19 @@ class Showcase:
     ) -> None:
         self._name = name
         self._project = project or {}
+        config_loader.resolve(
+            self._project,
+            config_loader.rows(
+                ("name",),
+                ("layers",),
+                ("transports",),
+                ("models",),
+                ("practices", "profiles"),
+                ("layers", "frontend", "stack"),
+                ("layers", "frontend", "root"),
+            ),
+            config_loader.CONFIG_FILE,
+        )
         self._leave_out = _recorded_leave_out(root, corpus or {})
         self._corpus = _query.served(corpus or {"nodes": []}, served_visibilities)
         self._practices = practices or {}
@@ -130,6 +147,7 @@ class Showcase:
         ] = {}
         self._tls = threading.local()
         self._walk_refusal: corpus_level.ChainWalkRefused | None = None
+        self._walk_refusal_lock = threading.Lock()
 
     @contextmanager
     def reading(self) -> Iterator[None]:
@@ -199,7 +217,13 @@ class Showcase:
         except corpus_level.ChainWalkRefused as exc:
             # Retrying for every node repeats an expensive walk without making
             # its incomplete chain usable. Only a fresh model may try again.
-            self._walk_refusal = exc
+            with self._walk_refusal_lock:
+                if self._walk_refusal is None:
+                    self._walk_refusal = exc
+                    _LOG.warning(
+                        "visibility chain cannot be walked: %s; serving no files until model reload",
+                        exc,
+                    )
             reading.found[path] = (None, None)
             return reading.found[path]
         names = [full, *corpus_level.served_chain(full, self._root, walked)]
@@ -240,12 +264,18 @@ class Showcase:
         """The product features for the features page. The prose is curated;
         each link is kept only when its target is a node served now (see
         ``_linked``)."""
-        return tuple(replace(f, links=self._linked(f.links)) for f in _data.FEATURES)
+        with self.reading():
+            return tuple(
+                replace(f, links=self._linked(f.links)) for f in _data.FEATURES
+            )
 
     def principles(self) -> tuple[Principle, ...]:
         """The governing conventions for the conventions page; links as for
         ``features``."""
-        return tuple(replace(p, links=self._linked(p.links)) for p in _data.PRINCIPLES)
+        with self.reading():
+            return tuple(
+                replace(p, links=self._linked(p.links)) for p in _data.PRINCIPLES
+            )
 
     def _linked(self, links: tuple[Link, ...]) -> tuple[Link, ...]:
         # A curated link names a corpus node by id (a doc, or a section of it
@@ -303,14 +333,21 @@ class Showcase:
         )
 
     def _layers(self) -> tuple[Layer, ...]:
+        config_loader.resolve(
+            self._project,
+            config_loader.rows(
+                ("layers", "frontend", "stack"), ("layers", "frontend", "root")
+            ),
+            config_loader.CONFIG_FILE,
+        )
         out = []
-        for name, spec in (self._project.get("layers") or {}).items():
-            if not isinstance(spec, dict):
+        for name, spec in self._project.get("layers", {}).items():
+            if name.startswith("_") or not isinstance(spec, dict):
                 continue
             out.append(
                 Layer(
                     name=name,
-                    language=spec.get("language", ""),
+                    language=spec.get("language") or "",
                     path=spec.get("path") or spec.get("root") or "",
                     stack=spec.get("stack") or "",
                     available=tuple(spec.get("available", []) or ()),
@@ -475,7 +512,10 @@ class Showcase:
         ``tree_url`` overrides the corpus-graph link for a static export
         (``/api/wiki/tree.json``), where the live endpoint does not exist.
         """
-        return _llms.render_index(self.overview(), self.doc_tree(), base_url, tree_url)
+        with self.reading():
+            return _llms.render_index(
+                self.overview(), self.doc_tree(), base_url, tree_url
+            )
 
     def llms_full(self) -> str:
         """Render llms-full.txt: every doc body inlined for one-shot ingestion."""

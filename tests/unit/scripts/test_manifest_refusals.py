@@ -8,6 +8,7 @@ summary: AST reachability independently discovers potential manifest readers acr
 import ast
 import importlib
 import io
+import json
 import shutil
 import subprocess
 import sys
@@ -1391,3 +1392,107 @@ def test_a_triggered_hook_ends_a_conflict_hunk_as_config_not_2(
     assert result is ExitCode.CONFIG
     assert len(err.splitlines()) == 1
     assert "config/project.json" in err and "hunk" in err
+
+
+@pytest.mark.parametrize(
+    "layers",
+    [
+        [1],
+        {"frontend": "astro"},
+        {"frontend": {"stack": 7}},
+        {"frontend": {"stack": "astro", "root": 7}},
+        {"frontend": {"stack": "astro", "available": 5}},
+    ],
+)
+@pytest.mark.parametrize("caller", ["export", "export-explicit", "overview"])
+def test_showcase_frontend_shapes_are_config_faults(tmp_path, capsys, layers, caller):
+    if not (_ROOT / "scripts/jobs/export_showcase_static.py").is_file():
+        pytest.skip("this project declined the showcase exporter")
+    import export_showcase_static
+
+    from backend.showcase import Showcase
+
+    (tmp_path / "config").mkdir()
+    project = {"layers": layers}
+    (tmp_path / "config/project.json").write_text(json.dumps(project))
+    if caller.startswith("export"):
+        args = ["--root", str(tmp_path)]
+        if caller == "export-explicit":
+            args += ["--out-dir", "site"]
+        assert export_showcase_static.main(args) is ExitCode.CONFIG
+        assert "config/project.json" in capsys.readouterr().err
+        assert not (tmp_path / "src").exists()
+    else:
+        with pytest.raises(config_loader.ConfigError):
+            model = Showcase(
+                name="sample",
+                project=project,
+                corpus={},
+                served_visibilities=["internal"],
+            )
+            model.overview()
+
+
+def test_showcase_shape_cases_skip_without_exporter(tmp_path, capsys, monkeypatch):
+    monkeypatch.setitem(
+        test_showcase_frontend_shapes_are_config_faults.__globals__, "_ROOT", tmp_path
+    )
+    with pytest.raises(pytest.skip.Exception):
+        test_showcase_frontend_shapes_are_config_faults(tmp_path, capsys, {}, "export")
+
+
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        (("name",), 5),
+        (("layers",), None),
+        (("layers", "backend"), 5),
+        *[
+            (("layers", "backend", key), 5)
+            for key in ("language", "path", "root", "stack", "available")
+        ],
+        (("layers", "frontend", "available"), [1]),
+        (("transports",), [1]),
+        (("transports", "enabled"), 5),
+        (("transports", "enabled"), [1]),
+        (("transports", "available"), 5),
+        (("transports", "available"), {"rest": 5}),
+        (("models",), [1]),
+        (("models", "default"), 5),
+        (("models", "available"), 5),
+        (("models", "available"), {"sample": 5}),
+        (("practices",), [1]),
+        (("practices", "profiles"), 5),
+        (("practices", "profiles"), {"sample": 5}),
+    ],
+)
+def test_showcase_manifest_field_shapes_are_config_faults(
+    tmp_path, capsys, path, value
+):
+    if not (_ROOT / "scripts/jobs/export_showcase_static.py").is_file():
+        pytest.skip("this project declined the showcase exporter")
+    import export_showcase_static
+
+    project = {"layers": {"frontend": {"stack": "astro"}}}
+    parent = project
+    for key in path[:-1]:
+        parent = parent.setdefault(key, {})
+    parent[path[-1]] = value
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(project))
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki/corpus.json").write_text('{"nodes": [], "leave_out": []}')
+    assert export_showcase_static.main(["--root", str(tmp_path)]) is ExitCode.CONFIG
+    assert "config/project.json" in capsys.readouterr().err
+    assert not (tmp_path / "src").exists()
+
+
+def test_a_null_layer_and_comment_keys_are_accepted():
+    project = {
+        "layers": {"_comment": "why", "app": None, "backend": {"path": "src"}},
+        "practices": {"profiles": {"_comment": "which", "cuda": True}},
+    }
+    rows = config_loader.rows(("layers",), ("practices", "profiles"))
+    values = config_loader.resolve(project, rows, config_loader.CONFIG_FILE)
+    assert values[("layers",)]["app"] is None
+    assert values[("practices", "profiles")]["cuda"] is True
