@@ -261,22 +261,48 @@ def assemble(root: Path) -> list[tuple[Path, str]]:
     # The changelog counts as an output here: a set that names it too would
     # replace every released section with its own table on the next run. Links
     # are followed because two names for one file overwrite it just the same.
-    targets = {output.resolve() for output in outputs}
+    resolved = {output: output.resolve() for output in outputs}
+    targets = set(resolved.values())
     if len(set(folders)) != len(folders) or len(targets) != len(outputs):
         raise FragmentError("duplicate output or fragment folder")
     # Check every destination before rendering or publishing any of them.
     # Source links may lead outside their declared folder, so compare those
     # files too; table-directory links need the same containment check.
-    for folder in protected:
-        directories = [folder] + [p for p in folder.iterdir() if p.is_dir()]
-        for directory in directories:
-            sources = {p.resolve() for p in directory.iterdir() if p.is_file()}
-            for output in outputs:
-                resolved = output.resolve()
-                if resolved.is_relative_to(directory.resolve()) or resolved in sources:
-                    raise FragmentError(
-                        f"{output}: output overlaps fragment inputs in {directory}"
-                    )
+    directories = [
+        directory
+        for folder in protected
+        for directory in [folder, *(p for p in folder.iterdir() if p.is_dir())]
+    ]
+    directory_index: dict[Path, int] = {}
+    source_index: dict[Path, int] = {}
+    for index, directory in enumerate(directories):
+        if directory not in resolved:
+            resolved[directory] = directory.resolve()
+        directory_index.setdefault(resolved[directory], index)
+        for source in directory.iterdir():
+            if source.is_file():
+                if source not in resolved:
+                    resolved[source] = source.resolve()
+                source_index.setdefault(resolved[source], index)
+    overlaps = []
+    for output_index, output in enumerate(outputs):
+        target = resolved[output]
+        matches = [
+            directory_index[parent]
+            for parent in (target, *target.parents)
+            if parent in directory_index
+        ]
+        if target in source_index:
+            matches.append(source_index[target])
+        if matches:
+            overlaps.append((min(matches), output_index))
+    if overlaps:
+        # Preserve the directory-first refusal even though lookup is output-first.
+        directory_number, output_number = min(overlaps)
+        raise FragmentError(
+            f"{outputs[output_number]}: output overlaps fragment inputs in "
+            f"{directories[directory_number]}"
+        )
     discovered = set(base.glob("*" + folder_suffix))
     if set(folders) != discovered:
         paths = ", ".join(

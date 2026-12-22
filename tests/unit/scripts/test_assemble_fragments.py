@@ -111,6 +111,35 @@ def test_ordinary_assembly_is_a_fixed_point(tmp_path):
     assert af.main([*args, "--check"]) == ExitCode.OK
 
 
+@pytest.mark.parametrize("count", [10, 40])
+def test_overlap_validation_resolves_paths_linearly(tmp_path, monkeypatch, count):
+    folder = _project(tmp_path, "docs/reference/example.md")
+    manifest_path = tmp_path / "config/project.json"
+    manifest = json.loads(manifest_path.read_text())
+    for index in range(1, count):
+        name = "set%d" % index
+        shutil.copytree(folder, folder.with_name(name + ".d"))
+        manifest["reference_fragments"]["sets"].append(
+            {
+                "output": "docs/reference/" + name + ".md",
+                "head": "docs/reference/" + name + ".d/head.part",
+                "folder": "docs/reference/" + name + ".d",
+            }
+        )
+    manifest_path.write_text(json.dumps(manifest))
+    resolve = Path.resolve
+    resolutions = 0
+
+    def counted(path, *args, **kwargs):
+        nonlocal resolutions
+        resolutions += 1
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", counted)
+    assert len(af.assemble(tmp_path)) == count
+    assert resolutions <= 24 * count + 10, resolutions
+
+
 def test_outputs_cannot_overwrite_another_sets_sources(tmp_path, capsys):
     folder = _project(tmp_path, "docs/reference/second.d/head.part")
     second = folder.with_name("second.d")

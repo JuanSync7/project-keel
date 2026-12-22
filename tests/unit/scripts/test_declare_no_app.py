@@ -242,8 +242,10 @@ def test_runner_targets_reads_logical_rule_heads(text, expected):
     assert dna.runner_targets(text) == expected
 
 
-@pytest.mark.parametrize("target", ["$(RUNS)", "${RUNS}", "bin/$(RUNS:.c=.o)"])
-def test_variable_runner_is_named_and_everything_else_is_declared(
+@pytest.mark.parametrize(
+    "target", ["$(RUNS)", "${RUNS}", "bin/$(RUNS:.c=.o)", "$R", "bin/$R", "$$$R"]
+)
+def test_variable_runner_refusal_preserves_manifest_across_retries(
     tmp_path, monkeypatch, capsys, target
 ):
     (tmp_path / "config").mkdir()
@@ -264,13 +266,35 @@ def test_variable_runner_is_named_and_everything_else_is_declared(
     assert "Makefile:2: " + target in err
     assert "cannot be declared, name it by hand" in err
     assert "make_targets.effect_proof_skip" in err
-    written = json.loads(manifest.read_text(encoding="utf-8"))
-    assert written["layers"]["app"] is None
-    assert "run" in written["make_targets"]["effect_proof_skip"]
-    assert target not in written["make_targets"]["effect_proof_skip"]
-
-    # The step it names is enough: the next run finds nothing left to settle.
+    assert manifest.read_bytes() == _TEXT.encode("utf-8")
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.FAILED
+    assert manifest.read_bytes() == _TEXT.encode("utf-8")
+    (tmp_path / "Makefile").write_text(
+        "run:\n\t$(PY) scripts/run_app.py\n", encoding="utf-8"
+    )
     assert dna.main(["--root", str(tmp_path)]) == ExitCode.OK
+    written = manifest.read_bytes()
+    assert (
+        json.loads(written)["make_targets"]["effect_proof_skip"]["run"]
+        == dna.RUN_REASON
+    )
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.OK
+    assert manifest.read_bytes() == written
+
+
+@pytest.mark.parametrize("target", ["run$$", "$$(RUNS)", "$${RUNS}", "bin/$$R"])
+def test_escaped_dollar_runner_targets_are_literal(tmp_path, monkeypatch, target):
+    (tmp_path / "config").mkdir()
+    manifest = tmp_path / "config/project.json"
+    manifest.write_text(_TEXT, encoding="utf-8")
+    (tmp_path / "Makefile").write_text(
+        target + ":\n\t$(PY) scripts/run_app.py\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.OK
+    assert (
+        target in json.loads(manifest.read_text())["make_targets"]["effect_proof_skip"]
+    )
 
 
 def test_module_markers_reads_bare_pytestmark():

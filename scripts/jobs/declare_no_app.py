@@ -3,7 +3,7 @@
 title: declare_no_app — a project whose composition root is gone stays green across copier update
 kind: script
 layer: n/a
-summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:./config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each literal Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. Rule heads join odd trailing backslashes, but recipe comments are checked on each physical line and a final continued line is read. Nested `$(...)` and `${...}` expansions stay whole; a standalone function call does not replace the current targets. An app runner target holding an expansion is named with its Makefile line and "cannot be declared, name it by hand": the literal targets are declared and the job then exits 1. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1; a write of the manifest that fails with an OSError is reported, exit 1, and leaves the manifest's bytes as they were, since the new text replaces it in one rename (a temporary that could not be removed is named in the report). A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and any other unusable manifest is refused with exit CONFIG (14); an absent manifest is left untouched; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:./config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each literal Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. Rule heads join odd trailing backslashes, but recipe comments are checked on each physical line and a final continued line is read. Nested `$(...)` and `${...}` expansions stay whole; a standalone function call does not replace the current targets. An app runner target holding an expansion is named with its Makefile line and "cannot be declared, name it by hand": the job exits 1 before writing anything, so unchanged retries refuse again. Unescaped single-character references also require expansion; paired dollars stay literal. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1; a write of the manifest that fails with an OSError is reported, exit 1, and leaves the manifest's bytes as they were, since the new text replaces it in one rename (a temporary that could not be removed is named in the report). A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and any other unusable manifest is refused with exit CONFIG (14); an absent manifest is left untouched; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_update_without_app.py
@@ -96,6 +96,9 @@ def _rule_head(line: str) -> Optional[Tuple[List[str], Optional[str]]]:
     pos = 0
     while pos < len(line):
         char = line[pos]
+        if line[pos : pos + 2] == "$$":
+            pos += 2
+            continue
         if line[pos : pos + 2] in ("$(", "${"):
             closers.append(")" if line[pos + 1] == "(" else "}")
             pos += 2
@@ -490,8 +493,23 @@ def main(argv=None):
     text = _read(root, MANIFEST)
     markers = module_markers(_read(root, SMOKE_TEST) or "")
     rules = _runner_rules(_read(root, "Makefile"))
-    unresolved = [(name, line) for name, line in rules if "$(" in name or "${" in name]
+    unresolved = [
+        (name, line)
+        for name, line in rules
+        if re.search(r"\$.", name.replace("$$", ""))
+    ]
     targets = sorted({name for name, _line in rules} - {name for name, _ in unresolved})
+    if unresolved:
+        for name, line in unresolved:
+            _say("Makefile:%d: %s cannot be declared, name it by hand" % (line, name))
+        return report(
+            ExitCode.FAILED,
+            "declare_no_app: app runner target names need expansion",
+            "Makefile",
+            "add the names each expands to under make_targets.effect_proof_skip in "
+            "config/project.json and replace variable runner targets with literal names in Makefile, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
     try:
         out = settle(text, markers, targets)
     except SettleError as e:
@@ -539,17 +557,6 @@ def main(argv=None):
             "declared %s in make_targets.empty_test_selections and added %s to "
             "make_targets.effect_proof_skip (no composition root)"
             % (path, markers, targets)
-        )
-    if unresolved:
-        for name, line in unresolved:
-            _say("Makefile:%d: %s cannot be declared, name it by hand" % (line, name))
-        return report(
-            ExitCode.FAILED,
-            "declare_no_app: app runner target names need expansion",
-            "Makefile",
-            "add the names each expands to under make_targets.effect_proof_skip in "
-            "config/project.json (the rest is declared), then %s"
-            % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     return ExitCode.OK
 

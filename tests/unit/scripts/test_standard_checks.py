@@ -848,3 +848,156 @@ def test_an_alias_of_sys_does_not_hide_a_namespace_edit(binding, target):
         + '[__name__].__dict__.pop("C")\n__all__ = ["C"]\n'
     )
     assert sc.judge_init(source)
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        "ns: dict = sys.modules[__name__].__dict__",
+        "runtime: object = sys\nns = runtime.modules[__name__].__dict__",
+        "(ns := sys.modules[__name__].__dict__)",
+        "ns, = (sys.modules[__name__].__dict__,)",
+        "[ns] = [sys.modules[__name__].__dict__]",
+        "for ns in [sys.modules[__name__].__dict__]:\n    ns.pop('x')",
+        "with manager(sys.modules[__name__].__dict__) as ns:\n    ns.pop('x')",
+        "edits = [ns.pop('x') for ns in [sys.modules[__name__].__dict__]]",
+        "edit = lambda: (ns := sys.modules[__name__].__dict__).pop('x')",
+        "match sys.modules[__name__].__dict__:\n    case ns:\n        ns.pop('x')",
+    ],
+)
+def test_namespace_alias_binding_forms_cannot_hide_deletion(binding):
+    source = "import sys\nx = 1\n" + binding + "\nns.pop('x')\n__all__ = ['x']\n"
+    findings = sc.judge_init(source)
+    assert findings
+    assert all("cannot be judged" in message for _, message in findings)
+
+
+@pytest.mark.parametrize("parameter", ["m", "*m", "**m", "*, m", "m=None"])
+@pytest.mark.parametrize("binding", ["m =", "m: object ="])
+def test_parameter_rebound_to_namespace_remains_an_alias(parameter, binding):
+    source = (
+        "import sys\nx = 1\ndef remove("
+        + parameter
+        + "):\n    "
+        + binding
+        + " sys.modules[__name__]\n    m.__dict__.pop('x')\n"
+        + "__all__ = ['x']\n"
+    )
+    assert any("edit of sys.modules" in message for _, message in sc.judge_init(source))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "major, minor = sys.version_info[:2]",
+        "for p in sys.path:\n    pass",
+        "os.environ['K'] = sys.executable",
+        "self.n = sys.maxsize",
+        "with open(sys.argv[0]) as f:\n    pass",
+        "match sys.platform:\n    case _: pass",
+        "for n in list(sys.modules):\n    pass",
+        "ys = [p for p in sys.path]",
+        "modules = [sys.modules['other']]",
+        "consume(sys.modules['other'].__dict__)",
+        "ns = D",
+        "ns: dict = D",
+        "(ns := D)",
+        "n = len(D)",
+        "present = 'x' in D",
+        "absent = 'y' not in D",
+        "for k in D:\n    pass",
+        "ys = [k for k in D]",
+        "n = D.get('x')",
+        "n = D['x']",
+        "m = sys.modules[__name__]\nys = [1 for m in [{}] if m.pop('x', 1)]",
+        "ys = [1 for D in [{}] if D.pop('x', 1)]",
+        "ys = [1 for D in [{}] for k in D if D.pop('x', 1)]",
+    ],
+)
+def test_namespace_reads_and_plain_aliases_are_accepted(body):
+    source = "import sys\nimport os\nx = 1\nD = sys.modules[__name__].__dict__\n"
+    assert sc.judge_init(source + body + "\n" + _TAIL) == []
+
+
+@pytest.mark.parametrize(
+    "namespace",
+    ["D", "sys.modules[__name__]", "sys.modules[__name__].__dict__"],
+)
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def remove(ns={ns}):\n    ns.pop('x')",
+        "def remove(*, ns={ns}):\n    ns.pop('x')",
+        "remove = lambda ns={ns}: ns.pop('x')",
+        "ns = {ns} if condition else None",
+        "ns = None or {ns}",
+        "h = [{ns}]",
+        "h = []\nh += [{ns}]",
+        "class C:\n    ns = {ns}",
+        "class C:\n    (ns := {ns})",
+        "C.ns = {ns}",
+        "consume({ns})",
+        "consume(ns={ns})",
+        "consume((ns := {ns}))",
+        "ns, = ({ns},)",
+        "with manager({ns}) as ns:\n    pass",
+        "match {ns}:\n    case ns: pass",
+        "def expose():\n    return {ns}",
+        "ys = [1 for k in [0] if {ns}.pop('x') for D in [dict()]]",
+    ],
+)
+def test_namespace_occurrences_outside_aliases_and_reads_are_refused(namespace, body):
+    source = "import sys\nx = 1\nD = sys.modules[__name__].__dict__\n"
+    findings = sc.judge_init(source + body.format(ns=namespace) + "\n" + _TAIL)
+    assert len(findings) == 1
+    assert "cannot be judged" in findings[0][1]
+    assert _EDIT_FIX in findings[0][1]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "pop = sys.modules[__name__].__dict__.pop\npop('x')",
+        "sys.modules[__name__].__delattr__('x')",
+        "def a():\n    global m\n    m = sys.modules[__name__]\n"
+        "def b():\n    m.__dict__.pop('x')",
+        "def a():\n    global s\n    s = sys\n"
+        "def b():\n    s.modules[__name__].__dict__.pop('x')",
+        "s, z = sys, 1\ns.modules[__name__].__dict__.pop('x')",
+        "for s in [sys]:\n    s.modules[__name__].__dict__.pop('x')",
+        "r, z = sys.modules, 0\nr[__name__].__dict__.pop('x')",
+        "sys.modules.get(__name__).__dict__.pop('x')",
+        "importlib.import_module(__name__).__dict__.pop('x')",
+        "getattr(sys, 'modules')[__name__].__dict__.pop('x')",
+        "getattr(sys.modules[__name__], '__dict__').pop('x')",
+        "getattr(sys.modules[__name__], name).pop('x')",
+        "getattr(sys.modules[__name__], '__delattr__')('x')",
+    ],
+)
+def test_a_module_reached_through_an_unfollowed_form_is_refused(body):
+    source = "import importlib\nimport sys\nx = 1\n" + body + "\n__all__ = ['x']\n"
+    findings = sc.judge_init(source)
+    assert findings
+    assert all("cannot be judged" in message for _, message in findings)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "n = getattr(sys.modules[__name__], 'x')",
+        "def __getattr__(name):\n    return getattr(sys.modules[__name__], 'x')",
+        "n = hasattr(sys.modules[__name__], 'x')",
+        "names = dir(sys.modules[__name__])",
+        "names = sorted(sys.modules[__name__].__dict__)",
+        "here = sys.modules[__name__] is None",
+        "n = sys.modules[__name__].x",
+        "n = sys.modules[__name__].__doc__",
+        "loaded = 'json' in sys.modules",
+        "m = sys.modules.get('json')",
+        "frozen = getattr(sys, 'frozen', False)",
+        "out = sys.__stdout__",
+        "runtime = sys\nn = runtime.maxsize",
+    ],
+)
+def test_a_read_of_sys_or_the_module_is_accepted(body):
+    assert sc.judge_init("import sys\nx = 1\n" + body + "\n" + _TAIL) == []
