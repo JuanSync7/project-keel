@@ -1,0 +1,11 @@
+- Python floor parsing selects the highest lower bound regardless of clause order
+  or version suffix, without dropping below 3.10;
+  commit-time contract checks use the project interpreter, and the toolchain
+  question refuses releases below 3.10. A backend range that allows no release at
+  or above 3.10 is refused; their template-only regression test
+  is excluded from generated projects. Contract make checks require the Python
+  guard first. The reference agent escapes HTML text, and the neutral reply
+  contract requires callers to escape HTML text.
+  Directory-label guidance names frontmatter in `AGENTS.md`, shell-helper
+  guidance places sourcing after re-execution, and launcher guidance names
+  `python3 scripts/launch.py`.

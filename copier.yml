@@ -111,6 +111,7 @@ _exclude:
   # turning every descendant's CI red. The glob covers every test_copier_*.py.
   # Pinned by tests/integration/test_copier_generation.py.
   - "tests/integration/test_copier_*.py"
+  - "tests/integration/test_template_python_floor.py"
   # The render cache serves only test_copier_generation.py, pruned above, so
   # downstream it would be a helper with no caller. Never shipped, so no
   # `_migrations` removal.
@@ -278,13 +279,13 @@ frontend_stack:
 
 backend_python:
   type: str
-  help: "Minimum Python for the backend (must match pyproject requires-python)"
+  help: "Backend Python range (must match pyproject requires-python): it must allow a release at or above the template's Python 3.10 floor. A range that also allows older releases is accepted."
   default: ">=3.10"
   # Only ASCII spaces can surround syntax: a raw control character would break
   # the JSON/TOML strings even where PEP 440 permits it as whitespace.
   validator: |-
     {%- set digits = '0123456789' -%}
-    {%- set ns = namespace(op='', ok=true, unjudged=[]) -%}
+    {%- set ns = namespace(op='', ok=true, unjudged=[], spec=[], specs=[], candidates=[[3, 10, 0]], possible=false) -%}
     {%- for raw in backend_python.split(',') -%}
       {%- set clause = raw | trim(' ') -%}
       {%- if clause -%}
@@ -295,18 +296,52 @@ backend_python:
         {%- set version = clause[ns.op | length:] | trim(' ') -%}
         {%- set wild = version.endswith('.*') -%}
         {%- set parts = (version[:-2] if wild else version).split('.') -%}
+        {%- set ns.spec = [] -%}
         {%- set ns.ok = ns.op != '' and parts | length <= 3 -%}
         {%- for part in parts -%}
           {%- if not part or part.strip(digits) -%}{%- set ns.ok = false -%}{%- endif -%}
+          {%- if part and not part.strip(digits) -%}{%- set ns.spec = ns.spec + [part | int] -%}{%- endif -%}
         {%- endfor -%}
         {%- if wild and ns.op not in ['==', '!='] -%}{%- set ns.ok = false -%}{%- endif -%}
         {%- if ns.op == '~=' and parts | length < 2 -%}{%- set ns.ok = false -%}{%- endif -%}
         {%- if not ns.ok -%}{%- set ns.unjudged = ns.unjudged + [raw] -%}{%- endif -%}
+        {%- if ns.ok -%}
+          {%- set n = parts | length -%}
+          {%- set spec = (ns.spec + [0, 0, 0])[:3] -%}
+          {%- set ns.specs = ns.specs + [[ns.op, spec, n, wild]] -%}
+          {%- if wild and n == 1 -%}{%- set after = [spec[0] + 1, 0, 0] -%}
+          {%- elif wild and n == 2 -%}{%- set after = [spec[0], spec[1] + 1, 0] -%}
+          {%- else -%}{%- set after = [spec[0], spec[1], spec[2] + 1] -%}
+          {%- endif -%}
+          {%- set ns.candidates = ns.candidates + [spec, after] -%}
+        {%- endif -%}
       {%- endif -%}
     {%- endfor -%}
     {%- for raw in ns.unjudged -%}
     backend_python clause {{ raw | tojson | replace('\\u003e', '>') | replace('\\u003c', '<') }}: cannot judge it; answer with one of ~= == != <= >= < > and up to three ASCII-digit parts, with a trailing .* only after == or != (at least two parts after ~=). Use ASCII spaces only around a clause or between its operator and version, never inside the version.
     {% endfor -%}
+    {%- if not ns.unjudged -%}
+      {# A nonempty release interval starts at the floor, a clause boundary,
+         or the release just after an excluded point or wildcard prefix. #}
+      {%- for py in ns.candidates if py >= [3, 10, 0] -%}
+        {%- set fits = namespace(all=true) -%}
+        {%- for op, spec, n, wild in ns.specs -%}
+          {%- if op == '>=' -%}{%- set ok = py >= spec -%}
+          {%- elif op == '<=' -%}{%- set ok = py <= spec -%}
+          {%- elif op == '>' -%}{%- set ok = py > spec -%}
+          {%- elif op == '<' -%}{%- set ok = py < spec -%}
+          {%- elif op == '~=' -%}{%- set ok = py >= spec and py[:n - 1] == spec[:n - 1] -%}
+          {%- elif wild -%}{%- set ok = (py[:n] == spec[:n]) == (op == '==') -%}
+          {%- else -%}{%- set ok = (py == spec) == (op == '==') -%}
+          {%- endif -%}
+          {%- if not ok -%}{%- set fits.all = false -%}{%- endif -%}
+        {%- endfor -%}
+        {%- if fits.all -%}{%- set ns.possible = true -%}{%- endif -%}
+      {%- endfor -%}
+      {%- if not ns.possible -%}
+    backend_python {{ backend_python | tojson }} allows no release at or above the template's Python 3.10 floor; answer with a range that allows Python 3.10 or newer.
+      {%- endif -%}
+    {%- endif -%}
 
 toolchain_python:
   type: str
@@ -332,6 +367,9 @@ toolchain_python:
     toolchain_python '{{ toolchain_python }}' is not a release MAJOR.MINOR or MAJOR.MINOR.PATCH in ASCII digits, such as 3.12.
     {%- else -%}
       {%- set py = (ns.release + [0, 0, 0])[:3] -%}
+      {%- if py < [3, 10, 0] -%}
+    toolchain_python {{ toolchain_python }} is below the template's Python 3.10 floor; answer 3.10 or newer.
+      {%- endif -%}
       {%- for raw in backend_python.split(',') -%}
         {%- set clause = raw | trim(' ') -%}
         {%- if clause -%}

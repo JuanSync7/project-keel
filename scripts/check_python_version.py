@@ -25,7 +25,10 @@ _FALLBACK = (3, 10)
 def required_min(root):
     """Return the (major, minor) floor from pyproject.toml requires-python.
 
-    Falls back to _FALLBACK when pyproject.toml is absent or declares no bound, so
+    Uses the highest >=, >, ~= or == bound, ignoring upper bounds and exclusions.
+    Reads the leading major/minor regardless of a version's suffix.
+    Patch versions and strictness are outside this major/minor guard.
+    Never goes below _FALLBACK, including when metadata declares no lower bound, so
     the guard is best-effort and never itself the thing that breaks a build.
     """
     try:
@@ -33,10 +36,18 @@ def required_min(root):
             text = fh.read()
     except OSError:  # noqa: DROP001 -- this best-effort version guard uses the documented floor when project metadata cannot be read
         return _FALLBACK
-    m = re.search(r'requires-python\s*=\s*["\'][^0-9]*([0-9]+)\.([0-9]+)', text)
+    m = re.search(r'requires-python\s*=\s*(["\'])([^"\'\n]*)\1', text)
     if not m:
         return _FALLBACK
-    return (int(m.group(1)), int(m.group(2)))
+    bounds = []
+    for clause in m.group(2).split(","):
+        bound = re.match(
+            r"\s*(?:>=|>|~=|==)\s*([0-9]+)(?:\.([0-9]+))?",
+            clause,
+        )
+        if bound:
+            bounds.append((int(bound.group(1)), int(bound.group(2) or 0)))
+    return max([_FALLBACK] + bounds)
 
 
 def main():

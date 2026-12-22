@@ -336,9 +336,12 @@ The table above is the whole vocabulary of top-level directories, and `check_B`
 holds the project root to it. A non-hidden top-level directory is an error unless
 it is a row of the table or the project declares it by name in
 `config/project.json` `structure.extra_toplevel` (§15). Every top-level
-directory, from the table or declared, carries `README.md` and `CLAUDE.md`, and
-`check_B` errors on a missing one. Every directory directly under `agents/`
-carries the same two files, and `check_B` errors on a missing one there too:
+directory, from the table or declared, carries `README.md` and `AGENTS.md` with
+frontmatter, plus the one-line `CLAUDE.md` pointer. Check B errors on a missing
+`README.md` or `CLAUDE.md`. Check I requires the `AGENTS.md`/`CLAUDE.md` sibling
+pair and validates the exact pointer. Check A validates the frontmatter in
+`README.md` and `AGENTS.md`. Every directory directly under `agents/` carries
+the same three files, enforced by the same checks:
 each agent directory `agents/<name>/` (§13) and the shared `agents/tools/` (§10).
 No other nested directory is required to carry them; where one does, `check_A`
 validates their frontmatter. Hidden directories (§5) and the tool directories
@@ -471,7 +474,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Corpus id | every `id` is unique across the corpus |
 | Corpus canonical | a path-like `canonical` pointer resolves to a real file |
 | Corpus lifecycle | `status: deprecated` and `status: superseded` both require `superseded_by` |
-| Closed taxonomy (§2) | every non-hidden top-level directory is a §2 row or declared in `config/project.json` `structure.extra_toplevel`; a declared name exists and is not already a row; every top-level directory and every directory directly under `agents/` (each `agents/<name>/` and `agents/tools/`) has both `README.md` and `CLAUDE.md`; an undeclared symlinked directory warns; `structure.project_checks` is absent, null or a declared name, and a declared project-checks directory holds at least one module |
+| Closed taxonomy (§2) | check_B requires every non-hidden top-level directory to be a §2 row or declared in `config/project.json` `structure.extra_toplevel`; a declared name exists and is not already a row; every top-level directory and every directory directly under `agents/` (each `agents/<name>/` and `agents/tools/`) has `README.md` and `CLAUDE.md`; an undeclared symlinked directory warns; `structure.project_checks` is absent, null or a declared name, and a declared project-checks directory holds at least one module. Check I requires the `AGENTS.md`/`CLAUDE.md` sibling pair and the exact one-line pointer. Check A validates `README.md` and `AGENTS.md` frontmatter. |
 | Package boundary (§3) | every `src/` dir with `.py` has an `__init__.py` whose `__all__` is one top-level literal list or tuple of strings, each name listed once and either bound by a plain top-level statement or supplied by a sibling module file (`<name>.py`) or package (`<name>/__init__.py`) (a name with no sibling that the tree cannot show bound is a "cannot be judged" finding; a star import or a module `__getattr__` can only add a name, so a plainly bound name stays bound, while any reference to exec, eval, globals, vars or locals, or an edit of `sys.modules`, can remove one and makes every listed name unjudgeable; `__all__` must occur exactly once in the module, as its one assignment), judged from the syntax tree and sibling paths by `standard_checks.judge_init`; `scripts/standard_checks.py` runs the same rule on any repository |
 | `__init__` is the API (§3) | no absolute import of another package's `_private` module, no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a private submodule or subpackage from outside `pkg/` (a relative import that climbs out of the package is judged the same) |
 | Unparseable source (error) | a `.py` file a check reads but cannot parse is one error naming it; a `SyntaxError` under an interpreter older than `config/project.json` `layers.backend.python`'s floor is instead one warning per run that counts the files and names both versions, and `make check-all` and `make verify`, which reach `check-python` first, judge them |
@@ -612,7 +615,7 @@ under `HOME`, use the network, and read the parent's environment from
 
 A long script on a host other people share takes their CPU and memory, so
 `scripts/launch.py` is the one place that decides where a script runs:
-`scripts/launch.py -- make verify`. It reads the `launcher` block of
+`python3 scripts/launch.py -- make verify`. It reads the `launcher` block of
 `config/project.json` (§15) and prints one stderr line naming the decision and
 its three reasons, the host kind, the script length and the farm, never a host
 name. A farm job, a host the git-ignored `launcher.own_hosts_file` lists as one
@@ -893,7 +896,10 @@ It is keyed **by layer/concern, never one global `language`**:
   the §2 taxonomy, as a plain list of names (`["parked"]`; empty by default).
   `check_B` errors on an undeclared top-level directory, on a declared name that
   does not exist (stale) or is already a §2 row (redundant), and on a declared
-  directory without `README.md` and `CLAUDE.md`. Names only: the directory's own
+  directory without `README.md` or `CLAUDE.md`. Its undeclared-directory hint
+  names those two files only; check I also requires the `AGENTS.md` sibling and
+  the exact one-line `CLAUDE.md` pointer. Check A validates `README.md` and
+  `AGENTS.md` frontmatter. Names only: the directory's own
   `README.md` `summary:` says why it exists.
 - `structure.project_checks` — absent or `null` (off) or one `extra_toplevel`
   name: the directory of this project's own structure checks

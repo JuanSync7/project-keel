@@ -121,6 +121,7 @@ exactly the files this judgment says arrive.
 | `wiki/.runtime` | never | runtime state |
 | `api/rest_fastapi/openapi.json` | absent; `api/rest_fastapi/export_openapi.py` writes it | generated from the app |
 | `tests/integration/test_copier_*.py` | never | tests of the template itself |
+| `tests/integration/test_template_python_floor.py` | never | validates questions in copier.yml, which generated projects do not carry |
 | `tests/render_cache.py` | never | serves only a test of the template itself |
 | `tests/unit/test_render_cache.py` | never | its test |
 | `tests/fixtures/campaign-plans.json` | never | the template's campaign ids and queue rows, read only by a test of the template itself |

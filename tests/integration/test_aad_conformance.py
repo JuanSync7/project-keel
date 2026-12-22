@@ -34,9 +34,19 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "src"))
 
-from demo.aad_reference_agent import DESCRIPTOR, app  # noqa: E402
+from demo.aad_reference_agent import DESCRIPTOR, EchoSurface, app  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("question", ["<b>question</b>", '"quoted" & <tag>'])
+def test_reference_reply_escapes_question_markup(question):
+    from html import escape
+
+    reply = EchoSurface().ask(question)
+    assert question in reply.answer
+    assert reply.html == "<p>%s</p>" % escape(reply.answer)
+
 
 _SCHEMA_PATH = _ROOT / "config" / "agent_surface" / "aad-v1.0.schema.json"
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")

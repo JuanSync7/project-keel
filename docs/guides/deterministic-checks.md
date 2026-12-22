@@ -54,7 +54,9 @@ host), so the checks split in two:
   f-strings/`from __future__ import annotations`, so it parses under 3.6.
 - **Project-interpreter (≥3.10 / app deps)** — the corpus jobs (need ≥3.7) and
   the contract checks (need FastAPI/pydantic). They run in **CI** (Python 3.11)
-  and locally under your venv. A contract check that cannot run (FastAPI or
+  and locally under your venv. The `openapi` and `aad-schema` commit hooks
+  use `scripts/project_python.py` to select the project venv before importing
+  those dependencies. A contract check that cannot run (FastAPI or
   pydantic absent, or an interpreter older than `layers.backend.python`) is
   never exit 0: with the REST transport in `transports.enabled` it fails and
   names the extra in `transports.extras` to install, and with the transport
@@ -138,7 +140,10 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   declared in `config/project.json` `structure.extra_toplevel` (§15); a
   declaration names a directory that exists and is not already a row; every
   top-level directory and every directory directly under `agents/` (each
-  `agents/<name>/` and `agents/tools/`) carries `README.md` + `CLAUDE.md`. An undeclared symlinked directory is a WARN, because no check
+  `agents/<name>/` and `agents/tools/`) carries `README.md` and `CLAUDE.md`.
+  Check I requires the `AGENTS.md`/`CLAUDE.md` sibling pair and the exact one-line
+  pointer. Check A validates `README.md` and `AGENTS.md` frontmatter.
+  An undeclared symlinked directory is a WARN, because no check
   reads through a link and the gate cannot ask git whether it is tracked.
   `structure.project_checks` is absent, null or a declared name, and a
   declared project-checks directory holds at least one module (section 1's
@@ -1926,8 +1931,8 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 |---------|-------|
 | `commit-subject` | `python3 scripts/commit_subject.py --message-file`, with the message path appended by pre-commit at `commit-msg` |
 | `structure` | `python3 scripts/check_structure.py` |
-| `openapi` | `python3 api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent) |
-| `aad-schema` | `python3 scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent) |
+| `openapi` | `python3 scripts/project_python.py api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent) |
+| `aad-schema` | `python3 scripts/project_python.py scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent) |
 | `cdmon` | `python3 scripts/cdmon_sync.py --check` (absent config opts out with exit 0 and one stderr line naming the unrun check, why and how to enable it; unreadable or dangling config refuses with exit 2; missing opted-in cdmon refuses with exit 11; tool failure reports failure and keeps its status; `verbose: true` exposes passing opt-out output) |
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |

@@ -1766,7 +1766,7 @@ def shell_file_tiers(text, relpath, known, quiet):
     if sourced is None:
         findings.append(
             "%s:1: does not source %s, so it cannot end through it; add "
-            '`. "$(dirname "$0")/%s"` before its first command'
+            '`. "$(dirname "$0")/%s"` after the child_env re-exec line and before any ending'
             % (relpath, et.HELPER_SH, _SH_HELPER_NAME)
         )
     elif not ends:
@@ -4218,7 +4218,7 @@ def test_a_shell_script_that_does_not_source_the_helper_is_a_finding(
     root = _sh_tree(tmp_path, monkeypatch, {"scripts/tool.sh": script})
     assert shell_findings(root)["findings"] == [
         "scripts/tool.sh:1: does not source %s, so it cannot end through it; add "
-        '`. "$(dirname "$0")/%s"` before its first command'
+        '`. "$(dirname "$0")/%s"` after the child_env re-exec line and before any ending'
         % (et.HELPER_SH, os.path.basename(et.HELPER_SH))
     ]
 

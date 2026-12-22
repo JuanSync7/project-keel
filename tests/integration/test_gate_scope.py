@@ -1876,6 +1876,30 @@ def _precommit_repos():
     return repos
 
 
+@pytest.mark.parametrize(
+    "script",
+    [
+        "api/rest_fastapi/export_openapi.py",
+        "scripts/agent_surface/generate_aad_schema.py",
+    ],
+)
+def test_extra_backed_commit_hooks_use_the_project_interpreter(script):
+    hooks = [
+        hook
+        for repo in _precommit_repos()
+        if repo["repo"] == "local"
+        for hook in repo["hooks"]
+    ]
+    entries = [
+        hook["entry"].split() for hook in hooks if script in hook["entry"].split()
+    ]
+    assert entries, script
+    assert all(
+        entry[:3] == ["python3", "scripts/project_python.py", script]
+        for entry in entries
+    ), entries
+
+
 def _recipe(target):
     """The recipe lines of *target* in keel's Makefile, the tab stripped."""
     lines = (_ROOT / "Makefile").read_text("utf-8").splitlines()

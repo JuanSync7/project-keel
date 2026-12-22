@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -172,9 +172,9 @@ In a checkout of keel, the install step takes `.[dev,template]`, as above.
 1. **`__init__.py` is the API.** Nothing leaves a package except through
    its `__init__.py` (`__all__`). Private modules are `_underscore`d.
    (TS analog: an `index.ts` barrel; Rust: `pub` in `mod.rs`.)
-2. **Every top-level dir is declared and labeled.** `README.md` + `CLAUDE.md` with YAML
+2. **Every top-level dir is declared and labeled.** `README.md` + `AGENTS.md` with YAML
    frontmatter (`kind`, `layer`, `status`, `public_api`, `tags`) so
-   files sort and route mechanically.
+   files sort and route mechanically. `CLAUDE.md` holds the one-line pointer.
 3. **Tests mirror only where it helps.** `tests/unit/` mirrors `src/`
    1:1; integration/e2e/smoke are organized by scenario.
 
