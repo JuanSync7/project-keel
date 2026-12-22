@@ -142,9 +142,12 @@ def test_visibility_corpus_depth_boundary(tmp_path, monkeypatch, extra):
                 0,
                 json.dumps(
                     {
+                        "findings": [],
+                        "rosters": [],
+                        "change_openers": None,
                         "unresolved_mentions": [
                             {"path": "doc.md", "line": 4, "mention": "missing"}
-                        ]
+                        ],
                     }
                 ),
                 "",

@@ -268,7 +268,9 @@ def test_cli_restore_write_failure_reports_failure(
     assert "nothing was changed" not in captured.err
     assert attempted == [str(f)]
     if json_output:
-        error = json.loads(captured.out)["error"]
+        result = json.loads(captured.out)
+        assert "applied" not in result
+        error = result["error"]
         assert "RollbackError" in error and "m.py" in error
 
 
@@ -1391,6 +1393,7 @@ def test_recovery_precedes_spec_read_and_error_keeps_recovered(
     result = json.loads(captured.out)
     assert "recovered: m.py" in captured.err
     assert result["recovered"] == ["m.py"] and "bad next spec" in result["error"]
+    assert result["applied"] is False
     assert f.read_bytes() == b"keep = 1\n" and not _journal(tmp_path).exists()
 
 
