@@ -2130,12 +2130,18 @@ real gate twice and compares them.
   - pytest's report counts a failed or errored test although its goal
     exited 0 (under `make -i`, or a test recipe that ignores pytest's exit)
   - pytest wrote no report
+  - a report exists but cannot be read or parsed; `junit_counts` counts one
+    error for that report even when another report is readable
   - the tree changed during the run
   - the checks could not run
   - the writer itself crashed
 - **An interrupted run.** A red placeholder (`incomplete`) is written before
   the first goal, so an interrupted run never leaves an earlier green record
-  standing.
+  standing. If initial publication fails, the writer removes the previous
+  record before retrying publication, including when there are no goals.
+  It reports a red record only after publishing one; an unwritable record is
+  reported as a publication failure with exit 1 (`FAILED`). If the directory
+  also refuses removal, the earlier record can remain and the run fails.
 
 An unknown value is `null`, never `0`. Outside git, `commit`, `dirty` and
 `tree_digest` are null, and the goals alone decide the result. Under

@@ -283,3 +283,18 @@ def test_git_and_exec_refusals_redact_urls(monkeypatch, capsys, stage):
     stderr = capsys.readouterr().err
     assert "sample-token" not in stderr
     assert "<hidden: it holds an @>" in stderr
+
+
+@pytest.mark.parametrize("suffix", [b" ", b"\t", b"\n", b"\xff"])
+def test_git_metadata_preserves_filesystem_bytes(
+    project: tuple[Path, dict[str, str]], monkeypatch: pytest.MonkeyPatch, suffix: bytes
+) -> None:
+    import os
+
+    import project_python
+
+    root, _ = project
+    renamed = Path(os.fsdecode(os.fsencode(root) + suffix))
+    root.rename(renamed)
+    monkeypatch.chdir(renamed)
+    assert project_python._git("rev-parse", "--show-toplevel") == str(renamed)

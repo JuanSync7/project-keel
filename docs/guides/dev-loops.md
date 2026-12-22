@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-16
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -213,6 +213,8 @@ in time and this host was busy, so nothing ran; it is not the gate's verdict.
 The launcher records each run's seconds, and `make long-scripts` proposes the
 scripts that took longer than `launcher.long_after_seconds` and are not yet
 listed (`CONVENTIONS.md` §7, "Where a long script runs").
+A command that cannot start restores the
+entry its incomplete placeholder replaced and reports the startup error number.
 
 ## Slice work vertically
 

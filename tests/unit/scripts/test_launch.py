@@ -66,7 +66,9 @@ def _argv_adapter(cfg):
     return names[0]
 
 
-def _record(outcome, seconds, status=0, where="shared-host"):
+def _record(
+    outcome: str, seconds: Any, status: Any = 0, where: str = "shared-host"
+) -> dict[str, Any]:
     return {"outcome": outcome, "seconds": seconds, "status": status, "where": where}
 
 
@@ -363,6 +365,42 @@ def test_script_key_drops_assignments_and_absolute_paths():
     assert key(["python3", _ROOT_DIR + "x/y.py"], _ROOT_DIR) == "python3 y.py"
     # An assignment-shaped first word is the program, not a variable.
     assert key(["A=1"], _ROOT_DIR) == "A=1"
+
+
+@pytest.mark.parametrize("current", [None, _record("succeeded", 1)])
+def test_placeholder_uses_only_the_record_read_under_lock(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    current: dict[str, Any] | None,
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = tmp_path / manifest["launcher"]["durations_file"]
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"probe": _record("succeeded", 900)}))
+    save = launch._save
+    changed: list[bool] = []
+
+    def replace_before_lock(*args: Any, **kwargs: Any) -> Any:
+        if not changed:
+            path.write_text(json.dumps({"probe": current} if current else {}))
+            changed.append(True)
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(launch, "_save", replace_before_lock)
+
+    def run(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        assert json.loads(path.read_text())["probe"]["outcome"] == "incomplete"
+        return SimpleNamespace(returncode=0)
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"], runner=run, nicer=lambda n: None
+        )
+        == 0
+    )
 
 
 # --- spare compute ----------------------------------------------------------
@@ -730,11 +768,11 @@ def test_an_attempt_that_measured_nothing_keeps_a_record_that_proves_the_script_
             assert kept == previous, (outcome, previous, kept)
             assert launch.recorded_seconds(kept) == limit + 1
             assert launch.script_length("k", cfg, {"k": kept})[0] == "long-recorded"
-        for previous in not_proving:
-            made = launch.unmeasured_record(previous, cfg, outcome, "farm")
+        for unproven in not_proving:
+            made = launch.unmeasured_record(unproven, cfg, outcome, "farm")
             assert made == _record(outcome, None, status=None, where="farm"), (
                 outcome,
-                previous,
+                unproven,
                 made,
             )
             assert launch.script_length("k", cfg, {"k": made})[0] == "unknown"
@@ -1112,3 +1150,44 @@ def test_duration_lock_contention_is_bounded_and_preserves_a_finished_status(
         if when == "after":
             assert "could not be written" in capsys.readouterr().err
     assert not (tmp_path / "custom.json.lock").exists()
+
+
+@pytest.mark.parametrize("adapter", [[], {}, ["none"]])
+def test_nontext_active_adapter_is_a_configuration_refusal(adapter: object) -> None:
+    manifest = _manifest()
+    manifest["launcher"]["farm"]["adapter"] = adapter
+    with pytest.raises(launch.LauncherConfigError, match="launcher.farm.adapter"):
+        launch.load_launcher_config(manifest)
+
+
+@pytest.mark.parametrize("number", [8, 7, 24, 13, 2])
+@pytest.mark.parametrize("previous", [None, _record("succeeded", 1)])
+def test_unstartable_command_restores_its_record(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    number: int,
+    previous: dict[str, Any] | None,
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    lock = launch._duration_lock(str(tmp_path), path)
+    launch._save(path, "probe", previous, lock)
+    before = Path(path).read_bytes()
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise OSError(number, "cannot start")
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=refused,
+            nicer=lambda n: None,
+        )
+        == launch.ExitCode.USAGE
+    )
+    assert Path(path).read_bytes() == before
+    assert "could not be started" in capsys.readouterr().err

@@ -483,7 +483,8 @@ def test_a_full_farm_or_a_killed_run_keeps_a_measured_long_record_for_long_scrip
         runner=killed,
         loadavg=lambda: (1e6, 1e6, 1e6),
     )
-    assert seen == [{key: long_run}], seen
+    assert len(seen) == 1
+    assert {k: v for k, v in seen[0][key].items() if k != "launch_id"} == long_run
     capsys.readouterr()
 
 

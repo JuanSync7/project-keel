@@ -20,6 +20,7 @@ _CHUNK (65536-byte) block and one byte for an EOF probe per pipe.
 
 import contextlib
 import logging
+import math
 import os
 import select
 import signal
@@ -454,12 +455,13 @@ class ChildSession:
             self.proc.wait()
 
 
-def _ready(fd: int, *, for_write: bool) -> bool:
+def _ready(fd: int, *, for_write: bool, wait: float = _POLL_S) -> bool:
     if not _SELECTABLE:
         return True
-    if for_write:
-        return bool(select.select([], [fd], [], _POLL_S)[1])
-    return bool(select.select([fd], [], [], _POLL_S)[0])
+    poller = select.poll()
+    poller.register(fd, select.POLLOUT if for_write else select.POLLIN)
+    # poll has no FD_SETSIZE ceiling; round up so a short wait still waits.
+    return bool(poller.poll(int(math.ceil(wait * 1000))))
 
 
 class PipeReader:
@@ -525,7 +527,7 @@ class PipeReader:
         so readiness alone cannot bound the final read.
         """
         if _SELECTABLE and not self._eof.is_set():
-            if not select.select([self._fd], [], [], 0)[0]:
+            if not _ready(self._fd, for_write=False, wait=0):
                 return
             chunk = os.read(self._fd, _CHUNK)
             if not chunk:
@@ -533,7 +535,7 @@ class PipeReader:
                 return
             self._keep(chunk)
 
-            if select.select([self._fd], [], [], 0)[0]:
+            if _ready(self._fd, for_write=False, wait=0):
                 # EOF is ready too: one byte distinguishes a closed writer
                 # from a held pipe without reopening an unbounded drain.
                 last = os.read(self._fd, 1)

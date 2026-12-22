@@ -12,6 +12,7 @@ rerun_proof: test:tests/integration/test_evals_gate.py
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -278,7 +279,13 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
     placeholder = _report(
         cfg, mode, "incomplete", ["incomplete"], detail="the run did not finish"
     )
-    _write(root, rel, render(placeholder))
+    try:
+        _write(root, rel, render(placeholder))
+    except OSError:
+        # A failed atomic replacement must not leave the previous run green.
+        with contextlib.suppress(FileNotFoundError):  # noqa: DROP002 -- no previous report remains to invalidate
+            os.unlink(os.path.join(root, rel))
+        raise
     if mode == "live" and os.path.isdir(os.path.join(root, candidates_dir)):
         # Candidates are one run's output: an earlier run's must not sit beside
         # this one's, or a refused run would leave old lines looking current.

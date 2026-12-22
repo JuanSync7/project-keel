@@ -527,7 +527,7 @@ def load_launcher_config(manifest):
         name: _adapter(name, raw_adapters[name], _key(_path("farm", "adapters"), name))
         for name in sorted(raw_adapters)
     }
-    if farm["adapter"] not in adapters:
+    if not isinstance(farm["adapter"], str) or farm["adapter"] not in adapters:
         _refuse_key(
             _path("farm", "adapter"),
             "is %s, which launcher.farm.adapters does not define"
@@ -960,6 +960,9 @@ def unmeasured_record(previous, cfg, outcome, where):
         )
     seconds = recorded_seconds(previous)
     if seconds is not None and seconds > cfg.long_after_seconds:
+        if outcome == "no-capacity":
+            previous = previous.copy()
+            previous.pop("launch_id", None)
         return previous
     return _record(outcome, None, None, where)
 
@@ -1190,8 +1193,12 @@ def _attempt(argv, how, niceness, on_start, hooks):
             done = runner(argv, cwd=os.getcwd(), env=env.copy())
     except KeyboardInterrupt:
         return None, _seconds(start, clock()), ("interrupted", None)
-    except (FileNotFoundError, PermissionError) as exc:
-        return None, None, ("absent", exc.__class__.__name__)
+    except OSError as exc:
+        return (
+            None,
+            None,
+            ("absent", "%s, errno %s" % (exc.__class__.__name__, exc.errno)),
+        )
     return done.returncode, _seconds(start, clock()), None
 
 

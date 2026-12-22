@@ -98,3 +98,17 @@ def test_publication_leaves_a_fixed_temp_sibling_untouched(
     after = target.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
     assert set(target.parent.iterdir()) == {target, sibling, unrelated}
+
+
+def test_failed_initial_publication_invalidates_the_previous_green(
+    replay_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    argv = ["--root", str(replay_project)]
+    assert run_evals.main(argv) == ExitCode.OK
+
+    def full(*args: object) -> None:
+        raise OSError(28, "disk full")
+
+    monkeypatch.setattr(run_evals, "_write", full)
+    assert run_evals.main(argv) == ExitCode.USAGE
+    assert not (replay_project / "reports/replay.json").exists()

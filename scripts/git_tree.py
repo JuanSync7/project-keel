@@ -396,7 +396,9 @@ def tree_snapshot(root):
     Raises NoGitError when there is no git or no repository, and
     GitFailedError when git ran and failed for another reason or status omitted
     the branch.oid header."""
-    top = _git(root, "rev-parse", "--show-toplevel").decode("utf-8").strip()
+    top = os.fsdecode(_git(root, "rev-parse", "--show-toplevel"))
+    if top.endswith("\n"):  # noqa: FURB188 -- removesuffix needs Python 3.9; this module supports 3.6
+        top = top[:-1]
     raw = _git(
         top,
         "status",

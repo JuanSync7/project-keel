@@ -8,7 +8,6 @@ summary: scripts/resource_limits.py `run_bounded` starts a child through the chi
 import contextlib
 import json
 import os
-import select
 import shutil
 import signal
 import subprocess
@@ -75,7 +74,7 @@ def test_final_pipe_drain_bounds_bytes_from_a_continuous_writer(
         reads.append(size)
         return b"x" * size if len(reads) <= 64 else b""
 
-    monkeypatch.setattr(select, "select", lambda *args: ([123], [], []))
+    monkeypatch.setattr(resource_limits, "_ready", lambda *args, **kwargs: True)
     monkeypatch.setattr(os, "read", read)
     reader._drain()
     assert sum(map(len, reader._chunks)) <= resource_limits._CHUNK + 1
@@ -221,7 +220,7 @@ def test_final_pipe_drain_reads_eof_after_the_last_chunk(
     reader._eof = threading.Event()
     reader._chunks, reader._size, reader._cap, reader.over = [], 0, None, False
     chunks = iter([b"x" * size, b""])
-    monkeypatch.setattr(select, "select", lambda *args: ([123], [], []))
+    monkeypatch.setattr(resource_limits, "_ready", lambda *args, **kwargs: True)
     monkeypatch.setattr(os, "read", lambda fd, count: next(chunks)[:count])
     reader._drain()
     assert reader.eof
@@ -1203,3 +1202,31 @@ def test_run_tool_ends_a_child_past_the_configured_time(tmp_path, monkeypatch):
         )
     assert time.monotonic() - started < 15
     assert "agents.tool_timeout_seconds" in str(caught.value)
+
+
+@pytest.mark.parametrize("for_write", [False, True])
+def test_pipe_readiness_accepts_a_descriptor_above_selects_limit(
+    *,
+    for_write: bool,
+) -> None:
+    import fcntl
+
+    read_fd, write_fd = os.pipe()
+    high = fcntl.fcntl(write_fd if for_write else read_fd, fcntl.F_DUPFD, 1100)
+    try:
+        os.write(write_fd, b"x")
+        assert resource_limits._ready(high, for_write=for_write)
+        if not for_write:
+            reader = object.__new__(resource_limits.PipeReader)
+            reader._fd = high
+            reader._eof = threading.Event()
+            reader._chunks = []
+            reader._size = 0
+            reader._cap = None
+            reader.over = False
+            reader._drain()
+            assert b"".join(reader._chunks) == b"x"
+    finally:
+        os.close(high)
+        os.close(read_fd)
+        os.close(write_fd)

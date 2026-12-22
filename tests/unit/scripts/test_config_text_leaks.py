@@ -485,11 +485,15 @@ def test_gate_evidence_hides_a_schema_path_without_a_version(monkeypatch):
 
 
 @pytest.fixture
-def evidence_dir(monkeypatch):
+def evidence_dir(monkeypatch, tmp_path):
     """gate_evidence run over keel's config with `evidence.dir` holding the
     sentinel as a path segment, no make flags and no goal run."""
     manifest = _planted(_EV + ("dir",), "P")
     _plant_reader(monkeypatch, manifest)
+    schema = manifest["evidence"]["schema"]
+    (tmp_path / schema).parent.mkdir(parents=True)
+    (tmp_path / schema).write_bytes((_ROOT / schema).read_bytes())
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("MAKEFLAGS", raising=False)
     monkeypatch.setattr(git_tree, "through_symlink", lambda _root, _paths: [])
     monkeypatch.setattr(gate_evidence, "_unignored", lambda _root, _paths: [])

@@ -212,7 +212,7 @@ def test_confined_entry_can_refuse_a_leaf_that_is_a_link(tmp_path, target):
     assert (root / "actual/file").read_bytes() == b"inside\n"
 
 
-def _git(repo, env, *argv):
+def _git(repo: Path, env: dict[str, str], *argv: str) -> None:
     subprocess.run(
         ["git", *argv], cwd=str(repo), env=env, check=True, capture_output=True
     )
@@ -1066,3 +1066,15 @@ def test_a_new_commit_inside_a_clean_submodule_is_a_changed_snapshot(repo, tmp_p
     after = git_tree.tree_snapshot(str(repo))
     assert after != before
     assert "sub" in git_tree.snapshot_changes(before, after)
+
+
+@pytest.mark.parametrize("suffix", [b" ", b"\t", b"\n", b"\xff"])
+def test_snapshot_preserves_repository_root_bytes(repo: Path, suffix: bytes) -> None:
+    renamed = Path(os.fsdecode(os.fsencode(repo) + suffix))
+    repo.rename(renamed)
+    repo.mkdir()
+    _git(repo, git_tree.child_env.build_child_env(), "init", "-q")
+    (renamed / "only-in-target").write_text("target")
+    (repo / "only-in-sibling").write_text("sibling")
+    snapshot = git_tree.tree_snapshot(str(renamed))
+    assert git_tree.changed_paths(snapshot) == ["only-in-target"]

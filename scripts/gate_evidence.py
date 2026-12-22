@@ -188,15 +188,18 @@ def make_args(makeflags):
 def junit_counts(path):
     """{passed, failed, skipped, errors} from the junit report at *path*, each
     testcase counted once (error, else failure, else skipped, else passed), or
-    None when there is no readable report. The suite attributes are never read:
+    None when there is no report. An unreadable or malformed report counts as
+    one error. The suite attributes are never read:
     they count a test that fails and then errors in teardown twice."""
     # The stdlib parser, not defusedxml: the gate must stay stdlib at the old
     # floor, and the report is the file this run's own pytest just wrote inside
     # the repository, trusted as much as the tests that produced it.
     try:
         tree = ET.parse(path)  # noqa: S314
-    except (OSError, ET.ParseError):  # noqa: DROP001 -- None when there is no readable report, as documented
+    except FileNotFoundError:  # noqa: DROP001 -- only an absent report means no report
         return None
+    except (OSError, ET.ParseError):  # noqa: DROP001 -- counted as one error, which turns the record red
+        return {"passed": 0, "failed": 0, "skipped": 0, "errors": 1}
     counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
     for case in tree.getroot().iter("testcase"):
         tags = {child.tag for child in case}
@@ -580,17 +583,26 @@ def main(argv=None, runner=None, clock=None):
             "tests": tests,
         }
 
-    if not goals:
-        write_record(
-            root, rel, render(record([], None, None, "fail", ["zero-targets"]))
-        )
-        return _refuse("no goal to run after `-- <make>`: the record is red", usage)
     targets = None
+    red_written = False
     try:
         placeholder = [_not_run(g) for g in goals]
         write_record(
-            root, rel, render(record(placeholder, None, None, "fail", ["incomplete"]))
+            root,
+            rel,
+            render(
+                record(
+                    placeholder,
+                    None,
+                    None,
+                    "fail",
+                    ["incomplete"] if goals else ["zero-targets"],
+                )
+            ),
         )
+        red_written = True
+        if not goals:
+            return _refuse("no goal to run after `-- <make>`: the record is red", usage)
         targets = run_goals(
             make, goals, root, junit_dir, keep_going, forward, runner, extra=dated
         )
@@ -614,14 +626,32 @@ def main(argv=None, runner=None, clock=None):
             )
         return _exit_code(targets, result, "%s (%s)" % (said, ", ".join(reasons)))
     except KeyboardInterrupt:
+        if not red_written:
+            try:
+                os.unlink(os.path.join(root, rel))
+            except FileNotFoundError:  # noqa: DROP001 -- no earlier record remains to invalidate
+                pass
+            except OSError:
+                traceback.print_exc()
         return report(
             ExitCode.INTERRUPTED,
             "gate_evidence: interrupted",
-            "%s stays red (incomplete)" % said,
+            "%s stays red (incomplete)" % said
+            if red_written
+            else "%s publication was interrupted; check for an earlier record" % said,
             "run the gate again",
         )
     except Exception:  # noqa: BLE001 — the writer failing must never read as a pass
         traceback.print_exc()
+        if not red_written:
+            # Atomic publication can fail before replacing an earlier green.
+            # Invalidate that record before attempting another publication.
+            try:
+                os.unlink(os.path.join(root, rel))
+            except FileNotFoundError:  # noqa: DROP001 -- no previous record remains to invalidate
+                pass
+            except OSError:
+                traceback.print_exc()
         done = targets or [_not_run(g) for g in goals]
         # json.dumps, not render: render may be the very thing that failed.
         try:
@@ -635,8 +665,16 @@ def main(argv=None, runner=None, clock=None):
                 )
                 + "\n",
             )
-        except Exception:  # noqa: BLE001 — the placeholder on disk is already red
+            red_written = True
+        except Exception:  # noqa: BLE001 — the run fails even when no record can be published
             traceback.print_exc()
+        if not red_written:
+            return report(
+                ExitCode.FAILED,
+                "gate_evidence: the evidence record could not be published",
+                said,
+                "check for an earlier record, repair the writer and run the gate again",
+            )
         return _exit_code(targets, "fail", "%s (writer-error)" % said)
 
 
