@@ -661,7 +661,7 @@ def _files_under(
 
 def _read(root: str, rel: str) -> str:
     try:
-        with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as fh:
+        with open(os.path.join(root, *rel.split("/")), encoding="utf-8-sig") as fh:
             return fh.read()
     except (OSError, UnicodeDecodeError) as exc:
         # The exception's own text can quote file bytes; its type says enough.

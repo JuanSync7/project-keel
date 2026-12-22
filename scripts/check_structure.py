@@ -1002,7 +1002,11 @@ def check_A():
     file_count = 0
     # A file is judged at the path build_corpus keeps for it, by served_chain:
     # the node and the chain the corpus serves.
-    walked = walked_paths(ROOT)
+    try:
+        walked = walked_paths(ROOT)
+    except corpus_level.ChainWalkRefused as exc:
+        err(str(exc))
+        walked = {}
     kept = kept_markdown(walked)
 
     def served(path):
@@ -1731,7 +1735,7 @@ def _module_name(script):
     if not script.endswith(".py"):
         return None
     parts = posixpath.normpath(script)[: -len(".py")].split("/")
-    if parts[-1] == "__init__":
+    if parts[-1] == "__main__":
         parts.pop()
     return ".".join(parts) if parts else None
 
@@ -1766,7 +1770,12 @@ def _command_runs(command, script):
     if not rest:
         return False
     if rest[0] == "-m":
-        return len(rest) > 1 and rest[1] == _module_name(script)
+        module = _module_name(script)
+        return (
+            len(rest) > 1
+            and module is not None
+            and rest[1] in (module, wanted[: -len(".py")].replace("/", "."))
+        )
     return posixpath.normpath(rest[0]) == wanted
 
 
@@ -2569,22 +2578,6 @@ def _stdlib_exc_modules():
     return set(_STDLIB_EXC_FALLBACK)
 
 
-def _import_top_map(tree):
-    """bound name -> top-level module segment, for ABSOLUTE imports only
-    (relative imports are local, so their bound names are omitted by design)."""
-    out = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            top = node.module.split(".")[0]
-            for a in node.names:
-                out[a.asname or a.name] = top
-        elif isinstance(node, ast.Import):
-            for a in node.names:
-                top = a.name.split(".")[0]
-                out[a.asname or top] = top
-    return out
-
-
 def _raised_root_name(exc):
     """Leftmost Name id of a raised exception (Name or attribute chain), or None
     for a bare `raise` or a raised local-variable expression."""
@@ -2604,16 +2597,21 @@ def _foreign_exception_raises(tree, local_tops, stdlib_mods, pragma):
     stdlib module). Builtins (never imported), bare re-raises, raised local
     variables, and pragma-suppressed lines are all excluded — so the rule keys
     on 'foreign import', not on a name suffix (CONVENTIONS §18)."""
-    imports = _import_top_map(tree)
+    module = _Module(tree)
     out = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Raise):
             continue
         name = _raised_root_name(node.exc)
-        if name is None or name not in imports:
+        target = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+        if name is None:
             continue
-        top = imports[name]
-        if top in local_tops or top in stdlib_mods:
+        _, origins = module.source_bindings(target)
+        if not any(
+            not candidate.startswith(".")
+            and candidate.split(".")[0] not in local_tops | stdlib_mods
+            for candidate in origins
+        ):
             continue
         line = getattr(node, "lineno", 0)
         if line in pragma:
@@ -2754,18 +2752,37 @@ def _exact_marker_lines(text, marker):
 
 def _class_is_marked(node, marker_cols, lines):
     """True when a marker sits on this class's own header lines (decorators or the
-    `class` line, any column), or on the line DIRECTLY above it at the SAME indent
-    as the `class` keyword. The same-indent rule is what stops a marker written as
+    complete `class` header through its closing colon, any column), or on the
+    line DIRECTLY above it at the SAME indent as the `class` keyword.
+    The same-indent rule is what stops a marker written as
     an indented note inside an earlier class body from bleeding onto the class
     below it (its column would be deeper than this class's col_offset)."""
     kw = _class_kw_line(node, lines)
     decs = [getattr(d, "lineno", kw) for d in getattr(node, "decorator_list", [])]
     top = min([kw] + decs)  # first physical line of the header
+    end = _header_end_line(kw, lines)
     for ln in marker_cols:
-        if top <= ln <= kw:
+        if top <= ln <= end:
             return True
     above = top - 1
     return marker_cols.get(above) == getattr(node, "col_offset", 0)
+
+
+def _header_end_line(kw: int, lines: List[str]) -> int:
+    """The closing colon's line in a class or function header starting at kw."""
+    depth = 0
+    for tok in tokenize.generate_tokens(
+        io.StringIO("\n".join(lines[kw - 1 :])).readline
+    ):
+        if tok.type != tokenize.OP:
+            continue
+        if tok.string == ":" and depth == 0:
+            return kw + tok.start[0] - 1
+        if tok.string in ("(", "[", "{"):
+            depth += 1
+        elif tok.string in (")", "]", "}"):
+            depth -= 1
+    return kw
 
 
 def _bound_names(node):
@@ -2882,13 +2899,17 @@ _ATTRS_MODULES = ("attr", "attrs")
 
 
 def _is_attrs_frozen(node, binding):
-    """@attr.frozen / @attrs.frozen / @frozen (always immutable), or
+    """@attr.frozen / @attrs.frozen / @frozen (unless frozen is overridden), or
     @attr.s(frozen=True) / @define(frozen=True) (immutable only with frozen=True),
     each resolved through the file's imports from attr or attrs."""
     for dec in getattr(node, "decorator_list", []):
         base = dec.func if isinstance(dec, ast.Call) else dec
         if _from_origin(base, binding, _ATTRS_MODULES, ("frozen",)):
-            return True
+            if not isinstance(dec, ast.Call) or not any(
+                kw.arg == "frozen" for kw in dec.keywords
+            ):
+                return True
+            return _frozen_keyword(dec)
         if (
             isinstance(dec, ast.Call)
             and _from_origin(base, binding, _ATTRS_MODULES, ("s", "attrs", "define"))
@@ -2927,8 +2948,7 @@ def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
         if not _class_is_marked(node, marker_cols, lines):
             continue
         kw = _class_kw_line(node, lines)
-        decs = [getattr(d, "lineno", kw) for d in getattr(node, "decorator_list", [])]
-        if _span_pragma(min([kw] + decs), kw, pragma):
+        if _span_pragma(kw, _header_end_line(kw, lines), pragma):
             continue
         if _is_immutable_config(node, binding):
             continue
@@ -3022,9 +3042,7 @@ def _func_header_span(fn):
     lo = min([start] + decs)
     body = getattr(fn, "body", [])
     hi = (getattr(body[0], "lineno", start) - 1) if body else start
-    if hi < start:
-        hi = start
-    return (lo, hi)
+    return lo, max(start, hi)
 
 
 def _annotation_base_name(ann, base_types):
@@ -3058,9 +3076,17 @@ def _naked_tensor_params(tree, text, base_types):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         lo, hi = _func_header_span(fn)
-        lo -= 1  # also honour a leading comment line
+        # An inline body shares the closing colon's line, including on 3.6.
+        hi = max(hi, _header_end_line(fn.lineno, text.split("\n")))
+        lo -= 1  # Shape documentation may lead the first decorator.
+        # A waiver attached to a decorator describes that decorator's contract.
+        decorator_lines = set()
+        for dec in fn.decorator_list:
+            decorator_lines.update(
+                range(dec.lineno, getattr(dec, "end_lineno", dec.lineno) + 1)
+            )
         waived = any(lo <= ln <= hi for ln in shape_lines) or any(
-            lo <= ln <= hi for ln in pragma
+            lo <= ln <= hi and ln not in decorator_lines for ln in pragma
         )
         if waived:
             continue
@@ -6990,6 +7016,7 @@ def _write_sites(tree):
     detector's closed grammar and must be reported as cannot-judge.
     """
     atomic_calls = _atomic_writer_calls(tree)
+    module = _Module(tree)
     sites = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
@@ -7000,6 +7027,13 @@ def _write_sites(tree):
             callee = func.id
         elif isinstance(func, ast.Attribute):
             callee = _call_base(func) + "." + func.attr
+        root = func
+        while isinstance(root, (ast.Attribute, ast.Call)):
+            root = root.value if isinstance(root, ast.Attribute) else root.func
+        if isinstance(root, ast.Name):
+            local, _ = module.source_bindings(root)
+            if local:
+                continue
         if callee in atomic_calls:
             sites.append((node.lineno, atomic_calls[callee]))
             continue
@@ -9300,13 +9334,47 @@ _MATCH_NAME = ("MatchAs", "MatchStar")
 
 def _scope_nodes(scope):
     """Every node in scope's own body, not inside a nested scope (a def, lambda,
-    class or comprehension); the nested scope's own node is included."""
+    class or comprehension); definition headers belong to the enclosing scope.
+    The nested scope's own node is included so its name is bound there."""
     out = []
-    todo = list(ast.iter_child_nodes(scope))
+    if isinstance(scope, _FUNCTION_SCOPES):
+        args = scope.args
+        params = list(getattr(args, "posonlyargs", [])) + args.args + args.kwonlyargs
+        params += [a for a in (args.vararg, args.kwarg) if a is not None]
+        todo = params + ([scope.body] if isinstance(scope, ast.Lambda) else scope.body)
+    elif isinstance(scope, ast.ClassDef):
+        todo = list(scope.body)
+    else:
+        todo = list(ast.iter_child_nodes(scope))
     while todo:
         node = todo.pop()
         out.append(node)
         if isinstance(node, _SCOPES):
+            if isinstance(node, _FUNCTION_SCOPES):
+                args = node.args
+                todo.extend(args.defaults)
+                todo.extend(d for d in args.kw_defaults if d is not None)
+                params = (
+                    list(getattr(args, "posonlyargs", [])) + args.args + args.kwonlyargs
+                )
+                params += [a for a in (args.vararg, args.kwarg) if a is not None]
+                todo.extend(a.annotation for a in params if a.annotation is not None)
+                returns = getattr(node, "returns", None)
+                if returns is not None:
+                    todo.append(returns)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                todo.extend(node.decorator_list)
+            if isinstance(node, ast.ClassDef):
+                todo.extend(node.bases)
+                todo.extend(node.keywords)
+            if isinstance(node, _COMPREHENSIONS):
+                # Python evaluates the outermost iterable before binding loop names.
+                todo.append(node.generators[0].iter)
+            continue
+        if isinstance(node, ast.arg):
+            continue
+        if isinstance(scope, _COMPREHENSIONS) and node is scope.generators[0]:
+            todo.extend([node.target] + node.ifs)
             continue
         todo.extend(ast.iter_child_nodes(node))
     return out
@@ -9328,7 +9396,7 @@ class _Scope(object):
 
 
 class _Module(object):
-    """A parsed module whose names checks D and X resolve per scope, as Python does:
+    """A parsed module whose names checks D, J, V and X resolve per scope:
     a name bound anywhere in a function is that function's, a class body is
     skipped by the scopes nested in it, and `global`/`nonlocal` redirect a
     binding. A name bound by an import AND another way in one scope is
@@ -9357,20 +9425,65 @@ class _Module(object):
         for scope in self.scopes:
             self._collect(scope)
         self.tainted = set()  # (id(home scope), name) holding the parent's env
-        self._taint()
+        self._taint_ready = False
 
     def _visit(self, node, parent):
-        scope = _Scope(node, parent)
-        self.scopes.append(scope)
-        for child in scope.nodes:
-            self.owner[id(child)] = scope
-        for child in scope.nodes:
-            if isinstance(child, _SCOPES):
-                self._visit(child, scope)
-        return scope
+        top = _Scope(node, parent)
+        todo = [top]
+        while todo:
+            scope = todo.pop()
+            self.scopes.append(scope)
+            for child in scope.nodes:
+                self.owner[id(child)] = scope
+            todo.extend(
+                _Scope(child, scope)
+                for child in reversed(scope.nodes)
+                if isinstance(child, _SCOPES)
+            )
+        return top
 
     def scope_of(self, node):
-        return self.owner.get(id(node), self.top)
+        scope = self.owner.get(id(node), self.top)
+        if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
+            return scope
+        # A class body reads the enclosing binding until its own name is bound;
+        # unlike a function, a later class assignment does not make it local.
+        if isinstance(scope.node, ast.ClassDef) and node.id in scope.binds:
+            position = (node.lineno, node.col_offset)
+            pending = set()
+            child: ast.AST = node
+            ancestor = self.parents.get(id(child))
+            while ancestor is not None and ancestor is not scope.node:
+                targets = []
+                if isinstance(ancestor, ast.Assign) and ancestor.value is child:
+                    targets = ancestor.targets
+                elif (
+                    isinstance(ancestor, (ast.AnnAssign, ast.AugAssign) + _NAMED_EXPR)
+                    and ancestor.value is child
+                ) or (
+                    isinstance(ancestor, (ast.For, ast.AsyncFor))
+                    and ancestor.iter is child
+                ):
+                    targets = [ancestor.target]
+                elif isinstance(ancestor, ast.withitem) and (
+                    ancestor.context_expr is child
+                    and ancestor.optional_vars is not None
+                ):
+                    targets = [ancestor.optional_vars]
+                elif isinstance(
+                    ancestor, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                ):
+                    pending.add(id(ancestor))
+                for target in targets:
+                    pending.update(id(n) for n in ast.walk(target))
+                child = ancestor
+                ancestor = self.parents.get(id(child))
+            if all(
+                (event.lineno, event.col_offset) > position or id(event) in pending
+                for event in scope.binds[node.id]
+            ):
+                scope = self._enclosing(scope) or self.top
+        return scope
 
     def _enclosing(self, scope):
         """Where a nested scope's free names resolve: class bodies are skipped."""
@@ -9422,9 +9535,11 @@ class _Module(object):
                 for a in node.names:
                     if a.name == "*":
                         continue
-                    origin = ""  # a relative import is this project's own code
-                    if node.module and not node.level:
-                        origin = node.module + "." + a.name
+                    origin = (
+                        "." * node.level
+                        + (node.module + "." if node.module else "")
+                        + a.name
+                    )
                     self._bind(scope, a.asname or a.name, origin, node)
             elif isinstance(
                 node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -9459,6 +9574,50 @@ class _Module(object):
                 return s
             s = self._enclosing(s)
         return None
+
+    def source_bindings(self, node):
+        """Whether every binding proves a local definition, and possible imports.
+
+        Assignments and conditional bindings cannot prove a writer lookalike or
+        an owned exception. Keep enclosing imports as candidates in those cases.
+        Relative imports retain their origin but never prove a local definition.
+        """
+        parts = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if not isinstance(node, ast.Name):
+            return False, []
+        home = self.home(node.id, self.scope_of(node))
+        origins = set()
+        first = True
+        while home is not None:
+            events = home.binds[node.id]
+            local = all(
+                isinstance(
+                    event,
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.arg),
+                )
+                and (
+                    isinstance(event, ast.arg)
+                    or (
+                        self.parents.get(id(event)) is home.node
+                        and (
+                            not isinstance(home.node, (ast.Module, ast.ClassDef))
+                            or (event.lineno, event.col_offset)
+                            < (node.lineno, node.col_offset)
+                        )
+                    )
+                )
+                for event in events
+            )
+            if local:
+                return first, sorted(origins)
+            origins.update(origin for origin in home.origins[node.id] if origin)
+            first = False
+            home = self.home(node.id, self._enclosing(home))
+        suffix = "".join("." + part for part in reversed(parts))
+        return False, sorted(origin + suffix for origin in origins)
 
     def lookup(self, name, scope):
         """('origin', dotted) / ('ambiguous', (dotted, ...)) / (None, None)."""
@@ -9561,6 +9720,10 @@ class _Module(object):
     def parent_env_in(self, expr):
         """Sorted descriptions of every read of the parent's environment in expr:
         a direct os.environ/os.getenv, or a name bound from one."""
+        if not self._taint_ready:
+            # D and J resolve imports without ever needing environment dataflow.
+            self._taint_ready = True
+            self._taint()
         found = set()
         for sub in ast.walk(expr):
             d = self.dotted(sub)
@@ -11281,7 +11444,7 @@ def _run_project_check(path, modname):
     except OSError as exc:
         return [], ["cannot read (%s)" % (exc.strerror or exc)]
     try:
-        text = raw.decode("utf-8")
+        text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         return [], ["is not UTF-8 (%s)" % exc]
     line = _conflict_line(text)
@@ -11293,8 +11456,12 @@ def _run_project_check(path, modname):
         code = compile(text, path, "exec", dont_inherit=True)
     except SyntaxError as exc:
         return [], ["SyntaxError at line %s: %s" % (exc.lineno, exc.msg)]
-    except ValueError as exc:  # source with a NUL byte
-        return [], ["does not compile (%s)" % exc]
+    except (
+        ValueError,
+        RecursionError,
+        MemoryError,
+    ) as exc:  # NUL bytes or parser depth limit
+        return [], ["does not compile (%s: %s)" % (type(exc).__name__, exc)]
     spec = importlib.util.spec_from_file_location(modname, path)
     module = importlib.util.module_from_spec(spec)
     stage = "loading the module"
