@@ -12,12 +12,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+import run_evals
 from evals import ConfigError, LiveRun, SuiteResult, load_config
-from scripts import run_evals
 
 pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[3]
-# The CLI imports the shared script by its bare name; a scripts.git_tree
+# The CLI and this test import scripts by their bare names; a scripts.git_tree
 # import can create another module whose classes and patches it never sees.
 _GIT_TREE = sys.modules["git_tree"]
 
