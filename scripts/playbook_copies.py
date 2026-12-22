@@ -1048,7 +1048,11 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
     try:
         opts = parser.parse_args(arguments)
         if opts.command is None:
-            parser.error("a sync or check subcommand is required")
+            raise CopyRefused(
+                _message(
+                    "<arguments>", "<command>", "a sync or check subcommand is required"
+                )
+            )
         if opts.help:
             commands.choices[opts.command].print_help()
             return ExitCode.OK

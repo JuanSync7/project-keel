@@ -1,0 +1,14 @@
+- **Exit gates reject statically visible bypasses and mixed wrapper statuses.**
+  `tests/integration/test_exit_gate.py` refuses aborts, own-process/group
+  signal targets, literal exit-name `getattr` calls and explicit parser endings;
+  standard argparse usage exits must match `ExitCode.USAGE` at 2.
+  `scripts/exit_code_table.py` follows every local helper return and refuses a
+  wrapper that can return a script-chosen integer alongside a tool status.
+  Mixed Boolean, arithmetic and builtin operands and augmented status
+  assignments are refused; cycles contribute no evidence. Bitwise masking
+  of a tool status remains accepted. Signal replay requires this process's
+  pid and an enclosing required parameter or a loop over nonliteral signals;
+  tests may also use an imported named signal other than SIGKILL.
+  The app runner reports its own fallback statuses as members, and the playbook
+  CLI raises its existing missing-subcommand refusal directly.
+  Uncaught exceptions remain outside the static scan.

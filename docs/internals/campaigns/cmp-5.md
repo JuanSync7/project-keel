@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-5.
 id: docs-internals-campaigns-cmp-5
 created: 2026-10-12
-updated: 2026-11-24
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -202,18 +202,22 @@ The exit gate also closes open item 10. `scripts/exit_code_table.py`, which
 `test_exit_gate.py` reads through, finds a `passthrough` handed the script's
 own status: the entry function's result, directly or through a plain-assigned
 name, an int literal, a member, a `report`, or a call to a function of the
-module whose every return is one of those, also under a sign (`-1`), combined
+module with any such return, also under a sign (`-1`), combined
 with `or` or arithmetic, or through a builtin the module does not rebind
 (`int(main())`). It finds an entry line
-`finish(passthrough(...))` too. A helper that converts another process's
-status, such as `scripts/run_app.py` `_app_status`, passes by design, and so
-does a function some of whose returns are the script's own literals and
-others a tool's status; the gate cannot tell those apart from the tree.
+`finish(passthrough(...))` too. A helper whose every return reads or converts
+another process's status passes. A helper mixing script-chosen literals
+with tool statuses is refused. `scripts/run_app.py` reports its own fallback
+statuses as members and passes through only the app's integer exit.
 `ExitCode.NOTHING_JUDGED` is 13, and `scripts/long_scripts.py` exits with it
 when no recorded run carries a duration; a proposal stays exit 1.
 `tests/unit/scripts/test_exit_codes.py` holds 13 outside the bands other
 programs use, the launcher's reserved statuses and every farm status
 config/project.json configures.
+
+Correction (2026-12-22): the exit reader follows every local helper return
+and refuses mixed script/tool statuses; the former claim that `_app_status`
+and mixed helpers pass by design did not describe this gate.
 
 The features-row rule taken from CMP-5.S1 is in place.
 `tests/integration/test_reference_drift.py` `derived_features` adds two

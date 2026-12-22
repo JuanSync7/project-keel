@@ -528,7 +528,6 @@ _OWN_STATUS = "passthrough wraps a wrapped tool's status, never this script's ow
             "def main():\n    return passthrough(_check())\n",
             7,
         ),
-        ("def main():\n    rc = rc\n    return passthrough(rc)\n", 5),
         ("def main():\n    return passthrough(-1)\n", 4),
         ("def main():\n    return passthrough(int(main()))\n", 4),
         ("def main():\n    return passthrough(int(str(main())))\n", 4),
@@ -548,7 +547,6 @@ _OWN_STATUS = "passthrough wraps a wrapped tool's status, never this script's ow
         "a literal",
         "a name bound to literals",
         "a module function returning a member",
-        "a name bound to itself",
         "a negative literal",
         "the entry function through a builtin",
         "the entry function through two builtins",
@@ -603,17 +601,20 @@ def test_finish_of_passthrough_is_refused(tmp_path, entry):
         "import subprocess\n\n"
         "def _run():\n    return subprocess.run(['x']).returncode\n\n"
         "def main():\n    return passthrough(_run())\n",
-        # A function that turns another process's status into an int: one of
-        # its returns reads that status, so it is not the script's own choice.
-        "def _status(code):\n    if code is None:\n        return 0\n"
-        "    return code & 255\n\n"
+        # Every return converts the tool's status; no branch chooses a code.
+        "def _status(code):\n    if code < 0:\n        return code & 255\n"
+        "    return int(code)\n\n"
         "def main():\n    try:\n        run()\n    except SystemExit as stop:\n"
         "        return passthrough(_status(stop.code))\n"
         "    return ExitCode.OK\n",
         "import subprocess\n\n"
         "def main():\n    return passthrough(int(subprocess.call(['x'])))\n",
         "import subprocess\n\n"
-        "def main():\n    return passthrough(subprocess.call(['x']) or 0)\n",
+        "def main():\n    return passthrough(subprocess.call(['x']) or subprocess.call(['y']))\n",
+        "import subprocess\n\n"
+        "def main():\n    return passthrough(subprocess.call(['x']) + subprocess.call(['y']))\n",
+        "import subprocess\n\n"
+        "def main():\n    return passthrough(max(subprocess.call(['x']), subprocess.call(['y'])))\n",
         # A builtin the module rebinds is the module's own function, followed
         # to its returns like any other.
         "import subprocess\n\n"
@@ -626,7 +627,9 @@ def test_finish_of_passthrough_is_refused(tmp_path, entry):
         "a helper that runs the tool",
         "a helper that converts the tool's status",
         "a child's status through a builtin",
-        "a child's status or a literal",
+        "a choice of two tool statuses",
+        "arithmetic over tool statuses",
+        "a builtin over tool statuses",
         "a module function that shadows a builtin",
     ],
 )
@@ -634,6 +637,96 @@ def test_passthrough_of_a_wrapped_status_reads(tmp_path, body):
     reading = _reading(tmp_path, body)
     assert reading.findings == []
     assert reading.passes
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def _run():\n    rc = subprocess.call(['x'])\n"
+        "    rc = int(rc)\n    return rc\n",
+        "def _run(n):\n    if n:\n        return _run(0)\n"
+        "    return subprocess.call(['x'])\n",
+        "def _run():\n    return _other()\n"
+        "def _other():\n    if again:\n        return _run()\n"
+        "    return subprocess.call(['x'])\n",
+    ],
+    ids=["reassigned-name", "recursive-function", "mutual-recursion"],
+)
+def test_passthrough_cycles_add_no_script_chosen_status(
+    tmp_path: Path, body: str
+) -> None:
+    reading = _reading(
+        tmp_path,
+        "import subprocess\n"
+        + body
+        + "\ndef main():\n    return passthrough(_run())\n",
+    )
+    assert reading.findings == []
+    assert reading.passes
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def _run():\n    if bad:\n        return 1\n"
+        "    return subprocess.call(['x'])\n",
+        "def _run():\n    return 0 if skipped else subprocess.call(['x'])\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n"
+        "    if bad:\n        rc = 1\n    return rc\n",
+        "def _inner():\n    if bad:\n        return 1\n"
+        "    return subprocess.call(['x'])\n"
+        "def _run():\n    return _inner()\n",
+        "def _run():\n    def inner():\n        if bad:\n            return 1\n"
+        "        return subprocess.call(['x'])\n    return inner()\n",
+        "def _run():\n    return subprocess.call(['x']) or 1\n",
+        "def _run():\n    return subprocess.call(['x']) and 1\n",
+        "def _run():\n    return 1 or subprocess.call(['x'])\n",
+        "def _run():\n    return 1 and subprocess.call(['x'])\n",
+        "def _run():\n    return subprocess.call(['x']) or 0\n",
+        "def _run():\n    return max(subprocess.call(['x']), 1)\n",
+        "def _run():\n    return min(1, subprocess.call(['x']))\n",
+        "def _run():\n    return subprocess.call(['x']) + 1\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n    rc |= 1\n    return rc\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n    rc += 1\n    return rc\n",
+        "def _run():\n    rc: int = subprocess.call(['x'])\n"
+        "    rc |= 1\n    other = rc\n    return other\n",
+        "def _run():\n    return max(subprocess.call(['x']), default=1)\n",
+        "def _run(n):\n    if n:\n        return _run(0)\n"
+        "    if bad:\n        return 1\n    return subprocess.call(['x'])\n",
+    ],
+    ids=[
+        "returns",
+        "conditional",
+        "assigned",
+        "indirect",
+        "nested",
+        "tool-or-literal",
+        "tool-and-literal",
+        "literal-or-tool",
+        "literal-and-tool",
+        "tool-or-zero",
+        "max",
+        "min",
+        "addition",
+        "augmented",
+        "augmented-addition",
+        "augmented-indirect",
+        "builtin-keyword",
+        "recursive-mix",
+    ],
+)
+def test_passthrough_of_mixed_helper_returns_is_refused(
+    tmp_path: Path, body: str
+) -> None:
+    source = (
+        "import subprocess\n" + body + "\ndef main():\n    return passthrough(_run())\n"
+    )
+    reading = _reading(tmp_path, source)
+    line = len((_PRELUDE + source).splitlines())
+    assert any(
+        finding.startswith("scripts/tool.py:%d: " % line) and _OWN_STATUS in finding
+        for finding in reading.findings
+    ), reading.findings
 
 
 def test_exit_codes_maps_names_to_values_by_the_given_root(tmp_path):

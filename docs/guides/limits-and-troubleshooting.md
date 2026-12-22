@@ -592,6 +592,44 @@ refused too); rename the nested name. The acceptance reads syntax, so it does
 not follow a rebinding of `os.fork` (a module that assigns to `os.fork` is still
 accepted), and it refuses a module in which any function declares `global os`,
 whether or not that function rebinds `os`.
+The gate also refuses `os.abort`, `os.kill` or `os.killpg` with literal `0`
+or an imported `os.getpid()`/`os.getpgrp()` call as target, and `getattr` on
+`os`, `sys` or `builtins` with a literal exit name. Imported module and
+function aliases are read, including `__builtins__`.
+The signal replay exception accepts only `os.kill(os.getpid(), signal_number)`.
+The signal number must be a parameter without a default of the enclosing
+function, or the target of an enclosing `for` loop whose iterable contains
+no integer literal or imported named signal.
+A file under `tests/` may also use that same process target with an imported
+named signal, such as `signal.SIGTERM`, other than SIGKILL.
+The exception never accepts `os.killpg` or a literal `0` or `os.getpgrp()` target.
+An explicit parser `.exit(...)` call is refused.
+An explicit `.error(...)` call is refused on a directly constructed parser
+or its local subclass.
+Standard `argparse.ArgumentParser` usage errors exit 2, so the gate refuses
+its construction unless the documented `ExitCode.USAGE` member is 2.
+The parser's standard `--help` exit is 0.
+Uncaught exceptions remain unseen: a syntax scan cannot decide whether
+arbitrary execution raises or whether a caller catches the exception.
+`signal.raise_signal`, a loop over a name that holds signal numbers, a signal
+parameter assigned again before the call,
+dynamic `getattr` names, computed signal targets, parser receivers returned
+by factories or stored in attributes, `.error()` on a parser received as a
+parameter, `self.error()` in a subclass, and modified argparse internals also
+remain outside this scan.
+
+A `passthrough` over a local function follows every return, plain assignment
+and conditional. A script-chosen integer on any path is a finding, including
+when other returns read a wrapped tool's status. A helper whose every return
+reads or converts a tool status passes. Arithmetic, Boolean and builtin
+expressions are refused when any operand is script-chosen; only a mask with
+`&` over a tool status is accepted, so `|`, `^`, `>>` and `%` with a literal
+are refused. A returned status changed by augmented
+assignment is refused. Revisited names and functions add no evidence.
+A literal bound by tuple unpacking, `:=` or a loop target is not seen.
+This scan does not infer a function parameter's provenance or follow a
+function in another module.
+
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can
@@ -866,7 +904,7 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/query_corpus.py` | 0: the query completes, including an empty result or --list-tags. 2: the checkout, corpus or query is refused, or visibility settings hold a merge-conflict hunk. 14: other visibility-setting refusals prevent the query |
 | `scripts/record_gate_baseline.py` | 0: the baseline is recorded. 1: findings grew without an update, a committed baseline is missing, or gate tests time out. 2: this is the template checkout, project answers or git are refused, or consumed configuration holds a merge-conflict hunk. 13: a required check judged nothing. 14: baseline configuration or its confined path is refused. Otherwise a nonzero gate-test status passes through |
 | `scripts/refactor_practice.py` | 0: the refactor finishes or its model is unavailable. 1: a tool report is unreadable, the model-call cap is reached, or a child exceeds its time or output limit. 2: the checkout, approval, resume, walk or spend request is refused, or consumed settings hold a merge-conflict hunk. 14: consumed model, runtime or call-cap settings are refused |
-| `scripts/run_app.py` | 0: the composition root returns normally. If it raises SystemExit, its status passes through the launcher's app-status conversion. 2: the composition root is absent or invalid, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents launch |
+| `scripts/run_app.py` | 0: the composition root returns normally or raises SystemExit with None. An integer SystemExit passes through with Python's low-eight-bit conversion. 1 (FAILED): a noninteger SystemExit. 2: the composition root is absent or invalid, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents launch |
 | `scripts/run_evals.py` | 0: every suite passed. 1: a suite failed: below `evals.threshold`, an errored case or a stale recording. 2: refused: a schema the `evals` block names that cannot be read, a malformed or empty dataset, a live run over `evals.live.max_calls`, a null or unknown `evals.live.model`, an `evals.report_dir` git does not ignore, or a git command that ran and failed. 11: the live backend is absent; the first case is `absent` and the rest `not-run`. 14: an `evals` value is missing, unknown or wrong, each key at fault named on its own stderr line first |
 | `scripts/run_make_target.py` | 0: the admitted target succeeds and the tree is unchanged. 1: the gate fails, times out, changes the tree, leaks processes, leaves output held outside its session, or loses its child's status. 2: the target, timeout or gate admission is refused, or the manifest holds a merge-conflict hunk. 14: the interpreter probe, time-limit settings or manifest is refused as configuration. 130: interrupted after ending the supervised processes |
 | `scripts/scan_secrets.py` | 0: a scan judged at least one file or commit and every finding is a `secrets.scanner.exclusions` entry. 1: a finding, each one `file:line rule` stdout line (a history finding with its commit after it), never the value, and nothing else. 2: not exactly one of `--staged`, `--history` or `--staged-or-history`, or a git command that ran and failed. 11 (`BACKEND_ABSENT`): for any scan, no record, a record naming another program or rev, a recorded path that is gone or a program whose digest changed; or a scanner that ran and gave no verdict: a status other than 0 and the finding status, a report that is not a JSON list of findings, no report, or a status and report that disagree. 13 (`NOTHING_JUDGED`): no repository, a history with no commit, `secrets.scanner.history_log_opts` that reach no commit, or a `--staged` scan of a stage that adds or changes no file. 14 (`CONFIG`): a bad `secrets.scanner` block, a `secrets.scanner.name` other than the one scanner the adapter adapts, the scanner's own config or ignore file in the tree, an escaping record path, or an exclusion the history scan did not use |
@@ -1250,7 +1288,7 @@ for the evidence about the browser runner's settings.
 | `test_assertion_quality_gate` says `<node id>: stale: config/project.json test_quality.assertions.exempt excuses a test the gate does not fail` | the excused test now asserts, or was renamed or deleted | remove the entry |
 | `test_exit_gate` says `<name> is imported by <importer>, so it must raise or return, never end the process` | a shared module calls `fail` or `finish` outside its entry block | raise an exception or return a value, and let the entry point's `main` turn it into `report(...)` |
 | `test_exit_gate` says `import_layers.may_end_the_process names <path>, which is no shared module that ends the process` | the exemption is stale: the module no longer ends the process, or nothing imports it | delete the entry |
-| `test_exit_gate` says `passthrough wraps a wrapped tool's status, never this script's own` | `passthrough` is handed the entry function's result, an int literal, a member, or a function of the same module whose every return is one of those, also under a sign, combined with `or` or arithmetic, or through a builtin such as `int`, so a script's own status would pass as a wrapped tool's | return `ExitCode` members from `main` through `report`, and call `passthrough` only on the status of the tool the script ran, where it reads it (`subprocess.run(...).returncode`) |
+| `test_exit_gate` says `passthrough wraps a wrapped tool's status, never this script's own` | `passthrough` is handed the entry function's result, an int literal, a member, or a function of the same module with any such return (including a mix with tool statuses), also under a sign, combined with `or` or arithmetic, or through a builtin such as `int`, so a script's own status would pass as a wrapped tool's | return `ExitCode` members from `main` through `report`, and call `passthrough` only on the status of the tool the script ran, where it reads it (`subprocess.run(...).returncode`) |
 | `test_exit_gate` says `the entry line is finish(main()); call passthrough inside main where the wrapped tool's status is read` | the entry block hands `finish` a `passthrough(...)` call, or a name bound to one | write the entry line as `finish(main())`, and return `passthrough(<the tool's status>)` from `main` |
 | `test_exit_gate` says `<file>:<line>: `exit 3` writes a number` or `` `exit $?` is not a member`` | a shell script ends with a number or the last command's status, not through scripts/exit_codes.sh | end with `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT`, or `exit_passthrough "$status"` where the script read a wrapped tool's status |
 | `test_exit_gate` says `<file>:<line>: the line ends with a carriage return (CRLF)` | the script was saved with CRLF line endings, and the shell reads each CR as part of its line's last word, so every other finding in the file would follow from it | save the file with LF line endings, in the editor's line-ending setting or with `sed -i 's/\r$//' <file>` |

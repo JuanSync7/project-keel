@@ -1194,7 +1194,7 @@ so.
 | 87 | Typed inputs and the log helper | feature | low | cut from Campaign 5 |
 | 88 | The pattern-match allowlist may only shrink | missing-check | low | CMP-5.S4, unstarted: see the CMP-5.S4 note |
 | 89 | jarvis's proposals (store migration, removal tests, docstring claims named by a test, closed lists, one home per grammar, load margin in config, an example for an ignored config, lane placeholders, the browser-automation ignore) | feature | low | none built |
-| 90 | The exit gate cannot see `getattr`, `os.abort`, `os.kill`, an uncaught exception or argparse's own exits | missing-check | low | |
+| 90 | The exit gate cannot see `getattr`, `os.abort`, `os.kill`, an uncaught exception or argparse's own exits | missing-check | low | done on 2026-12-22: static exit forms, own-process/group signals, literal exit getattr and parser calls are judged; standard usage exits must match USAGE=2. The replay exception accepts only `os.kill(os.getpid(), ...)`: its signal is a parameter without a default of the enclosing function, or the target of an enclosing `for` loop whose iterable contains no integer literal or imported named signal; under `tests/` the same process target also accepts an imported named signal other than SIGKILL. No group target is excused. Uncaught exceptions remain an explicit limit. |
 | 91 | The hand-written `\| Script \| When \|` table is compared with nothing | missing-check | low | |
 | 92 | A useless message part passes; only a blank one fails | missing-check | low | |
 | 93 | `trace_requirements` refuses a missing git; `gate_evidence` and `run_evals` take the no-git path | defect | low | |
@@ -1216,7 +1216,7 @@ so.
 | 109 | Whether a release tag is on the remote | decision | unknown | not checked over the network |
 | 110 | `scripts/audit_project.py` exits 1 when it judged zero files, the code it uses for a finding, not `ExitCode.NOTHING_JUDGED` | defect | low | closed on 2026-12-22: an empty walk returns `ExitCode.NOTHING_JUDGED` (13) with its own no-files message and remedy |
 | 111 | The launcher does not refuse a configured farm status equal to an `ExitCode` member, so a farm's "not allocated" could read as a script's own code | missing-check | low | `scripts/launch.py` refuses only its reserved statuses; `tests/unit/scripts/test_exit_codes.py` holds 13 alone apart from the configured ones |
-| 112 | The exit gate passes a `passthrough` over a function whose returns mix the script's own literals with a tool's status | missing-check | low | stated in `tests/integration/test_exit_gate.py` |
+| 112 | The exit gate passes a `passthrough` over a function whose returns mix the script's own literals with a tool's status | missing-check | low | done on 2026-12-22: `scripts/exit_code_table.py` follows every local return, conditional and plain assignment; a script-chosen status on any path is refused at the passthrough file and line. The app runner reports its own fallback statuses as members. |
 
 Contradictions the audit found, each settled here or listed above:
 

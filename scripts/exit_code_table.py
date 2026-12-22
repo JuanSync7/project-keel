@@ -2,7 +2,7 @@
 title: exit_code_table — generate the exit-code table from the enum and the gate's scripts
 kind: script
 layer: n/a
-summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: OK itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module whose every return is one of those, including such a status under a sign (`-1`), in an arithmetic or `and`/`or` whose every operand is one, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. A helper that converts another process's status (one of its returns reads it) passes. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the OK and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
+summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: OK itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module with any such return, including a mix with tool statuses and such a status under a sign (`-1`), in an arithmetic or `and`/`or` with any such operand, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. Bitwise masking of a tool status is accepted; augmented assignment is refused and cycles add no evidence. A helper whose every return converts another process's status passes; a helper mixing a script-chosen literal with a tool status is refused. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the OK and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-exit-codes
@@ -81,12 +81,12 @@ _CAPTURES = ("MatchAs", "MatchStar", "MatchMapping")
 _DEFAULT_ENTRY = "main"
 # `passthrough` marks a status a wrapped tool produced. Handed one this script
 # chose (main's result, a literal, a member, or a function of the module whose
-# every return is one of those), it would pass a main returning integers off as
+# any return is one of those), it would pass a main returning integers off as
 # a wrapper.
 _OWN_STATUS = (
     "passthrough wraps a wrapped tool's status, never this script's own (the "
     "entry function's result, a literal, a member, or a function of this module "
-    "that returns only those); return ExitCode members from main"
+    "that can return those); return ExitCode members from main"
 )
 _PASSTHROUGH_HANDED = (
     "the entry line is finish(main()); call passthrough inside main where the "
@@ -311,7 +311,8 @@ class _Reader:
     def _bindings(nodes, parameters=()):
         """(assigned, opaque) for the statements *nodes* of one scope.
         *assigned* is {name: [value]} for each `name = value` and
-        `name: T = value`, the one binding the reader follows. *opaque* holds
+        `name: T = value`, the bindings the reader follows, plus an AugAssign
+        marker for a name whose status is changed in place. *opaque* holds
         every name bound any other way, starting with *parameters*: an
         unpacking, a loop or comprehension target, `+=`, `:=`, `with ... as`,
         `except ... as`, an import, `del`, a `match` capture, and a nested
@@ -324,6 +325,12 @@ class _Reader:
                 targets = node.targets
             elif isinstance(node, ast.AnnAssign):
                 targets = [node.target]
+            elif isinstance(node, ast.AugAssign):
+                # Retain this marker so passthrough cannot hide a changed status
+                # behind the opaque binding used by the ordinary return reader.
+                if isinstance(node.target, ast.Name):
+                    assigned.setdefault(node.target.id, []).append(node)
+                continue
             else:
                 continue
             for target in targets:
@@ -529,42 +536,48 @@ class _Reader:
         """True when the expression *node* handed to `passthrough` is a status
         this script chose rather than one a wrapped tool produced: an int
         literal, a member, a `report`, a call to an entry function, a
-        conditional both of whose branches are such, a sign over such
-        (`-1`), an arithmetic or `and`/`or` whose every operand is such, a
-        call to a builtin the module does not rebind whose every argument is
-        such (`int(main())`), a name every plain assignment of which is such,
-        or a call to a function of this module whose every return is such. A
-        name bound any other way, an attribute, a subscript and a call to
-        anything else are read as a tool's status.
+        conditional with either branch such, a sign over such
+        (`-1`), an arithmetic or `and`/`or` with any such operand, a
+        call to a builtin the module does not rebind with any such argument
+        (`int(main())`), a name with any such plain assignment,
+        or a call to a function of this module with any such return. A
+        name changed by augmented assignment is refused too. A mask with `&`
+        preserves a tool's status when either operand reads it. Other opaque
+        bindings, attributes, subscripts and external calls add no evidence.
         *seen* holds the functions and assigned values being followed, so a
-        cycle ends."""
+        cycle contributes no evidence either way."""
         if isinstance(node, ast.Constant):
             return isinstance(node.value, int)
         if self._member(node) is not None:
             return True
         if isinstance(node, ast.IfExp):
-            return self.own_status(node.body, scope, seen) and self.own_status(
+            return self.own_status(node.body, scope, seen) or self.own_status(
                 node.orelse, scope, seen
             )
-        # `-1`, `main() + 0` and `main() or 0` compute nothing a tool produced
-        # when every operand is the script's own.
         if isinstance(node, ast.UnaryOp):
             return self.own_status(node.operand, scope, seen)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitAnd):
+            # Masking retains bits of the tool status; it selects no fallback.
+            return self.own_status(node.left, scope, seen) and self.own_status(
+                node.right, scope, seen
+            )
         if isinstance(node, (ast.BinOp, ast.BoolOp)):
             operands = (
                 node.values if isinstance(node, ast.BoolOp) else [node.left, node.right]
             )
-            return all(self.own_status(value, scope, seen) for value in operands)
+            return any(self.own_status(value, scope, seen) for value in operands)
         if isinstance(node, ast.Name):
             where = self._binding_scope(node.id, scope)
             assigned, opaque, _nested = where
             values = assigned.get(node.id)
+            if values and any(isinstance(value, ast.AugAssign) for value in values):
+                return True
             if not values or node.id in opaque or node.id in self.shared:
                 return False
             # A value met again is a name bound to itself: it adds no status.
             fresh = [value for value in values if id(value) not in seen]
             seen = seen | {id(value) for value in fresh}
-            return all(self.own_status(value, where, seen) for value in fresh)
+            return any(self.own_status(value, where, seen) for value in fresh)
         if not isinstance(node, ast.Call):
             return False
         if helper_symbol(node.func, self.bindings) == _REPORT:
@@ -581,15 +594,13 @@ class _Reader:
         if func is None and self._builtin(target, scope):
             # `int(main())` converts the script's status; it reads no tool's.
             arguments = list(node.args) + [kw.value for kw in node.keywords]
-            return bool(arguments) and all(
-                self.own_status(value, scope, seen) for value in arguments
-            )
+            return any(self.own_status(value, scope, seen) for value in arguments)
         if func is None or id(func) in seen:
-            return func is not None
+            return False
         seen = seen | {id(func)}
         inner = self._scope(func)
         returns = [n.value for n in own_nodes(func) if isinstance(n, ast.Return)]
-        return bool(returns) and all(
+        return bool(returns) and any(
             value is not None and self.own_status(value, inner, seen)
             for value in returns
         )
