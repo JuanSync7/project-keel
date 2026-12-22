@@ -2,7 +2,7 @@
 title: Integration — the ship set covers every project-rendering test module
 kind: tests
 layer: n/a
-summary: Derives renderer modules from Copier APIs and child processes across test helpers, imports and fixtures, and fails a missing, stale or empty tests.ship_set. Exercises the real test-ship recipe with a scratch selection and an unselected failing module, without rendering a project.
+summary: Derives renderer modules from Copier APIs and child processes across test helpers, imports and fixtures, and fails a missing, stale or empty tests.ship_set. Computes function reference and fixture-request names once per derivation across propagation passes. Exercises the real test-ship recipe with a scratch selection and an unselected failing module, without rendering a project.
 """
 
 import ast
@@ -453,6 +453,7 @@ def renderer_modules(root):
     visible = {path: visible_fixtures(path, scans, specs) for path in scans}
     rendered = {path for path, scan in scans.items() if scan.sites}
     functions = {(path, node) for path, scan in scans.items() for node in scan.sites}
+    function_names = {}
     changed = True
     while changed:
         before = (set(rendered), set(functions))
@@ -470,22 +471,25 @@ def renderer_modules(root):
                         function, (ast.FunctionDef, ast.AsyncFunctionDef)
                     ):
                         continue
-                    references = {
-                        node.id
-                        for node in ast.walk(function)
-                        if isinstance(node, ast.Name)
-                    }
-                    requested = {
-                        arg.arg for arg in function.args.args + function.args.kwonlyargs
-                    }
-                    for node in ast.walk(function):
-                        if (
-                            isinstance(node, ast.Call)
-                            and isinstance(node.func, ast.Attribute)
-                            and node.func.attr in {"getfixturevalue", "usefixtures"}
-                        ):
-                            for arg in node.args:
-                                requested.update(fixture_request_names(scan, arg))
+                    # Propagation changes reachability, never a function's syntax.
+                    if function not in function_names:
+                        references = set()
+                        requested = {
+                            arg.arg
+                            for arg in function.args.args + function.args.kwonlyargs
+                        }
+                        for node in ast.walk(function):
+                            if isinstance(node, ast.Name):
+                                references.add(node.id)
+                            if (
+                                isinstance(node, ast.Call)
+                                and isinstance(node.func, ast.Attribute)
+                                and node.func.attr in {"getfixturevalue", "usefixtures"}
+                            ):
+                                for arg in node.args:
+                                    requested.update(fixture_request_names(scan, arg))
+                        function_names[function] = references, requested
+                    references, requested = function_names[function]
                     if (
                         references & local_names
                         or any(

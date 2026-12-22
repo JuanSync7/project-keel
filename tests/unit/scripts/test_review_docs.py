@@ -811,6 +811,40 @@ def test_collect_leaves_the_git_index_untouched(repo):
     assert modified == {"sub/docs/a.md"}
 
 
+def test_collect_lists_filter_drivers_once_and_keeps_log_overrides(repo, monkeypatch):
+    listings = []
+    logs = []
+    run = review_docs.subprocess.run
+
+    def counted_run(argv, **kwargs):
+        if "--get-regexp" in argv:
+            listings.append(argv)
+        if "log" in argv:
+            logs.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(review_docs.subprocess, "run", counted_run)
+    _git(repo, "config", "filter.probe.clean", "unused-filter")
+
+    records = review_docs.collect(str(repo / "sub"))
+
+    assert [record[0] for record in records] == ["docs/a.md", "docs/b.md"]
+    assert len(listings) == 1
+    assert len(logs) == 2
+    for argv in logs:
+        assert argv[1 : 1 + len(review_docs.GIT_READ_ONLY)] == list(
+            review_docs.GIT_READ_ONLY
+        )
+        for option in ("clean=", "smudge=", "process=", "required=false"):
+            assert "filter.probe." + option in argv
+
+    # A later collection must see a changed config rather than reuse old drivers.
+    _git(repo, "config", "filter.second.process", "unused-process")
+    review_docs.collect(str(repo / "sub"))
+    assert len(listings) == 2
+    assert "filter.second.process=" in logs[-1]
+
+
 def test_modified_paths_below_the_repository_top_are_root_relative(repo):
     (repo / "sub" / "docs" / "a.md").write_text(
         _DOC % ("edited", "edited"), encoding="utf-8"
@@ -934,10 +968,10 @@ def test_a_failed_log_call_is_not_a_document_never_committed(repo, monkeypatch):
     # unreadable object store itself is the next test.
     real = review_docs.git_output
 
-    def failing_log(root, *args):
+    def failing_log(root, *args, **kwargs):
         if args[0] == "log":
             raise git_tree.GitFailedError(128, "cannot read the object store")
-        return real(root, *args)
+        return real(root, *args, **kwargs)
 
     monkeypatch.setattr(review_docs, "git_output", failing_log)
     with pytest.raises(git_tree.GitFailedError):

@@ -297,7 +297,9 @@ def test_a_dangling_git_pointer_keeps_gits_reason(tmp_path):
     source = tmp_path / "template"
     source.mkdir()
     (source / ".git").write_text("gitdir: missing\n", encoding="utf-8")
-    with pytest.raises(job.FinishError, match="the template .*git rev-parse: .*fatal: "):
+    with pytest.raises(
+        job.FinishError, match="the template .*git rev-parse: .*fatal: "
+    ):
         job.template_source(str(source), str(tmp_path))
 
 
