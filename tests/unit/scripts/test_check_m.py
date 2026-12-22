@@ -333,7 +333,7 @@ def test_an_undeclared_code_on_a_declared_pattern_errors_in_every_spelling(text)
     [
         _HEAD + 'ignore = ["B", "I"]\n',
         _HEAD + 'extend-ignore = ["B904"]\n',
-        _HEAD + 'ignore = ["BLE001"]\n',
+        _HEAD + 'ignore = ["B9"]\n',
         _HEAD + 'ignore = ["ALL"]\n',
         _HEAD + '[tool.ruff]\nignore = ["I001"]\n',
         _HEAD + '[tool.ruff]\nextend-ignore = ["B"]\n',
@@ -342,7 +342,7 @@ def test_an_undeclared_code_on_a_declared_pattern_errors_in_every_spelling(text)
     ids=[
         "family",
         "extend-ignore",
-        "family-prefix-member",
+        "numeric-prefix-member",
         "all",
         "legacy-ignore",
         "legacy-extend-ignore",

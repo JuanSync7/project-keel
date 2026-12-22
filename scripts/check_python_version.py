@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 title: check_python_version — fail early on a too-old interpreter
-summary: Reads requires-python from pyproject.toml (3.6-safe, no tomllib) and fails with a clear message when the selected python3 is older, instead of letting pytest or application imports die later on cryptic SyntaxErrors.
+summary: Reads project.requires-python from parsed pyproject.toml when tomllib or tomli is available, retaining a comment-safe best-effort literal fallback on older hosts, and fails clearly when the selected interpreter is too old. The source remains 3.6-safe. Uses the highest leading major/minor lower bound (>=, >, ~= or ==), never below the 3.10 fallback floor.
 
 check_python_version.py - fail early when the selected project interpreter is too old.
 
 The minimum Python is declared once, in pyproject.toml (`requires-python`); this
-reads it (3.6-safe, no tomllib) and fails with a clear message when the selected
+reads it (3.6-safe, optional TOML reader) and fails with a clear message when the selected
 `python3` is older -- instead of letting pytest or application imports die later
 with cryptic SyntaxErrors. Kept Python 3.6-compatible on purpose (no f-strings, no
 annotations) so an old interpreter still reaches this message rather than crashing
@@ -30,17 +30,44 @@ def required_min(root):
     Patch versions and strictness are outside this major/minor guard.
     Never goes below _FALLBACK, including when metadata declares no lower bound, so
     the guard is best-effort and never itself the thing that breaks a build.
+    Without tomllib or tomli, scans literal assignment lines instead; check_M
+    requires a TOML reader to judge policy.
     """
     try:
         with open(os.path.join(root, "pyproject.toml")) as fh:
             text = fh.read()
     except OSError:  # noqa: DROP001 -- this best-effort version guard uses the documented floor when project metadata cannot be read
         return _FALLBACK
-    m = re.search(r'requires-python\s*=\s*(["\'])([^"\'\n]*)\1', text)
-    if not m:
+    reader = None
+    try:
+        import tomllib
+
+        reader = tomllib
+    except ImportError:
+        try:
+            import tomli
+
+            reader = tomli
+        except ImportError:  # noqa: DROP001 -- old hosts retain the documented best-effort literal scanner
+            pass
+    if reader is None:
+        match = re.search(
+            r'(?m)^[ \t]*requires-python\s*=\s*(["\'])([^"\'\n]*)\1', text
+        )
+        requirement = match.group(2) if match else None
+    else:
+        try:
+            data = reader.loads(text)
+        except ValueError:  # noqa: DROP001 -- invalid metadata uses this best-effort guard's documented floor; check_M reports invalid TOML
+            return _FALLBACK
+        project = data.get("project")
+        requirement = (
+            project.get("requires-python") if isinstance(project, dict) else None
+        )
+    if not isinstance(requirement, str):
         return _FALLBACK
     bounds = []
-    for clause in m.group(2).split(","):
+    for clause in requirement.split(","):
         bound = re.match(
             r"\s*(?:>=|>|~=|==)\s*([0-9]+)(?:\.([0-9]+))?",
             clause,

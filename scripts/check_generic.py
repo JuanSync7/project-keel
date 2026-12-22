@@ -172,7 +172,7 @@ def _is_data_module(path):
         return True
     if base == "fixtures.py" or base.endswith("_fixtures.py"):
         return True
-    parts = path.replace(os.sep, "/").split("/")
+    parts = os.path.relpath(path, ROOT).replace(os.sep, "/").split("/")
     return "data" in parts or "fixtures" in parts
 
 

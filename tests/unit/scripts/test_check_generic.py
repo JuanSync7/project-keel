@@ -18,6 +18,19 @@ import check_generic as cg  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("parent", ["ordinary", "data", "fixtures"])
+def test_data_classification_depends_only_on_the_checkout(
+    tmp_path, monkeypatch, parent
+):
+    root = tmp_path / parent / "checkout"
+    monkeypatch.setattr(cg, "ROOT", str(root))
+
+    assert not cg._is_data_module(str(root / "src" / "logic.py"))
+    assert cg._is_data_module(str(root / "src" / "data" / "values.py"))
+    assert cg._is_data_module(str(root / "src" / "fixtures" / "values.py"))
+    assert cg._is_data_module(str(root / "src" / "values_data.py"))
+
+
 @pytest.mark.parametrize(
     "source",
     [

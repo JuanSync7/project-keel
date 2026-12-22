@@ -2057,8 +2057,17 @@ def _requires_python():
     text = _read_text(os.path.join(ROOT, "pyproject.toml"), err)
     if text is None:
         return None
-    m = re.search(r'requires-python\s*=\s*(["\'])([^"\']+)\1', text)
-    return m.group(2).strip() if m else None
+    reader = _toml_reader()
+    if reader is None:
+        err("pyproject.toml: cannot read requires-python without tomllib or tomli")
+        return None
+    try:
+        data = reader.loads(text)
+    except ValueError as exc:
+        err("pyproject.toml: cannot read requires-python: " + _shown(str(exc)))
+        return None
+    value = _toml_path(data, ("project", "requires-python"))
+    return value.strip() if isinstance(value, str) else None
 
 
 def _subdirs(relpath):
@@ -3158,9 +3167,17 @@ def _toml_scan(text):
             c = line[j]
             three = line[j : j + 3]
             if st in (_TRI_D, _TRI3):
+                if st == _TRI_D and c == "\\":
+                    j += 2
+                    continue
                 if three == st:
-                    st = None
+                    # TOML permits one or two literal quotes before the closing
+                    # delimiter; consuming only three would open a new string.
+                    quote = st[0]
                     j += 3
+                    while j < n and line[j] == quote:
+                        j += 1
+                    st = None
                     continue
                 j += 1
                 continue
@@ -3326,33 +3343,54 @@ def _rhs_has_family(rhs_text, fam):
     return ('"%s"' % fam) in rhs_text or ("'%s'" % fam) in rhs_text
 
 
-def _deferred_active(rhs_text, fam):
-    """True if a DEFERRED family is effectively selected. ruff selects a rule via
-    ANY prefix of its code (`RUF` or `RUF0` selects `RUF022`) and `ALL` selects
-    everything, so check the family, each of its category-or-longer prefixes, and
-    `ALL` — not just the exact token (else `extend-select = ["RUF"]` would smuggle
-    a deferred `RUF022` past the gate)."""
-    if _rhs_has_family(rhs_text, "ALL"):
+def _ruff_selector_covers(selector, code):
+    """Whether a Ruff selector contains another selector's entire rule family."""
+    if selector == "ALL":
         return True
-    cat = ""
-    for ch in fam:
-        if ch.isalpha():
-            cat += ch
+    left = re.fullmatch(r"([A-Z]+)([0-9]*)", selector)
+    right = re.fullmatch(r"([A-Z]+)([0-9]*)", code)
+    if not left or not right:
+        return False
+    if selector == "PL" and right.group(1) in ("PLC", "PLE", "PLR", "PLW"):
+        return True
+    return left.group(1) == right.group(1) and right.group(2).startswith(left.group(2))
+
+
+def _deferred_active(rhs_text, fam, ignored=()):
+    """Whether any deferred rules remain selected after global ignores.
+
+    The narrower selector wins; ignore wins a tie. Comparing linter prefixes
+    separately keeps S distinct from SIM, and PL explicitly groups its linters.
+    """
+    for code in _quoted_tokens(rhs_text):
+        if _ruff_selector_covers(code, fam):
+            overlap = fam
+        elif _ruff_selector_covers(fam, code):
+            overlap = code
         else:
-            break
-    for k in range(len(cat), len(fam) + 1):
-        if _rhs_has_family(rhs_text, fam[:k]):
+            continue
+        if not any(
+            _ruff_selector_covers(ignore, overlap)
+            and _ruff_selector_covers(code, ignore)
+            for ignore in ignored
+        ):
             return True
     return False
 
 
 def _flag_state(entries):
-    """'on' | 'off' | 'absent' for a mypy flag, last-writer-wins (so `flag = true`
-    then `flag = false` reads as off — a real loosening)."""
+    """'on' | 'off' | 'absent' for mypy's accepted boolean representations."""
     if not entries:
         return "absent"
-    rhs = entries[-1][1].strip()
-    m = _FLAG_RE.match(rhs)
+    try:
+        rhs = str(json.loads(entries[-1][1])).lower()
+    except ValueError:  # noqa: DROP001 -- a value that is not parsed JSON cannot enforce a mypy flag; its caller reports absent enforcement
+        return "absent"
+    if rhs in ("1", "yes", "on"):
+        rhs = "true"
+    elif rhs in ("0", "no", "off"):
+        rhs = "false"
+    m = _FLAG_RE.fullmatch(rhs)
     if not m:
         return "absent"
     return "on" if m.group(1) == "true" else "off"
@@ -3382,30 +3420,25 @@ def _quoted_tokens(rhs_text):
     return out
 
 
-def _toml_unquote(key):
-    """`"src/app/**"` -> `src/app/**`; a bare key is returned unchanged."""
-    k = key.strip()
-    if len(k) >= 2 and k[0] == k[-1] and k[0] in ('"', "'"):
-        return k[1:-1]
-    return k
-
-
 def _toml_table_blocks(text, name):
-    """One dict per `[[name]]` array-of-tables block: {key: (lineno, rhs, span)}.
+    """Parsed array-of-tables blocks: {key: (lineno, JSON value, waiver span)}.
 
-    _toml_targets deliberately flattens these — it prepends the table header, so
-    every `[[tool.mypy.overrides]]` block collapses onto the single dotted key
-    `tool.mypy.overrides.<flag>` and the blocks alias onto one another (the last
-    one wins). That is exactly why per-module mypy relaxations were invisible to
-    check_M. Here the block boundaries are kept, so each is judged on its own.
-
-    Single-line values only, which is all a per-module override block uses; a
-    bracketed value is captured whole via the same bdelta accounting as
-    _toml_targets so a multi-line `module = [...]` list still reads correctly.
+    The scanner locates each block's waivers only. Parsed values preserve block
+    boundaries even for quoted headers, dotted keys and inline arrays of tables.
     """
+    reader = _toml_reader()
+    if reader is None:
+        return []
+    try:
+        data = reader.loads(text)
+    except ValueError:  # noqa: DROP001 -- _ruff_ignore_parity reports invalid TOML; no override values can be judged
+        return []
+    path = tuple(name.split("."))
+    parsed = _toml_path(data, path)
+    if not isinstance(parsed, list):
+        return []
     comment_col, instr, bdelta = _toml_scan(text)
     lines = text.split("\n")
-    header = "[[" + name + "]]"
     blocks = []
     cur = None
     n = len(lines)
@@ -3425,7 +3458,13 @@ def _toml_table_blocks(text, name):
             continue
         if s.startswith("["):
             # Any table header closes the current block; only ours opens one.
-            cur = {} if s == header else None
+            cur = (
+                {}
+                if s.startswith("[[")
+                and s.endswith("]]")
+                and _canonical_key(s[2:-2].strip()) == path
+                else None
+            )
             if cur is not None:
                 blocks.append(cur)
             i += 1
@@ -3449,9 +3488,41 @@ def _toml_table_blocks(text, name):
             rhs += " " + raw2.strip()
             span.add(ln2)
             depth += bdelta.get(ln2, 0)
-        cur[_toml_unquote(key)] = (ln, rhs.strip(), span)
+        cur[_canonical_key(key)] = (ln, rhs.strip(), span)
         i = j + 1
-    return blocks
+    assigns = _toml_targets(text) if not blocks else {}
+    if not blocks and len(parsed) > 1:
+        spans = set()
+        for key, entries in assigns.items():
+            if key[: len(path)] == path:
+                spans |= _span_lines(entries)
+        if _line_waived(spans, _toml_practice_ok_lines(text)):
+            raise ValueError(
+                "pyproject.toml: a waiver on an inline %s array with more than "
+                "one element is ambiguous -- write [[%s]] tables with "
+                "separate # practice-ok waivers" % (name, name)
+            )
+    out = []
+    for index, block in enumerate(parsed):
+        if not isinstance(block, dict):
+            continue
+        source = blocks[index] if index < len(blocks) else {}
+        found = {}
+        for key, value in block.items():
+            span = source.get((key,), (0, "", set()))[2]
+            if not blocks:
+                span = _waiver_lines(assigns, path + (key,))
+            try:
+                rhs = json.dumps(value)
+            except TypeError as exc:
+                raise ValueError(
+                    "pyproject.toml: %s.%s has an unsupported TOML value "
+                    "(date or time) -- use the option's expected boolean, "
+                    "string or list" % (name, _shown(key))
+                ) from exc
+            found[key] = (min(span) if span else 0, rhs, span)
+        out.append(found)
+    return out
 
 
 def _declaration_errors(ruff, mypy):
@@ -3478,6 +3549,19 @@ def _declaration_errors(ruff, mypy):
         value = ruff.get(key)
         if value is not None and not _is_name_list(value):
             wrong("rulesets.ruff." + key, "a list of strings", value)
+    deferred = ruff.get("deferred")
+    if isinstance(deferred, (dict, list)):
+        for selector in deferred:
+            if isinstance(selector, str) and selector.startswith("_"):
+                continue
+            if not isinstance(selector, str) or not re.fullmatch(
+                r"[A-Z]+[0-9]*", selector
+            ):
+                errs.append(
+                    "config/practices.json: rulesets.ruff.deferred selector %s "
+                    "must be a linter prefix followed by optional digits or ALL"
+                    % _quoted(selector)
+                )
     value = ruff.get("per_file_ignores")
     if value is not None:
         if not isinstance(value, dict):
@@ -3493,6 +3577,8 @@ def _declaration_errors(ruff, mypy):
     value = mypy.get("flags")
     if value is not None and not _is_name_list(value):
         wrong("rulesets.mypy.flags", "a list of strings", value)
+    if "overrides" in mypy and not isinstance(mypy["overrides"], dict):
+        wrong("rulesets.mypy.overrides", "a map of module to flags", mypy["overrides"])
     return errs
 
 
@@ -3552,13 +3638,33 @@ def _ruleset_parity_findings(practices, text):
                         "practices.json is not in extend-select (silent "
                         "loosening)" % _shown(fam)
                     )
-    for fam in dkeys:
-        if es and _deferred_active(es_text, fam) and not _line_waived(es_lines, pragma):
-            errs.append(  # noqa: PERF401 — check_M's body; see above
-                "pyproject.toml: ruff family '%s' is DEFERRED in "
-                "practices.json but selected in extend-select "
-                "(directly or via a parent prefix / ALL)" % _shown(fam)
-            )
+    ignored = [
+        code
+        for key in ("ignore", "extend-ignore")
+        for _, rhs, _ in assigns.get(
+            ("tool", "ruff", "lint", key),
+            assigns.get(("tool", "ruff", key), []),
+        )
+        for code in _quoted_tokens(rhs)
+    ]
+    for path in (
+        ("tool", "ruff", "lint", "select"),
+        ("tool", "ruff", "lint", "extend-select"),
+        ("tool", "ruff", "select"),
+        ("tool", "ruff", "extend-select"),
+    ):
+        entries = assigns.get(path, [])
+        selected = " ".join(rhs for _, rhs, _ in entries)
+        for fam in dkeys:
+            if _deferred_active(selected, fam, ignored) and not _line_waived(
+                _span_lines(entries), pragma
+            ):
+                errs.append(  # noqa: PERF401 -- each policy guard remains explicit for review
+                    "pyproject.toml: ruff family '%s' is DEFERRED in "
+                    "practices.json but selected in %s "
+                    "(directly or via an overlapping prefix / ALL)"
+                    % (_shown(fam), ".".join(path))
+                )
 
     if isinstance(flags, list):
         for flag in flags:
@@ -3576,6 +3682,17 @@ def _ruleset_parity_findings(practices, text):
                     "pyproject.toml: mypy flag '%s' declared in "
                     "practices.json is not enforced (absent). Add "
                     "`%s = true` or `# practice-ok`." % (_shown(flag), _shown(flag))
+                )
+        for path, entries in assigns.items():
+            if len(path) != 3 or path[:2] != ("tool", "mypy") or path[2] in flags:
+                continue
+            if _mypy_setting_relaxes(path[2], entries, flags) and not (
+                _line_waived(_span_lines(entries), pragma)
+            ):
+                errs.append(
+                    "pyproject.toml: global mypy setting '%s' relaxes declared "
+                    "policy -- a silent loosening; remove it or `# practice-ok`"
+                    % _shown(path[2])
                 )
 
     ignore_errs, ignore_warns = _ruff_ignore_parity(ruff, text, assigns, pragma)
@@ -3729,7 +3846,7 @@ def _ruff_ignore_findings(ruff, data, assigns, pragma):
             hit = [
                 f
                 for f in families
-                if code == "ALL" or code.startswith(f) or f.startswith(code)
+                if _ruff_selector_covers(code, f) or _ruff_selector_covers(f, code)
             ]
             if hit:
                 out.append(
@@ -3789,7 +3906,79 @@ _MYPY_STRICT_COMPONENTS = (
     "warn_unused_ignores",
     "warn_return_any",
     "strict_equality",
+    "extra_checks",
 )
+
+
+# These options weaken checks outside the --strict component list too.
+# ignore_missing_imports stays outside this table: both shipped pyprojects use
+# it for runtime-only imports that the existing policy accepts.
+_MYPY_STRICT_RELAXATIONS = {
+    "strict_optional": ("off",),
+    "implicit_optional": ("on",),
+    "warn_no_return": ("off",),
+    "strict_bytes": ("off",),
+    "allow_untyped_globals": ("on",),
+    "allow_redefinition": ("on",),
+    "allow_empty_bodies": ("on",),
+    "local_partial_types": ("off",),
+    "follow_imports": ("skip", "silent"),
+    "disable_error_code": ("nonempty",),
+}
+
+
+def _mypy_normalize_setting(
+    key: str, state: str, flags: Optional[List[str]]
+) -> Tuple[str, str]:
+    """Return the policy option and state after mypy's option-name resolution."""
+    options = set(_MYPY_STRICT_COMPONENTS) | set(_MYPY_STRICT_RELAXATIONS)
+    options.update(f for f in (flags or []) if isinstance(f, str))
+    options.update(
+        (_OVERRIDE_KILL_SWITCH, "implicit_reexport", "allow_redefinition_old")
+    )
+    # Mypy's native attribute is positive; its strict flag is an inversion.
+    options.discard("no_implicit_reexport")
+    # strict is a parser switch, and non-boolean options cannot be inverted.
+    options.difference_update(("strict", "follow_imports", "disable_error_code"))
+    option = "allow_redefinition" if key == "allow_redefinition_new" else key
+    inverse = None
+    if option not in options:
+        # parse_section tries one inversion only, after looking up native names.
+        if key.startswith("no_") and option[3:] in options:
+            inverse = option[3:]
+        elif key.startswith("allow") and "dis" + option in options:
+            inverse = "dis" + option
+        elif key.startswith("disallow") and option[3:] in options:
+            inverse = option[3:]
+    if inverse is not None:
+        option = inverse
+        state = {"on": "off", "off": "on"}.get(state, state)
+    # Both redefinition modes relax policy, although mypy stores them separately.
+    if option == "allow_redefinition_old":
+        option = "allow_redefinition"
+    return option, state
+
+
+def _mypy_setting_relaxes(key, entries, flags):
+    """Whether a normalized setting undoes a flag or weakens strictness."""
+    key, state = _mypy_normalize_setting(key, _flag_state(entries), flags)
+    if key == _OVERRIDE_KILL_SWITCH:
+        return state == "on"
+    enforced = {f for f in (flags or []) if isinstance(f, str)}
+    if "strict" in enforced:
+        enforced.update(_MYPY_STRICT_COMPONENTS)
+        if key in _MYPY_STRICT_RELAXATIONS:
+            value = json.loads(entries[-1][1]) if entries else None
+            if key == "disable_error_code":
+                state = "nonempty" if value else "absent"
+            elif key == "follow_imports":
+                state = value
+            return state in _MYPY_STRICT_RELAXATIONS[key]
+    for flag in enforced:
+        option, required = _mypy_normalize_setting(flag, "on", flags)
+        if key == option:
+            return state in ("on", "off") and state != required
+    return False
 
 
 def _mypy_override_findings(mypy, flags, text, pragma):
@@ -3803,26 +3992,23 @@ def _mypy_override_findings(mypy, flags, text, pragma):
     which is the point: legitimate means *declared*, per module, in
     config/practices.json rulesets.mypy.overrides.
     """
-    declared = _declared_map(mypy.get("overrides"))
-    if declared is None:
-        return []
-    relaxable = {f for f in (flags or []) if isinstance(f, str)}
-    relaxable.add(_OVERRIDE_KILL_SWITCH)
-    if "strict" in relaxable:
-        relaxable.update(_MYPY_STRICT_COMPONENTS)
+    declared = _declared_map(mypy.get("overrides")) or {}
     out = []
-    for block in _toml_table_blocks(text, "tool.mypy.overrides"):
-        modules = _quoted_tokens(block.get("module", (0, "", set()))[1]) or [
-            "<unscoped>"
-        ]
+    try:
+        blocks = _toml_table_blocks(text, "tool.mypy.overrides")
+    except ValueError as exc:
+        return [str(exc)]
+    for block in blocks:
+        modules = json.loads(block["module"][1]) if "module" in block else []
+        if isinstance(modules, str):
+            modules = [modules]
+        if not _is_name_list(modules) or not modules:
+            modules = ["<unscoped>"]
         for key in sorted(block):
-            if key == "module" or key not in relaxable:
+            if key == "module":
                 continue
             (ln, rhs, span) = block[key]
-            state = _flag_state([(ln, rhs, span)])
-            loosens = (
-                (state == "on") if key == _OVERRIDE_KILL_SWITCH else (state == "off")
-            )
+            loosens = _mypy_setting_relaxes(key, [(ln, rhs, span)], flags)
             if not loosens or _line_waived(span, pragma):
                 continue
             out.extend(
@@ -3830,7 +4016,7 @@ def _mypy_override_findings(mypy, flags, text, pragma):
                 "which config/practices.json rulesets.mypy.overrides does not "
                 "declare for it — a per-module loosening the gate cannot see. "
                 "Declare it (with its removal condition) or `# practice-ok`."
-                % (mod, _shown(key))
+                % (_shown(mod), _shown(key))
                 for mod in modules
                 if key not in set(declared.get(mod) or [])
             )
