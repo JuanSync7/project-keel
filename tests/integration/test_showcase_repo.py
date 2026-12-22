@@ -6,6 +6,7 @@ summary: load_showcase reads config/project.json + wiki/corpus.json from the rea
 """
 
 import os
+import sys
 
 import pytest
 from scripts import config_loader
@@ -42,9 +43,21 @@ def test_known_doc_node_resolves():
     )
     # The conventions doc is a stable corpus node id.
     detail = sc.node("conventions")
-    if detail is not None:  # corpus may be unbuilt in a fresh checkout
-        assert detail.title
-        assert detail.path.endswith("CONVENTIONS.md")
+    assert detail is not None, "the corpus is missing the conventions node"
+    assert detail.title
+    assert detail.path.endswith("CONVENTIONS.md")
+
+
+def test_a_missing_known_doc_node_fails_the_repo_check(monkeypatch):
+    class MissingNode:
+        def node(self, node_id):
+            assert node_id == "conventions"
+
+    monkeypatch.setattr(
+        sys.modules[__name__], "load_showcase", lambda *args, **kwargs: MissingNode()
+    )
+    with pytest.raises(AssertionError):
+        test_known_doc_node_resolves()
 
 
 def test_search_finds_something():

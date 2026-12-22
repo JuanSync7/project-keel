@@ -156,6 +156,49 @@ def test_a_tuple_pytestmark_is_read_like_a_list():
     assert pm.attached_markers(tree, "req", _RULE[:2]) == {id(n) for n in calls}
 
 
+def test_annotated_pytestmarks_apply_at_module_and_class_level():
+    source = (
+        "import pytest\n"
+        'pytestmark: list = [pytest.mark.req("M")]\n'
+        "def test_a(): pass\n"
+        "class TestBox:\n"
+        '    pytestmark: object = pytest.mark.req("C")\n'
+        "    def test_b(self): pass\n"
+    )
+    assert _by_first_arg(source) == {
+        "M": ["TestBox::test_b", "test_a"],
+        "C": ["TestBox::test_b"],
+    }
+    tree = ast.parse(source)
+    assert pm.attached_markers(tree, "req", _RULE[:2]) == {
+        id(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and pm.is_marker(node.func, "req")
+    }
+
+
+def test_a_pytestmark_annotation_without_a_value_attaches_nothing():
+    source = "import pytest\npytestmark: object\ndef test_a(): pass\n"
+    assert _by_first_arg(source) == {}
+    assert pm.attached_markers(ast.parse(source), "req", _RULE[:2]) == set()
+
+
+def test_nonrunning_tests_respects_closest_marks_and_local_base_skips():
+    tree = ast.parse(
+        "import pytest\nimport unittest\n"
+        "pytestmark = pytest.mark.xfail(run=False)\n"
+        "@pytest.mark.xfail\ndef test_live(): pass\n"
+        "def test_off(): pass\n"
+        "@unittest.skip('off')\nclass Base(unittest.TestCase): pass\n"
+        "class TestBox(Base):\n"
+        "    @pytest.mark.xfail\n    def test_inherited_skip(self): pass\n"
+    )
+    assert pm.nonrunning_tests(tree, _RULE) == {
+        "test_off",
+        "TestBox::test_inherited_skip",
+    }
+
+
 # Each source holds one marker call, `X`, on a definition pytest never
 # collects: what the name holds when its scope ends is something else, or
 # pytest refuses the class.

@@ -2,7 +2,7 @@
 title: pytest markers read from source — which collected tests a marker call applies to
 kind: script
 layer: n/a
-summary: The one reader of `pytest.mark.<name>(...)` calls, and of `mark.<name>(...)` after `from pytest import mark`, from a test file's syntax tree, shared by the end-to-end coverage gate (tests/integration/test_e2e_coverage.py) and requirement traceability (scripts/traceability.py). collection_rule and full_rule read the names pytest collects from a running session's ini, and collection_rule_from_ini reads the same four ini values (python_functions, python_classes, python_files, norecursedirs) outside a session by starting pytest in process with collection switched off, so nothing under the tests root is imported; it raises MarkerError when pytest is absent, exits with a usage error, or reads an ini file from outside the project. attached_markers says which marker calls sit on a collected test or in a `pytestmark`; marked_tests says which collected tests each call applies to, and an empty list means none; both count a definition only when pytest would collect it: its name matches, no later def, class, assignment, import or `del` of the same name replaces it, its `__test__` is not false, and a class defines neither `__init__` nor `__new__`. dir_recursed says whether pytest enters a directory (`norecursedirs`, a virtual environment, `__pycache__`); marker_ids returns a call's string-literal arguments or the reason they cannot be read. It judges by name, never by importing a test, so a skipped test still counts, a marker reached through any other name is not seen, and what only an import decides (an inherited `__init__`, a conftest's `collect_ignore`) is not seen either; tests/integration/test_requirement_traceability.py compares the reading with pytest's own collection. It writes nothing and is never run.
+summary: The one reader of `pytest.mark.<name>(...)` calls, and of `mark.<name>(...)` after `from pytest import mark`, from a test file's syntax tree, shared by the end-to-end coverage gate (tests/integration/test_e2e_coverage.py) and requirement traceability (scripts/traceability.py). collection_rule and full_rule read the names pytest collects from a running session's ini, and collection_rule_from_ini reads the same four ini values (python_functions, python_classes, python_files, norecursedirs) outside a session by starting pytest in process with collection switched off, so nothing under the tests root is imported; it raises MarkerError when pytest is absent, exits with a usage error, or reads an ini file from outside the project. attached_markers says which marker calls sit on a collected test or in a plain or annotated `pytestmark` assignment with a value; marked_tests says which collected tests each call applies to, and an empty list means none; both count a definition only when pytest would collect it: its name matches, no later def, class, assignment, import or `del` of the same name replaces it, its `__test__` is not false, and a class defines neither `__init__` nor `__new__`. dir_recursed says whether pytest enters a directory (`norecursedirs`, a virtual environment, `__pycache__`); marker_ids returns a call's string-literal arguments or the reason they cannot be read. It judges by name, never by importing a test, so its collection mapping includes skipped tests (nonrunning_tests identifies source-visible unconditional skips and first applicable xfail marks with a false literal run, including literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip and earlier unrebound direct same-file bases, resolving skip names through module import bindings; unittest class skips require TestCase; imported, aliased, conditional or rebound bases and runtime changes are not visible (docs/guides/limits-and-troubleshooting.md)), a marker reached through any other name is not seen, and what only an import decides (an inherited `__init__`, a conftest's `collect_ignore`) is not seen either; tests/integration/test_requirement_traceability.py compares the reading with pytest's own collection. It writes nothing and is never run.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ __all__ = [
     "is_marker",
     "marked_tests",
     "marker_ids",
+    "nonrunning_tests",
 ]
 
 # pytest's exit codes for "ran, with or without failures or tests": anything
@@ -267,6 +268,12 @@ def dir_recursed(path, rel, patterns):
 
 
 def _is_pytestmark(stmt):
+    if isinstance(stmt, ast.AnnAssign):
+        return (
+            isinstance(stmt.target, ast.Name)
+            and stmt.target.id == "pytestmark"
+            and stmt.value is not None
+        )
     return isinstance(stmt, ast.Assign) and any(
         isinstance(t, ast.Name) and t.id == "pytestmark" for t in stmt.targets
     )
@@ -350,6 +357,221 @@ def marker_ids(call):
             return [], "takes string literals only"
         ids.append(arg.value)
     return ids, None
+
+
+def _scope_marks(body, decorators=()):
+    marks = []
+    for stmt in body:
+        if _is_pytestmark(stmt):
+            marks = _mark_items(stmt)
+        elif (
+            isinstance(stmt, ast.AugAssign)
+            and isinstance(stmt.target, ast.Name)
+            and stmt.target.id == "pytestmark"
+            and isinstance(stmt.op, ast.Add)
+        ):
+            marks = marks + _mark_items(stmt)
+        elif "pytestmark" in _bound(stmt):
+            marks = []
+    # Pytest appends decorators, innermost first, to a class's own pytestmark.
+    return marks + list(reversed(decorators))
+
+
+def _unconditional(node):
+    return not isinstance(node, ast.Call) or (
+        not node.args and not any(k.arg in ("condition", None) for k in node.keywords)
+    )
+
+
+# The classes unittest exports that make a class a TestCase; pytest collects both.
+_TESTCASES = frozenset({"unittest.TestCase", "unittest.IsolatedAsyncioTestCase"})
+
+
+def _import_resolver(tree):
+    """Resolve names and attributes through this module's direct imports.
+
+    Assignments and imports in blocks do not establish an import binding;
+    rebinding a name discards its import origin rather than guessing its value.
+    """
+    bindings: dict[str, str] = {}
+    for stmt in tree.body:
+        for name in _bound(stmt):
+            bindings.pop(name, None)
+        if isinstance(stmt, ast.Import):
+            for alias in stmt.names:
+                bindings[alias.asname or alias.name.split(".")[0]] = (
+                    alias.name if alias.asname else alias.name.split(".")[0]
+                )
+        elif isinstance(stmt, ast.ImportFrom) and stmt.level == 0 and stmt.module:
+            for alias in stmt.names:
+                bindings[alias.asname or alias.name] = stmt.module + "." + alias.name
+
+    def public(name):
+        # unittest re-exports these from the modules that define them.
+        for private in ("unittest.case.", "unittest.async_case."):
+            if name.startswith(private):
+                return "unittest." + name[len(private) :]
+        return name
+
+    def resolve(node):
+        if isinstance(node, ast.Call):
+            return resolve(node.func)
+        if isinstance(node, ast.Name):
+            return public(bindings.get(node.id, ""))
+        if isinstance(node, ast.Attribute):
+            base = resolve(node.value)
+            return public(base + "." + node.attr) if base else ""
+        return ""
+
+    return resolve
+
+
+def _nonrunning_marks(marks, resolve):
+    xfail_decided = False
+    for node in marks:
+        name = resolve(node)
+        if name == "pytest.mark.skip" or (
+            name == "pytest.mark.skipif" and _unconditional(node)
+        ):
+            return True
+        if name != "pytest.mark.xfail" or xfail_decided:
+            continue
+        conditions = (
+            list(node.args) + [k.value for k in node.keywords if k.arg == "condition"]
+            if isinstance(node, ast.Call)
+            else []
+        )
+        if conditions and all(
+            isinstance(value, ast.Constant) and not value.value for value in conditions
+        ):
+            # Pytest moves past false conditions to the next applicable mark.
+            continue
+        cannot_run = isinstance(node, ast.Call) and any(
+            k.arg == "run" and isinstance(k.value, ast.Constant) and not k.value.value
+            for k in node.keywords
+        )
+        if not _unconditional(node) and cannot_run:
+            # Either this conditional mark disables execution or pytest tries
+            # the next mark; a later unconditional false run closes both paths.
+            continue
+        xfail_decided = True
+        if _unconditional(node) and cannot_run:
+            return True
+    return False
+
+
+def _unittest_skip(decorators, resolve):
+    return any(resolve(node) == "unittest.skip" for node in decorators)
+
+
+def _parameters_nonrunning(decorators, outer_marks, resolve):
+    own = list(reversed(decorators))
+    cases: list[list[ast.expr]] = [[]]
+    for node in own + outer_marks:
+        if not (
+            isinstance(node, ast.Call) and resolve(node) == "pytest.mark.parametrize"
+        ):
+            continue
+        values = (
+            node.args[1]
+            if len(node.args) > 1
+            else next((k.value for k in node.keywords if k.arg == "argvalues"), None)
+        )
+        if not isinstance(values, (ast.List, ast.Tuple)):
+            continue
+        if not values.elts:
+            return True
+        dimension = []
+        for value in values.elts:
+            param_marks = []
+            if isinstance(value, ast.Call) and resolve(value) == "pytest.param":
+                for keyword in value.keywords:
+                    if keyword.arg == "marks":
+                        param_marks = _mark_items(keyword)
+            dimension.append(param_marks)
+        cases = [case + marks for case in cases for marks in dimension]
+    # Pytest puts parameter marks after function marks but before class/module.
+    return all(_nonrunning_marks(own + marks + outer_marks, resolve) for marks in cases)
+
+
+def nonrunning_tests(tree, rule):
+    """Test names disabled by supported syntax, without importing tests.
+
+    One resolver follows direct module imports of pytest and unittest, with
+    aliases. Read unconditional skip/skipif, the first applicable xfail with a
+    false literal run, literal parameter lists (including empty lists),
+    pytestmark +=, module-level pytest.skip and unittest.skip. Class-level
+    unittest skips apply only to TestCase subclasses. Same-file bases must be
+    earlier direct definitions with no rebinding; other bases, dynamic marks
+    and conditional skips remain credited (limits-and-troubleshooting.md).
+    """
+    out = set()
+    resolve = _import_resolver(tree)
+    module_skip = any(
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Call)
+        and resolve(stmt.value) == "pytest.skip"
+        and any(
+            k.arg == "allow_module_level" and _on(k.value) for k in stmt.value.keywords
+        )
+        for stmt in tree.body
+    )
+
+    def class_marks(stmt, definitions, seen):
+        if id(stmt) in seen:
+            return [], False, False
+        seen = seen | {id(stmt)}
+        inherited, skipped = [], _unittest_skip(stmt.decorator_list, resolve)
+        testcase = any(resolve(base) in _TESTCASES for base in stmt.bases)
+        # Pytest reads class markers in reverse MRO order (bases before child).
+        for base in reversed(stmt.bases):
+            if isinstance(base, ast.Name) and base.id in definitions:
+                parent = definitions[base.id]
+                if parent.lineno >= stmt.lineno:
+                    continue
+                marks, off, case = class_marks(parent, definitions, seen)
+                inherited.extend(marks)
+                skipped |= off
+                testcase |= case
+        return (
+            inherited + _scope_marks(stmt.body, stmt.decorator_list),
+            skipped,
+            testcase,
+        )
+
+    def visit(body, prefix, outer_marks, skipped, definitions):
+        # Only one direct definition establishes a base we can follow. A
+        # later rebinding changes the name without changing existing children.
+        bindings: dict[str, list[ast.stmt]] = {}
+        for stmt in body:
+            for name in _bound(stmt):
+                bindings.setdefault(name, []).append(stmt)
+        definitions = dict(definitions)
+        for name, statements in bindings.items():
+            definitions.pop(name, None)
+            if len(statements) == 1 and isinstance(statements[0], ast.ClassDef):
+                definitions[name] = statements[0]
+        found, kept, _ = _collected_defs(body, rule[0], rule[1])
+        for stmt in found:
+            own = list(reversed(stmt.decorator_list))
+            if (
+                skipped
+                or _unittest_skip(own, resolve)
+                or _parameters_nonrunning(stmt.decorator_list, outer_marks, resolve)
+            ):
+                out.add(prefix + stmt.name)
+        for stmt in kept:
+            marks, off, testcase = class_marks(stmt, definitions, set())
+            visit(
+                stmt.body,
+                prefix + stmt.name + "::",
+                marks + outer_marks,
+                skipped or (off and testcase),
+                definitions,
+            )
+
+    visit(tree.body, "", _scope_marks(tree.body), module_skip, {})
+    return out
 
 
 class _Probe:

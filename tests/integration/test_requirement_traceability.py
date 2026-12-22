@@ -244,17 +244,57 @@ def _one_criterion_of_three_unnamed(repo, rule):
     numbered, _ = _units(repo, rule)
     req = numbered[0].req
     mine = sorted(u.criterion for u in numbered if u.req == req)
-    spec = _specs(repo)[0]
+    # Unit locations come from read_specs, including its heading and fence rules.
+    owned = [u for u in numbered if u.req == req]
+    spec = repo / owned[0].where.rsplit(":", 1)[0]
     lines = spec.read_text(encoding="utf-8").split("\n")
-    last = max(i for i, line in enumerate(lines) if tr.parse_criterion_line(line))
+    last = max(int(u.where.rsplit(":", 1)[1]) for u in owned)
     added = []
     while len(mine) + len(added) < 3 or not added:
         number = max(mine + added) + 1
         added.append(number)
     assert len(added) == 1, "the shipped example has two criteria on one requirement"
-    lines.insert(last + 1, "- AC-%d: a third criterion no test names." % added[0])
+    lines.insert(last, "- AC-%d: a third criterion no test names." % added[0])
     spec.write_text("\n".join(lines), encoding="utf-8")
     return [("uncovered", str(tr.TraceId(req, added[0])))]
+
+
+@pytest.mark.parametrize("picked_file", ["a-spec.md", "z-spec.md"])
+def test_the_planted_criterion_belongs_to_the_picked_requirement(
+    tmp_path, rule, picked_file
+):
+    config = tmp_path / tr.MANIFEST
+    config.parent.mkdir()
+    config.write_text(json.dumps(_manifest(_ROOT)), encoding="utf-8")
+    policy = _policy(tmp_path)
+    specs = tmp_path / policy.specs_root
+    specs.mkdir(parents=True)
+    front = "---\nkind: spec\n---\n"
+    fields = (
+        "- EARS: The scratch shall trace requirements.\n"
+        "- Status: proposed\n"
+        "- Rationale: Exercise the criterion's owning section.\n"
+    )
+    (specs / picked_file).write_text(
+        front
+        + "## REQ-0001 First\n"
+        + fields
+        + "- AC-1: first.\n- AC-2: second.\n"
+        + "```md\n## REQ-9999 Fenced example\n- AC-50: example.\n```\n"
+        + "## REQ-0002 Second\n"
+        + fields
+        + "- AC-1: first.\n- AC-2: second.\n",
+        encoding="utf-8",
+    )
+    (specs / "m-plain.md").write_text(
+        front + "## REQ-0003 Plain\n" + fields, encoding="utf-8"
+    )
+    (tmp_path / policy.tests_root).mkdir(parents=True)
+    expected = _one_criterion_of_three_unnamed(tmp_path, rule)
+    requirements = tr.read_specs(str(tmp_path), policy).requirements
+    assert expected == [("uncovered", "REQ-0001#AC-3")]
+    assert sorted(requirements["REQ-0001"].criteria) == [1, 2, 3]
+    assert sorted(requirements["REQ-0002"].criteria) == [1, 2]
 
 
 def _marker(repo, ids, name="test_planted"):
@@ -476,17 +516,36 @@ _PROBE = "trace_probe"
 _PROBE_SOURCE = """\
 import json
 
+_named = {}
+_collected = 0
+
+
+def name(item):
+    ids = [str(a) for m in item.iter_markers(name=%(marker)s) for a in m.args]
+    if ids:
+        _named.setdefault(item.nodeid.split("[")[0], set()).update(ids)
+
 
 def pytest_collection_finish(session):
-    named = {}
-    for item in session.items:
-        ids = [str(a) for m in item.iter_markers(name=%(marker)s) for a in m.args]
-        if ids:
-            named.setdefault(item.nodeid.split("[")[0], set()).update(ids)
+    global _collected
+    _collected = len(session.items)
+    if session.config.option.collectonly:
+        for item in session.items:
+            name(item)
+
+
+def pytest_runtest_makereport(item, call):
+    # A passing sample body reaches call; unittest skips raise SkipTest here,
+    # while pytest skips and xfail(run=False) stop before call.
+    if call.when == "call" and call.excinfo is None:
+        name(item)
+
+
+def pytest_sessionfinish(session):
     with open(%(out)s, "w", encoding="utf-8") as fh:
         json.dump(
-            {"collected": len(session.items),
-             "named": {test: sorted(ids) for test, ids in named.items()}},
+            {"collected": _collected,
+             "named": {test: sorted(ids) for test, ids in _named.items()}},
             fh,
         )
 """
@@ -503,11 +562,13 @@ def _import_path():
     return paths + [helpers] if helpers not in paths else paths
 
 
-def named_by_pytest(root, base):
-    """(tests collected, {test: [ids]}) from pytest's own collection of
-    *root*: a child `pytest --collect-only` with no path argument, so the
-    ini's testpaths, every conftest and every collection hook apply, asked
-    which items carry the marker. Parametrized cases fold into their test."""
+def named_by_pytest(root, base, *, execute=False):
+    """Collect a tree, or execute a synthetic sample and record its call phase.
+
+    Live-tree comparisons collect only; samples execute passing bodies so
+    skips are observed by pytest rather than inferred from marker attributes.
+    Parametrized cases fold into their test.
+    """
     policy = _policy(root)
     plugins = base / "probe"
     plugins.mkdir()
@@ -520,7 +581,8 @@ def named_by_pytest(root, base):
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONPATH"] = os.pathsep.join([str(plugins)] + _import_path())
     ran = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q"]
+        [sys.executable, "-m", "pytest", "-q"]
+        + ([] if execute else ["--collect-only"])
         + ["-p", "no:cacheprovider", "-p", _PROBE],
         cwd=str(root),
         env=env,
@@ -545,15 +607,290 @@ def named_by_the_reader(root, rule):
     return {test: sorted(ids) for test, ids in named.items()}
 
 
+def named_by_collection_reader(root, rule):
+    """Read marker placement including skips, for the live collection oracle."""
+    named: dict[str, set[str]] = {}
+    policy = _policy(root)
+    for path in _test_files(root, policy.tests_root):
+        rel = path.relative_to(root).as_posix()
+        if not pytest_markers.file_collected(rel, rule.files):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        applies = pytest_markers.marked_tests(tree, policy.marker, rule)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and id(node) in applies:
+                ids, _ = pytest_markers.marker_ids(node)
+                for test in applies[id(node)]:
+                    named.setdefault(rel + "::" + test, set()).update(ids)
+    return {test: sorted(ids) for test, ids in named.items()}
+
+
 def test_the_reader_and_pytest_agree_on_which_test_names_which_id(tmp_path, rule):
     """The reader judges by name and imports nothing, so what pytest really
-    collects is the only proof that a test it counts is a test that runs."""
+    collects is the oracle for its collection mapping, including skipped tests."""
     collected, theirs = named_by_pytest(_ROOT, tmp_path)
     assert collected, "pytest collected nothing"
-    ours = named_by_the_reader(_ROOT, rule)
+    ours = named_by_collection_reader(_ROOT, rule)
     if _policy(_ROOT).no_requirements is None:
         assert ours, "the reader found no test naming a requirement"
     assert ours == theirs
+
+
+_RUNNING_CASES = [
+    ("bare-unittest", "@unittest.skip\n", False),
+    ("imported-unittest", "from unittest import skip\n@skip('off')\n", False),
+    ("aliased-unittest", "import unittest as ut\n@ut.skip('off')\n", False),
+    ("aliased-skip", "from unittest import skip as off\n@off('off')\n", False),
+    ("bare-imported-skip", "from unittest import skip\n@skip\n", False),
+    ("aliased-pytest", "import pytest as pt\n@pt.mark.skip\n", False),
+    ("imported-mark", "from pytest import mark\n@mark.skip\n", False),
+    ("aliased-mark", "from pytest import mark as m\n@m.skip\n", False),
+    (
+        "imported-testcase",
+        "from unittest import TestCase\n@unittest.skip('off')\nclass TestBox(TestCase):\n",
+        False,
+    ),
+    (
+        "imported-param",
+        "from pytest import param\n@pytest.mark.parametrize('x', [param(1, marks=pytest.mark.skip)])\n",
+        False,
+    ),
+    (
+        "aliased-param",
+        "from pytest import param as p\n@pytest.mark.parametrize('x', [p(1, marks=pytest.mark.skip)])\n",
+        False,
+    ),
+    ("empty-params", "@pytest.mark.parametrize('x', [])\n", False),
+    (
+        "imported-module-skip",
+        "from pytest import skip\nskip('off', allow_module_level=True)\n",
+        False,
+    ),
+    (
+        "aliased-module-skip",
+        "from pytest import skip as off\noff('off', allow_module_level=True)\n",
+        False,
+    ),
+    (
+        "false-xfail-over-module",
+        "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.xfail(condition=False, reason='live')\n",
+        False,
+    ),
+    (
+        "conditional-false-run-over-module",
+        "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.xfail(condition=True, run=False, reason='off')\n",
+        False,
+    ),
+    (
+        "unittest-testcase",
+        "from unittest import TestCase as Case\n@unittest.skip('off')\nclass TestBox(Case):\n",
+        False,
+    ),
+    (
+        "inherited-testcase",
+        "import unittest as ut\n@ut.skip('off')\nclass Base(ut.TestCase): pass\nclass TestBox(Base):\n",
+        False,
+    ),
+    ("skip", "@pytest.mark.skip\n", False),
+    ("skip-call", "@pytest.mark.skip(reason='off')\n", False),
+    ("module-list", "pytestmark = [pytest.mark.skip]\n", False),
+    ("annotated-module", "pytestmark: object = pytest.mark.skip\n", False),
+    (
+        "annotated-class",
+        "class TestBox:\n    pytestmark: object = pytest.mark.skip\n",
+        False,
+    ),
+    ("empty-tuple-params", "@pytest.mark.parametrize('x', ())\n", False),
+    (
+        "unittest-method",
+        "class TestBox:\n    @unittest.skip('off')\n",
+        False,
+    ),
+    ("skipif-empty", "@pytest.mark.skipif(reason='off')\n", False),
+    ("skipif-conditional", "@pytest.mark.skipif(False, reason='off')\n", True),
+    ("xfail-zero", "@pytest.mark.xfail(run=0)\n", False),
+    (
+        "xfail-conditional",
+        "@pytest.mark.xfail(False, run=False, reason='live')\n",
+        True,
+    ),
+    ("unittest-skip", "@unittest.skip('off')\n", False),
+    ("private-module-skip", "from unittest.case import skip\n@skip('off')\n", False),
+    (
+        "async-testcase",
+        "@unittest.skip('off')\nclass TestBox(unittest.IsolatedAsyncioTestCase):\n",
+        False,
+    ),
+    (
+        "private-module-async-testcase",
+        "from unittest.async_case import IsolatedAsyncioTestCase as Case\n"
+        "@unittest.skip('off')\nclass TestBox(Case):\n",
+        False,
+    ),
+    (
+        "all-params-skip",
+        "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip), pytest.param(2, marks=pytest.mark.skip)])\n",
+        False,
+    ),
+    (
+        "one-param-runs",
+        "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip), 2])\n",
+        True,
+    ),
+    (
+        "all-params-xfail",
+        "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.xfail(run=False))])\n",
+        False,
+    ),
+    (
+        "module-params-skip",
+        "pytestmark = pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip)])\n",
+        False,
+    ),
+    (
+        "class-params-skip",
+        "@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip)])\nclass TestBox:\n",
+        False,
+    ),
+    (
+        "parameter-over-module",
+        "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.xfail)])\n",
+        True,
+    ),
+    (
+        "function-over-parameter",
+        "@pytest.mark.xfail\n@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.xfail(run=False))])\n",
+        True,
+    ),
+    (
+        "stacked-parameters",
+        "@pytest.mark.parametrize('y', [1, 2])\n@pytest.mark.parametrize('x', [pytest.param(1, marks=pytest.mark.skip)])\n",
+        False,
+    ),
+    (
+        "closest-xfail",
+        "pytestmark = pytest.mark.xfail(run=False)\n@pytest.mark.xfail\n",
+        True,
+    ),
+    ("closest-function", "@pytest.mark.xfail(run=False)\n@pytest.mark.xfail\n", True),
+    ("augmented-module", "pytestmark = []\npytestmark += [pytest.mark.skip]\n", False),
+    ("module-skip", "pytest.skip('off', allow_module_level=True)\n", False),
+    ("class-skip", "@pytest.mark.skip\nclass TestBox:\n", False),
+    ("unittest-class", "@unittest.skip('off')\nclass TestBox:\n", True),
+    (
+        "inherited-skip",
+        "@pytest.mark.skip\nclass Base: pass\nclass TestBox(Base):\n",
+        False,
+    ),
+    (
+        "inherited-unittest",
+        "@unittest.skip('off')\nclass Base: pass\nclass TestBox(Base):\n",
+        True,
+    ),
+    (
+        "augmented-class",
+        "class TestBox:\n    pytestmark = []\n    pytestmark += [pytest.mark.skip]\n",
+        False,
+    ),
+    (
+        "closest-class",
+        "@pytest.mark.xfail(run=False)\nclass TestBox:\n    pytestmark = pytest.mark.xfail\n",
+        True,
+    ),
+]
+
+
+_LIMIT_CASES = [
+    ("raised-skip", "raise unittest.SkipTest('off')\n", False, True),
+    ("conditional-skip", "@pytest.mark.skipif(True, reason='off')\n", False, True),
+    (
+        "conditional-xfail",
+        "@pytest.mark.xfail(True, run=False, reason='off')\n",
+        False,
+        True,
+    ),
+    ("append", "pytestmark = []\npytestmark.append(pytest.mark.skip)\n", False, True),
+    ("mark-alias", "marks = pytest.mark\n@marks.skip\n", False, True),
+    (
+        "conditional-import",
+        "if True:\n    from pytest import skip as off\noff('off', allow_module_level=True)\n",
+        False,
+        True,
+    ),
+    ("tuple-assignment", "pytestmark, other = [pytest.mark.skip], None\n", False, True),
+    ("list-addition", "pytestmark = [] + [pytest.mark.skip]\n", False, True),
+    ("if-mark", "if True:\n    pytestmark = pytest.mark.skip\n", False, True),
+    ("imported-base", "from base import Base\nclass TestBox(Base):\n", False, True),
+    (
+        "base-alias",
+        "@pytest.mark.skip\nclass Base: pass\nAlias = Base\nclass TestBox(Alias):\n",
+        False,
+        True,
+    ),
+    (
+        "base-in-if",
+        "if True:\n    @pytest.mark.skip\n    class Base: pass\nclass TestBox(Base):\n",
+        False,
+        True,
+    ),
+    (
+        "base-redefined",
+        "@pytest.mark.skip\nclass Base: pass\nclass Child(Base): pass\n"
+        "class Base: pass\nclass TestBox(Child):\n",
+        False,
+        True,
+    ),
+    (
+        "bare-annotation",
+        "pytestmark = pytest.mark.skip\npytestmark: object\n",
+        False,
+        True,
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "case, source, runs, credited",
+    [(*c, c[2]) for c in _RUNNING_CASES] + _LIMIT_CASES,
+    ids=[c[0] for c in _RUNNING_CASES + _LIMIT_CASES],
+)
+def test_source_visible_nonrunning_forms_agree_with_pytest(
+    tmp_path, rule, case, source, runs, credited
+):
+    """The policy keeps conditional marks; pytest supplies mark precedence."""
+    repo = tmp_path / "repo"
+    (repo / "config").mkdir(parents=True)
+    script_copy.copy_with_imports(repo, _ROOT, ["config/project.json"])
+    (repo / "pytest.ini").write_text(
+        "[pytest]\nmarkers = req: requirement\n", encoding="utf-8"
+    )
+    tests = repo / _policy(repo).tests_root
+    tests.mkdir(parents=True)
+    (tests / "base.py").write_text(
+        "import pytest\n@pytest.mark.skip\nclass Base: pass\n", encoding="utf-8"
+    )
+    in_class = "class TestBox" in source
+    indent = "    " if in_class else ""
+    args = ["self"] if in_class else []
+    if "parametrize" in source:
+        args.append("x")
+    if "'y'" in source:
+        args.append("y")
+    function = "def test_one(%s): pass\n" % ", ".join(args)
+    (tests / "test_case.py").write_text(
+        "import pytest\nimport unittest\n"
+        + source
+        + indent
+        + '@pytest.mark.req("REQ-0001")\n'
+        + indent
+        + function,
+        encoding="utf-8",
+    )
+    ours = named_by_the_reader(repo, rule)
+    theirs = named_by_pytest(repo, tmp_path, execute=True)[1]
+    assert bool(theirs) is runs, case
+    assert bool(ours) is credited, case
+    assert (ours == theirs) is (runs == credited), case
 
 
 _STATIC_FAULTS = [

@@ -314,7 +314,45 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   (`scripts/trace_requirements.py`) proves that a collected test carries the
   `req` marker with a unit's id. It reads the marker from source and imports
   no test, so it does not prove the test asserts what the requirement says,
-  and a skipped or always-passing test still covers its unit.
+  and an always-passing test still covers its unit. `nonrunning_tests` in
+  `scripts/pytest_markers.py` resolves skip names through the module's direct
+  `import x`, `import x as y`, `from x import y` and `from x import y as z`
+  bindings for pytest, its `mark` and `param`, and unittest.
+  It excludes these source forms:
+
+  - `pytest.mark.skip`, with or without a call, and `skipif` without a condition.
+  - The first applicable `xfail` with no condition and a false literal `run`.
+    Literal false conditions fall through to later marks, including class and
+    module marks; an earlier applicable `xfail` with `run=True` still runs.
+    A conditional false-run mark also falls through: if every possible path
+    disables execution, the test receives no credit.
+  - Literal list or tuple parameter sets whose every case is disabled, including
+    `pytest.param(..., marks=...)`, stacked parametrization and empty sets.
+  - Plain or annotated `pytestmark` assignments with values and `pytestmark +=`.
+  - Direct module-level `pytest.skip(..., allow_module_level=True)` calls.
+  - Bare or called `unittest.skip` on a function or method. A class-level
+    unittest skip applies only to a subclass of `unittest.TestCase` or
+    `unittest.IsolatedAsyncioTestCase`, including
+    inheritance through earlier, unrebound, direct same-file class definitions.
+    A plain pytest class under a unittest class skip still runs.
+  - Pytest class marks inherited through those same direct class definitions.
+
+  These forms still receive credit although pytest can skip them:
+
+  - Conditional `skipif` and conditional `xfail(run=False)` alone.
+  - `pytestmark.append`, tuple assignment to `pytestmark`, list addition in a
+    `pytestmark` value, and marks assigned inside an `if` block.
+  - A bare `pytestmark: object` annotation after a skip assignment.
+  - A module-level `raise unittest.SkipTest(...)`.
+  - A base imported from another module, reached through an assignment alias,
+    defined inside an `if` block, or rebound later in the same scope.
+  - Skip names reached through assignments or imports inside a block rather
+    than direct imports, or marks otherwise added at runtime.
+
+  `test_source_visible_nonrunning_forms_agree_with_pytest` in
+  `tests/integration/test_requirement_traceability.py` executes samples of the
+  resolved forms and these limits with real pytest and compares executed tests
+  with the reader's credits.
 - **A marker `make trace` cannot see.** `scripts/pytest_markers.py` reads a
   marker call written as `<name>.mark.req(...)` or, after
   `from pytest import mark`, as `mark.req(...)`, on a collected test, a
@@ -328,8 +366,8 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   `conftest.py`, an `--ignore` option or a collection hook.
   `tests/integration/test_requirement_traceability.py` does: it asks a child
   `pytest --collect-only` which collected tests carry which id and fails when
-  that differs from what the reader found, an unseen alias included. That
-  comparison runs in `make test`, not in `make trace`.
+  that differs from the reader's collection mapping, including skipped tests
+  and an unseen requirement-marker alias. That comparison runs in `make test`, not in `make trace`.
 - **A refused `traceability` block leaves the last matrix standing.** The
   block names the matrix path, so when config/project.json `traceability` is
   refused (exit 2) `scripts/trace_requirements.py` writes and removes nothing

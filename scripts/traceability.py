@@ -2,7 +2,7 @@
 title: traceability — the requirement-id grammar, the spec reader, the verdicts and the matrix
 kind: script
 layer: n/a
-summary: The one home of requirement traceability's rules, imported by scripts/trace_requirements.py (the command) and tests/integration/test_requirement_traceability.py (the gate test). load_policy reads the `traceability` block of config/project.json and refuses a missing, unknown or mistyped key by its dotted name. parse_id is the only parser of an id: `<prefix><digits>` or `<prefix><digits>#AC-<n>`, where the prefix and its digit count are a row of `traceability.id_prefixes`, the longest listed prefix wins with no fallback, and an unlisted prefix is refused. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in each `kind: spec` document under `traceability.specs_root`, and refuses by `file:line` whatever was meant as one and is not: an id that is not a plain heading's bare first word, a list item opening with `AC-` in any other form, a fenced block never closed, and a document of another kind that would define a requirement if read as a spec; scan_tests reads `traceability.marker` calls from the files pytest collects under `traceability.tests_root` through scripts/pytest_markers.py, entering no directory pytest's `norecursedirs` skips and counting no definition pytest would not collect; judge gives every unit one verdict from `covered`, `gap` and `uncovered`, and a finding for each fault; build_matrix and render give the canonical JSON the command writes. A bare requirement id never covers a requirement that has numbered criteria. It imports no test and runs none, so it says a test names a requirement and never that the test proves it. It writes nothing and is never run.
+summary: The one home of requirement traceability's rules, imported by scripts/trace_requirements.py (the command) and tests/integration/test_requirement_traceability.py (the gate test). load_policy reads the `traceability` block of config/project.json and refuses a missing, unknown or mistyped key by its dotted name. parse_id is the only parser of an id: `<prefix><digits>` or `<prefix><digits>#AC-<n>`, where the prefix and its digit count are a row of `traceability.id_prefixes`, the longest listed prefix wins with no fallback, and an unlisted prefix is refused. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in each `kind: spec` document under `traceability.specs_root`, and refuses by `file:line` whatever was meant as one and is not: an id that is not a plain heading's bare first word, a list item opening with `AC-` in any other form, a fenced block never closed, and a document of another kind that would define a requirement if read as a spec; scan_tests reads `traceability.marker` calls from the files pytest collects under `traceability.tests_root` through scripts/pytest_markers.py, entering no directory pytest's `norecursedirs` skips and counting no definition pytest would not collect and no test disabled by source-visible unconditional skips or a first applicable unconditional xfail with a false literal run; conditional skipif and xfail alone still count. Skip detection uses first applicable xfail marks, literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip and earlier unrebound direct same-file bases through module import bindings; unittest class skips require TestCase; other base forms remain limits (docs/guides/limits-and-troubleshooting.md); unreadable subtrees and unstatable or dangling candidate symlinks raise TraceError; judge gives every unit one verdict from `covered`, `gap` and `uncovered`, and a finding for each fault; build_matrix and render give the canonical JSON the command writes. A bare requirement id never covers a requirement that has numbered criteria. It imports no test and runs none, so it says a test names a requirement and never that the test proves it. It writes nothing and is never run.
 """
 
 from __future__ import annotations
@@ -594,9 +594,12 @@ def _files_under(
     """The project-relative POSIX paths of the `*suffix` files under
     *root*/*base*, sorted. A symlink that resolves to something else under the
     same directory is an alias of a file the walk already reads and is left
-    out; one that resolves anywhere else raises TraceError, as does a missing
-    directory. A directory below *base* for which *enters*(path, rel) is false
-    is not walked, and neither is a directory the checkout leaves out
+    out. Only matching-suffix files and directories are checked; dot-prefixed
+    file links are ignored. Checks stat first, then declared exclusions, then
+    containment. An unstatable or dangling candidate link or a link outside
+    the scan root raises TraceError, as does a missing or unreadable directory.
+    A directory below *base* for which *enters*(path, rel) is false is not walked, and
+    neither is a directory the checkout leaves out
     (scripts/changed_cache.py `left_out_trees`)."""
     top = os.path.join(root, *base.split("/"))
     if not os.path.isdir(top):
@@ -606,7 +609,15 @@ def _files_under(
     def alias(path: str, rel: str) -> bool:
         if not os.path.islink(path):
             return False
+        try:
+            os.stat(path)
+        except OSError as exc:
+            raise TraceError(
+                "%s symlink target cannot be read (%s)" % (rel, type(exc).__name__)
+            ) from None
         target = os.path.realpath(path)
+        if target in left_out:
+            return True
         if os.path.commonpath([real_top, target]) != real_top:
             raise TraceError(
                 "%s is a symlink out of %s; a file read through it is not "
@@ -614,24 +625,36 @@ def _files_under(
             )
         return True
 
+    def unreadable(exc: OSError) -> None:
+        rel = os.path.relpath(exc.filename or top, root).replace(os.sep, "/")
+        raise TraceError(
+            "%s cannot be walked (%s)" % (rel, type(exc).__name__)
+        ) from None
+
     out = []
     # The trees the checkout declares left out are not this project's files:
     # asked once, and never walked into, as check_structure's walk does.
     left_out = changed_cache.left_out_trees(root).dirs
     if real_top in left_out:
         return out
-    for folder, dirs, files in os.walk(top):
+    for folder, dirs, files in os.walk(top, onerror=unreadable):
         rel_dir = os.path.relpath(folder, root).replace(os.sep, "/")
         dirs[:] = sorted(
             d
             for d in dirs
-            if os.path.realpath(os.path.join(folder, d)) not in left_out
-            and not alias(os.path.join(folder, d), rel_dir + "/" + d)
+            if not alias(os.path.join(folder, d), rel_dir + "/" + d)
+            and os.path.realpath(os.path.join(folder, d)) not in left_out
             and (enters is None or enters(os.path.join(folder, d), rel_dir + "/" + d))
         )
         for name in sorted(files):
             rel = rel_dir + "/" + name
-            if name.endswith(suffix) and not alias(os.path.join(folder, name), rel):
+            if (
+                name.endswith(suffix)
+                and not (
+                    name.startswith(".") and os.path.islink(os.path.join(folder, name))
+                )
+                and not alias(os.path.join(folder, name), rel)
+            ):
                 out.append(rel)
     return sorted(out)
 
@@ -896,7 +919,17 @@ def scan_tests(
     `<marker>` with no call, is a
     `marker-unreadable` finding; a call that applies to no collected test is a
     `marker-unattached` finding per id and its ids cover nothing. No test file
-    is imported. Raises TraceError when a collected file does not parse."""
+    is imported. Source-visible unconditional skips or a first applicable
+    unconditional `xfail` with a false literal `run` remove disabled tests from
+    citations, leaving ids subject to validation. This includes literal
+    parameter cases and empty sets, augmented pytestmark, module-level
+    pytest.skip, unittest.skip and skips
+    inherited from earlier unrebound direct same-file bases, resolving names
+    through module import bindings. Unittest class skips require TestCase;
+    unresolved bases and runtime marks remain documented limits.
+    Conditional `skipif` and `xfail` alone still count. Raises TraceError when a
+    collected file does not parse, a subtree cannot be walked or a symlink
+    target cannot be stat'ed, including a dangling link."""
     marker = policy.marker
     cited: list[tuple[tuple[str, int, int], Citation]] = []
     faults: list[tuple[tuple[str, int, int], dict[str, object]]] = []
@@ -917,6 +950,7 @@ def scan_tests(
                 % (rel, type(exc).__name__)
             ) from None
         applies = pytest_markers.marked_tests(tree, marker, rule)
+        nonrunning = pytest_markers.nonrunning_tests(tree, rule)
         called = set()
         for node in ast.walk(tree):
             if not (
@@ -937,7 +971,7 @@ def scan_tests(
                     fault = {"kind": "marker-unattached", "where": where, "id": one}
                     faults.append((order, fault))
             else:
-                names = tuple("%s::%s" % (rel, t) for t in tests)
+                names = tuple("%s::%s" % (rel, t) for t in tests if t not in nonrunning)
                 cited.append((order, Citation(tuple(ids), names, where)))
         for node in ast.walk(tree):
             if pytest_markers.is_marker(node, marker) and id(node) not in called:
@@ -1003,8 +1037,9 @@ def judge(
             if parsed is None:
                 finding("marker-undefined-id", citation.where, text)
             elif parsed.ac is None and catalogue.requirements[parsed.req].criteria:
-                whole.setdefault(parsed.req, set()).update(citation.tests)
-            else:
+                if citation.tests:
+                    whole.setdefault(parsed.req, set()).update(citation.tests)
+            elif citation.tests:
                 named.setdefault(str(parsed), set()).update(citation.tests)
 
     excused: dict[str, str] = {}
