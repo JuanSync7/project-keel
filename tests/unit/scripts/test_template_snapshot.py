@@ -46,7 +46,10 @@ def test_children_below_any_nondirectory_ancestor_count_as_deleted(
     monkeypatch.setattr(
         shutil, "rmtree", lambda path: pytest.fail("unexpected removal")
     )
+    before = sorted(path.name for path in snap.iterdir())
     ts.snapshot_working_tree(str(repo), str(scratch), {})
+    assert sorted(path.name for path in snap.iterdir()) == before
+    assert (snap / "d").is_symlink() == (replacement == "symlink")
 
 
 @pytest.mark.parametrize("target", ["target", "../../victim"])
