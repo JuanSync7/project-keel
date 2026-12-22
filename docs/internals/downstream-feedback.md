@@ -1190,7 +1190,7 @@ so.
 | 83 | `make trace` collects from source | defect | low | |
 | 84 | A refused `traceability` block leaves the earlier matrix standing | defect | low | |
 | 85 | jarvis `kind_evidence` | decision | low | |
-| 86 | `run_evals.py --help` prints the header's `kind:` line | defect | low | reproduced by the audit |
+| 86 | `run_evals.py --help` prints the header's `kind:` line | defect | low | fixed: reproduced by `tests/unit/scripts/test_run_evals.py::test_help_describes_the_command_without_module_metadata`; the command uses a user-facing description independent of header positions. The other header-derived help descriptions remain a follow-up: `scripts/doc_review.py`, `scripts/refactor_practice.py`, `scripts/hooks/on_stop_doc_review.py`, `scripts/hooks/on_stop_triage.py`, `scripts/jobs/review_docs.py` expose `summary:`, and `scripts/jobs/rebuild_index.py` exposes `rerun_proof:`. |
 | 87 | Typed inputs and the log helper | feature | low | cut from Campaign 5 |
 | 88 | The pattern-match allowlist may only shrink | missing-check | low | CMP-5.S4, unstarted: see the CMP-5.S4 note |
 | 89 | jarvis's proposals (store migration, removal tests, docstring claims named by a test, closed lists, one home per grammar, load margin in config, an example for an ignored config, lane placeholders, the browser-automation ignore) | feature | low | none built |

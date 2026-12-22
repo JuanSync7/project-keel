@@ -108,3 +108,8 @@ An `IncompleteReply` from the backend declines that chunk and logs its path
 and reason; the next chunk continues. A `ModelStartError` stops the run and
 the CLI reports a failure (exit 1) with that reason. Neither is an unavailable
 backend skip. Both errors are public `RuntimeError` subclasses in `models`.
+
+The report's `declined` field names each chunk id and file the model declined,
+including an empty or unusable edit reply and `IncompleteReply`. These chunks
+also remain in `skipped` for compatibility. The command prints each as
+`model declined` and counts declines apart from accepted edits and other skips.

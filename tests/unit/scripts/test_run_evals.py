@@ -23,6 +23,16 @@ from exit_codes import ExitCode  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+def test_help_describes_the_command_without_module_metadata(capsys) -> None:
+    with pytest.raises(SystemExit) as raised:
+        run_evals.main(["--help"])
+    assert raised.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "replay" in help_text.lower() and "live" in help_text.lower()
+    for key in ("title:", "kind:", "layer:", "summary:", "effect:", "rerun:"):
+        assert key not in help_text
+
+
 @pytest.fixture
 def replay_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     cfg = replace(load_config(str(_ROOT)), report_dir="reports")

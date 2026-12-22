@@ -18,11 +18,104 @@ sys.path.insert(0, str(_ROOT))
 
 from agents.index_enforcer import enforce, summarize_gap  # noqa: E402
 from models import ModelBackend  # noqa: E402
-from runtimes import MemoryCheckpointer  # noqa: E402
+from runtimes import FileCheckpointer, MemoryCheckpointer  # noqa: E402
 from scripts import config_loader  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_filtered_gap_is_reported_once_and_next_gap_fills(
+    tmp_path, monkeypatch, resume
+):
+    from models import IncompleteReply
+
+    nodes = [
+        {"node_id": name, "path": name + ".md", "visibility": "internal"}
+        for name in ("filtered", "first", "last")
+    ]
+    corpus = tmp_path / "wiki/corpus.json"
+    corpus.parent.mkdir()
+    corpus.write_text(json.dumps({"nodes": nodes}))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text("{}")
+    for node in nodes:
+        (tmp_path / node["path"]).write_text("---\nvisibility: internal\n---\nbody\n")
+    calls = []
+
+    class Model(ModelBackend):
+        name = "filtering"
+        interrupted = False
+
+        def run(self, prompt, **opts):
+            path = next(
+                line for line in prompt.splitlines() if line.startswith("path:")
+            )
+            calls.append(path)
+            if path == "path: filtered.md":
+                raise IncompleteReply("completion refused: content_filter")
+            if resume and not self.interrupted:
+                self.interrupted = True
+                raise RuntimeError("interrupted")
+            return "Generated summary."
+
+    model = Model()
+    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr("agents.index_enforcer._brain.get_model", lambda *args: model)
+    cp = (
+        FileCheckpointer(str(tmp_path / "checkpoints"))
+        if resume
+        else MemoryCheckpointer()
+    )
+    options = {
+        "root": str(tmp_path),
+        "execute": True,
+        "fix_gaps": True,
+        "checkpointer": cp,
+    }
+    if resume:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            enforce(**options, max_model_calls=3)
+    report = enforce(**options, max_model_calls=2 if resume else 3)
+    assert report.declined == (("filtered", "filtered.md"),)
+    assert report.gaps_filled == 2
+    assert calls.count("path: filtered.md") == 1
+    assert "summary_source" not in json.loads(corpus.read_text())["nodes"][0]
+
+
+def test_unsendable_gap_is_read_only_once_per_run(tmp_path, monkeypatch):
+    from scripts import corpus_level
+
+    nodes = [
+        {"node_id": name, "path": name + ".md", "visibility": "internal"}
+        for name in ("hidden", "first", "last")
+    ]
+    corpus = tmp_path / "wiki/corpus.json"
+    corpus.parent.mkdir()
+    corpus.write_text(json.dumps({"nodes": nodes}))
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text("{}")
+    reads = []
+
+    def stated(root, path, walked=None):
+        reads.append(path)
+        return ["confidential" if path == "hidden.md" else "internal"]
+
+    monkeypatch.setattr(corpus_level, "stated_now", stated)
+    monkeypatch.setattr("agents.index_enforcer._brain._run", lambda args: (0, "[]", ""))
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain.get_model", lambda *args: _Seen("Summary.")
+    )
+    report = enforce(
+        root=str(tmp_path),
+        execute=True,
+        fix_gaps=True,
+        checkpointer=MemoryCheckpointer(),
+        max_model_calls=2,
+    )
+    assert report.gaps_filled == 2
+    assert reads.count("hidden.md") == 1
 
 
 def test_failed_publication_preserves_previous_corpus(tmp_path, monkeypatch):
@@ -115,7 +208,7 @@ def test_fill_reads_only_through_first_eligible_gap(tmp_path, monkeypatch):
             max_model_calls=1,
             checkpointer=MemoryCheckpointer(),
         )
-    assert reads == ["hidden.md", "first.md", "hidden.md", "first.md"]
+    assert reads == ["hidden.md", "first.md", "first.md"]
     assert walks.call_count == 1
 
 

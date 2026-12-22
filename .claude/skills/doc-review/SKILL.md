@@ -46,7 +46,8 @@ prose written from scratch.
    model calls cost money.
 
 3. **Report** `applied` (files whose edit passed the gate) vs `skipped` (chunks
-   the model declined, or whose edit was rolled back). A chunk is *done* only if
+   the model declined, or whose edit was rolled back). `declined` lists the
+   skipped chunks the model answered with no edit. A chunk is *done* only if
    the gate stayed green — never on self-assessment.
 
 ## Rules

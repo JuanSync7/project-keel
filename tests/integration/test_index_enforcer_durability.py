@@ -649,7 +649,7 @@ def test_committing_twice_writes_the_same_bytes(tmp_path, counted):
     first = path.read_bytes()
     state = {"root": str(tmp_path), "corpus": json.loads(first)}
     served = frozenset({"internal"})
-    assert brain._commit(state, served, {}) == {"gaps_filled": 0}
+    assert brain._commit(state, served, {}, set()) == {"gaps_filled": 0}
     assert path.read_bytes() == first
 
 

@@ -187,7 +187,9 @@ def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
 @child_env_errors
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the eval suites in the requested mode; the exit code is the verdict."""
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[2])
+    parser = argparse.ArgumentParser(
+        description="Replay the eval suites or run them live under the spend cap, and write the report."
+    )
     parser.add_argument("--mode", choices=("replay", "live"), default="replay")
     parser.add_argument(
         "--root", default=None, help="project root (default: this file's repo)"

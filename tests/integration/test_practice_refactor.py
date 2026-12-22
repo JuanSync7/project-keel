@@ -141,6 +141,73 @@ class _Model:
         return _chunk_edit(prompt)
 
 
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("reply", ["empty", "filtered"])
+def test_report_names_model_declines_and_continues(
+    tmp_path, monkeypatch, capsys, reply, resume
+):
+    from models import IncompleteReply
+    from scripts import refactor_practice
+
+    _files(tmp_path)
+    runner = _Runner()
+
+    class Model:
+        name = "declining"
+        calls = 0
+
+        def run(self, prompt, **opts):
+            self.calls += 1
+            if self.calls == 1:
+                if reply == "filtered":
+                    raise IncompleteReply("completion refused: content_filter")
+                return '{"edits": []}'
+            if resume and self.calls == 2:
+                raise RuntimeError("interrupted")
+            return _chunk_edit(prompt)
+
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+    model = Model()
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    if resume:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            refactor("p", root=str(tmp_path), execute=True, max_model_calls=2)
+    result = refactor(
+        "p", root=str(tmp_path), execute=True, max_model_calls=1 if resume else 2
+    )
+    assert result.declined == (("n1", "src/backend/a.py"),)
+    assert result.refactored == ("src/backend/b.py",)
+    assert result.skipped == ("n1",)
+    assert runner.calls.count("apply_refactor") == 1
+    monkeypatch.setattr(refactor_practice, "refactor", lambda *args, **kwargs: result)
+    assert refactor_practice.main(["p", "--root", str(tmp_path)]) == 0
+    output = capsys.readouterr().out
+    assert "1 declined by the model" in output
+    assert "model declined n1 (src/backend/a.py)" in output
+    assert refactor_practice.main(["p", "--root", str(tmp_path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["declined"] == [
+        {"id": "n1", "path": "src/backend/a.py"}
+    ]
+
+
+@pytest.mark.parametrize("error", [OSError, ValueError, RecursionError])
+def test_unreadable_visibility_chain_refuses_before_baseline(
+    tmp_path, monkeypatch, error
+):
+    _files(tmp_path)
+    runner = _Runner()
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+
+    def unreadable(*args):
+        raise error("visibility chain unavailable")
+
+    monkeypatch.setattr(corpus_level, "chain_walk", unreadable)
+    with pytest.raises(WalkRefused, match="live corpus chain cannot be read") as raised:
+        refactor("p", root=str(tmp_path), execute=True, max_model_calls=2)
+    assert all(part.strip() for part in raised.value.parts)
+    assert runner.calls == ["query_corpus"]
+
+
 def _files(root):
     """Write the files _NODES name under *root*, each stating no level, so the
     level they state on disk now is `internal`, as the corpus says: the walk
