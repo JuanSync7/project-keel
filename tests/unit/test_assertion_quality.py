@@ -981,12 +981,10 @@ def test_statically_true_expressions_are_tautologies(tmp_path, expression):
         "x == x and y == y",
         "(x == x) or flag",
         "flag or x == x",
-        "not (x != x)",
         "not (x < x)",
         "not (x is not x)",
         "not not (x == x)",
         "(x != x) or (y == y)",
-        "not (x != x) and (y <= y)",
         "x == x and True",
         "True and x == x",
         "a[0] == a[0] and not (a[1] > a[1])",
@@ -1050,8 +1048,6 @@ def test_a_comparison_chain_with_a_pair_that_can_fail_stays_real(tmp_path, expre
     "method, argument",
     [
         ("assertTrue", "x == x and y == y"),
-        ("assertFalse", "x != x or y != y"),
-        ("assertTrue", "not (x != x)"),
     ],
 )
 def test_unittest_assertions_share_the_boolean_operation_judge(
@@ -1073,6 +1069,33 @@ def test_unknown_or_false_truth_does_not_make_a_tautology(tmp_path, expression):
         _scan(tmp_path, {_TEST: f"def test_a(x, f):\n    assert {expression}\n"})[1]
         == []
     )
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "not (x != x)",
+        "not (a[0] != a[0])",
+        "not (x != x < y)",
+        "not (x != x) and (y <= y)",
+    ],
+)
+def test_negated_inequality_can_check_for_nan(tmp_path, expression):
+    source = f"def test_a(x, y, a):\n    assert {expression}\n"
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "method, argument",
+    [("assertFalse", "x != x or y != y"), ("assertTrue", "not (x != x)")],
+)
+def test_unittest_nan_checks_remain_real(tmp_path, method, argument):
+    source = (
+        "import unittest\nclass Checks(unittest.TestCase):\n"
+        "    def test_a(self, x, y):\n"
+        f"        self.{method}({argument})\n"
+    )
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
 
 
 def test_a_real_assertion_does_not_hide_a_constant_tautology(tmp_path):

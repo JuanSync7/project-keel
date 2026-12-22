@@ -695,7 +695,7 @@ def _constant(node):
 
 
 def _env_imports(tree):
-    """Imported spellings and the subset bound once by a module-top import.
+    """Imported spellings, eligible imports and whether hasattr is unbound.
 
     This inventory counts bindings; it never follows an assigned value.
     A conflicting binding anywhere makes the spelling unjudged.
@@ -721,7 +721,10 @@ def _env_imports(tree):
                 name = alias.asname or alias.name.split(".")[0]
                 names.append(name)
                 kind = None
-                if isinstance(node, ast.Import) and alias.name == "os":
+                if isinstance(node, ast.Import) and (
+                    alias.name == "os"
+                    or (alias.name.startswith("os.") and alias.asname is None)
+                ):
                     kind = "os"
                 elif (
                     isinstance(node, ast.ImportFrom)
@@ -736,7 +739,11 @@ def _env_imports(tree):
                         eligible.add(name)
         for name in names:
             counts[name] = counts.get(name, 0) + 1
-    return imported, {name for name in eligible if counts[name] == 1}
+    return (
+        imported,
+        {name for name in eligible if counts[name] == 1},
+        "hasattr" not in counts and "*" not in counts,
+    )
 
 
 def _literal_key(node):
@@ -822,9 +829,13 @@ def env_scan(tree):
     of os/environ/getenv, under their own names or one alias bound once,
     qualify. No assignment, constant, attribute or parameter is followed.
     Every other environment reference, including getattr(os, anything), is
-    an unjudged site. Repeated sites on one line remain separate.
+    an unjudged site. Passing the os module itself to another expression is
+    an unjudged handoff, except a literal attribute-existence probe through
+    the unshadowed builtin hasattr. Repeated sites on one line remain separate.
+    Dotted os imports without an alias bind os too. Indirect access through
+    os.__dict__["environ"], os.path.os or sys.modules["os"] is not seen.
     """
-    imported, eligible = _env_imports(tree)
+    imported, eligible, builtin_hasattr = _env_imports(tree)
     parents = {
         child: parent
         for parent in ast.walk(tree)
@@ -857,6 +868,34 @@ def env_scan(tree):
             and imported.get(node.args[0].id) == "os"
         ):
             kind = "getattr"
+        elif (
+            isinstance(node, ast.Name)
+            and isinstance(node.ctx, ast.Load)
+            and imported.get(node.id) == "os"
+        ):
+            parent = parents.get(node)
+            if isinstance(parent, ast.Attribute) and parent.value is node:
+                continue
+            if (
+                isinstance(parent, ast.Call)
+                and isinstance(parent.func, ast.Name)
+                and parent.func.id == "getattr"
+                and parent.args
+                and parent.args[0] is node
+            ):
+                continue
+            if (
+                builtin_hasattr
+                and isinstance(parent, ast.Call)
+                and isinstance(parent.func, ast.Name)
+                and parent.func.id == "hasattr"
+                and len(parent.args) == 2
+                and parent.args[0] is node
+                and not parent.keywords
+                and _literal_key(parent.args[1]) is not None
+            ):
+                continue
+            kind = "module"
         if kind is None:
             continue
         key, site_kind = (

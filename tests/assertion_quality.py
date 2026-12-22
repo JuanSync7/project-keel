@@ -71,7 +71,8 @@ _MOCK_ASSERT_PREFIX = "assert_"
 # The comparisons that hold whenever both sides are the same object, and the
 # ones that fail whenever they are.
 _ALWAYS_TRUE = (ast.Eq, ast.Is, ast.LtE, ast.GtE)
-_ALWAYS_FALSE = (ast.NotEq, ast.IsNot, ast.Lt, ast.Gt)
+# Self-inequality can be true for NaN, so its negation can fail.
+_ALWAYS_FALSE = (ast.IsNot, ast.Lt, ast.Gt)
 _SELF_NAMES = ("self", "cls")
 # Test syntax is input to the gate: bound intermediate allocations before a
 # literal power, shift or sequence repetition can exhaust the scanner.
@@ -472,7 +473,7 @@ def _is_tautology(test: ast.expr) -> bool:
 
 def _self_comparison(test: ast.Compare) -> Optional[bool]:
     """Truth of a comparison from its operand pairs: False when a pair that is
-    one expression with no call in it, compared by `!=`, `<`, `>` or `is not`,
+    one expression with no call in it, compared by `<`, `>` or `is not`,
     fails, since a failing pair decides a chain whatever the others are; True
     only when every pair is such an expression compared by `==`, `is`, `<=`
     or `>=`, so it holds; else None, because a pair this judge cannot decide

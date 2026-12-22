@@ -690,7 +690,20 @@ def _writes(event: str, args: tuple, fd_dir: str, *, follows: bool = True) -> Li
     elif event == "os.symlink":
         pairs = [(args[1], args[2])]
     elif event == "os.link":
-        pairs = [(args[1], args[3])]
+        # A hard link shares the source inode: a later scratch write can
+        # change that source without another path outside scratch in the event.
+        return [
+            target
+            for path, dir_fd, resolver in (
+                (args[0], args[2], _entry),
+                (args[0], args[2], _followed),
+                (args[1], args[3], _entry),
+            )
+            for text in (_text(path),)
+            if text is not None
+            for target in (resolver(text, dir_fd, fd_dir),)
+            if target is not None
+        ]
     else:
         pairs = [(args[0], args[-1] if len(args) > 1 else None)]
     out = []
@@ -994,7 +1007,9 @@ def allow_reading(paths: Iterable[str]) -> Iterator[None]:
 
 def copy_store(policy: Policy, root: str, name: str, dest_dir: str) -> Path:
     """Copy the listed store *name* (relative to *root* or absolute) with its
-    siblings into *dest_dir*; the copy's path. A second call over the same
+    siblings into a store-specific directory under *dest_dir*; the copy's path.
+    Stores use distinct directories by their sorted policy index, keeping
+    basenames and sqlite siblings intact. A second call over the same
     store leaves *dest_dir* as the first did. Raises StoreError for a store
     the policy does not list or one that is not a file."""
     real = os.path.realpath(os.path.join(root, name))
@@ -1009,6 +1024,7 @@ def copy_store(policy: Policy, root: str, name: str, dest_dir: str) -> Path:
             "%s is listed in config/project.json %s.stores but is not a file; "
             "create the store, or drop it from the list" % (real, _KEY)
         )
+    dest_dir = os.path.join(dest_dir, "store-%d" % sorted(policy.stores).index(real))
     os.makedirs(dest_dir, exist_ok=True)
     base = os.path.basename(real)
     sources = [real + suffix for suffix in _SIBLINGS]

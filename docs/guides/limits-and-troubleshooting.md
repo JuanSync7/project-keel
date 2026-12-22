@@ -231,7 +231,10 @@ a decision on whether it should fail instead.
   in `KEEL_REQUIRED_EXTRAS` or is the `transports.extras` entry of an enabled
   transport, so a project that serves REST fails on any machine.
 - `tests/integration/test_excluded_trees_walkers.py` holds one inventory of
-  every directory-listing call under `scripts/` and `tests/`, and it skips in
+  directory-listing calls under `scripts/` and `tests/`, excluding `tests/unit/`
+  and declared left-out trees. Each row pins
+  the enclosing scope and call syntax, retaining duplicates and ignoring line
+  shifts, so replacing a call without changing its count fails. It skips in
   a generated project, because the table names template-only modules. Its
   other tests run there.
 
@@ -281,8 +284,9 @@ a decision on whether it should fail instead.
   and the exact positive `sites` count. Both the config-read and settings-reference
   gates expose every site when the count differs. The environment grammar
   judges literal text keys only; it follows no assignments, constants, class
-  attributes or parameters. In a
-  generated project its two finding tests judge through
+  attributes or parameters. It does not see indirect environment access through
+  `os.__dict__["environ"]`, `os.path.os` or `sys.modules["os"]`.
+  In a generated project its two finding tests judge through
   `scripts/expiring_tier.py`: a direct read under config/project.json
   `config_reads.roots` that `expiring_tier.baseline` records warns until
   `expiring_tier.expires`, and any other is red.

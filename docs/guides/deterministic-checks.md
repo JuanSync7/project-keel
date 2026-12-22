@@ -1203,15 +1203,14 @@ the letters A to Z are taken; `make test` runs them.
   repetitions; unsupported, invalid or over-bound operations stay unknown.
   Known false expressions remain real failing checks.
   Structurally identical adjacent operands, neither containing a call, decide a
-  pair: `==`, `is`, `<=` and `>=` make it true, and `!=`, `is not`, `<` and
-  `>` make it false. A chain is true only when every pair is true and false when
+  pair: `==`, `is`, `<=` and `>=` make it true, and `is not`, `<` and `>` make
+  it false. `!=` stays undecided, because a float NaN differs from itself. A chain is true only when every pair is true and false when
   any pair is false, so `x == y == y` stays a real check.
-  The judge reads a value as equal to itself, so `x == x` and `not (x != x)`
-  are tautologies although a float NaN fails them; a test of NaN asserts
-  `math.isnan(x)`.
+  The judge reads a value as equal to itself, so `x == x` is a tautology
+  although a float NaN fails it; a test of NaN asserts `math.isnan(x)`.
   Boolean operations and `not` fold over that truth as they fold over constants,
-  so `x == x and y == y`, `(x == x) or flag` and `not (x != x)` are tautologies
-  and `flag and x == x` and `x != x` stay real checks.
+  so `x == x and y == y` and `(x == x) or flag` are tautologies, and
+  `flag and x == x`, `x != x` and `not (x != x)` stay real checks.
   Membership (`in`) is not reflexive.
   The judge is a recogniser of the vacuous forms listed above, not a proof that
   an assertion can fail: an expression it cannot decide counts as a real

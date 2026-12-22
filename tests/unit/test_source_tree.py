@@ -104,6 +104,25 @@ def _scan(source):
     return st.env_scan(ast.parse(source))
 
 
+@pytest.mark.parametrize("module", ["os.path", "os.path.posixpath"])
+def test_dotted_os_import_without_alias_binds_os_for_environment_reads(module):
+    assert _scan("import " + module + "\nos.environ['A']") == ([(2, "A")], [])
+
+
+@pytest.mark.parametrize("module", ["os.path", "os.path.posixpath"])
+def test_dotted_os_import_without_alias_binds_os_for_handoffs(module):
+    assert _scan("import " + module + "\nx = os") == ([], [(2, "handoff")])
+
+
+def test_dotted_os_import_with_alias_binds_only_the_alias():
+    assert _scan(
+        "import os.path as p\nos.environ['A']\nx = os\np.environ['A']\ny = p"
+    ) == (
+        [],
+        [],
+    )
+
+
 @pytest.mark.parametrize(
     "expression",
     [
@@ -205,6 +224,52 @@ def test_judged_getter_shapes(arguments, prefix, getter):
 )
 def test_unjudged_shapes(source, sites):
     assert _scan(source) == ([], sites)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "other = os\nother.environ['A']",
+        "other = os\nother.getenv('A')",
+        "first = second = os\nsecond.environ['A']",
+        "other: object = os\nother.environ['A']",
+        "consume(os)",
+        "def f(module=os):\n    return module.environ['A']",
+        "def f():\n    return os",
+    ],
+)
+def test_module_handoffs_are_unjudged_at_the_source(body):
+    reads, sites = _scan("import os\n" + body)
+    assert reads == []
+    assert sites == [(2 if not body.startswith("def f():") else 3, "handoff")]
+
+
+def test_aliased_module_handoffs_are_unjudged_too():
+    assert _scan("import os as system\nother = system\nother.getenv('A')") == (
+        [],
+        [(2, "handoff")],
+    )
+
+
+def test_a_builtin_attribute_existence_probe_does_not_hand_off_the_module():
+    assert _scan("import os\nhasattr(os, 'waitid')") == ([], [])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nhasattr = consume\nhasattr(os, 'waitid')",
+        "import os\ndef f(hasattr):\n    hasattr(os, 'waitid')",
+        "import os\nfrom other import hasattr\nhasattr(os, 'waitid')",
+        "import os\nfrom other import *\nhasattr(os, 'waitid')",
+        "import os\ndef hasattr(module, name):\n    pass\nhasattr(os, 'waitid')",
+        "import os\nhasattr(os, name)",
+    ],
+)
+def test_only_literal_unshadowed_existence_probes_avoid_a_handoff(source):
+    reads, sites = _scan(source)
+    assert reads == []
+    assert sites == [(len(source.splitlines()), "handoff")]
 
 
 @pytest.mark.parametrize(

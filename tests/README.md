@@ -10,7 +10,7 @@ tags: []
 summary: Unit tests mirror src/. Integration, e2e and smoke tests go by scenario. Nested sessions inherit a scratch directory for each test-running process.
 id: tests-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -52,6 +52,12 @@ its own copy, with the store's `-wal`, `-shm` and `-journal` siblings. A reach
 a test truly needs gets a reason in `tests.isolation.exempt`, under its axis
 and node id; a blank reason stops pytest before any test runs, and an
 exemption whose test ran and reached nothing on its axis fails the run.
+
+`copy_store` assigns each listed store a directory by its sorted policy index,
+so equal basenames and sibling names cannot overwrite another store's copy.
+Repeating a copy under the same policy restores the same files at the same path.
+The guard judges a hard link at both its source and destination, including the
+source's resolved target, because a scratch alias can change the source inode.
 
 The guard is defence-in-depth, not a sandbox. It does not see a write or a
 socket by a child process, a C extension's own file or socket calls, a FIFO or
@@ -158,6 +164,18 @@ or leaves behind. A test whose contract is only that a call does not raise,
 and whose call returns nothing, gets its node id and the reason in
 `test_quality.assertions.exempt`. `unit/test_assertion_quality.py` plants each
 fault in a temporary tree.
+
+The scanner leaves self-inequality undecided: `not (value != value)` can fail
+for NaN and remains a real check, including inside boolean expressions and
+`unittest` assertions.
+
+`source_tree.env_scan` reports a use of the imported `os` module itself as an
+unjudged handoff when it is assigned, passed or returned. It never follows the
+new alias to guess which environment operation it will perform. It accepts a
+literal `hasattr` probe only when no binding can shadow the builtin.
+A dotted import such as `import os.path` binds `os`; `import os.path as p`
+binds only `p`. The scanner does not see indirect environment access through
+`os.__dict__["environ"]`, `os.path.os` or `sys.modules["os"]`.
 
 ## A test leaves the structure gate as it found it
 
