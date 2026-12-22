@@ -688,6 +688,10 @@
           "reason": "Its root arrives in the runtime's state dictionary, which the agent's refactor() fills from the root its caller parsed (scripts/refactor_practice.py passes the --root it parsed through corpus_level.checkout), so no static reading can follow the model step's lambda to the loader.",
           "sites": 1
         },
+        "scripts/pytest_markers.py:_test_inventory": {
+          "reason": "The name resolver it calls is a function returned by _import_resolver, a call on a result outside the discovery grammar. That function reads only the syntax tree it was built from and takes no root, so no root can reach the loader through it.",
+          "sites": 1
+        },
         "scripts/pytest_markers.py:nonrunning_tests": {
           "reason": "The name resolver it calls is a function returned by _import_resolver, a call on a result outside the discovery grammar. That function reads only the syntax tree it was built from and takes no root, so no root can reach the loader through it.",
           "sites": 1
