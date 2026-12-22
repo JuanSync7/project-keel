@@ -547,6 +547,11 @@ def _dotted_release(value: Any) -> bool:
     return len(parts) in (2, 3) and all(p and not p.strip(_ASCII_DIGITS) for p in parts)
 
 
+def _null_or_dotted_release(value: Any) -> bool:
+    """Accept no second release or the same grammar as the primary release."""
+    return value is None or _dotted_release(value)
+
+
 def _pinned_images(value: Any) -> bool:
     # `-latest` is the suffix GitHub gives every label that moves to a new
     # image without an edit here, so a list naming one pins nothing. Judged
@@ -2204,6 +2209,16 @@ KEYS = tuple(
                 "the Python version CI installs, which must satisfy "
                 "layers.backend.python and requires-python",
                 accepts=(_dotted_release, "a version written MAJOR.MINOR[.PATCH]"),
+            ),
+            _row(
+                ("toolchain", "python_next"),
+                "nonempty_str_or_null",
+                None,
+                "the optional newer Python release tested in CI; null tests no second release",
+                accepts=(
+                    _null_or_dotted_release,
+                    "a version written MAJOR.MINOR[.PATCH]",
+                ),
             ),
             _row(
                 ("toolchain", "runner_images"),
