@@ -34,7 +34,7 @@ LOCK_SCHEMA = "keel-playbook-copies/1"
 _BLOCK = "playbook_copies"
 # The same three patterns scripts/playbook_copies.py holds a lock to; it is not
 # imported here because that module needs a newer interpreter than copier's.
-_HEX = re.compile(r"[0-9a-fA-F]{64}\Z")
+_HEX = re.compile(r"[0-9a-f]{64}\Z")
 _ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*\Z")
 _KEYS = (
     (_BLOCK, "copies_dir"),
@@ -162,7 +162,7 @@ def read_lock(root: str, copies_dir: str, lock: str) -> FrozenSet[str]:
     link or is not a file, cannot be inspected, read or parsed, is not the shape
     scripts/playbook_copies.py writes, records a path outside its playbook's
     folder of *copies_dir*, or records a path that is or lies under a link or is
-    not a regular file."""
+    not a regular file. Digests and file hashes must use lowercase hex."""
     for path in (copies_dir, lock):
         if not plain_relative(path):
             raise LockUnreadable(
@@ -200,7 +200,8 @@ def read_lock(root: str, copies_dir: str, lock: str) -> FrozenSet[str]:
             or not isinstance(files, dict)
         ):
             raise LockUnreadable(
-                "%s: playbook %r needs a sha256 digest and a files table" % (lock, name)
+                "%s: playbook %r needs a lowercase sha256 digest and a files table"
+                % (lock, name)
             )
         folder = copies_dir.rstrip("/") + "/" + name + "/"
         for path, digest in files.items():
@@ -211,7 +212,8 @@ def read_lock(root: str, copies_dir: str, lock: str) -> FrozenSet[str]:
                 )
             if not _hash(digest):
                 raise LockUnreadable(
-                    "%s: %r needs a sha256 hex string as its hash" % (lock, path)
+                    "%s: %r needs a lowercase sha256 hex string as its hash"
+                    % (lock, path)
                 )
             found.add(path)
     for path in sorted(found):
