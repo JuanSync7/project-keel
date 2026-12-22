@@ -149,7 +149,7 @@ export interface SearchHit {
 // origin (no cross-port/CORS/firewall surprises) and bakes no host:port into
 // the bundle. Set PUBLIC_API_BASE only to point the browser directly at a
 // cross-origin API instead of proxying.
-export const API_BASE: string = import.meta.env.PUBLIC_API_BASE ?? ''
+export const API_BASE: string = (import.meta.env.PUBLIC_API_BASE ?? '').replace(/\/+$/, '')
 
 // Two data modes, selected at build time:
 //   • live  (default; dev) — fetch the FastAPI backend at /api/* (via the proxy).

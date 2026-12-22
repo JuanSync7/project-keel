@@ -43,8 +43,12 @@ proxy).
 ## Pages (`src/pages/` — routes)
 
 - `index.astro` — overview: live stats, the load-bearing conventions, layers/transports.
+  Overview and feature feeds load independently; each failed feed shows errors
+  in its own sections while the healthy feed renders.
 - `features.astro` — the product features.
 - `architecture.astro` — architecture: one source, two audiences.
+  Each diagram has its own error boundary, so one failed render leaves the
+  other diagram and API feeds available.
 - `conventions.astro` — the conventions every file, package, and agent obeys.
 - `checks.astro` — the deterministic-check catalogue (the "template linter").
 - `wiki.astro` — browse the corpus: directory tree, search, node detail
@@ -56,7 +60,9 @@ proxy).
 ## Internals (`src/lib/`)
 
 - `api.ts` — the typed FE↔BE contract (interfaces mirror the backend payload)
-  and fetch client. Static browsing and search share an in-flight node-map fetch
+  and fetch client. The client removes trailing slashes from `PUBLIC_API_BASE`
+  before joining live endpoint paths, including the health check.
+  Static browsing and search share an in-flight node-map fetch
   and cache successful data. A failed fetch clears that cache and reports the
   error; the next browse or search retries it.
 - `dom.ts` / `components.ts` — small, XSS-safe client-render helpers (no framework).
@@ -76,7 +82,9 @@ proxy).
   `test:e2e:browsers` downloads the chromium `test:e2e` drives; run it once
   before the journey, or `make fe-browsers` for every app.
   `src/lib/wiki.test.ts` exercises the page's actual request handlers with
-  deferred responses, and `src/lib/api.test.ts` covers static-cache retries
-  after network, HTTP and JSON failures and shared concurrent loads.
+  deferred responses, and `src/lib/api.test.ts` covers API-base normalization,
+  static-cache retries after network, HTTP and JSON failures, and shared
+  concurrent loads. `src/lib/feeds.test.ts` runs the home and architecture page
+  scripts with each home feed or diagram rejected in turn.
 - **Tailwind v4:** via `@tailwindcss/vite`; `@import "tailwindcss"` in `src/styles/global.css`.
 - **Client islands are explicit:** the live data fetch is genuine interactivity, done in small `<script>` islands that call `src/lib/api.ts`.

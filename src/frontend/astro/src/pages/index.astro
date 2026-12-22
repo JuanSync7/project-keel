@@ -85,9 +85,9 @@ import { withBase } from '../lib/links'
         .forEach((el) => { el.textContent = String(value) })
     }
 
-    async function render(): Promise<void> {
+    async function renderOverview(): Promise<void> {
       try {
-        const [ov, feats] = await Promise.all([getOverview(), getFeatures()])
+        const ov = await getOverview()
         byId('hero-tagline').textContent = ov.tagline
         byId('overview-summary').textContent = ov.summary
 
@@ -115,13 +115,23 @@ import { withBase } from '../lib/links'
               h('span', { class: 'font-mono text-sm font-medium uppercase text-ink' }, t.name),
               t.enabled ? tag('enabled', 'teal') : tag('available', 'muted'),
               h('span', { class: 'ml-auto font-mono text-xs text-muted' }, t.directory))))
+      } catch (err) {
+        showError(byId('conventions'), err)
+        showError(byId('layers'), err)
+        showError(byId('transports'), err)
+      }
+    }
 
+    async function renderFeatures(): Promise<void> {
+      try {
+        const feats = await getFeatures()
         byId('all-features').textContent = `All ${feats.length} features →`
         mount(byId('features-preview'), ...feats.slice(0, 3).map(featureCard))
       } catch (err) {
         showError(byId('features-preview'), err)
       }
     }
-    void render()
+    void renderOverview()
+    void renderFeatures()
   </script>
 </Layout>

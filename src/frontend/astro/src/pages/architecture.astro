@@ -252,9 +252,13 @@ import { withBase } from '../lib/links'
     async function init(): Promise<void> {
       try {
         await draw('flow', FLOW, 'diagram-flow')
-        await draw('layers', LAYERS, 'diagram-layers')
       } catch (err) {
         showError(byId('diagram-flow'), err)
+      }
+      try {
+        await draw('layers', LAYERS, 'diagram-layers')
+      } catch (err) {
+        showError(byId('diagram-layers'), err)
       }
       try {
         const models = await getModels()

@@ -1,6 +1,6 @@
-// title: Static wiki cache tests
+// title: Showcase API client tests
 // layer: frontend
-// summary: Failed snapshot loads can be retried by browsing or search; concurrent readers share a fetch and successful data stays cached.
+// summary: Live requests normalize the API base; failed snapshot loads can be retried and concurrent readers share a successful cache.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { NodeDetail } from './api'
 
@@ -20,6 +20,29 @@ async function staticAPI(): Promise<typeof import('./api')> {
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+it.each([
+  [undefined, ''], ['', ''], ['/', ''],
+  ['/gateway', '/gateway'], ['/gateway/', '/gateway'], ['/gateway////', '/gateway'],
+])('joins the live API base %j without duplicate slashes', async (base, expected) => {
+  vi.stubEnv('PUBLIC_API_BASE', base)
+  vi.stubEnv('PUBLIC_DATA_MODE', 'live')
+  vi.resetModules()
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}))
+  vi.stubGlobal('fetch', fetcher)
+  const api = await import('./api')
+
+  await api.getOverview()
+  await api.getFeatures()
+  await api.getNode('guide / detail')
+  await api.search('two words')
+  expect(await api.ping()).toBe(true)
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    `${expected}/api/overview`, `${expected}/api/features`,
+    `${expected}/api/wiki/node?id=guide%20%2F%20detail`,
+    `${expected}/api/search?q=two%20words&limit=10`, `${expected}/health`,
+  ])
 })
 
 describe.each(['network', 'http', 'json'])('a failed %s snapshot load', (failure) => {
