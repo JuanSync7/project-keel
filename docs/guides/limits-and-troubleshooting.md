@@ -183,6 +183,14 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   check_S on or off: config/project.json `rosters.readmes` does, so check_S
   fails a listed README whose heading an edit removed.
 
+`make check-openapi` and `make check-aad` run their exporters with `--check`
+and do not suppress a failure. When FastAPI or pydantic is absent, the scripts
+exit FAILED (1) if the manifest enables REST, naming the extra to install;
+they exit NOTHING_JUDGED (13) if REST is disabled, or CONFIG (14) if the manifest
+cannot say. A failed recipe makes make exit 2, with the script's status in its
+`Error N` line. Under `make verify`, `make check-venv` runs first and fails a
+venv without the required transport dependencies.
+
 ## Checks that pass when they skip
 
 Each item below exits 0 when the thing it judges is absent. Each is queued for
@@ -204,10 +212,6 @@ a decision on whether it should fail instead.
   or an app without `node_modules/.package-lock.json`. npm writes that
   marker at the end of installation; a non-empty directory without it is
   incomplete. A browser missing from the cache is red.
-- `make check-openapi` and `make check-aad` skip when FastAPI or pydantic is
-  not installed. Queued for a decision. Under `make verify` they do not reach
-  the skip: `make check-venv` runs first and fails a venv without the
-  `transport` extra.
 - `scripts/cdmon_sync.py` exits 0 when the `cdmon` program or its config is
   absent; otherwise it passes cdmon's exit code through. Queued for a decision.
 - `scripts/jobs/check_corpus.py` passes when no local corpus has been built;

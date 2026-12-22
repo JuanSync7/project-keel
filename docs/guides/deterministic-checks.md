@@ -144,13 +144,16 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   declared project-checks directory holds at least one module (section 1's
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
-  whose `__all__` is one literal list or tuple of strings, each name bound by a plain
-  top-level statement (an import, def, class or assignment with a value) and listed
-  once. The syntax tree decides, so a comment or a string that holds the word does
-  not pass. A name the tree cannot show bound is a finding that says "cannot be
-  judged" and names the fix (bind it by a plain top-level statement, or remove it
-  from `__all__`), never a pass and never a claim that it is unbound: one bound only
-  inside an if, try, loop, with or match, or by a walrus, or the target of a del or
+  whose `__all__` is one literal list or tuple of strings, each name listed once
+  and either bound by a plain top-level statement (an import, def, class or
+  assignment with a value) or supplied by a sibling module file (`<name>.py`)
+  or package (`<name>/__init__.py`). The judge reads the syntax tree and sibling
+  paths; a comment or a string that holds the word does not pass. A name the
+  judge cannot show bound is a finding that says "cannot be judged" and names
+  the fix (bind it by a plain top-level statement, or remove it
+  from `__all__`), never a pass and never a claim that it is unbound: with no
+  sibling to supply it, one bound only inside an if, try, loop, with or match,
+  or by a walrus, or the target of a del or
   of `except ... as`, or any name not plainly bound when the module holds a star
   import or a module `__getattr__`, which can add a name but never remove one, so
   a plainly bound name stays bound beside them. An arbitrary namespace edit can
@@ -160,9 +163,10 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `sys.modules` or a module taken from it. With one anywhere in the module every
   listed name is "cannot be judged", plainly bound or not, with the line of the
   edit and the fix (remove the dynamic namespace edit, or keep the package's
-  `__init__.py` free of it). A name that nothing in the module binds, with
-  nothing adding names, is the one "does not bind" finding. `__all__` itself is
-  judged only when the name occurs exactly once in the module, at any depth, as
+  `__init__.py` free of it). A name that neither a module binding nor a sibling
+  supplies, with nothing adding names, is the one "does not bind" finding.
+  `__all__` itself is judged only when the name occurs exactly once in the
+  module, at any depth, as
   the one top-level assignment, plain or annotated with a value; any other
   occurrence (a read, a method call, a class body, a function or lambda, a
   comprehension, a parameter or a local of that name, a `global` or `nonlocal`

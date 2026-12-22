@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, guide]
 summary: The canonical statement of how a shell script is written in this project — the opening comment block the corpus reads, the re-exec line that puts the script under the child environment allowlist, the exit helper every ending goes through, a configured value read through scripts/config_get.py, the lint, format and test tools behind make targets, and what each of those gates cannot see. The provable floor is gated (check_O, check_V, check_X, test_exit_gate, test_config_reads_gate, scripts/shell_gate.py); this guide is the judgment above it.
 id: docs-guides-shell-style
 created: 2026-11-02
-updated: 2026-12-09
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -39,13 +39,17 @@ decides it.
 ```sh
 #!/bin/sh
 # title: pad_report — list the pads the pinmux spec leaves unassigned
-# summary: Reads the pad CSV the KEYS row `pads.csv` names, prints each unassigned pad, and exits FAILED when any is.
+# summary: Reads the pad CSV the KEYS row `pads.csv` names, rejects unreadable input, prints each unassigned pad, and exits FAILED when any is.
 # effect: read-only
 [ "${KEEL_CHILD_ENV-}" = "$$" ] || exec python3 "$(dirname "$0")/child_exec.py" "$0" "$@"
 . "$(dirname "$0")/exit_codes.sh"
 
 csv=$(python3 "$(dirname "$0")/config_get.py" pads.csv) || exit_passthrough "$?"
-unassigned=$(awk -F, '$2 == "" { print $1 }' "$csv")
+if [ ! -f "$csv" ] || [ ! -r "$csv" ]; then
+    exit_fail "$EXIT_USAGE" "pad_report: cannot read pad CSV" "$csv" \
+        "set pads.csv to a readable CSV file"
+fi
+unassigned=$(awk -F, '$2 == "" { print $1 }' < "$csv") || exit_passthrough "$?"
 if [ -n "$unassigned" ]; then
     printf '%s\n' "$unassigned"
     exit_fail "$EXIT_FAILED" "pad_report: pads are unassigned" "$csv" \
@@ -56,7 +60,11 @@ exit "$EXIT_OK"
 
 The rest of this guide takes those lines one at a time. The sample lives in
 `scripts/`, beside the two helpers it names; `pads.csv` is a row your project
-adds to `scripts/config_loader.py` `KEYS`, not one keel ships.
+adds to `scripts/config_loader.py` `KEYS`, not one keel ships. The file checks
+refuse a missing, non-regular or unreadable CSV path with USAGE. Input redirection
+keeps `awk` from reading a filename such as `name=value` as an assignment.
+A failure from `awk`
+passes through its status instead of reaching the final OK exit.
 
 ## 2. The header (gated — `check_O`, `check_V`)
 
