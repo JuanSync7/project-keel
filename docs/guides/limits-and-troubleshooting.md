@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-17
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -850,6 +850,28 @@ through `backend.util.check_json_depth`.
 Excessive corpus nesting withholds every finding as an unreadable corpus;
 excessive model-reply nesting declines the chunk with `None`, as unparseable JSON does.
 Both paths also catch decoder `RecursionError`.
+
+The same `config_loader.check_json_depth` walk checks decoded JSON in these readers:
+
+| Reader | Input | Existing malformed-JSON refusal used past `JSON_MAX_DEPTH` |
+|---|---|---|
+| `models/openai_compatible.py` | HTTP response | Sanitized response error naming the endpoint and `RecursionError` |
+| `mcp/protocol.py` | Protocol input | JSON-RPC -32700, null id; the loop keeps serving |
+| `scripts/trace_requirements.py` | Matrix schema | `TraceError`, reported at exit 2 (`USAGE`) |
+| `scripts/scan_secrets.py` | Scanner record and findings report | Unreadable record or report, exit 11 (`BACKEND_ABSENT`) |
+| `scripts/long_scripts.py` | Durations | Unreadable durations, exit 2 (`USAGE`) |
+| `scripts/launch.py` | Own-hosts and durations | Shared host or unreadable durations (`None`) |
+| `scripts/audit_dependencies.py` | Package manifest and saved or live report | Exit 2 (`USAGE`) for manifests and saved reports; exit 11 (`BACKEND_ABSENT`) for live reports |
+| `scripts/accountability_report.py` | Corpus | Not-JSON refusal, exit 2 (`USAGE`) |
+| `scripts/apply_refactor.py` | Edit spec | `RefactorError` at spec loading, exit 2 (`USAGE`); recursion from other phases is not reclassified as a spec fault |
+| `scripts/jobs/check_corpus.py` | Corpus | Unreadable-corpus reason |
+| `agents/index_enforcer/_brain.py` | Corpus at report and commit | `ToolReportUnreadable` before any corpus write; the on-disk bytes and resumable snapshot are kept |
+| `scripts/preflight.py` | Browser runner package metadata | Unreadable version in the existing probe refusal, exit 2 (`USAGE`) |
+| `scripts/run_make_target.py` | Interpreter probe reply | `ValueError` for no readable version and executable; interpreter refusal at exit 14 (`CONFIG`) |
+
+These readers also catch decoder `RecursionError` in the same refusal path.
+`record_gate_baseline.py`, `jobs/link_corpus.py` and `jobs/export_showcase_static.py`
+have no existing malformed-JSON refusal path and do not yet apply this rule.
 
 `scripts/jobs/declare_no_app.py` refuses a manifest edit it cannot decode,
 including excessive nesting and an app-object text match that is not JSON,
