@@ -1,6 +1,6 @@
 """
 title: Assertion quality — a test function shows it can fail
-summary: Judges test functions without executing them: reports missing assertions, any tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself and boolean operations through the AST, respects lexical and comprehension scopes, counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits deferred generator calls only when consumed by iteration, unpacking, delegation or configured bare callees in their declared argument position; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
+summary: Judges test functions without executing them: reports missing assertions, any recognised tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself, identity membership, stable boolean complements, walrus values and unshadowed builtin quantifiers through the AST, respecting lexical and comprehension scopes. Counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits deferred generator calls only when consumed by iteration, unpacking, delegation or configured bare callees in their declared argument position; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
 """
 
 import ast
@@ -77,6 +77,8 @@ _SELF_NAMES = ("self", "cls")
 # Test syntax is input to the gate: bound intermediate allocations before a
 # literal power, shift or sequence repetition can exhaust the scanner.
 _LITERAL_LIMIT = 4096
+# Bound only the additional rules; legacy folding keeps its existing decisions.
+_EXPRESSION_DEPTH = 64
 _UNKNOWN = object()
 _BINARY: Dict[type[ast.operator], Callable[[Any, Any], Any]] = {
     ast.Add: operator.add,
@@ -467,17 +469,34 @@ def _shadow(symbols: Dict[str, Tuple[str, Optional[str]]], name: str) -> None:
     symbols[name] = ("", None)
 
 
-def _is_tautology(test: ast.expr) -> bool:
-    return _truth(test) is True
+def _is_tautology(test: ast.expr, scope: "_Scope", bindings: "_BindingIndex") -> bool:
+    try:
+        return _truth(test, scope, bindings, new_rules=_new_rules_fit(test)) is True
+    except RecursionError:
+        # Stack exhaustion is uncertainty, independently of interpreter limits.
+        return False
 
 
-def _self_comparison(test: ast.Compare) -> Optional[bool]:
-    """Truth of a comparison from its operand pairs: False when a pair that is
-    one expression with no call in it, compared by `<`, `>` or `is not`,
-    fails, since a failing pair decides a chain whatever the others are; True
-    only when every pair is such an expression compared by `==`, `is`, `<=`
-    or `>=`, so it holds; else None, because a pair this judge cannot decide
-    may fail."""
+def _new_rules_fit(test: ast.expr) -> bool:
+    """Whether the additional recognisers fit their depth and work budget."""
+    pending: List[Tuple[ast.AST, int]] = [(test, 0)]
+    remaining = _LITERAL_LIMIT
+    while pending:
+        node, depth = pending.pop()
+        remaining -= 1
+        if remaining < 0 or depth > _EXPRESSION_DEPTH:
+            return False
+        for child in ast.iter_child_nodes(node):
+            if len(pending) >= remaining:
+                return False
+            pending.append((child, depth + 1))
+    return True
+
+
+def _self_comparison(test: ast.Compare, *, new_rules: bool) -> Optional[bool]:
+    """Truth of call-free self-comparisons and membership in a display holding
+    the operand. A false pair decides the chain; a true chain needs every
+    pair to hold. Self-inequality and unsupported pairs stay undecided."""
     operands = [test.left] + test.comparators
     holds = []
     for left, op, right in zip(operands[:-1], test.ops, operands[1:], strict=True):
@@ -485,7 +504,33 @@ def _self_comparison(test: ast.Compare) -> Optional[bool]:
             isinstance(node, ast.Call)
             for expr in (left, right)
             for node in ast.walk(expr)
-        ) or ast.dump(left) != ast.dump(right):
+        ):
+            holds.append(False)
+            continue
+        left_dump = ast.dump(left)
+        if (
+            new_rules
+            and isinstance(op, (ast.In, ast.NotIn))
+            and isinstance(left, ast.Name)
+            and isinstance(right, (ast.List, ast.Tuple, ast.Set))
+            and not any(isinstance(item, ast.Starred) for item in right.elts)
+            and not any(
+                isinstance(node, (ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom))
+                for expr in (left, right)
+                for node in ast.walk(expr)
+            )
+            and any(
+                isinstance(item, ast.Name) and left_dump == ast.dump(item)
+                for item in right.elts
+            )
+        ):
+            # Repeated bare names load the same object; arithmetic, properties
+            # and subscripts may create fresh objects, so identity cannot help.
+            if isinstance(op, ast.NotIn):
+                return False
+            holds.append(True)
+            continue
+        if left_dump != ast.dump(right):
             holds.append(False)
             continue
         if isinstance(op, _ALWAYS_FALSE):
@@ -586,16 +631,21 @@ def _constant_value(expr: ast.expr) -> object:
         return _UNKNOWN
 
 
-def _truth(expr: ast.expr) -> Optional[bool]:
-    """Known truth from bounded literal folding, a comparison of an operand with
-    itself, or boolean structure over those, else None."""
+def _truth(
+    expr: ast.expr, scope: "_Scope", bindings: "_BindingIndex", *, new_rules: bool
+) -> Optional[bool]:
+    """Truth of recognised bounded expressions, else None."""
     constant = _constant_value(expr)
     if constant is not _UNKNOWN:
         return bool(constant)
     if isinstance(expr, ast.Constant):
         return bool(expr.value)
+    if new_rules and isinstance(expr, ast.NamedExpr):
+        return _truth(expr.value, scope, bindings, new_rules=new_rules)
+    if new_rules and isinstance(expr, ast.Call):
+        return _quantifier_truth(expr, scope, bindings)
     if isinstance(expr, ast.Compare):
-        return _self_comparison(expr)
+        return _self_comparison(expr, new_rules=new_rules)
     if isinstance(expr, (ast.Tuple, ast.List, ast.Set)):
         if any(isinstance(item, ast.Starred) for item in expr.elts):
             return (
@@ -611,10 +661,32 @@ def _truth(expr: ast.expr) -> Optional[bool]:
             else (None if expr.keys else False)
         )
     if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.Not):
-        value = _truth(expr.operand)
+        value = _truth(expr.operand, scope, bindings, new_rules=new_rules)
         return not value if value is not None else None
     if isinstance(expr, ast.BoolOp):
-        values = [_truth(value) for value in expr.values]
+        values = [
+            _truth(value, scope, bindings, new_rules=new_rules) for value in expr.values
+        ]
+        # A call or assignment between the pair can change the repeated value.
+        if new_rules and not any(
+            isinstance(
+                node, (ast.Call, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
+            )
+            for node in ast.walk(expr)
+        ):
+            positive: Set[str] = set()
+            negative: Set[str] = set()
+            for term in expr.values:
+                negated = isinstance(term, ast.UnaryOp) and isinstance(term.op, ast.Not)
+                operand = (
+                    term.operand if negated and isinstance(term, ast.UnaryOp) else term
+                )
+                # Only a bare name promises the same value across the pair;
+                # equal syntax can dispatch properties or overloaded operators.
+                if isinstance(operand, ast.Name):
+                    (negative if negated else positive).add(operand.id)
+            if positive & negative:
+                return isinstance(expr.op, ast.Or)
         if isinstance(expr.op, ast.Or):
             return (
                 True
@@ -627,6 +699,51 @@ def _truth(expr: ast.expr) -> Optional[bool]:
             else (True if all(v is True for v in values) else None)
         )
     return None
+
+
+def _quantifier_truth(
+    call: ast.Call, scope: "_Scope", bindings: "_BindingIndex"
+) -> Optional[bool]:
+    """Recognise empty quantifiers and always-true synchronous comprehensions."""
+    if (
+        not isinstance(call.func, ast.Name)
+        or call.func.id not in ("all", "any")
+        or scope.binds(call.func.id)
+        or call.func.id in bindings.scope.bindings
+        or "*" in bindings.scope.bindings
+        or len(call.args) != 1
+        or call.keywords
+    ):
+        return None
+    argument = call.args[0]
+    literal = _constant_value(argument)
+    if isinstance(literal, (tuple, list, set, dict, str, bytes)) and not literal:
+        return call.func.id == "all"
+    if not isinstance(argument, (ast.GeneratorExp, ast.ListComp, ast.SetComp)):
+        return None
+    if any(generator.is_async for generator in argument.generators):
+        return None
+    if isinstance(argument, ast.GeneratorExp) and _Execution._async_generator(argument):
+        return None
+    inner = bindings.scopes[argument]
+    if _truth(argument.elt, inner, bindings, new_rules=True) is not True:
+        return None
+    # all holds even if filters remove every row; any requires a surviving row.
+    if call.func.id == "all":
+        return True
+    for generator in argument.generators:
+        iterable = _constant_value(generator.iter)
+        if (
+            not isinstance(iterable, (tuple, list, set, dict, str, bytes))
+            or not iterable
+        ):
+            return None
+        if any(
+            _truth(condition, inner, bindings, new_rules=True) is not True
+            for condition in generator.ifs
+        ):
+            return None
+    return True
 
 
 def _is_expectation(
@@ -924,6 +1041,7 @@ class _Execution:
         # only suspension in the generator's own body makes it async.
         pending: List[ast.AST] = [value.elt]
         for index, generator in enumerate(value.generators):
+            pending.append(generator.target)
             if index:
                 pending.append(generator.iter)
             pending.extend(generator.ifs)
@@ -1077,7 +1195,7 @@ def _read(
     entered = {node.context_expr for node in nodes if isinstance(node, ast.withitem)}
     for node in nodes:
         if isinstance(node, ast.Assert):
-            if _is_tautology(node.test):
+            if _is_tautology(node.test, nodes[node], bindings):
                 tautology.append(node.lineno)
             else:
                 real += 1
@@ -1091,7 +1209,9 @@ def _read(
                     ):
                         continue
                 expression = _unittest_expression(node)
-                if expression is not None and _is_tautology(expression):
+                if expression is not None and _is_tautology(
+                    expression, nodes[node], bindings
+                ):
                     tautology.append(node.lineno)
                 else:
                     real += 1

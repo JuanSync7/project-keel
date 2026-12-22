@@ -1217,11 +1217,46 @@ the letters A to Z are taken; `make test` runs them.
   Boolean operations and `not` fold over that truth as they fold over constants,
   so `x == x and y == y` and `(x == x) or flag` are tautologies, and
   `flag and x == x`, `x != x` and `not (x != x)` stay real checks.
-  Membership (`in`) is not reflexive.
+  A walrus has its value expression's truth: `(y := True)` is vacuous and
+  `(y := f())` stays undecided.
+  Over an empty literal iterable, an unshadowed builtin `all` is true and
+  `any` is false.
+  Over a synchronous generator, list or set comprehension with an always-true
+  element, `all` is true even with filters that can remove every row.
+  For the same comprehension, an unshadowed builtin `any` is true only when
+  every iterable folds to a non-empty literal iterable and every filter is
+  known true; an unknown or false filter leaves it undecided.
+  Each quantifier must be a bare call with one positional argument and no
+  keywords; a lexical or module binding, including a wildcard import, rejects
+  builtin recognition independently of the generator-consumer setting.
+  `all(x for x in rows)` stays a real check.
+  A generator with an `await` in its element, targets, filters or later iterables is
+  async and stays undecided, even without an `async for` clause; an `await`
+  in its first iterable alone does not make the generator async.
+  Membership (`in`) is not reflexive, but `x in [x]`, `x in (x,)` and
+  `x in {x}` are true because membership tests identity before equality,
+  including for NaN; `x not in [x]` is false.
+  The operand and matching display item must be the same bare name, with no
+  starred element, and neither operand may contain a call, walrus or suspension.
+  Arithmetic, attribute and subscript expressions can produce different objects
+  on each evaluation, so matching syntax does not decide their membership.
+  `x or not x` and `not x or x` are true for a value whose truth stays stable;
+  `x and not x` is false.
+  The same bare-name complement pair decides a longer `or` or `and` expression.
+  Matching arithmetic, attribute or subscript expressions stay undecided by
+  this rule because repeated evaluation can produce different values.
+  A call, walrus or suspension anywhere in that boolean expression prevents
+  complement recognition because it may change the repeated value.
+  The additional walrus, quantifier, membership and complement rules accept at
+  most 4096 AST nodes and depth 64, with the root at depth zero.
+  An over-bound expression still receives the literal, self-comparison and
+  boolean-structure decisions above; recursion exhaustion in the judge leaves it
+  undecided, and one in the scan that finds the assertions ends the run.
   The judge is a recogniser of the vacuous forms listed above, not a proof that
   an assertion can fail: an expression it cannot decide counts as a real
-  assertion, among them a walrus, `all()` or `any()` over a generator, `x in [x]`
-  and `x or not x`. They are queued, not built.
+  assertion. Unbuilt forms include a conditional expression whose branches
+  are both true, a comprehension whose truth needs tracking target values,
+  and quantifiers over dict comprehensions or async generators.
   An assertion is an `assert`, a `pytest.fail` call, a call of a method named
   `assert_*`, or `assert<Upper...>` / `fail` on a receiver of a
   `unittest.TestCase` subclass (including aliases and local inheritance).
