@@ -595,7 +595,8 @@ def host_kind(hostname, patterns_text, inside_job, *, unreadable=False):
         return "shared", "no own-hosts file"
     try:
         data = json.loads(patterns_text)
-    except ValueError:  # noqa: DROP001 -- the reason value carries the failure to the caller, which prints it
+        config_loader.check_json_depth(data)
+    except (ValueError, RecursionError):  # noqa: DROP001 -- the reason value carries the failure to the caller, which prints it
         return "shared", "own-hosts file is not JSON"
     if not isinstance(data, dict):
         return "shared", "own-hosts file is not a JSON object"
@@ -1007,7 +1008,8 @@ def _durations(path):
         return {}
     try:
         data = json.loads(text)
-    except ValueError:  # noqa: DROP001 -- None when the file is not a JSON object, as documented; the caller refuses it
+        config_loader.check_json_depth(data)
+    except (ValueError, RecursionError):  # noqa: DROP001 -- None when the file is not a JSON object, as documented; the caller refuses it
         return None
     return data if isinstance(data, dict) else None
 

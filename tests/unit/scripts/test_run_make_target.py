@@ -2328,6 +2328,20 @@ def test_probe_uses_the_shared_supervisor_with_bounded_output(proj, supervised_p
     assert events[-2:] == ["finish", "released"]
 
 
+@pytest.mark.parametrize("depth", [101, 10000])
+def test_probe_refuses_deep_json(proj, supervised_probe, depth):
+    _session, reader, _events = supervised_probe
+    reader.finish = lambda wait: ("[" * depth + "0" + "]" * depth).encode()
+    with pytest.raises(ValueError, match="did not report a version and an executable"):
+        rmt._probe_python("/candidate", str(proj))
+
+
+def test_probe_uses_shared_json_depth_bound(proj, supervised_probe, monkeypatch):
+    monkeypatch.setattr(rmt.config_loader, "JSON_MAX_DEPTH", 1)
+    with pytest.raises(ValueError, match="did not report a version and an executable"):
+        rmt._probe_python("/candidate", str(proj), grace=1)
+
+
 def test_probe_interrupt_ends_the_session_and_releases_output(proj, supervised_probe):
     session, _reader, events = supervised_probe
 

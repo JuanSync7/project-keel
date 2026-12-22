@@ -80,8 +80,10 @@ def _load_corpus(path: str) -> tuple:
     escaped as a traceback from `make verify` when only ValueError was caught."""
     try:
         with open(path, encoding="utf-8-sig") as fh:
-            return json.load(fh), ""
-    except (OSError, ValueError) as exc:
+            corpus = json.load(fh)
+            config_loader.check_json_depth(corpus)
+            return corpus, ""
+    except (OSError, ValueError, RecursionError) as exc:
         return None, str(exc)
 
 

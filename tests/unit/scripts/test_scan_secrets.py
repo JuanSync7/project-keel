@@ -648,3 +648,42 @@ def test_a_record_that_is_a_link_to_a_file_of_the_project_is_refused_not_written
     with pytest.raises(scan_secrets.git_tree.PathEscape):
         project.record()
     assert kept.read_bytes() == b"a file of the project that a link names"
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_scanner_record_json_depth_boundary(tmp_path, extra):
+    program = tmp_path / "scanner"
+    program.write_bytes(b"fixture")
+    program.chmod(0o700)
+    cfg = {"record_file": "record.json", "name": "probe", "rev": "v1"}
+    data = dict(cfg, path=str(program), sha256=scan_secrets.sha256(str(program)))
+    pad = 0
+    for _ in range(config_loader.JSON_MAX_DEPTH - 1 + extra):
+        pad = [pad]
+    data["pad"] = pad
+    (tmp_path / "record.json").write_text(json.dumps(data))
+    assert scan_secrets._recorded(str(tmp_path), cfg) == (
+        (
+            None,
+            "the scanner record record.json cannot be read (JSON nesting exceeds keel's limit)",
+        )
+        if extra
+        else (str(program), None)
+    )
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_scanner_findings_json_depth_boundary(extra):
+    item = {field: kind() for field, kind in scan_secrets._FINDING_FIELDS}
+    pad = 0
+    for _ in range(config_loader.JSON_MAX_DEPTH - 2 + extra):
+        pad = [pad]
+    item["pad"] = pad
+    findings, reason = scan_secrets._verdict(_LEAK, json.dumps([item]), _LEAK)
+    if extra:
+        assert (findings, reason) == (
+            [],
+            "wrote a report that is not a JSON list of findings",
+        )
+    else:
+        assert (findings, reason) == ([item], None)

@@ -828,7 +828,8 @@ def _declares_dependencies(app_dir):
     try:
         with open(path, encoding="utf-8") as handle:
             manifest = json.load(handle)
-    except (OSError, ValueError) as exc:
+            config_loader.check_json_depth(manifest)
+    except (OSError, ValueError, RecursionError) as exc:
         raise _Unusable(
             "the app's package.json cannot be read as JSON (%s)" % exc,
             path,
@@ -913,7 +914,8 @@ def _report_of(name, app_dir, saved, root, settings, run_audit):
             )
     try:
         doc = json.loads(text)
-    except ValueError as exc:
+        config_loader.check_json_depth(doc)
+    except (ValueError, RecursionError) as exc:
         why = "the audit report is not JSON (%s)" % exc
         if status is not None:
             why += "; npm's last stderr line: %s" % _shown(_last_line(err), limit)

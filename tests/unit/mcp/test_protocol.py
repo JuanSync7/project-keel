@@ -211,3 +211,35 @@ def test_run_stdio_server_caps_memory_then_serves_under_an_owner(
     assert caps == [256]
     assert served == [(server, "MCP server probe")]
     assert "memory cap: seen" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_protocol_json_depth_boundary(server, extra):
+    from scripts import config_loader
+
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    text = (
+        '{"jsonrpc":"2.0","id":9,"method":"tools/list","pad":'
+        + "[" * (depth - 1)
+        + "0"
+        + "]" * (depth - 1)
+        + "}"
+    )
+    out = io.StringIO()
+    p.serve_stdio(
+        server, stdin=io.StringIO(text + "\n" + _list_request(10) + "\n"), stdout=out
+    )
+    replies = [json.loads(line) for line in out.getvalue().splitlines()]
+    if extra:
+        assert replies[0] == {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {
+                "code": -32700,
+                "message": "parse error: JSON nesting exceeds keel's limit",
+            },
+        }
+    else:
+        assert replies[0]["id"] == 9
+        assert "tools" in replies[0]["result"]
+    assert replies[1]["id"] == 10

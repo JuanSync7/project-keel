@@ -1666,3 +1666,39 @@ def test_journal_depth_boundary(tmp_path, monkeypatch, extra):
         )
     else:
         assert ar._validated(path, str(tmp_path))["targets"] == data["targets"]
+
+
+@pytest.mark.parametrize("extra", [0, 1, 10000])
+def test_edit_spec_json_depth_boundary(tmp_path, monkeypatch, capsys, extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    text = '{"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    path = tmp_path / "spec.json"
+    path.write_text(text)
+    if extra:
+        with pytest.raises(ar.RefactorError) as caught:
+            ar._load_spec(str(path))
+        assert str(caught.value) == "spec JSON is nested too deeply"
+        monkeypatch.setattr(ar, "_journal_path", lambda root: tmp_path / "journal.json")
+        assert (
+            ar.main(["--root", str(tmp_path), "--spec", str(path), "--json"])
+            == ExitCode.USAGE
+        )
+        output = capsys.readouterr()
+        refusal = json.loads(output.out)
+        assert refusal["error"] == "spec JSON is nested too deeply"
+        assert refusal["recovered"] == []
+        assert (
+            output.err
+            == "apply_refactor: the edit spec was refused after startup recovery: spec JSON is nested too deeply; correct the spec and run it again\n"
+        )
+    else:
+        assert ar._load_spec(str(path)) == json.loads(text)
+
+
+def test_main_does_not_mislabel_internal_recursion(tmp_path, monkeypatch):
+    def run(*args, **kwargs):
+        raise RecursionError("internal recursion")
+
+    monkeypatch.setattr(ar, "_run", run)
+    with pytest.raises(RecursionError, match="internal recursion"):
+        ar.main(["--root", str(tmp_path), "--json"])
