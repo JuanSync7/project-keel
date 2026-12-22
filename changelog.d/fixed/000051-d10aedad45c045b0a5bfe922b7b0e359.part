@@ -1,2 +1,2 @@
 - Each eval report records the model adapter's declared spend basis (`billed`, `notional` or `unknown`, from config/project.json `evals.spend_basis`) beside the number of calls, and no spend or token amount, because none is measured. The report format is version 2.
-- An eval run that refuses its report folder says that a report already there comes from an earlier run.
+  An eval run that refuses its report folder says that a report already there comes from an earlier run.

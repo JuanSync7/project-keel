@@ -194,6 +194,7 @@ import argparse
 import ast
 import collections
 import fnmatch
+import importlib.machinery
 import importlib.util
 import io
 import json
@@ -1221,10 +1222,15 @@ def check_B():
     declared = _declared_toplevel()
     _PROJECT_CHECKS = None
     for d in TAXONOMY:
-        if os.path.isdir(os.path.join(ROOT, d)):
+        if os.path.isdir(os.path.join(ROOT, d)) and not os.path.islink(
+            os.path.join(ROOT, d)
+        ):
             _require_labels(d)
     # Agent and shared-tool labels do not depend on manifest declarations.
-    for name in _subdirs("agents"):
+    agent_dirs = (
+        [] if os.path.islink(os.path.join(ROOT, "agents")) else _subdirs("agents")
+    )
+    for name in agent_dirs:
         if not name.startswith("."):
             _require_labels(
                 os.path.join("agents", name),
@@ -1246,7 +1252,7 @@ def check_B():
         full = os.path.join(ROOT, name)
         if name.startswith(".") or name in IGNORE_DIRS or not os.path.isdir(full):
             continue  # hidden (section 5), tool dirs, files and dangling links
-        if name in TAXONOMY or name in declared:
+        if name in declared or (name in TAXONOMY and not os.path.islink(full)):
             continue
         # An undeclared symlinked directory WARNs; it is never an ERROR and never
         # silent. walk() is os.walk with followlinks=False, so no check (A, C, D,
@@ -1263,11 +1269,16 @@ def check_B():
         # repository, and a real directory beside a link to it still errors.
         # The cost: a tracked link to an in-repo directory also only warns.
         if os.path.islink(full):
+            advice = (
+                "or replace it with a labelled directory (CONVENTIONS section 2)"
+                if name in TAXONOMY
+                else "or replace it with a labelled directory declared in "
+                "config/project.json structure.extra_toplevel (CONVENTIONS section 2)"
+            )
             warn(
-                "%s/: symlinked directory outside the taxonomy; no check reads "
-                "through a link, so its contents are ungated -- remove it, or "
-                "declare it in config/project.json structure.extra_toplevel "
-                "(CONVENTIONS section 2)" % name
+                "%s/: symlinked directory; no check reads "
+                "through a link, so its contents are ungated -- remove the link "
+                "%s" % (name, advice)
             )
             continue
         err(
@@ -1813,7 +1824,7 @@ def check_F():
                 if policy is None:
                     continue  # the owner file's own error stands for every spec
                 required, kind, effects = policy
-                if fm.get("kind") != kind:
+                if fm.get("kind") and fm["kind"] != kind:
                     err("%s: tool spec must have kind '%s'" % (rel(full), kind))
                 for key in required:
                     if not fm.get(key):
@@ -4148,6 +4159,8 @@ def _twin_parity_findings(files, declared, *, unreadable=()):
             % (_shown(twin), _shown(plain), ln.strip())
             for ln in stale[:5]
         )
+        if len(stale) > 5:
+            out.append("%s: and %d more stale lines" % (_shown(twin), len(stale) - 5))
     for plain in sorted(declared):
         if (
             str(plain).startswith("_")
@@ -4776,15 +4789,22 @@ def _help_recipe(text):
     return None
 
 
-def _expand_make_vars(pattern, makefiles):
+def _expand_make_vars(pattern, makefiles, preserve=()):
     """Expand plain make variables with recursive and immediate assignment
-    semantics. Unknown, conditional, computed and cyclic references stay unresolved."""
+    semantics. Unknown, conditional, computed and cyclic references stay unresolved.
+    Names in preserve stay references so guard inspection sees the call itself.
+    """
     assigned, immediate, uncertain, overridden = {}, set(), set(), set()
 
     def expand(value, seen=()):
         def replace(match):
             name = match.group(1)
-            if name not in assigned or name in seen or name in uncertain:
+            if (
+                name in preserve
+                or name not in assigned
+                or name in seen
+                or name in uncertain
+            ):
                 return match.group(0)
             if name in immediate:
                 return assigned[name]
@@ -8383,21 +8403,18 @@ def _pytest_selection(command):
 
 
 def pytest_selections(makefiles):
-    """{target: `-m` expression or None} for every rule over [(relpath, text)]
-    whose recipe runs pytest; None means the whole suite. The first pytest line
-    of a recipe is its selection. Read from the recipes, so a project's own
-    tier is found without a list of tier names."""
+    """{target: tuple of `-m` expressions or None} for every pytest recipe.
+
+    Read every command of every rule; None means the whole suite.
+    """
     out = {}
     for _, text in makefiles:
         for rule in make_target_rules(text):
-            if rule.target in out:
-                continue
             for command in rule.recipe:
                 runs, marker = _pytest_selection(command)
                 if runs:
-                    out[rule.target] = marker
-                    break
-    return out
+                    out.setdefault(rule.target, []).append(marker)
+    return {target: tuple(markers) for target, markers in out.items()}
 
 
 def _rule_index(makefiles):
@@ -9017,8 +9034,13 @@ def _unmodelled_errors(relpath, unmodelled):
     return errs
 
 
-def _effect_findings(makefiles, policy):
-    """(errs, warns) for check_W over [(relpath, text)] under one valid policy."""
+def _effect_findings(makefiles, policy, standalone=()):
+    """(errs, warns) for check_W over [(relpath, text)] under one valid policy.
+
+    `standalone` holds the makefiles of the nested invocations. The empty-selection
+    guard sees a marker and never the makefile that selected it, so a declared
+    marker is live when any of them selects it.
+    """
     errs = _closed_make_errors(makefiles, policy.get("pattern_rule_exempt", {}))
     if errs:
         return errs, []
@@ -9143,7 +9165,10 @@ def _effect_findings(makefiles, policy):
             labels is not None
             and not is_write
             and not shaped
-            and any(_GUARD_REF.search(cmd) for cmd in rule.recipe)
+            and any(
+                _GUARD_REF.search(_expand_make_vars(cmd, makefiles, (_GUARD_NAME,)))
+                for cmd in rule.recipe
+            )
         ):
             errs.append(
                 "%s runs $(%s) but is labelled [%s] -- a guarded recipe is a "
@@ -9206,7 +9231,13 @@ def _effect_findings(makefiles, policy):
                 "which is not a [local] target -- drop the stale entry or fix the label"
                 % _shown(key)
             )
-    markers = {m for m in pytest_selections(makefiles).values() if m}
+    markers = {
+        m
+        for group in [makefiles, *standalone]
+        for selections in pytest_selections(group).values()
+        for m in selections
+        if m
+    }
     errs.extend(
         "config/project.json: stale: make_targets.empty_test_selections.%s names "
         "no pytest -m recipe -- no make target selects that marker, so drop the "
@@ -9214,8 +9245,43 @@ def _effect_findings(makefiles, policy):
         for key in sorted(policy["empty_test_selections"])
         if key not in markers
     )
-    errs.extend(_area_findings(makefiles, by_file, policy["area_dir"]))
+    # Areas split the root Makefile; a standalone one is no area of it.
+    if policy["area_dir"] is not _AREAS_NOT_JUDGED:
+        errs.extend(_area_findings(makefiles, by_file, policy["area_dir"]))
     return errs, warns
+
+
+# The `area_dir` of a standalone Makefile's policy. None is a real value of the
+# setting ("areas are off") and still refuses a `##@` heading.
+_AREAS_NOT_JUDGED = object()
+
+
+def _tracked_standalone_makefiles():
+    """Tracked nested Makefiles in governed directories, excluding extensions.
+
+    Tool trees follow the shared walk's exclusions. Extra top-level directories
+    have no template-owned make contract; their project checks own that policy.
+    """
+    candidates = [
+        rel(os.path.join(directory, "Makefile")).replace(os.sep, "/")
+        for directory, _dirs, files in walk(ROOT)
+        if "Makefile" in files
+        and directory != ROOT
+        and rel(directory).split(os.sep)[0] in TAXONOMY
+        and not os.path.islink(os.path.join(directory, "Makefile"))
+    ]
+    try:
+        return sorted(git_tree.tracked(ROOT, candidates))
+    except git_tree.NoGitError:
+        warn(
+            "check_W: standalone Makefiles were not judged because git is "
+            "unavailable or this directory is not a git repository -- install "
+            "git and initialise the repository to judge tracked Makefiles"
+        )
+        return []
+    except (git_tree.GitFailedError, child_env.ChildEnvError) as exc:
+        err("check_W: tracked standalone Makefiles unverified -- %s" % exc)
+        return []
 
 
 def check_W():
@@ -9233,7 +9299,9 @@ def check_W():
     areas on) an area makefile breaks its header, prefix or include. WARN where
     a recursion or an unlabelled recipe hides an effect. Silent without a
     Makefile; include problems are check_P's to report."""
-    if not os.path.isfile(os.path.join(ROOT, "Makefile")):
+    standalone = _tracked_standalone_makefiles()
+    has_root = os.path.isfile(os.path.join(ROOT, "Makefile"))
+    if not has_root and not standalone:
         return
     manifest = _read_json_config("config/project.json")
     if manifest is _REFUSED:
@@ -9258,11 +9326,89 @@ def check_W():
             m + " -- check_W cannot see whether that makefile assigns WRITE_GUARD"
         ),
     )
-    errs, warns_ = _effect_findings(makefiles, policy)
-    for m in errs:
-        err(m)
-    for m in warns_:
-        warn(m)
+    included = {path for path, _text in makefiles}
+    groups = []
+    for path in standalone:
+        if path in included:
+            continue
+        base = posixpath.dirname(path)
+        group = walk_makefiles(
+            os.path.join(ROOT, base),
+            lambda m, base=base: warn(base + "/" + m),
+            lambda m, base=base: err(base + "/" + m),
+            lambda m, base=base: err(base + "/" + m),
+        )
+        groups.append((path, base, [(base + "/" + n, text) for n, text in group]))
+    judged = {"write_shape_exempt": set(), "pattern_rule_exempt": set()}
+    if has_root:
+        root_policy = dict(policy)
+        root_policy["write_shape_exempt"] = {
+            name: value
+            for name, value in policy["write_shape_exempt"].items()
+            if ":" not in name
+        }
+        root_policy["pattern_rule_exempt"] = {
+            name: value
+            for name, value in policy.get("pattern_rule_exempt", {}).items()
+            if name.rsplit(":", 1)[0] in included
+        }
+        for key, names in judged.items():
+            names.update(root_policy[key])
+        errs, warns_ = _effect_findings(
+            makefiles, root_policy, [group for _path, _base, group in groups]
+        )
+        for m in errs:
+            err(m)
+        for m in warns_:
+            warn(m)
+    for path, base, group in groups:
+        prefix = path + ":"
+        paths = {name for name, _text in group}
+        local_policy = dict(policy)
+        local_policy["area_dir"] = _AREAS_NOT_JUDGED
+        # The effect sweep runs root targets only and the empty-selection guard
+        # reads markers only, so these entries are judged with the root Makefile.
+        local_policy["effect_proof_skip"] = {}
+        local_policy["effect_proof_timeouts"] = {}
+        local_policy["empty_test_selections"] = {}
+        # A standalone invocation has its own target namespace, so a bare
+        # exemption must never exempt a same-named nested target.
+        local_policy["write_shape_exempt"] = {
+            name[len(prefix) :]: value
+            for name, value in policy["write_shape_exempt"].items()
+            if name.startswith(prefix)
+        }
+        judged["write_shape_exempt"].update(
+            prefix + name for name in local_policy["write_shape_exempt"]
+        )
+        local_policy["pattern_rule_exempt"] = {
+            name: value
+            for name, value in policy.get("pattern_rule_exempt", {}).items()
+            if name.rsplit(":", 1)[0] in paths
+        }
+        judged["pattern_rule_exempt"].update(local_policy["pattern_rule_exempt"])
+        nested_errs, nested_warns = _effect_findings(group, local_policy)
+        for message in nested_errs:
+            if "make_targets.write_shape_exempt names" in message:
+                message = message.replace("names `", "names `" + prefix, 1)
+            err(message if message.startswith(base + "/") else path + ": " + message)
+        for message in nested_warns:
+            warn(message if message.startswith(base + "/") else path + ": " + message)
+    for key in sorted(judged):
+        for name in sorted(policy.get(key, {})):
+            if ":" not in name or name in judged[key]:
+                continue
+            if (
+                not has_root
+                and key == "pattern_rule_exempt"
+                and name.startswith("Makefile:")
+            ):
+                continue
+            err(
+                "config/project.json: make_targets.%s names `%s`, "
+                "which no standalone Makefile defines -- drop the stale entry"
+                % (key, _shown(name))
+            )
 
 
 # --- check_X: a child process gets an allowlisted environment --------------------
@@ -10158,6 +10304,82 @@ def _spawn_roots():
     return roots
 
 
+def _helper_import_findings(source, path, manifest, copy_names):
+    """Reject every project file that can stand in for an imported helper."""
+    mod = _parse_module(source, copy_names)
+    if mod is None:
+        return []
+    calls = [node for node in ast.walk(mod.tree) if mod.is_helper_call(node)]
+    if not calls:
+        return []
+    block = manifest.get("import_layers")
+    roots = (
+        ["", "src/", "scripts/"]
+        if block is None
+        else (block.get("search_roots") if isinstance(block, dict) else None)
+    )
+    if not isinstance(roots, list) or not all(
+        isinstance(root, str) and (not root or root.endswith("/")) for root in roots
+    ):
+        return [
+            "config/project.json: import_layers.search_roots must be a list "
+            "of '' or 'dir/' strings -- restore the import search order"
+        ]
+    findings = []
+    for node in calls:
+        name = mod.dotted(node.func).rsplit(".", 1)[0]
+        parts = name.split(".")
+        expected = "scripts/child_env.py"
+        if name in copy_names:
+            copy_path = manifest["packaged_child_env"]["path"]
+            expected = copy_path + (
+                "/scripts/child_env.py"
+                if name.endswith(".scripts.child_env")
+                else "/__init__.py"
+            )
+        candidates = set()
+        directory = posixpath.dirname(path)
+        for root in roots + [directory + "/" if directory else ""]:
+            for size in range(1, len(parts) + 1):
+                prefix = "/".join(parts[:size])
+                suffixes = [prefix + "/__init__.py"] + [
+                    prefix + suffix for suffix in importlib.machinery.all_suffixes()
+                ]
+                for suffix in suffixes:
+                    candidate = posixpath.normpath(root + suffix)
+                    if os.path.isfile(os.path.join(ROOT, candidate)):
+                        candidates.add(candidate)
+        allowed = {expected}
+        parent = posixpath.dirname(expected)
+        while parent:
+            allowed.add(parent + "/__init__.py")
+            parent = posixpath.dirname(parent)
+        # A project without import_layers keeps the historical helper names,
+        # but an actual stand-in in its conventional roots is still refused.
+        standins = sorted(candidates - allowed)
+        if standins:
+            findings.append(
+                "%s:%d: helper import %s can load %s instead of %s -- remove the "
+                "stand-in; every search root and the importing directory must "
+                "be free of alternative helper files"
+                % (
+                    _shown(path),
+                    node.lineno,
+                    _shown(name),
+                    ", ".join(_shown(candidate) for candidate in standins),
+                    _shown(expected),
+                )
+            )
+        elif expected not in candidates and block is not None:
+            findings.append(
+                "%s:%d: helper import %s is not reachable through the configured "
+                "roots -- edit config/project.json import_layers.search_roots "
+                "to make %s loadable"
+                % (_shown(path), node.lineno, _shown(name), _shown(expected))
+            )
+    return findings
+
+
 def check_X():
     """ERROR when a module at the top level or under a spawn root
     (`_spawn_roots`: every code home but tests/) starts a process
@@ -10214,6 +10436,12 @@ def check_X():
     for path in sorted(modules):
         spawns = spawns or bool(spawn_sites(modules[path], names))
         findings.extend(spawn_findings(modules[path], path, names))
+        if isinstance(manifest, dict):
+            for message in _helper_import_findings(
+                modules[path], path, manifest, names
+            ):
+                if message not in findings:
+                    findings.append(message)
     # check_O walks CODE_ROOTS for the shell header and reports that walk's
     # faults; this walk also reaches every spawn root, so a fault only it meets
     # is reported here, once.

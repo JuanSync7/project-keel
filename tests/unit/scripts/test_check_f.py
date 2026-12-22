@@ -730,3 +730,17 @@ def test_a_command_that_only_mentions_the_script_is_an_error(
     assert "tool_command" in errs[0] and "scripts/x.py" in errs[0], errs
     assert "agents/tools/x.tool.md" in errs[0], errs
     assert "accepted" in errs[0] and "python3 -m" in errs[0], errs
+
+
+@pytest.mark.parametrize("replacement", ["", "kind:\n"])
+def test_a_missing_tool_kind_is_reported_once(_spec_tree, monkeypatch, replacement):
+    original = _spec_text
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_spec_text",
+        lambda effect, extra="": original(effect, extra).replace(
+            "kind: tool\n", replacement
+        ),
+    )
+    errs = _spec_tree("read-only")
+    assert errs == ["agents/tools/x.tool.md: tool spec missing 'kind'"]

@@ -1293,10 +1293,10 @@ def test_the_pytest_selections_are_read_from_the_recipes_not_a_list():
     )
     assert cs.pytest_selections([("Makefile", "")]) == {}
     assert cs.pytest_selections([("Makefile", text)]) == {
-        "test": None,
-        "smoke": "smoke",
-        "quoted": "nightly",
-        "compound": "smoke and not slow",
+        "test": (None,),
+        "smoke": ("smoke",),
+        "quoted": ("nightly",),
+        "compound": ("smoke and not slow",),
     }
 
 
@@ -1581,3 +1581,261 @@ def test_the_same_text_in_two_members_is_hidden_in_both_refusals():
     )
     assert len([e for e in errs if _HIDDEN in e]) == 2, errs
     assert not [e for e in errs if "SENTINEL" in e], errs
+
+
+def test_a_second_pytest_line_keeps_its_empty_selection_declaration_live(repo):
+    errs, _ = _run(
+        repo,
+        "both: ## [local] Tests\n\t$(PY) -m pytest -m unit\n"
+        "\t$(PY) -m pytest -m integration\n",
+        _policy(empty_test_selections={"integration": "not built yet"}),
+    )
+    assert errs == []
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "ZZ = $(WRITE_GUARD)",
+        "ZZ := $(WRITE_GUARD)",
+        "ZZ = $(INNER)\nINNER = ${WRITE_GUARD}",
+    ],
+)
+def test_a_read_recipe_cannot_hide_the_guard_in_a_variable(repo, assignment):
+    errs, _ = _run(repo, assignment + "\nprobe: ## [read] Probe\n\t$(ZZ)\n")
+    assert len(errs) == 1 and "guarded recipe" in errs[0], errs
+
+
+def test_a_tracked_standalone_makefile_gets_effect_labels(repo, monkeypatch):
+    _write(repo, "ok: ## [local] OK\n\ttrue\n")
+    nested = repo / "api" / "grpc" / "Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("gen: ## Generate\n\ttrue\n", encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    assert any("api/grpc/Makefile:1" in e and "effect label" in e for e in cs.errors), (
+        cs.errors
+    )
+
+
+@pytest.mark.parametrize(
+    "directory, tracked, declared",
+    [
+        ("api/grpc", True, False),
+        ("api/grpc", False, False),
+        ("node_modules/tool", True, False),
+        ("extension", True, True),
+    ],
+)
+def test_standalone_scope_preserves_tool_and_extension_boundaries(
+    repo, monkeypatch, directory, tracked, declared
+):
+    manifest = {"make_targets": _policy()}
+    if declared:
+        manifest["structure"] = {"extra_toplevel": ["extension"]}
+    _write(repo, "ok: ## [local] OK\n\ttrue\n", manifest=manifest)
+    nested = repo / directory / "Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("ok: ## Missing label\n\ttrue\n", encoding="utf-8")
+    path = directory + "/Makefile"
+    monkeypatch.setattr(
+        cs.git_tree,
+        "tracked",
+        lambda root, paths: {p for p in paths if tracked and p == path},
+    )
+    cs.check_W()
+    if directory == "api/grpc" and tracked:
+        assert len(cs.errors) == 1 and path in cs.errors[0], cs.errors
+    else:
+        assert cs.errors == []
+
+
+def test_guard_alias_is_seen_even_when_guard_has_a_definition(repo):
+    errs, _ = _run(
+        repo, _GUARD + "ZZ = $(WRITE_GUARD)\nprobe: ## [read] Probe\n\t$(ZZ)\n"
+    )
+    assert len(errs) == 1 and "guarded recipe" in errs[0], errs
+
+
+def test_no_git_warns_that_standalone_makefiles_were_not_judged(repo, monkeypatch):
+    _write(repo, "ok: ## [local] OK\n")
+
+    def unavailable(*args):
+        raise cs.git_tree.NoGitError("unavailable")
+
+    monkeypatch.setattr(cs.git_tree, "tracked", unavailable)
+    cs.check_W()
+    assert cs.errors == []
+    assert any("standalone Makefiles" in w and "git" in w for w in cs.warnings)
+
+
+@pytest.mark.parametrize(
+    "exempt",
+    [{"x-publish": "root only"}, {"api/grpc/Makefile:x-publish": "nested only"}],
+)
+def test_write_exemptions_belong_to_one_makefile(repo, monkeypatch, exempt):
+    _write(
+        repo,
+        "x-publish: ## [read] Read\n",
+        _policy(write_shapes=["-publish"], write_shape_exempt=exempt),
+    )
+    nested = repo / "api/grpc/Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("x-publish: ## [read] Read\n", encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    assert len(cs.errors) == 1, cs.errors
+    assert "named like a write" in cs.errors[0]
+    assert cs.errors[0].startswith(
+        "api/grpc/Makefile:" if "x-publish" in exempt else "Makefile:"
+    ), cs.errors
+
+
+@pytest.mark.parametrize(
+    "key", ["api/grpc/Makefile:gone-publish", "api/absent/Makefile:x-publish"]
+)
+def test_stale_nested_exemption_names_its_qualified_key(repo, monkeypatch, key):
+    _write(
+        repo,
+        "ok: ## [local] OK\n",
+        _policy(write_shapes=["-publish"], write_shape_exempt={key: "reviewed"}),
+    )
+    nested = repo / "api/grpc/Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("ok: ## [local] OK\n", encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    assert len(cs.errors) == 1 and key in cs.errors[0] and "stale" in cs.errors[0], (
+        cs.errors
+    )
+
+
+def test_root_staleness_is_not_judged_without_a_root_makefile(repo, monkeypatch):
+    (repo / "config/project.json").write_text(
+        json.dumps(
+            {
+                "make_targets": _policy(
+                    write_shape_exempt={"x-publish": "root only"},
+                    effect_proof_skip={"root": "root only"},
+                    empty_test_selections={"unit": "root only"},
+                )
+            }
+        ),
+        encoding="utf-8",
+    )
+    nested = repo / "api/grpc/Makefile"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("ok: ## [local] OK\n", encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    assert cs.errors == [], cs.errors
+
+
+def test_standalone_walk_does_not_repeat_manifest_declaration_errors(repo, monkeypatch):
+    _write(
+        repo,
+        "ok: ## [local] OK\n",
+        manifest={"make_targets": _policy(), "structure": {"extra_toplevel": ["api"]}},
+    )
+    monkeypatch.setattr(cs.git_tree, "tracked", lambda root, paths: set())
+    cs.check_B()
+    before = list(cs.errors)
+    cs.check_W()
+    assert cs.errors == before, cs.errors
+
+
+def _nested(repo, monkeypatch, root, nested, policy):
+    """check_W's errors over a root Makefile and a tracked api/grpc one."""
+    _write(repo, root, policy)
+    makefile = repo / "api/grpc/Makefile"
+    makefile.parent.mkdir(parents=True)
+    makefile.write_text(nested, encoding="utf-8")
+    monkeypatch.setattr(
+        cs.git_tree, "tracked", lambda root, paths: {"api/grpc/Makefile"}
+    )
+    cs.check_W()
+    return cs.errors
+
+
+_OK = "ok: ## [local] OK\n"
+_PATTERN = "%.o: %.c\n\tcc\n"
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_pattern_exemption_belongs_to_its_makefile(repo, monkeypatch, nested):
+    name = ("api/grpc/Makefile" if nested else "Makefile") + ":%.o"
+    bodies = (_OK, _PATTERN) if nested else (_PATTERN, _OK)
+    policy = _policy(pattern_rule_exempt={name: {"reason": "reviewed", "count": 1}})
+    assert _nested(repo, monkeypatch, *bodies, policy) == []
+
+
+@pytest.mark.parametrize("nested", [False, True])
+@pytest.mark.parametrize(
+    "key, value", [("effect_proof_skip", "reviewed"), ("effect_proof_timeouts", 5)]
+)
+def test_sweep_entries_name_root_targets_only(repo, monkeypatch, key, value, nested):
+    """The effect sweep runs root targets, so a nested key would excuse nothing."""
+    target = "t: ## [local] T\n"
+    name = "api/grpc/Makefile:t" if nested else "t"
+    bodies = (_OK, target) if nested else (target, _OK)
+    errs = _nested(repo, monkeypatch, *bodies, _policy(**{key: {name: value}}))
+    if nested:
+        assert len(errs) == 1 and key in errs[0] and name in errs[0], errs
+    else:
+        assert errs == []
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_an_empty_marker_is_live_wherever_a_makefile_selects_it(
+    repo, monkeypatch, nested
+):
+    """tests/selection_guard.py looks the bare marker up, whoever ran pytest."""
+    tier = "t: ## [read] T\n\t$(PY) -m pytest -m smoke\n"
+    bodies = (_OK, tier) if nested else (tier, _OK)
+    policy = _policy(empty_test_selections={"smoke": "no surface yet"})
+    assert _nested(repo, monkeypatch, *bodies, policy) == []
+
+
+def test_a_standalone_makefile_is_no_area(repo, monkeypatch):
+    (repo / "mk").mkdir()
+    body = "##@ Codegen\n" + _OK
+    assert _nested(repo, monkeypatch, _OK, body, _policy(area_dir="mk")) == []
+
+
+@pytest.mark.parametrize("missing_file", [False, True])
+@pytest.mark.parametrize(
+    "key",
+    [
+        "pattern_rule_exempt",
+        "effect_proof_timeouts",
+        "effect_proof_skip",
+        "empty_test_selections",
+    ],
+)
+def test_stale_nested_policy_is_reported_once(repo, monkeypatch, missing_file, key):
+    path = "api/grpc/Makefile"
+    owner = "api/absent/Makefile" if missing_file else path
+    name = owner + (":%.o" if key == "pattern_rule_exempt" else ":gone")
+    entry = (
+        {"reason": "reviewed", "count": 1}
+        if key == "pattern_rule_exempt"
+        else (5 if key == "effect_proof_timeouts" else "reviewed")
+    )
+    _write(repo, "ok: ## [local] OK\n", _policy(**{key: {name: entry}}))
+    makefile = repo / path
+    makefile.parent.mkdir(parents=True)
+    makefile.write_text("ok: ## [local] OK\n", encoding="utf-8")
+    monkeypatch.setattr(cs.git_tree, "tracked", lambda root, paths: {path})
+    cs.check_W()
+    assert len(cs.errors) == 1 and name in cs.errors[0], cs.errors
+    # A qualified marker is refused as no marker; the rest are stale entries.
+    refusal = "bare pytest" if key == "empty_test_selections" else "stale"
+    assert refusal in cs.errors[0], cs.errors

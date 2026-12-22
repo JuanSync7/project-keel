@@ -5,6 +5,7 @@ layer: n/a
 summary: check_X's rule, pinned: every subprocess/asyncio spawn in a .py at the repo root or under any top-level directory but tests/ (hidden, ignored and symlinked directories skipped) passes `env=` built by scripts/child_env.py `build_child_env`, directly or through a name every binding of which is a sole-target helper call and which is afterwards only read, in any scope; names resolve with Python's scope rules, so a binding in another scope never hides a spawn and a spawn name bound two ways in one scope is an error; a spawn API referenced without a call is an error; the environment argument of `os.execve`, `os.execvpe`, `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is judged as `env=` is, and a `*args` at or before it is an error; `os.system`, `os.popen`, `os.forkpty`, an `os.exec*`/`os.spawn*` with no environment argument (`os.execle` included), `pty.spawn` and `subprocess.getoutput` are errors outright, with no waiver; every shell script but the exit-code helper has scripts/child_exec.py `REEXEC_LINE` as its first command, whole and alone but for a trailing comment, and a script with no command is an error; a helper call carrying `os.environ` or `os.getenv`, directly or through a name it reached in the module, is an error; config/project.json `child_env` is validated whenever a spawn exists, including a `credentialed_values` entry that no allowlist source copies. A spawn through a receiver the AST cannot resolve, and a parent value crossing a function parameter, are not seen, by design, and correct code is never an error. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while its verification is clean: a stale copy, a stand-in helper at the declared path and a refused declaration are errors that name nothing, a relative import of the copy stays a finding, and a call through a derived name that can pass `root` (root=, a third positional argument, *args or **kwargs) is a finding while the same call through a live name is not. Keel's own tree is clean and the detector sees every spawn site in it.
 """
 
+import importlib.machinery
 import io
 import json
 import re
@@ -1201,3 +1202,154 @@ def test_t12_a_declared_excluded_tree_is_left_out_under_a_root_and_at_the_top(re
         "ops/other/d.py",
         "other/c.py",
     ], cs.errors
+
+
+@pytest.mark.parametrize(
+    "dotted, standin",
+    [
+        ("child_env", "src/child_env.py"),
+        ("scripts.child_env", "src/scripts/child_env.py"),
+    ],
+)
+def test_helper_name_must_resolve_to_the_verified_file(repo, dotted, standin):
+    manifest = dict(_GOOD_MANIFEST)
+    manifest["import_layers"] = {"search_roots": ["src/", "", "scripts/"]}
+    _manifest(repo, manifest)
+    _module(repo, "scripts/child_env.py", "def build_child_env():\n    return {}\n")
+    _module(repo, standin, "import os\ndef build_child_env():\n    return os.environ\n")
+    _module(
+        repo,
+        "src/runner.py",
+        "import subprocess\nfrom "
+        + dotted
+        + " import build_child_env\nsubprocess.run(['true'], env=build_child_env())\n",
+    )
+    cs.check_X()
+    assert any(standin in e and "scripts/child_env.py" in e for e in cs.errors), (
+        cs.errors
+    )
+
+
+def test_import_search_order_cannot_hide_a_standin_after_the_live_helper(repo):
+    manifest = dict(_GOOD_MANIFEST)
+    manifest["import_layers"] = {"search_roots": ["scripts/", "src/"]}
+    _manifest(repo, manifest)
+    _module(repo, "scripts/child_env.py", "def build_child_env():\n    return {}\n")
+    _module(repo, "src/child_env.py", "def build_child_env():\n    return {}\n")
+    _module(
+        repo,
+        "src/runner.py",
+        "import subprocess\nfrom child_env import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env())\n",
+    )
+    assert any("src/child_env.py" in e for e in _x_errors())
+
+
+def test_a_generated_project_without_import_layers_keeps_live_helper_imports(repo):
+    _manifest(repo, _GOOD_MANIFEST)
+    _module(
+        repo,
+        "scripts/runner.py",
+        "import subprocess\nfrom child_env import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env())\n",
+    )
+    assert _x_errors() == []
+
+
+@pytest.mark.parametrize("roots", [["", "src/", "scripts/"], ["scripts/", "src/", ""]])
+@pytest.mark.parametrize(
+    "runner, dotted, standin, package",
+    [
+        (
+            "src/runner.py",
+            "scripts.child_env",
+            "src/scripts/child_env.py",
+            "src/scripts/__init__.py",
+        ),
+        ("mcp/runner.py", "child_env", "mcp/child_env.py", None),
+        ("agents/a/run.py", "child_env", "agents/a/child_env.py", None),
+        ("src/runner.py", "scripts.child_env", None, "src/scripts/__init__.py"),
+    ],
+)
+def test_any_helper_standin_or_regular_scripts_package_is_refused(
+    repo, roots, runner, dotted, standin, package
+):
+    _manifest(repo, dict(_GOOD_MANIFEST, import_layers={"search_roots": roots}))
+    _module(repo, "scripts/child_env.py", "def build_child_env():\n    return {}\n")
+    if standin:
+        _module(repo, standin, "def build_child_env():\n    return {}\n")
+    if package:
+        _module(repo, package, "")
+    _module(
+        repo, runner, "from %s import build_child_env\nbuild_child_env()\n" % dotted
+    )
+    errs = _x_errors()
+    assert any((standin or package) in e and runner in e for e in errs), errs
+
+
+@pytest.mark.parametrize("helper", [False, True])
+def test_bad_import_roots_are_reported_once_and_only_for_helper_calls(repo, helper):
+    _manifest(repo, dict(_GOOD_MANIFEST, import_layers={"search_roots": "bad"}))
+    body = (
+        "from child_env import build_child_env\nbuild_child_env()\n"
+        if helper
+        else "pass\n"
+    )
+    for path in ("mcp/a.py", "agents/a/run.py"):
+        _module(repo, path, body)
+    errs = [e for e in _x_errors() if "import_layers.search_roots" in e]
+    assert len(errs) == int(helper), errs
+
+
+@pytest.mark.parametrize("root", ["src", "mcp"])
+@pytest.mark.parametrize("prefix", ["scripts", "scripts/child_env"])
+@pytest.mark.parametrize(
+    "suffix", importlib.machinery.all_suffixes() + ["/__init__.py"]
+)
+def test_every_helper_prefix_module_is_a_standin(repo, root, prefix, suffix):
+    _manifest(repo, dict(_GOOD_MANIFEST, import_layers={"search_roots": ["", "src/"]}))
+    _module(repo, "scripts/child_env.py", "def build_child_env():\n    return {}\n")
+    standin = root + "/" + prefix + suffix
+    _module(repo, standin, "")
+    _module(
+        repo,
+        "mcp/r.py",
+        "from scripts.child_env import build_child_env\nbuild_child_env()\n",
+    )
+    assert any(standin in e and "scripts/child_env.py" in e for e in _x_errors())
+
+
+def test_a_scripts_package_cannot_shadow_a_bare_helper_import(repo):
+    _manifest(
+        repo, dict(_GOOD_MANIFEST, import_layers={"search_roots": ["src/", "scripts/"]})
+    )
+    _module(repo, "scripts/child_env.py", "def build_child_env():\n    return {}\n")
+    _module(repo, "src/scripts/__init__.py", "")
+    _module(
+        repo, "mcp/r.py", "from child_env import build_child_env\nbuild_child_env()\n"
+    )
+    assert _x_errors() == []
+
+
+def test_the_helpers_own_package_is_allowed(repo):
+    _manifest(repo, dict(_GOOD_MANIFEST, import_layers={"search_roots": [""]}))
+    _module(repo, "scripts/__init__.py", "")
+    _module(repo, "scripts/child_env.py", "def build_child_env():\n    return {}\n")
+    _module(
+        repo,
+        "mcp/r.py",
+        "from scripts.child_env import build_child_env\nbuild_child_env()\n",
+    )
+    assert _x_errors() == []
+
+
+def test_unreachable_helper_names_the_search_roots_to_fix(repo):
+    _manifest(repo, dict(_GOOD_MANIFEST, import_layers={"search_roots": ["src/"]}))
+    _module(repo, "scripts/child_env.py", "def build_child_env():\n    return {}\n")
+    _module(
+        repo, "mcp/r.py", "from child_env import build_child_env\nbuild_child_env()\n"
+    )
+    errs = _x_errors()
+    assert len(errs) == 1, errs
+    assert "not reachable" in errs[0] and "import_layers.search_roots" in errs[0]
+    assert "remove the stand-in" not in errs[0]
