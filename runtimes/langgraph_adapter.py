@@ -12,6 +12,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, TypedDict
 
+from ._checkpoint import check_result_saved, save_step_done
 from ._identity import check_resume, stamp
 from .contracts import (
     COMPLETED,
@@ -48,6 +49,7 @@ class _PlanState(TypedDict):
     bag: dict
     collect: Annotated[list | None, _concat]
     items: list
+    next_step: str
 
 
 class _PauseSignal(Exception):
@@ -114,6 +116,7 @@ class LangGraphRuntime(Runtime):
             checkpointer.where(run_key)
         checkpointer = stamp(checkpointer, identity)
         resume_box = {"has": False, "value": resume}
+        step_done = False
         if resume is not _UNSET:
             if checkpointer is None:
                 raise RuntimeError("resume requires a checkpointer")
@@ -121,10 +124,16 @@ class LangGraphRuntime(Runtime):
             if snap is None:
                 raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
             check_resume(snap, identity, checkpointer.where(run_key))
+            check_result_saved(snap, checkpointer.where(run_key))
             bag0 = dict(snap["state"])
             trace0 = [list(r) for r in snap["trace"]]
             entry = snap["cursor"]
             resume_box["has"] = snap.get("paused_step") == entry
+            if resume_box["has"] and plan.step(entry).effect in _GATED and not execute:
+                raise RuntimeError(
+                    "paused step %r requires execute=True to resume" % entry
+                )
+            step_done = snap.get("step_done", False)
         else:
             bag0 = dict(state or {})
             trace0 = []
@@ -132,6 +141,20 @@ class LangGraphRuntime(Runtime):
         for key in _INTERNAL:
             if key in bag0:
                 raise ValueError("reserved state key %r; use a different key" % key)
+        if step_done:
+            # A completed effect is durable even if choosing its successor fails.
+            plan.step(entry)
+            entry = plan.next_from(entry, bag0)
+            if entry == END:
+                checkpointer.clear(run_key)
+                return RunResult(
+                    state=bag0,
+                    trace=tuple(TraceEntry(*r) for r in trace0),
+                    status=COMPLETED,
+                )
+            checkpointer.save(
+                run_key, {"cursor": entry, "state": bag0, "trace": trace0}
+            )
         bag0["_trace"] = trace0
         bag0["_execute"] = execute
 
@@ -219,10 +242,10 @@ class LangGraphRuntime(Runtime):
                     **bag,
                     "_trace": trace + [[step.name, step.effect, False, "dry-run"]],
                 }
-                _checkpoint_after(
+                nxt = _checkpoint_after(
                     checkpointer, run_key, plan, step.name, new, new["_trace"]
                 )
-                return {"bag": new}
+                return {"bag": new, "next_step": nxt}
             local = _public(bag)
             local["_interrupt"] = _interrupt
             try:
@@ -243,10 +266,10 @@ class LangGraphRuntime(Runtime):
             new["_trace"] = trace + [[step.name, step.effect, True, ""]]
             resume_box["has"] = False
             _emit(on_event, step.name, step.effect, ran=True, reason="")
-            _checkpoint_after(
+            nxt = _checkpoint_after(
                 checkpointer, run_key, plan, step.name, new, new["_trace"]
             )
-            return {"bag": new}
+            return {"bag": new, "next_step": nxt}
 
         return node
 
@@ -359,10 +382,10 @@ class LangGraphRuntime(Runtime):
                     **bag,
                     "_trace": trace + [[step.name, step.effect, False, "dry-run"]],
                 }
-                _checkpoint_after(
+                nxt = _checkpoint_after(
                     checkpointer, run_key, plan, step.name, new, new["_trace"]
                 )
-                return {"bag": new}
+                return {"bag": new, "next_step": nxt}
             mine = [
                 (idx, res)
                 for (nm, idx, res) in state.get("collect", [])
@@ -389,10 +412,10 @@ class LangGraphRuntime(Runtime):
             new["_trace"] = trace + [[step.name, step.effect, True, ""]]
             resume_box["has"] = False
             _emit(on_event, step.name, step.effect, ran=True, reason="")
-            _checkpoint_after(
+            nxt = _checkpoint_after(
                 checkpointer, run_key, plan, step.name, new, new["_trace"]
             )
-            return {"bag": new}
+            return {"bag": new, "next_step": nxt}
 
         builder.add_node(node_name, dispatch)
         builder.add_node(worker_name, worker)
@@ -406,15 +429,21 @@ class LangGraphRuntime(Runtime):
 
 
 def _checkpoint_after(checkpointer, run_key, plan, name, bag, new_trace):
-    """Durability commit point: snapshot after a step (cursor = the next node)."""
-    if checkpointer is None:
-        return
+    """Return the successor; save the completed step only when routing raises."""
     post = _public(bag)
-    nxt = plan.next_from(name, post)
-    if nxt != END:
+    try:
+        nxt = plan.next_from(name, post)
+    except BaseException as routing_error:
+        if checkpointer is not None:
+            save_step_done(
+                checkpointer, run_key, plan.step(name), post, new_trace, routing_error
+            )
+        raise
+    if checkpointer is not None and nxt != END:
         checkpointer.save(
             run_key, {"cursor": nxt, "state": _public(post), "trace": new_trace}
         )
+    return nxt
 
 
 def _wire(builder, plan, node_names):
@@ -438,17 +467,13 @@ def _wire(builder, plan, node_names):
             builder.add_edge(src, LG_END if dst == END else node_names[dst])
         else:
             builder.add_conditional_edges(
-                src, _router(plan, edges[0].src), _dest_map(edges, LG_END, node_names)
+                src, _router, _dest_map(edges, LG_END, node_names)
             )
 
 
-def _router(plan, name):
-    """Return a path function mirroring 'first matching outgoing edge' order."""
-
-    def route(state):
-        return plan.next_from(name, _public(state["bag"]))
-
-    return route
+def _router(state):
+    """Reuse the successor already chosen for the current step result."""
+    return state["next_step"]
 
 
 def _dest_map(edges, lg_end, node_names):

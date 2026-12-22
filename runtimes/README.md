@@ -65,7 +65,7 @@ the later items that are not `writes`.
 | **Visualize** | `plan.to_mermaid()` | renders the graph | same (it's a graph) |
 | **Stream** | `run(..., on_event=cb)` — `cb` gets `{step, effect, ran, skipped_reason}` per step | per-step callback | per-node callback |
 | **Durable / resume** | `run(..., checkpointer=cp, run_key=k, identity=req)`; resume with `run(..., resume=value, identity=req)` | snapshot at each step, re-enter at cursor | rebuild graph at `entry=cursor` |
-| **Human-in-the-loop** | a step body or its `fan_out` items function calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)` with the cursor at that step; resume with `run(..., resume=human_value, identity=req)` reevaluates the items function and supplies the answer to the first interrupt | raise → pause; inject on resume | same hook, caught around `invoke` |
+| **Human-in-the-loop** | a step body or its `fan_out` items function calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)` with the cursor at that step; resume with `run(..., resume=human_value, identity=req)` reevaluates the items function and supplies the answer to the first interrupt; a paused `writes`/`model-call` step requires `execute=True` or the resume is refused with its snapshot kept | raise → pause; inject on resume | same hook, caught around `invoke` |
 | **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; all items materialize and every state/item pair is copied before any body runs; items-function state writes persist through a pause; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | `Send`: only non-`writes` items run concurrently, only on fresh invocations; `writes` items run one at a time in item order; resumes run serially |
 
 **State writes.** An ordinary step's in-place additions, replacements, deletions
@@ -95,12 +95,34 @@ Step writes to those keys do not alter engine controls.
 Step names are independent of the adapter's private graph node IDs.
 `Plan` refuses a step named `END` (`"__end__"`) with `ValueError` at construction.
 
-**Durability boundary.** A snapshot is written after each step with a successor,
-including a step skipped by a dry run; completion clears the snapshot. The `effect`
-taxonomy means only `writes`/`model-call` steps strictly need it (those are the
-commit points where a crash loses work); snapshotting after `read-only` steps
-too is a harmless over-approximation that simply lets a resume skip re-running
-cheap steps. Use `MemoryCheckpointer` for in-process pauses/tests and
+**Durability boundary.** A predicate error saves the completed step's state and
+trace with `step_done`, including a step skipped by a dry run. Resume checks
+that the finished step exists in the plan, then retries routing without
+repeating the step or consuming the answer. An unknown finished step raises
+`KeyError` and keeps the snapshot.
+If saving this result fails after a `writes` or `model-call` step, both engines
+save a marker with the finished cursor, its trace, empty state and
+`result_not_saved`.
+Resume refuses this marker before any step or predicate runs and keeps it.
+The refusal names the finished step and directs the caller to inspect what it
+wrote, then clear that run's checkpoint to start again.
+A failed read-only result save leaves the old snapshot intact.
+The original routing error chains the result-save failure; if the marker save
+also fails, both save errors appear in its cause chain and the old snapshot stays.
+An interrupt during either save propagates directly without clearing progress.
+Each predicate reached in edge order runs once per step visit on both engines;
+a routing retry evaluates it again.
+After successful routing, a successor snapshot records the next cursor;
+completion clears the snapshot without saving the final result.
+Exactly-once execution is not promised.
+A failed or interrupted marker save, an interrupted result save, a failed or
+interrupted successor save, or a failed checkpoint clear can leave an older
+cursor that repeats a finished step.
+A failed read-only result save permits that read-only step to repeat.
+An unfinished or paused step restarts on resume, including its fan-out prefix;
+effects before a step error, pause, process crash or event-callback error can repeat.
+Starting without a checkpoint or explicitly clearing one repeats work from entry.
+Use `MemoryCheckpointer` for in-process pauses/tests and
 `FileCheckpointer` for crash recovery across processes (state must be JSON-able).
 Pause snapshots record `paused_step`; only that step can consume a resume answer,
 and an unused answer is discarded at its end.

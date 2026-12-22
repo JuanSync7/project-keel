@@ -125,11 +125,39 @@ when the step ends.
 Crash snapshots and older snapshots without this record ask for approval again.
 Steps skipped by a dry run save the next cursor and their skipped trace entry,
 so resuming with execution enabled does not rerun them.
-Exactly-once execution is not promised: a finished step can run again when the
-save or clear after it fails, or when an edge predicate raises after a resumed
-step. A step paused under `execute=True` is skipped, and its snapshot cleared,
-by a resume without `execute=True`. With a checkpointer the LangGraph engine
-evaluates each predicate twice, so a predicate must not count its own calls.
+Resuming a paused `writes` or `model-call` step requires `execute=True`;
+both engines refuse a resume without it before any step or predicate runs,
+naming the paused step and keeping its snapshot for an authorized resume.
+A paused `read-only` step can resume without `execute=True`.
+If an outgoing predicate raises, both engines save the completed step's state
+and trace with `step_done`.
+Resume checks that the finished step exists in the plan, then retries routing
+from that result without rerunning the step or consuming the resume answer.
+An unknown finished step raises `KeyError` and keeps the snapshot.
+If saving the result fails after a `writes` or `model-call` step, both engines
+replace the checkpoint with a marker containing the finished cursor, its trace,
+empty state and `result_not_saved`.
+Resume refuses this marker before any step or predicate runs and keeps it.
+The refusal names the finished step and directs the caller to inspect what it
+wrote, then clear that run's checkpoint to start again.
+For a `read-only` step, a failed result save leaves the previous snapshot intact.
+The original routing error is raised with the result-save failure as its cause.
+If saving the marker also fails, the old snapshot remains and both save errors
+appear in the routing error's cause chain.
+An interrupt during either save propagates directly, without clearing progress.
+Each predicate reached in edge order is evaluated once per step visit on both
+engines, with or without a checkpointer; routing retries evaluate it again.
+Successful routing saves only a successor cursor; a final result need not be
+checkpointable because completion clears the snapshot without saving it.
+Exactly-once execution is not promised.
+A failed or interrupted marker save, an interrupted result save, a failed or
+interrupted successor save, or a failed checkpoint clear can leave an older
+cursor that repeats a finished step.
+A failed read-only result save permits that read-only step to repeat.
+An unfinished or paused step restarts on resume, including its fan-out prefix;
+effects before a step error, pause, process crash or event-callback error can
+repeat because no finished-step checkpoint records them.
+Starting without a checkpoint or explicitly clearing one repeats work from entry.
 
 ## Run it on a different engine
 

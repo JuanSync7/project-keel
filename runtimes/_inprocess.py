@@ -12,6 +12,7 @@ from copy import deepcopy
 
 from scripts import config_loader
 
+from ._checkpoint import check_result_saved, save_step_done
 from ._identity import check_resume, stamp
 from .contracts import (
     COMPLETED,
@@ -126,6 +127,7 @@ class InProcessRuntime(Runtime):
             checkpointer.where(run_key)
         checkpointer = stamp(checkpointer, identity)
         resume_box = {"has": False, "value": resume}
+        step_done = False
         if resume is not _UNSET:
             if checkpointer is None:
                 raise RuntimeError("resume requires a checkpointer")
@@ -133,10 +135,20 @@ class InProcessRuntime(Runtime):
             if snap is None:
                 raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
             check_resume(snap, identity, checkpointer.where(run_key))
+            check_result_saved(snap, checkpointer.where(run_key))
             st = dict(snap["state"])
             trace = _objs(snap["trace"])
             current = snap["cursor"]
             resume_box["has"] = snap.get("paused_step") == current
+            if (
+                resume_box["has"]
+                and plan.step(current).effect in _GATED
+                and not execute
+            ):
+                raise RuntimeError(
+                    "paused step %r requires execute=True to resume" % current
+                )
+            step_done = snap.get("step_done", False)
         else:
             st = dict(state or {})
             trace = []
@@ -145,6 +157,16 @@ class InProcessRuntime(Runtime):
         for key in _INTERNAL:
             if key in st:
                 raise ValueError("reserved state key %r; use a different key" % key)
+
+        if step_done:
+            # Routing may fail repeatedly; completed effects must not replay.
+            plan.step(current)
+            current = plan.next_from(current, st)
+            if current != END:
+                checkpointer.save(
+                    run_key,
+                    {"cursor": current, "state": _public(st), "trace": _rows(trace)},
+                )
 
         def _interrupt(payload):
             if resume_box["has"]:
@@ -204,7 +226,20 @@ class InProcessRuntime(Runtime):
             # A conditional approval that was not asked cannot answer another
             # step (including another visit to the same step through a cycle).
             resume_box["has"] = False
-            current = plan.next_from(current, st)
+            try:
+                successor = plan.next_from(current, st)
+            except BaseException as routing_error:
+                if checkpointer is not None:
+                    save_step_done(
+                        checkpointer,
+                        run_key,
+                        step,
+                        _public(st),
+                        _rows(trace),
+                        routing_error,
+                    )
+                raise
+            current = successor
             # Durability commit point: snapshot after every step. The effect
             # taxonomy means we only strictly need this after writes/model-call
             # steps; snapshotting after read-only steps too is a harmless, simpler

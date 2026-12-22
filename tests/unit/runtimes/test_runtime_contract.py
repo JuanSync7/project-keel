@@ -42,6 +42,355 @@ def engine(request: pytest.FixtureRequest) -> Runtime:
     return get_runtime(str(request.param))
 
 
+@pytest.mark.parametrize("surface", ["plain", "items", "body"])
+@pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])
+def test_paused_gated_step_requires_execute_on_resume(
+    engine: Runtime, surface: str, effect: str
+) -> None:
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    calls: list[str] = []
+    events: list[dict[str, Any]] = []
+
+    def body(state: dict[str, Any]) -> dict[str, Any]:
+        if surface != "items":
+            assert interrupt(state, "approve") == "yes"
+        calls.append("body")
+        return {"done": True}
+
+    def items(state: dict[str, Any]) -> list[int]:
+        if surface == "items":
+            assert interrupt(state, "approve") == "yes"
+        return [1]
+
+    plan = Plan(
+        "resume-execute",
+        "approve",
+        (Step("approve", effect, body, fan_out=items if surface != "plain" else None),),
+        (Edge("approve", END),),
+    )
+    assert engine.run(plan, execute=True, checkpointer=cp, identity={}).status == PAUSED
+    before = deepcopy(cp.load("run"))
+    if effect != READ_ONLY:
+        with pytest.raises(RuntimeError, match="approve.*execute=True"):
+            engine.run(
+                plan, checkpointer=cp, identity={}, resume="yes", on_event=events.append
+            )
+        assert cp.load("run") == before
+        assert calls == []
+        assert events == []
+    result = engine.run(
+        plan, execute=effect != READ_ONLY, checkpointer=cp, identity={}, resume="yes"
+    )
+    assert result.status == COMPLETED
+    assert calls == ["body"]
+    assert cp.load("run") is None
+
+
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize("checkpoint", [False, True])
+@pytest.mark.parametrize("execute", [False, True])
+def test_predicate_call_count_matches_step_visits(
+    engine: Runtime, *, fan_out: bool, checkpoint: bool, execute: bool
+) -> None:
+    calls: list[int] = []
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)() if checkpoint else None
+
+    def again(state: dict[str, Any]) -> bool:
+        calls.append(state["visit"])
+        return bool(state["visit"] < 3)
+
+    plan = Plan(
+        "predicate-visits",
+        "advance",
+        (
+            Step("advance", READ_ONLY, lambda state: {"visit": state["visit"] + 1}),
+            Step(
+                "probe",
+                WRITES,
+                lambda state: None,
+                fan_out=(lambda state: [1]) if fan_out else None,
+            ),
+        ),
+        (
+            Edge("advance", "probe"),
+            Edge("probe", "advance", when=again),
+            Edge("probe", END),
+        ),
+    )
+    result = engine.run(
+        plan, {"visit": 0}, execute=execute, checkpointer=cp, identity={}
+    )
+    assert result.status == COMPLETED
+    assert calls == [1, 2, 3]
+
+
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize("destination", ["later", END])
+def test_predicate_error_after_resumed_write_does_not_repeat_write(
+    engine: Runtime, destination: str, *, fan_out: bool
+) -> None:
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    calls: list[str] = []
+    routing_calls = 0
+
+    def write(state: dict[str, Any]) -> dict[str, Any]:
+        assert interrupt(state, "approve") == "yes"
+        calls.append("write")
+        return {"written": True}
+
+    def route(state: dict[str, Any]) -> bool:
+        nonlocal routing_calls
+        routing_calls += 1
+        if routing_calls <= 2:
+            raise ValueError("route failed")
+        return True
+
+    plan = Plan(
+        "route-recovery",
+        "write",
+        (
+            Step(
+                "write", WRITES, write, fan_out=(lambda state: [1]) if fan_out else None
+            ),
+            Step("later", READ_ONLY, lambda state: calls.append("later")),
+        ),
+        (Edge("write", destination, when=route), Edge("later", END)),
+    )
+    assert engine.run(plan, execute=True, checkpointer=cp, identity={}).status == PAUSED
+    for _ in range(2):
+        with pytest.raises(ValueError, match="route failed"):
+            engine.run(plan, execute=True, checkpointer=cp, identity={}, resume="yes")
+        assert calls == ["write"]
+        snapshot = cp.load("run")
+        assert snapshot is not None and "paused_step" not in snapshot
+        assert snapshot["trace"] == [["write", WRITES, True, ""]]
+    result = engine.run(plan, checkpointer=cp, identity={}, resume="unused")
+    assert result.status == COMPLETED
+    assert result.state == (
+        {"write": [{"written": True}]} if fan_out else {"written": True}
+    )
+    assert calls == (["write", "later"] if destination == "later" else ["write"])
+    assert routing_calls == 3
+    assert cp.load("run") is None
+
+
+@pytest.mark.parametrize("store", ["memory", "file"])
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("fan_out", [False, True])
+def test_final_write_result_need_not_be_checkpointable(
+    engine: Runtime, tmp_path: Path, store: str, *, resume: bool, fan_out: bool
+) -> None:
+    cp = (
+        cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+        if store == "memory"
+        else FileCheckpointer(str(tmp_path))
+    )
+    value = Lock() if store == "memory" else {1, 2}
+    calls: list[str] = []
+
+    def write(state: dict[str, Any]) -> dict[str, Any]:
+        if resume:
+            assert interrupt(state, "approve") == "yes"
+        calls.append("write")
+        return {"result": value}
+
+    plan = Plan(
+        "final-result",
+        "write",
+        (
+            Step(
+                "write", WRITES, write, fan_out=(lambda state: [1]) if fan_out else None
+            ),
+        ),
+        (Edge("write", END),),
+    )
+    if resume:
+        assert (
+            engine.run(plan, execute=True, checkpointer=cp, identity={}).status
+            == PAUSED
+        )
+        result = engine.run(
+            plan, execute=True, checkpointer=cp, identity={}, resume="yes"
+        )
+    else:
+        result = engine.run(plan, execute=True, checkpointer=cp, identity={})
+    assert result.status == COMPLETED
+    output = result.state["write"][0] if fan_out else result.state
+    assert output["result"] is value
+    assert calls == ["write"]
+    assert cp.load("run") is None
+
+
+@pytest.mark.parametrize("store", ["memory", "file"])
+@pytest.mark.parametrize("error_type", [ValueError, BaseException])
+@pytest.mark.parametrize("fan_out", [False, True])
+def test_unsaveable_routing_failure_marks_finished_step_and_preserves_original_error(
+    engine: Runtime,
+    tmp_path: Path,
+    store: str,
+    error_type: type[BaseException],
+    *,
+    fan_out: bool,
+) -> None:
+    cp = (
+        cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+        if store == "memory"
+        else FileCheckpointer(str(tmp_path))
+    )
+    value = Lock() if store == "memory" else {1, 2}
+    error = error_type("route failed")
+    calls: list[str] = []
+
+    def write(state: dict[str, Any]) -> dict[str, Any]:
+        assert interrupt(state, "approve") == "yes"
+        calls.append("write")
+        return {"result": value}
+
+    def route(state: dict[str, Any]) -> bool:
+        raise error
+
+    plan = Plan(
+        "unsaveable-route",
+        "write",
+        (
+            Step(
+                "write", WRITES, write, fan_out=(lambda state: [1]) if fan_out else None
+            ),
+        ),
+        (Edge("write", END, when=route),),
+    )
+    assert engine.run(plan, execute=True, checkpointer=cp, identity={}).status == PAUSED
+    with pytest.raises(error_type, match="route failed") as raised:
+        engine.run(plan, execute=True, checkpointer=cp, identity={}, resume="yes")
+    assert raised.value is error
+    assert isinstance(raised.value.__cause__, TypeError)
+    snapshot = cp.load("run")
+    assert snapshot is not None
+    assert snapshot["cursor"] == "write"
+    assert snapshot["result_not_saved"] is True
+    assert snapshot["state"] == {}
+    assert snapshot["trace"] == [["write", WRITES, True, ""]]
+    for execute in (False, True):
+        with pytest.raises(
+            RuntimeError, match="write.*finished.*result could not be saved"
+        ):
+            engine.run(
+                plan, execute=execute, checkpointer=cp, identity={}, resume="yes"
+            )
+        assert cp.load("run") == snapshot
+    assert calls == ["write"]
+
+
+@pytest.mark.parametrize("store", ["memory", "file"])
+def test_completed_cursor_must_exist_in_resumed_plan(
+    engine: Runtime, tmp_path: Path, store: str
+) -> None:
+    cp = (
+        cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+        if store == "memory"
+        else FileCheckpointer(str(tmp_path))
+    )
+    calls: list[str] = []
+
+    def route(state: dict[str, Any]) -> bool:
+        raise ValueError("route failed")
+
+    plan = Plan(
+        "changed-plan",
+        "write",
+        (
+            Step("write", WRITES, lambda state: calls.append("write")),
+            Step("later", READ_ONLY, lambda state: calls.append("later")),
+        ),
+        (Edge("write", "later", when=route), Edge("later", END)),
+    )
+    with pytest.raises(ValueError, match="route failed"):
+        engine.run(plan, execute=True, checkpointer=cp, identity={})
+    snapshot = cp.load("run")
+    assert snapshot is not None and snapshot["step_done"] is True
+    changed = Plan(
+        "changed-plan",
+        "renamed",
+        (Step("renamed", WRITES, plan.step("write").run), plan.step("later")),
+        (Edge("renamed", "later"), Edge("later", END)),
+    )
+    with pytest.raises(KeyError, match="write"):
+        engine.run(changed, checkpointer=cp, identity={}, resume="unused")
+    assert cp.load("run") == snapshot
+    assert calls == ["write"]
+
+
+@pytest.mark.parametrize("effect", [READ_ONLY, WRITES, MODEL_CALL])
+@pytest.mark.parametrize(
+    "failure", ["result", "marker", "interrupt-result", "interrupt-marker"]
+)
+def test_routing_save_failure_preserves_progress_and_failure_chain(
+    engine: Runtime, effect: str, failure: str
+) -> None:
+    store = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    result_error = OSError("result save failed")
+    marker_error = OSError("marker save failed")
+    interrupted = KeyboardInterrupt("save interrupted")
+    cleared: list[str] = []
+
+    class FailingSave(Checkpointer):
+        def save(self, key: str, snapshot: dict[str, Any]) -> None:
+            if snapshot.get("step_done"):
+                if failure == "interrupt-result":
+                    raise interrupted
+                raise result_error
+            if snapshot.get("result_not_saved"):
+                if failure == "interrupt-marker":
+                    raise interrupted
+                if failure == "marker":
+                    raise marker_error
+            store.save(key, snapshot)
+
+        def load(self, key: str) -> dict[str, Any] | None:
+            return store.load(key)
+
+        def clear(self, key: str) -> None:
+            cleared.append(key)
+            pytest.fail("routing failure must never clear progress")
+
+    cp = FailingSave()
+    original = {"cursor": "work", "state": {"old": True}, "trace": [], "identity": {}}
+    store.save("run", original)
+    calls: list[str] = []
+    routing_error = ValueError("route failed")
+
+    def route(state: dict[str, Any]) -> bool:
+        raise routing_error
+
+    plan = Plan(
+        "save-failure",
+        "work",
+        (Step("work", effect, lambda state: calls.append("work")),),
+        (Edge("work", END, when=route),),
+    )
+    interrupts = failure == "interrupt-result" or (
+        failure == "interrupt-marker" and effect != READ_ONLY
+    )
+    with pytest.raises(KeyboardInterrupt if interrupts else ValueError) as raised:
+        engine.run(plan, execute=True, checkpointer=cp, identity={})
+    assert calls == ["work"]
+    assert cleared == []
+    if interrupts:
+        assert raised.value is interrupted
+    else:
+        assert raised.value is routing_error
+        if failure == "marker" and effect != READ_ONLY:
+            assert raised.value.__cause__ is marker_error
+            assert marker_error.__cause__ is result_error
+        else:
+            assert raised.value.__cause__ is result_error
+    if failure == "result" and effect != READ_ONLY:
+        snapshot = store.load("run")
+        assert snapshot is not None and snapshot["result_not_saved"] is True
+    else:
+        assert store.load("run") == original
+
+
 @pytest.mark.parametrize("selection", ["set-control", "uncopyable-control", "clear"])
 @pytest.mark.parametrize("execute", [False, True])
 def test_items_cannot_change_engine_controls(

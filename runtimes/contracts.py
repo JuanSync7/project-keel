@@ -299,6 +299,8 @@ class Checkpointer(ABC):
     tests, a JSON file for cross-process recovery (see ``runtimes._checkpoint``).
     A pause also records ``paused_step``, the step allowed to consume a resume
     answer. A crash snapshot or older snapshot without it never arms an answer.
+    When ``step_done`` is set, ``cursor`` names a finished step whose routing
+    failed; resume retries its outgoing edges without running that step again.
     """
 
     @abstractmethod

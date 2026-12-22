@@ -17,7 +17,7 @@ import string
 import uuid
 from typing import Optional
 
-from .contracts import Checkpointer
+from .contracts import MODEL_CALL, WRITES, Checkpointer, ResumeRefused
 
 __all__ = ["MemoryCheckpointer", "FileCheckpointer"]
 
@@ -31,6 +31,46 @@ _SAFE = frozenset(string.ascii_lowercase + string.digits + "._-")
 # left for a longer suffix, so an oversized key is refused here by name rather
 # than failing later with an OS error.
 MAX_KEY_LENGTH = 128
+
+
+def save_step_done(checkpointer, key, step, state, trace, routing_error):
+    """Save a finished result, or block replay of an unsaved gated effect.
+
+    A read-only failure keeps the old snapshot. Save failures are chained to
+    the routing error; process interrupts during either save propagate directly.
+    """
+    snapshot = {
+        "cursor": step.name,
+        "step_done": True,
+        "state": state,
+        "trace": trace,
+    }
+    try:
+        checkpointer.save(key, snapshot)
+    except Exception as save_error:
+        if step.effect in (WRITES, MODEL_CALL):
+            marker = {
+                "cursor": step.name,
+                "result_not_saved": True,
+                "state": {},
+                "trace": trace,
+            }
+            try:
+                checkpointer.save(key, marker)
+            except Exception as marker_error:
+                marker_error.__cause__ = save_error
+                raise routing_error from marker_error
+        raise routing_error from save_error
+
+
+def check_result_saved(snapshot, where):
+    """Refuse an unsaved finished result before executing steps or predicates."""
+    if snapshot.get("result_not_saved"):
+        raise ResumeRefused(
+            "step %r finished but its result could not be saved" % snapshot["cursor"],
+            where,
+            "inspect what the step wrote and then clear that run's checkpoint to start again",
+        )
 
 
 class MemoryCheckpointer(Checkpointer):
