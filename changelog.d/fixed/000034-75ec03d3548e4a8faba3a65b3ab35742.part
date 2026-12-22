@@ -1,0 +1,12 @@
+- Project audits judge independent conflict-hunk choices across files and report
+  present/absent choices for conditional findings, including mixed sides within
+  one file. Distinct resolution trees are judged once within the positive
+  `audit.max_judged_trees` cap (default 16); exceeding it judges no post-update
+  trees and emits partial evidence with exit 13 and the manual-resolution remedy.
+  Prediction failures retain earlier evidence in explicit partial text and JSON
+  reports naming the failed step and known conflicts, without an owed or resolved
+  verdict. Update failures and judge crashes exit 2; audit and configuration
+  refusals retain their own messages and exit codes even when the update fails.
+  The cap remedy starts with the real update in DEST, then manual resolution
+  and a structure check (which also runs DEST's own project checks by default).
+  Partial reports cannot serve as accepted completed audits.

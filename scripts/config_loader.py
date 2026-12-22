@@ -1143,6 +1143,13 @@ KEYS = tuple(
                 "reference fragment discovery root, folder and entry suffixes, and output/head/folder sets",
             ),
             _row(
+                ("audit", "max_judged_trees"),
+                "int",
+                16,
+                "the most distinct conflict-resolution trees the project audit judges",
+                accepts=(lambda value: value > 0, "a positive integer"),
+            ),
+            _row(
                 ("audit_project", "settings_tables"),
                 "list_of_str",
                 ["tool.pytest.ini_options"],

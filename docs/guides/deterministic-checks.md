@@ -2224,7 +2224,8 @@ prefix `keel-audit-`), which it removes on every exit path:
   --conflict inline` of the copy against the snapshot, run as a child
   process.
 Every check_structure letter, A–Z, runs in-process through `run_checks` on the
-copy twice: before the update and after it. The project's own checks
+copy before the update and on each distinct resolution tree afterward, within
+the configured cap below. The project's own checks
 (`structure.project_checks`) never run, because they are DEST's code; the
 not-checked section names them. The freshness judge
 (`scripts/jobs/review_docs.py`) and the restamp writer's `pending` list
@@ -2241,17 +2242,35 @@ only a document's `updated:` stamp, so a path that conflicted on its stamp
 alone is not in this group. A path copier leaves conflicted (`git
 ls-files -u` in the copy) is reported as a warning in the `[conflict]` group,
 and its letter findings are marked `unjudged: conflict`. The tree after the
-update is then checked twice: once with every conflict hunk as the project had
-it, and once as the template brings it (`resolve_conflict` reads copier's own
-`before updating` / `after updating` markers, and refuses markers that do not
-nest). No check parses a marker, and no conflicted file is put back to DEST's
-bytes beside the update's other files; a check that reads one file and reports
+update is checked for every combination of independent project/template
+choices per hunk, including mixed sides within and across files.
+`resolve_conflict` reads copier's own `before updating` / `after updating`
+markers and refuses markers that do not nest. Identical resulting trees are
+judged once. `audit.max_judged_trees` in config/project.json caps the number
+of distinct trees at 16 by default and accepts only positive integers. The
+audit determines whether all trees fit before judging any of them. Above the
+cap it samples nothing, claims no owed finding, and emits a partial report
+with exit 13 (`NOTHING_JUDGED`), the hunk count, the cap and its key. The remedy
+is to run the real copier update in DEST first: the conflicts exist only in
+the deleted scratch copy. Resolve the hunks in DEST, then run
+`python scripts/check_structure.py --root DEST`. That command also runs DEST's
+own project checks by default; the audit never runs them.
+No check parses a marker, and no conflicted file is put back to DEST's bytes
+beside the update's other files; a check that reads one file and reports
 against another (check_W reads the Makefile and reports a stale
 `effect_proof_skip` entry against `config/project.json`) would judge a mix
-again. A finding both runs have is owed, whichever way the project resolves
-the conflict. A finding only one run has depends on that choice, and is marked
-`unjudged: conflict` too. The `[config]` group names what the update did to
-each key of each JSON config a check reads (`JSON_CONFIGS`), by comparing the
+again. A finding every combination has is owed, whichever way the project
+resolves the conflicts. A finding only some combinations have depends on those choices
+and is marked `unjudged: conflict` too, with present/absent hunk-choice examples.
+The judge keeps a running intersection and report evidence rather than all
+runs' results. A failed prediction retains established pre-update findings and
+git's conflict list in a partial report naming the failed step. A failed update
+still exits 2 even if judging its tree crashes; a judge crash after a successful
+update also emits that partial report. Audit refusals retain their own messages
+and exit codes even after an update failure: a cap refusal exits 13, and an
+invalid cap exits 14 (a manifest conflict exits 2). Partial reports make no post-update
+verdict and must never be accepted as completed audits. The `[config]` group
+names what the update did to each key of each JSON config a check reads (`JSON_CONFIGS`), by comparing the
 template's render at DEST's `_commit` with DEST's file and the file after the
 update (`classify` in `scripts/audit_project.py`):
 - `arrives`: DEST lacks the key, and the update brings it;
@@ -2294,9 +2313,10 @@ A directory has `unknown` origin when it or any descendant ships.
   including a path the base's rendered `_exclude` excludes;
 - `unknown`: there is no base, no path, or the file cannot be read.
 
-**Owed or resolved by the update.** A letter finding in the run after the
-update is owed, unless its file is conflicted or only one resolution of the
-conflicts has it: the project must act on it, or the update leaves it red. A letter finding only in the run before the update
+**Owed or resolved by the update.** A letter finding every post-update
+resolution has is owed, unless its file is conflicted: the project must act
+on it, or the update leaves it red. A finding only some resolutions have is
+unjudged. A letter finding only in the run before the update
 carries `resolved_by`, because the update itself removes it. The summary
 counts resolved errors under `resolved_by_update`, not under `errors`, and the
 text report prints both counts and the number of conflicted files. Findings
@@ -2315,7 +2335,7 @@ section. It lists:
 - the rest of `make check-all`;
 - child processes started from shell scripts;
 - makefiles outside the include walk;
-- files DEST's git ignores, which are not copied, so neither run judges them;
+- files DEST's git ignores, which are not copied, so no audit run judges them;
 - the code the update runs: copier's `_tasks` and `_migrations` run in the
   scratch copy, and keel's run `scripts/jobs/restamp_docs.py` as the update
   merges it with the project's edits. They run with an allowlisted
@@ -2396,7 +2416,9 @@ gate finds on the real update resolved both ways (git's own `merge-file
   `GIT_DIR` in `child_env.names` stops there). The audit names that
   migration under not checked with the command that finishes the update, and
   exits 0 or 1 on its findings.
-- 13: no file was seen (`NOTHING_JUDGED`).
+- 13: no file was seen, or distinct conflict-resolution trees exceed
+  `audit.max_judged_trees` (`NOTHING_JUDGED`). Above the cap the partial report
+  names the hunk count, cap and key; no post-update tree is judged.
 
 DEST is a keel project when every one of these holds:
 - it is a directory, and not this checkout;

@@ -1150,9 +1150,9 @@ so.
 | 43 | `audit_project` `origin_of` ignores `_exclude` and does not discount `updated:` | defect | low | |
 | 44 | Restamp moves `updated:` in every ADR an update touches | defect | low | |
 | 45 | A proxy value with `@` after its host is refused | decision | low | deliberate |
-| 46 | The audit mixes hunks | defect | low | |
+| 46 | The audit mixes hunks | defect | low | done on 2026-12-22: the prediction judges every combination of independent per-hunk choices across files, deduplicated and capped by audit.max_judged_trees (default 16); exceeding the cap judges no post-update tree and emits partial evidence with exit 13; conditional findings include present/absent hunk choices, including mixed sides within one file |
 | 47 | The audit does not normalise a line number an update shifts | defect | low | partly done on 2026-12-22: finding comparison discounts the leading source line while retaining occurrence counts and printed locations, including across conflict resolutions; exact messages match before moved ones, but a line number inside a message is still compared |
-| 48 | The audit gives no partial report when an update fails | feature | low | narrowed by CMP-3.S5, CMP-4.S2 |
+| 48 | The audit gives no partial report when an update fails | feature | low | done on 2026-12-22: prediction failures retain established evidence and known conflicts in text and JSON, explicitly partial with the failed step, pre-update findings unjudged and exit 2; partial reports are never accepted as completed audits; expected migration stops retain the CMP-3.S5 and CMP-4.S2 behavior |
 | 49 | The audit does not judge ignored files | missing-check | low | |
 | 50 | The audit does not handle links or submodules | missing-check | low | |
 | 51 | The slice-name rule does not cover a foreign prefix or a requirement id | missing-check | low | |
