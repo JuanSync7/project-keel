@@ -10,7 +10,7 @@ tags: [showcase, wiki, docs, frontend]
 summary: Type-strict Astro 5 + Tailwind v4 docs/wiki site that renders the template live from the backend.
 id: src-frontend-astro-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -47,15 +47,23 @@ proxy).
 - `architecture.astro` — architecture: one source, two audiences.
 - `conventions.astro` — the conventions every file, package, and agent obeys.
 - `checks.astro` — the deterministic-check catalogue (the "template linter").
-- `wiki.astro` — browse the corpus: directory tree, search, node detail (deep-linkable via `?id=`).
+- `wiki.astro` — browse the corpus: directory tree, search, node detail
+  (deep-linkable via `?id=`). Only the latest request for each pane can render
+  a result or error; superseded node requests cannot change history or scroll.
+  Search input invalidates pending sidebar requests before the debounce delay.
 - `setup.astro` — "use it in your own project".
 
 ## Internals (`src/lib/`)
 
-- `api.ts` — the typed FE↔BE contract (interfaces mirror the backend payload) + fetch client.
+- `api.ts` — the typed FE↔BE contract (interfaces mirror the backend payload)
+  and fetch client. Static browsing and search share an in-flight node-map fetch
+  and cache successful data. A failed fetch clears that cache and reports the
+  error; the next browse or search retries it.
 - `dom.ts` / `components.ts` — small, XSS-safe client-render helpers (no framework).
 - `links.ts` — prefixes internal paths with the site base, so links work at `/` or `/<repo>/`.
 - `md.ts` — renders a Markdown string to sanitized HTML for the wiki node view.
+- `requests.ts` — gives each pane its own request sequence so a superseded
+  response cannot update that pane; fetching stays in `api.ts`.
 
 - **Type-strict:** extends `astro/tsconfigs/strict`, plus
   `noUncheckedIndexedAccess` / `noImplicitOverride`. Commands:
@@ -67,5 +75,8 @@ proxy).
   headless chromium (`e2e/home.spec.ts`). Both fail on zero tests.
   `test:e2e:browsers` downloads the chromium `test:e2e` drives; run it once
   before the journey, or `make fe-browsers` for every app.
+  `src/lib/wiki.test.ts` exercises the page's actual request handlers with
+  deferred responses, and `src/lib/api.test.ts` covers static-cache retries
+  after network, HTTP and JSON failures and shared concurrent loads.
 - **Tailwind v4:** via `@tailwindcss/vite`; `@import "tailwindcss"` in `src/styles/global.css`.
 - **Client islands are explicit:** the live data fetch is genuine interactivity, done in small `<script>` islands that call `src/lib/api.ts`.

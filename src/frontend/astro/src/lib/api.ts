@@ -191,11 +191,17 @@ export const getTree = (): Promise<DocGroup[]> =>
   get<DocGroup[]>('/api/wiki/tree', 'api/wiki/tree.json')
 
 // In static mode every node (with its rendered markdown) is baked into one map,
-// fetched once and cached. It also backs client-side search — there is no server
-// to query on static hosting.
+// fetched once successfully and cached. It also backs client-side search —
+// there is no server to query on static hosting.
 let _nodes: Promise<Record<string, NodeDetail>> | null = null
 function nodeMap(): Promise<Record<string, NodeDetail>> {
-  if (!_nodes) _nodes = getJSON<Record<string, NodeDetail>>(withBase('api/wiki/nodes.json'))
+  if (!_nodes) {
+    _nodes = getJSON<Record<string, NodeDetail>>(withBase('api/wiki/nodes.json')).catch((err: unknown) => {
+      // A transient fetch or JSON failure must not poison browsing and search.
+      _nodes = null
+      throw err
+    })
+  }
   return _nodes
 }
 

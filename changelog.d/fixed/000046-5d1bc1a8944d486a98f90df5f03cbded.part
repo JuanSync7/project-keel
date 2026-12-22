@@ -1,0 +1,7 @@
+- **Keep wiki panes on their latest request and allow static-data retries.**
+  Node navigation and the tree/search sidebar ignore superseded results and
+  errors, including input received during search debounce; stale node loads
+  cannot change history or scroll. Browsing and search share successful static
+  node data and retry after a failed network, HTTP or JSON load instead of
+  retaining its rejected promise until reload. Frontend regression tests cover
+  ordering, error handling, retries and concurrent cache readers.
