@@ -252,7 +252,11 @@ def _namespace_value(node, bindings):
         called = getattr(node.func, "attr", getattr(node.func, "id", None))
         if called == "import_module":
             return True
-        if called == "get" and _registry_value(node.func.value, bindings):
+        if (
+            called == "get"
+            and isinstance(node.func, ast.Attribute)
+            and _registry_value(node.func.value, bindings)
+        ):
             return True
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
         return node.func.id == "globals" or (
@@ -306,8 +310,13 @@ def _namespace_read(node, parent):
     if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
         return parent.iter is node
     if isinstance(parent, ast.Compare):
+        # The left side of a membership test is handed to the container's own
+        # __contains__, which is unknown code; the right side is only read.
+        operands = [parent.left] + parent.comparators
         return all(
-            isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot)) for op in parent.ops
+            isinstance(op, (ast.Is, ast.IsNot))
+            or (isinstance(op, (ast.In, ast.NotIn)) and operands[at] is not node)
+            for at, op in enumerate(parent.ops)
         )
     if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name):
         if not parent.args or parent.args[0] is not node:

@@ -446,6 +446,16 @@ def test_an_escaped_guard_reference_is_text_not_a_call(repo, recipe):
     assert _run(repo, _GUARD + "platform-look: ## [read] Look\n" + recipe) == ([], [])
 
 
+@pytest.mark.parametrize(
+    "call, runs", [("$$(TEXT)", False), ("$(TEXT)", True), ("$$$(TEXT)", True)]
+)
+def test_a_paired_dollar_before_a_variable_expands_nothing(repo, call, runs):
+    """make reads dollars in pairs from the left, so only an odd run calls."""
+    look = "platform-look: ## [read] Look\n\t@echo %s\n" % call
+    errs, _ = _run(repo, _GUARD + "TEXT = $(WRITE_GUARD)\n" + look)
+    assert bool(errs) is runs, errs
+
+
 def test_an_unlabelled_guarded_recipe_is_this_checks_label_rule_not_the_converse(repo):
     """With no annotation there is no label to contradict."""
     assert _run(repo, _GUARD + "look:\n\t$(WRITE_GUARD)\n\tlook\n") == ([], [])

@@ -1230,6 +1230,25 @@ def test_helper_name_must_resolve_to_the_verified_file(repo, dotted, standin):
     )
 
 
+@pytest.mark.parametrize("package", [True, False])
+def test_a_module_beside_a_regular_package_of_its_name_never_loads(repo, package):
+    """Python loads scripts/__init__.py before scripts.py in one directory; with
+    no __init__.py the module wins, and it is a stand-in."""
+    _manifest(repo, dict(_GOOD_MANIFEST, import_layers={"search_roots": [""]}))
+    _module(repo, "scripts/child_env.py", "def build_child_env():\n    return {}\n")
+    if package:
+        _module(repo, "scripts/__init__.py", "")
+    _module(repo, "scripts.py", "")
+    _module(
+        repo,
+        "src/runner.py",
+        "import subprocess\nfrom scripts.child_env import build_child_env\n"
+        "subprocess.run(['true'], env=build_child_env())\n",
+    )
+    errs = _x_errors()
+    assert errs == [] if package else any("scripts.py" in e for e in errs), errs
+
+
 def test_import_search_order_cannot_hide_a_standin_after_the_live_helper(repo):
     manifest = dict(_GOOD_MANIFEST)
     manifest["import_layers"] = {"search_roots": ["scripts/", "src/"]}

@@ -4735,6 +4735,7 @@ _GREP_CALL = re.compile(
     r"""(?:'(?P<sq>[^']*)'|"(?P<dq>[^"]*)")(?P<rest>[^|]*)"""
 )
 _MAKE_VAR = re.compile(r"\$[({]([A-Za-z_][A-Za-z0-9_]*)[)}]")
+_MAKE_VAR_OR_DOLLAR = re.compile(r"\$\$|" + _MAKE_VAR.pattern)
 _MAKE_ASSIGN = re.compile(
     r"^ *(?:(?:export|override) +)*([A-Za-z_][A-Za-z0-9_]*)\s*(:::=|::=|[:?+!]?=)\s*(.*?)\s*$",
     re.MULTILINE,
@@ -4800,7 +4801,8 @@ def _expand_make_vars(pattern, makefiles, preserve=()):
         def replace(match):
             name = match.group(1)
             if (
-                name in preserve
+                name is None  # a paired dollar: make prints it, expands nothing
+                or name in preserve
                 or name not in assigned
                 or name in seen
                 or name in uncertain
@@ -4810,7 +4812,7 @@ def _expand_make_vars(pattern, makefiles, preserve=()):
                 return assigned[name]
             return expand(assigned[name], seen + (name,))
 
-        return _MAKE_VAR.sub(replace, value)
+        return _MAKE_VAR_OR_DOLLAR.sub(replace, value)
 
     for _, text in makefiles:
         depth = 0
@@ -4954,7 +4956,7 @@ def _help_parity_findings(makefiles):
         )
         return errs, warns
     pattern = _expand_make_vars(raw, makefiles)
-    if _MAKE_VAR.search(pattern):
+    if _MAKE_VAR.search(pattern.replace("$$", "")):
         warns.append(
             unverified + "the help recipe grep pattern holds a make variable this "
             "check cannot expand; correct the pattern to use a plain assignment"
@@ -10342,9 +10344,15 @@ def _helper_import_findings(source, path, manifest, copy_names):
         for root in roots + [directory + "/" if directory else ""]:
             for size in range(1, len(parts) + 1):
                 prefix = "/".join(parts[:size])
-                suffixes = [prefix + "/__init__.py"] + [
-                    prefix + suffix for suffix in importlib.machinery.all_suffixes()
-                ]
+                package = prefix + "/__init__.py"
+                # In one directory Python loads a regular package before a
+                # module of the same name, so that module can never load.
+                if os.path.isfile(os.path.join(ROOT, root + package)):
+                    suffixes = [package]
+                else:
+                    suffixes = [
+                        prefix + suffix for suffix in importlib.machinery.all_suffixes()
+                    ]
                 for suffix in suffixes:
                     candidate = posixpath.normpath(root + suffix)
                     if os.path.isfile(os.path.join(ROOT, candidate)):

@@ -61,6 +61,9 @@ def _guide(root):
         config_loader.rows(key),
         config_loader.CONFIG_FILE,
     )[key]
+    # The corpus stores a normalised path with forward slashes, so a guide
+    # written "./policy/style.md" has to be brought to that form to be found.
+    guide = os.path.normpath(guide).replace(os.sep, "/")
     top = os.path.realpath(root)
     real = os.path.realpath(os.path.join(root, guide))
     if real != top and not real.startswith(top + os.sep):

@@ -184,12 +184,15 @@ def test_visibility_corpus_depth_boundary(tmp_path, monkeypatch, extra):
         assert result.candidates == ("mention:doc.md:4",)
 
 
-def test_review_reads_the_configured_style_guide(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "written", ["policy/style.md", "./policy/style.md", "policy//style.md"]
+)
+def test_review_reads_the_configured_style_guide(tmp_path, monkeypatch, written):
     from agents.doc_reviewer import review
 
     (tmp_path / "config").mkdir()
     (tmp_path / "config/project.json").write_text(
-        json.dumps({"agents": {"doc_style_guide": "policy/style.md"}}), encoding="utf-8"
+        json.dumps({"agents": {"doc_style_guide": written}}), encoding="utf-8"
     )
     target = tmp_path / "policy/style.md"
     target.parent.mkdir()
