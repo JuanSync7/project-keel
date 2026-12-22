@@ -9,6 +9,7 @@ import contextlib
 import json
 import os
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -127,7 +128,7 @@ def test_default_runner_without_proc_returns_the_exited_leaders_status(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from scripts import run_make_target
+    import run_make_target
 
     monkeypatch.setattr(resource_limits, "session_members", lambda sid: None)
     assert run_make_target._default_runner(["/bin/true"], str(_ROOT), 10, 0) == (0, "")
@@ -147,7 +148,11 @@ def test_membership_capabilities_over_real_processes(
     use_waitid: bool,
 ) -> None:
     """Run only in the private PID namespace: a query never ends a child."""
-    from scripts import run_make_target as runner
+    import run_make_target as runner
+
+    # The runner takes the environment policy from the project it runs in.
+    (tmp_path / "config").mkdir()
+    shutil.copy2(_ROOT / "config/project.json", tmp_path / "config/project.json")
 
     if not use_proc:
         monkeypatch.setattr(resource_limits, "session_members", lambda sid: None)

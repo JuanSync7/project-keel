@@ -68,3 +68,27 @@ def test_true_execute_requests_the_write_after_the_preview(action):
         ((str(_ROOT), ["--out", "-"], None), {}),
         ((str(_ROOT), ["--out", str(_ROOT / "index.md")], None), {}),
     ]
+
+
+def test_relative_root_is_bound_to_callers_directory(tmp_path, monkeypatch):
+    root = tmp_path / "project"
+    root.mkdir()
+    monkeypatch.chdir(tmp_path)
+    doer = Mock(return_value=(0, "index preview", ""))
+    monkeypatch.setattr(action_server, "_run_doer", doer)
+    server = action_server.build_action_server(root="project", limits_root="limits")
+    # A library caller can change directory after constructing the server.
+    monkeypatch.chdir(root)
+    result = server.call_tool("rebuild_index", {"execute": True})
+    assert result["isError"] is False
+    assert doer.call_args_list == [
+        ((str(root), ["--out", "-"], str(tmp_path / "limits")), {}),
+        (
+            (
+                str(root),
+                ["--out", str(root / "wiki/INDEX.md")],
+                str(tmp_path / "limits"),
+            ),
+            {},
+        ),
+    ]

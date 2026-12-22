@@ -237,13 +237,32 @@ def _served_now(nodes, root):
     on disk now: config_loader.is_served_now over scripts/corpus_level.py
     stated_now, at *root*'s ``corpus.served_visibilities``. A file
     reclassified after the corpus was built, or one whose level cannot be
-    read now, is dropped, so its text never reaches a prompt."""
+    read now, is dropped, so its text never reaches a prompt. One walk supplies
+    every alias's README chain using the corpus's recorded exclusions; a
+    legacy corpus without exclusions conservatively includes all aliases."""
     served = config_loader.served_visibilities(root)
+    if not nodes:
+        return []
+    try:
+        with open(os.path.join(root, corpus_level.CORPUS_PATH), encoding="utf-8") as fh:
+            corpus = json.load(fh)
+        config_loader.check_json_depth(corpus)
+        if not isinstance(corpus, dict):
+            raise ValueError("the corpus is not an object")
+        walked = corpus_level.chain_walk(
+            root, corpus_level.leave_out_from_record(root, corpus.get("leave_out", []))
+        )
+    except (OSError, ValueError, RecursionError) as exc:
+        raise WalkRefused(
+            "the live corpus chain cannot be read",
+            corpus_level.CORPUS_PATH,
+            "rebuild the corpus and repair unreadable directories, then rerun",
+        ) from exc
     return [
         n
         for n in nodes
         if config_loader.is_served_now(
-            n, served, corpus_level.stated_now(root, n.get("path"))
+            n, served, corpus_level.stated_now(root, n.get("path"), walked)
         )
     ]
 

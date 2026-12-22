@@ -154,6 +154,10 @@ def _files(root):
         f = root / node["path"]
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text('"""\ntitle: %s\nsummary: s.\n"""\n' % node["node_id"])
+    (root / "wiki").mkdir(exist_ok=True)
+    (root / "wiki/corpus.json").write_text(
+        json.dumps({"nodes": _NODES, "leave_out": []})
+    )
     return str(root)
 
 
@@ -383,7 +387,6 @@ def test_a_corpus_names_the_checkout_the_walk_reads(tmp_path, monkeypatch):
     runner, model = _Runner(), _Model()
     _patch(monkeypatch, runner, model)
     _files(tmp_path)
-    (tmp_path / "wiki").mkdir()
     (tmp_path / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
     monkeypatch.chdir(tmp_path.parent)
     refactor(
@@ -407,7 +410,6 @@ def test_the_cli_refactors_the_checkout_its_corpus_names(tmp_path, monkeypatch):
     other = tmp_path / "other"
     other.mkdir()
     _files(other)
-    (other / "wiki").mkdir()
     (other / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
     corpus = str(other / "wiki" / "corpus.json")
     code = rp.main(["precise-container-types", "--corpus", corpus])
@@ -435,7 +437,7 @@ def test_a_corpus_that_is_not_its_roots_own_is_refused_before_any_step(
     if given == "both":
         kwargs = {"root": root, "corpus": os.path.join(root, "wiki", "corpus.json")}
     elif given == "missing":
-        kwargs = {"corpus": os.path.join(root, "wiki", "corpus.json")}
+        kwargs = {"corpus": os.path.join(root, "absent", "wiki", "corpus.json")}
     elif given == "empty-root":
         kwargs = {"root": ""}
     else:
@@ -497,7 +499,6 @@ def test_the_cli_reports_a_refused_walk_through_the_exit_helper(
     model = _Model()
     monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
     root = _files(tmp_path)
-    (tmp_path / "wiki").mkdir()
     (tmp_path / "wiki" / "corpus.json").write_text("{bad")
     code = rp.main(["precise-container-types", "--root", root])
     assert code == rp.exit_codes.ExitCode.USAGE

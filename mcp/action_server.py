@@ -90,18 +90,20 @@ def build_action_server(
     Every tool defaults to **dry-run**: it reports what it WOULD do and writes
     nothing unless ``execute: true`` is passed. The work itself lives in the
     ``scripts/jobs`` doer — this server only validates, gates, and delegates.
-    ``root`` overrides the tree to index (default: the repo root);
+    ``root`` overrides the tree to index (default: the repo root), made
+    absolute once against the caller's directory when the server is built;
     ``limits_root`` is the checkout whose config bounds the doer (default:
-    this one).
+    this one), made absolute at the same moment.
     """
-    tree = root or str(_ROOT)
+    tree = os.path.abspath(root or str(_ROOT))
+    limits = None if limits_root is None else os.path.abspath(limits_root)
 
     def rebuild_index(args: dict) -> dict:
         _validate_arguments(args, _REBUILD_SCHEMA)
         out = args.get("out", "wiki/INDEX.md")
         execute = args.get("execute", False)
         # Always compute the would-be index (read-only, no write) for a byte count.
-        rc, content, err = _run_doer(tree, ["--out", "-"], limits_root)
+        rc, content, err = _run_doer(tree, ["--out", "-"], limits)
         if rc != 0:
             raise RuntimeError("rebuild_index failed: %s" % err.strip())
         n_bytes = len(content.encode("utf-8"))
@@ -114,7 +116,7 @@ def build_action_server(
             }
         dest = _safe_out(tree, out)  # refuse escapes before writing
         # the doer does the write
-        rc, _, err = _run_doer(tree, ["--out", dest], limits_root)
+        rc, _, err = _run_doer(tree, ["--out", dest], limits)
         if rc != 0:
             raise RuntimeError("rebuild_index write failed: %s" % err.strip())
         return {"executed": True, "target": out, "bytes": n_bytes}

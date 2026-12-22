@@ -131,7 +131,9 @@ def _withhold(root):
     withheld at its new level. Fail closed: a corpus or config that cannot
     be read withholds every finding, a file the corpus has no node for is
     withheld, its level unknown, and so is a file whose level on disk cannot
-    be read."""
+    be read. One walk supplies every alias's README chain using the corpus's
+    recorded exclusions; a legacy corpus without exclusions conservatively
+    includes all aliases."""
     try:
         served = config_loader.served_visibilities(root)
     except config_loader.ConfigError as exc:
@@ -147,6 +149,9 @@ def _withhold(root):
         nodes = corpus.get("nodes", []) if isinstance(corpus, dict) else None
         if not isinstance(nodes, list):
             raise ValueError("it holds no list of nodes")
+        walked = corpus_level.chain_walk(
+            root, corpus_level.leave_out_from_record(root, corpus.get("leave_out", []))
+        )
     except (OSError, ValueError, RecursionError) as exc:
         unread = "the corpus at %s cannot be read (%s), so no file's level is known" % (
             corpus_path,
@@ -164,7 +169,7 @@ def _withhold(root):
             return "%s has no corpus node, so its level is unknown" % path
         if not all(config_loader.is_served(n, served) for n in found):
             return "%s is at a level outside corpus.served_visibilities" % path
-        now = corpus_level.stated_now(root, path)
+        now = corpus_level.stated_now(root, path, walked)
         if not all(config_loader.is_served_now(n, served, now) for n in found):
             return (
                 "%s states a level outside corpus.served_visibilities on disk "

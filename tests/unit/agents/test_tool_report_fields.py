@@ -93,6 +93,32 @@ def harness(request, tmp_path, monkeypatch):
     return name, replies, tools, model, invoke
 
 
+@pytest.mark.parametrize("excluded", [False, True])
+def test_live_visibility_uses_one_walk_including_alias_chains(
+    harness, tmp_path, monkeypatch, excluded
+):
+    from unittest.mock import Mock
+
+    from scripts import corpus_level
+
+    _, _, _, model, invoke = harness
+    alias = tmp_path / "private"
+    alias.mkdir()
+    (alias / "README.md").write_text("---\nvisibility: confidential\n---\n")
+    (alias / "a.md").symlink_to(tmp_path / "docs/a.md")
+    corpus = tmp_path / "wiki/corpus.json"
+    data = json.loads(corpus.read_text())
+    data["leave_out"] = ["private"] if excluded else []
+    corpus.write_text(json.dumps(data))
+    walk = Mock(wraps=corpus_level.chain_walk)
+    monkeypatch.setattr(corpus_level, "chain_walk", walk)
+    result = invoke(execute=False)
+    assert any("docs/a.md" in node for node in result.candidates) is excluded
+    assert any("docs/b.md" in node for node in result.candidates)
+    assert walk.call_count == 1
+    assert model.calls == 0
+
+
 @pytest.mark.parametrize(
     "report",
     [

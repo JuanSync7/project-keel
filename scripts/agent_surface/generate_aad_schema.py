@@ -2,7 +2,7 @@
 title: Generate the AAD JSON Schema
 kind: script
 layer: backend
-summary: Emit config/agent_surface/aad-v1.0.schema.json from the AadDescriptor model (one source of truth).
+summary: Emit config/agent_surface/aad-v1.0.schema.json from the AadDescriptor model through atomic_write.write_if_changed; a failed write preserves the previous bytes and identical content leaves the file untouched.
 An explicit absolute --out authorizes its parent directory; relative outputs are confined to the project root and escapes return USAGE. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
 import config_loader  # noqa: E402
 import optional_import  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 
@@ -138,9 +139,7 @@ def main(argv=None) -> int:
         print("AAD schema up to date")
         return ExitCode.OK
 
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    write_if_changed(path, text)
     print("wrote", opts.out)
     return ExitCode.OK
 

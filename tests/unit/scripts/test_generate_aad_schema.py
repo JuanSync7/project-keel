@@ -7,7 +7,9 @@ summary: The AAD-schema drift guard never exits 0 for a schema it did not compar
 
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,6 +20,38 @@ import generate_aad_schema as gas  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+def test_failed_publication_preserves_previous_schema(tmp_path, monkeypatch):
+    import builtins
+
+    target = tmp_path / "schema.json"
+    old = b'{"title": "previous"}\n'
+    target.write_bytes(old)
+    monkeypatch.setattr(gas, "_schema", lambda: {"title": "fresh"})
+    real_open = builtins.open
+
+    @contextmanager
+    def failing_open(path, mode="r", *args, **kwargs):
+        with real_open(path, mode, *args, **kwargs) as stream:
+            if "w" in mode or "x" in mode:
+
+                def partial_write(data):
+                    stream.write(data[:1])
+                    raise OSError("disk full")
+
+                proxy = Mock(wraps=stream)
+                proxy.write.side_effect = partial_write
+                yield proxy
+            else:
+                yield stream
+
+    monkeypatch.setattr(builtins, "open", failing_open)
+    with pytest.raises(OSError, match="disk full"):
+        gas.main(["--out", str(target)])
+    assert target.read_bytes() == old
+    assert list(tmp_path.iterdir()) == [target]
+
 
 # The environment cannot run the check: nothing is known about the schema, so
 # the check is not OK.
