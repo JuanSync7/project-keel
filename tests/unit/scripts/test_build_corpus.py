@@ -1,6 +1,6 @@
 """
-title: Confined build_corpus mutations
-summary: External sentinel preservation, usable internal links and explicit output policy.
+title: Corpus builds and confined publication
+summary: Safe generated-summary reuse, rebuild fixed points, section structure and explicit output boundaries.
 """
 
 import json
@@ -18,6 +18,175 @@ import build_corpus as job  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("reply", ["Generated summary.", ""])
+def test_fill_rebuild_fill_keeps_unchanged_generated_summaries(
+    tmp_path, monkeypatch, reply
+):
+    from agents.index_enforcer import enforce
+    from models import ModelBackend
+    from runtimes import MemoryCheckpointer
+
+    source = tmp_path / "guide.md"
+    source.write_text("---\nid: guide\nvisibility: internal\n---\n# Guide\n## Empty\n")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text("{}")
+    prompts = []
+
+    class Seen(ModelBackend):
+        name = "seen"
+
+        def run(self, prompt, **opts):
+            prompts.append(prompt)
+            return reply
+
+    def run(args):
+        if args[0] == "scripts/jobs/build_corpus.py":
+            return job.main(args[1:]), "", ""
+        return 0, "[]", ""
+
+    monkeypatch.setattr("agents.index_enforcer._brain._run", run)
+    monkeypatch.setattr("agents.index_enforcer._brain.get_model", lambda *args: Seen())
+    options = {
+        "root": str(tmp_path),
+        "execute": True,
+        "fix_gaps": True,
+        "max_model_calls": 2,
+    }
+    assert enforce(**options, checkpointer=MemoryCheckpointer()).gaps_filled == 2
+    output = tmp_path / "wiki/corpus.json"
+    before = output.read_bytes()
+    assert enforce(**options, checkpointer=MemoryCheckpointer()).gaps_filled == 0
+    assert len(prompts) == 2
+    assert output.read_bytes() == before
+    source.write_text(source.read_text() + "\n# Another title\n")
+    assert enforce(**options, checkpointer=MemoryCheckpointer()).gaps_filled == 1
+    assert len(prompts) == 3
+
+
+@pytest.fixture()
+def generated_output(tmp_path):
+    (tmp_path / "guide.md").write_text(
+        "---\nid: guide\ntitle: Guide\nvisibility: internal\n---\n## Empty\n"
+    )
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/module.py").write_text(
+        '"""title: Module\n"""\n__all__ = ["call"]\n\ndef call():\n    return 1\n'
+    )
+    args = ["--root", str(tmp_path)]
+    fresh = job.build_corpus(str(tmp_path))
+    output = tmp_path / "wiki/corpus.json"
+    output.parent.mkdir()
+    generated = json.loads(json.dumps(fresh))
+    for node in generated["nodes"]:
+        node.update(summary="Generated summary.", summary_source="generated")
+    output.write_text(json.dumps(generated))
+    return args, output, fresh, generated
+
+
+@pytest.mark.parametrize("field", ["node_id", "path", "title", "text_excerpt"])
+def test_generated_summary_requires_unchanged_identity_and_excerpt(
+    generated_output, field
+):
+    args, output, fresh, generated = generated_output
+    for node in generated["nodes"]:
+        node[field] += "-different"
+    output.write_text(json.dumps(generated))
+    assert job.main(args) == ExitCode.OK
+    assert json.loads(output.read_text()) == fresh
+
+
+@pytest.mark.parametrize(
+    "level", [None, "", "unreadable-readme", "other", "confidential", "restricted"]
+)
+def test_generated_summary_is_not_carried_to_a_looser_or_unknown_level(
+    generated_output, level
+):
+    args, output, fresh, generated = generated_output
+    for node in generated["nodes"]:
+        if level is None:
+            node.pop("visibility")
+        else:
+            node["visibility"] = level
+    output.write_text(json.dumps(generated))
+    assert job.main(args) == ExitCode.OK
+    assert json.loads(output.read_text()) == fresh
+
+
+@pytest.mark.parametrize("level", ["public", "internal"])
+def test_generated_summary_survives_same_or_stricter_rebuild(generated_output, level):
+    args, output, fresh, generated = generated_output
+    for node in generated["nodes"]:
+        node.update(visibility=level, owner="stale-owner", tags=["stale"], links=[])
+    output.write_text(json.dumps(generated))
+    assert job.main(args) == ExitCode.OK
+    for node in fresh["nodes"]:
+        node.update(summary="Generated summary.", summary_source="generated")
+    assert json.loads(output.read_text()) == fresh
+    before = output.read_bytes(), output.stat().st_mtime_ns
+    assert job.main(args) == ExitCode.OK
+    assert (output.read_bytes(), output.stat().st_mtime_ns) == before
+
+
+@pytest.mark.parametrize(
+    "fault", ["json", "encoding", "shape", "duplicate", "depth", "unreadable"]
+)
+def test_unusable_old_corpus_authorizes_no_summary_reuse(
+    generated_output, monkeypatch, fault
+):
+    import builtins
+
+    args, output, fresh, generated = generated_output
+    if fault == "json":
+        output.write_text("{broken")
+    elif fault == "encoding":
+        output.write_bytes(b"\xff")
+    elif fault == "shape":
+        generated["nodes"].append(5)
+        output.write_text(json.dumps(generated))
+    elif fault == "duplicate":
+        generated["nodes"].append(generated["nodes"][0])
+        output.write_text(json.dumps(generated))
+    elif fault == "depth":
+        pad: object = 0
+        # The root object adds one level; decoding must succeed before the guard.
+        for _ in range(job.config_loader.JSON_MAX_DEPTH):
+            pad = [pad]
+        generated["pad"] = pad
+        output.write_text(json.dumps(generated))
+        decoded = json.loads(output.read_text())
+        assert decoded["nodes"] == generated["nodes"]
+        assert not job.shape_fault(decoded)
+        with pytest.raises(RecursionError, match="JSON nesting exceeds"):
+            job.config_loader.check_json_depth(decoded)
+    else:
+        real_open = builtins.open
+
+        def refusing_open(path, mode="r", *args, **kwargs):
+            if os.fspath(path) == str(output) and mode == "r":
+                raise PermissionError("old corpus is unreadable")
+            return real_open(path, mode, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "open", refusing_open)
+    assert job.main(args) == ExitCode.OK
+    assert json.loads(output.read_bytes()) == fresh
+    before = output.read_bytes()
+    assert job.main(args) == ExitCode.OK
+    assert output.read_bytes() == before
+
+
+def test_authored_summary_wins_over_retained_generation(generated_output):
+    args, output, _fresh, _generated = generated_output
+    source = output.parents[1] / "guide.md"
+    source.write_text(
+        source.read_text().replace("id: guide", "id: guide\nsummary: Authored.")
+    )
+    assert job.main(args) == ExitCode.OK
+    nodes = {n["node_id"]: n for n in json.loads(output.read_text())["nodes"]}
+    assert nodes["guide"]["summary"] == "Authored."
+    assert nodes["guide"]["summary_source"] == "authored"
+    assert nodes["guide#empty"]["summary_source"] == "generated"
 
 
 def test_confined_source_build_is_a_fixed_point(tmp_path, monkeypatch):

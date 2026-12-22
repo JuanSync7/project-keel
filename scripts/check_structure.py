@@ -5383,9 +5383,11 @@ def _heading_slug(heading):
     return t.replace(" ", "-")
 
 
-def _markdown_headings(lines):
-    """Yield (line, depth, text) from the shared scanner's visible Markdown lines."""
-    start = _frontmatter_end(lines)
+def _markdown_headings(lines, *, skip_frontmatter=True):
+    """Yield (line, depth, text) from the shared scanner's visible Markdown lines.
+    A caller that holds a body, its frontmatter already cut off, passes
+    skip_frontmatter=False: a rule (`---`) that opens a body is prose."""
+    start = _frontmatter_end(lines) if skip_frontmatter else 0
     body = lines[start:]
     for i, line in enumerate(body):
         m = _ATX_HEADING_ANY.fullmatch(line)

@@ -95,6 +95,38 @@ def _owner(node):
     return node["owner"], node["owner_source"], node["owner_origin"]
 
 
+@pytest.mark.parametrize("h1", ["# New scope", "New scope\n==="])
+def test_h1_ends_h2_parent_and_owner_scope(tmp_path, h1):
+    _write(
+        tmp_path,
+        "guide.md",
+        _fm("guide", "doc-owner")
+        + "## Earlier\n<!-- owner: section-owner -->\n\n### Inside\nBody.\n\n"
+        + h1
+        + "\n\n### Outside\nBody.\n",
+    )
+    nodes = _nodes(tmp_path)
+    assert nodes["guide#inside"]["parent"] == "guide#earlier"
+    assert nodes["guide#inside"]["owner"] == "section-owner"
+    assert nodes["guide#outside"]["parent"] == "guide"
+    assert _owner(nodes["guide#outside"]) == ("doc-owner", "inherited", "guide.md")
+
+
+@pytest.mark.parametrize("h1", ["# New scope", "New scope\n==="])
+def test_body_rule_does_not_hide_h1_scope_boundary(tmp_path, h1):
+    _write(
+        tmp_path,
+        "guide.md",
+        _fm("guide", "doc-owner")
+        + "---\n## Earlier\n<!-- owner: section-owner -->\n\n"
+        + h1
+        + "\n---\n\n### Outside\nBody.\n",
+    )
+    nodes = _nodes(tmp_path)
+    assert nodes["guide#outside"]["parent"] == "guide"
+    assert _owner(nodes["guide#outside"]) == ("doc-owner", "inherited", "guide.md")
+
+
 @pytest.fixture(autouse=True)
 def _fresh_announcements():
     config_loader._ANNOUNCED.clear()

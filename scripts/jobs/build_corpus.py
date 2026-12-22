@@ -3,7 +3,7 @@
 title: Build corpus job
 kind: script
 layer: n/a
-summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time. Unreadable, non-UTF-8 or unconfined source paths exit CONFIG naming the source before publication. The corpus also records the directories its walk left out (`leave_out`), so a reader that checks a file now walks the tree the build's way.
+summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time. Unreadable, non-UTF-8 or unconfined source paths exit CONFIG naming the source before publication. The corpus also records the directories its walk left out (`leave_out`), so a reader that checks a file now walks the tree the build's way. Rebuilds retain generated summaries only for unchanged node ids, paths, titles and excerpts with known previous visibility no stricter than the rebuilt level; an unreadable or malformed old output supplies no summaries.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
@@ -39,6 +39,7 @@ from check_structure import (  # noqa: E402
     _URL_SCHEME,
     CODE_ROOTS,
     _heading_slug,
+    _markdown_headings,
     _prose_lines,
     _resolve_link,
     _unfenced_lines,
@@ -57,6 +58,7 @@ from corpus_level import (  # noqa: E402
     leave_out_record,
     read_readme,
     readmes_upward,
+    shape_fault,
     sorted_tree,
     split_frontmatter,
 )
@@ -309,21 +311,19 @@ def _raw_references(text: str, rel: str) -> list:
     return refs
 
 
-def _attach_reference_edges(nodes: list, refs: list) -> None:
+def _attach_reference_edges(nodes: list, refs: list, by_rendered: dict) -> None:
     """Resolve raw references to node ids and append them as edges: `to`, the
     text as written in `via`, score 1.0, `kind` link/citation/mention, source
     deterministic. What does not resolve leaves no edge (a dead link is check_Q's
     finding, not the corpus's); a reference to the writing node itself is not an
     edge; one edge per (kind, target); deterministic order."""
     by_path = {}
-    by_anchor, by_rendered, numbered = {}, {}, {}
+    by_anchor, numbered = {}, {}
     for n in nodes:
         if n["kind"] in ("doc", "module"):
             by_path[n["path"]] = n["node_id"]
         elif n["kind"] == "section":
             by_anchor[(n["path"], n["anchor"])] = n["node_id"]
-            # A renderer gives the bare slug to the first of repeated headings.
-            by_rendered.setdefault((n["path"], _heading_slug(n["title"])), n["node_id"])
             m = _NUMBERED_TITLE.match(n["title"])
             if m:
                 numbered.setdefault((n["path"], int(m.group(1))), n["node_id"])
@@ -343,8 +343,8 @@ def _attach_reference_edges(nodes: list, refs: list) -> None:
                 if doc not in by_path:
                     doc = (doc + "/" if doc else "") + "README.md"
                 target = (
-                    by_anchor.get((doc, fragment))
-                    or by_rendered.get((doc, fragment))
+                    by_rendered.get((doc, fragment))
+                    or by_anchor.get((doc, fragment))
                     or target
                 )
         elif kind == "citation":
@@ -374,7 +374,7 @@ def _attach_reference_edges(nodes: list, refs: list) -> None:
 
 
 def _doc_and_sections(
-    path: str, root: str, walked: dict, nodes: list, refs: list, default
+    path: str, root: str, walked: dict, nodes: list, refs: list, default, rendered: dict
 ):
     rel = _rel(path, root)
     try:
@@ -425,7 +425,19 @@ def _doc_and_sections(
             "links": [],
         }
     )
+    first_section = len(nodes)
     _sections(body, doc_id, rel, doc_res, visibility, nodes, refs, default)
+    by_line = {n["lineno"]: n["node_id"] for n in nodes[first_section:]}
+    counts = {}
+    # Every rendered heading consumes a suffix, even one without a section node.
+    for line, _depth, heading in _markdown_headings(
+        _unfenced_lines(body), skip_frontmatter=False
+    ):
+        slug = _heading_slug(heading)
+        count = counts.get(slug, 0)
+        counts[slug] = count + 1
+        anchor = slug if count == 0 else "%s-%d" % (slug, count)
+        rendered.setdefault((rel, anchor), by_line.get(line, doc_id))
 
 
 def _mask_owner_markers(body: str) -> str:
@@ -448,18 +460,23 @@ def _mask_owner_markers(body: str) -> str:
 def _sections(body, doc_id, rel, doc_res, doc_visibility, nodes, refs, default):
     lines = body.splitlines()
     visible = _unfenced_lines(_mask_owner_markers(body))
+    h1_lines = {
+        line
+        for line, depth, _title in _markdown_headings(visible, skip_frontmatter=False)
+        if depth == 1
+    }
     blocks = []
     cur = None
     preamble = []  # the doc's own prose before its first section
     for i, line in enumerate(lines):
         prose = visible[i]
         m = _HEADING_RE.fullmatch(prose)
-        if m:
+        if m or i + 1 in h1_lines:
             if cur:
                 blocks.append(cur)
             cur = {
-                "level": len(m.group(1)),
-                "title": line[len(m.group(1)) :].strip(),
+                "level": len(m.group(1)) if m else 1,
+                "title": line[len(m.group(1)) :].strip() if m else line,
                 "lineno": i + 1,
                 "body": [],
                 "markers": [],
@@ -478,6 +495,14 @@ def _sections(body, doc_id, rel, doc_res, doc_visibility, nodes, refs, default):
     last_h2_res = doc_res
     seen_anchors = set()
     for b in blocks:
+        if b["level"] == 1:
+            last_h2 = None
+            last_h2_res = doc_res
+            for kind, via, spec in _raw_references(
+                b["title"] + "\n" + "\n".join(b["body"]), rel
+            ):
+                refs.append((doc_id, kind, via, spec))
+            continue
         base = _slug(b["title"])
         # A suffix can itself be another heading's base slug.
         anchor = base
@@ -745,6 +770,7 @@ def build_corpus(root: str) -> dict:
     root = os.path.abspath(root)
     nodes = []
     refs = []  # (writing node, kind, via, spec) — resolved once every node exists
+    rendered = {}
     default = _default_owner(root)
     walked = walked_paths(root)
     kept = kept_markdown(walked)
@@ -760,7 +786,7 @@ def build_corpus(root: str) -> dict:
                 # under the path kept_markdown keeps, which check_A judges.
                 if is_import_stub(f) or kept[os.path.realpath(full)] != full:
                     continue
-                _doc_and_sections(full, root, walked, nodes, refs, default)
+                _doc_and_sections(full, root, walked, nodes, refs, default, rendered)
             elif f.endswith(".py") and top in CODE_ROOTS:
                 _module_and_symbols(full, root, walked, nodes, default)
 
@@ -772,7 +798,7 @@ def build_corpus(root: str) -> dict:
             by_id[p]["children"].append(n["node_id"])
     for n in nodes:
         n["children"].sort()
-    _attach_reference_edges(nodes, refs)
+    _attach_reference_edges(nodes, refs, rendered)
     nodes.sort(key=lambda n: n["node_id"])
     # The directories the walk above left out, which a reader that checks a
     # file now cannot ask git for: it walks the tree the same way from this
@@ -793,6 +819,45 @@ def _duplicate_ids(nodes):
             dups.add(nid)
         seen.add(nid)
     return sorted(dups)
+
+
+def _keep_generated(corpus: dict, out: str) -> None:
+    """Keep generated summaries of unchanged nodes from a readable old output.
+
+    Unknown or previously stricter visibility cannot authorize reuse at the
+    rebuilt level. Authored summaries always win, and only summaries transfer:
+    every other field comes from the current source tree.
+    """
+    try:
+        with open(out, encoding="utf-8") as fh:
+            previous = json.load(fh)
+        config_loader.check_json_depth(previous)
+    except (OSError, ValueError, RecursionError):  # noqa: DROP001 -- an unavailable old output authorizes no summary reuse; rebuild solely from sources
+        return
+    if shape_fault(previous) or _duplicate_ids(previous["nodes"]):
+        return
+    by_id = {n["node_id"]: n for n in previous["nodes"]}
+    for node in corpus["nodes"]:
+        old = by_id.get(node["node_id"])
+        if (
+            node["summary_source"]
+            or old is None
+            or old.get("summary_source") != "generated"
+            or not isinstance(old.get("summary"), str)
+            or any(
+                old.get(key) != node[key] for key in ("path", "title", "text_excerpt")
+            )
+        ):
+            continue
+        before, now = old.get("visibility"), node["visibility"]
+        if (
+            before not in config_loader.VISIBILITY_ORDER
+            or now not in config_loader.VISIBILITY_ORDER
+            or config_loader.strictest_visibility([before, now]) != now
+        ):
+            continue
+        node["summary"] = old["summary"]
+        node["summary_source"] = "generated"
 
 
 def main(argv=None) -> int:
@@ -858,6 +923,7 @@ def main(argv=None) -> int:
             config_loader.shown(str(exc), bare=True),
             "keep relative --out inside --root or choose an explicit absolute output",
         )
+    _keep_generated(corpus, out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     write_if_changed(
         out, (json.dumps(corpus, indent=2, sort_keys=True) + "\n").encode("utf-8")
