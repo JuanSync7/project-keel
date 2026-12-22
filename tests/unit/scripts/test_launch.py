@@ -778,3 +778,29 @@ def test_the_launcher_parses_on_the_oldest_supported_python_and_imports_only_the
     }
     assert local and local <= siblings, local
     assert launch.__all__ and all(hasattr(launch, n) for n in launch.__all__)
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_own_hosts_json_depth_boundary(extra):
+    depth = launch.config_loader.JSON_MAX_DEPTH + extra
+    text = (
+        '{"own_hosts":["*.example.com"],"pad":'
+        + "[" * (depth - 1)
+        + "0"
+        + "]" * (depth - 1)
+        + "}"
+    )
+    assert launch.host_kind(_HOST, text, inside_job=False) == (
+        ("shared", "own-hosts file is not JSON")
+        if extra
+        else ("own", "an own_hosts pattern matches this host")
+    )
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_durations_json_depth_boundary(tmp_path, extra):
+    depth = launch.config_loader.JSON_MAX_DEPTH + extra
+    text = '{"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    path = tmp_path / "durations.json"
+    path.write_text(text)
+    assert launch._durations(str(path)) == (None if extra else json.loads(text))

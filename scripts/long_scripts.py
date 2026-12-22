@@ -191,9 +191,10 @@ def main(argv=None):
     try:
         with open(os.path.join(root, cfg.durations_file), encoding="utf-8") as fh:
             durations = json.load(fh)
+            config_loader.check_json_depth(durations)
     except FileNotFoundError:  # noqa: DROP001 -- an absent durations file is no runs recorded yet
         durations = {}
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         return _refuse(
             "the durations file %s is unreadable or not JSON (%s)"
             % (cfg.durations_file, exc.__class__.__name__),

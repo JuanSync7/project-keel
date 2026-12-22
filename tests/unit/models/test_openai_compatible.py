@@ -5,6 +5,7 @@ layer: backend
 summary: The adapter builds a correct chat-completions request and parses the reply, with no network. It refuses at construction an `api_key_env` config/project.json `models.credential_env` does not declare for it and a `base_url` that is not an http or https URL with a host and no user part, query or fragment, naming the argument and never a value. It describes an unexpected response body by what it is and how many members it has, never a member's name or content, replaces the credential's value in a reply with `<hidden>`, refuses an error status without the server's reason phrase, and names an endpoint in an error by scheme, host and port, never by its path. It requests the URL rebuilt from the parts it checked, and a refusal by urllib or a reply that is not JSON keeps neither the path nor the body. It sends the credential only to a base_url whose host and port config/project.json `models.allowed_hosts.openai-compatible` lists exactly (an entry with no port only on the scheme's default port; no prefix, suffix, subdomain, trailing dot, numeric respelling, IPv4-mapped address or zone id), refusing every other one before any request and before the credential variable is read, with a message naming the key and the entry to add and never the path or the key. It sends http only to a loopback address literal (127.0.0.0/8 or ::1), refusing a listed name, localhost included with the address to write instead, a private or unspecified address and a numeric respelling, before the credential variable is read and with the same message whether it is set or not, naming the scheme and host and never the path or the key; https to any listed host is unaffected. The default base_url is refused until listed, and base_url is read-only after the check.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -796,3 +797,19 @@ def test_non_text_completion_is_refused_without_content(monkeypatch, reply):
         RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
     ):
         backend.run("hi")
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_http_response_json_depth_boundary(monkeypatch, extra):
+    from models import openai_compatible as mod
+
+    depth = mod.config_loader.JSON_MAX_DEPTH + extra
+    text = '{"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    reply = text.encode()
+    monkeypatch.setattr(mod, "_urlopen", lambda req, timeout: _Body(reply))
+    if extra:
+        with pytest.raises(RuntimeError) as caught:
+            mod._post_json(_URL, {}, {}, 1.0, len(reply))
+        assert str(caught.value) == "https://llm.example: RecursionError"
+    else:
+        assert mod._post_json(_URL, {}, {}, 1.0, len(reply)) == json.loads(text)

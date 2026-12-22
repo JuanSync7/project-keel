@@ -985,7 +985,11 @@ def apply_and_gate(
 
 def _load_spec(path: str | None) -> dict[str, object]:
     text = sys.stdin.read() if path is None or path == "-" else _read(path)
-    data = json.loads(text)
+    try:
+        data = json.loads(text)
+        config_loader.check_json_depth(data)
+    except RecursionError:
+        raise RefactorError("spec JSON is nested too deeply") from None
     if not isinstance(data, dict):
         raise RefactorError("spec must be a JSON object")
     return data

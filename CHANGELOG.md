@@ -1040,8 +1040,15 @@ version rather than a bare commit:
   practice-refactor model replies, tool reports (`tool_reports.py`), regex-child
   replies (`bounded_match.py`), refactor journals (`apply_refactor.py`), query
   corpora (`query_corpus.py`), and doc-reviewer visibility corpora and model
-  replies is refused past 100 nested objects or arrays, with scalars at depth zero. The decoded value is checked iteratively;
-  the refusal message matches the reader's decoder-recursion refusal on every
+  replies, HTTP model responses (`models/openai_compatible.py`), MCP protocol
+  input (`mcp/protocol.py`), traceability matrix schemas (`trace_requirements.py`),
+  scanner records and findings (`scan_secrets.py`), launcher own-hosts and durations
+  (`launch.py`), long-script durations (`long_scripts.py`), dependency manifests
+  and audit reports (`audit_dependencies.py`), accountability corpora
+  (`accountability_report.py`), edit specs (`apply_refactor.py`), checked corpora
+  (`jobs/check_corpus.py`), index-enforcer corpora, browser-runner package metadata
+  (`preflight.py`) and interpreter probe replies (`run_make_target.py`) is refused past 100 nested objects or arrays, with scalars at depth zero. The decoded value is checked iteratively;
+  the refusal follows the reader's existing malformed-JSON error path on every
   supported Python version. Configuration copies and diagnostic rendering use
   the same limit for values built in code. Keep project JSON at or below this
   limit before updating.

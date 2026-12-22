@@ -16,7 +16,7 @@ from typing import Any, Callable, Optional, Tuple
 # The repository root, so the stdlib-only limits module imports as
 # `scripts.resource_limits` whichever directory started the server.
 sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
-from scripts import resource_limits
+from scripts import config_loader, resource_limits
 
 __all__ = ["Tool", "ToolServer", "handle_message", "run_stdio_server", "serve_stdio"]
 
@@ -199,7 +199,8 @@ def serve_stdio(
             continue
         try:
             msg = json.loads(line)
-        except ValueError as exc:
+            config_loader.check_json_depth(msg)
+        except (ValueError, RecursionError) as exc:
             # JSON-RPC 2.0 answers a line it cannot parse with a null id, since
             # no id could be read; dropping it left the client waiting.
             response: Optional[dict] = _error(

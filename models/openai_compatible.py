@@ -437,7 +437,9 @@ def _post_json(
         body = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         with _urlopen(req, timeout) as resp:
-            return json.loads(_read_capped(resp, max_bytes, url).decode("utf-8"))
+            data = json.loads(_read_capped(resp, max_bytes, url).decode("utf-8"))
+            config_loader.check_json_depth(data)
+            return data
     except Exception as exc:  # noqa: BLE001 — no foreign exception may cross this boundary
         # HTTPException (including a raw status line), OSError, parser errors
         # and urllib refusals can all hold credentials. Keep only safe fields,

@@ -14,6 +14,7 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
+import config_loader
 from corpus_vocabulary import OWNER_SOURCES
 from exit_codes import ExitCode, finish, report
 
@@ -52,7 +53,8 @@ def _read_corpus(path: str) -> dict:
     try:
         with open(path, encoding="utf-8") as fh:
             corpus = json.load(fh)
-    except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError
+            config_loader.check_json_depth(corpus)
+    except (ValueError, RecursionError) as exc:
         raise ValueError("it is not JSON (%s)" % exc) from exc
     _nodes(corpus)
     return corpus

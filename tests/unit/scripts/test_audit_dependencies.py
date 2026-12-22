@@ -2439,3 +2439,62 @@ def test_keel_config_reads_and_its_rows_are_well_formed(capsys):
     for app, rows in settings["accepted"].items():
         assert (_ROOT / "src" / "frontend" / app / "package.json").is_file(), app
         assert rows
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_dependency_manifest_json_depth_boundary(tmp_path, extra):
+    depth = audit_dependencies.config_loader.JSON_MAX_DEPTH + extra
+    text = '{"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    (tmp_path / "package.json").write_text(text)
+    if extra:
+        with pytest.raises(audit_dependencies._Unusable) as caught:
+            audit_dependencies._declares_dependencies(str(tmp_path))
+        assert (
+            str(caught.value)
+            == "the app's package.json cannot be read as JSON (JSON nesting exceeds keel's limit)"
+        )
+    else:
+        assert audit_dependencies._declares_dependencies(str(tmp_path)) == (
+            False,
+            False,
+        )
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+@pytest.mark.parametrize("saved", [False, True])
+def test_dependency_report_json_depth_boundary(tmp_path, extra, saved):
+    (tmp_path / "package.json").write_text("{}")
+    (tmp_path / "package-lock.json").write_text("{}")
+    doc = _audit(dependencies=0)
+    pad = 0
+    for _ in range(audit_dependencies.config_loader.JSON_MAX_DEPTH - 1 + extra):
+        pad = [pad]
+    doc["pad"] = pad
+    text = json.dumps(doc)
+    path = tmp_path / "report.json"
+    path.write_text(text)
+    reports = {"probe": str(path)} if saved else {}
+
+    def read():
+        return audit_dependencies._report_of(
+            "probe",
+            str(tmp_path),
+            reports,
+            str(tmp_path),
+            {"timeout_seconds": 1, "max_shown_chars": 200},
+            lambda *args: (0, text, b""),
+        )
+
+    if extra:
+        error = (
+            audit_dependencies._Unusable if saved else audit_dependencies._Unanswered
+        )
+        with pytest.raises(error) as caught:
+            read()
+        assert str(
+            caught.value
+        ) == "the audit report is not JSON (JSON nesting exceeds keel's limit)" + (
+            "" if saved else "; npm's last stderr line: nothing on stderr"
+        )
+    else:
+        assert read() is not None

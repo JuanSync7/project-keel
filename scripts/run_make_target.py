@@ -404,11 +404,13 @@ def _probe_python(
     if code != 0:
         raise ValueError("it exited %d instead of reporting its version" % code)
     try:
-        version, executable = json.loads(stdout)
+        data = json.loads(stdout)
+        config_loader.check_json_depth(data)
+        version, executable = data
         parts = tuple(int(n) for n in version)
         if len(parts) != 3 or not isinstance(executable, str):
             raise TypeError
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         raise ValueError("it did not report a version and an executable") from None
     return (parts[0], parts[1], parts[2]), executable
 

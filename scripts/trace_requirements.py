@@ -114,7 +114,8 @@ def _read_bounds(root: str, policy: traceability.Policy) -> traceability.Bounds:
     try:
         with open(path, encoding="utf-8") as fh:
             schema = json.load(fh)
-    except (OSError, ValueError) as exc:
+            config_loader.check_json_depth(schema)
+    except (OSError, ValueError, RecursionError) as exc:
         raise traceability.TraceError(
             "%s `%s.matrix_schema` %r cannot be read (%s)"
             % (

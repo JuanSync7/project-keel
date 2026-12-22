@@ -253,3 +253,16 @@ def test_every_known_edge_kind_validates(kind):
 def test_an_unknown_edge_kind_is_an_error_naming_the_vocabulary():
     errs = cc.validate(_one_edge("vibes"))
     assert len(errs) == 1 and "vibes" in errs[0] and "kind" in errs[0], errs
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_corpus_reader_json_depth_boundary(tmp_path, extra):
+    import json
+
+    depth = cc.config_loader.JSON_MAX_DEPTH + extra
+    text = '{"nodes":[],"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    path = tmp_path / "corpus.json"
+    path.write_text(text)
+    assert cc._load_corpus(str(path)) == (
+        (None, "JSON nesting exceeds keel's limit") if extra else (json.loads(text), "")
+    )
