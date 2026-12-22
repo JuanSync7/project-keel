@@ -159,6 +159,157 @@ def test_fan_out_worker_has_a_runtime_interrupt_hook(fan_nodes: Any) -> None:
     assert paused.payload == _PAYLOAD
 
 
+@pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])
+def test_fan_out_items_have_the_same_pause_and_resume_hook(
+    fan_nodes: Any, effect: str
+) -> None:
+    holder: dict[str, Any] = {}
+    resume_box: dict[str, Any] = {"has": False, "value": None}
+    answers: list[Any] = []
+    calls: list[int] = []
+
+    def items(state: dict[str, Any]) -> list[str]:
+        answers.append(interrupt(state, _PAYLOAD))
+        return ["b", "a"]
+
+    def body(state: dict[str, Any]) -> dict[str, Any]:
+        calls.append(state["index"])
+        return {"item": state["item"]}
+
+    nodes = fan_nodes(
+        Step("map", effect, body, fan_out=items), resume_box=resume_box, holder=holder
+    )
+    bag = {"_execute": True, "kept": True, "_trace": [["seed", READ_ONLY, True, ""]]}
+    with pytest.raises(Exception) as raised:  # noqa: PT011 -- signal type is private
+        nodes["route"]({"bag": bag})
+    assert isinstance(raised.value.__cause__, Pause)
+    assert raised.value.__cause__.payload == _PAYLOAD
+    assert holder == {
+        "paused": True,
+        "payload": _PAYLOAD,
+        "cursor": "map",
+        "state": {"kept": True},
+        "trace": [["seed", READ_ONLY, True, ""]],
+    }
+    assert "_interrupt" not in bag
+    assert answers == calls == []
+
+    resume_box.update(has=True, value=False)
+    sends = nodes["route"]({"bag": bag})
+    collected = []
+    for _, state in sends:
+        collected.extend(nodes["map__worker"](state)["collect"])
+    result = nodes["map__gather"]({"bag": bag, "collect": collected})
+    assert result["bag"]["map"] == [{"item": "b"}, {"item": "a"}]
+    assert answers == [False]
+    assert calls == [0, 1]
+    assert resume_box["has"] is False
+    assert "_interrupt" not in bag
+
+
+@pytest.mark.parametrize("second_pause", ["items", "body"])
+def test_fan_out_items_answer_is_not_reused_for_another_interrupt(
+    fan_nodes: Any, second_pause: str
+) -> None:
+    holder: dict[str, Any] = {}
+    answers: list[Any] = []
+
+    def items(state: dict[str, Any]) -> list[str]:
+        answers.append(interrupt(state, _PAYLOAD))
+        if second_pause == "items":
+            interrupt(state, {"where": "items"})
+        return ["a"]
+
+    step = Step(
+        "map",
+        READ_ONLY,
+        lambda state: interrupt(state, {"where": "body"}),
+        fan_out=items,
+    )
+    nodes = fan_nodes(step, resume_box={"has": True, "value": None}, holder=holder)
+    state: dict[str, Any] = {"bag": {"kept": True}}
+    with pytest.raises(Exception) as raised:  # noqa: PT011 -- signal type is private
+        sends = nodes["route"](state)
+        state["collect"] = nodes["map__worker"](sends[0][1])["collect"]
+        nodes["map__gather"](state)
+    assert isinstance(raised.value.__cause__, Pause)
+    assert raised.value.__cause__.payload == {"where": second_pause}
+    assert holder["payload"] == {"where": second_pause}
+    assert holder["cursor"] == "map"
+    assert holder["state"] == {"kept": True}
+    assert holder["trace"] == []
+    assert answers == [None]
+
+
+@pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])
+@pytest.mark.parametrize("outcome", ["complete", "pause", "error"])
+def test_items_mutate_the_bag_and_always_remove_their_interrupt_hook(
+    fan_nodes: Any, effect: str, outcome: str
+) -> None:
+    holder: dict[str, Any] = {}
+    error = ValueError("selection failed")
+
+    def items(state: dict[str, Any]) -> list[int]:
+        state["prep"] = 10
+        if outcome == "pause":
+            interrupt(state, {"prep": state["prep"]})
+        if outcome == "error":
+            raise error
+        return [1, 2]
+
+    nodes = fan_nodes(
+        Step("map", effect, lambda state: state["prep"], fan_out=items), holder=holder
+    )
+    bag: dict[str, Any] = {"_execute": True}
+    state: dict[str, Any] = {"bag": bag}
+    if outcome == "complete":
+        sends = nodes["route"](state)
+        assert all("_interrupt" not in sent["bag"] for _, sent in sends)
+        state["collect"] = [
+            row for _, sent in sends for row in nodes["map__worker"](sent)["collect"]
+        ]
+        assert nodes["map__gather"](state)["bag"]["map"] == [10, 10]
+        assert holder == {}
+    elif outcome == "error":
+        with pytest.raises(ValueError, match="selection failed") as raised:
+            nodes["route"](state)
+        assert raised.value is error
+        assert holder == {}
+    else:
+        with pytest.raises(Exception) as paused:  # noqa: PT011 -- signal type is private
+            nodes["route"](state)
+        assert isinstance(paused.value.__cause__, Pause)
+        assert holder == {
+            "paused": True,
+            "payload": {"prep": 10},
+            "cursor": "map",
+            "state": {"prep": 10},
+            "trace": [],
+        }
+    assert bag == {"_execute": True, "prep": 10}
+
+
+@pytest.mark.parametrize("effect", [MODEL_CALL, WRITES])
+def test_fan_out_dry_run_does_not_evaluate_interrupting_items(
+    fan_nodes: Any, effect: str
+) -> None:
+    calls: list[str] = []
+
+    def items(state: dict[str, Any]) -> list[str]:
+        calls.append("items")
+        interrupt(state, _PAYLOAD)
+        return ["a"]
+
+    step = Step("map", effect, lambda state: calls.append("body"), fan_out=items)
+    nodes = fan_nodes(step)
+    state: dict[str, Any] = {"bag": {}, "collect": []}
+    assert nodes["route"](state) == "map__gather"
+    assert nodes["map__gather"](state)["bag"]["_trace"] == [
+        ["map", effect, False, "dry-run"]
+    ]
+    assert calls == []
+
+
 def test_fan_out_gather_pauses_at_the_first_item_without_committing(
     fan_nodes: Any,
 ) -> None:

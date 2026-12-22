@@ -245,6 +245,12 @@ class LangGraphRuntime(Runtime):
         worker_name = step.name + "__worker"
         gather_name = step.name + "__gather"
 
+        def _interrupt(payload):
+            if resume_box["has"]:
+                resume_box["has"] = False
+                return resume_box["value"]
+            raise Pause(payload)
+
         def dispatch(state):
             # A visit owns its results even when it dispatches no workers.
             return {"collect": None}
@@ -253,7 +259,20 @@ class LangGraphRuntime(Runtime):
             bag = state["bag"]
             if step.effect in _GATED and not bag.get("_execute", False):
                 return gather_name  # skipped: gather emits the skipped trace
-            items = list(step.fan_out(bag))
+            bag["_interrupt"] = _interrupt
+            try:
+                items = list(step.fan_out(bag))
+            except Pause as p:
+                holder.update(
+                    paused=True,
+                    payload=p.payload,
+                    cursor=step.name,
+                    state=_public(bag),
+                    trace=list(bag.get("_trace", [])),
+                )
+                raise _PauseSignal from p
+            finally:
+                bag.pop("_interrupt", None)
             if not items:
                 return gather_name
             if step.effect == WRITES:
@@ -268,12 +287,6 @@ class LangGraphRuntime(Runtime):
             return sends
 
         def run_item(bag):
-            def _interrupt(payload):
-                if resume_box["has"]:
-                    resume_box["has"] = False
-                    return resume_box["value"]
-                raise Pause(payload)
-
             bag["_interrupt"] = _interrupt
             try:
                 return step.run(bag)

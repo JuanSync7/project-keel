@@ -65,8 +65,8 @@ the later items that are not `writes`.
 | **Visualize** | `plan.to_mermaid()` | renders the graph | same (it's a graph) |
 | **Stream** | `run(..., on_event=cb)` — `cb` gets `{step, effect, ran, skipped_reason}` per step | per-step callback | per-node callback |
 | **Durable / resume** | `run(..., checkpointer=cp, run_key=k, identity=req)`; resume with `run(..., resume=value, identity=req)` | snapshot at each step, re-enter at cursor | rebuild graph at `entry=cursor` |
-| **Human-in-the-loop** | a step calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)`; resume with `run(..., resume=human_value, identity=req)` | raise → pause; inject on resume | same hook, caught around `invoke` |
-| **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | `Send`: only non-`writes` items run concurrently, only on fresh invocations; `writes` items run one at a time in item order; resumes run serially |
+| **Human-in-the-loop** | a step body or its `fan_out` items function calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)` with the cursor at that step; resume with `run(..., resume=human_value, identity=req)` reevaluates the items function and supplies the answer to the first interrupt | raise → pause; inject on resume | same hook, caught around `invoke` |
+| **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; all items materialize before any body runs; items-function state writes persist through a pause; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | `Send`: only non-`writes` items run concurrently, only on fresh invocations; `writes` items run one at a time in item order; resumes run serially |
 
 **Durability boundary.** A snapshot is written after *every* step. The `effect`
 taxonomy means only `writes`/`model-call` steps strictly need it (those are the

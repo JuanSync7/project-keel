@@ -63,7 +63,8 @@ def _run_step(step, state):
     if step.fan_out is None:
         return step.run(state)
     results = []
-    for index, item in enumerate(step.fan_out(state)):
+    items = list(step.fan_out(state))
+    for index, item in enumerate(items):
         sub = dict(state)
         sub["item"] = item
         sub["index"] = index

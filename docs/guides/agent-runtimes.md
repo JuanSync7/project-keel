@@ -155,12 +155,19 @@ A fan-out visit replaces `state[step.name]` with that visit's results in item
 order, including an empty list when there are no items.
 The compiled adapter clears its worker collector at each dispatch so a cycle
 cannot include results from an earlier visit.
+Both engines materialize the entire items iterable before running any body.
+An items generator that pauses after yielding therefore runs no bodies before
+the pause, including on a `writes` step.
 
-A fan-out body can call `interrupt` on either engine.
-A pause saves the state and cursor from before the whole fan-out step and
-commits no partial results, trace entry or completion event.
-Resume reruns the whole step and supplies its answer to the first interrupt
-in item order; a later interrupt pauses again.
+A fan-out items function and its body can call `interrupt` on either engine.
+A pause keeps the cursor at the fan-out step and saves the run state,
+including in-place writes made by the items function before the pause.
+It commits no partial item results, trace entry or completion event.
+Resume reevaluates the items function and reruns the bodies in item order.
+Its answer goes to the first interrupt encountered, including one in the
+items function; a later interrupt in either callable pauses again.
+Returning to the step through a cycle asks again; the earlier answer is consumed.
+The dry-run guard skips both callables for `writes` and `model-call` steps.
 Multiple approvals within one fan-out therefore cannot accumulate answers
 across resumes; put separate approval steps before the map for that workflow.
 The compiled adapter runs `writes` items in one sequential worker on fresh

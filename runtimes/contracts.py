@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Callable, Mapping, Optional, Tuple
+from typing import Callable, Iterable, Mapping, Optional, Tuple
 
 __all__ = [
     "READ_ONLY",
@@ -60,19 +60,27 @@ class Step:
     skipped -- its ``run`` is never invoked -- unless the run is authorized
     (``execute=True``).
 
-    ``fan_out`` makes this a **map** step: when set, ``fan_out(state)`` returns a
-    list of items and ``run`` is invoked once per item with ``state["item"]`` (and
-    ``state["index"]``) bound; the per-item results are collected, in item order,
-    under ``state[name]``. The default engine runs them sequentially.
+    ``fan_out`` makes this a **map** step: when set, ``fan_out(state)`` returns
+    an iterable of items and ``run`` is invoked once per item with
+    ``state["item"]`` (and ``state["index"]``) bound; the per-item results are
+    collected, in item order, under ``state[name]``. The default engine runs
+    them sequentially.
     The compiled engine runs only non-``writes`` items concurrently, and only
     on fresh invocations. ``writes`` items run one at a time in item order;
     every resume runs serially. Both engines preserve result order.
+    Both engines materialize all items before running any body.
+
+    Both ``fan_out(state)`` and the body may call ``interrupt``. A pause keeps
+    the cursor at this step, without partial results or a completion trace.
+    Resume reevaluates ``fan_out`` and reruns the bodies, supplying its answer
+    to the first interrupt encountered; a later interrupt pauses again.
+    The dry-run guard skips both callables for gated effects.
     """
 
     name: str
     effect: str
     run: Callable[[dict], Optional[dict]]
-    fan_out: Optional[Callable[[dict], list]] = None
+    fan_out: Optional[Callable[[dict], Iterable]] = None
 
 
 @dataclass(frozen=True)
@@ -274,11 +282,12 @@ class Pause(Exception):
 
 
 def interrupt(state: dict, payload=None):
-    """Request human input from within a step (human-in-the-loop).
+    """Request human input from a step body or its fan-out items function.
 
     On the first encounter the run **suspends**: the caller receives a ``paused``
     RunResult whose ``interrupt`` is ``payload``. When the run is resumed with a
-    value, this call **returns that value** so the step proceeds. The engine
+    value, the step restarts and its first interrupt **returns that value**.
+    A later interrupt pauses again. The engine
     injects the actual mechanism under ``state["_interrupt"]`` so this stays
     vendor-neutral; calling it outside a run raises RuntimeError.
     """
