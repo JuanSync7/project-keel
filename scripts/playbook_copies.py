@@ -2,7 +2,7 @@
 title: Copy published playbook files and verify their locked bytes
 kind: script
 layer: n/a
-summary: Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no file or link, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files; an empty directory is not reported, because git cannot carry one.
+summary: Syncs sharing a project root hold an exclusive advisory lock on its stable directory inode from preflight through lock publication, so an overlapping sync is refused at once and loses no entry. Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no file or link, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files; an empty directory is not reported, because git cannot carry one.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_playbook_copies.py
@@ -18,6 +18,7 @@ file whole and never opens a fixed temporary name.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -564,11 +565,36 @@ def sync(
 
     A validation refusal leaves every tree byte unchanged. Filesystem faults
     during writes are reported as CopyRefused; this is not a rollback journal.
+    A sync refuses at once, with nothing changed, while another one holds the
+    project root, so two of them can never lose each other's lock entry.
     """
     try:
-        _sync(
-            vault, playbook_id, pinned_digest, pinned_files, root, copies_dir, lock_path
-        )
+        # Atomic publication replaces the lock file's inode. Lock the stable
+        # root directory instead, without creating an untracked sidecar file.
+        descriptor = os.open(_boundary(root, playbook_id), os.O_RDONLY)
+        try:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                # Waiting could last for ever: a stuck sync, or a wrapper that
+                # holds the same folder, would never let go.
+                _refuse(
+                    playbook_id,
+                    ".",
+                    "another program holds the project root; nothing was "
+                    "changed, sync again when it has ended",
+                )
+            _sync(
+                vault,
+                playbook_id,
+                pinned_digest,
+                pinned_files,
+                root,
+                copies_dir,
+                lock_path,
+            )
+        finally:
+            os.close(descriptor)
     except OSError as exc:
         raise CopyRefused(
             _message(

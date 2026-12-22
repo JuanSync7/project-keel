@@ -353,6 +353,54 @@ def _module():
     return module
 
 
+def test_nested_project_reads_its_own_head_answers(tmp_path):
+    env = hermetic_git.git_env(tmp_path)
+    project = tmp_path / "nested"
+    project.mkdir()
+    answers = ".copier-answers.yml"
+    (tmp_path / answers).write_text(_answers("decoy", "same-template"))
+    (project / answers).write_text(_answers("v1", "same-template"))
+    _git(tmp_path, env, "init", "-q", "-b", "main")
+    _git(tmp_path, env, "add", "-A")
+    _git(tmp_path, env, "commit", "-qm", "nested project")
+    (project / answers).write_text(_answers("v2", "same-template"))
+    current, head = _module().update_in_progress(str(project))
+    assert current["_commit"] == "v2"
+    assert head["_commit"] == "v1"
+
+
+@pytest.mark.parametrize("kind", ["worktree", "submodule"])
+def test_template_source_accepts_gitfile_checkout(tmp_path, kind):
+    env = hermetic_git.git_env(tmp_path)
+    source = tmp_path / "source"
+    source.mkdir()
+    _git(source, env, "init", "-q", "-b", "main")
+    (source / "copier.yml").write_text("{}\n")
+    _git(source, env, "add", "-A")
+    _git(source, env, "commit", "-qm", "template")
+    checkout = tmp_path / "checkout"
+    if kind == "worktree":
+        _git(source, env, "worktree", "add", "--detach", str(checkout))
+    else:
+        parent = tmp_path / "parent"
+        parent.mkdir()
+        _git(parent, env, "init", "-q", "-b", "main")
+        _git(
+            parent,
+            env,
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            str(source),
+            "template",
+        )
+        checkout = parent / "template"
+    assert (checkout / ".git").is_file()
+    assert _module().template_source(str(checkout), str(tmp_path)) == str(checkout)
+    assert _module().template_source(str(checkout / "missing"), str(tmp_path)) is None
+
+
 def test_cast_to_bool_agrees_with_copiers_own():
     tools = optional_deps.importorskip("copier._tools", extra="template")
     values = [

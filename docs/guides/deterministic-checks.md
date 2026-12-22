@@ -830,7 +830,8 @@ file so the corpus can rank by recency without git (CONVENTIONS §1). The remedy
 line, the report says which, and every stale finding names `make restamp-docs`.
 That target runs `scripts/jobs/restamp_docs.py`, the writer half of this rule.
 It reads the stamp through the same grammar (`review_docs.updated_span`) and
-never moves a stamp backwards. Copier runs it as a task in every render, at
+never moves a stamp backwards within one run; two runs at the same time are not
+kept apart. Copier runs it as a task in every render, at
 generation and in every update, and again as the last update migration
 (`docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md`).
 

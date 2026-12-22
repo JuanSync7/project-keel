@@ -132,10 +132,15 @@ def template_source(src_path, root):
         return url
     path = os.path.expanduser(url) if url.startswith("~") else url
     path = os.path.join(root, path)
-    if os.path.isdir(os.path.join(path, ".git")) or (
-        os.path.isfile(path) and path.endswith(".bundle")
-    ):
+    if os.path.isfile(path) and path.endswith(".bundle"):
         return os.path.normpath(path)
+    if os.path.isdir(path):
+        try:
+            top = os.fsdecode(_read_git(path, "rev-parse", "--show-toplevel")).strip()
+        except FinishError:
+            return None
+        if os.path.realpath(top) == os.path.realpath(path):
+            return os.path.normpath(path)
     return None
 
 
@@ -229,7 +234,7 @@ def update_in_progress(root):
             "file the project was generated with, or run the migrations by hand "
             "from the template's copier.yml" % ANSWERS_FILE
         )
-    head_text = _read_git(root, "cat-file", "blob", "HEAD:" + ANSWERS_FILE)
+    head_text = _read_git(root, "cat-file", "blob", "HEAD:./" + ANSWERS_FILE)
     head = _answers(head_text.decode("utf-8"), "HEAD:" + ANSWERS_FILE)
     if current["_commit"] == head["_commit"]:
         raise FinishError(

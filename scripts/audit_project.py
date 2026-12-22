@@ -484,9 +484,14 @@ def classify(base, ours, predicted, _prefix=""):
             sub = None if base is None else (b if isinstance(b, dict) else {})
             changes.extend(classify(sub, o, p, key + "."))
             continue
-        if p == o:
+        # Python equates bools with ints and ints with floats, including inside
+        # lists. JSON spelling preserves those distinctions at every depth.
+        ours_json = json.dumps(o, sort_keys=True)
+        predicted_json = json.dumps(p, sort_keys=True)
+        base_json = json.dumps(b, sort_keys=True) if b is not _ABSENT else _ABSENT
+        if predicted_json == ours_json:
             continue
-        if base is not None and o != b and p != b:
+        if base is not None and ours_json != base_json and predicted_json != base_json:
             changes.append(_change(key, "merges", b, o, p))
         else:
             changes.append(_change(key, "updates", b, o, p))
@@ -1448,17 +1453,7 @@ def _retired(dest, base_sha, tree, after_root):
         ours = _dest_bytes(dest, rel)
         if ours is None:
             continue
-        if tree.get(rel) == "blob":
-            if keep_edited_retired.is_edited(ours, _blob(base_sha, rel)):
-                found.append(
-                    {
-                        "tier": "error",
-                        "path": rel,
-                        "message": "the update deletes %s, which the project "
-                        "edited" % rel,
-                    }
-                )
-        elif tree.get(rel + check_structure._TWIN_SUFFIX) == "blob":
+        if tree.get(rel + check_structure._TWIN_SUFFIX) == "blob":
             found.append(
                 {
                     "tier": "warning",
@@ -1466,6 +1461,16 @@ def _retired(dest, base_sha, tree, after_root):
                     "message": "the update deletes %s, which the template renders "
                     "from %s%s, so whether the project edited it is not judged"
                     % (rel, rel, check_structure._TWIN_SUFFIX),
+                }
+            )
+        elif tree.get(rel) == "blob" and keep_edited_retired.is_edited(
+            ours, _blob(base_sha, rel)
+        ):
+            found.append(
+                {
+                    "tier": "error",
+                    "path": rel,
+                    "message": "the update deletes %s, which the project edited" % rel,
                 }
             )
     return found

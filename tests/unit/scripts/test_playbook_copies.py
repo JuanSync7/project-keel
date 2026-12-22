@@ -13,6 +13,8 @@ import os
 import shutil
 import signal
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -685,6 +687,42 @@ def test_sync_keeps_other_playbook_entries(example):
     example.edit_lock(lambda lock: lock["playbooks"].update({"beta": other}))
     example.sync()
     assert json.loads(example.lock.read_bytes())["playbooks"]["beta"] == other
+
+
+def test_an_overlapping_sync_is_refused_and_no_entry_is_lost(example, monkeypatch):
+    example.sync()
+    for name in ("beta", "gamma"):
+        folder = example.folder.parent / name
+        shutil.copytree(example.folder, folder)
+        manifest = dict(example.manifest, id=name)
+        dump(folder / "playbook.json", manifest)
+    first_read = threading.Event()
+    release_first = threading.Event()
+    read_json = copies._json
+
+    def paused_read(path, playbook, name):
+        value = read_json(path, playbook, name)
+        if path == example.lock and playbook == "beta":
+            first_read.set()
+            assert release_first.wait(5), "first sync was never released"
+        return value
+
+    monkeypatch.setattr(copies, "_json", paused_read)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(example.sync, playbook_id="beta")
+        try:
+            assert first_read.wait(5), "first sync never read the lock"
+            with pytest.raises(copies.CopyRefused, match="holds the project root"):
+                example.sync(playbook_id="gamma")
+        finally:
+            release_first.set()
+        first.result(timeout=5)
+    example.sync(playbook_id="gamma")
+    assert set(json.loads(example.lock.read_bytes())["playbooks"]) == {
+        "alpha",
+        "beta",
+        "gamma",
+    }
 
 
 def test_sync_second_run_changes_no_byte_or_file_timestamp(example):

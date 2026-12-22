@@ -189,6 +189,37 @@ def test_runner_targets_reads_the_makefile():
     assert dna.runner_targets("") == []
 
 
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        "run:\n\n\t$(PY) scripts/run_app.py\n",
+        "run:\n# comment\n\t$(PY) scripts/run_app.py\n",
+        "run:\nifdef ENABLE\n\t$(PY) scripts/run_app.py\nelse\n\t@true\nendif\n",
+        "run: ; $(PY) scripts/run_app.py\n",
+        "run serve: check-python\n\t$(PY) scripts/run_app.py\n",
+        "run serve: ; $(PY) scripts/run_app.py\n",
+        'run: ; printf "#"; $(PY) scripts/run_app.py\n',
+    ],
+)
+def test_runner_targets_handles_recipe_shapes(recipe):
+    expected = ["run", "serve"] if "run serve:" in recipe else ["run"]
+    assert dna.runner_targets(recipe) == expected
+
+
+def test_runner_targets_does_not_read_non_recipe_mentions():
+    assert (
+        dna.runner_targets(
+            "run: scripts/run_app.py # scripts/run_app.py\n"
+            "\t@true\n"
+            "VALUE := scripts/run_app.py\n"
+            "test:\n\t@true\n"
+            "unused: # comment; scripts/run_app.py\n"
+            "other: ; # scripts/run_app.py\n"
+        )
+        == []
+    )
+
+
 def test_module_markers_reads_bare_pytestmark():
     assert dna.module_markers("import pytest\npytestmark = pytest.mark.smoke\n") == [
         "smoke"

@@ -627,6 +627,36 @@ def _kinds(changes):
     return {c["key"]: c["kind"] for c in changes}
 
 
+@pytest.mark.parametrize("before,after", [(False, 0), (1, 1.0)])
+@pytest.mark.parametrize("wrap", [lambda x: x, lambda x: [x], lambda x: [{"x": x}]])
+def test_classify_preserves_json_value_types(before, after, wrap):
+    ours, predicted = {"value": wrap(before)}, {"value": wrap(after)}
+    changes = ap.classify(ours, ours, predicted)
+    assert _kinds(changes) == {"value": "updates"}
+    assert _kinds(ap.classify(predicted, ours, predicted)) == {"value": "updates"}
+    assert _kinds(ap.classify({"value": "other"}, ours, predicted)) == {
+        "value": "merges"
+    }
+    assert _kinds(ap.classify(ours, predicted, {"value": "other"})) == {
+        "value": "merges"
+    }
+    assert _kinds(ap.classify(ours, {"value": "other"}, predicted)) == {
+        "value": "merges"
+    }
+
+
+@pytest.mark.parametrize("plain", [b'{"project": true}', b'{"template": true}'])
+def test_retired_prefers_rendered_twin_over_plain_file(tmp_path, monkeypatch, plain):
+    monkeypatch.setattr(ap, "_dest_paths", lambda root: ["config/project.json"])
+    monkeypatch.setattr(ap, "_dest_bytes", lambda *args: b'{"project": true}')
+    monkeypatch.setattr(ap, "_blob", lambda *args: plain)
+    tree = {"config/project.json": "blob", "config/project.json.jinja": "blob"}
+    findings = ap._retired(str(tmp_path), "base", tree, str(tmp_path))
+    assert len(findings) == 1
+    assert findings[0]["tier"] == "warning"
+    assert "template renders" in findings[0]["message"]
+
+
 def test_classify_names_what_the_update_did_to_each_key():
     """The audit merges nothing: copier's own update produced *predicted*, and
     classify reads each key's story from base (the template at `_commit`),
