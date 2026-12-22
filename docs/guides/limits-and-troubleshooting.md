@@ -193,8 +193,7 @@ venv without the required transport dependencies.
 
 ## Checks that pass when they skip
 
-Each item below exits 0 when the thing it judges is absent. Each is queued for
-a decision on whether it should fail instead.
+Each item below exits 0 when the thing it judges is absent. The rows name any verification backstop or pending decision.
 
 - `scripts/check_python_version.py` assumes the floor `_FALLBACK = (3, 10)`
   when `pyproject.toml` is absent or declares no `requires-python`. Queued for
@@ -206,14 +205,13 @@ a decision on whether it should fail instead.
   `tokens.config_marker`. Queued for a decision.
 - `make lint-fe` and `make typecheck-fe` exit 0 when no frontend app is
   found, when `npm` is not installed, or when an app has no `node_modules`.
-  Queued for a decision. The suites do not skip: with a frontend app,
+  Missing npm and node_modules are stated skips on stderr; `make verify`
+  reaches `preflight` first and refuses those missing installs. With a frontend app,
   `make preflight`, `make test-fe-unit`, `make test-fe-e2e` and
   `make fe-browsers` share a guard that exits 2 on missing `npm` or `node`,
   or an app without `node_modules/.package-lock.json`. npm writes that
   marker at the end of installation; a non-empty directory without it is
   incomplete. A browser missing from the cache is red.
-- `scripts/cdmon_sync.py` exits 0 when the `cdmon` program or its config is
-  absent; otherwise it passes cdmon's exit code through. Queued for a decision.
 - `scripts/jobs/check_corpus.py` passes when no local corpus has been built;
   it then judges a fresh build only. Queued for a decision.
 - `tests/integration/test_frontend_lockfile_gate.py` skips in a tree outside
@@ -589,7 +587,7 @@ and holds their conflict and duplicate-key paths to this contract.
 | `api/rest_fastapi/export_openapi.py` | 0, 1, 13, 14 |
 | `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2, 13, 14 |
 | `scripts/assemble_fragments.py` | 0, 1, 2, 14 |
-| `scripts/cdmon_sync.py` | 0, 2, 14, passes through |
+| `scripts/cdmon_sync.py` | 0, 2, 11, 14, passes through |
 | `scripts/check_python_version.py` | 0, 1 |
 | `scripts/check_structure.py` | 0, 1, 2, 14 |
 | `scripts/check_venv.py` | 0, 1, 2, 13, 14 |
@@ -764,7 +762,7 @@ says when each script returns each code.
 |--------|------|
 | `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable |
 | `scripts/agent_surface/generate_aad_schema.py` | 0: the committed schema matches the model, or pydantic is absent. 1: it is stale or unreadable. 2: the output escapes its authorized root |
-| `scripts/cdmon_sync.py` | 0: cdmon or its config is absent. Otherwise cdmon's own code passes through |
+| `scripts/cdmon_sync.py` | 0: `config/cdmon/cdmon.yaml` is absent (the example is not opt-in), with one stderr line saying the drift check did not run, why and how to enable it. 2: config is unreadable or a dangling link. 11: config is present but cdmon is absent. Tool failure reports failure and keeps its non-zero status; refusals never say skipping. Otherwise cdmon's own code passes through |
 | `scripts/check_python_version.py` | 0: the interpreter meets `requires-python`. 1: it does not, and the message names the floor |
 | `scripts/check_venv.py` | 0: every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows. 1: one is absent, outside its specifier or has an unparsable version, or `packaging` or a TOML reader (`tomllib`, or `tomli` before Python 3.11) is not importable; the message names each package and the `pip install -e ".[<extras>]"` command. 2: `pyproject.toml` cannot be read or has no `[project]` name. 13 (`NOTHING_JUDGED`): the core and the extras hold no requirement for this interpreter. 14 (`CONFIG`): a `venv` or `transports` value is wrong, or names an extra `pyproject.toml` does not declare, or `pyproject.toml` holds a requirement `packaging` cannot parse or an extra naming the project asks for an extra it does not declare; extra names compare case- and separator-blind (PEP 685) |
 | `scripts/check_structure.py` | 0: no error. 1: at least one error, each printed. 2: a bad `--root`, or config/project.json holds a merge-conflict hunk. 14: config/project.json exists but the loader refuses it for any other cause, named on one stderr line; an absent manifest is a finding, not a refusal |

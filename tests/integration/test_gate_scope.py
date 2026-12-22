@@ -289,7 +289,7 @@ def test_fe_gate_skips_when_npm_is_absent(tmp_path, target):
         "`make %s` hard-failed with npm absent instead of skipping:\n%s"
         % (target, r.stdout + r.stderr)
     )
-    assert "npm not found" in r.stdout
+    assert "npm not found" in r.stderr
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")

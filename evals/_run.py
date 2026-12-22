@@ -2,7 +2,7 @@
 title: Eval runs — replay recorded responses, or a capped live run through the model registry
 layer: n/a
 public_api: no
-summary: replay drives every case's real doer against a backend that answers with the case's recorded response, so the prompt the code sends today is hashed and compared with the recording (a mismatch is stale, never scored) and no model is called. A scorer's ScoringRefused is recorded through _error as that case's error in replay and run_live, and run_live still returns that case's candidate line; any other exception a scorer raises propagates out of replay and run_live, so a live run that hits one returns no candidates. run_live checks the null model and the call cap before it constructs a backend, builds the one config/project.json `evals.live` names through models.get_model, counts every call and stops at the cap (a models.CountedModel subclass), marks the rest of the run not-run once the backend is absent, lets a scripts/config_loader.py ConfigError raised by the backend (such as a models.timeout_seconds entry read at the call) stop the run, since it would fail every case alike, records any remaining exception from the doer call or the prompt-count check as that case's error, and returns a candidate case line for each answer, recording the model's reply (which replay hands back to the doer) rather than the doer's output; it never edits a dataset. An option the adapter refuses (a ValueError, such as a credential variable config/project.json `models.credential_env` does not declare) is a config refusal before any call, naming the model through scripts/config_loader.py `quoted` (hidden when it holds an `@`), and the value of each variable declared there for the model is replaced by `<hidden>` (models.redact) in every live case detail and candidate reply, since a backend's text may echo it. A reply redacted by the adapter or this harness is unjudged with detail "unjudged: reply contained a credential" and no scored hash; its suite fails regardless of the threshold. A doer that refuses to parse a redacted reply still retains that unjudged outcome and its candidate. Only unchanged replies are scored.
+summary: replay drives every case's real doer against a backend that answers with the case's recorded response, so the prompt the code sends today is hashed and compared with the recording (a mismatch is stale, never scored) and no model is called. A scorer's ScoringRefused is recorded through _error as that case's error in replay and run_live, and run_live omits its unjudged candidate; any other exception a scorer raises propagates out of replay and run_live, so a live run that hits one returns no candidates. run_live checks the null model and the call cap before it constructs a backend, builds the one config/project.json `evals.live` names through models.get_model, counts every call and stops at the cap (a models.CountedModel subclass), marks the rest of the run not-run once the backend is absent, lets a scripts/config_loader.py ConfigError raised by the backend (such as a models.timeout_seconds entry read at the call) stop the run, since it would fail every case alike, records any remaining exception from the doer call or the prompt-count check as that case's error, and returns a candidate case line for each judged answer, recording the model's reply (which replay hands back to the doer) rather than the doer's output; it never edits a dataset. An option the adapter refuses (a ValueError, such as a credential variable config/project.json `models.credential_env` does not declare) is a config refusal before any call, naming the model through scripts/config_loader.py `quoted` (hidden when it holds an `@`), and the value of each variable declared there for the model is replaced by `<hidden>` (models.redact) in every live case detail and any candidate reply, since a backend's text may echo it. A reply redacted by the adapter or this harness is unjudged with detail "unjudged: reply contained a credential" and no scored hash; its suite fails regardless of the threshold. A doer that refuses to parse a redacted reply retains that unjudged outcome. Redacted and unjudged answers produce no promotion candidate. Only unchanged replies are scored.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ class SpendCapExceeded(CallCapReached):
 @dataclass(frozen=True)
 class LiveRun:
     """What a live run produced: per-suite results, the model calls it made,
-    and a candidate case line per answered case, grouped by suite name."""
+    and a candidate case line per judged case, grouped by suite name."""
 
     results: list[SuiteResult]
     calls: int
@@ -243,7 +243,8 @@ def run_live(
     happening before any backend is built. *secrets* are the values cut from
     every case detail (default: what the environment holds for the model's
     declared credential variables). Replies with any replacement are unjudged,
-    fail the run, and are recorded redacted without invoking a scorer."""
+    fail the run, and produce no promotion candidate or scorer call. Only
+    replies that a scorer judged produce candidates."""
     model = cfg.live_model
     if model is None:
         raise ConfigError(
@@ -289,20 +290,11 @@ def run_live(
                 raise
             except Exception as exc:  # noqa: BLE001 — any other failure is this case's error
                 # Parsing a redacted reply can fail before the doer returns.
-                # Keep the paid-for reply and the credential refusal even then.
+                # Keep the credential refusal, with no promotable recording.
                 if len(counting.prompts) == len(counting.replies) == 1:
                     reply = redact(counting.replies[0], secrets)
                     if isinstance(reply, RedactedText):
                         outcomes.append(_unjudged(case))
-                        lines.append(
-                            _candidate(
-                                case,
-                                reply,
-                                counting.prompts[0],
-                                model,
-                                cfg.schema_version,
-                            )
-                        )
                         continue
                 if isinstance(exc, ModelUnavailable):
                     absent = True
@@ -321,15 +313,16 @@ def run_live(
             (reply,) = (redact(r, secrets) for r in counting.replies)
             if isinstance(response, RedactedText) or isinstance(reply, RedactedText):
                 outcomes.append(_unjudged(case))
-            else:
-                try:
-                    outcomes.append(_scored(case, response))
-                except ScoringRefused as exc:
-                    outcomes.append(_error(case, exc, secrets))
+                continue
+            try:
+                outcomes.append(_scored(case, response))
+            except ScoringRefused as exc:
+                outcomes.append(_error(case, exc, secrets))
+                continue
             # The candidate records the model's reply, not the doer's output:
             # replay hands recorded.response to the doer as that reply, and a
             # doer that parses or strips it would otherwise record its own.
-            # A ScoringRefused case must still keep the reply the run paid for.
+            # Unjudged text must never become a valid replay recording.
             lines.append(_candidate(case, reply, prompt, model, cfg.schema_version))
         results.append(_suite_result(suite, outcomes, cfg.threshold))
         if lines:

@@ -20,18 +20,21 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        verbose: true
       - id: eslint
         name: eslint (frontend)
         entry: make lint-fe
         language: system
         pass_filenames: false
+        verbose: true
         files: \.(ts|tsx|js|jsx|astro)$
       - id: cdmon
-        name: cdmon code-doc drift (no-op if cdmon not installed)
+        name: cdmon code-doc drift (config opts in; missing opted-in cdmon refuses)
         entry: python3 scripts/cdmon_sync.py --check
         language: system
         pass_filenames: false
         always_run: true
+        verbose: true
       - id: aad-schema
         name: AAD schema in sync with the model (fails naming the extra if pydantic is absent)
         entry: python3 scripts/agent_surface/generate_aad_schema.py --check
@@ -44,12 +47,14 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+        verbose: true
       - id: doc-review
         name: doc review (stale stamps fail; unresolved mentions are advisory; no git is a stated skip)
         entry: python3 scripts/jobs/review_docs.py --strict
         language: system
         pass_filenames: false
         always_run: true
+        verbose: true
       # Every commit runs this one over the index git hands the hook: a
       # credential-shaped value in what the commit adds is refused, printed as
       # file, line and rule, never the value. A local hook, so pre-commit

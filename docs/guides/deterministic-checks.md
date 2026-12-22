@@ -85,7 +85,7 @@ everything and therefore expect the project interpreter.
 | Corpus integrity | `scripts/jobs/check_corpus.py` | error | ≥3.7 | the fresh build is a valid, acyclic, reproducible graph whose edge kinds are from the closed set (`keyword`, `link`, `citation`, `mention`, `semantic`) **and** the local `wiki/corpus.json` (what agents query) is current when present — absent is a loud pass, stale is an error naming `make site-data` (ADR-K-0008) |
 | OpenAPI drift | `api/rest_fastapi/export_openapi.py --check` | error | FastAPI | Committed `openapi.json` matches the live routes; `make openapi` regenerates it (`[tree]`) |
 | AAD schema drift | `scripts/agent_surface/generate_aad_schema.py --check` | error | pydantic | Committed AAD JSON Schema matches the model |
-| Code-doc drift | `scripts/cdmon_sync.py --check` | error* | any | cdmon code↔doc drift — the CONVENTIONS §9 worked example of a thin adapter over an external tool (*a stated skip, exit 0, until `cdmon` is on PATH **and** `config/cdmon/cdmon.yaml` exists; cdmon is not on PyPI). Reached from `check-all` via `make check-cdmon`. It has no regenerate target: the adapter run without `--check` still lints, so `tests/integration/test_check_regenerates.py` excuses it by name |
+| Code-doc drift | `scripts/cdmon_sync.py --check` | error | any | cdmon code↔doc drift — the CONVENTIONS §9 worked example of a thin adapter over an external tool (an absent `config/cdmon/cdmon.yaml` opts out with exit 0 and one stderr line naming the unrun check, why and how to enable it; an unreadable or dangling config refuses with exit 2; with config present, a missing binary refuses with exit 11 and a failing tool reports failure and keeps its non-zero status, never a skip; cdmon is not on PyPI). Reached from `check-all` via `make check-cdmon`. It has no regenerate target: the adapter run without `--check` still lints, so `tests/integration/test_check_regenerates.py` excuses it by name |
 | Exit-code table | `scripts/exit_code_table.py --check` | error | ≥3.10 | The exit-code table in `docs/guides/limits-and-troubleshooting.md` is what `scripts/exit_codes.py` `ExitCode` and the scripts `make verify` runs say: a member with no row, a row with no member and a script row naming other codes each fail it. Reached from `check-all` via `make check-exit-codes`; `make exit-codes` regenerates |
 | Packaged child-environment copy | `scripts/child_env_copy.py --check` | error | ≥3.10 | The copy of the child-environment helper under `packaged_child_env.path` is the six files the writer would write: a file missing, edited, stale against the live helpers or the manifest, or an entry the writer did not write fails it, naming the file. No declared path is a stated pass. Reached from `check-all` via `make check-child-env-copy`; `make child-env-copy` writes it |
 | Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner, and counts apart those on the default owner and those with a real owner (informational; rides `make advise`) |
@@ -792,8 +792,14 @@ the REST transport is enabled.
 ### 5. Code-doc drift — `scripts/cdmon_sync.py --check`
 
 **Purpose.** Thin adapter over the optional cdmon code↔doc drift monitor
-(CONVENTIONS §9). A no-op until cdmon is installed, then it flags docs that
-have drifted from the code they describe.
+(CONVENTIONS §9). It flags docs that have drifted from the code they describe.
+The opt-in is `config/cdmon/cdmon.yaml`, not `cdmon.example.yaml`.
+An absent config exits 0 with one stderr line saying the drift check did not
+run, why and how to enable it by creating the config.
+An unreadable config or a dangling link at that path refuses with exit 2
+(`USAGE`). With config present, an absent binary refuses with exit 11
+(`BACKEND_ABSENT`); a failing cdmon reports failure and keeps its non-zero
+status. These refusals never say skipping.
 
 **Run.** `python3 scripts/cdmon_sync.py --check`
 
@@ -1886,7 +1892,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 | `structure` | `python3 scripts/check_structure.py` |
 | `openapi` | `python3 api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent) |
 | `aad-schema` | `python3 scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent) |
-| `cdmon` | `python3 scripts/cdmon_sync.py --check` (a stated skip until cdmon and its config exist) |
+| `cdmon` | `python3 scripts/cdmon_sync.py --check` (absent config opts out with exit 0 and one stderr line naming the unrun check, why and how to enable it; unreadable or dangling config refuses with exit 2; missing opted-in cdmon refuses with exit 11; tool failure reports failure and keeps its status; `verbose: true` exposes passing opt-out output) |
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
 | `secret-scan` | `python3 scripts/scan_secrets.py --staged-or-history`, running the recorded scanner over the index the commit would carry, or over every commit when `pre-commit run --all-files` stages nothing; pre-commit skips it when a commit adds or changes no file (section 15), and it is exit 11 until `make secrets-install` has run |

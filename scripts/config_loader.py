@@ -1122,8 +1122,8 @@ KEYS = tuple(
                 "nonempty_str_or_null",
                 None,
                 "the claude-code-headless adapter's configuration directory; "
-                "secret because models.credential_env lists it, and every name "
-                "there is judged a credential",
+                "secret because models.credential_env lists it, so a committed "
+                "value is refused; it is a path, so it is not redacted",
                 secret=True,
                 env="CLAUDE_CONFIG_DIR",
                 file=None,

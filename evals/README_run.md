@@ -1,4 +1,5 @@
 ---
+schema: keel-doc/1
 title: Running evals
 kind: eval
 layer: n/a
@@ -7,7 +8,7 @@ owner: TBD
 summary: How to replay the eval suites, run them live under the call cap, read the report, author a case with its hashes, and promote a live answer into the dataset.
 id: evals-readme-run
 created: 2026-06-17
-updated: 2026-12-11
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -113,7 +114,7 @@ The cost of one case is unknown in advance: it depends on the model, the
 endpoint and the prompt length. The report counts the calls made in `calls`.
 
 A live run deletes `<evals.report_dir>/live-candidates/` and then writes one
-candidate line per answered case to
+candidate line per judged case to
 `<evals.report_dir>/live-candidates/<suite>.jsonl`, with the model's reply in
 `recorded.response`, so a promoted line replays as the model answered. It
 never edits the dataset. `models.redact` replaces each declared credential's
@@ -125,8 +126,8 @@ eight characters is a config refusal naming its variable.
 A reply redacted by an adapter or the harness is not scored. Its outcome is
 `unjudged`, its detail is `unjudged: reply contained a credential`, and its
 scored response hash is null. The suite fails with `case-unjudged` regardless
-of the threshold. The candidate retains the redacted reply; review it before
-promotion because replay cannot recover the original answer from redacted text.
+of the threshold. Redacted replies and answers a scorer refused produce no
+promotion candidate: replay cannot recover whether such an answer was judged.
 
 ## Promoting a live answer
 
