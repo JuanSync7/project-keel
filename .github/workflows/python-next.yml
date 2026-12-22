@@ -32,3 +32,6 @@ jobs:
       - run: make test
         env:
           KEEL_REQUIRED_EXTRAS: "template,dev,transport,secrets"
+          # pytest names failures only at the end, which a job stopped at
+          # GitHub's six-hour limit never reaches; -v names each as it happens.
+          PYTEST_ADDOPTS: "-v"

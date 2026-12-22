@@ -2,7 +2,7 @@
 title: Integration — keel's next Python release tests the configured suite
 kind: tests
 layer: n/a
-summary: The keel-only workflow runs an ordered subset of ci_pipeline.steps with identical commands and environments, including make test; checkout and setup match CI apart from the Python release. Pull requests and pushes to main are its only triggers. Bad in-memory fixtures prove each judge refuses drift and empty inputs.
+summary: The keel-only workflow runs an ordered subset of ci_pipeline.steps with identical commands and environments, including make test, whose environment adds only pytest's -v; checkout and setup match CI apart from the Python release. Pull requests and pushes to main are its only triggers. Bad in-memory fixtures prove each judge refuses drift and empty inputs.
 """
 
 import copy
@@ -26,6 +26,15 @@ _RUNS = (
     "make site-data",
     "make test",
 )
+# Reporting only: tests/selection_guard.py accepts -v because it selects nothing.
+_REPORTING = {"PYTEST_ADDOPTS": "-v"}
+
+
+def with_reporting(step):
+    """The pipeline step as this workflow runs it: make test also names each test."""
+    if step.get("run") != "make test":
+        return step
+    return {**step, "env": {**step.get("env", {}), **_REPORTING}}
 
 
 def run_faults(steps, pipeline):
@@ -33,6 +42,7 @@ def run_faults(steps, pipeline):
     if not steps or not pipeline:
         return ["no run steps judged"]
     faults = []
+    pipeline = [with_reporting(step) for step in pipeline]
     cursor = 0
     for step in steps:
         while cursor < len(pipeline) and pipeline[cursor] != step:
@@ -52,7 +62,7 @@ def workflow_faults(data, pipeline):
     setup = copy.deepcopy(ci_adapters.GITHUB_CONSTANTS["setup_steps"])
     setup[2]["with"]["python-version"] = "${{ steps.toolchain.outputs.python_next }}"
     runs = [
-        step
+        with_reporting(step)
         for step in pipeline
         if "pip install" in step["run"] or step["run"] in _RUNS
     ]
@@ -94,6 +104,8 @@ def test_next_python_workflow_runs_the_pipeline_subset_and_only_the_suite():
     assert run_faults([step for step in runs if step["run"] != "make test"], pipeline)
     changed = copy.deepcopy(runs)
     changed[-1]["env"] = {}
+    assert run_faults(changed, pipeline)
+    changed[-1]["env"] = {**runs[-1]["env"], "PYTEST_ADDOPTS": "-k unit"}
     assert run_faults(changed, pipeline)
     assert run_faults([{"run": "make lint"}] + runs, pipeline)
     assert run_faults([{"run": "unknown"}] + runs, pipeline)

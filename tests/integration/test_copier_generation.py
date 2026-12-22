@@ -1400,6 +1400,8 @@ def test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them(
     env = dict(os.environ)
     env[optional_deps.ENV_VAR] = "template,dev,transport"  # as CI declares it
     env["PYTHONPATH"] = "src:."
+    # The summary line is matched below, and a caller's -v changes its form.
+    env.pop("PYTEST_ADDOPTS", None)
     # Only the meta-modules. The generated project's OTHER integration tests read a
     # corpus that `make site-data` builds, so collecting the whole directory here
     # would fail for a reason that has nothing to do with what this test asserts.
