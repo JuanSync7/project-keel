@@ -275,8 +275,26 @@ which read and write config to build fixtures.
 lexical scope. Match arms and loop-carried assignments contribute bindings, and
 methods see their enclosing globals without class-variable shadowing. A direct
 read after a straight sequence of assignments ending in a known safe path is
-excluded. Other later reassignments and alternate safe branches cannot hide a
-direct read. The scan does not enumerate combinations of unrelated branches.
+excluded, including one safe assignment before a later config-path assignment.
+A binding outside a plain assignment prevents this refinement: loop and context
+manager targets, unpacking, walrus, augmented assignment, imports, exception names,
+definitions, match captures, annotation-only assignments and deletion.
+Generator expressions, lambdas and nested functions retain later plain assignments
+in their enclosing scope because their reads can run later.
+The scan does not follow a global or nonlocal reassignment made in another
+function, or derive paths from for targets or walrus bindings.
+Other later reassignments and alternate safe branches
+cannot hide a direct read. An unknown final path segment never proves a read safe.
+Each name retains complete path suffix alternatives; segments from different
+alternatives never combine into a match. Config-path analysis raises
+`SourceTreeError` when expressions with more than one alternative path cost more
+than its 4096-unit ceiling in one lexical scope, repeated self-joins included. An
+expression with one alternative costs nothing, so a long literal or a file of many
+constants is read whatever its size.
+Parameter and return annotations contribute reads unless
+`from __future__ import annotations` defers them. A traversal that exceeds Python's
+recursion depth raises `SourceTreeError` naming the parsed file, an imported module's
+included.
 
 A test that runs in keel and in every generated project reads a list from the
 project's config, never keel's value of it: the ADR files from the

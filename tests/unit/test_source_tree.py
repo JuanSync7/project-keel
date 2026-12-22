@@ -2,12 +2,15 @@
 title: Unit — project imports require Python tree evidence
 kind: tests
 layer: n/a
-summary: A directory name alone does not own an installed import; modules, regular packages and directories holding project Python files own unresolved imports. Unreadable directory evidence raises a named refusal.
+summary: Checks project import evidence, conservative path unions, delayed reads, evaluated annotations and named traversal refusals in temporary trees. Safe reads before a later config-path assignment remain excluded; unreadable source and unresolved directory evidence fail loudly.
 """
 
 import ast
+import inspect
 import os
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -15,6 +18,289 @@ import optional_deps
 import source_tree as st
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        ["out/project.json", "log.txt", "config/x.json"],
+        ["out/project.json", "config/x.json"],
+        ["log.txt", "config/x.json"],
+        ["project.json", "out/x.json"],
+    ],
+)
+def test_path_alternatives_do_not_mix_suffix_positions(values: list[str]) -> None:
+    source = "".join("p = %r\n" % value for value in values)
+    # A branch keeps all assignments relevant to the read.
+    source = "if flag:\n" + "".join(
+        "    " + line + "\n" for line in source.splitlines()
+    )
+    source += "open(p)"
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == []
+
+
+def test_overwrite_with_a_possible_config_basename_keeps_the_read() -> None:
+    source = (
+        'if flag:\n    n = "project.json"\nelse:\n    n = "x.json"\n'
+        'def g(root):\n    p = "config/project.json"\n'
+        "    p = os.path.join(root, n)\n    open(p)"
+    )
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == [
+        (8, "config/project.json")
+    ]
+
+
+def test_division_of_bound_names_keeps_the_declared_suffix() -> None:
+    source = (
+        'name = "config/project.json"\n'
+        "def read(root):\n    return (root / name).read_text()"
+    )
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == [
+        (3, "config/project.json")
+    ]
+
+
+def test_split_of_a_bound_path_keeps_the_declared_suffix() -> None:
+    source = (
+        'name = "config/project.json"\n'
+        'parts = name.split("/")\nopen(os.path.join(root, *parts))'
+    )
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == [
+        (3, "config/project.json")
+    ]
+
+
+def test_config_nested_lambdas_raise_a_named_refusal(tmp_path: Path) -> None:
+    path = tmp_path / "deep.py"
+    path.write_text("lambda: " * 1000 + "0", encoding="utf-8")
+    tree = st.parse(tmp_path, "deep.py")
+    with pytest.raises(st.SourceTreeError, match="deep.py:.*travers"):
+        st.config_path_reads(tree, ["config/project.json"])
+
+
+def test_config_self_join_growth_is_refused() -> None:
+    source = 'p = "start"\n'
+    source += "".join('p = os.path.join(p, "s%d")\n' % i for i in range(800))
+    source += "open(p)"
+    with pytest.raises(st.SourceTreeError, match="analysis.*ceiling"):
+        st.config_path_reads(ast.parse(source), ["config/project.json"])
+
+
+@pytest.mark.parametrize("count", [9, 12, 800])
+def test_config_path_analysis_ceiling(
+    count: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = st._segments
+    calls = [0]
+
+    def counted(node: ast.AST, scope: dict[str, Any]) -> Any:
+        calls[0] += 1
+        return original(node, scope)
+
+    monkeypatch.setattr(st, "_segments", counted)
+    source = "".join(
+        'if flag:\n    p%d = "a"\nelse:\n    p%d = "b"\n' % (i, i) for i in range(count)
+    )
+    source += "open(os.path.join(%s, 'config', 'project.json'))" % ", ".join(
+        "p%d" % i for i in range(count)
+    )
+    if count == 800:
+        source = 'p = "start"\n'
+        source += "".join('p = os.path.join(p, "s%d")\n' % i for i in range(count))
+        source += "open(p)"
+    with pytest.raises(st.SourceTreeError, match="analysis.*ceiling"):
+        st.config_path_reads(ast.parse(source), ["config/project.json"])
+    assert calls[0] <= st._PATH_ANALYSIS_LIMIT
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "NAMES = (%s)\n" % ", ".join('"n%d"' % i for i in range(5000)),
+        "".join('N%d = "v%d"\n' % (i, i) for i in range(3000)),
+        "".join('P%d = ROOT / "d" / "f%d"\n' % (i, i) for i in range(1500)),
+        "".join('L%d = ["a", "b", "c"]\n' % i for i in range(2000)),
+        "".join('ROWS[%d] = {"a": "b", "c": "d"}\n' % i for i in range(2000)),
+    ],
+    ids=["tuple", "constants", "joins", "lists", "rows"],
+)
+def test_a_large_file_with_one_path_per_name_is_read(source: str) -> None:
+    source += 'path = "config/project.json"\nopen(path)'
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == [
+        (source.count("\n") + 1, "config/project.json")
+    ]
+
+
+def test_a_deep_constant_in_an_imported_module_is_a_named_refusal(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "deep.py").write_text(
+        "NAME = " + " / ".join(['"a"'] * 900), encoding="utf-8"
+    )
+    try:
+        tree = st.parse(tmp_path, "deep.py")
+    except st.SourceTreeError:
+        pytest.skip("this parser refuses the nesting itself")
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(inspect.stack(0)) + 300)
+    try:
+        with pytest.raises(st.SourceTreeError, match="deep.py: .*recursion depth"):
+            st.module_paths(tree)
+    finally:
+        sys.setrecursionlimit(limit)
+
+
+def test_joined_alternatives_report_every_possible_declared_file() -> None:
+    source = (
+        'if flag:\n    path = "config/project.json"\n'
+        'else:\n    path = "config/practices.json"\nopen(path)'
+    )
+    assert st.config_path_reads(
+        ast.parse(source), ["config/project.json", "config/practices.json"]
+    ) == [
+        (5, "config/practices.json"),
+        (5, "config/project.json"),
+    ]
+
+
+def test_many_assignments_of_one_path_are_not_refused() -> None:
+    source = "".join('path = "safe%d"\n' % i for i in range(257))
+    source += 'path = "config/project.json"\nopen(path)'
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == [
+        (259, "config/project.json")
+    ]
+
+
+def test_unrelated_format_does_not_expand_path_alternatives() -> None:
+    source = "".join(
+        'if flag:\n    p%d = "a"\nelse:\n    p%d = "b"\n' % (i, i) for i in range(9)
+    )
+    source += 'message = "{}".format(%s)\nopen("config/project.json")' % ", ".join(
+        "p%d" % i for i in range(9)
+    )
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == [
+        (38, "config/project.json")
+    ]
+
+
+@pytest.mark.parametrize(
+    "rebind",
+    [
+        "for path in paths:\n    pass",
+        "path, other = paths",
+        "(path := candidate)",
+        "path += suffix",
+        "import m as path",
+        "from m import path",
+        "from m import *",
+        "with context() as path:\n    pass",
+        "path: object",
+        "try:\n    pass\nexcept E as path:\n    pass",
+        "def path():\n    pass",
+        "class path:\n    pass",
+        "match value:\n    case path:\n        pass",
+        "match value:\n    case [*path]:\n        pass",
+        "match value:\n    case {**path}:\n        pass",
+        "del path",
+    ],
+)
+def test_every_binding_keeps_the_assignment_union(rebind: str) -> None:
+    source = 'path = "safe"\n' + rebind
+    source += '\nopen(path)\npath = "config/project.json"'
+    assert [
+        path
+        for _, path in st.config_path_reads(ast.parse(source), ["config/project.json"])
+    ] == ["config/project.json"]
+
+
+@pytest.mark.parametrize(
+    "definition, consume",
+    [
+        ("g = (open(path) for _ in r)", "list(g)"),
+        ("g = lambda: open(path)", "g()"),
+        ("def g():\n    return open(path)", "g()"),
+    ],
+)
+def test_delayed_reads_keep_later_assignments(definition: str, consume: str) -> None:
+    source = 'path = "safe"\n' + definition
+    source += '\npath = "config/project.json"\n' + consume
+    assert [
+        path
+        for _, path in st.config_path_reads(ast.parse(source), ["config/project.json"])
+    ] == ["config/project.json"]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        'def f(value: open("config/project.json").read()): pass',
+        'async def f(value: open("config/project.json").read()): pass',
+        'def f(value: open("config/project.json").read(), /): pass',
+        'def f(*, value: open("config/project.json").read()): pass',
+        'def f(*value: open("config/project.json").read()): pass',
+        'def f(**value: open("config/project.json").read()): pass',
+        'def f() -> open("config/project.json").read(): pass',
+    ],
+)
+@pytest.mark.parametrize("deferred", [False, True])
+def test_function_annotations_are_reads_unless_deferred(
+    *, definition: str, deferred: bool
+) -> None:
+    source = definition + "\n"
+    if deferred:
+        source = "from __future__ import annotations\n" + source
+    expected = [] if deferred else [(1, "config/project.json")]
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == expected
+
+
+def test_assertion_traversal_depth_is_a_named_refusal(tmp_path: Path) -> None:
+    import assertion_quality as aq
+
+    path = tmp_path / "test_deep.py"
+    path.write_text(
+        "def test_deep():\n    assert " + "not " * 1100 + "True\n", encoding="utf-8"
+    )
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text("{}", encoding="utf-8")
+    settings = aq.Policy((".",), 3, {}, {})
+    with pytest.raises(st.SourceTreeError, match="test_deep.py:.*travers"):
+        aq.scan(str(tmp_path), ["test_deep.py"], (".",), 3, [""], settings=settings)
+
+
+@pytest.mark.parametrize(
+    "rebind",
+    [
+        "for path in paths:\n    pass",
+        "path, other = paths",
+        "(path := candidate)",
+        "path += suffix",
+    ],
+)
+def test_nonstraight_rebindings_prevent_safe_path_refinement(rebind: str) -> None:
+    source = 'path = "config/project.json"\npath = "safe"\n'
+    source += rebind + "\nopen(path)"
+    reads = st.config_path_reads(ast.parse(source), ["config/project.json"])
+    assert [path for _, path in reads] == ["config/project.json"]
+
+
+@pytest.mark.parametrize(
+    "expression", ["os.path.join(root, filename)", "Path(root) / filename"]
+)
+def test_unknown_final_segments_do_not_prove_a_safe_path(expression: str) -> None:
+    source = 'path = "config/project.json"\npath = %s\nopen(path)' % expression
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == [
+        (3, "config/project.json")
+    ]
+
+
+@pytest.mark.parametrize(
+    "assignment", ['path = "answers.yml"', 'path: str = "answers.yml"']
+)
+def test_later_config_path_does_not_taint_an_earlier_safe_read(assignment: str) -> None:
+    source = assignment + '\nopen(path)\npath = "config/project.json"\nopen(path)'
+    assert st.config_path_reads(ast.parse(source), ["config/project.json"]) == [
+        (4, "config/project.json")
+    ]
 
 
 def test_config_reader_accepts_python_without_try_star(monkeypatch):

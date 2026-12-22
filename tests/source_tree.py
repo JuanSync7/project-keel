@@ -151,9 +151,23 @@ def parse(root, relpath):
     """The syntax tree of *relpath* under *root*, or SourceTreeError naming it."""
     text = read(root, relpath)
     try:
-        return ast.parse(text, filename=relpath)
+        tree = ast.parse(text, filename=relpath)
     except cs.UNPARSEABLE as exc:
         raise SourceTreeError("%s: cannot be parsed (%s)" % (relpath, exc)) from exc
+    # A traversal can start at any nested scope; keep its file for refusals.
+    for node in ast.walk(tree):
+        if isinstance(
+            node,
+            (
+                ast.Module,
+                ast.ClassDef,
+                ast.FunctionDef,
+                ast.AsyncFunctionDef,
+                ast.Lambda,
+            ),
+        ):
+            setattr(node, "_source_tree_path", relpath)  # noqa: B010 -- AST metadata is not declared by typeshed
+    return tree
 
 
 # --- the import policy ------------------------------------------------------------
@@ -405,8 +419,14 @@ def _scoped(
         else:
             yield from walk(target, local)
 
-    for statement in tree.body:
-        yield from walk(statement, frozenset())
+    try:
+        for statement in tree.body:
+            yield from walk(statement, frozenset())
+    except RecursionError as exc:
+        raise SourceTreeError(
+            "%s: syntax tree traversal exceeds recursion depth"
+            % getattr(tree, "_source_tree_path", "<syntax tree>")
+        ) from exc
 
 
 def _target_names(target: ast.expr) -> FrozenSet[str]:
@@ -929,6 +949,8 @@ _OPEN = "open"
 _SPLIT = "split"
 # Methods of a path object that read the file it names.
 _PATH_READERS = ("read_text", "read_bytes", "open")
+# Refuse uncertain analysis instead of letting path combinations exhaust the gate.
+_PATH_ANALYSIS_LIMIT = 4096
 
 
 def _split(text):
@@ -1131,8 +1153,14 @@ def module_paths(tree):
     constants and of names bound so before it), None standing for a segment
     it cannot read, as _segments spells it."""
     scope = {"paths": {}, "parts": {}, "modules": {}}
-    for _line, target, value in _assigns(tree.body):
-        _bind(scope, target, value)
+    try:
+        for _line, target, value in _assigns(tree.body):
+            _bind(scope, target, value)
+    except RecursionError as exc:
+        raise SourceTreeError(
+            "%s: syntax tree traversal exceeds recursion depth"
+            % getattr(tree, "_source_tree_path", "<syntax tree>")
+        ) from exc
     return scope["paths"]
 
 
@@ -1188,15 +1216,22 @@ def imported_paths(root, tree, search_roots):
     return {"modules": modules, "names": names}
 
 
-def _with_definition_parts(owner):
+def _with_definition_parts(owner, *, annotations):
     """The nodes of *owner*'s scope, with the parts of a nested definition that
-    run in it: decorators, defaults, bases and class keywords. A lambda's body
+    run in it: decorators, defaults, evaluated annotations, bases and class keywords. A lambda's body
     is its own scope, so it is an owner here and never a part."""
     statements = [ast.Expr(owner.body)] if isinstance(owner, ast.Lambda) else owner.body
     pending = [ast.Module(body=list(statements), type_ignores=[])]
     nodes = []
     while pending:
-        for node in scope_nodes(pending.pop()):
+        part = pending.pop()
+        # Synthetic scopes must retain the source name if their walk refuses.
+        setattr(  # noqa: B010 -- AST metadata is not declared by typeshed
+            part,
+            "_source_tree_path",
+            getattr(owner, "_source_tree_path", "<syntax tree>"),
+        )
+        for node in scope_nodes(part):
             nodes.append(node)
             parts = list(getattr(node, "decorator_list", ()))
             if isinstance(node, ast.ClassDef):
@@ -1204,6 +1239,19 @@ def _with_definition_parts(owner):
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
                 parts += node.args.defaults
                 parts += [part for part in node.args.kw_defaults if part is not None]
+                if annotations and not isinstance(node, ast.Lambda):
+                    args = node.args
+                    parameters = args.posonlyargs + args.args + args.kwonlyargs
+                    parameters += [
+                        arg for arg in (args.vararg, args.kwarg) if arg is not None
+                    ]
+                    parts += [
+                        arg.annotation
+                        for arg in parameters
+                        if arg.annotation is not None
+                    ]
+                    if node.returns is not None:
+                        parts.append(node.returns)
             if parts:
                 pending.append(
                     ast.Module(body=[ast.Expr(part) for part in parts], type_ignores=[])
@@ -1212,6 +1260,17 @@ def _with_definition_parts(owner):
 
 
 def config_path_reads(tree, declared, imported=None):
+    """Sorted `(line, declared path)` reads, or a named analysis refusal."""
+    try:
+        return _config_path_reads(tree, declared, imported)
+    except RecursionError as exc:
+        raise SourceTreeError(
+            "%s: syntax tree traversal exceeds recursion depth"
+            % getattr(tree, "_source_tree_path", "<syntax tree>")
+        ) from exc
+
+
+def _config_path_reads(tree, declared, imported):
     """`(lineno, path)` for every read in *tree* of a file in *declared*
     (repo-relative posix paths), sorted. A read is an `open`/`io.open`/`.open`
     call, or `.read_text`/`.read_bytes`/`.open` on a path object, whose path
@@ -1227,7 +1286,11 @@ def config_path_reads(tree, declared, imported=None):
     neither is a probe such as getmtime or exists, which reads no content.
     Class bindings are invisible to methods. A lambda's body is read as a
     function's; a decorator, default or base in the scope around it. Only a straight sequence ending
-    in a known safe path before the read refines the assignment union."""
+    in a known safe path before the read refines the assignment union. Other
+    bindings or deletes and delayed reads prevent that refinement. Complete path
+    alternatives preserve suffix correlation; a work ceiling bounds expansion.
+    Function annotations are read unless future annotations defers them.
+    """
     wanted = [(p, _split(p)) for p in sorted(declared)]
     if not wanted:
         raise SourceTreeError("no declared config file to look for -- zero items")
@@ -1247,25 +1310,62 @@ def config_path_reads(tree, declared, imported=None):
     opens = _opening_params(functions)
     found = set()
     suffix_size = max(len(parts) for _, parts in wanted)
+    remaining = _PATH_ANALYSIS_LIMIT
+
+    def charge(amount):
+        nonlocal remaining
+        remaining -= amount
+        if remaining < 0:
+            raise SourceTreeError(
+                "%s: config-path analysis exceeds work ceiling"
+                % getattr(tree, "_source_tree_path", "<syntax tree>")
+            )
 
     def variants(expression, scope):
-        # Only names this expression reads need alternatives. Unrelated
-        # branches never multiply the states used to judge a read.
-        scopes = [{"paths": {}, "parts": {}, "modules": scope["modules"]}]
-        names = {node.id for node in ast.walk(expression) if isinstance(node, ast.Name)}
+        # A complete alternative keeps segments from different paths apart.
+        # Charge before allocating combinations and before evaluating expressions.
+        # Only multiplied alternatives cost: a long literal, or a file of many
+        # constants, has one state per expression and grows linearly.
+        states = [{"paths": {}, "parts": {}, "modules": scope["modules"]}]
+        if isinstance(expression, ast.Call):
+            if _callee(expression.func) not in _JOINERS + (_JOINPATH, _SPLIT):
+                return states
+        elif not isinstance(
+            expression, (ast.Name, ast.Constant, ast.Attribute, ast.Tuple, ast.List)
+        ) and not (
+            isinstance(expression, ast.BinOp) and isinstance(expression.op, ast.Div)
+        ):
+            return states
+        nodes = list(ast.walk(expression))
+        names = {node.id for node in nodes if isinstance(node, ast.Name)}
         for name in sorted(names):
             for kind in ("paths", "parts"):
                 values = scope[kind].get(name, ())
-                if values:
-                    scopes = [
-                        dict(state, **{kind: dict(state[kind], **{name: list(value)})})
-                        for state in scopes
-                        for value in values
-                    ]
-        return scopes
+                if not values:
+                    continue
+                if len(states) * len(values) > 1:
+                    charge(len(states) * len(values))
+                states = [
+                    dict(state, **{kind: dict(state[kind], **{name: list(value)})})
+                    for state in states
+                    for value in values
+                ]
+        if len(states) > 1:
+            charge(len(states) * len(nodes))
+        return states
+
+    annotations = not any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "__future__"
+        and any(alias.name == "annotations" for alias in node.names)
+        for node in tree.body
+    )
 
     def visit(owner, enclosing, lexical):
-        nodes = _with_definition_parts(owner)
+        nonlocal remaining
+        # Independent scopes need not spend each other's analysis allowance.
+        remaining = _PATH_ANALYSIS_LIMIT
+        nodes = _with_definition_parts(owner, annotations=annotations)
         body = [] if isinstance(owner, ast.Lambda) else owner.body
         assignments = _assigns(body)
         scope = {
@@ -1315,6 +1415,7 @@ def config_path_reads(tree, declared, imported=None):
 
         direct = {id(stmt) for stmt in body}
         straight = {}
+        straight_targets = set()
         for stmt in nodes:
             if isinstance(stmt, ast.Assign):
                 pairs = [(target, stmt.value) for target in stmt.targets]
@@ -1325,21 +1426,68 @@ def config_path_reads(tree, declared, imported=None):
             for target, value in pairs:
                 if isinstance(target, ast.Name):
                     straight.setdefault(target.id, []).append((stmt, value))
+                    straight_targets.add(target)
+
+        # A store outside a plain assignment can change the path after the
+        # apparent safe assignment. Keep the union when sequence is unproven.
+        nonstraight = {
+            node.id
+            for node in nodes
+            if isinstance(node, ast.Name)
+            and isinstance(node.ctx, (ast.Store, ast.Del))
+            and node not in straight_targets
+        }
+
+        for node in nodes:
+            if isinstance(
+                node,
+                (
+                    ast.FunctionDef,
+                    ast.AsyncFunctionDef,
+                    ast.ClassDef,
+                    ast.ExceptHandler,
+                ),
+            ):
+                if node.name is not None:
+                    nonstraight.add(node.name)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                nonstraight.update(
+                    alias.asname or alias.name.split(".")[0] for alias in node.names
+                )
+                if any(alias.name == "*" for alias in node.names):
+                    nonstraight.update(straight)
+            elif (
+                isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name is not None
+            ):
+                nonstraight.add(node.name)
+            elif isinstance(node, ast.MatchMapping) and node.rest is not None:
+                nonstraight.add(node.rest)
+        delayed = {
+            call
+            for node in nodes
+            if isinstance(node, ast.GeneratorExp)
+            for call in ast.walk(node)
+            if isinstance(call, ast.Call)
+        }
 
         def overwritten(expr, call):
-            if not isinstance(expr, ast.Name):
+            if (
+                not isinstance(expr, ast.Name)
+                or expr.id in nonstraight
+                or call in delayed
+            ):
                 return False
             pairs = straight.get(expr.id, [])
             # Refine only a straight sequence with a known safe final path. Aliases,
             # branches, loops and reads in nested scopes keep the full union.
-            if len(pairs) < 2 or any(id(stmt) not in direct for stmt, _ in pairs):
+            if not pairs or any(id(stmt) not in direct for stmt, _ in pairs):
                 return False
             earlier = [
                 (stmt, value)
                 for stmt, value in pairs
                 if (stmt.lineno, stmt.col_offset) < (call.lineno, call.col_offset)
             ]
-            if len(earlier) < 2:
+            if not earlier:
                 return False
             last = max(earlier, key=lambda pair: (pair[0].lineno, pair[0].col_offset))[
                 1
@@ -1354,7 +1502,11 @@ def config_path_reads(tree, declared, imported=None):
                 seg
                 and _declared(seg, wanted) is None
                 and (
-                    None not in seg or all(seg[-1] != parts[-1] for _, parts in wanted)
+                    None not in seg
+                    or (
+                        seg[-1] is not None
+                        and all(seg[-1] != parts[-1] for _, parts in wanted)
+                    )
                 )
                 for seg in segments
             )
@@ -1370,9 +1522,11 @@ def config_path_reads(tree, declared, imported=None):
                 if overwritten(expr, node):
                     continue
                 for state in variants(expr, scope):
-                    path = _declared(_segments(expr, state), wanted)
-                    if path is not None:
-                        found.add((node.lineno, path))
+                    segments = _segments(expr, state)
+                    for candidate in wanted:
+                        path = _declared(segments, [candidate])
+                        if path is not None:
+                            found.add((node.lineno, path))
         child_lexical = lexical if isinstance(owner, ast.ClassDef) else scope
         for node in nodes:
             if isinstance(
