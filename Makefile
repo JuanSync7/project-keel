@@ -102,12 +102,12 @@ VCS_REF ?= HEAD
 # --trust: copier.yml's `_tasks` stamp the new project's documents, and copier
 # refuses a template that runs tasks without it
 # (docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md).
-define template_checkout_hint
+define TEMPLATE_CHECKOUT_HINT
 read _src_path in .copier-answers.yml; for a local template folder run make -C <template-folder> $(1); for a remote source (including gh:), clone it first and run make -C <clone-folder> $(1)
 endef
 
 new: ## [local] Generate a NEW project from this template into DEST (interactive Q&A); refuses a generated project. Needs the 'template' extra.
-	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "new runs from the template checkout" "this generated project" "$(call template_checkout_hint,new DEST=../my-new-project); DEST is relative to the template folder"; }
+	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "new runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,new DEST=../my-new-project); DEST is relative to the template folder"; }
 	@test -n "$(DEST)" || { echo "usage: make new DEST=../my-new-project"; exit 2; }
 	$(PY) scripts/check_python_version.py
 	@dest="$$($(PY) -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$(DEST)")" || exit 2; \
@@ -134,7 +134,7 @@ new-test: check-python ## [tree] Create a failing mirror test for SOURCE=src/<pk
 # prerequisite: a prerequisite would run first, so a generated project's stub,
 # or a call without DEST, would answer with the interpreter's version instead.
 audit-project: ## [local] Report what DEST, another keel project, would fail under this template's current gates after `copier update`, judged on a real update of a scratch copy; never writes DEST
-	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "audit-project runs from the template checkout" "this generated project" "$(call template_checkout_hint,audit-project DEST=$(abspath $(or $(DEST),$(CURDIR))))"; }
+	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "audit-project runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,audit-project DEST=$(abspath $(or $(DEST),$(CURDIR))))"; }
 	@test -n "$(DEST)" || { echo "usage: make audit-project DEST=../my-project"; exit 2; }
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/audit_project.py "$(DEST)"
@@ -147,7 +147,7 @@ audit-project: ## [local] Report what DEST, another keel project, would fail und
 # audit-project does. CANARY_FLAGS passes `--set NAME` and `--path` through.
 CANARY_FLAGS =
 canary: ## [read] Render each configured answer set fresh and as an update from the previous tag, and run its make verify (keel checkout only)
-	@[ -f scripts/canary.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "canary runs from the template checkout" "this generated project" "$(call template_checkout_hint,canary)"; }
+	@[ -f scripts/canary.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "canary runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,canary)"; }
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/canary.py $(CANARY_FLAGS)
 

@@ -150,4 +150,7 @@ def test_malformed_slug_is_rejected_at_render():
 def test_configured_schema_accepts_the_exported_descriptor():
     jsonschema = optional_deps.importorskip("jsonschema", extra="dev")
     schema = config_loader.read(str(_ROOT), str(_SCHEMA_PATH.relative_to(_ROOT)))
-    jsonschema.validate(DESCRIPTOR, schema)
+    validator = jsonschema.validators.validator_for(schema)(schema)
+    assert [error.message for error in validator.iter_errors(DESCRIPTOR)] == []
+    # The same schema must be able to refuse, or the line above proves nothing.
+    assert list(validator.iter_errors({})) != []

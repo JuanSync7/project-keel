@@ -806,6 +806,11 @@ _INVENTORY = {
         "reader",
         "_files_under asks left_out_trees once and skips what it names",
     ),
+    "tests/ci_adapters.py": (
+        (("workflow_faults", "folder.glob('*')"),),
+        "not-source",
+        "lists the workflow files of one folder, never a source tree",
+    ),
     "tests/doc_stamps.py": (
         (("newest_stamp", "check_structure.walk(str(root))"),),
         "reader",

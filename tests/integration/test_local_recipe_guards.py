@@ -42,9 +42,9 @@ def _shell(
     for key, value in values.items():
         recipe = recipe.replace("$(%s)" % key, value)
     text = (ROOT / "Makefile").read_text()
-    hint = text.split("define template_checkout_hint\n", 1)[1].split("\nendef", 1)[0]
+    hint = text.split("define TEMPLATE_CHECKOUT_HINT\n", 1)[1].split("\nendef", 1)[0]
     recipe = re.sub(
-        r"\$\(call template_checkout_hint,([^()]*)\)",
+        r"\$\(call TEMPLATE_CHECKOUT_HINT,([^()]*)\)",
         lambda match: hint.replace("$(1)", match[1]),
         recipe,
     )

@@ -2080,7 +2080,7 @@ def test_new_refuses_a_generated_project_before_other_work():
     recipe = _recipe("new")
     assert "[ -f scripts/audit_project.py ]" in recipe[0]
     assert "exit_fail" in recipe[0] and "scripts/exit_codes.sh" in recipe[0]
-    assert "$(call template_checkout_hint,new DEST=../my-new-project)" in recipe[0]
+    assert "$(call TEMPLATE_CHECKOUT_HINT,new DEST=../my-new-project)" in recipe[0]
     text = (_ROOT / "Makefile").read_text(encoding="utf-8")
     assert re.search(r"^new:\s*##", text, re.MULTILINE), (
         "a prerequisite must not run ahead of the generated-project refusal"
