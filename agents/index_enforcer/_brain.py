@@ -74,8 +74,17 @@ def _load_corpus(root):
     path = os.path.join(root, _CORPUS)
     if not os.path.exists(path):
         return {"nodes": []}
-    with open(path, encoding="utf-8") as fh:
-        return json.load(fh)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            corpus = json.load(fh)
+        config_loader.check_json_depth(corpus)
+    except RecursionError:
+        raise tool_reports.ToolReportUnreadable(
+            "the corpus is nested too deeply",
+            path,
+            "reduce JSON nesting or rebuild it with scripts/jobs/build_corpus.py, then rerun",
+        ) from None
+    return corpus
 
 
 def _system_prompt():

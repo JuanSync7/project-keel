@@ -178,9 +178,10 @@ def _recorded(root, cfg):
     try:
         with open(os.path.join(root, rel), encoding="utf-8") as fh:
             record = json.load(fh)
+            config_loader.check_json_depth(record)
     except FileNotFoundError:
         return None, "there is no scanner record at %s" % said
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         return None, "the scanner record %s cannot be read (%s)" % (
             said,
             _shown(str(exc)),
@@ -244,7 +245,8 @@ def _findings(text):
     """The findings in a report, or None when it is not a JSON list of them."""
     try:
         loaded = json.loads(text)
-    except ValueError:  # noqa: DROP001 -- None when the report is not a JSON list, as documented
+        config_loader.check_json_depth(loaded)
+    except (ValueError, RecursionError):  # noqa: DROP001 -- None when the report is not a JSON list, as documented
         return None
     if not isinstance(loaded, list):
         return None

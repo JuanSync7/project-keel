@@ -787,3 +787,25 @@ def test_a_library_caller_s_corpus_without_a_nodes_list_is_refused(bucket, corpu
     an empty bucket that reads as every node owned."""
     with pytest.raises(ValueError, match=why):
         getattr(ar, bucket)(corpus)
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_accountability_json_depth_boundary(tmp_path, capsys, extra):
+    depth = config_loader.JSON_MAX_DEPTH + extra
+    text = '{"nodes":[],"pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    path = tmp_path / "corpus.json"
+    path.write_text(text)
+    if extra:
+        with pytest.raises(ValueError) as caught:
+            ar._read_corpus(str(path))
+        assert str(caught.value) == "it is not JSON (JSON nesting exceeds keel's limit)"
+        assert ar.main(["--corpus", str(path)]) == ExitCode.USAGE
+        output = capsys.readouterr()
+        assert output.out == ""
+        assert (
+            output.err
+            == "accountability: the corpus has no `nodes` list to count, since it is not JSON (JSON nesting exceeds keel's limit): %s; rebuild it with scripts/jobs/build_corpus.py (`make site-data`), or pass --corpus a file build_corpus wrote\n"
+            % path
+        )
+    else:
+        assert ar._read_corpus(str(path)) == json.loads(text)

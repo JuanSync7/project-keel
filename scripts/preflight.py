@@ -51,12 +51,15 @@ def _probe_refused(folder, app, stderr, max_chars):
     )
     try:
         with open(metadata, encoding="utf-8") as stream:
-            version = json.load(stream)["version"]
+            package = json.load(stream)
+        config_loader.check_json_depth(package)
+        version = package["version"]
     except (
         OSError,
         ValueError,
         KeyError,
         TypeError,
+        RecursionError,
     ):  # noqa: DROP001 -- metadata only enriches the refusal naming its unreadable path
         version = None
     if isinstance(version, str) and version.strip():

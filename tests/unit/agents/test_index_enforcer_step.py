@@ -5,6 +5,7 @@ layer: n/a
 summary: index_enforcer.summarize_gap(node, backend=b) sends b the agent's real gap prompt (its prompt.md preamble, the one-sentence task and the node's title, path and text excerpt) and returns b's reply stripped; the plan's fill step calls the same function, so the eval harness judges the code enforce() runs.
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -15,9 +16,67 @@ sys.path.insert(0, str(_ROOT))
 
 from agents.index_enforcer import enforce, summarize_gap  # noqa: E402
 from models import ModelBackend  # noqa: E402
+from runtimes import MemoryCheckpointer  # noqa: E402
+from scripts import config_loader  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("stage", ["report", "commit"])
+@pytest.mark.parametrize(
+    "depth", [config_loader.JSON_MAX_DEPTH, config_loader.JSON_MAX_DEPTH + 1, 10000]
+)
+def test_corpus_depth_refused_before_truncation(tmp_path, monkeypatch, stage, depth):
+    corpus = tmp_path / "wiki" / "corpus.json"
+    corpus.parent.mkdir()
+    text = '{"nodes": [], "pad":' + "[" * (depth - 1) + "0" + "]" * (depth - 1) + "}"
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text("{}", "utf-8")
+    source = tmp_path / "node.md"
+    source.write_text("---\nvisibility: internal\n---\nbody\n", "utf-8")
+    initial = {
+        "nodes": [{"node_id": "gap", "path": "node.md", "visibility": "internal"}]
+    }
+    corpus.write_text(text if stage == "report" else json.dumps(initial), "utf-8")
+
+    class Rebuilt(ModelBackend):
+        name = "rebuilt"
+
+        def run(self, prompt, **opts):
+            corpus.write_text(text, "utf-8")
+            return "A summary."
+
+    def run(args):
+        if args[0] == "scripts/accountability_report.py":
+            return 0, "[]", ""
+        return 0, "", ""
+
+    monkeypatch.setattr("agents.index_enforcer._brain._run", run)
+    monkeypatch.setattr(
+        "agents.index_enforcer._brain.get_model", lambda *args: Rebuilt()
+    )
+    options = {
+        "root": str(tmp_path),
+        "execute": True,
+        "fix_gaps": True,
+        "max_model_calls": 1,
+        "checkpointer": MemoryCheckpointer(),
+    }
+    if depth > config_loader.JSON_MAX_DEPTH:
+        with pytest.raises(ToolReportUnreadable, match="corpus") as raised:
+            enforce(**options)
+        assert all(part.strip() for part in raised.value.parts)
+        assert str(corpus) in raised.value.parts[1]
+        assert corpus.read_text("utf-8") == text
+        saved = options["checkpointer"].load("index_enforce")
+        assert saved["cursor"] == stage
+        if stage == "commit":
+            assert saved["state"]["corpus"]["nodes"][0]["summary"] == "A summary."
+    else:
+        report = enforce(**options)
+        assert report.nodes == (1 if stage == "commit" else 0)
+        assert report.gaps_filled == 0
 
 
 class _Seen(ModelBackend):

@@ -215,6 +215,13 @@ _READERS = (
         ),
     ),
     (
+        # It imports the loader for check_json_depth, which reads no file.
+        "scripts/accountability_report.py",
+        "no-read",
+        (),
+        (0, "no corpus at wiki/corpus.json; run build_corpus.py first.\n", ""),
+    ),
+    (
         "scripts/make_help.py",
         "no-read",
         (),
@@ -880,8 +887,8 @@ def _manifest_readers():
     This conservatively includes callbacks referenced by reachable functions;
     importing a module just for constants does not make all its functions live.
     References overestimate callbacks and registry construction: the no-read
-    rows for make_help, export_openapi and generate_aad_schema assert that read
-    is never called.
+    rows for accountability_report, make_help, export_openapi and
+    generate_aad_schema assert that read is never called.
     No handler name participates in discovery.
     """
     paths = {
