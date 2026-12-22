@@ -9,6 +9,7 @@ import os
 import stat
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -18,6 +19,69 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import atomic_write  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-0200 file")
+@pytest.mark.parametrize("data", ["red report\n", b"red report\n"])
+def test_an_unreadable_target_is_replaced_and_keeps_its_mode(tmp_path, data):
+    target = tmp_path / "published"
+    target.write_bytes(b"old green report\n")
+    target.chmod(0o200)
+    try:
+        assert atomic_write.write_if_changed(str(target), data) is True
+        assert stat.S_IMODE(target.stat().st_mode) == 0o200
+    finally:
+        target.chmod(0o600)
+    assert target.read_bytes() == b"red report\n"
+    assert set(tmp_path.iterdir()) == {target}
+
+
+def test_a_comparison_error_other_than_permission_denied_propagates(
+    tmp_path, monkeypatch
+):
+    target = tmp_path / "published"
+    target.write_bytes(b"old complete file")
+    failure = OSError("comparison failed")
+
+    def refuse(path, mode="r", *args, **kwargs):
+        # Only the comparison read fails: were its error swallowed, the write
+        # would succeed and the target would hold the new bytes.
+        if mode == "rb":
+            raise failure
+        return open(path, mode, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(atomic_write, "open", refuse, raising=False)
+        with pytest.raises(OSError) as caught:
+            atomic_write.write_if_changed(str(target), b"new complete file")
+    assert caught.value is failure
+    assert target.read_bytes() == b"old complete file"
+    assert set(tmp_path.iterdir()) == {target}
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_exclusive_temp_collision_preserves_unowned_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, linked: bool
+) -> None:
+    target = tmp_path / "published"
+    target.write_bytes(b"old complete file")
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_bytes(b"unrelated contents")
+    scratch = tmp_path / ".atomic-collision.tmp"
+    if linked:
+        scratch.symlink_to(unrelated)
+    else:
+        scratch.write_bytes(b"unrelated contents")
+    monkeypatch.setattr(
+        atomic_write.uuid, "uuid4", lambda: SimpleNamespace(hex="collision")
+    )
+
+    with pytest.raises(FileExistsError):
+        atomic_write.write_if_changed(str(target), b"new complete file")
+
+    assert target.read_bytes() == b"old complete file"
+    assert scratch.read_bytes() == unrelated.read_bytes() == b"unrelated contents"
+    assert scratch.is_symlink() is linked
 
 
 @pytest.mark.parametrize("data", ["snowman: ☃\n", b"binary: \x00\xff\n"])

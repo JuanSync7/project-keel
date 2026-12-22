@@ -97,8 +97,9 @@ Two other gate rules were weaker than their own documents said.
    it and write nothing.
 8. **The driver checks its paths for symlinks.** Before the ignore check and
    before the first write, `scripts/gate_evidence.py` passes the record, its
-   temporary file and every goal's junit report to `through_symlink` and
-   refuses with exit 2 when any resolves through one.
+   temporary file (now the exclusive one `scripts/atomic_write.py` creates,
+   which no link can redirect) and every goal's junit report to
+   `through_symlink` and refuses with exit 2 when any resolves through one.
 9. **A commit the test suite makes is dated by the run.**
    `tests/hermetic_git.py` `git_env_vars` builds the git environment of every
    test, and `tests/conftest.py` applies it to the whole session. When the

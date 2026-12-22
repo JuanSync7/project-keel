@@ -968,12 +968,6 @@ def _link_matrix(repo, outside):
     matrix_path(repo).symlink_to(outside / "keep.txt")
 
 
-def _link_tmp_sibling(repo, outside):
-    path = matrix_path(repo)
-    path.parent.mkdir(parents=True)
-    (path.parent / (path.name + ".tmp")).symlink_to(outside / "keep.txt")
-
-
 def _link_specs_root(repo, outside):
     specs = repo / _policy(repo).specs_root
     shutil.rmtree(str(specs))
@@ -1007,7 +1001,6 @@ _LINKS = [
     _link_first_part,
     _link_parent,
     _link_matrix,
-    _link_tmp_sibling,
     _link_specs_root,
     _link_one_spec,
     _link_spec_dir,

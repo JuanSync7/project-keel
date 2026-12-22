@@ -74,6 +74,47 @@ def _bytes(root):
     return (root / _GUIDE).read_bytes()
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-0200 file")
+def test_publication_replaces_an_unreadable_green_output(tmp_path):
+    target = tmp_path / "guide.md"
+    target.write_text("old green table\n", encoding="utf-8")
+    target.chmod(0o200)
+    try:
+        et._write(str(tmp_path), target.name, "red table\n")
+        assert target.stat().st_mode & 0o7777 == 0o200
+    finally:
+        target.chmod(0o600)
+    assert target.read_text(encoding="utf-8") == "red table\n"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_publication_leaves_a_fixed_temp_sibling_untouched(
+    tmp_path: Path, newline: str, *, linked: bool
+) -> None:
+    target = tmp_path / "guide.md"
+    sibling = tmp_path / "guide.md.tmp"
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("unrelated contents\n", encoding="utf-8")
+    if linked:
+        sibling.symlink_to(unrelated)
+    else:
+        sibling.write_text("unrelated contents\n", encoding="utf-8")
+    text = "guide" + newline
+
+    et._write(str(tmp_path), target.name, text)
+
+    assert sibling.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert unrelated.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert sibling.is_symlink() is linked
+    assert target.read_bytes() == text.encode("utf-8")
+    before = target.stat()
+    et._write(str(tmp_path), target.name, text)
+    after = target.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert set(tmp_path.iterdir()) == {target, sibling, unrelated}
+
+
 def test_a_conflict_hunk_exits_2(tmp_path, capsys):
     root = _project(tmp_path)
     (root / et.MANIFEST).write_text(
@@ -711,7 +752,7 @@ def test_main_writes_the_region_only_and_a_second_run_changes_nothing(
     assert et.main([], root=str(root)) is ExitCode.OK
     assert _bytes(root) == first
     assert et.main(["--check"], root=str(root)) is ExitCode.OK
-    assert not os.path.exists(str(root / _GUIDE) + ".tmp")
+    assert [n for n in os.listdir((root / _GUIDE).parent) if n.endswith(".tmp")] == []
     assert "unchanged" in capsys.readouterr().out
 
 
@@ -726,6 +767,26 @@ def test_main_refuses_a_guide_reached_through_a_symlink_and_writes_nothing(
     assert et.main([], root=str(root)) == ExitCode.USAGE
     assert outside.read_bytes() == before
     assert "symlink" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("shell", [False, True])
+def test_a_fixed_temp_symlink_does_not_refuse_publication(
+    tmp_path: Path, *, shell: bool
+) -> None:
+    root = _project(tmp_path)
+    target = _helper_sh(root) if shell else root / _GUIDE
+    sibling = target.with_name(target.name + ".tmp")
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("unrelated contents\n", encoding="utf-8")
+    sibling.symlink_to(unrelated)
+    argv = ["--shell"] if shell else []
+
+    assert et.main(argv, root=str(root)) is ExitCode.OK
+    first = target.read_bytes()
+    assert et.main(argv + ["--check"], root=str(root)) is ExitCode.OK
+    assert target.read_bytes() == first
+    assert sibling.is_symlink()
+    assert unrelated.read_text(encoding="utf-8") == "unrelated contents\n"
 
 
 @pytest.mark.parametrize(
@@ -865,7 +926,7 @@ def test_main_shell_writes_the_helper_and_a_second_run_changes_nothing(
     assert "unchanged" in capsys.readouterr().out
     assert et.main(["--shell", "--check"], root=str(root)) is ExitCode.OK
     assert "up to date" in capsys.readouterr().out
-    assert not os.path.exists(str(_helper_sh(root)) + ".tmp")
+    assert [n for n in os.listdir(_helper_sh(root).parent) if n.endswith(".tmp")] == []
     assert _bytes(root) == guide, "--shell touched the guide"
 
 

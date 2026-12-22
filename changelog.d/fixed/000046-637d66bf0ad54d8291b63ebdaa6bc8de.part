@@ -1,0 +1,8 @@
+- **Publish gate evidence, eval reports, exit-code artifacts and trace matrices through exclusive temporary files.**
+  The writers use `scripts/atomic_write.py` instead of opening a fixed
+  `<path>.tmp`, leaving unrelated entries at that name untouched. Preflights
+  judge only paths the writers use. Identical readable reruns leave the published file
+  untouched; changed files retain permissions and publish after flush and fsync.
+  A permission-denied comparison still publishes with the existing mode, so
+  an unreadable earlier green output cannot block a red result. An unwritable
+  eval output returns a reported usage failure naming the file.

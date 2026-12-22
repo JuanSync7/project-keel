@@ -2,7 +2,7 @@
 title: exit_code_table — generate the exit-code table from the enum and the gate's scripts
 kind: script
 layer: n/a
-summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: OK itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module whose every return is one of those, including such a status under a sign (`-1`), in an arithmetic or `and`/`or` whose every operand is one, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. A helper that converts another process's status (one of its returns reads it) passes. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the OK and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter.
+summary: Writes the region between the `<!-- exit-codes:begin -->` and `<!-- exit-codes:end -->` lines of the guide config/project.json `doc_drift.limits_guide` names. The region holds two tables. The first has one row per member of ExitCode, read from the syntax tree of scripts/exit_codes.py and never by importing it: value, name, meaning, what to do. The second has one row per script a recipe reachable from make `doc_drift.gate_target` runs, naming the values that script's entry function can return and `passes through` when it returns a wrapped tool's status. `read_script` is the one reader of what a script can exit with, and it reads a closed grammar from the syntax tree: OK itself, `report(<member>, ...)`, `passthrough(...)`, a conditional between those, a name every binding of which is a plain assignment of those, or a call to a function of the same module whose every return is one of those, plus the member of every `fail(<member>, ...)` call in the module; the reader retains the codes of a status-returning function whose result the entry block drops, including, in a module that binds the helper, assignment to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), even beside a `finish` call, and tests/integration/test_exit_gate.py rejects the drop; a status-returning function is `main`, another entry function, or one whose value-carrying returns all follow that status grammar; binding any other function's result counts as use; any other return, a name also bound another way (a parameter, an unpacking, a loop, `+=`, `:=`, `as`, `global`), a `report` of a member with nothing to report, and a function that can reach its end without returning, is a finding, never a guess. `passthrough` marks a wrapped tool's status, so one handed the script's own status is a finding too: the entry function's result (the function `finish` is handed, or `main`), directly or through a plain-assigned name, an int literal, a member, a `report`, or a call to a function of the module whose every return is one of those, including such a status under a sign (`-1`), in an arithmetic or `and`/`or` whose every operand is one, or handed to a builtin the module does not rebind (`int(main())`); and so is an entry line that hands `finish` a `passthrough(...)`. A helper that converts another process's status (one of its returns reads it) passes. An enum member written with an annotation is refused, not skipped. `--check` writes nothing and exits 1 naming each difference when the region is stale. It reads config/project.json `doc_drift` through scripts/config_loader.py and refuses, exit CONFIG, a manifest or block it cannot use, after the loader's line for each key at fault. It refuses, exit 2, a guide or marker that is missing, repeated or out of order, a guide reached through a symlink (scripts/git_tree.py `through_symlink`) and a script whose exits it cannot read. Every message names the configured guide path and gate target, and an error's text that may quote one, through scripts/config_loader.py `shown` and `joined`, hidden when it holds an `@`. It replaces the file whole through a temporary file beside it and never touches `updated:`. It does not hold exits to the helper (tests/integration/test_exit_gate.py does) and it does not write the per-script prose below the region, which is hand-written. `--shell` writes the shell helper scripts/exit_codes.sh instead, whole and from the same enum (`render_shell`): one `EXIT_<NAME>=<value>` per member and the functions `exit_fail` and `exit_passthrough`, the shell `report` and `passthrough`; with `--check` it writes nothing and exits 1 when the helper is stale or absent, it refuses, exit 2, a helper reached through a symlink and an enum without the OK and USAGE members the helper names, whatever config/project.json `shell.enabled` says, because that switches the shell tools only. Needs the project interpreter. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-exit-codes
@@ -25,6 +25,7 @@ import config_loader  # noqa: E402
 import exit_codes as _helper  # noqa: E402
 import git_tree  # noqa: E402
 import shell_gate  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 
 __all__ = [
     "BEGIN",
@@ -100,7 +101,6 @@ PASSES_THROUGH = "passes through"
 # A cell is split on this character by every reader of a pipe table, so text
 # holding one cannot be a cell.
 _CELL_BREAKERS = ("|", "\n", "\r")
-_TEMP_SUFFIX = ".tmp"
 
 Member = collections.namedtuple("Member", "name value meaning action")
 # names: the member names an entry function can return; passes: it can return
@@ -1005,7 +1005,7 @@ def wanted_text(root):
     """(guide, its text now, its text with the region regenerated). Raises
     TableError when the table cannot be built or the guide cannot take it."""
     guide, target = load_policy(root)
-    linked = git_tree.through_symlink(root, [guide, guide + _TEMP_SUFFIX])
+    linked = git_tree.through_symlink(root, [guide])
     if linked:
         raise TableError(
             "the guide is reached through a symlink or lies outside the project",
@@ -1177,7 +1177,7 @@ def shell_text(root):
     """(the helper's text now, or None when it is absent, its text from the
     enum). Raises TableError when the helper is reached through a symlink or
     cannot be read, or the enum cannot be rendered."""
-    linked = git_tree.through_symlink(root, [HELPER_SH, HELPER_SH + _TEMP_SUFFIX])
+    linked = git_tree.through_symlink(root, [HELPER_SH])
     if linked:
         raise TableError(
             "the shell helper is reached through a symlink or lies outside the project",
@@ -1240,12 +1240,8 @@ def _shell_main(root, check):
     return _helper.ExitCode.OK
 
 
-def _write(root, guide, text):
-    path = os.path.join(root, guide)
-    temp = path + _TEMP_SUFFIX
-    with open(temp, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
-    os.replace(temp, path)
+def _write(root: str, guide: str, text: str) -> None:
+    write_if_changed(os.path.join(root, guide), text)
 
 
 def main(argv=None, root=None):

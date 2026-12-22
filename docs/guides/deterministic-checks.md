@@ -2034,8 +2034,8 @@ writer runs `git check-ignore` before any goal, and refuses with exit 2 a
 record path that git would list. So `make verify` keeps its `[local]` label:
 `scripts/run_make_target.py` still sees an unchanged tree.
 
-**Where it may write.** Before the ignore check the writer passes the record,
-its temporary file and each goal's junit report to `scripts/git_tree.py`
+**Where it may write.** Before the ignore check the writer passes the record
+and each goal's junit report to `scripts/git_tree.py`
 `through_symlink`, and refuses with exit 2 a path that resolves through a
 symlink. The config check and the ignore rule both judge the path as text,
 and a symlink leads where neither looked. Where git is not installed, or no

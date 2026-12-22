@@ -27,6 +27,34 @@ import hermetic_git  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_record_publication_leaves_a_fixed_temp_sibling_untouched(
+    tmp_path: Path, *, linked: bool
+) -> None:
+    target = tmp_path / "verify.json"
+    sibling = tmp_path / "verify.json.tmp"
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("unrelated contents\n", encoding="utf-8")
+    if linked:
+        sibling.symlink_to(unrelated)
+    else:
+        sibling.write_text("unrelated contents\n", encoding="utf-8")
+    text = '{"result":"fail"}\n'
+
+    ge.write_record(str(tmp_path), target.name, text)
+
+    assert sibling.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert unrelated.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert sibling.is_symlink() is linked
+    assert target.read_text(encoding="utf-8") == text
+    before = target.stat()
+    ge.write_record(str(tmp_path), target.name, text)
+    after = target.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert set(tmp_path.iterdir()) == {target, sibling, unrelated}
+
+
 _SCHEMA_REL = "config/evidence/gate-record.schema.json"
 
 _JUNIT = """<?xml version="1.0" encoding="utf-8"?>
@@ -144,6 +172,22 @@ def repo(tmp_path, monkeypatch):
 
 def _record(proj, gate="verify"):
     return json.loads((proj / ".evidence" / (gate + ".json")).read_text("utf-8"))
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-0200 file")
+def test_a_red_run_replaces_an_unreadable_green_record(repo):
+    argv = ["--gate", "verify", "--", "make", "test"]
+    assert ge.main(argv, _Runner()) == ge.ExitCode.OK
+    assert _record(repo)["result"] == "pass"
+    target = repo / ".evidence/verify.json"
+    target.chmod(0o200)
+    try:
+        assert ge.main(argv, _Runner(report=_JUNIT)) == ge.ExitCode.RED_RECORD
+        assert target.stat().st_mode & 0o7777 == 0o200
+    finally:
+        target.chmod(0o600)
+    assert _record(repo)["result"] == "fail"
+    assert _record(repo)["tests"] == _counts(3, 1, 1, 2)
 
 
 # --- junit_counts -------------------------------------------------------------
@@ -417,7 +461,8 @@ def test_a_green_run_writes_a_complete_record(repo):
     assert rec["targets"][0]["tests"] is None
     assert rec["targets"][1]["tests"] == _counts(passed=1)
     assert sorted(rec["checks"]) == sorted(c[0] for c in ge.check_structure.CHECKS)
-    assert not (repo / ".evidence" / "verify.json.tmp").exists()
+    assert list((repo / ".evidence").glob("*.tmp")) == []
+    assert list((repo / ".evidence").glob(".*.tmp")) == []
 
 
 def test_main_passes_a_failing_goal_code_through_and_writes_a_red_record(repo):
@@ -735,6 +780,20 @@ def _tmp_file_is_a_symlink(repo, victim):
     return ".evidence/verify.json.tmp"
 
 
+def test_a_fixed_temp_symlink_does_not_refuse_the_run(repo, tmp_path):
+    victim = _victim(tmp_path)
+    before = _snapshot(victim)
+    rel = _tmp_file_is_a_symlink(repo, victim)
+    runner = _Runner()
+
+    assert ge.main(["--gate", "verify", "--", "make", "test"], runner) == 0
+
+    assert runner.calls
+    assert _record(repo)["result"] == "pass"
+    assert (repo / rel).is_symlink()
+    assert _snapshot(victim) == before
+
+
 def _report_file_is_a_symlink(repo, victim):
     (repo / ".evidence" / "junit").mkdir(parents=True)
     (repo / ".evidence" / "junit" / "test.xml").symlink_to(
@@ -765,7 +824,6 @@ _LINKS = {
     "dir-is-a-symlink": _dir_is_a_symlink,
     "parent-is-a-symlink": _parent_is_a_symlink,
     "record-file-is-a-symlink": _record_file_is_a_symlink,
-    "tmp-file-is-a-symlink": _tmp_file_is_a_symlink,
     "report-file-is-a-symlink": _report_file_is_a_symlink,
     "report-dir-is-a-symlink": _report_dir_is_a_symlink,
     "link-inside-the-tree": _a_link_that_stays_inside_the_tree,
@@ -797,7 +855,7 @@ def test_a_record_or_report_path_through_a_symlink_is_refused_before_any_write(
     repo, tmp_path, capsys, plant, goals
 ):
     """`evidence.dir` is judged as text by the config check and by git's ignore
-    rule; a symlinked component points the record, its temporary file and the
+    rule; a symlinked component points the record and the
     report a goal's stale copy is deleted from somewhere neither looked."""
     victim = _victim(tmp_path)
     named = _LINKS[plant](repo, victim)

@@ -3,7 +3,7 @@
 title: Run evals — replay the eval suites, or run them live under the spend cap, and write the report
 kind: script
 layer: n/a
-summary: The command line `make eval` (--mode replay) and `make eval-live` (--mode live) run; it calls the evals package and holds no judging logic. It reads config/project.json `evals`, refuses, before writing or deleting anything, a report_dir that reaches its report, its temporary file or the live candidates through a symlink (git's ignore rule and the config's path check both judge the text of the path, not where it leads) and a report_dir git does not ignore, and refuses a git that ran and failed when asked (scripts/git_tree.py GitFailedError, naming git's exit status and stderr: only a git that is not installed, or no repository, means there is no tracked tree to dirty), writes a red placeholder report first so a crash never leaves an earlier green one standing, and removes the earlier report (and, live, the earlier candidates) when the `evals` block is refused, since a refused block cannot say how to write one, then judges every suite and replaces `<evals.report_dir>/<mode>.json` whole with the canonical report. A live run first deletes `<evals.report_dir>/live-candidates/`, then writes one candidate file per suite there, one canonical case line per answered case; it never edits the tracked dataset. Exit 0 when every suite passed, 1 on any fail, CONFIG (scripts/exit_codes.py) when config/project.json or its `evals` block cannot be used (read through scripts/config_loader.py, every key at fault named in one run) or, live, when a setting the model reads (models.timeout_seconds, models.max_reply_bytes) is refused, with a refused report naming the key, 2 when the run was refused for anything else (a schema the block names, the dataset, the call cap, a null or unknown model, an unignored report_dir, a git that failed), and BACKEND_ABSENT (scripts/exit_codes.py) when the live backend is absent. Every refusal and notice built from `evals.report_dir`, a path under it or git's text about one shows it through scripts/config_loader.py `quoted`, `joined` and `shown`, hidden when it holds an `@`. It starts no process itself; a model adapter does, through scripts/child_env.py.
+summary: The command line `make eval` (--mode replay) and `make eval-live` (--mode live) run; it calls the evals package and holds no judging logic. It reads config/project.json `evals`, refuses, before writing or deleting anything, a report_dir that reaches its report or the live candidates through a symlink (git's ignore rule and the config's path check both judge the text of the path, not where it leads) and a report_dir git does not ignore, and refuses a git that ran and failed when asked (scripts/git_tree.py GitFailedError, naming git's exit status and stderr: only a git that is not installed, or no repository, means there is no tracked tree to dirty), writes a red placeholder report first so a crash never leaves an earlier green one standing, and removes the earlier report (and, live, the earlier candidates) when the `evals` block is refused, since a refused block cannot say how to write one, then judges every suite and replaces `<evals.report_dir>/<mode>.json` whole with the canonical report. A live run first deletes `<evals.report_dir>/live-candidates/`, then writes one candidate file per suite there, one canonical case line per answered case; it never edits the tracked dataset. Exit 0 when every suite passed, 1 on any fail, CONFIG (scripts/exit_codes.py) when config/project.json or its `evals` block cannot be used (read through scripts/config_loader.py, every key at fault named in one run) or, live, when a setting the model reads (models.timeout_seconds, models.max_reply_bytes) is refused, with a refused report naming the key, 2 when the run was refused for anything else (a schema the block names, the dataset, the call cap, a null or unknown model, an unignored report_dir, a git that failed, or a report or candidate file that cannot be published, naming that file), and BACKEND_ABSENT (scripts/exit_codes.py) when the live backend is absent. Every refusal and notice built from `evals.report_dir`, a path under it or git's text about one shows it through scripts/config_loader.py `quoted`, `joined` and `shown`, hidden when it holds an `@`. It starts no process itself; a model adapter does, through scripts/child_env.py. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_evals_gate.py
@@ -26,6 +26,7 @@ sys.path.insert(0, _REPO)
 import config_loader  # noqa: E402
 import exit_codes  # noqa: E402 -- The module, not its names: `report` here is the eval report.
 import git_tree  # noqa: E402 — the one definition of what git ignores
+from atomic_write import write_if_changed  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from evals import (  # noqa: E402
     ConfigError,
@@ -48,13 +49,7 @@ _CANDIDATES = "live-candidates"
 
 
 def _write(root: str, rel: str, text: str) -> None:
-    # Written beside it, then renamed, so a reader never sees half a report.
-    path = os.path.join(root, rel)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-    os.replace(tmp, path)
+    write_if_changed(os.path.join(root, rel), text)
 
 
 def _report(
@@ -218,9 +213,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             "correct the schema file it names and run it again",
         )
 
+    try:
+        return _run(root, cfg, mode)
+    except BrokenPipeError:
+        # The reader of stdout went away: no report file is at fault.
+        raise
+    except OSError as exc:
+        path = exc.filename2 or exc.filename
+        return exit_codes.report(
+            exit_codes.ExitCode.USAGE,
+            "run_evals: a report or candidate file could not be accessed",
+            "%s (%s: %s)"
+            % (
+                _shown(os.path.relpath(path, root) if path else cfg.report_dir),
+                type(exc).__name__,
+                _shown(exc.strerror or "no reason given"),
+            ),
+            "make the file and its directory readable and writable, then run it again",
+        )
+
+
+def _run(root: str, cfg: EvalConfig, mode: str) -> int:
+    """Guard the output paths, judge suites and publish this run's artifacts."""
     rel = "%s/%s.json" % (cfg.report_dir, mode)
     candidates_dir = "%s/%s" % (cfg.report_dir, _CANDIDATES)
-    guarded = [rel, rel + ".tmp"]
+    guarded = [rel]
     linked = git_tree.through_symlink(
         root, guarded + ([candidates_dir] if mode == "live" else [])
     )

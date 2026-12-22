@@ -2,7 +2,7 @@
 title: Atomic text and bytes publication
 kind: script
 layer: n/a
-summary: Publishes UTF-8 text or bytes through exclusive sibling temporary files, retaining an existing target's permissions or applying the creation umask to 0666 for a new target. Flushes and fsyncs before os.replace; any publication error removes the temporary file and propagates. Identical contents leave the target untouched.
+summary: Publishes UTF-8 text or bytes through exclusive sibling temporary files, keeping an existing target's mode or applying the creation umask to 0666 for a new target. Flushes and fsyncs before os.replace; any publication error removes the temporary file and propagates. Identical readable contents leave the target untouched; a comparison denied by permissions still publishes with the existing mode.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_atomic_write.py
@@ -30,6 +30,10 @@ def write_if_changed(path: str, data: Union[str, bytes]) -> bool:
             if fh.read() == content:
                 return False
             mode = stat.S_IMODE(os.fstat(fh.fileno()).st_mode)
+    except PermissionError:
+        # Comparing bytes is optional: an unreadable old green must not prevent
+        # a publisher from replacing it with this run's red result.
+        mode = stat.S_IMODE(os.stat(path).st_mode)
     except FileNotFoundError:  # noqa: DROP001 -- a missing target is created below
         mode = None
     folder = os.path.dirname(os.path.abspath(path))
