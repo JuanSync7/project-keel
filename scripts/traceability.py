@@ -8,6 +8,7 @@ summary: The one home of requirement traceability's rules, imported by scripts/t
 from __future__ import annotations
 
 import ast
+import io
 import json
 import keyword
 import os
@@ -17,6 +18,7 @@ from dataclasses import dataclass, field
 
 import changed_cache
 import check_structure as cs
+import config_loader
 import pytest_markers
 
 __all__ = [
@@ -526,6 +528,20 @@ def load_policy(manifest: object) -> Policy:
         raise TraceError("%s has no `%s` object" % (MANIFEST, BLOCK))
     _keys(block, _BLOCK_KEYS, "")
 
+    if isinstance(block["id_prefixes"], list):
+        for index, row in enumerate(block["id_prefixes"]):
+            _prefix_row(row, index)
+    try:
+        values = config_loader.resolve(
+            manifest,
+            config_loader.rows((BLOCK,), *((BLOCK, key) for key in _BLOCK_KEYS)),
+            MANIFEST,
+            environ={},
+            stream=io.StringIO(),
+        )
+    except config_loader.ConfigError as exc:
+        raise TraceError("; ".join(exc.lines)) from exc
+    block = {key: values[(BLOCK, key)] for key in _BLOCK_KEYS}
     rows = block["id_prefixes"]
     if not isinstance(rows, list) or not rows:
         raise TraceError("%s must be a non-empty list of rows" % _key("id_prefixes"))

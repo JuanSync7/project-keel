@@ -21,6 +21,7 @@ import re
 import sys
 from pathlib import Path
 
+import config_loader
 import pytest
 
 import optional_deps
@@ -48,7 +49,15 @@ def test_reference_reply_escapes_question_markup(question):
     assert reply.html == "<p>%s</p>" % escape(reply.answer)
 
 
-_SCHEMA_PATH = _ROOT / "config" / "agent_surface" / "aad-v1.0.schema.json"
+_SCHEMA_KEY = ("agent_surface", "schema")
+_SCHEMA_PATH = (
+    _ROOT
+    / config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(_SCHEMA_KEY),
+        config_loader.CONFIG_FILE,
+    )[_SCHEMA_KEY]
+)
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
@@ -136,3 +145,9 @@ def test_malformed_slug_is_rejected_at_render():
 
     with pytest.raises(pydantic.ValidationError):
         card_to_aad(AgentCard(slug="INVALID_SLUG", name="x"))
+
+
+def test_configured_schema_accepts_the_exported_descriptor():
+    jsonschema = optional_deps.importorskip("jsonschema", extra="dev")
+    schema = config_loader.read(str(_ROOT), str(_SCHEMA_PATH.relative_to(_ROOT)))
+    jsonschema.validate(DESCRIPTOR, schema)

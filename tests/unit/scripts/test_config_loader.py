@@ -45,6 +45,36 @@ _WHERE = "config/project.json"
 _SENTINEL = "tok-SENTINEL"
 
 
+@pytest.mark.parametrize("name", ["config/project.json", "config/project.json.jinja"])
+def test_project_setting_edit_merges_beside_template_comment(tmp_path, name):
+    import subprocess
+
+    from child_env import build_child_env
+
+    base = (_ROOT / name).read_text("utf-8")
+    lines = base.splitlines(keepends=True)
+    start = next(i for i, line in enumerate(lines) if '"structure": {' in line)
+    comment = lines[start + 1]
+    setting = next(line for line in lines[start + 2 :] if '"extra_toplevel":' in line)
+    texts = [
+        base.replace(setting, setting.split(":", 1)[0] + ': ["project_extra"],\n'),
+        base,
+        base.replace(comment, comment.replace("Top-level", "Project top-level")),
+    ]
+    paths = [tmp_path / part for part in ("ours", "base", "theirs")]
+    for path, text in zip(paths, texts, strict=True):
+        path.write_text(text, encoding="utf-8")
+    result = subprocess.run(
+        ["git", "merge-file", "-p", *map(str, paths)],
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, "adjacent project and template edits conflict"
+    assert "project_extra" in result.stdout and "Project top-level" in result.stdout
+
+
 @pytest.mark.parametrize(
     "option",
     [
@@ -2198,3 +2228,17 @@ def test_read_hides_a_private_key_that_holds_an_overflow(tmp_path: Path) -> None
     assert "private-probe" not in str(caught.value)
     assert "limits.<hidden: it holds an @> reads as Infinity" in line
     assert "and 1 more" in line
+
+
+def test_repo_path_refuses_nul_but_keeps_other_controls(tmp_path):
+    assert not config_loader.is_repo_path("config/a\x00b.json")
+    for char in ("\n", "\r", "\t", "\x1b", "\x7f"):
+        name = "a" + char + "b.json"
+        assert config_loader.is_repo_path(name)
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+        assert config_loader.read(str(tmp_path), name) == {}
+
+
+def test_read_wraps_a_direct_nul_path(tmp_path):
+    with pytest.raises(ConfigUnreadable, match="cannot be read"):
+        config_loader.read(str(tmp_path), "config/a\x00b.json")

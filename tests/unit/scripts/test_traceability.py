@@ -1581,3 +1581,20 @@ def test_a_field_vocabulary_has_a_required_keys_row_the_shipped_value_meets(key,
     row = rows[("traceability", key)]
     assert row.type == type_ and row.required, row
     assert config_loader.TYPES[row.type][0](_shipped()[key])
+
+
+def test_policy_paths_are_declared_and_resolved_by_the_loader(monkeypatch):
+    import config_loader
+
+    expected = {(tr.BLOCK, name) for name in tr._BLOCK_KEYS}
+    assert expected <= {row.path for row in config_loader.KEYS}
+    original = config_loader.resolve
+    seen = []
+
+    def resolve(*args, **kwargs):
+        seen.extend(row.path for row in args[1])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(config_loader, "resolve", resolve)
+    tr.load_policy({tr.BLOCK: _shipped()})
+    assert expected <= set(seen)

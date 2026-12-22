@@ -182,3 +182,47 @@ def test_visibility_corpus_depth_boundary(tmp_path, monkeypatch, extra):
     else:
         assert result.withheld == ()
         assert result.candidates == ("mention:doc.md:4",)
+
+
+def test_review_reads_the_configured_style_guide(tmp_path, monkeypatch):
+    from agents.doc_reviewer import review
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps({"agents": {"doc_style_guide": "policy/style.md"}}), encoding="utf-8"
+    )
+    target = tmp_path / "policy/style.md"
+    target.parent.mkdir()
+    target.write_text("configured rules", encoding="utf-8")
+    import hashlib
+
+    seen = []
+
+    class Runtime:
+        def run(self, *args, **kwargs):
+            seen.append(kwargs["identity"])
+            raise RuntimeError("identity captured")
+
+    monkeypatch.setattr(
+        "agents.doc_reviewer._brain.get_runtime", lambda *a, **k: Runtime()
+    )
+    with pytest.raises(RuntimeError, match="identity captured"):
+        review(root=str(tmp_path))
+    assert seen[0]["policy/style.md"] == hashlib.sha256(target.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("guide", ["../outside.md", "/outside.md", "linked.md"])
+def test_review_refuses_a_guide_outside_the_repository(tmp_path, guide):
+    from agents.doc_reviewer import review
+    from scripts import config_loader
+
+    root = tmp_path / "project"
+    (root / "config").mkdir(parents=True)
+    outside = tmp_path / "outside.md"
+    outside.write_text("outside", encoding="utf-8")
+    (root / "linked.md").symlink_to(outside)
+    (root / "config/project.json").write_text(
+        json.dumps({"agents": {"doc_style_guide": guide}}), encoding="utf-8"
+    )
+    with pytest.raises(config_loader.ConfigError):
+        review(root=str(root))

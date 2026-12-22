@@ -250,3 +250,28 @@ def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_writte
     code = gas.main(["--out", "s.json"])
     assert kept.read_bytes() == b"a file of the project that a link names"
     assert code == 2
+
+
+def test_default_output_comes_from_config(tmp_path, monkeypatch):
+    monkeypatch.setattr(gas, "_ROOT", str(tmp_path))
+    monkeypatch.setattr(gas, "_schema", lambda: {"title": "configured"})
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps({"agent_surface": {"schema": "custom/schema.json"}}),
+        encoding="utf-8",
+    )
+    assert gas.main([]) == ExitCode.OK
+    target = tmp_path / "custom/schema.json"
+    assert json.loads(target.read_text("utf-8"))["title"] == "configured"
+    before = target.stat().st_mtime_ns
+    assert gas.main([]) == ExitCode.OK
+    assert target.stat().st_mtime_ns == before
+
+
+def test_an_older_manifest_keeps_the_schema_default(tmp_path, monkeypatch):
+    monkeypatch.setattr(gas, "_ROOT", str(tmp_path))
+    monkeypatch.setattr(gas, "_schema", lambda: {"title": "default"})
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text("{}", encoding="utf-8")
+    assert gas.main([]) == ExitCode.OK
+    assert (tmp_path / "config/agent_surface/aad-v1.0.schema.json").is_file()

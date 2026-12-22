@@ -307,6 +307,8 @@ def _is_repo_path(value: object) -> bool:
     if not _is_nonempty_str(value):
         return False
     text = str(value)
+    if "\x00" in text:
+        return False
     if posixpath.isabs(text) or ntpath.isabs(text) or ntpath.splitdrive(text)[0]:
         return False
     return ".." not in text.replace("\\", "/").split("/")
@@ -2265,6 +2267,72 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("agents", "doc_style_guide"),
+                "repo_path",
+                "docs/guides/doc-style.md",
+                "the doc reviewer's style guide, confined to this repository",
+            ),
+            _row(
+                ("agent_surface", "schema"),
+                "repo_path",
+                "config/agent_surface/aad-v1.0.schema.json",
+                "the generated AAD descriptor JSON Schema owner file",
+            ),
+            _row(
+                ("traceability",),
+                "object",
+                NONE,
+                "the requirement traceability policy, required by load_policy",
+            ),
+            _row(
+                ("traceability", "id_prefixes"),
+                "list_of_object",
+                NONE,
+                "requirement traceability id prefixes; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "specs_root"),
+                "repo_path",
+                NONE,
+                "requirement traceability specs root; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "tests_root"),
+                "repo_path",
+                NONE,
+                "requirement traceability tests root; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "marker"),
+                "nonempty_str",
+                NONE,
+                "requirement traceability marker; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "gaps"),
+                "object",
+                NONE,
+                "requirement traceability gaps; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "no_requirements"),
+                "nonempty_str_or_null",
+                NONE,
+                "requirement traceability no requirements; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "matrix_path"),
+                "repo_path",
+                NONE,
+                "requirement traceability matrix path; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "matrix_schema"),
+                "repo_path",
+                NONE,
+                "requirement traceability matrix schema; load_policy judges its contents",
+            ),
+            _row(
                 ("traceability", "statuses"),
                 "list_of_str",
                 NONE,
@@ -2618,6 +2686,10 @@ def read(root: str, relpath: str = CONFIG_FILE) -> Dict[str, Any]:
     # the line hides.
     except FileNotFoundError:
         raise ConfigAbsent(relpath, ["%s does not exist" % said]) from None
+    except ValueError:
+        raise ConfigUnreadable(
+            relpath, ["%s cannot be read (invalid path)" % said]
+        ) from None
     except OSError as exc:
         raise ConfigUnreadable(
             relpath, ["%s cannot be read (%s)" % (said, _os_reason(exc))]
