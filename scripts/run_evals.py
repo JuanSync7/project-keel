@@ -70,6 +70,7 @@ def _report(
         model=cfg.live_model if mode == "live" else None,
         threshold=cfg.threshold,
         calls=calls,
+        spend_basis=cfg.live_spend_basis if mode == "live" else "unknown",
         result=result,
         reasons=sorted(set(reasons)),
         detail=detail,
@@ -124,6 +125,16 @@ def _summary(rel: str, report: Report) -> None:
     print("eval %s: %s -> %s" % (report.mode, report.result, rel))
 
 
+def _name_kept(root: str, stale: Sequence[str]) -> None:
+    for rel in stale:
+        if os.path.lexists(os.path.join(root, rel)):
+            print(
+                "run_evals: %s is from an earlier run and was kept; it is not "
+                "this run's result" % config_loader.quoted(rel),
+                file=sys.stderr,
+            )
+
+
 def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
     # A refused evals block cannot say how to write a report (the schema and
     # its version are part of what was refused), so the earlier report goes
@@ -142,6 +153,7 @@ def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
     linked = git_tree.through_symlink(root, stale)
     if linked:
         _refuse_symlinks(report_dir, linked)
+        _name_kept(root, stale)
         return
     probes = [p if p.endswith(".json") else p + "/x.jsonl" for p in stale]
     try:
@@ -154,8 +166,12 @@ def _remove_stale(root: str, report_dir: str | None, mode: str) -> None:
             % (config_loader.quoted(report_dir), _shown(str(exc))),
             file=sys.stderr,
         )
+        _name_kept(root, stale)
         return
     if loose:
+        # git tracks or lists it, so it is the project's file and not ours to
+        # delete; it still must not pass for this run's result.
+        _name_kept(root, stale)
         return
     for rel in stale:
         path = os.path.join(root, rel)
@@ -238,6 +254,10 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
     """Guard the output paths, judge suites and publish this run's artifacts."""
     rel = "%s/%s.json" % (cfg.report_dir, mode)
     candidates_dir = "%s/%s" % (cfg.report_dir, _CANDIDATES)
+    earlier = (
+        "; any earlier report at %s is from an earlier run, not this run's result"
+        % config_loader.quoted(rel)
+    )
     guarded = [rel]
     linked = git_tree.through_symlink(
         root, guarded + ([candidates_dir] if mode == "live" else [])
@@ -248,8 +268,12 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
             "run_evals: config/project.json `evals.report_dir` reaches its files "
             "through a symlink; a report or a delete there could land outside "
             "the project, so nothing was written or removed",
-            "%s reaches %s"
-            % (config_loader.quoted(cfg.report_dir), config_loader.joined(linked)),
+            "%s reaches %s%s"
+            % (
+                config_loader.quoted(cfg.report_dir),
+                config_loader.joined(linked),
+                earlier,
+            ),
             "point config/project.json `evals.report_dir` at a real directory "
             "inside the project",
         )
@@ -263,7 +287,8 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
             "run_evals: git could not say whether config/project.json "
             "`evals.report_dir` is ignored, and a failure is not an answer, so "
             "nothing was written",
-            "%s (%s)" % (config_loader.quoted(cfg.report_dir), _shown(str(exc))),
+            "%s (%s)%s"
+            % (config_loader.quoted(cfg.report_dir), _shown(str(exc)), earlier),
             "repair the repository git reads here and run it again",
         )
     if loose:
@@ -271,8 +296,12 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
             exit_codes.ExitCode.USAGE,
             "run_evals: config/project.json `evals.report_dir` is not git-ignored, "
             "and a report there would dirty the tree, so nothing was written",
-            "%s (%s)"
-            % (config_loader.quoted(cfg.report_dir), config_loader.joined(loose)),
+            "%s (%s)%s"
+            % (
+                config_loader.quoted(cfg.report_dir),
+                config_loader.joined(loose),
+                earlier,
+            ),
             "add the directory to .gitignore, or name an ignored one",
         )
 

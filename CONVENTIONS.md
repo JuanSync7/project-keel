@@ -957,8 +957,11 @@ It is keyed **by layer/concern, never one global `language`**:
   exactly); and `live`, holding `model` (`null`: `make eval-live` is refused),
   `max_calls` (`0`: the approved call cap, checked before any call) and
   `model_options` (`{}`: keyword arguments for the adapter `model` names).
-  `evals/_config.py` refuses, naming the dotted key, a missing, unknown or
-  ill-typed key and a path that is absolute or climbs out with `..`.
+  `spend_basis` maps an adapter name to `billed`, `notional` or `unknown`,
+  which a live report records beside its call count; it may be left out, and an
+  adapter it does not name is `unknown`.
+  `evals/_config.py` refuses, naming the dotted key, any other missing key, an
+  unknown or ill-typed key and a path that is absolute or climbs out with `..`.
 - `traceability` — requirement traceability (§17; `scripts/traceability.py`,
   `scripts/trace_requirements.py`): `id_prefixes` (the closed list of id
   prefixes, each row a `prefix` such as `REQ-`, a `family` from `requirement`

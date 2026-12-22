@@ -1605,6 +1605,23 @@ KEYS = tuple(
                 accepts=(_at_least_one_second, "1 <= value <= " + _MOST_SECONDS_TEXT),
             ),
             _row(
+                ("evals", "spend_basis"),
+                "object",
+                {"*": "unknown"},
+                "the adapter's eval spend basis; no amount is inferred from it",
+                accepts=(
+                    lambda value: (
+                        all(
+                            name.strip() and basis in ("billed", "notional", "unknown")
+                            for name, basis in value.items()
+                        )
+                        and ("*" not in value or value["*"] == "unknown")
+                    ),
+                    "adapter names mapped to billed, notional or unknown; "
+                    "the optional * fallback must be unknown",
+                ),
+            ),
+            _row(
                 ("evals", "threshold"),
                 "number",
                 NONE,

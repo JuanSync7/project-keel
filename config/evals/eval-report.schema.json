@@ -12,6 +12,7 @@
     "model",
     "threshold",
     "calls",
+    "spend_basis",
     "result",
     "reasons",
     "detail",
@@ -24,7 +25,7 @@
     },
     "schema_version": {
       "description": "The report format's version. This const is its only owner: evals/_config.py reads it from here.",
-      "const": 1
+      "const": 2
     },
     "mode": {
       "description": "replay: recorded answers, no model call; live: the model evals.live.model names.",
@@ -50,6 +51,10 @@
       "description": "Model calls made; 0 in replay.",
       "type": "integer",
       "minimum": 0
+    },
+    "spend_basis": {
+      "description": "The selected adapter's evals.spend_basis declaration; unknown in replay or when undeclared. No spend or token amounts are measured.",
+      "enum": ["billed", "notional", "unknown"]
     },
     "result": {
       "description": "pass only when every suite passed; incomplete is the placeholder written before judging starts, so a crash leaves a red report.",

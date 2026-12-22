@@ -48,6 +48,12 @@ The report follows `config/evals/eval-report.schema.json`.
 - `reasons` says why, from a closed list: `below-threshold`, `case-error`,
   `stale-recording`, `backend-absent`, `cap-exceeded`, `refused`, `incomplete`, `case-unjudged`.
 - `suites[].cases[]` gives each case's `outcome` and a one-line `detail`.
+- `spend_basis` is `billed`, `notional` or `unknown`. Declare each adapter's
+  basis in config/project.json `evals.spend_basis.<adapter>`; the loader
+  defaults an undeclared adapter to `unknown` and refuses every other value,
+  including a declaration for an adapter the run does not select.
+- `calls` counts model calls. The harness measures no spend or token
+  amounts, so the report holds none.
 
 A `stale` outcome means the code now sends a different prompt than the one the
 response was recorded for. Its detail names the new prompt hash.
