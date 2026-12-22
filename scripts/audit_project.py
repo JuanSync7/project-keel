@@ -3,7 +3,7 @@
 title: audit_project — another keel project judged by this template's current gates
 kind: script
 layer: n/a
-summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is then checked twice, every conflict hunk the project's way and every hunk the template's way (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding both resolutions have is owed, one only one has depends on how the conflict is resolved and is not judged, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations). The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST, both of which the update's last migration clears. A git command that fails in the template checkout or where DEST is in a repository (a corrupt index, a directory git refuses as unsafe, a config git cannot read, an object store it cannot read, a bare repository with no work tree) is a refusal, exit 2, that names the directory and the repair; the "not checked" section holds only what is legitimately absent, git not installed or DEST in no repository, never a failure. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is (or no file was seen), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
+summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is then checked twice, every conflict hunk the project's way and every hunk the template's way (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding both resolutions have is owed, one only one has depends on how the conflict is resolved and is not judged, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations). The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; the base's `_exclude` matcher is built once from the validated answers and matches each destination path independently before consulting blobs or twins, and `keep_edited_retired.is_edited` discounts only a governed frontmatter `updated:` value when judging edits; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST, both of which the update's last migration clears. A git command that fails in the template checkout or where DEST is in a repository (a corrupt index, a directory git refuses as unsafe, a config git cannot read, an object store it cannot read, a bare repository with no work tree) is a refusal, exit 2, that names the directory and the repair; the "not checked" section holds only what is legitimately absent, git not installed or DEST in no repository, never a failure. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is, 13 when no file was seen (NOTHING_JUDGED), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
 Copied destinations and conflict rewrites are confined to the copy root before writes. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
@@ -23,7 +23,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections import namedtuple
+from collections import Counter, namedtuple
+from collections.abc import Callable
+from types import ModuleType
+from typing import Any
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 for _dir in (_SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
@@ -271,7 +274,7 @@ def git_reader(sha):
 # --- rendering the template's configs in memory -----------------------------
 
 
-def _extras():
+def _extras() -> tuple[ModuleType, ModuleType]:
     """(yaml, jinja2), imported only when needed: the template extra, which
     also provides the copier the prediction runs as a child (checked here, so
     a missing one is exit 2 naming the extra, not a failed update)."""
@@ -303,16 +306,17 @@ def _cast(yaml, value, qtype):
     return value
 
 
-def render_configs(reader, answers, *, paths=None):
-    """({config relpath: parsed data or None}, notes) for every path in
-    check_structure.JSON_CONFIGS (or explicit *paths*), rendered in memory
-    from the template *reader* reads, with *answers* (DEST's) as the context.
+def _render_inputs(
+    reader: Callable[[str], str | None], answers: dict[str, Any]
+) -> tuple[
+    dict[str, Any],
+    dict[str, Any],
+    Callable[[str, dict[str, Any], str], str],
+    list[str],
+]:
+    """The base spec, answer context, renderer and notes for in-memory renders.
 
-    A `<path><suffix>` twin is rendered with jinja2 under StrictUndefined; a
-    plain file is copied verbatim, as copier copies it. TOML paths yield the
-    structure parser's component-tuple assignments; JSON paths yield data.
-    Every copier.yml
-    question absent from the answers is given its default, rendered in
+    Every copier.yml question absent from the answers gets its default, rendered in
     copier.yml order, so a derived (`when: false`) value such as project_slug
     is computed, never re-typed. *notes* names each question the answers lack
     (copier update would ask it) and each answer the template no longer asks."""
@@ -330,7 +334,6 @@ def render_configs(reader, answers, *, paths=None):
         ) from exc
     if not isinstance(spec, dict):
         raise AuditError("copier.yml is not a mapping")
-    suffix = spec.get("_templates_suffix", ".jinja")
     env = jinja2.Environment(
         keep_trailing_newline=True, undefined=jinja2.StrictUndefined
     )
@@ -391,6 +394,18 @@ def render_configs(reader, answers, *, paths=None):
         for name in sorted(answers)
         if not name.startswith("_") and name not in context
     )
+    return spec, context, render, sorted(notes)
+
+
+def render_configs(reader, answers, *, paths=None):
+    """({config relpath: parsed data or None}, notes) for every path in
+    check_structure.JSON_CONFIGS (or explicit *paths*), rendered in memory
+    from the template *reader* reads, with *answers* (DEST's) as the context.
+    A `<path><suffix>` twin uses StrictUndefined; a plain file is copied
+    verbatim. TOML paths yield component-tuple assignments; JSON paths yield data.
+    """
+    spec, context, render, notes = _render_inputs(reader, answers)
+    suffix = spec.get("_templates_suffix", ".jinja")
 
     configs = {}
     for relpath in check_structure.JSON_CONFIGS if paths is None else paths:
@@ -585,6 +600,46 @@ class _Refusal(Exception):
 # --- origin -----------------------------------------------------------------
 
 
+def _origin_exclusions(
+    base_sha: str, tree: dict[str, str], answers: dict[str, Any]
+) -> Callable[[str], bool]:
+    """Build the base's exclusion matcher once from DEST's validated answers."""
+    if not any(tree.get(rel) == "blob" for rel in ("copier.yml", "copier.yaml")):
+        return lambda path: False
+    import unicodedata
+
+    import pathspec
+
+    def reader(rel: str) -> str | None:
+        if tree.get(rel) != "blob":
+            return None
+        try:
+            data: bytes = _blob(base_sha, rel)
+            return data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise AuditError("%s is not UTF-8; repair its text encoding" % rel) from exc
+
+    spec, context, render, _notes = _render_inputs(reader, answers)
+    patterns = spec.get("_exclude", [])
+    if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+        raise AuditError("copier.yml: _exclude must be a list of strings; repair it")
+    # Copier renders each exclusion and splits multiline results before applying
+    # its gitignore matcher; fnmatch would lose negation and directory semantics.
+    lines = [
+        unicodedata.normalize("NFD", line)
+        for pattern in patterns
+        for line in re.split(
+            r"\r\n|\r|\n", render(pattern, context, "copier.yml _exclude")
+        )
+    ]
+    dialect = (
+        "gitignore" if int(pathspec.__version__.split(".")[0]) >= 1 else "gitwildmatch"
+    )
+    # Copier recurses through excluded directories and matches each destination
+    # path on its own, so a later negation can still ship an included child.
+    return pathspec.PathSpec.from_lines(dialect, lines).match_file
+
+
 def _token(message):
     """The leading path-like token of a check message, trailing `/` dropped."""
     head = message.split(None, 1)[0] if message.strip() else ""
@@ -592,23 +647,36 @@ def _token(message):
     return head.rstrip("/")
 
 
-def origin_of(dest, message, base_sha, tree, predicted=None):
+def origin_of(dest, message, base_sha, tree, predicted=None, *, excluded=None):
     """The evidence kind for a finding: what git at `_commit` says about the
     path the message names, and, for a path neither DEST nor the base has,
     whether the tree the update leaves under *predicted* has it
     (`template-new`). `unknown` without a base or a path, or when the path's
-    bytes cannot be read."""
+    bytes cannot be read. The base's rendered `_exclude` takes precedence over
+    its blobs. A frontmatter-only `updated:` difference is not a project edit."""
     if base_sha is None:
         return "unknown"
     token = _token(message)
     if not token or token.startswith(("/", "..")):
         return "unknown"
     full = os.path.join(dest, token)
+    is_excluded = excluded(token) if excluded is not None else False
+    # Copier matches directory paths without a trailing slash and creates
+    # excluded parents when an included descendant needs them.
+    if (
+        is_excluded
+        and tree.get(token) == "tree"
+        and any(
+            path.startswith(token + "/") and not excluded(path.removesuffix(".jinja"))
+            for path in tree
+        )
+    ):
+        return "unknown"
     # copier renders a `.jinja` twin and never copies its plain sibling, so the
     # twin decides even when the template carries both (config/project.json).
-    if tree.get(token + ".jinja") == "blob":
+    if not is_excluded and tree.get(token + ".jinja") == "blob":
         return "template-rendered"
-    kind = tree.get(token)
+    kind = None if is_excluded else tree.get(token)
     if kind == "blob":
         if not os.path.isfile(full) or os.path.islink(full):
             return "template-edited"
@@ -619,8 +687,8 @@ def origin_of(dest, message, base_sha, tree, predicted=None):
             # check_structure has already reported the file as unreadable; with
             # its bytes unknown, so is whether the project edited it.
             return "unknown"
-        same = ours == _blob(base_sha, token)
-        return "template-unedited" if same else "template-edited"
+        edited = keep_edited_retired.is_edited(ours, _blob(base_sha, token))
+        return "template-edited" if edited else "template-unedited"
     if kind is not None:
         return "unknown"  # a directory the template ships: no single owner
     if os.path.lexists(full):
@@ -821,11 +889,16 @@ def owed_refusal(stderr, afters, jobs):
     job = failed_migration(stderr, jobs)
     if job is None:
         return None
-    common = set(afters[0]).intersection(*afters[1:])
+    common = {_finding_key(item) for item in afters[0]}.intersection(
+        *({_finding_key(item) for item in found} for found in afters[1:])
+    )
     owed = sorted(
-        (letter, message)
-        for letter, tier, message in common
-        if tier == "error" and message in stderr
+        {
+            (item[0], item[2])
+            for found in afters
+            for item in found
+            if _finding_key(item) in common and item[1] == "error" and item[2] in stderr
+        }
     )
     if not owed:
         return None
@@ -1182,8 +1255,24 @@ def _judged_as_it_stands(dest, manifest, theirs, commit, groups, not_checked):
         groups["config"].extend(_config_changes(rel, None, ours, t))
 
 
+def _finding_key(item: tuple[str, str, str]) -> tuple[str, str, str]:
+    """A check finding's identity without its leading source line number."""
+    letter, tier, message = item
+    return letter, tier, re.sub(r"^([^:\n]+):[0-9]+(?=:)", r"\1", message, count=1)
+
+
 def _judged_after_update(
-    dest, yaml, manifest, base_sha, tree, answers, today, groups, not_checked
+    dest,
+    yaml,
+    manifest,
+    base_sha,
+    tree,
+    answers,
+    today,
+    groups,
+    not_checked,
+    *,
+    excluded=None,
 ):
     """The update predicted in a scratch copy: letter findings after it are
     owed, findings only before it are resolved by it, a conflicted path is
@@ -1218,7 +1307,9 @@ def _judged_after_update(
             f = {
                 "tier": tier,
                 "message": message,
-                "origin": origin_of(dest, message, base_sha, tree, pred.root),
+                "origin": origin_of(
+                    dest, message, base_sha, tree, pred.root, excluded=excluded
+                ),
             }
             if _token(message) in conflicts:
                 f["unjudged"] = UNJUDGED_CONFLICT
@@ -1226,20 +1317,49 @@ def _judged_after_update(
 
         # A finding every resolution has is the update's whatever the project
         # chooses; one only some have depends on that choice, so is not judged.
-        common = set(pred.afters[0]).intersection(*pred.afters[1:])
-        after = set().union(*pred.afters)
-        listed = set()
+        # Repeated diagnostics are separate debts: normalizing their lines must
+        # preserve occurrence counts instead of collapsing them into a set.
+        counts = [
+            Counter(_finding_key(item) for item in found) for found in pred.afters
+        ]
+        common = counts[0].copy()
+        after: Counter[tuple[str, str, str]] = Counter()
+        for count in counts:
+            common &= count
+            after |= count
+        listed: Counter[tuple[str, str, str]] = Counter()
+        exact_after: Counter[tuple[str, str, str]] = Counter()
         for found in pred.afters:
+            occurrences: Counter[tuple[str, str, str]] = Counter()
             for item in found:
-                if item in listed and found is not pred.afters[0]:
+                key = _finding_key(item)
+                occurrences[key] += 1
+                if occurrences[key] <= listed[key]:
                     continue
-                listed.add(item)
+                listed[key] += 1
+                exact_after[item] += 1
                 letter, tier, message = item
                 f = finding(tier, message)
-                if item not in common:
+                if occurrences[key] > common[key]:
                     f["unjudged"] = UNJUDGED_CONFLICT
                 groups[letter].append(f)
-        for letter, tier, message in sorted(set(pred.before) - after):
+        remaining = after.copy()
+        moved = []
+        for item in sorted(pred.before):
+            key = _finding_key(item)
+            # Keep surviving printed locations before spending the same count
+            # on a moved occurrence that happens to sort before them.
+            if exact_after[item]:
+                exact_after[item] -= 1
+                remaining[key] -= 1
+            else:
+                moved.append(item)
+        for item in moved:
+            key = _finding_key(item)
+            if remaining[key]:
+                remaining[key] -= 1
+                continue
+            letter, tier, message = item
             f = finding(tier, message)
             if "unjudged" not in f:
                 f["resolved_by"] = UPDATE_RESOLVES
@@ -1448,13 +1568,24 @@ def audit(dest, today):
     base_sha = resolve_commit(commit)
     groups["drift"].extend(_drift(dest, answers, base_sha))
     tree = {}
+    excluded = None
     not_run = []
     if base_sha is None:
         _judged_as_it_stands(dest, manifest, theirs, commit, groups, not_checked)
     else:
         tree = _tree_at(base_sha)
+        excluded = _origin_exclusions(base_sha, tree, answers)
         not_run = _judged_after_update(
-            dest, yaml, manifest, base_sha, tree, answers, today, groups, not_checked
+            dest,
+            yaml,
+            manifest,
+            base_sha,
+            tree,
+            answers,
+            today,
+            groups,
+            not_checked,
+            excluded=excluded,
         )
     restamp_refused = not_run is None or RESTAMP_JOB in not_run
 
@@ -1464,7 +1595,16 @@ def audit(dest, today):
             {"item": item, "reason": refusal} for item in ("freshness", "restamp")
         )
     else:
-        _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused)
+        _freshness(
+            dest,
+            today,
+            base_sha,
+            tree,
+            groups,
+            not_checked,
+            restamp_refused,
+            excluded=excluded,
+        )
 
     files_seen = sum(len(files) for _d, _s, files in check_structure.walk(dest))
     for g in GROUPS:
@@ -1495,7 +1635,12 @@ def audit(dest, today):
         if f["tier"] == "warning"
         and not (g in LETTERS and ("resolved_by" in f or "unjudged" in f))
     )
-    code = 1 if errors or files_seen == 0 else 0
+    if files_seen == 0:
+        code = exit_codes.ExitCode.NOTHING_JUDGED
+    elif errors:
+        code = exit_codes.ExitCode.FAILED
+    else:
+        code = exit_codes.ExitCode.OK
     return {
         "dest": dest,
         "template": {"revision": template_revision()},
@@ -1536,7 +1681,9 @@ def _read_dest_json(dest, rel):
     return data if isinstance(data, dict) else _UNUSABLE
 
 
-def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused):
+def _freshness(
+    dest, today, base_sha, tree, groups, not_checked, restamp_refused, *, excluded=None
+):
     """The freshness judge's findings and the restamp writer's pending list,
     both of which the update's last migration (restamp_docs) clears -- unless
     *restamp_refused*: the update stops before or at that migration, so each
@@ -1574,7 +1721,7 @@ def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused
                 "expected": finding["expected"],
                 "updated": finding["updated"],
                 "resolved_by": resolved_by,
-                "origin": origin_of(dest, message, base_sha, tree),
+                "origin": origin_of(dest, message, base_sha, tree, excluded=excluded),
             }
         )
     errs = []
@@ -1707,7 +1854,7 @@ copier leaves is judged. Update with
 `--conflict inline`: under `--conflict rej` the update leaves no markers and
 no unmerged files, so the migrations run and the conflicts hide in .rej files.
 
-Exit: 0 no owed letter error; 1 one is owed (or no file was seen); 2 usage
+Exit: 0 no owed letter or `retired` error; 1 one is owed; 13 no files judged; 2 usage
 error, DEST is not a keel project, a template render error, a failed copier
 update other than a migration stopping over conflicts the update leaves or
 an owed error, or a missing extra; 14 refused audit configuration.
@@ -1798,6 +1945,13 @@ def _main(argv=None):
     summary = report["summary"]
     if not report["exit"]:
         return exit_codes.ExitCode.OK
+    if report["exit"] == exit_codes.ExitCode.NOTHING_JUDGED:
+        return exit_codes.report(
+            exit_codes.ExitCode.NOTHING_JUDGED,
+            "audit_project: no files were judged",
+            args.dest,
+            "check DEST's path and file visibility, then audit again",
+        )
     return exit_codes.report(
         exit_codes.ExitCode.FAILED,
         "audit_project: the project owes work once the update has landed",

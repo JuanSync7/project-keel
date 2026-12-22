@@ -143,14 +143,22 @@ Found during the slices and deliberately not started:
 - **The audit cannot see a spawn in a shell script**, because check_X reads
   Python with ast.
 - **`make audit-project` has no tool card** in `agents/tools/`; add one if an
-  agent should run it.
+  agent should run it. Closed as operator-only on 2026-12-22: no agent
+  implementation or `tools.md` manifest invokes the audit. The script roster
+  names the operator as its caller; an agent binding would need a card and
+  Copier exclusion wiring because the doer itself is template-only.
 - **Origin cannot see a path the base `_exclude`d.** A project file at a path the
   template carries but excluded reads as `template-edited`, not `project`.
+  Fixed on 2026-12-22: origin renders the base's `_exclude` with the saved
+  answers and base defaults before consulting a blob or rendered twin.
+  Excluded paths present in the project have `project` origin.
 - **`child_env.names` passes `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`**,
   so a git child of a process started with them set acts on that repository,
   not on its own working directory. Fixed by CMP-2.S1.
 - **A restamped doc reads as `template-edited`** after the update's migration,
-  so origin overstates the project's edits there.
+  so origin overstates the project's edits there. Fixed on 2026-12-22:
+  origin compares through `keep_edited_retired.is_edited`, which discounts
+  only the governed frontmatter's `updated:` value.
 - **`GIT_CONFIG`, `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS` reach a
   child.** CMP-2.S1 left them out of `repo_context_names` because they carry
   configuration, not a repository. A hook still exports a `git -c` value
@@ -1143,7 +1151,7 @@ so.
 | 44 | Restamp moves `updated:` in every ADR an update touches | defect | low | |
 | 45 | A proxy value with `@` after its host is refused | decision | low | deliberate |
 | 46 | The audit mixes hunks | defect | low | |
-| 47 | The audit does not normalise a line number an update shifts | defect | low | |
+| 47 | The audit does not normalise a line number an update shifts | defect | low | partly done on 2026-12-22: finding comparison discounts the leading source line while retaining occurrence counts and printed locations, including across conflict resolutions; exact messages match before moved ones, but a line number inside a message is still compared |
 | 48 | The audit gives no partial report when an update fails | feature | low | narrowed by CMP-3.S5, CMP-4.S2 |
 | 49 | The audit does not judge ignored files | missing-check | low | |
 | 50 | The audit does not handle links or submodules | missing-check | low | |
@@ -1206,7 +1214,7 @@ so.
 | 107 | bedrock-platform's known failures list | defect | unknown | outside this repo |
 | 108 | The documentation-quality system, phases 4 to 8 | feature | unknown | `docs/internals/documentation-quality.md` not read |
 | 109 | Whether a release tag is on the remote | decision | unknown | not checked over the network |
-| 110 | `scripts/audit_project.py` exits 1 when it judged zero files, the code it uses for a finding, not `ExitCode.NOTHING_JUDGED` | defect | low | left unchanged in CMP-5.S4 |
+| 110 | `scripts/audit_project.py` exits 1 when it judged zero files, the code it uses for a finding, not `ExitCode.NOTHING_JUDGED` | defect | low | closed on 2026-12-22: an empty walk returns `ExitCode.NOTHING_JUDGED` (13) with its own no-files message and remedy |
 | 111 | The launcher does not refuse a configured farm status equal to an `ExitCode` member, so a farm's "not allocated" could read as a script's own code | missing-check | low | `scripts/launch.py` refuses only its reserved statuses; `tests/unit/scripts/test_exit_codes.py` holds 13 alone apart from the configured ones |
 | 112 | The exit gate passes a `passthrough` over a function whose returns mix the script's own literals with a tool's status | missing-check | low | stated in `tests/integration/test_exit_gate.py` |
 

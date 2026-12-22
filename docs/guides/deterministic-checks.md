@@ -2229,13 +2229,22 @@ no scratch directory is made. DEST is judged as it stands, every origin is
 item.
 
 **Origin.** Each check finding names the evidence about the file it is in.
-The audit compares the path the message names in DEST with git at `_commit`:
-- `template-unedited`: the bytes match the template's at `_commit`;
+The audit compares the path the message names in DEST with git at `_commit`.
+It builds the base's rendered `_exclude` matcher once from the validated
+answers and tests each destination path independently before consulting blobs
+or `.jinja` twins; a negation can include a child of an excluded directory.
+Directory paths have no added trailing slash, as in Copier's matcher calls.
+A directory has `unknown` origin when it or any descendant ships.
+
+- `template-unedited`: the shipped bytes match the template's at `_commit`,
+  discounting only a governed frontmatter `updated:` value through
+  `keep_edited_retired.is_edited`;
 - `template-edited`: the file shipped but DEST changed it;
 - `template-rendered`: only its `.jinja` twin shipped;
 - `template-new`: neither DEST nor the template at `_commit` has the path, and
   the tree the update leaves does;
-- `project`: the template never had it;
+- `project`: DEST has the path and the template did not ship it at `_commit`,
+  including a path the base's rendered `_exclude` excludes;
 - `unknown`: there is no base, no path, or the file cannot be read.
 
 **Owed or resolved by the update.** A letter finding in the run after the
@@ -2244,8 +2253,12 @@ conflicts has it: the project must act on it, or the update leaves it red. A let
 carries `resolved_by`, because the update itself removes it. The summary
 counts resolved errors under `resolved_by_update`, not under `errors`, and the
 text report prints both counts and the number of conflicted files. Findings
-are matched by their message, so a message carrying a line number the update
-shifts reads as one resolved and one owed: the owed count stays right, and
+are matched by check letter, tier and message, ignoring the line number in a
+leading `file:line:`; a moved finding is printed at its new line. Occurrences
+are counted: the update resolves the occurrences before it that exceed the
+largest count in any one resolution. Exact messages are consumed before
+matching occurrences that moved. A line number elsewhere in a message is
+still compared, so a shift there reads as one resolved and one owed, and
 `resolved_by_update` may count one too many.
 
 **What it does not run.** The report always ends with a "not checked"
@@ -2320,7 +2333,7 @@ gate finds on the real update resolved both ways (git's own `merge-file
 
 **Exit codes.**
 - 0: no letter error is owed.
-- 1: a letter error is owed, or the audit saw no file. An error resolved by
+- 1: a letter or `retired` error is owed. An error resolved by
   the update or in a conflicted file, a conflict, freshness and config never
   set it.
 - 2: a usage error, a refusal (DEST is not a keel project), a template render
@@ -2336,6 +2349,7 @@ gate finds on the real update resolved both ways (git's own `merge-file
   `GIT_DIR` in `child_env.names` stops there). The audit names that
   migration under not checked with the command that finishes the update, and
   exits 0 or 1 on its findings.
+- 13: no file was seen (`NOTHING_JUDGED`).
 
 DEST is a keel project when every one of these holds:
 - it is a directory, and not this checkout;
