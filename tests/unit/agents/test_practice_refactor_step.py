@@ -212,6 +212,19 @@ def test_propose_returns_none_for_a_reply_it_cannot_apply(reply):
     assert propose("exception-chaining", _PDEF, _NODE, backend=_Seen(reply)) is None
 
 
+def test_incomplete_reply_declines_only_this_chunk(caplog):
+    from models import IncompleteReply
+
+    class Broken(_Seen):
+        def run(self, prompt, **opts):
+            raise IncompleteReply("completion refused: finish_reason=content_filter")
+
+    assert propose("p", _PDEF, _NODE, backend=Broken(None)) is None
+    assert _NODE["path"] in caplog.text
+    assert "finish_reason=content_filter" in caplog.text
+    assert propose("p", _PDEF, _NODE, backend=_Seen(json.dumps({"edits": [_EDIT]})))
+
+
 def test_a_chunk_with_no_path_is_declined_without_a_model_call():
     seen = _Seen(json.dumps({"edits": [_EDIT]}))
     assert (

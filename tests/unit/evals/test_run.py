@@ -63,6 +63,39 @@ def _suite(*lines):
     return Suite("unit", SOURCE, cases)
 
 
+@pytest.mark.parametrize("doer", ["doc_reviewer", "practice_refactor"])
+def test_live_declined_incomplete_reply_keeps_reason_and_continues(doer):
+    from models import IncompleteReply
+
+    inputs = {
+        "doc_reviewer": {
+            "rules": [],
+            "chunk": {
+                "path": "docs/a.md",
+                "kind": "stamp",
+                "line": 1,
+                "finding": "stale",
+                "text": "old",
+            },
+        },
+        "practice_refactor": {
+            "practice": "p",
+            "practice_def": {},
+            "node": {"path": "docs/a.md", "visibility": "internal"},
+        },
+    }
+    row = json.loads(_line("a", json.dumps(inputs[doer]), "ACK"))
+    row["input"]["doer"] = doer
+    row["recorded"]["prompt_sha256"] = prompt_sha256(doer, row["input"]["text"])
+    suite = _suite(json.dumps(row), _line("b", "next", "ACK"))
+    backend = _Scripted([IncompleteReply("finish_reason=length"), "ACK"])
+    result = run_live([suite], _config(), backend_factory=_Factory(backend))
+    first, second = result.results[0].cases
+    assert first.outcome == "error" and "finish_reason=length" in first.detail
+    assert second.outcome == "pass"
+    assert len(result.candidates[0][1]) == 1
+
+
 def _config(model="fake", max_calls=10, options=None):
     manifest = {
         "evals": {
@@ -473,3 +506,41 @@ def test_only_judged_unchanged_live_answers_can_be_promoted(
         parse_cases(json.dumps(candidate), source=SOURCE, schema_version=1),
     )
     assert replay([promoted], 1.0)[0].cases[0].outcome == outcome
+
+
+@pytest.mark.parametrize("mode", ["replay", "live"])
+def test_deep_second_json_reply_fails_only_that_case(mode):
+    from dataclasses import replace
+
+    deep = '{"n":1,"extra":' + "[" * 1000 + "0" + "]" * 1000 + "}"
+    suite = _suite(
+        *[
+            _line(name, "Reply ACK.", "ACK")
+            for name in ("a-before", "b-deep", "c-after")
+        ]
+    )
+    suite.cases[1] = replace(
+        suite.cases[1],
+        scorer_name="json_fields",
+        params={"fields": {"n": 1}},
+        response=deep,
+        response_sha256=sha256_text(deep),
+    )
+    if mode == "replay":
+        (result,) = replay([suite], 0.5)
+    else:
+        replies = iter(["ACK", deep, "ACK"])
+
+        class Backend(ModelBackend):
+            name = "fake"
+
+            def run(self, prompt, **opts):
+                return next(replies)
+
+        run = run_live(
+            [suite], _config(), backend_factory=lambda *a, **k: Backend(), secrets=()
+        )
+        (result,) = run.results
+        assert run.calls == 3
+    assert [case.outcome for case in result.cases] == ["pass", "fail", "pass"]
+    assert "not JSON" in result.cases[1].detail

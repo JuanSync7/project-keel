@@ -27,8 +27,10 @@ Doer = Callable[[str, ModelBackend], str]
 
 def sha256_text(text: str) -> str:
     """'sha256:' and the hex digest of *text*'s UTF-8 bytes: the one spelling
-    of a content hash in a case and a report."""
-    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+    of a content hash in a case and a report. A lone surrogate, which a JSON
+    escape can put in a reply, is hashed as its own three bytes."""
+    data = text.encode("utf-8", "surrogatepass")
+    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def _prompt(text: str, backend: ModelBackend) -> str:

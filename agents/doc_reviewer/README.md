@@ -43,8 +43,8 @@ It is thin: policy + prompt only. The doers are `scripts/` tools (per the specs 
 edit spec, or `None` for a decline. The eval harness (`evals/_doers.py`) drives it on a recording backend, so a replayed case judges the real prompt and parser and calls no model. It **defaults to dry-run**:
 `review()` gathers the findings, retrieves the rules, gates the read-only baseline
 and reports the candidate chunks plus the prompt it *would* send, calling no model
-and writing nothing; `review(execute=True)` proposes and applies the gated edits
-in a durable per-chunk loop that resumes after a crash. An unavailable model is a
+and writing nothing; `review(execute=True, max_model_calls=1)` proposes and applies the gated edits
+in a durable per-chunk loop that resumes after a crash. `max_model_calls=None` is the default; execute mode requires an approved count, enforced by `ModelMeter`. An unavailable model is a
 stated skip in its callers (`ModelUnavailable`, `models/`). The model call is text-only by construction, not by the prompt's say-so: the `claude-code-headless` adapter passes the CLI no tool, ignores its settings, hooks and MCP servers and runs it in an empty directory (`models/README.md`), so `propose` cannot run a command or write a file whatever the host's Claude Code settings hold.
 A saved review
 resumes only for the request that made it: its root, a SHA-256 digest of the
@@ -137,3 +137,8 @@ evidence inspection or retry after the lock is released. A rollback failure
 (`error` starting with `RollbackError:`) or an unexplained missing `applied` verdict also
 stops before another chunk or model call, naming the chunk and warning that
 the tree may be unrestored. Inspect the tree and retained journal before retrying.
+
+An `IncompleteReply` from the backend declines that chunk and logs its path
+and reason; the next chunk continues. A `ModelStartError` stops the run and
+the CLI reports a failure (exit 1) with that reason. Neither is an unavailable
+backend skip. Both errors are public `RuntimeError` subclasses in `models`.

@@ -256,3 +256,51 @@ def test_failing_cli_hides_credential_shapes_before_truncation(
     with pytest.raises(RuntimeError) as caught:
         get_model("claude-code-headless").run("hi")
     assert str(caught.value) == "claude headless failed (exit 2): <hidden>"
+
+
+@pytest.mark.parametrize("number", [7, 5, 12, 24])
+def test_start_failure_other_than_absence_is_loud(monkeypatch, number):
+    import errno
+
+    from models import ModelStartError
+
+    def broken(*args, **kwargs):
+        raise OSError(number, "start failed")
+
+    monkeypatch.setattr(mod, "run_bounded", broken)
+    with pytest.raises(ModelStartError) as caught:
+        get_model("claude-code-headless").run("q")
+    assert errno.errorcode[number] in str(caught.value)
+    assert number in (errno.E2BIG, errno.EIO, errno.ENOMEM, errno.EMFILE)
+
+
+def test_oversized_prompt_is_a_start_error(tmp_path):
+    from models import ModelStartError
+
+    with pytest.raises(ModelStartError, match="E2BIG"):
+        get_model("claude-code-headless", binary=sys.executable).run("q" * (1 << 20))
+
+
+@pytest.mark.parametrize("number", [13, 8, 20])
+def test_non_executable_binary_is_unavailable(monkeypatch, number):
+    def broken(*args, **kwargs):
+        raise OSError(number, "cannot execute")
+
+    monkeypatch.setattr(mod, "run_bounded", broken)
+    with pytest.raises(ModelUnavailable):
+        get_model("claude-code-headless").run("q")
+
+
+def test_no_temporary_directory_is_a_start_error(monkeypatch):
+    import errno
+
+    from models import ModelStartError
+    from models import claude_code_headless as mod
+
+    def full(prefix):
+        raise OSError(errno.ENOSPC, "no space left", "/private/path")
+
+    monkeypatch.setattr(mod.tempfile, "TemporaryDirectory", full)
+    with pytest.raises(ModelStartError, match="ENOSPC") as caught:
+        mod.ClaudeCodeHeadless().run("q")
+    assert "/private/path" not in str(caught.value)

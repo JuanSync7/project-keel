@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from models import (
     CallCapReached,
     CountedModel,
+    IncompleteReply,
     ModelBackend,
     ModelUnavailable,
     RedactedText,
@@ -87,12 +88,19 @@ class _Counting(CountedModel):
         self.cases = cases
         self.prompts: list[str] = []
         self.replies: list[str] = []
+        self.incomplete_reply: IncompleteReply | None = None
 
     def refusal(self) -> SpendCapExceeded:
         return SpendCapExceeded(self.cases, self.cap, self.calls)
 
     def run(self, prompt: str, **opts: object) -> str:
-        reply = super().run(prompt, **opts)
+        try:
+            reply = super().run(prompt, **opts)
+        except IncompleteReply as exc:
+            # An edit doer may decline this reply; the case must still retain
+            # the model's reason and must never publish a recording of it.
+            self.incomplete_reply = exc
+            raise
         # Kept after the call: a call that raised is that case's error, and
         # its prompt is never read.
         self.prompts.append(prompt)
@@ -278,10 +286,13 @@ def run_live(
                 continue
             counting.prompts = []
             counting.replies = []
+            counting.incomplete_reply = None
             try:
                 # The candidate must be safe to write; a replaced reply cannot
                 # be judged because replacing text can change any verdict.
                 response = redact(doers[case.doer](case.text, counting), secrets)
+                if counting.incomplete_reply is not None:
+                    raise counting.incomplete_reply
                 prompt = _one_prompt(counting.prompts)
             except (SpendCapExceeded, config_loader.ConfigError):
                 # The run's fault, not this case's: a refused setting (such as

@@ -71,6 +71,18 @@ def test_propose_returns_none_for_a_reply_it_cannot_apply(reply):
     assert propose(_RULES, _CHUNK, backend=_Seen(reply)) is None
 
 
+def test_incomplete_reply_declines_only_this_chunk(caplog):
+    from models import IncompleteReply
+
+    class Broken(_Seen):
+        def run(self, prompt, **opts):
+            raise IncompleteReply("completion refused: finish_reason=length")
+
+    assert propose(_RULES, _CHUNK, backend=Broken(None)) is None
+    assert _CHUNK["path"] in caplog.text and "finish_reason=length" in caplog.text
+    assert propose(_RULES, _CHUNK, backend=_Seen(json.dumps({"edits": [_EDIT]})))
+
+
 def test_checkout_refusal_names_the_folder_without_host_path(tmp_path):
     from agents.doc_reviewer import review
     from scripts import corpus_level

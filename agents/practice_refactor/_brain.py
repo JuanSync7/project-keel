@@ -16,6 +16,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 
 from models import (
+    IncompleteReply,
     ModelBackend,
     ModelMeter,
     approve_resume,
@@ -289,7 +290,11 @@ def propose(
         # An apply is bound to the chunk's own file (--allow), so a chunk with
         # no path can never be applied; declining here spends no model call.
         return None
-    reply = backend.run(_propose_prompt(practice, practice_def, node))
+    try:
+        reply = backend.run(_propose_prompt(practice, practice_def, node))
+    except IncompleteReply as exc:
+        logging.getLogger(__name__).warning("Declined chunk %s: %s", node["path"], exc)
+        return None
     spec: dict | None = _parse_spec(reply, practice)
     return spec
 

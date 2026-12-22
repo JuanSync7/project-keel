@@ -14,7 +14,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from models import ModelMeter, approve_resume, get_model
+from models import IncompleteReply, ModelMeter, approve_resume, get_model
 from runtimes import (
     END,
     MODEL_CALL,
@@ -443,7 +443,11 @@ def _propose(state, meter):
     chunk = state["chunks"][state["cursor"]]
     if _withhold(state["root"])(chunk["path"]) is not None:
         return {"spec": None}
-    reply = meter.backend().run(_propose_prompt(state.get("rules", []), chunk))
+    try:
+        reply = meter.backend().run(_propose_prompt(state.get("rules", []), chunk))
+    except IncompleteReply as exc:
+        logging.getLogger(__name__).warning("Declined chunk %s: %s", chunk["path"], exc)
+        return {"spec": None}
     return {"spec": _parse_spec(reply)}
 
 

@@ -652,6 +652,29 @@ def test_a_declined_chunk_is_skipped_without_touching_apply(seams, monkeypatch):
     assert "apply_refactor" not in runner.calls
 
 
+def test_incomplete_chunk_is_skipped_and_the_next_is_applied(
+    seams, monkeypatch, caplog
+):
+    from models import IncompleteReply
+
+    runner, model, root = seams
+    original = model.run
+    calls = []
+
+    def run(prompt, **opts):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise IncompleteReply("completion refused: finish_reason=length")
+        return original(prompt, **opts)
+
+    monkeypatch.setattr(model, "run", run)
+    result = review(execute=True, max_model_calls=8, root=str(root), checkpointer=None)
+    assert len(calls) == 2
+    assert len(result.skipped) == len(result.applied) == 1
+    assert runner.calls.count("apply_refactor") == 1
+    assert "finish_reason=length" in caplog.text
+
+
 def _flag(argv, name):
     assert argv.count(name) == 1, argv
     return argv[argv.index(name) + 1]

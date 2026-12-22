@@ -546,6 +546,36 @@ def test_execute_applies_each_accepted_chunk_and_the_gate_keeps_it(
     assert model.n == 2
 
 
+def test_incomplete_chunk_is_skipped_and_the_next_is_applied(
+    tmp_path, monkeypatch, caplog
+):
+    from models import IncompleteReply
+
+    runner, model = _Runner(), _Model()
+    original = model.run
+    calls = []
+
+    def run(prompt):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise IncompleteReply("completion refused: finish_reason=content_filter")
+        return original(prompt)
+
+    monkeypatch.setattr(model, "run", run)
+    _patch(monkeypatch, runner, model)
+    result = refactor(
+        "p",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
+    assert len(calls) == 2
+    assert len(result.skipped) == len(result.refactored) == 1
+    assert runner.calls.count("apply_refactor") == 1
+    assert "finish_reason=content_filter" in caplog.text
+
+
 def test_every_tool_child_is_bounded_by_the_refactored_roots_limits(
     tmp_path, monkeypatch
 ):

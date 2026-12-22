@@ -43,8 +43,8 @@ The report follows `config/evals/eval-report.schema.json`.
 - `result` is `pass`, `fail`, `absent` or `refused`. A report whose result is
   `incomplete` was left by a run that crashed. A run that refuses the
   config/project.json `evals` block writes no report and deletes the earlier
-  one, so a missing report after exit 2 is that refusal; the message names the
-  key.
+  one, so a missing report after exit 14 (`CONFIG`) is that refusal; the
+  message names the key. A merge-conflict hunk is exit 2 (`USAGE`).
 - `reasons` says why, from a closed list: `below-threshold`, `case-error`,
   `stale-recording`, `backend-absent`, `cap-exceeded`, `refused`, `incomplete`, `case-unjudged`.
 - `suites[].cases[]` gives each case's `outcome` and a one-line `detail`.
@@ -129,6 +129,11 @@ scored response hash is null. The suite fails with `case-unjudged` regardless
 of the threshold. Redacted replies and answers a scorer refused produce no
 promotion candidate: replay cannot recover whether such an answer was judged.
 
+An incomplete model reply is a case error with its finish reason, including
+when an edit agent declines it. The next case continues and the failed case
+produces no promotion candidate. A model process start failure is also a case
+error, carrying its error code.
+
 ## Promoting a live answer
 
 1. Copy one line from `.evidence/evals/live-candidates/<suite>.jsonl` over the
@@ -142,5 +147,9 @@ promotion candidate: replay cannot recover whether such an answer was judged.
 |------|---------|
 | 0 | Every suite passed |
 | 1 | A suite failed: `below-threshold`, `case-error`, `stale-recording` or `case-unjudged` |
-| 2 | Refused: bad config, a malformed or empty dataset, the call cap, a null or unknown model, a `evals.report_dir` git does not ignore, or a git command that ran and failed |
+| 2 | Usage or other refusal: a config merge-conflict hunk, a malformed or empty dataset, the call cap, a null or unknown model, invalid model options, an `evals.report_dir` git does not ignore, or a git command that ran and failed |
 | 11 | The live backend is absent (live only): `BACKEND_ABSENT` |
+| 14 | Configuration refused: an invalid `evals` setting or a setting the live model reads (`CONFIG`) |
+
+The shared exit-code table is in
+[`docs/guides/limits-and-troubleshooting.md`](../docs/guides/limits-and-troubleshooting.md#exit-codes).
