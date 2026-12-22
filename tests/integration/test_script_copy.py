@@ -8,7 +8,7 @@ summary: Copied recipe text supplies literal Python and shell script paths and t
 import ast
 import copy
 import fnmatch
-import importlib
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -1460,8 +1460,8 @@ def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     assert _unrouted_copy_message(where, callee) is None, _unrouted_copy_message(
         where, callee
     )
-    module = importlib.import_module(Path(rel).stem)
-    entries = _evaluate_roster(roster, vars(module), where)
+    namespace = runpy.run_path(str(_ROOT / rel))
+    entries = _evaluate_roster(roster, namespace, where)
     script_copy.copy_with_imports(tmp_path, _ROOT, entries)
     assert all((tmp_path / entry).is_file() for entry in entries), where
     copied = sorted(_bytes(tmp_path))
@@ -1500,6 +1500,39 @@ def test_copy_discovery_is_nonempty_and_exemptions_still_name_copy_calls():
     sites, _ = _repository_scan()
     assert sites, "copy discovery found no sites: %s" % (sites,)
     _assert_exemptions(sites, _COPY_EXEMPTIONS, _ROOT)
+
+
+@pytest.mark.parametrize("cached", [False, True], ids=["uncollected", "same-stem"])
+def test_a_copy_site_loads_its_own_path_regardless_of_collection(
+    tmp_path, monkeypatch, cached
+):
+    root = tmp_path / "source"
+    stem = "conftest" if cached else "uncollected_copy_site"
+    rel = "tests/uncollected/%s.py" % stem
+    _tree(
+        root,
+        {
+            rel: "ENTRIES = ['scripts/task.py']\n",
+            "scripts/task.py": "VALUE = 1\n",
+        },
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", root)
+    if cached:
+        monkeypatch.setitem(sys.modules, stem, type(sys)(stem))
+    else:
+        monkeypatch.delitem(sys.modules, stem, raising=False)
+    site = (
+        rel,
+        1,
+        "script_copy.copy_with_imports",
+        ast.parse("ENTRIES", mode="eval").body,
+        ("uncollected/%s.py" % stem, "copy", "root"),
+    )
+    dest = tmp_path / "copy"
+    test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
+        site, dest
+    )
+    assert (dest / "scripts/task.py").read_text() == "VALUE = 1\n"
 
 
 def _sample(items):

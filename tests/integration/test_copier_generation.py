@@ -116,8 +116,8 @@ def renders(clean_template, tmp_path_factory):
     this checkout's tracked edits) per distinct answer set and day, made the
     first time a test asks for it and removed when the module ends.
 
-    A file that was never `git add`ed is not in the clone, so these tests do
-    not see it; copier rendering this checkout directly would have
+    A non-ignored untracked file refuses the clone before these tests render;
+    `git add -N` makes it part of the working-tree patch
     (hermetic_git.clone_including_worktree says why the clone wins).
 
     `unsafe=True` is `copier copy --trust`: copier.yml's `_tasks` stamp the new
@@ -471,6 +471,50 @@ def test_generated_project_ships_the_playbooks_directory_and_its_config(
     assert block["copies_dir"] == "playbooks"
     assert block["lock"] == "playbooks/playbooks.lock.json"
     assert block["pins"] == {}
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
+def test_generated_project_syncs_pinned_playbooks_and_passes_check_all(
+    tmp_path, generate
+):
+    """The shipped sync, lock and deterministic gates agree on invented vault bytes."""
+    from test_playbook_copies_rung import _FILES, _invented_vault
+
+    dest, vault = tmp_path / "proj", tmp_path / "vault"
+    generate(dest, project_name="demo_proj", frontend_stack="none")
+    digest = _invented_vault(vault)
+    manifest_path = dest / "config" / "project.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    block = manifest["playbook_copies"]
+    block["pins"] = {"alpha": {"digest": digest, "files": sorted(_FILES)}}
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    sync = subprocess.run(
+        [
+            sys.executable,
+            "scripts/playbook_copies.py",
+            "sync",
+            "--root",
+            ".",
+            "--config",
+            "--vault",
+            str(vault),
+            "--id",
+            "alpha",
+        ],
+        cwd=str(dest),
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=child_timeout(),
+    )
+    assert sync.returncode == 0, sync.stdout + sync.stderr
+    assert (dest / block["lock"]).is_file()
+    for name, data in _FILES.items():
+        assert (dest / block["copies_dir"] / "alpha" / name).read_bytes() == data
+    for target in ("check-playbook-copies", "check-all"):
+        checked = _make_in(dest, target)
+        assert checked.returncode == 0, checked.stdout + checked.stderr
 
 
 def test_generated_project_does_not_ship_keels_template_meta_tests(tmp_path, generate):
