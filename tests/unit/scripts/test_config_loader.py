@@ -2102,3 +2102,99 @@ def test_bare_diagnostics_hide_every_part_of_split_credentials():
             shown = config_loader.shown(example.replace("\n", boundary), bare=True)
             assert "QQ" not in shown
             assert shown == "<hidden: it holds an @>"
+
+
+@pytest.mark.parametrize(
+    "relpath", [CONFIG_FILE, config_loader.PRACTICES_FILE, "other/numeric.json"]
+)
+@pytest.mark.parametrize(
+    "number", ["1e309", "1e999", "-1e999", "NaN", "Infinity", "-Infinity"]
+)
+@pytest.mark.parametrize(
+    "body, key_path",
+    [
+        ('{"limit": %s}', "limit"),
+        ('{"limits": {"adapter": %s}}', "limits.adapter"),
+        ('{"limits": [0, {"seconds": %s}]}', "limits[1].seconds"),
+        ('{"unknown": [true, [%s]]}', "unknown[1][0]"),
+        ('{"": [%s]}', '$[""][0]'),
+        ('{"a.b": {"brackets[]": %s}}', '$["a.b"]["brackets[]"]'),
+    ],
+)
+def test_read_refuses_nonfinite_numbers_at_every_key_path(
+    tmp_path: Path, relpath: str, number: str, body: str, key_path: str
+) -> None:
+    path = tmp_path / relpath
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body % number, encoding="utf-8")
+    with pytest.raises(ConfigUnreadable) as caught:
+        config_loader.read(str(tmp_path), relpath)
+    (line,) = caught.value.lines
+    assert relpath in line and key_path in line
+    assert "finite" in line
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+def test_resolve_refuses_nonfinite_numbers_without_a_row_bound(value: float) -> None:
+    row = Key(
+        ("limit",),
+        "number",
+        NONE,
+        secret=False,
+        meaning="limit",
+        env=None,
+        file=CONFIG_FILE,
+        accepts=None,
+    )
+    with pytest.raises(WrongValue, match="limit"):
+        resolve({"limit": value}, (row,), _WHERE, environ={}, stream=io.StringIO())
+
+
+def test_read_names_the_first_nonfinite_number_and_counts_the_rest(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / CONFIG_FILE
+    path.parent.mkdir()
+    path.write_text('{"a": [-1e999, NaN, 1, Infinity]}', encoding="utf-8")
+    with pytest.raises(ConfigUnreadable) as caught:
+        config_loader.read(str(tmp_path))
+    (line,) = caught.value.lines
+    assert "$.a[0] reads as -Infinity, a non-finite number, and 2 more;" in line
+
+
+def test_read_keeps_finite_extremes_large_integers_and_numeric_strings(
+    tmp_path: Path,
+) -> None:
+    values = {"numbers": [1e308, -1e308, 0.0, 10**400], "text": ["inf", "1e999"]}
+    path = tmp_path / CONFIG_FILE
+    path.parent.mkdir()
+    path.write_text(json.dumps(values), encoding="utf-8")
+    assert config_loader.read(str(tmp_path)) == values
+    row = Key(
+        ("limit",),
+        "number",
+        NONE,
+        secret=False,
+        meaning="limit",
+        env=None,
+        file=CONFIG_FILE,
+        accepts=None,
+    )
+    assert resolve(
+        {"limit": 10**400}, (row,), _WHERE, environ={}, stream=io.StringIO()
+    ) == {("limit",): 10**400}
+
+
+def test_read_hides_a_private_key_that_holds_an_overflow(tmp_path: Path) -> None:
+    path = tmp_path / CONFIG_FILE
+    path.parent.mkdir()
+    private = "private-probe" + "@"
+    path.write_text(
+        '{"limits": {"%s": 1e999, "safe": [-1e999]}}' % private, encoding="utf-8"
+    )
+    with pytest.raises(ConfigUnreadable) as caught:
+        config_loader.read(str(tmp_path))
+    (line,) = caught.value.lines
+    assert "private-probe" not in str(caught.value)
+    assert "limits.<hidden: it holds an @> reads as Infinity" in line
+    assert "and 1 more" in line
