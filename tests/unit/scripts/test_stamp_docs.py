@@ -17,6 +17,7 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 import conflict_guard  # noqa: E402
 import corpus_level  # noqa: E402
 import stamp_docs  # noqa: E402
@@ -66,6 +67,106 @@ def _second_line(path):
 
 def test_the_stamp_is_the_first_key_and_no_other_byte_moves():
     assert stamp_docs.stamp_text(_FM, STAMP) == "---\n%s\n%s" % (LINE, _FM[4:])
+
+
+def test_planning_needs_only_the_root_and_reports_whether_a_document_was_seen(tmp_path):
+    assert stamp_docs._plan(str(tmp_path)) == ([], [], False, False)
+    doc = _write(tmp_path, "docs/a.md", _FM)
+
+    rows, notes, failed, seen = stamp_docs._plan(str(tmp_path))
+
+    assert rows == [("docs/a.md", str(doc), stamp_docs.stamp_text(_FM, STAMP))]
+    assert notes == [] and not failed and seen
+    assert doc.read_text(encoding="utf-8") == _FM
+
+
+@pytest.mark.parametrize("adjacent", [True, False], ids=["adjacent", "separated"])
+def test_an_updated_edit_conflicts_with_a_stamp_only_when_adjacent(tmp_path, adjacent):
+    """Git merges a stamp beside an edited first key as one conflict, keeping
+    the complete project and template sides for the project to resolve."""
+    keys = ["updated: 2026-01-01\n", "title: T\n", "kind: rules\n"]
+    if not adjacent:
+        keys = keys[1:] + keys[:1]
+    base = "---\n" + "".join(keys) + "---\n# T\nproject body\n"
+    project = base.replace("2026-01-01", "2026-02-02")
+    template = stamp_docs.stamp_text(base, STAMP)
+    paths = [
+        _write(tmp_path, name, text)
+        for name, text in [("project", project), ("base", base), ("template", template)]
+    ]
+    timeout = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(("tests", "child_timeout_seconds")),
+        config_loader.CONFIG_FILE,
+    )[("tests", "child_timeout_seconds")]
+
+    merged = subprocess.run(
+        [
+            "git",
+            "merge-file",
+            "-p",
+            "-L",
+            "project",
+            "-L",
+            "base",
+            "-L",
+            "template",
+            *map(str, paths),
+        ],
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+    assert merged.stderr == ""
+    if adjacent:
+        assert merged.returncode == 1
+        assert merged.stdout == (
+            "---\n"
+            + _OPEN
+            + " project\nupdated: 2026-02-02\n"
+            + _MID
+            + "\n"
+            + LINE
+            + "\nupdated: 2026-01-01\n"
+            + _CLOSE
+            + " template\n"
+            + "".join(keys[1:])
+            + "---\n# T\nproject body\n"
+        )
+    else:
+        assert merged.returncode == 0
+        assert merged.stdout == stamp_docs.stamp_text(project, STAMP)
+    assert [path.read_text(encoding="utf-8") for path in paths] == [
+        project,
+        base,
+        template,
+    ]
+
+
+def test_an_in_root_link_and_its_target_are_written_once(tmp_path, monkeypatch, capsys):
+    target = _write(tmp_path, "docs/target.md", _FM)
+    link = tmp_path / "docs" / "alias.md"
+    link.symlink_to("target.md")
+    writes = []
+    real_write = stamp_docs._write_atomic
+
+    def write(path, data):
+        writes.append(path)
+        real_write(path, data)
+
+    monkeypatch.setattr(stamp_docs, "_write_atomic", write)
+
+    assert _run(tmp_path) == ExitCode.OK
+    assert writes == [str(target)]
+    assert link.is_symlink() and os.readlink(link) == "target.md"
+    assert target.read_text(encoding="utf-8") == stamp_docs.stamp_text(_FM, STAMP)
+    assert capsys.readouterr().out.splitlines() == ["docs/alias.md"]
+    before = _tree(tmp_path)
+    assert _run(tmp_path) == ExitCode.OK
+    assert writes == [str(target)] and _tree(tmp_path) == before
 
 
 def test_the_stamp_keeps_the_documents_line_ending():
@@ -145,12 +246,15 @@ def test_the_import_file_is_never_stamped_and_its_rules_file_is_stamped_once(tmp
     assert target.read_text(encoding="utf-8").count(LINE) == 1
 
 
+@pytest.mark.parametrize("suffix", [".md", ".md.jinja"])
 def test_a_document_with_another_schema_value_fails_the_run_and_is_not_written(
-    tmp_path, capsys
+    tmp_path, capsys, suffix
 ):
+    if suffix == ".md.jinja":
+        _write(tmp_path, "docs/odd.md", _FM)
     odd = _write(
         tmp_path,
-        "docs/odd.md",
+        "docs/odd" + suffix,
         _FM.replace("kind: rules", "kind: rules\nschema: keel-doc/9"),
     )
     fine = _write(tmp_path, "docs/fine.md", _FM)
@@ -159,7 +263,7 @@ def test_a_document_with_another_schema_value_fails_the_run_and_is_not_written(
     assert _run(tmp_path) == ExitCode.FAILED
 
     err = capsys.readouterr().err
-    assert "docs/odd.md" in err and "keel-doc/9" in err, err
+    assert "docs/odd" + suffix in err and "keel-doc/9" in err, err
     assert odd.read_bytes() == odd_before
     assert _second_line(fine) == LINE
 
@@ -293,8 +397,9 @@ def test_the_run_stamps_exactly_the_documents_check_a_judges(tmp_path, monkeypat
     ids=["known-then-alien", "alien-then-known", "same-twice"],
 )
 @pytest.mark.parametrize("flags", [(), ("--check",)], ids=["write", "check"])
+@pytest.mark.parametrize("suffix", [".md", ".md.jinja"])
 def test_a_block_with_two_schema_keys_is_refused_and_not_written(
-    tmp_path, capsys, first, second, flags
+    tmp_path, capsys, first, second, flags, suffix
 ):
     """The gate keeps the last of two keys and a first-match reader keeps the
     first, so a block holding two is judged by neither: both refuse it."""
@@ -302,13 +407,15 @@ def test_a_block_with_two_schema_keys_is_refused_and_not_written(
         first,
         second,
     )
-    doubled = _write(tmp_path, "README.md", text)
+    if suffix == ".md.jinja":
+        _write(tmp_path, "README.md", _FM)
+    doubled = _write(tmp_path, "README" + suffix, text)
     other = _write(tmp_path, "docs/a.md", _FM)
 
     assert _run(tmp_path, *flags) == ExitCode.FAILED
 
     assert doubled.read_text(encoding="utf-8") == text
-    assert "README.md" in capsys.readouterr().err
+    assert "README" + suffix in capsys.readouterr().err
     if flags:
         assert other.read_text(encoding="utf-8") == _FM
     else:

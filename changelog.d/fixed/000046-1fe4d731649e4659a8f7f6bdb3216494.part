@@ -1,0 +1,8 @@
+- **Keep document-job decisions consistent and restoration errors actionable.**
+  Restamping shares one recorded-copy snapshot across document selection and
+  twin protection, including check and pending modes. A failed retired-file
+  restoration preserves its write error and names any temporary cleanup leaves
+  behind. Format-stamp planning drops an unused flag and documents all four
+  return values; review walks derive their skip names from the shared walker.
+  Regression coverage pins internal links, template-twin refusals and the
+  conflict when a format stamp lands beside an edited `updated:` line.

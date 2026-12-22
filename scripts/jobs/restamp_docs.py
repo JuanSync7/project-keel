@@ -3,7 +3,7 @@
 title: restamp_docs — the writer that keeps `updated:` true
 kind: script
 layer: n/a
-summary: Sets the frontmatter `updated:` of every governed Markdown document that needs it to the date the judge will demand, and changes no other byte. scripts/jobs/review_docs.py is the judge of the freshness rule; this is the writer that clears its findings, reading the stamp through the judge's own `updated_span` and today through the judge's own `resolve_today` (`--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of, else the local clock), so the two cannot disagree on what a stamp is or what day it is. The worklist in a git work tree is what git would commit: the untracked documents, the ones changed against HEAD (every tracked one before the first commit, else review_docs' `modified_paths`, which reads `git --no-optional-locks status` and so never rewrites .git/index), and the ones already committed stale; with no git it is every Markdown file outside check_structure's IGNORE_DIRS (a copy, `WALK_SKIP_DIRS`, that its unit test pins equal). Both branches leave out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk also leaves out (scripts/changed_cache.py `left_out_trees`, applied through scripts/corpus_level.py `is_left_out`, so git's list of an untracked or changed file in a cache that is not ignored is cut by the rule the walk uses). The target is today, raised to the author date of the document's last commit when that is later, because the judge reads that date from git, not from a clock. A document's template twin (`<doc>.jinja`, check_N's suffix) is restamped with it, so the parity gate never sees the two stamps differ. A stamp is never moved backwards, and a stamp that is not an ISO date, or a document that cannot be read or written, is named on stderr and left alone (exit 1) while the rest are still written; a malformed date source exits 2. `--check` lists and writes nothing, the index included; `pending` is the same list as data (path, current stamp, target), for a caller such as scripts/audit_project.py. A document git lists as unmerged, or one whose text holds a conflict hunk (scripts/jobs/conflict_guard.py's grammar), is left for the merge with its twin and named on stderr, and the exit code is unchanged: rewriting the project's stamp inside an unresolved conflict would decide half of it. Run as a script, it first refuses, exit 2 naming each file and `make restamp-docs`, when a module it imports from the project holds a conflict hunk. A config/project.json an update left conflicted gives no child an allowlist, so no git may start: scripts/jobs/conflict_guard.py refuses the run over it (and over any other fixed project file a module it imports declares reading in `PROJECT_READS`), naming each file, its hunk's line and `make restamp-docs`, or under an update (`--finish-with`) the command that finishes it, and exits 2, listing and writing nothing; a manifest it cannot read for another reason is named the same way. A document the playbook lock records is left out of the worklist (a byte-exact copy is never restamped), and a lock that cannot be read refuses the run. It imports nothing from check_structure, so a conflict in that module, or in a file only the checks read (the Makefile, pyproject.toml), never stops it: the guard refuses a job over every read of each module it imports. Run by `make restamp-docs`, by copier's `_tasks` on every render (copy, and the scratch renders an update diffs), and by the last `after` migration on update. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Sets the frontmatter `updated:` of every governed Markdown document that needs it to the date the judge will demand, and changes no other byte. scripts/jobs/review_docs.py is the judge of the freshness rule; this is the writer that clears its findings, reading the stamp through the judge's own `updated_span` and today through the judge's own `resolve_today` (`--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of, else the local clock), so the two cannot disagree on what a stamp is or what day it is. The worklist in a git work tree is what git would commit: the untracked documents, the ones changed against HEAD (every tracked one before the first commit, else review_docs' `modified_paths`, which reads `git --no-optional-locks status` and so never rewrites .git/index), and the ones already committed stale; with no git it is every Markdown file outside check_structure's IGNORE_DIRS (a copy, `WALK_SKIP_DIRS`, that its unit test pins equal). Both branches leave out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk also leaves out (scripts/changed_cache.py `left_out_trees`, applied through scripts/corpus_level.py `is_left_out`, so git's list of an untracked or changed file in a cache that is not ignored is cut by the rule the walk uses). The target is today, raised to the author date of the document's last commit when that is later, because the judge reads that date from git, not from a clock. A document's template twin (`<doc>.jinja`, check_N's suffix) is restamped with it, so the parity gate never sees the two stamps differ. A stamp is never moved backwards, and a stamp that is not an ISO date, or a document that cannot be read or written, is named on stderr and left alone (exit 1) while the rest are still written; a malformed date source exits 2. `--check` lists and writes nothing, the index included; `pending` is the same list as data (path, current stamp, target), for a caller such as scripts/audit_project.py. A document git lists as unmerged, or one whose text holds a conflict hunk (scripts/jobs/conflict_guard.py's grammar), is left for the merge with its twin and named on stderr, and the exit code is unchanged: rewriting the project's stamp inside an unresolved conflict would decide half of it. Run as a script, it first refuses, exit 2 naming each file and `make restamp-docs`, when a module it imports from the project holds a conflict hunk. A config/project.json an update left conflicted gives no child an allowlist, so no git may start: scripts/jobs/conflict_guard.py refuses the run over it (and over any other fixed project file a module it imports declares reading in `PROJECT_READS`), naming each file, its hunk's line and `make restamp-docs`, or under an update (`--finish-with`) the command that finishes it, and exits 2, listing and writing nothing; a manifest it cannot read for another reason is named the same way. A document the playbook lock records is left out of the worklist (a byte-exact copy is never restamped), and a lock that cannot be read refuses the run. One recorded-copy snapshot serves worklist selection and twin protection throughout a run, including `--check` and `pending`. It imports nothing from check_structure, so a conflict in that module, or in a file only the checks read (the Makefile, pyproject.toml), never stops it: the guard refuses a job over every read of each module it imports. Run by `make restamp-docs`, by copier's `_tasks` on every render (copy, and the scratch renders an update diffs), and by the last `after` migration on update. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -262,7 +262,7 @@ def recorded_copies(root):
         ) from exc
 
 
-def worklist(root, today, skipped=None):
+def worklist(root, today, skipped=None, *, copies=None):
     """(root-relative path, target date) for each Markdown file that may need a
     stamp, sorted by path. A document that is conflicted, or whose twin is, is
     left out and, when *skipped* is a list, named in it as (path, reason).
@@ -272,8 +272,10 @@ def worklist(root, today, skipped=None):
     the files changed against HEAD (or, before the first commit, every tracked
     one), and the ones the judge already finds committed stale — that last set
     is what makes the judge's remedy ("run `make restamp-docs`") true. The
-    target is never earlier than the author date of the file's last commit (`target_date`)."""
-    held = recorded_copies(root)
+    target is never earlier than the author date of the file's last commit
+    (`target_date`). *copies* supplies the run's recorded-copy snapshot; when
+    omitted, this call reads it once."""
+    held = recorded_copies(root) if copies is None else copies
     leave_out = changed_cache.left_out_trees(root).dirs
     if not _inside_work_tree(root):
         rows = [
@@ -384,18 +386,20 @@ def _read_stamp(full):
     return text, text[span[0] : span[1]]
 
 
-def pending(root, today, errors=None, skipped=None):
+def pending(root, today, errors=None, skipped=None, *, copies=None):
     """What a run would rewrite, written nowhere: a sorted list of (root-relative
     path, current stamp, target stamp), a document's template twin included.
     A stamp that is not an ISO date, or a file that cannot be read, is not
     listed; when *errors* is a list, (path, reason) is appended to it instead.
     A conflicted document and its twin are not listed either; when *skipped*
     is a list, (path, reason) is appended to it. Raises RestampError on a
-    malformed author date, as a run would."""
+    malformed author date, as a run would. *copies* supplies the run's
+    recorded-copy snapshot; when omitted, this call reads it once."""
     rows = []
-    work = worklist(root, today, skipped)
+    copies = recorded_copies(root) if copies is None else copies
+    work = worklist(root, today, skipped, copies=copies)
     targets = _confined_targets(root, work)
-    held = playbook_lock.real_paths(root, frozenset(recorded_copies(root)))
+    held = playbook_lock.real_paths(root, frozenset(copies))
     for rel, target_day in work:
         for target in (rel, rel + TWIN_SUFFIX):
             if os.path.realpath(targets[target]) in held:
@@ -561,7 +565,8 @@ def main(argv=None):
     if args.check:
         errors = []
         try:
-            rows = pending(root, today, errors, skipped)
+            copies = recorded_copies(root)
+            rows = pending(root, today, errors, skipped, copies=copies)
         except (RestampError, PathEscape) as exc:
             refusal = _unusable_manifest(exc)
             if refusal is not None:
@@ -587,9 +592,10 @@ def main(argv=None):
             "run `%s`" % rerun(args.finish_with),
         )
     try:
-        work = worklist(root, today, skipped)
+        copies = recorded_copies(root)
+        work = worklist(root, today, skipped, copies=copies)
         targets = _confined_targets(root, work)
-        held = playbook_lock.real_paths(root, frozenset(recorded_copies(root)))
+        held = playbook_lock.real_paths(root, frozenset(copies))
     except (RestampError, PathEscape) as exc:
         refusal = _unusable_manifest(exc)
         if refusal is not None:

@@ -477,7 +477,8 @@ _migrations:
   #
   # It is also the CI adapter retirement, under the exception stated above: each
   # `--retire` names the adapter an answer declines (empty when it declines
-  # none), and the job removes that file only when it is byte-equal to what keel
+  # none), and the job removes that file only when its bytes, discounting the
+  # frontmatter `updated:` value, and HEAD's git mode match what keel
   # rendered at `--from` (a `.jinja` twin rendered with `--answers` read from
   # HEAD), else keeps it and says why on stderr. `--carry AGENT.md:AGENTS.md`
   # moves an edited AGENT.md it kept to AGENTS.md beside it (the rename of the

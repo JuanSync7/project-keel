@@ -193,14 +193,14 @@ def _recorded_copies(root):
         return frozenset()
 
 
-def _selected(root):
+def _selected(root, recorded):
     """Root-relative paths of the governed documents and their twins, links
-    included, in walk order: check_A's rule over corpus_level's walk."""
+    included, in walk order: check_A's rule over corpus_level's walk, less the
+    *recorded* playbook copies."""
     found = []
-    held = _recorded_copies(root)
     leave_out = changed_cache.left_out_trees(root).dirs
     for rel in sorted(corpus_level.walk_markdown(root, (".md", _TWIN_MD), leave_out)):
-        if rel in held:
+        if rel in recorded:
             continue
         full = os.path.join(root, rel)
         try:
@@ -214,17 +214,20 @@ def _selected(root):
     return found
 
 
-def _plan(root, check):
-    """(rows, notes, failed) where rows is [(root-relative name, confined real
+def _plan(root):
+    """(rows, notes, failed, seen) where rows is [(root-relative name, confined real
     path, new text)] for each file to write; notes are stderr lines; failed is
-    True when a document cannot be stamped as it stands. Raises PathEscape
+    True when a document cannot be stamped as it stands; seen is True when a
+    governed document was encountered. Raises PathEscape
     before anything is written."""
     stamp = corpus_level.doc_stamp()
-    held = playbook_lock.real_paths(root, _recorded_copies(root))
+    # One read of the lock, so selection and protection cannot disagree.
+    recorded = _recorded_copies(root)
+    held = playbook_lock.real_paths(root, recorded)
     notes, rows, seen = [], [], set()
     failed = False
     names = []
-    for rel in _selected(root):
+    for rel in _selected(root, recorded):
         names.append(rel)
         if rel.endswith(".md") and os.path.lexists(os.path.join(root, rel + _TWIN)):
             names.append(rel + _TWIN)
@@ -313,7 +316,7 @@ def main(argv=None):
             % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     try:
-        rows, notes, failed, any_governed = _plan(root, args.check)
+        rows, notes, failed, any_governed = _plan(root)
     except playbook_lock.LockUnreadable as exc:
         return report(
             ExitCode.USAGE,

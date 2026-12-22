@@ -20,6 +20,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
 import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
@@ -29,6 +30,21 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 TODAY = "2026-09-02"
+
+
+def test_review_skips_the_shared_walk_directories_and_wiki(tmp_path):
+    expected = corpus_level.WALK_SKIP_DIRS | {"wiki"}
+    assert expected == review_docs._SKIP_DIRS
+    for folder in sorted(review_docs._SKIP_DIRS | {"docs"}):
+        directory = tmp_path / folder
+        directory.mkdir()
+        (directory / "a.md").write_text("content\n", encoding="utf-8")
+
+    walked = list(review_docs._walked(str(tmp_path)))
+
+    assert [
+        Path(path).relative_to(tmp_path).as_posix() for path, _dirs, _names in walked
+    ] == [".", "docs"]
 
 
 def _find(*records):

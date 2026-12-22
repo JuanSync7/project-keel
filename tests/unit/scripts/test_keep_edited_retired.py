@@ -108,6 +108,44 @@ def test_missing_target_created(tmp_path, linked):
     assert (target / "restored.md").stat().st_mode & 0o111
 
 
+@pytest.mark.parametrize("cleanup", ["removed", "missing", "refused"])
+def test_a_failed_restore_keeps_the_write_error_and_names_a_leftover(
+    tmp_path, monkeypatch, cleanup
+):
+    original = OSError(errno.ENOSPC, "No space left on device")
+    real_unlink = os.unlink
+
+    def fail_write(_src, _dst):
+        raise original
+
+    def unlink(path, *args, **kwargs):
+        if Path(path).name.startswith(".keep-"):
+            if cleanup == "refused":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            real_unlink(path, *args, **kwargs)
+            if cleanup == "missing":
+                raise FileNotFoundError(errno.ENOENT, "No such file")
+            return None
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(ker.os, "replace", fail_write)
+    monkeypatch.setattr(ker.os, "unlink", unlink)
+    with pytest.raises(OSError) as caught:
+        ker._restore(str(tmp_path), "restored.md", "100644", b"restored")
+
+    assert not (tmp_path / "restored.md").exists()
+    left = list(tmp_path.glob(".keep-*"))
+    if cleanup == "refused":
+        assert len(left) == 1
+        assert str(caught.value).startswith(str(original))
+        assert left[0].name in str(caught.value)
+        assert "could not be removed" in str(caught.value)
+        assert caught.value.__cause__ is original
+    else:
+        assert caught.value is original
+        assert left == []
+
+
 @pytest.mark.parametrize(
     "finish", [None, "/opt/py 3/bin/python"], ids=["plain", "under-update"]
 )
