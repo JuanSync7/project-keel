@@ -1,8 +1,8 @@
 """
-title: Unit — resolve_stamp_conflicts (the rule that settles a stamp-only conflict)
+title: Unit — resolve_stamp_conflicts date and schema accept-lists
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/resolve_stamp_conflicts.py, pinned: `resolve_stamp_conflict` resolves a file copier left conflicted only when its markers make exactly one hunk, each side of it is one line, that line is the frontmatter `updated:` value on both sides (read through review_docs' `updated_span`), the two sides differ in nothing else, and both values are real calendar dates. It then returns the project's text with the later date, the base section ignored and the line endings kept. Every other shape -- a content hunk beside the stamp, a two-line side, a body line that reads `updated:`, CRLF on one side only, unbalanced markers, bytes that are not UTF-8, a date the regex admits but the calendar refuses -- is refused with a reason from the module's closed vocabulary, never half-resolved.
+summary: Pins complete ASCII calendar-date lines and the exact leading schema insertion over a base, with Git merge-output equality, LF/CRLF boundaries and preserved byte-order marks. Refuses other separators, existing schema keys, template schema-hunk edits, body hunks and invalid dates; covers confinement and write failures.
 """
 
 import os
@@ -64,9 +64,29 @@ def _b(text):
     return text.encode("utf-8")
 
 
-def _run(text):
+def _run(text, *, base=None, project=None, template=None):
     data = text if isinstance(text, bytes) else _b(text)
-    return rsc.resolve_stamp_conflict(data)
+    # Fixture reconstruction is independent of the production parser. The
+    # integration cases bind these bytes to actual git merge outputs from index stages.
+    sides = {"ours": [], "theirs": []}
+    state = None
+    for line in data.decode("utf-8", errors="replace").splitlines(keepends=True):
+        if line.startswith(_LT) and state is None:
+            state = "ours"
+        elif line.startswith(_BAR) and state == "ours":
+            state = "base"
+        elif line.startswith(_EQ) and state is not None:
+            state = "theirs"
+        elif line.startswith(_GT) and state is not None:
+            state = None
+        elif state in sides:
+            sides[state].append(line)
+        elif state is None:
+            for content in sides.values():
+                content.append(line)
+    project = _b("".join(sides["ours"])) if project is None else project
+    template = _b("".join(sides["theirs"])) if template is None else template
+    return rsc.resolve_stamp_conflict(data, project, template, base)
 
 
 @pytest.mark.parametrize(
@@ -86,6 +106,110 @@ def test_equal_dates_resolve_to_that_date():
     out, reason = _run(_stamp_conflict("2026-10-08", "2026-10-08"))
     assert reason == rsc.RESOLVED
     assert out == _b(_doc("2026-10-08"))
+
+
+def test_an_early_calendar_year_keeps_its_iso_spelling():
+    out, reason = _run(_stamp_conflict("0001-01-01", "0002-02-02"))
+    assert reason == rsc.RESOLVED
+    assert out == _b(_doc("0002-02-02"))
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_a_byte_order_mark_is_preserved(eol):
+    text = "\ufeff" + _stamp_conflict("2026-02-02", "2026-03-03")
+    out, reason = _run(text.replace("\n", eol))
+    assert reason == rsc.RESOLVED
+    assert out == _b(("\ufeff" + _doc("2026-03-03")).replace("\n", eol))
+
+
+@pytest.mark.parametrize("side", ["ours", "theirs", "both"])
+@pytest.mark.parametrize("digits", ["٠١٢٣٤٥٦٧٨٩", "０１２３４５６７８９"])
+@pytest.mark.parametrize("whole", [False, True])
+def test_only_ascii_digits_are_dates(side, digits, whole):
+    translate = str.maketrans("0123456789", digits)
+    ours, theirs = "2026-02-22", "2026-03-23"
+    if side != "theirs":
+        ours = (
+            ours.translate(translate)
+            if whole
+            else ours[:-1] + ours[-1].translate(translate)
+        )
+    if side != "ours":
+        theirs = (
+            theirs.translate(translate)
+            if whole
+            else theirs[:-1] + theirs[-1].translate(translate)
+        )
+    out, reason = _run(_stamp_conflict(ours, theirs))
+    assert out is None
+    assert reason == rsc.UNPARSABLE_DATE
+
+
+@pytest.mark.parametrize("extra", [" # comment", " owner: other", " [extra]"])
+@pytest.mark.parametrize("side", ["ours", "theirs", "both"])
+def test_text_after_the_date_is_not_a_stamp_line(extra, side):
+    ours = "2026-02-02" + (extra if side != "theirs" else "")
+    theirs = "2026-03-03" + (extra if side != "ours" else "")
+    text = _stamp_conflict(ours, theirs)
+    out, reason = _run(text)
+    assert out is None
+    assert reason in rsc.REFUSALS
+
+
+@pytest.mark.parametrize("delimiter", ["---extra", "----", "--- # comment"])
+@pytest.mark.parametrize("side", ["opening", "closing"])
+def test_a_delimiter_prefix_does_not_make_frontmatter(delimiter, side):
+    text = _stamp_conflict("2026-02-02", "2026-03-03")
+    if side == "opening":
+        text = text.replace("---\n", delimiter + "\n", 1)
+    else:
+        text = text.replace(_TAIL, delimiter + "\nbody\n")
+    out, reason = _run(text)
+    assert out is None
+    assert reason in rsc.REFUSALS
+
+
+@pytest.mark.parametrize("separator", ["\r", "\x0b", "\x85", "\u2028"])
+def test_a_stamp_after_a_frontmatter_close_is_body_even_without_lf(separator):
+    text = _HEAD + "---" + separator + _STAMP + _TAIL
+    out, reason = _run(text)
+    assert out is None
+    assert reason in rsc.REFUSALS
+
+
+@pytest.mark.parametrize("separator", ["\r", "\x0b", "\x85", "\u2028"])
+def test_a_stamp_side_without_a_git_line_ending_is_left(separator):
+    text = (
+        _HEAD
+        + _hunk(
+            ["updated: 2026-02-02" + separator],
+            ["updated: 2026-03-03" + separator],
+        )
+        + _TAIL
+    )
+    out, reason = _run(text)
+    assert out is None
+    assert reason in rsc.REFUSALS
+
+
+def test_a_key_without_yaml_value_spacing_is_left():
+    text = _stamp_conflict("2026-02-02", "2026-03-03").replace("updated: ", "updated:")
+    out, reason = _run(text)
+    assert out is None
+    assert reason in rsc.REFUSALS
+
+
+@pytest.mark.parametrize("space", [" ", "\t", " \t "])
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_horizontal_space_around_the_date_is_kept(space, eol):
+    text = _stamp_conflict("2026-02-02", "2026-03-03")
+    text = text.replace("updated: ", "updated:" + space)
+    text = text.replace("2026-02-02\n", "2026-02-02" + space + "\n")
+    text = text.replace("2026-03-03\n", "2026-03-03" + space + "\n")
+    expected = _HEAD + "updated:" + space + "2026-03-03" + space + "\n" + _TAIL
+    out, reason = _run(text.replace("\n", eol))
+    assert reason == rsc.RESOLVED
+    assert out == _b(expected.replace("\n", eol))
 
 
 @pytest.mark.parametrize(
@@ -302,7 +426,13 @@ def test_the_reasons_are_a_closed_vocabulary():
     assert len(set(rsc.REASONS)) == len(rsc.REASONS)
     assert rsc.RESOLVED in rsc.REASONS
     assert set(rsc.REFUSALS) | set(rsc.SKIPS) | {rsc.RESOLVED} == set(rsc.REASONS)
-    used = {r for _, _, r in _NOT_STAMP_ONLY} | {rsc.UNPARSABLE_DATE}
+    used = {r for _, _, r in _NOT_STAMP_ONLY} | {
+        rsc.UNPARSABLE_DATE,
+        rsc.SIDE_MISMATCH,
+        rsc.UNSUPPORTED_SEPARATOR,
+        rsc.NO_BASE,
+        rsc.NOT_SCHEMA_INSERTION,
+    }
     assert used == set(rsc.REFUSALS), "a refusal no test reaches"
 
 
@@ -361,12 +491,142 @@ def test_internal_parent_link(tmp_path, monkeypatch):
         rsc,
         "unmerged",
         lambda root: {
-            "alias/a.md": {"2": ("100644", "a" * 40), "3": ("100644", "b" * 40)}
+            "alias/a.md": {
+                "1": ("100644", "c" * 40),
+                "2": ("100644", "a" * 40),
+                "3": ("100644", "b" * 40),
+            }
         },
     )
-    monkeypatch.setattr(rsc, "_git", lambda *args: b"")
+
+    def git(_root, args, stdin=None):
+        if args[:2] == ["cat-file", "blob"]:
+            date = "2020-01-01" if args[2] == "a" * 40 else "2021-01-01"
+            return ("---\nupdated: " + date + "\n---\n").encode()
+        return b""
+
+    monkeypatch.setattr(rsc, "_git", git)
+    monkeypatch.setattr(
+        rsc, "_merged_sides", lambda root, project, base, template: (project, template)
+    )
     assert rsc.main(["--root", str(root)]) == ExitCode.OK
     assert doc.read_bytes() == b"---\nupdated: 2021-01-01\n---\n"
+
+
+@pytest.mark.parametrize("side", ["project", "template"])
+def test_reconstructed_sides_must_match_the_git_merge_outputs(side):
+    text = _stamp_conflict("2026-02-02", "2026-03-03")
+    out, reason = _run(text, **{side: b"different git blob\n"})
+    assert (out, reason) == (None, rsc.SIDE_MISMATCH)
+
+
+@pytest.mark.parametrize(
+    "separator", ["\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+)
+@pytest.mark.parametrize("schema", [False, True])
+def test_one_line_reader_refuses_non_git_separators(separator, schema):
+    if schema:
+        text = (
+            "---\n"
+            + _hunk(
+                ["title: mine\n"], ["schema: doc/1\n", "title: old\n"], ["title: old\n"]
+            )
+            + _TAIL
+        )
+    else:
+        text = _stamp_conflict("2026-02-02", "2026-03-03")
+    text = text.replace("body line\n\n", "body line" + separator + "following text\n\n")
+    assert _run(text) == (None, rsc.UNSUPPORTED_SEPARATOR)
+
+
+def test_schema_merge_style_requires_a_base():
+    text = (
+        "---\n" + _hunk(["title: mine\n"], ["schema: doc/1\n", "title: old\n"]) + _TAIL
+    )
+    assert _run(text) == (None, rsc.NO_BASE)
+    out, reason = _run(text, base=_b("---\ntitle: old\n" + _TAIL))
+    assert (out, reason) == (
+        _b("---\nschema: doc/1\ntitle: mine\n" + _TAIL),
+        rsc.RESOLVED,
+    )
+
+
+@pytest.mark.parametrize(
+    "prefix, ours, theirs, base, tail",
+    [
+        (
+            "---\nowner: t\n",
+            "title: mine\n",
+            "schema: doc/1\ntitle: old\n",
+            "title: old\n",
+            _TAIL,
+        ),
+        (
+            "---\n",
+            "title: mine\n",
+            "schema: doc/1\ntitle: changed\n",
+            "title: old\n",
+            _TAIL,
+        ),
+        (
+            "---\n",
+            "title: mine\n",
+            "schema: doc/1\nowner: other\ntitle: old\n",
+            "title: old\n",
+            _TAIL,
+        ),
+        (
+            "---\n",
+            "title: mine\n",
+            "schema: doc/1\ntitle: old\n",
+            "title: old\n",
+            "schema: old/1\n" + _TAIL,
+        ),
+        (
+            "---\n",
+            "title: mine\n",
+            "schema: doc/1\ntitle: old\n",
+            "title: old\n",
+            "'schema': old/1\n" + _TAIL,
+        ),
+        (
+            "---\n",
+            "title: mine\n",
+            "schema: doc/1\ntitle: old\n",
+            "title: old\n",
+            "  schema: nested/1\n" + _TAIL,
+        ),
+        (
+            "---\n",
+            "title: mine\n---\nbody: project\n",
+            "schema: doc/1\ntitle: old\n---\nbody: base\n",
+            "title: old\n---\nbody: base\n",
+            "",
+        ),
+        (
+            "---\n",
+            "title: mine\n",
+            "schema: doc/1\ntitle: old\n",
+            "title: old\n",
+            "body without closing delimiter\n",
+        ),
+    ],
+    ids=[
+        "not-first",
+        "template-edit",
+        "extra-key",
+        "existing-schema",
+        "quoted-schema",
+        "nested-schema",
+        "crosses-close",
+        "unclosed",
+    ],
+)
+def test_schema_insertion_accepts_only_the_ruled_shape(
+    prefix, ours, theirs, base, tail
+):
+    text = prefix + _hunk([ours], [theirs], [base]) + tail
+    assert _run(text) == (None, rsc.NOT_SCHEMA_INSERTION)
 
 
 @pytest.mark.parametrize(

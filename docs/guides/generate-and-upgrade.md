@@ -275,15 +275,30 @@ file they import or a fixed project file they read, such as
 `config/project.json`. `--conflict rej` writes `.rej` files instead, and the
 migrations then run over edits that are still waiting there.
 
-A project that edited the first frontmatter key of a shipped document (usually
-`title:`) meets the template's `schema:` stamp line in the same hunk, so its next
-update leaves an ordinary conflict at the stamp line. The update names the
-file: `scripts/jobs/resolve_stamp_conflicts.py` writes `left <path>` on stderr,
-`scripts/jobs/stamp_docs.py` and `scripts/jobs/restamp_docs.py` each name it as
-conflicted, and the update still exits 0. Resolve it by keeping both lines with
-the stamp first, `git add` the file, then run `make restamp-docs`. The resolver's
-only rule is a conflict whose one hunk is the `updated:` date, which it resolves
-to the later date; it resolves no other conflict.
+`scripts/jobs/resolve_stamp_conflicts.py` accepts two shapes, each confined to
+one hunk inside a closed frontmatter block. Reconstructed project and template
+bytes must match Git’s `merge-file -p --ours` and `--theirs` outputs from stages
+2/1/3, retaining clean changes from both sides. A checkout filter or line-ending conversion
+that breaks equality leaves the conflict for a person. One line reader admits
+LF and CRLF only. A leading UTF-8 byte-order mark keeps its original bytes.
+
+For dates, each side must contain one complete `updated:` calendar-date line.
+At least one space or tab separates the key from the date. Only spaces or tabs
+may follow it. Both sides must keep identical spacing and line endings. The
+resolver requires ASCII digits and keeps the later calendar date verbatim.
+
+For a schema insertion, the template side must equal the base side plus one
+leading `schema: <id>` line at the top of the frontmatter. The project must
+have no schema key anywhere in its frontmatter. The resolver inserts that line
+above the project's edited first key and keeps the project's lines unchanged.
+It reads stage 1 for the base in every conflict style.
+Either rule leaves a conflict without stage 1 for a person.
+
+Comments on date lines, invalid dates, other template hunk edits and additional
+hunks leave the entire file and its index stages untouched. The resolver names
+each refusal as `left <path>: <reason>` on stderr. Resolve each named file,
+`git add` it, then run `make restamp-docs`. A second resolver run changes no
+file or index byte (`tests/integration/test_stamp_conflicts.py`).
 
 `.copier-answers.yml` is tracked. Never edit it by hand; change an answer by
 re-answering it in `copier update`.
@@ -735,7 +750,7 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune docs/design/keel-hardening-plan.md` | every update | removes the template's plan from a project that still has it at its original path, unless the project changed it, and names it if it keeps it | 0, 2, 14 | `git rm <path>` for a file it names |
 | `scripts/jobs/declare_no_app.py` | every update | when the update introduces `layers.app` for a composition root the project removed, sets it to `null` and declares the smoke marker and run target that need it | 0, 1, 2, 14 | on 1, make the edits its message names by hand; on 2 over a conflicted file, resolve each file it names, then run the command it prints, which finishes the update; on 2 otherwise, git could not read the pre-update manifest; on 14, repair config/project.json and rerun |
 | `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (another `schema:` value, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
-| `scripts/jobs/resolve_stamp_conflicts.py` | every update | settles a conflict whose only difference is a document's `updated:` date, taking the later one, and names every other conflict on stderr | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
+| `scripts/jobs/resolve_stamp_conflicts.py` | every update | settles a sole frontmatter date hunk to the later date, or inserts the template's leading schema line above the project's edited first key; rebuilt sides must match Git’s merge outputs from stages 2/1/3, retaining clean changes, and refusals are named on stderr | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/restamp_docs.py` | every update | restamps the documents the update changed | 0, 1, 2, 14 | on 1, fix each stamp it names, then `make restamp-docs`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 
 Every after-migration that is a script first checks the files it imports, and
