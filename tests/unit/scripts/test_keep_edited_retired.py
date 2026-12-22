@@ -108,6 +108,69 @@ def test_missing_target_created(tmp_path, linked):
     assert (target / "restored.md").stat().st_mode & 0o111
 
 
+@pytest.mark.parametrize("kind", ["file", "directory", "link", "dangling-link"])
+def test_restoration_refuses_an_occupied_path(tmp_path: Path, kind: str) -> None:
+    target = tmp_path / "restored"
+    if kind == "file":
+        target.write_bytes(b"project's own file")
+    elif kind == "directory":
+        target.mkdir()
+    else:
+        referent = tmp_path / "referent"
+        if kind == "link":
+            referent.write_bytes(b"project's own file")
+        target.symlink_to(referent)
+
+    with pytest.raises(ker.GuardError, match="the path is taken"):
+        ker._restore(str(tmp_path), "restored", "100644", b"restored")
+
+    assert os.path.lexists(target)
+    assert not list(tmp_path.glob(".restored.*.tmp"))
+    if kind == "file":
+        assert target.read_bytes() == b"project's own file"
+    elif kind in ("link", "dangling-link"):
+        assert target.is_symlink()
+
+
+@pytest.mark.parametrize("mode,expected", [("100644", 0o644), ("100755", 0o755)])
+@pytest.mark.parametrize("replace", [False, True])
+def test_restoration_fsyncs_and_applies_git_mode_under_a_restrictive_umask(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    expected: int,
+    *,
+    replace: bool,
+) -> None:
+    target = tmp_path / "restored"
+    data = b"complete file"
+    if replace:
+        target.write_bytes(data)
+        target.chmod(0o600)
+    synced: list[int] = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def sync(fd: int) -> None:
+        assert os.fstat(fd).st_mode & 0o777 == expected
+        assert os.fstat(fd).st_size == len(data)
+        real_fsync(fd)
+        synced.append(fd)
+
+    def publish(source: str, destination: str) -> None:
+        assert synced
+        real_replace(source, destination)
+
+    monkeypatch.setattr(os, "fsync", sync)
+    monkeypatch.setattr(os, "replace", publish)
+    previous_umask = os.umask(0o077)
+    try:
+        ker._restore(str(tmp_path), "restored", mode, data, replace=replace)
+    finally:
+        os.umask(previous_umask)
+    assert target.read_bytes() == data
+    assert target.stat().st_mode & 0o777 == expected
+
+
 @pytest.mark.parametrize("cleanup", ["removed", "missing", "refused"])
 def test_a_failed_restore_keeps_the_write_error_and_names_a_leftover(
     tmp_path, monkeypatch, cleanup
@@ -119,7 +182,7 @@ def test_a_failed_restore_keeps_the_write_error_and_names_a_leftover(
         raise original
 
     def unlink(path, *args, **kwargs):
-        if Path(path).name.startswith(".keep-"):
+        if Path(path).name.startswith(".restored.md."):
             if cleanup == "refused":
                 raise PermissionError(errno.EACCES, "Permission denied")
             real_unlink(path, *args, **kwargs)
@@ -134,7 +197,7 @@ def test_a_failed_restore_keeps_the_write_error_and_names_a_leftover(
         ker._restore(str(tmp_path), "restored.md", "100644", b"restored")
 
     assert not (tmp_path / "restored.md").exists()
-    left = list(tmp_path.glob(".keep-*"))
+    left = list(tmp_path.glob(".restored.md.*.tmp"))
     if cleanup == "refused":
         assert len(left) == 1
         assert str(caught.value).startswith(str(original))

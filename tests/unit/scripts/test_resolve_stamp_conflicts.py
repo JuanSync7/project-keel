@@ -471,7 +471,8 @@ def test_parent_escape(escaped, monkeypatch, first):
     assert rc == ExitCode.USAGE
 
 
-def test_internal_parent_link(tmp_path, monkeypatch):
+@pytest.mark.parametrize("removed", [False, True])
+def test_internal_parent_link(tmp_path, monkeypatch, removed):
     root = tmp_path / "project"
     real = root / "real"
     real.mkdir(parents=True)
@@ -506,11 +507,22 @@ def test_internal_parent_link(tmp_path, monkeypatch):
         return b""
 
     monkeypatch.setattr(rsc, "_git", git)
-    monkeypatch.setattr(
-        rsc, "_merged_sides", lambda root, project, base, template: (project, template)
-    )
-    assert rsc.main(["--root", str(root)]) == ExitCode.OK
-    assert doc.read_bytes() == b"---\nupdated: 2021-01-01\n---\n"
+
+    def merged(
+        root: str, project: bytes, base: bytes, template: bytes
+    ) -> tuple[bytes, bytes]:
+        if removed:
+            doc.unlink()
+        return project, template
+
+    monkeypatch.setattr(rsc, "_merged_sides", merged)
+    status = rsc.main(["--root", str(root)])
+    if removed:
+        assert status == ExitCode.USAGE
+        assert list(real.iterdir()) == []
+    else:
+        assert status == ExitCode.OK
+        assert doc.read_bytes() == b"---\nupdated: 2021-01-01\n---\n"
 
 
 @pytest.mark.parametrize("side", ["project", "template"])
@@ -687,11 +699,11 @@ def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
     def refuse(_src, _dst):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(rsc.shutil, "copymode", refuse)
+    monkeypatch.setattr(rsc.os, "replace", refuse)
     _keep_every_temporary(monkeypatch)
 
     with pytest.raises(OSError) as caught:
-        rsc._write_atomic(str(doc), b"new")
+        rsc.atomic_write.write_atomic(str(doc), b"new")
 
     left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
     assert len(left) == 1, left
@@ -724,11 +736,11 @@ def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
             raise unlink_error
         return real_unlink(path, *args, **kwargs)
 
-    monkeypatch.setattr(rsc.shutil, "copymode", refuse)
+    monkeypatch.setattr(rsc.os, "replace", refuse)
     monkeypatch.setattr(rsc.os.path, "exists", blind)
     monkeypatch.setattr(rsc.os, "unlink", unlink)
     with pytest.raises(OSError) as caught:
-        rsc._write_atomic(str(doc), b"new")
+        rsc.atomic_write.write_atomic(str(doc), b"new")
     return doc, caught.value
 
 

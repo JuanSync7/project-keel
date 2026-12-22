@@ -17,7 +17,6 @@ import errno
 import os
 import subprocess
 import sys
-import tempfile
 
 _JOBS = os.path.dirname(os.path.abspath(__file__))
 _SCRIPTS = os.path.dirname(_JOBS)
@@ -53,6 +52,7 @@ if __name__ == "__main__":
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
+from atomic_write import write_atomic  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
@@ -213,24 +213,7 @@ def _restore(project, rel, mode, data, *, replace=False):
     if mode == _MODE_LINK:
         os.symlink(os.fsdecode(data), full)
         return
-    fd, tmp = tempfile.mkstemp(dir=parent, prefix=".keep-")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.chmod(tmp, 0o755 if mode == _MODE_EXEC else 0o644)
-        os.replace(tmp, full)
-    except BaseException as exc:
-        try:
-            os.unlink(tmp)
-        except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
-            pass
-        except OSError as left:
-            if isinstance(exc, OSError):
-                raise OSError(
-                    "%s; its temporary file %s could not be removed (%s), delete it"
-                    % (exc, os.path.basename(tmp), left)
-                ) from exc
-        raise
+    write_atomic(full, data, mode=0o755 if mode == _MODE_EXEC else 0o644)
 
 
 def _carry_map(values):

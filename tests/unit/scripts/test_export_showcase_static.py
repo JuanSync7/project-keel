@@ -469,7 +469,7 @@ def test_a_write_that_fails_leaves_the_earlier_output_whole(
     with pytest.raises(OSError, match="No space left on device"):
         export.main(["--root", str(tmp_path), "--out-dir", "site"])
     assert earlier.read_bytes() == b"the earlier output\n"
-    assert not list((tmp_path / "site").rglob(".atomic-*"))
+    assert not list((tmp_path / "site").rglob(".*.tmp"))
 
 
 def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(

@@ -151,13 +151,13 @@ def test_an_in_root_link_and_its_target_are_written_once(tmp_path, monkeypatch, 
     link = tmp_path / "docs" / "alias.md"
     link.symlink_to("target.md")
     writes = []
-    real_write = stamp_docs._write_atomic
+    real_write = stamp_docs.atomic_write.write_atomic
 
-    def write(path, data):
+    def write(path, data, **kwargs):
         writes.append(path)
-        real_write(path, data)
+        real_write(path, data, **kwargs)
 
-    monkeypatch.setattr(stamp_docs, "_write_atomic", write)
+    monkeypatch.setattr(stamp_docs.atomic_write, "write_atomic", write)
 
     assert _run(tmp_path) == ExitCode.OK
     assert writes == [str(target)]
@@ -540,28 +540,28 @@ def _fail_write_of(monkeypatch, stage, name):
     """Make the write of the document called *name* fail with an OSError at
     *stage*, and every other write succeed. chmod cannot stand for this: a
     read-only directory does not stop root."""
-    if stage == "copymode":
-        real = stamp_docs.shutil.copymode
+    if stage == "replace":
+        real = stamp_docs.os.replace
 
         def boom(src, dst):
-            if os.path.basename(src) == name:
+            if os.path.basename(dst) == name:
                 raise PermissionError(13, "Permission denied", dst)
             return real(src, dst)
 
-        monkeypatch.setattr(stamp_docs.shutil, "copymode", boom)
+        monkeypatch.setattr(stamp_docs.os, "replace", boom)
     else:
-        real_mk = stamp_docs.tempfile.mkstemp
+        real_write = stamp_docs.atomic_write.write_atomic
 
-        def boom_mk(*args, **kwargs):
-            if kwargs.get("prefix", "").startswith("." + name + "."):
-                raise PermissionError(13, "Permission denied", kwargs.get("dir"))
-            return real_mk(*args, **kwargs)
+        def refuse_creation(path, data, **kwargs):
+            if os.path.basename(path) == name:
+                raise PermissionError(13, "Permission denied", path)
+            return real_write(path, data, **kwargs)
 
-        monkeypatch.setattr(stamp_docs.tempfile, "mkstemp", boom_mk)
+        monkeypatch.setattr(stamp_docs.atomic_write, "write_atomic", refuse_creation)
 
 
 @pytest.mark.parametrize("finish", [None, _FINISH_PY], ids=["plain", "under-update"])
-@pytest.mark.parametrize("stage", ["copymode", "mkstemp"])
+@pytest.mark.parametrize("stage", ["replace", "create"])
 def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     tmp_path, capsys, monkeypatch, stage, finish
 ):
@@ -609,7 +609,7 @@ def test_an_unwritable_and_an_unstampable_document_in_one_run_are_both_reported(
     doubled = _write(tmp_path, "docs/b.md", _two_stamps())
     fine = _write(tmp_path, "docs/c.md", _FM)
     before = (locked.read_bytes(), doubled.read_bytes())
-    _fail_write_of(monkeypatch, "mkstemp", "a.md")
+    _fail_write_of(monkeypatch, "create", "a.md")
     flags = ["--finish-with", finish] if finish else []
 
     status = _run(tmp_path, *flags)
@@ -744,6 +744,15 @@ def test_a_refusal_names_the_finish_command_under_an_update(
         assert "finish_update" not in err, err
 
 
+def test_a_document_removed_after_planning_is_not_recreated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc = tmp_path / "missing.md"
+    assert not stamp_docs._write_one("missing.md", str(doc), _FM)
+    assert "cannot be written" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
 def _keep_every_temporary(monkeypatch):
     """Make removing a temporary file fail, as it does when the directory went
     read-only after the temporary was made; every other removal still works."""
@@ -769,11 +778,11 @@ def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
     def refuse(_src, _dst):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(stamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(stamp_docs.os, "replace", refuse)
     _keep_every_temporary(monkeypatch)
 
     with pytest.raises(OSError) as caught:
-        stamp_docs._write_atomic(str(doc), b"new")
+        stamp_docs.atomic_write.write_atomic(str(doc), b"new")
 
     left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
     assert len(left) == 1, left
@@ -792,7 +801,7 @@ def test_a_leftover_temporary_is_named_in_the_report_and_the_run_still_fails(
     remove, after the write's own error, and exits 1."""
     locked = _write(tmp_path, "docs/a.md", _FM)
     before = locked.read_bytes()
-    _fail_write_of(monkeypatch, "copymode", "a.md")
+    _fail_write_of(monkeypatch, "replace", "a.md")
     _keep_every_temporary(monkeypatch)
 
     status = _run(tmp_path)
@@ -827,11 +836,11 @@ def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
             raise unlink_error
         return real_unlink(path, *args, **kwargs)
 
-    monkeypatch.setattr(stamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(stamp_docs.os, "replace", refuse)
     monkeypatch.setattr(stamp_docs.os.path, "exists", blind)
     monkeypatch.setattr(stamp_docs.os, "unlink", unlink)
     with pytest.raises(OSError) as caught:
-        stamp_docs._write_atomic(str(doc), b"new")
+        stamp_docs.atomic_write.write_atomic(str(doc), b"new")
     return doc, caught.value
 
 

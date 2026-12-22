@@ -3,7 +3,7 @@
 title: restamp_docs — the writer that keeps `updated:` true
 kind: script
 layer: n/a
-summary: Sets the frontmatter `updated:` of every governed Markdown document that needs it to the date the judge will demand, and changes no other byte. scripts/jobs/review_docs.py is the judge of the freshness rule; this is the writer that clears its findings, reading the stamp through the judge's own `updated_span` and today through the judge's own `resolve_today` (`--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of, else the local clock), so the two cannot disagree on what a stamp is or what day it is. The worklist in a git work tree is what git would commit: the untracked documents, the ones changed against HEAD (every tracked one before the first commit, else review_docs' `modified_paths`, which reads `git --no-optional-locks status` and so never rewrites .git/index), and the ones already committed stale; with no git it is every Markdown file outside check_structure's IGNORE_DIRS (a copy, `WALK_SKIP_DIRS`, that its unit test pins equal). Both branches leave out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk also leaves out (scripts/changed_cache.py `left_out_trees`, applied through scripts/corpus_level.py `is_left_out`, so git's list of an untracked or changed file in a cache that is not ignored is cut by the rule the walk uses). The target is today, raised to the author date of the document's last commit when that is later, because the judge reads that date from git, not from a clock. A document's template twin (`<doc>.jinja`, check_N's suffix) is restamped with it, so the parity gate never sees the two stamps differ. Within one run a stamp is never moved backwards; overlapping runs are not serialized and can overwrite one another's stamps. A stamp that is not an ISO date, or a document that cannot be read or written, is named on stderr and left alone (exit 1) while the rest are still written; a malformed date source exits 2. `--check` lists and writes nothing, the index included; `pending` is the same list as data (path, current stamp, target), for a caller such as scripts/audit_project.py. A document git lists as unmerged, or one whose text holds a conflict hunk (scripts/jobs/conflict_guard.py's grammar), is left for the merge with its twin and named on stderr, and the exit code is unchanged: rewriting the project's stamp inside an unresolved conflict would decide half of it. Run as a script, it first refuses, exit 2 naming each file and `make restamp-docs`, when a module it imports from the project holds a conflict hunk. A config/project.json an update left conflicted gives no child an allowlist, so no git may start: scripts/jobs/conflict_guard.py refuses the run over it (and over any other fixed project file a module it imports declares reading in `PROJECT_READS`), naming each file, its hunk's line and `make restamp-docs`, or under an update (`--finish-with`) the command that finishes it, and exits 2, listing and writing nothing; a manifest it cannot read for another reason is named the same way. A document the playbook lock records is left out of the worklist (a byte-exact copy is never restamped), and a lock that cannot be read refuses the run. One recorded-copy snapshot serves worklist selection and twin protection throughout a run, including `--check` and `pending`. It imports nothing from check_structure, so a conflict in that module, or in a file only the checks read (the Makefile, pyproject.toml), never stops it: the guard refuses a job over every read of each module it imports. Run by `make restamp-docs`, by copier's `_tasks` on every render (copy, and the scratch renders an update diffs), and by the last `after` migration on update. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Sets the frontmatter `updated:` of every governed Markdown document that needs it to the date the judge will demand, and changes no other byte. scripts/jobs/review_docs.py is the judge of the freshness rule; this is the writer that clears its findings, reading the stamp through the judge's own `updated_span` and today through the judge's own `resolve_today` (`--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of, else the local clock), so the two cannot disagree on what a stamp is or what day it is. The worklist in a git work tree is what git would commit: the untracked documents, the ones changed against HEAD (every tracked one before the first commit, else review_docs' `modified_paths`, which reads `git --no-optional-locks status` and so never rewrites .git/index), and the ones already committed stale; with no git it is every Markdown file outside check_structure's IGNORE_DIRS (a copy, `WALK_SKIP_DIRS`, that its unit test pins equal). Both branches leave out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk also leaves out (scripts/changed_cache.py `left_out_trees`, applied through scripts/corpus_level.py `is_left_out`, so git's list of an untracked or changed file in a cache that is not ignored is cut by the rule the walk uses). The target is today, raised to the author date of the document's last commit when that is later, because the judge reads that date from git, not from a clock. A document's template twin (`<doc>.jinja`, check_N's suffix) is restamped with it, so the parity gate never sees the two stamps differ. Within one run a stamp is never moved backwards; overlapping runs are not serialized and can overwrite one another's stamps. A stamp that is not an ISO date, or a document that cannot be read or written, is named on stderr and left alone (exit 1) while the rest are still written; a malformed date source exits 2. `--check` lists and writes nothing, the index included; `pending` is the same list as data (path, current stamp, target), for a caller such as scripts/audit_project.py. A document git lists as unmerged, or one whose text holds a conflict hunk (scripts/jobs/conflict_guard.py's grammar), is left for the merge with its twin and named on stderr, and the exit code is unchanged: rewriting the project's stamp inside an unresolved conflict would decide half of it. Run as a script, it first refuses, exit 2 naming each file and `make restamp-docs`, when a module it imports from the project holds a conflict hunk. A config/project.json an update left conflicted gives no child an allowlist, so no git may start: scripts/jobs/conflict_guard.py refuses the run over it (and over any other fixed project file a module it imports declares reading in `PROJECT_READS`), naming each file, its hunk's line and `make restamp-docs`, or under an update (`--finish-with`) the command that finishes it, and exits 2, listing and writing nothing; a manifest it cannot read for another reason is named the same way. A document the playbook lock records is left out of the worklist (a byte-exact copy is never restamped), and a lock that cannot be read refuses the run. One recorded-copy snapshot serves worklist selection and twin protection throughout a run, including `--check` and `pending`. It imports nothing from check_structure, so a conflict in that module, or in a file only the checks read (the Makefile, pyproject.toml), never stops it: the guard refuses a job over every read of each module it imports. Run by `make restamp-docs`, by copier's `_tasks` on every render (copy, and the scratch renders an update diffs), and by the last `after` migration on update. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links are allowed; a rewrite refuses a missing target at publication entry. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -16,9 +16,8 @@ import argparse
 import datetime
 import os
 import re
-import shutil
+import stat
 import sys
-import tempfile
 from typing import Dict, List, Tuple
 
 _JOBS = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +57,7 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
+import atomic_write  # noqa: E402
 import changed_cache  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
@@ -318,49 +318,6 @@ def worklist(root, today, skipped=None, *, copies=None):
     return _drop_conflicted(root, rows, skipped)
 
 
-class TemporaryLeft(OSError):
-    """A write failed and so did the removal of its temporary file, which stays
-    beside the target. The message is the write's own error, then the leftover."""
-
-
-def _discard(tmp):
-    """None when *tmp* is gone, else the OSError that kept it. The removal is
-    tried directly: a stat answers "absent" when it is itself refused, and a
-    leftover would then go unnamed; only FileNotFoundError means gone."""
-    try:
-        os.unlink(tmp)
-    except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
-        return None
-    except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
-        return exc
-    return None
-
-
-def _write_atomic(path, data):
-    """Replace *path* with *data* in one rename, keeping its mode, so a reader
-    or a crash never sees half a document. A write that fails removes its temporary; one that cannot be removed is named in the TemporaryLeft raised, after the write's own error."""
-    fd, tmp = tempfile.mkstemp(
-        dir=os.path.dirname(path),
-        prefix="." + os.path.basename(path) + ".",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    except BaseException as exc:
-        left = _discard(tmp)
-        if left is not None and isinstance(exc, OSError):
-            # The write's own error stays the cause, first in the message: the
-            # leftover is a second fault the reader must also act on.
-            raise TemporaryLeft(
-                "%s; its temporary file %s could not be removed (%s), delete it"
-                % (exc, os.path.basename(tmp), left)
-            ) from exc
-        raise
-
-
 class UnreadableError(Exception):
     """A governed file exists but cannot be read; the message says why."""
 
@@ -445,7 +402,9 @@ def _restamp_file(full, today, check):
         return False, None
     if not check:
         try:
-            _write_atomic(full, new.encode("utf-8"))
+            atomic_write.write_atomic(
+                full, new.encode("utf-8"), mode=stat.S_IMODE(os.stat(full).st_mode)
+            )
         except OSError as exc:  # noqa: DROP001 -- returned as the file's error, which main names and fails on
             return False, "cannot be written: %s" % exc
     return True, None

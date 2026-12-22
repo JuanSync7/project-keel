@@ -16,7 +16,7 @@ import argparse
 import datetime
 import os
 import re
-import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -52,6 +52,7 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
+import atomic_write  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
@@ -404,50 +405,6 @@ def _skip(root, rel, stages):
     return None
 
 
-class TemporaryLeft(OSError):
-    """A write failed and so did the removal of its temporary file, which stays
-    beside the target. The message is the write's own error, then the leftover."""
-
-
-def _discard(tmp):
-    """None when *tmp* is gone, else the OSError that kept it. The removal is
-    tried directly: a stat answers "absent" when it is itself refused, and a
-    leftover would then go unnamed; only FileNotFoundError means gone."""
-    try:
-        os.unlink(tmp)
-    except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
-        return None
-    except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
-        return exc
-    return None
-
-
-def _write_atomic(path, data):
-    """Replace *path* with *data* in one rename, keeping its mode, so a reader
-    or a crash never sees half a document (restamp_docs' shape, restated so
-    neither job imports the other). A write that fails removes its temporary; one that cannot be removed is named in the TemporaryLeft raised, after the write's own error."""
-    fd, tmp = tempfile.mkstemp(
-        dir=os.path.dirname(path),
-        prefix="." + os.path.basename(path) + ".",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    except BaseException as exc:
-        left = _discard(tmp)
-        if left is not None and isinstance(exc, OSError):
-            # The write's own error stays the cause, first in the message: the
-            # leftover is a second fault the reader must also act on.
-            raise TemporaryLeft(
-                "%s; its temporary file %s could not be removed (%s), delete it"
-                % (exc, os.path.basename(tmp), left)
-            ) from exc
-        raise
-
-
 def run(root):
     """(resolved, left, failed): the paths resolved, (path, reason) for each
     one left, and failure messages. Raises JobError when the worklist cannot be
@@ -492,7 +449,9 @@ def run(root):
             left.append((rel, reason))
             continue
         try:
-            _write_atomic(full, out)
+            atomic_write.write_atomic(
+                full, out, mode=stat.S_IMODE(os.stat(full).st_mode)
+            )
         except OSError as e:
             failed.append("%s: %s" % (rel, e))
             continue

@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -119,7 +120,7 @@ def test_one_recorded_copy_snapshot_serves_the_entire_run(
     assert plain.read_text(encoding="utf-8") == _doc(expected)
 
 
-def _doc(stamp, newline="\n", tail=""):
+def _doc(stamp: str, newline: str = "\n", tail: str = "") -> str:
     lines = [
         "---",
         "title: A document",
@@ -955,14 +956,14 @@ def test_a_write_that_fails_is_reported_and_leaves_no_temporary_file(
     fine = tmp_path / "docs" / "b.md"
     fine.write_text(_doc("2026-01-01"), encoding="utf-8")
     before = locked.read_bytes()
-    real = restamp_docs.shutil.copymode
+    real = restamp_docs.os.replace
 
     def refuse(src, dst):
-        if os.path.basename(src) == "a.md":
+        if os.path.basename(dst) == "a.md":
             raise PermissionError(13, "Permission denied", dst)
         return real(src, dst)
 
-    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(restamp_docs.os, "replace", refuse)
     flags = ["--finish-with", finish] if finish else []
 
     status = restamp_docs.main(
@@ -1024,6 +1025,24 @@ def test_a_refusal_names_the_finish_command_under_an_update(
         assert "finish_update" not in err, err
 
 
+def test_a_document_removed_after_reading_is_not_recreated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc = tmp_path / "missing.md"
+    doc.write_text(_doc("2026-01-01"), encoding="utf-8")
+    restamp = restamp_docs.restamp_text
+
+    def disappear(text: str, today: datetime.date) -> Any:
+        doc.unlink()
+        return restamp(text, today)
+
+    monkeypatch.setattr(restamp_docs, "restamp_text", disappear)
+    changed, error = restamp_docs._restamp_file(str(doc), TODAY, check=False)
+    assert not changed
+    assert "cannot be written" in error
+    assert list(tmp_path.iterdir()) == []
+
+
 def _keep_every_temporary(monkeypatch):
     """Make removing a temporary file fail, as it does when the directory went
     read-only after the temporary was made; every other removal still works."""
@@ -1049,11 +1068,11 @@ def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
     def refuse(_src, _dst):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(restamp_docs.os, "replace", refuse)
     _keep_every_temporary(monkeypatch)
 
     with pytest.raises(OSError) as caught:
-        restamp_docs._write_atomic(str(doc), b"new")
+        restamp_docs.atomic_write.write_atomic(str(doc), b"new")
 
     left = [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
     assert len(left) == 1, left
@@ -1086,11 +1105,11 @@ def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
             raise unlink_error
         return real_unlink(path, *args, **kwargs)
 
-    monkeypatch.setattr(restamp_docs.shutil, "copymode", refuse)
+    monkeypatch.setattr(restamp_docs.os, "replace", refuse)
     monkeypatch.setattr(restamp_docs.os.path, "exists", blind)
     monkeypatch.setattr(restamp_docs.os, "unlink", unlink)
     with pytest.raises(OSError) as caught:
-        restamp_docs._write_atomic(str(doc), b"new")
+        restamp_docs.atomic_write.write_atomic(str(doc), b"new")
     return doc, caught.value
 
 

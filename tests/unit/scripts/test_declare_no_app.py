@@ -10,12 +10,14 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
+import atomic_write  # noqa: E402
 import conflict_guard  # noqa: E402
 import declare_no_app as dna  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
@@ -386,7 +388,7 @@ def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
     def refuse_write(*_args, **_kwargs):
         raise PermissionError(13, "Permission denied", str(manifest))
 
-    monkeypatch.setattr(dna.tempfile, "mkstemp", refuse_write)
+    monkeypatch.setattr(dna.atomic_write, "write_atomic", refuse_write)
     flags = ["--finish-with", finish] if finish else []
 
     status = dna.main(["--root", str(root), *flags])
@@ -497,7 +499,9 @@ class _HalfWritten:
         raise OSError(errno.ENOSPC, "No space left on device")
 
 
-def _project_with_a_manifest_to_settle(tmp_path, monkeypatch):
+def _project_with_a_manifest_to_settle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path]:
     root = tmp_path / "project"
     (root / "config").mkdir(parents=True)
     manifest = root / "config" / "project.json"
@@ -514,6 +518,24 @@ def _project_with_a_manifest_to_settle(tmp_path, monkeypatch):
     return root, manifest
 
 
+def test_a_manifest_removed_after_reading_is_not_recreated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    settle = dna.settle
+
+    def disappear(*args: Any) -> Any:
+        manifest.unlink()
+        return settle(*args)
+
+    monkeypatch.setattr(dna, "settle", disappear)
+    assert dna.main(["--root", str(root)]) == ExitCode.FAILED
+    assert "cannot be written" in capsys.readouterr().err
+    assert list(manifest.parent.iterdir()) == []
+
+
 def test_a_write_that_fails_midway_leaves_the_manifest_byte_for_byte(
     tmp_path, monkeypatch, capsys
 ):
@@ -522,10 +544,12 @@ def test_a_write_that_fails_midway_leaves_the_manifest_byte_for_byte(
     bytes written and then a full disk change nothing in it."""
     root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
     before = manifest.read_bytes()
-    real = dna.os.fdopen
-    monkeypatch.setattr(
-        dna.os, "fdopen", lambda fd, *args, **kw: _HalfWritten(real(fd, *args, **kw))
-    )
+
+    def half_open(path, mode="r", *args, **kwargs):
+        stream = open(path, mode, *args, **kwargs)  # noqa: SIM115 -- the publisher enters and closes the returned stream
+        return _HalfWritten(stream) if mode == "xb" else stream
+
+    monkeypatch.setattr(atomic_write, "open", half_open, raising=False)
 
     status = dna.main(["--root", str(root)])
 
@@ -554,10 +578,12 @@ def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
 ):
     root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
     before = manifest.read_bytes()
-    real = dna.os.fdopen
-    monkeypatch.setattr(
-        dna.os, "fdopen", lambda fd, *args, **kw: _HalfWritten(real(fd, *args, **kw))
-    )
+
+    def half_open(path, mode="r", *args, **kwargs):
+        stream = open(path, mode, *args, **kwargs)  # noqa: SIM115 -- the publisher enters and closes the returned stream
+        return _HalfWritten(stream) if mode == "xb" else stream
+
+    monkeypatch.setattr(atomic_write, "open", half_open, raising=False)
     real_unlink = os.unlink
 
     def refuse(path, *args, **kwargs):
@@ -599,11 +625,11 @@ def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
             raise unlink_error
         return real_unlink(path, *args, **kwargs)
 
-    monkeypatch.setattr(dna.shutil, "copymode", refuse)
+    monkeypatch.setattr(dna.os, "replace", refuse)
     monkeypatch.setattr(dna.os.path, "exists", blind)
     monkeypatch.setattr(dna.os, "unlink", unlink)
     with pytest.raises(OSError) as caught:
-        dna._write_atomic(str(doc), "new")
+        dna.atomic_write.write_atomic(str(doc), "new")
     return doc, caught.value
 
 

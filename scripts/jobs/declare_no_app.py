@@ -3,7 +3,7 @@
 title: declare_no_app — a project whose composition root is gone stays green across copier update
 kind: script
 layer: n/a
-summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:./config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each literal Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. Rule heads join odd trailing backslashes, but recipe comments are checked on each physical line and a final continued line is read. Nested `$(...)` and `${...}` expansions stay whole; a standalone function call does not replace the current targets. An app runner target holding an expansion is named with its Makefile line and "cannot be declared, name it by hand": the job exits 1 before writing anything, so unchanged retries refuse again. Unescaped single-character references also require expansion; paired dollars stay literal. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1; a write of the manifest that fails with an OSError is reported, exit 1, and leaves the manifest's bytes as they were, since the new text replaces it in one rename (a temporary that could not be removed is named in the report). A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and any other unusable manifest is refused with exit CONFIG (14); an absent manifest is left untouched; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: A copier `after` migration on `copier update`. A project generated before config/project.json carried `layers.app`, and that deleted src/app as the template then advised, receives `"app": {"path": "src/app", ...}` from the update, and check_H errors on a path that does not exist. When the declared path is absent from the tree and the pre-update manifest (`git cat-file blob HEAD:./config/project.json`, read-only, through review_docs' `git_argv` and the allowlisted environment) had no `layers.app`, this job makes the three edits src/app/README.md names for a project with no composition root: `layers.app` becomes null; each bare marker of the smoke test that needs the composition root (tests/smoke/test_app_runs.py `pytestmark`) is declared in `make_targets.empty_test_selections`; each literal Makefile target whose recipe runs scripts/run_app.py is added to `make_targets.effect_proof_skip`. Rule heads join odd trailing backslashes, but recipe comments are checked on each physical line and a final continued line is read. Nested `$(...)` and `${...}` expansions stay whole; a standalone function call does not replace the current targets. An app runner target holding an expansion is named with its Makefile line and "cannot be declared, name it by hand": the job exits 1 before writing anything, so unchanged retries refuse again. Unescaped single-character references also require expansion; paired dollars stay literal. It names what it did on stderr. config/project.json is edited as text, so no other byte moves, and an edit that does not parse back to exactly the intended manifest is refused: nothing is written, the edits are named on stderr, exit 1; a write of the manifest that fails with an OSError is reported, exit 1, and leaves the manifest's bytes as they were, since the new text replaces it in one rename (a temporary that could not be removed is named in the report). A project that declared `layers.app` itself is left to check_H. A manifest that holds a conflict hunk is refused with conflict_guard's line, exit 2, and any other unusable manifest is refused with exit CONFIG (14); an absent manifest is left untouched; a git failure exits 2. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links are allowed; a rewrite refuses a missing target at publication entry. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_update_without_app.py
@@ -17,10 +17,9 @@ import copy
 import json
 import os
 import re
-import shutil
+import stat
 import subprocess
 import sys
-import tempfile
 from typing import List, Optional, Set, Tuple
 
 _JOBS = os.path.dirname(os.path.abspath(__file__))
@@ -53,6 +52,7 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
+import atomic_write  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
@@ -382,49 +382,6 @@ def _read(root, rel):
         return fh.read()
 
 
-class TemporaryLeft(OSError):
-    """A write failed and so did the removal of its temporary file, which stays
-    beside the target. The message is the write's own error, then the leftover."""
-
-
-def _discard(tmp):
-    """None when *tmp* is gone, else the OSError that kept it. The removal is
-    tried directly: a stat answers "absent" when it is itself refused, and a
-    leftover would then go unnamed; only FileNotFoundError means gone."""
-    try:
-        os.unlink(tmp)
-    except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
-        return None
-    except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
-        return exc
-    return None
-
-
-def _write_atomic(path, text):
-    """Replace *path* with *text* in one rename, keeping its mode, so a write
-    that fails midway (a full disk) leaves the file's bytes as they were. The
-    shape of scripts/jobs/stamp_docs.py `_write_atomic`, restated so this job
-    does not import another. A write that fails removes its temporary; one that cannot be removed is named in the TemporaryLeft raised, after the write's own error."""
-    fd, tmp = tempfile.mkstemp(
-        dir=os.path.dirname(path),
-        prefix="." + os.path.basename(path) + ".",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(text.encode("utf-8"))
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    except BaseException as exc:
-        left = _discard(tmp)
-        if left is not None and isinstance(exc, OSError):
-            raise TemporaryLeft(
-                "%s; its temporary file %s could not be removed (%s), delete it"
-                % (exc, os.path.basename(tmp), left)
-            ) from exc
-        raise
-
-
 def _say(message):
     sys.stderr.write("declare_no_app: %s\n" % message)
 
@@ -542,7 +499,9 @@ def main(argv=None):
                 % conflict_guard.next_run(args.finish_with, "run the job again"),
             )
         try:
-            _write_atomic(destination, out)
+            atomic_write.write_atomic(
+                destination, out, mode=stat.S_IMODE(os.stat(destination).st_mode)
+            )
         except OSError as exc:  # noqa: DROP001 -- reported below as the failure it is
             return report(
                 ExitCode.FAILED,

@@ -780,7 +780,7 @@ def test_sync_preserves_an_existing_fixed_lock_temp_name(example, kind):
     settled = snapshot(example.root)
     example.sync()
     assert snapshot(example.root) == settled
-    assert not list(example.lock.parent.glob(".atomic-*"))
+    assert not list(example.lock.parent.glob(".*.tmp"))
 
 
 def test_sync_refuses_lock_overlapping_copy(example):
@@ -1643,7 +1643,7 @@ def test_a_write_that_fails_leaves_the_earlier_copy_whole(example, monkeypatch):
     with pytest.raises(copies.CopyRefused, match="No space left"):
         example.sync()
     assert earlier.read_bytes() == b"the earlier copy\n"
-    assert not list(example.root.rglob(".atomic-*"))
+    assert not list(example.root.rglob(".*.tmp"))
 
 
 def test_a_lock_publish_that_fails_keeps_the_earlier_lock_and_its_mode(
@@ -1664,7 +1664,7 @@ def test_a_lock_publish_that_fails_keeps_the_earlier_lock_and_its_mode(
         with pytest.raises(copies.CopyRefused, match="No space left"):
             example.sync(pinned_files=example.files[:1])
     assert example.lock.read_bytes() == earlier
-    assert not list(example.root.rglob(".atomic-*"))
+    assert not list(example.root.rglob(".*.tmp"))
 
     example.sync(pinned_files=example.files[:1])
     assert example.lock.read_bytes() != earlier

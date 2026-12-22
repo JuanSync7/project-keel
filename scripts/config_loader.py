@@ -101,6 +101,18 @@ PRACTICES_FILE = os.path.join("config", "practices.json")
 # copier job whose imports reach here refuses, naming the file, when an update
 # leaves one conflicted.
 PROJECT_READS = ("config/project.json", "config/practices.json")
+# Paths that are only defaults of a KEYS row: the module hands them on and
+# never opens them, so a conflict in one must not stop a job that reads config.
+PROJECT_PATHS_NOT_READ = (
+    (
+        "config/agent_surface/aad-v1.0.schema.json",
+        "the default of agent_surface.schema, opened by its reader",
+    ),
+    (
+        "docs/guides/doc-style.md",
+        "the default of agents.doc_style_guide, opened by its reader",
+    ),
+)
 # Copier can omit this object, and projects may state its absence as null.
 # Other non-object parents remain configuration errors.
 _NULLABLE_SUBTREES = frozenset(((CONFIG_FILE, ("layers", "frontend")),))
