@@ -63,8 +63,10 @@ class Step:
     ``fan_out`` makes this a **map** step: when set, ``fan_out(state)`` returns a
     list of items and ``run`` is invoked once per item with ``state["item"]`` (and
     ``state["index"]``) bound; the per-item results are collected, in item order,
-    under ``state[name]``. The default engine runs them sequentially; the
-    LangGraph engine fans them out concurrently -- same ordered result either way.
+    under ``state[name]``. The default engine runs them sequentially.
+    The compiled engine runs only non-``writes`` items concurrently, and only
+    on fresh invocations. ``writes`` items run one at a time in item order;
+    every resume runs serially. Both engines preserve result order.
     """
 
     name: str
@@ -181,7 +183,9 @@ class Runtime(ABC):
     plan executes (eager walk, compiled graph, durable checkpoints, fan-out) but
     never WHAT it means: the dry-run effect-guard, edge semantics, durability,
     human-in-the-loop, and fan-out ordering are identical across runtimes, pinned
-    by ``tests/unit/runtimes/test_runtime_equivalence.py``.
+    by ``test_runtime_equivalence.py`` and ``test_runtime_contract.py`` in
+    ``tests/unit/runtimes/``. One cost differs: after a fan-out item pauses, a
+    concurrent engine may already have run the later read-only or model-call items.
     """
 
     name: str

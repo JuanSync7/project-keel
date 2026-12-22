@@ -8,6 +8,7 @@ summary: One engine adapter -- compiles a neutral Plan into a LangGraph StateGra
 from __future__ import annotations
 
 from collections import OrderedDict
+from dataclasses import dataclass
 from typing import Annotated, TypedDict
 
 from ._identity import check_resume, stamp
@@ -38,7 +39,9 @@ def _merge(old, new):
 
 
 def _concat(old, new):
-    """Reducer: gather fan-out worker results (each concurrent worker appends)."""
+    """Append worker results, or clear them when a new dispatch writes None."""
+    if new is None:
+        return []
     return list(old or []) + list(new or [])
 
 
@@ -48,11 +51,18 @@ def _concat(old, new):
 # get_type_hints resolves it despite `from __future__ import annotations`.
 class _PlanState(TypedDict):
     bag: Annotated[dict, _merge]
-    collect: Annotated[list, _concat]
+    collect: Annotated[list | None, _concat]
 
 
 class _PauseSignal(Exception):
     """Internal: abort a LangGraph invoke when a step pauses (details in holder)."""
+
+
+@dataclass(frozen=True)
+class _ItemError:
+    """Carry a raised item error without confusing it with a returned value."""
+
+    error: Exception
 
 
 def _public(bag):
@@ -70,9 +80,13 @@ class LangGraphRuntime(Runtime):
     Compiles each Step into a ``StateGraph`` node and each Edge into an
     ``add_edge`` / ``add_conditional_edges`` transition, applying the IDENTICAL
     dry-run guard, durability, human-in-the-loop, and edge order as the
-    in-process reference, so it changes execution and never semantics. Fan-out
-    steps dispatch concurrently via LangGraph's ``Send`` and are reassembled in
-    item order; resume re-enters the graph at the checkpoint cursor.
+    in-process reference, so it changes execution and never the result. Fan-out
+    steps dispatch via LangGraph's ``Send`` and are reassembled in item order.
+    WRITES items share one sequential worker so a pause prevents later writes;
+    other effects dispatch concurrently only on fresh invocations, so items after
+    the one that pauses may already have run and spent model calls.
+    Resume re-enters at the checkpoint cursor and serializes workers so one
+    answer reaches the first interrupt.
 
     LangGraph is an optional dependency (``pip install -e '.[langgraph]'``)
     imported lazily here, so the default install and the pre-commit path pull
@@ -99,6 +113,9 @@ class LangGraphRuntime(Runtime):
         must equal it, else ResumeRefused before any step."""
         from langgraph.graph import StateGraph
 
+        if checkpointer is not None:
+            # A rejected key must not be discovered after a step has spent.
+            checkpointer.where(run_key)
         checkpointer = stamp(checkpointer, identity)
         resume_box = {"has": resume is not _UNSET, "value": resume}
         if resume is not _UNSET:
@@ -128,13 +145,25 @@ class LangGraphRuntime(Runtime):
                     ),
                 )
             else:
-                self._add_fan_out(builder, plan, step, checkpointer, run_key, on_event)
+                self._add_fan_out(
+                    builder,
+                    plan,
+                    step,
+                    checkpointer,
+                    run_key,
+                    on_event,
+                    resume_box,
+                    holder,
+                )
         builder.set_entry_point(entry)
         _wire(builder, plan)
         graph = builder.compile()
 
         try:
-            final = graph.invoke({"bag": bag0, "collect": []})
+            # One resume value belongs to the first interrupt in item order.
+            # Serial workers keep scheduling from choosing which item gets it.
+            config = {"max_concurrency": 1} if resume_box["has"] else None
+            final = graph.invoke({"bag": bag0, "collect": []}, config=config)
         except Exception:
             if not holder.get("paused"):
                 raise
@@ -207,7 +236,9 @@ class LangGraphRuntime(Runtime):
         return node
 
     @staticmethod
-    def _add_fan_out(builder, plan, step, checkpointer, run_key, on_event):
+    def _add_fan_out(
+        builder, plan, step, checkpointer, run_key, on_event, resume_box, holder
+    ):
         """Compile a fan-out Step into dispatch -> worker (Send) -> gather nodes."""
         from langgraph.types import Send
 
@@ -215,7 +246,8 @@ class LangGraphRuntime(Runtime):
         gather_name = step.name + "__gather"
 
         def dispatch(state):
-            return {}  # routing happens on the conditional edge below
+            # A visit owns its results even when it dispatches no workers.
+            return {"collect": None}
 
         def route(state):
             bag = state["bag"]
@@ -224,6 +256,9 @@ class LangGraphRuntime(Runtime):
             items = list(step.fan_out(bag))
             if not items:
                 return gather_name
+            if step.effect == WRITES:
+                # A pause or error must stop later bodies before they write.
+                return [Send(worker_name, {"bag": bag, "items": items})]
             sends = []
             for index, item in enumerate(items):
                 payload = dict(bag)
@@ -232,10 +267,33 @@ class LangGraphRuntime(Runtime):
                 sends.append(Send(worker_name, {"bag": payload}))
             return sends
 
+        def run_item(bag):
+            def _interrupt(payload):
+                if resume_box["has"]:
+                    resume_box["has"] = False
+                    return resume_box["value"]
+                raise Pause(payload)
+
+            bag["_interrupt"] = _interrupt
+            try:
+                return step.run(bag)
+            except Exception as error:  # noqa: BLE001 -- gather replays the first pause or error in item order
+                return _ItemError(error)
+
         def worker(state):
-            bag = state["bag"]
-            result = step.run(bag) or {}
-            return {"collect": [[step.name, bag["index"], result]]}
+            if step.effect != WRITES:
+                bag = dict(state["bag"])
+                return {"collect": [[step.name, bag["index"], run_item(bag)]]}
+            results = []
+            for index, item in enumerate(state["items"]):
+                bag = dict(state["bag"])
+                bag["item"] = item
+                bag["index"] = index
+                result = run_item(bag)
+                results.append([step.name, index, result])
+                if isinstance(result, _ItemError):
+                    break
+            return {"collect": results}
 
         def gather(state):
             bag = state["bag"]
@@ -254,6 +312,20 @@ class LangGraphRuntime(Runtime):
                 if nm == step.name
             ]
             mine.sort(key=lambda pair: pair[0])
+            for _, result in mine:
+                if not isinstance(result, _ItemError):
+                    continue
+                error = result.error
+                if isinstance(error, Pause):
+                    holder.update(
+                        paused=True,
+                        payload=error.payload,
+                        cursor=step.name,
+                        state=_public(bag),
+                        trace=trace,
+                    )
+                    raise _PauseSignal from error
+                raise error
             update = {step.name: [res for _, res in mine]}
             new = dict(update)
             new["_trace"] = trace + [[step.name, step.effect, True, ""]]

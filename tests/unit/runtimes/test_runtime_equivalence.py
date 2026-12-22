@@ -132,7 +132,7 @@ def test_fan_out_equivalence_ordered():
     nums = [3, 1, 4, 1, 5, 9, 2, 6]
     a = get_runtime("inprocess").run(_fan_plan(), {"nums": nums}, execute=True)
     b = get_runtime("langgraph").run(_fan_plan(), {"nums": nums}, execute=True)
-    # LangGraph Send runs items concurrently; results must still match item order
+    # Write items execute in item order, so collection must preserve that order.
     assert a.state["sq"] == b.state["sq"] == [{"sq": n**2} for n in nums]
     assert [t.step for t in a.trace] == [t.step for t in b.trace] == ["src", "sq"]
 

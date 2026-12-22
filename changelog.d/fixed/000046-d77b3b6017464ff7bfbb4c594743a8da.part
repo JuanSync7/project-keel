@@ -1,0 +1,16 @@
+- **Validate checkpoint keys before execution and preserve fan-out parity.**
+  Both runtimes validate a checkpointer's key before any step can run or spend.
+  The compiled adapter clears its collector per fan-out visit and handles
+  pauses and errors in item order without committing partial results.
+  Write fan-outs run sequentially and stop before any body after a pause or
+  error can run. Resume repeats the same prefix as the reference engine and
+  supplies one answer to the first interrupt in item order.
+  Shared contract tests cover invalid keys, repeated and empty visits, and
+  step-boundary approval replay, pause/error ordering and write body calls on
+  both engines. Callback tests exercise the real collector reducer.
+  The compiled adapter distinguishes returned exception values from raised
+  failures; callback tests also pin write item order and stopping at the first
+  pause or error without requiring the optional engine dependency.
+  Runtime documentation limits concurrency to fresh non-write fan-outs and
+  discloses later model-call spending after a pause or error on fresh runs
+  and resumes.

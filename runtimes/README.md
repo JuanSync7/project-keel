@@ -10,7 +10,7 @@ tags: [runtime, orchestration, control-flow, agents]
 summary: Execute an agent's control flow as a neutral Plan — engines (in-process, LangGraph) are adapters behind one contract.
 id: runtimes-readme
 created: 2026-06-22
-updated: 2026-12-11
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -56,8 +56,9 @@ result = get_runtime().run(plan, {}, execute=False)   # default engine; dry-run
 
 These are neutral `Plan`/`Runtime` capabilities; the default engine implements
 each in pure stdlib, and the LangGraph adapter maps them to native mechanisms
-where it adds value (concurrency). All are pinned equivalent by the conformance
-test.
+where it adds value (concurrency). The conformance tests pin equal results. The
+work done can differ: after a fan-out item pauses, LangGraph may already have run
+the later items that are not `writes`.
 
 | Capability | How to use it | Default engine | LangGraph engine |
 |------------|---------------|----------------|------------------|
@@ -65,7 +66,7 @@ test.
 | **Stream** | `run(..., on_event=cb)` — `cb` gets `{step, effect, ran, skipped_reason}` per step | per-step callback | per-node callback |
 | **Durable / resume** | `run(..., checkpointer=cp, run_key=k, identity=req)`; resume with `run(..., resume=value, identity=req)` | snapshot at each step, re-enter at cursor | rebuild graph at `entry=cursor` |
 | **Human-in-the-loop** | a step calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)`; resume with `run(..., resume=human_value, identity=req)` | raise → pause; inject on resume | same hook, caught around `invoke` |
-| **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | LangGraph **`Send`** (concurrent) |
+| **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | `Send`: only non-`writes` items run concurrently, only on fresh invocations; `writes` items run one at a time in item order; resumes run serially |
 
 **Durability boundary.** A snapshot is written after *every* step. The `effect`
 taxonomy means only `writes`/`model-call` steps strictly need it (those are the

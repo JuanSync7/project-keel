@@ -112,6 +112,9 @@ class InProcessRuntime(Runtime):
         """Execute (or resume) the plan; return final state, trace, and status.
         A resume continues only the request its snapshot records: *identity*
         must equal it, else ResumeRefused before any step."""
+        if checkpointer is not None:
+            # A rejected key must not be discovered after a step has spent.
+            checkpointer.where(run_key)
         checkpointer = stamp(checkpointer, identity)
         resume_box = {"has": resume is not _UNSET, "value": resume}
         if resume is not _UNSET:

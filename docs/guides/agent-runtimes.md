@@ -10,7 +10,7 @@ tags: [agents, runtime, control-flow, langgraph, determinism, guide]
 summary: How to declare an agent's control flow as a neutral Plan, run it on the default engine, and opt into LangGraph as one adapter.
 id: docs-guides-agent-runtimes
 created: 2026-06-22
-updated: 2026-12-11
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -147,6 +147,36 @@ over-approximation — slightly *more* durability than strictly needed — so a
 resume can also skip re-running cheap steps. Idempotent doers (the template's
 rule: "safe to run twice") mean re-running the in-flight step on resume is safe.
 
+Both engines call `checkpointer.where(run_key)` before executing any step.
+`FileCheckpointer` rejects an invalid key there, before a step can spend or
+produce an effect.
+
+A fan-out visit replaces `state[step.name]` with that visit's results in item
+order, including an empty list when there are no items.
+The compiled adapter clears its worker collector at each dispatch so a cycle
+cannot include results from an earlier visit.
+
+A fan-out body can call `interrupt` on either engine.
+A pause saves the state and cursor from before the whole fan-out step and
+commits no partial results, trace entry or completion event.
+Resume reruns the whole step and supplies its answer to the first interrupt
+in item order; a later interrupt pauses again.
+Multiple approvals within one fan-out therefore cannot accumulate answers
+across resumes; put separate approval steps before the map for that workflow.
+The compiled adapter runs `writes` items in one sequential worker on fresh
+and resumed invocations.
+An item that pauses or raises prevents every later write body from running.
+Resume repeats only the prefix through the paused item before continuing,
+matching the in-process engine's body calls.
+For other effects, fresh invocations dispatch workers concurrently and resumed
+invocations serialize them to preserve answer order.
+The collector replays the first pause or error in item order, so a later
+worker's error cannot prevent an earlier pause from saving its checkpoint.
+The compiled adapter runs later `model-call` bodies even after the first item
+pauses or raises, on fresh invocations and on resumes.
+Those calls can spend even though the collector discards their results.
+All bodies must therefore be safe to rerun.
+
 ## When the LangGraph engine specifically earns its keep
 
 The capabilities above run on `inprocess`, so **default to it**. Switch a given
@@ -155,7 +185,7 @@ the stdlib walker can't:
 
 | Trigger | What the LangGraph engine adds |
 |---------|--------------------------------|
-| A fan-out step with many slow items (e.g. N model calls) | `Send` runs them **concurrently** (the default engine is sequential) |
+| A fan-out step with many slow items (e.g. N model calls) | `Send` runs non-`writes` items **concurrently** on fresh invocations (the default engine is sequential) |
 | You want LangGraph Studio / its native persistence backends | deeper adapter integration, kept inside `langgraph_adapter.py` |
 
 A linear 1–2 step agent (e.g. `triage`) stays a Plan on the default engine, or
