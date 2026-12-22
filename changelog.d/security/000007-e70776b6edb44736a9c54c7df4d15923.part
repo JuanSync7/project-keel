@@ -1,0 +1,4 @@
+- **Redact credential-bearing URLs in update and interpreter refusals.**
+  `finish_update.py`, `template_snapshot.py` and `project_python.py` render
+  source values and underlying error text through the existing configuration
+  redaction helper, hiding values that contain `@`.

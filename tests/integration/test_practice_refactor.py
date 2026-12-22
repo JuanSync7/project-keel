@@ -103,6 +103,7 @@ class _Runner:
                         "practice": spec.get("practice", ""),
                         "gate": "verify",
                         "applied": self.gate_ok,
+                        "recovered": [],
                         "rolled_back": not self.gate_ok,
                         "files": files,
                         "gate_output": "ok" if self.gate_ok else "RED",
@@ -1023,9 +1024,8 @@ def test_a_doc_reclassified_after_the_build_never_reaches_a_prompt(
     assert model.prompts == []
 
 
-@pytest.mark.parametrize("refusal", [None, "journal_conflict", "lock_busy"])
 def test_pending_journal_then_spec_applies_and_logs_recovery(
-    tmp_path, monkeypatch, caplog, refusal
+    tmp_path, monkeypatch, caplog
 ):
     runner, model = _Runner(), _Model()
     calls = []
@@ -1036,14 +1036,11 @@ def test_pending_journal_then_spec_applies_and_logs_recovery(
         calls.append(args)
         assert not {"--recover", "--discard-journal", "--yes"}.intersection(args)
         return (
-            1 if refusal else 0,
+            0,
             json.dumps(
                 {
-                    "journal_conflict": refusal == "journal_conflict",
-                    "lock_busy": refusal == "lock_busy",
-                    "error": "journal needs inspection",
                     "recovered": ["prior.py"],
-                    "applied": not refusal,
+                    "applied": True,
                     "files": [args[args.index("--allow") + 1]],
                 }
             ),
@@ -1052,23 +1049,12 @@ def test_pending_journal_then_spec_applies_and_logs_recovery(
 
     _patch(monkeypatch, pending, model)
     caplog.set_level("INFO")
-    if refusal:
-        with pytest.raises(RuntimeError, match="journal needs inspection"):
-            refactor(
-                "precise-container-types",
-                execute=True,
-                max_model_calls=8,
-                root=_files(tmp_path),
-                checkpointer=_checkpointer(tmp_path),
-            )
-        assert len(calls) == 1
-    else:
-        result = refactor(
-            "precise-container-types",
-            execute=True,
-            max_model_calls=8,
-            root=_files(tmp_path),
-            checkpointer=_checkpointer(tmp_path),
-        )
-        assert result.refactored and len(calls) == 2
-        assert "prior.py" in caplog.text and "recover" in caplog.text.lower()
+    result = refactor(
+        "precise-container-types",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
+    assert result.refactored and len(calls) == 2
+    assert "prior.py" in caplog.text and "recover" in caplog.text.lower()

@@ -1,0 +1,5 @@
+- **Report unreadable retired files as update failures.**
+  `keep_edited_retired.py` leaves an unreadable file in place, names it and
+  counts it as failed rather than kept while continuing the prune worklist.
+  The summary includes the failure and exit 2 names the command that finishes
+  the update after the read problem is repaired.

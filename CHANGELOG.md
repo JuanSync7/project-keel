@@ -1029,6 +1029,12 @@ version rather than a bare commit:
   stand in for `[tool.ruff.lint]`. A tracked Python file with a file-level
   `# ruff: noqa` comment must match the declared `rulesets.ruff.per_file_ignores`
   paths; comments are read with `tokenize`, leaving string contents alone.
+- BREAKING: check_W refuses inline Makefile recipes even on unannotated rules.
+  An empty recipe after the `;` stays accepted. Move each inline recipe to a
+  tab-indented line and declare its effect.
+  check_M accepts a file-level `# ruff: noqa: CODE[, CODE...]` only when every
+  code is declared for that path in `rulesets.ruff.per_file_ignores`; bare
+  suppressions and comments outside this comma-separated grammar are refused.
 - BREAKING: JSON read through the configuration loader, playbook lock reader,
   project audit and no-app migration, project identity, showcase JSON files,
   practice-refactor model replies, tool reports (`tool_reports.py`), regex-child
@@ -1466,6 +1472,22 @@ version rather than a bare commit:
   sources are unverified when the child environment is refused. It retains
   path-shape errors, leaves unverified trees visible, and prints no credential
   values.
+- **Require typed agent tool-report fields and stop on failed rollback.**
+  The document reviewer and practice refactor require the consumed report
+  fields with their exact JSON types. Refusals after the startup journal check that leave no edit carry `applied: false`;
+  ordinary refusals skip the chunk and log its error. Lock and journal conflicts
+  stop for inspection or retry. Only a rollback failure or unexplained missing `applied`
+  verdict stops before another chunk or model call and names the chunk,
+  warning that the tree may be unrestored and its retained journal needs inspection.
+- **Keep the generic-solution advisor running on current Python releases.**
+  `check_generic.py` collects supported literals through `ast.Constant` and
+  skips nonliteral assertion operands without accessing removed AST node
+  types. Its supported interpreter floor is Python 3.10.
+- **Report unreadable retired files as update failures.**
+  `keep_edited_retired.py` leaves an unreadable file in place, names it and
+  counts it as failed rather than kept while continuing the prune worklist.
+  The summary includes the failure and exit 2 names the command that finishes
+  the update after the read problem is repaired.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -1752,6 +1774,10 @@ version rather than a bare commit:
   template holds every test that imports a pruned module to the prune.
   **Hand step for existing projects:** run the site-data build, `make site-data`,
   once after updating to write the record before serving or exporting the site.
+- **Redact credential-bearing URLs in update and interpreter refusals.**
+  `finish_update.py`, `template_snapshot.py` and `project_python.py` render
+  source values and underlying error text through the existing configuration
+  redaction helper, hiding values that contain `@`.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

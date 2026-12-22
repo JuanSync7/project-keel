@@ -65,7 +65,8 @@ _RESOLVED_FORMS = (
 )
 _TEMPORARY_FORM = (
     "monkeypatch.syspath_prepend(tmp_path), optionally wrapping the path in str() "
-    "and joining string literals with /, when both names are parameters of the "
+    "and joining nonempty literal child names (no separators, drives or '..') "
+    "with /, when both names are parameters of the "
     "same enclosing function and neither is rebound before the call "
     "(pytest restores this fresh per-test path; it contributes no root)"
 )
@@ -286,6 +287,14 @@ def _pytest_tmp_path_prepend(node, scope):
             isinstance(value.right, ast.Constant) and isinstance(value.right.value, str)
         ):
             return False
+        component = value.right.value
+        # A child name cannot reset the root or traverse a parent on either OS.
+        if (
+            not component
+            or component == ".."
+            or any(character in component for character in "/\\:")
+        ):
+            return False
         value = value.left
     return isinstance(value, ast.Name) and value.id == "tmp_path"
 
@@ -294,7 +303,7 @@ def _sys_path_roots(path, root):
     """Resolve static roots; direct pytest fixture prepends contribute no root.
 
     Only monkeypatch/tmp_path parameters in the same function qualify, without
-    prior rebinding, using tmp_path or str(tmp_path) with literal / joins.
+    prior rebinding, using tmp_path or str(tmp_path) with literal child-name joins.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     aliases = {}
@@ -512,6 +521,26 @@ def test_pytest_tmp_path_prepend_before_a_later_rebinding(tmp_path):
         encoding="utf-8",
     )
     assert _sys_path_roots(path, tmp_path) == set()
+
+
+@pytest.mark.parametrize("component", ["/abs/dir", "..", "a/../..", "", r"a\..\.."])
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_pytest_tmp_path_prepend_refuses_unsafe_components(
+    tmp_path, component, wrapped
+):
+    path = tmp_path / "test_paths.py"
+    expression = "tmp_path / %r" % component
+    if wrapped:
+        expression = "str(%s)" % expression
+    path.write_text(
+        "def test_it(monkeypatch, tmp_path):\n"
+        "    monkeypatch.syspath_prepend(%s)\n" % expression,
+        encoding="utf-8",
+    )
+    with pytest.raises(
+        AssertionError, match=r"test_paths\.py:2: cannot resolve sys.path root"
+    ):
+        _sys_path_roots(path, tmp_path)
 
 
 @pytest.mark.parametrize(

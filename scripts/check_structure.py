@@ -4032,6 +4032,9 @@ def _required_settings():
 
 # The two names ruff reads a configuration from besides pyproject.toml.
 _RUFF_CONFIG_FILES = ("ruff.toml", ".ruff.toml")
+_RUFF_FILE_NOQA = re.compile(
+    r"#\s*ruff:\s*noqa:\s*([A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)\s*"
+)
 
 
 def _ruff_source_files():
@@ -4095,8 +4098,12 @@ def _ruff_source_findings(practices):
                     "move [tool.ruff] there and delete the nested table" % path
                 )
             continue
-        if any(fnmatch.fnmatchcase(path, pattern) for pattern in (declared or {})):
-            continue
+        allowed = {
+            code
+            for pattern, codes in (declared or {}).items()
+            if fnmatch.fnmatchcase(path, pattern) and _is_name_list(codes)
+            for code in codes
+        }
         try:
             for token in tokenize.generate_tokens(io.StringIO(text).readline):
                 if (
@@ -4104,10 +4111,17 @@ def _ruff_source_findings(practices):
                     and not token.line[: token.start[1]].strip()
                     and re.match(r"^\s*#\s*ruff:\s*noqa", token.string)
                 ):
+                    suppression = _RUFF_FILE_NOQA.fullmatch(token.string)
+                    if suppression is not None and all(
+                        code.strip() in allowed
+                        for code in suppression.group(1).split(",")
+                    ):
+                        continue
                     err(
-                        "%s:%d: file-level ruff: noqa silences Ruff; declare the "
-                        "path in config/practices.json rulesets.ruff.per_file_ignores "
-                        "or remove the comment" % (path, token.start[0])
+                        "%s:%d: file-level ruff: noqa requires a comma-separated "
+                        "code list with every code declared for this path in "
+                        "config/practices.json rulesets.ruff.per_file_ignores; "
+                        "correct or remove the comment" % (path, token.start[0])
                     )
         except (tokenize.TokenError, IndentationError):
             err(
@@ -4131,7 +4145,8 @@ def check_M():
     no TOML reader. A per-file ignore with no per_file_ignores declaration is an
     error, a declaration of the wrong type is an error, and so is any
     ruff.toml or .ruff.toml in the tree, a tracked nested pyproject with a
-    tool.ruff table, an undeclared tracked file-level suppression, and an
+    tool.ruff table, a tracked file-level suppression without an explicit list
+    of codes all declared for that path, and an
     `extend` key in [tool.ruff]:
     ruff would read a configuration this check does not judge. Waivable with
     `# practice-ok`, except those last two."""
@@ -7240,19 +7255,32 @@ def _recursions(cmd):
 _RECIPEPREFIX_ASSIGN = re.compile(r"\.RECIPEPREFIX\s*(?:::?|[?+!])?=")
 
 
-def _inline_recipe(body):
-    """True when a rule line's text after its colon (a comment already cut off)
-    holds a `;` outside any `$(...)` or `${...}` reference: make reads what follows
-    it as the first line of the recipe."""
-    depth = 0
-    for ch in body:
-        if ch in "({":
-            depth += 1
-        elif ch in ")}":
-            depth = max(0, depth - 1)
-        elif ch == ";" and not depth:
-            return True
-    return False
+def _rule_stop(body):
+    """Index of the first `;` or `#` that ends a rule line's prerequisites, or
+    None: a `;` opens the inline recipe, a `#` opens a make comment.
+
+    One scan answers both, as make's own does. It skips a `$(...)` or `${...}`
+    reference, counting only that reference's own kind of bracket, and a
+    character behind an odd number of backslashes, which make reads literally.
+    """
+    index, escaped = 0, False
+    while index < len(body):
+        ch = body[index]
+        if ch == "$" and index + 1 < len(body):
+            opening = body[index + 1]
+            index += 2
+            closing = {"(": ")", "{": "}"}.get(opening)
+            depth = 1 if closing else 0
+            while depth and index < len(body):
+                depth += (body[index] == opening) - (body[index] == closing)
+                index += 1
+            escaped = False
+            continue
+        if ch in ";#" and not escaped:
+            return index
+        escaped = ch == "\\" and not escaped
+        index += 1
+    return None
 
 
 def make_target_rules(text, specials=None, unmodelled=None):
@@ -7268,8 +7296,9 @@ def make_target_rules(text, specials=None, unmodelled=None):
     target the records skip. A list passed as unmodelled receives (lineno, kind,
     name) for each construct this reader does not model and a gate must not pass
     in silence: kind "recipeprefix" for a `.RECIPEPREFIX` assignment (which moves
-    where a recipe starts), kind "inline" for an annotated rule whose recipe
-    follows a `;` on the rule line (name is its first target)."""
+    where a recipe starts), kind "inline" for any rule whose recipe
+    follows a `;` on the rule line with non-whitespace text after it (name is
+    its first target). An empty inline recipe contributes no prerequisites."""
     rules, current, define_depth = [], [], 0
     for first, line in _logical_lines(text):
         start = first - 1
@@ -7315,8 +7344,12 @@ def make_target_rules(text, specials=None, unmodelled=None):
             current = []
             continue
         names, rest = _make_words(m.group(1)), m.group(3)
-        hash_at = rest.find("#")
-        body = rest if hash_at < 0 else rest[:hash_at]
+        stop = _rule_stop(rest)
+        inline_at = stop if stop is not None and rest[stop] == ";" else None
+        # After the `;` a hash belongs to the shell recipe, yet a `## ` there is
+        # still read as help so the refusal can name an annotated target.
+        hash_at = rest.find("#", stop) if stop is not None else -1
+        body = rest if stop is None else rest[:stop]
         help_ = None
         if hash_at >= 0:
             hm = re.match(r"##(?:\s+(.*)|\s*$)", rest[hash_at:])
@@ -7329,7 +7362,11 @@ def make_target_rules(text, specials=None, unmodelled=None):
         ):
             current = []
             continue
-        if unmodelled is not None and help_ is not None and _inline_recipe(body):
+        if (
+            inline_at is not None
+            and unmodelled is not None
+            and rest[inline_at + 1 :].strip()
+        ):
             unmodelled.append((start + 1, "inline", names[0]))
         prereqs, unresolved = [], []
         for word in _make_words(body):

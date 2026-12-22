@@ -1,0 +1,6 @@
+- BREAKING: check_W refuses inline Makefile recipes even on unannotated rules.
+  An empty recipe after the `;` stays accepted. Move each inline recipe to a
+  tab-indented line and declare its effect.
+  check_M accepts a file-level `# ruff: noqa: CODE[, CODE...]` only when every
+  code is declared for that path in `rulesets.ruff.per_file_ignores`; bare
+  suppressions and comments outside this comma-separated grammar are refused.

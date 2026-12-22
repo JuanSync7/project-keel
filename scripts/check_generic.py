@@ -3,7 +3,7 @@
 title: Generic-solution advisor
 kind: script
 layer: n/a
-summary: Read-only advisory. Flags "answer keys" - a distinctive literal a test asserts as its expected value AND hardcoded in src/ logic (the overfit-to-the-eval smell). Advisory only; never fails the build. Stdlib only; runs on Python 3.6+.
+summary: Read-only advisory. Flags "answer keys" - a distinctive literal a test asserts as its expected value AND hardcoded in src/ logic (the overfit-to-the-eval smell). Advisory only; never fails the build. Stdlib only; runs on Python 3.10+.
 """
 
 import argparse
@@ -90,17 +90,13 @@ _STR_THRESHOLD_STRICT = 8
 
 
 def _literal(node):
-    """str/int/float value of a literal node, else None. 3.6 (Str/Num) + 3.8 (Constant)."""
-    if isinstance(node, ast.Constant):  # 3.8+
+    """str/int/float value of a literal node, else None."""
+    if isinstance(node, ast.Constant):
         v = node.value
         if isinstance(v, bool):  # bools are not answer keys
             return None
         return v if isinstance(v, (str, int, float)) else None
-    if isinstance(node, ast.Str):  # 3.6
-        return node.s
-    if isinstance(node, ast.Num):  # 3.6
-        return node.n
-    return None  # NameConstant (bool/None) -> not tracked
+    return None
 
 
 def is_distinctive(value, strict):

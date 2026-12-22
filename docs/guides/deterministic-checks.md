@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-16
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -80,7 +80,7 @@ everything and therefore expect the project interpreter.
 |-------|--------|:-----:|-------------|--------------------|
 | Reference and changelog fragments | `scripts/assemble_fragments.py --check` | error | project | Unreleased equals its configured category entries. Dated history stays byte-identical. Every configured reference equals its head, sorted per-table entry files and fixed tail. Assembly retains the output's `updated:` stamp. Malformed, misnamed or duplicate entries and unregistered folders fail. Every mode refuses complete entry line runs already in the newest dated section, naming the files and version. Delete those already released entries before assembling again. Keel configures both sets. Generated projects list none and edit references by hand. |
 | Structure & frontmatter | `scripts/check_structure.py` | error | 3.6-safe | Labels, taxonomy, package boundaries, tool/agent governance, project facts, agent-rules imports, owned-exception & frozen-config boundaries, naked-tensor domain warn, lint/type ruleset parity, template twin parity, Makefile help parity, cross-reference resolution, changelog heading grammar, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environment, ADR number spaces, work naming (checks A–Z), then the project's own checks (`structure.project_checks`) |
-| Interpreter floor | `scripts/check_python_version.py` | error | any | `$(PY)` satisfies `pyproject.toml`'s `requires-python`, said plainly before a newer-syntax check fails with a traceback — runs first in every target whose recipe needs the project interpreter, as a prerequisite or, in `audit-project`, as the recipe line after its usage checks; `tests/integration/test_gate_scope.py` derives which targets need it from the recipes and fails one that does not reach it. `PY` defaults to `.venv/bin/python` when it exists, else `python3` |
+| Interpreter floor | `scripts/check_python_version.py` | error | any | `$(PY)` satisfies `pyproject.toml`'s `requires-python`, said plainly before a newer-syntax check fails with a traceback — runs first in every target whose recipe needs the project interpreter, as a prerequisite or, in `audit-project`, as the recipe line after its usage checks; `tests/integration/test_gate_scope.py` derives which targets need it from the recipes and fails one that does not reach it. `PY` defaults to `.venv/bin/python` when it exists, else `python3`. The test exempts an optional import only when its `ImportError` or `ModuleNotFoundError` handler contains inert fallbacks: `pass`, assignments of names or constants to names, constant or bare returns, or recursively guarded imports with the same fallback grammar and no `else` or `finally`. A handler that raises, exits or calls a function does not excuse the floor |
 | Venv holds the declared packages | `scripts/check_venv.py` | error | >=3.8 | every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows, judged from installed metadata with no network — the first prerequisite of `make check-all`, which is `make verify`'s first goal, so a venv older than `pyproject.toml` fails with the pip command before a gate fails late or a test skips; `tests/unit/scripts/test_check_venv.py` |
 | Corpus integrity | `scripts/jobs/check_corpus.py` | error | ≥3.7 | the fresh build is a valid, acyclic, reproducible graph whose edge kinds are from the closed set (`keyword`, `link`, `citation`, `mention`, `semantic`) **and** the local `wiki/corpus.json` (what agents query) is current when present — absent is a loud pass, stale is an error naming `make site-data` (ADR-K-0008) |
 | OpenAPI drift | `api/rest_fastapi/export_openapi.py --check` | error | FastAPI | Committed `openapi.json` matches the live routes; `make openapi` regenerates it (`[tree]`) |
@@ -90,7 +90,7 @@ everything and therefore expect the project interpreter.
 | Packaged child-environment copy | `scripts/child_env_copy.py --check` | error | ≥3.10 | The copy of the child-environment helper under `packaged_child_env.path` is the six files the writer would write: a file missing, edited, stale against the live helpers or the manifest, or an entry the writer did not write fails it, naming the file. No declared path is a stated pass. Reached from `check-all` via `make check-child-env-copy`; `make child-env-copy` writes it |
 | Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner, and counts apart those on the default owner and those with a real owner (informational; rides `make advise`) |
 | Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. The fix it names is `make restamp-docs` (`scripts/jobs/restamp_docs.py`) |
-| Generic-solution advisor | `scripts/check_generic.py` | report | 3.6-safe | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — never fails the build |
+| Generic-solution advisor | `scripts/check_generic.py` | report | ≥3.10 | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — never fails the build |
 | Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — never fails the build (see [coding-practices](coding-practices.md)) |
 
 Judged errors exit **1 = FAILED** and a clean run exits **0 = OK**.
@@ -287,8 +287,10 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `tool.ruff` table is refused too; `setup.cfg` and `tox.ini` are not Ruff sources.
   Key paths are component tuples from the real TOML parser: a quoted component
   containing a dot remains one component. The line scanner only locates waivers.
-  A tracked Python file with a file-level `# ruff: noqa` comment is refused
-  unless its path matches `rulesets.ruff.per_file_ignores`. The reader uses
+  A tracked Python file may carry a file-level `# ruff: noqa: CODE[, CODE...]`
+  only when every named code is declared for that path in
+  `rulesets.ruff.per_file_ignores`. Bare suppressions and comments outside this
+  comma-separated code grammar are refused. The reader uses
   `tokenize` comment tokens and `^\s*#\s*ruff:\s*noqa` on comment-only lines;
   strings and comments after code do not count.
   Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
@@ -501,10 +503,13 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `override` is what a value on make's command line, or in the environment under
   `make -e`, cannot replace; `?=`, a second definition and a definition inside a
   conditional branch are errors. The reader is not make, so each construct it
-  does not model is an error naming its line: a recipe after `;` on an
-  annotated rule line, any `.RECIPEPREFIX` assignment, and an `include` named
+  does not model is an error naming its line: non-whitespace recipe text after
+  `;` on a rule line, including a shell comment, whether its target is annotated
+  or unannotated, any `.RECIPEPREFIX`
+  assignment, and an `include` named
   through a variable or wildcard (check_P reports the include too), any eval
   call, target-specific assignment, double-colon rule or target with two recipes.
+  An empty or whitespace-only inline recipe is accepted and adds no prerequisites.
   Every pattern rule is refused unless `make_targets.pattern_rule_exempt` maps
   its `makefile:target` to a nonblank `reason` and positive pinned `count`;
   mismatched counts and stale entries are errors. No refused construct is modelled.
@@ -903,8 +908,9 @@ literals named as `ALL_CAPS` constants, and trivial literals, honours a
 `# generic-ok: <reason>` pragma, and **always exits 0** — it draws attention, it
 never gates.
 
-**When to run.** Anytime, especially after making a failing eval/golden/case
-pass; advisory and outside `make verify`.
+**When to run.** Under Python 3.10+, especially after making a failing
+eval/golden/case pass; advisory and outside `make verify`. Literal collection
+uses `ast.Constant`; nonliteral assertion operands contribute no answer keys.
 
 **Run.** `make advise` · `python3 scripts/check_generic.py [--json] [--strict]`
 

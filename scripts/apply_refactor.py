@@ -3,7 +3,7 @@
 title: Apply a gated refactor (refactor doer)
 kind: script
 layer: n/a
-summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
+summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false only after the startup journal check proves no edit remains; an earlier refusal, a lock or journal conflict, incomplete recovery or restoration and RollbackError omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -24,6 +24,7 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator, NamedTuple
@@ -78,6 +79,29 @@ _TEMP_PREFIX = ".refactor-tmp-"
 _ACTIVE_JOURNAL: ContextVar[tuple[Path, dict[str, Any]] | None] = ContextVar(
     "refactor_journal", default=None
 )
+
+
+@dataclass
+class _RefusalState:
+    """Whether this CLI run has proved that no edit and no journal remain.
+
+    False until the startup journal check passes, so a refusal raised before
+    that check never vouches for a tree nobody inspected."""
+
+    settled: bool = False
+
+
+_REFUSAL_STATE: ContextVar[_RefusalState | None] = ContextVar(
+    "refactor_refusal", default=None
+)
+
+
+def _report_tree(*, settled: bool) -> None:
+    """Record what the current CLI invocation, if any, knows about the tree."""
+    state = _REFUSAL_STATE.get()
+    if state is not None:
+        state.settled = settled
+
 
 # One rule: (case-folded parts, or a case-folded name as a 1-tuple; the key as
 # config/project.json spells it; its reason).
@@ -741,6 +765,7 @@ def _restore(path: Path, journal: dict[str, Any], root: str) -> list[str]:
     if failures:
         raise RollbackError(failures) from failures[0][1]
     _remove(path)
+    _report_tree(settled=True)
     return [e["path"] for e in journal["targets"]]
 
 
@@ -819,6 +844,7 @@ def _transact(
         "targets": targets,
     }
     _checkpoint("before_prepared")
+    _report_tree(settled=False)
     _save(path, journal)
     _checkpoint("prepared")
     try:
@@ -905,6 +931,7 @@ def _run(
                     "files": [],
                     "recovered": [],
                 }
+            _report_tree(settled=True)
             dry_spec = load()
             planned = plan_edits(dry_spec, root, allow, policy)
             return {
@@ -916,12 +943,17 @@ def _run(
             }
     # Invalid idle proposals leave no transaction artifacts. A pending journal
     # must be replayed before even reading the next proposal.
-    spec: dict[str, object] | None = None if path.exists() else load()
-    if spec is not None:
+    spec: dict[str, object] | None = None
+    if not path.exists():
+        _report_tree(settled=True)
+        spec = load()
         plan_edits(spec, root, allow, policy)
+    # Another run may hold the lock or leave a journal from here on.
+    _report_tree(settled=False)
     _validate_journal_path(root, path)
     with _locked(path):
         recovered.extend(_recover(path, root))
+        _report_tree(settled=True)
         if spec is None:
             spec = load()
         planned = plan_edits(spec, root, allow, policy)
@@ -965,6 +997,27 @@ def _load_spec(path: str | None) -> dict[str, object]:
 
 def _recovery_context(error: Exception, recovered: Sequence[str]) -> str:
     return str(error) + ("; recovered: " + ", ".join(recovered) if recovered else "")
+
+
+def _refusal_json(error: Exception, recovered: Sequence[str]) -> None:
+    """Emit `applied: false` only when this run found and left no edit.
+
+    A refusal before the startup journal check, a lock or journal conflict, and
+    an interrupted replay or restoration all omit the verdict: an earlier run's
+    edit may still be in the tree. The verdict does not cover a run that starts
+    after that check; the next call meets its lock or its journal.
+    """
+    result: dict[str, object] = {"error": str(error), "recovered": list(recovered)}
+    state = _REFUSAL_STATE.get()
+    if isinstance(error, (JournalConflict, LockBusy)):
+        result.update(
+            journal_conflict=isinstance(error, JournalConflict),
+            lock_busy=isinstance(error, LockBusy),
+        )
+    elif state is not None and state.settled:
+        result["applied"] = False
+    json.dump(result, sys.stdout, indent=2, sort_keys=True)
+    sys.stdout.write("\n")
 
 
 @child_env_errors
@@ -1051,6 +1104,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     recovered: list[str] = []
     result: dict[str, object]
+    report_token = _REFUSAL_STATE.set(_RefusalState())
     try:
         if args.recover or args.discard_journal:
             root = os.path.realpath(args.root)
@@ -1062,6 +1116,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     _remove(path)
                 else:
                     recovered.extend(_recover(path, root))
+                    _report_tree(settled=True)
             result = {
                 "files": [],
                 "recovered": recovered,
@@ -1082,18 +1137,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
     except (JournalConflict, LockBusy) as exc:
         if args.json:
-            json.dump(
-                {
-                    "error": str(exc),
-                    "journal_conflict": isinstance(exc, JournalConflict),
-                    "lock_busy": isinstance(exc, LockBusy),
-                    "recovered": recovered,
-                },
-                sys.stdout,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
+            _refusal_json(exc, recovered)
         return report(
             ExitCode.FAILED,
             "apply_refactor: journal recovery refused",
@@ -1103,13 +1147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except RollbackError as exc:
         if args.json:
-            json.dump(
-                {"error": str(exc), "recovered": recovered},
-                sys.stdout,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
+            _refusal_json(exc, recovered)
         return report(
             ExitCode.FAILED,
             "apply_refactor: RollbackError; per-file restore failed",
@@ -1119,13 +1157,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except config_loader.ConfigError as exc:
         if args.json:
-            json.dump(
-                {"error": str(exc), "recovered": recovered},
-                sys.stdout,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
+            _refusal_json(exc, recovered)
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
             "apply_refactor: the edit policy in config/project.json `agents` "
@@ -1137,19 +1169,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
     except (RefactorError, ValueError, OSError, json.JSONDecodeError) as exc:
         if args.json:
-            json.dump(
-                {"error": str(exc), "recovered": recovered},
-                sys.stdout,
-                indent=2,
-                sort_keys=True,
-            )
-            sys.stdout.write("\n")
+            _refusal_json(exc, recovered)
         return report(
             ExitCode.USAGE,
             "apply_refactor: the edit spec was refused after startup recovery",
             _recovery_context(exc, recovered),
             "correct the spec and run it again",
         )
+
+    finally:
+        _REFUSAL_STATE.reset(report_token)
 
     # Joined once so the type-ignore pragma stays on the expression mypy judges.
     files = ", ".join(result["files"])  # type: ignore[arg-type]

@@ -513,7 +513,7 @@ def _prune_reason(rel, ref, keel, why):
 def _prune_one(project, src, ref, template, heads, answers, rel, kept, gone, failed):
     """Remove *rel* only when its bytes (`is_edited`) and HEAD git mode match
     the template's render at *ref*. Otherwise append to *kept* with its reason.
-    Append to *failed* when removal raises an OSError."""
+    Append to *failed* when reading or removal raises an OSError."""
     full = os.path.join(project, *rel.split("/"))
     if os.path.islink(full) or not os.path.isfile(full):
         kept.append(
@@ -524,8 +524,12 @@ def _prune_one(project, src, ref, template, heads, answers, rel, kept, gone, fai
             )
         )
         return
-    with open(full, "rb") as fh:
-        data = fh.read()
+    try:
+        with open(full, "rb") as fh:
+            data = fh.read()
+    except OSError as e:
+        failed.append("%s: cannot read it: %s" % (rel, e))
+        return
     keel, why = _keel_render(src, template, rel, answers)
     mode_reason = _mode_reason(template, rel, heads.get(rel))
     if keel is None or is_edited(data, keel) or mode_reason:
@@ -581,9 +585,9 @@ def prune(project, src, ref, paths, answers_rel=None):
     takes precedence over a plain sibling. Old exclusions are not evaluated:
     an identical project-made file is removed too. A directory loses each such
     file and the directories they leave empty. Every other file is *kept*,
-    [(path, reason)], and a link is kept and never followed. Listing errors
-    and nonempty parents above them are failures. Raises GuardError when
-    *ref* cannot be resolved or git fails, with nothing removed."""
+    [(path, reason)], and a link is kept and never followed. Reading errors,
+    listing errors and nonempty parents above them are failures. Raises
+    GuardError when *ref* cannot be resolved or git fails, with nothing removed."""
     gone, kept, failed = [], [], []
     present = []
     for rel in paths:

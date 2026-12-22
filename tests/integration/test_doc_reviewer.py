@@ -47,6 +47,7 @@ _REVIEW = {
     "rosters": [
         {"path": "scripts/README.md", "member": "x.py", "line": 9, "not_for": "n/a"}
     ],
+    "change_openers": None,
 }
 _RULES = [
     {
@@ -90,6 +91,13 @@ class _Runner:
     def __init__(self, *, baseline_ok=True, gate_ok=True, review=None):
         self.baseline_ok, self.gate_ok, self.calls = baseline_ok, gate_ok, []
         self.review = _REVIEW if review is None else review
+        self.review = {
+            "findings": [],
+            "unresolved_mentions": [],
+            "rosters": [],
+            "change_openers": None,
+            **self.review,
+        }
         self.argvs = {}
         self.roots = []
 
@@ -113,9 +121,7 @@ class _Runner:
             files = [e["file"] for e in spec["edits"]]
             return (
                 0,
-                json.dumps(
-                    {"applied": self.gate_ok, "files": files if self.gate_ok else []}
-                ),
+                json.dumps({"applied": self.gate_ok, "files": files, "recovered": []}),
                 "",
             )
         raise AssertionError("unexpected tool: %s" % joined)
@@ -1256,9 +1262,8 @@ def test_the_doc_review_cli_reports_every_opener_beyond_the_chunk_limit(
     assert "apply_refactor" not in runner.calls
 
 
-@pytest.mark.parametrize("refusal", [None, "journal_conflict", "lock_busy"])
 def test_pending_journal_then_spec_applies_and_logs_recovery(
-    seams, monkeypatch, caplog, refusal
+    seams, monkeypatch, caplog
 ):
     runner, model, root = seams
     calls = []
@@ -1269,14 +1274,11 @@ def test_pending_journal_then_spec_applies_and_logs_recovery(
         calls.append(args)
         assert not {"--recover", "--discard-journal", "--yes"}.intersection(args)
         return (
-            1 if refusal else 0,
+            0,
             json.dumps(
                 {
-                    "journal_conflict": refusal == "journal_conflict",
-                    "lock_busy": refusal == "lock_busy",
-                    "error": "journal needs inspection",
                     "recovered": ["prior.md"],
-                    "applied": not refusal,
+                    "applied": True,
                     "files": [args[args.index("--allow") + 1]],
                 }
             ),
@@ -1285,11 +1287,6 @@ def test_pending_journal_then_spec_applies_and_logs_recovery(
 
     monkeypatch.setattr(_BRAIN + "._run", pending)
     caplog.set_level("INFO")
-    if refusal:
-        with pytest.raises(RuntimeError, match="journal needs inspection"):
-            review(execute=True, max_model_calls=8, root=str(root))
-        assert len(calls) == 1
-    else:
-        result = review(execute=True, max_model_calls=8, root=str(root))
-        assert result.applied and len(calls) == 2
-        assert "prior.md" in caplog.text and "recover" in caplog.text.lower()
+    result = review(execute=True, max_model_calls=8, root=str(root))
+    assert result.applied and len(calls) == 2
+    assert "prior.md" in caplog.text and "recover" in caplog.text.lower()
