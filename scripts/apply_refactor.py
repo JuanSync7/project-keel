@@ -996,11 +996,12 @@ def _recovery_context(error: Exception, recovered: Sequence[str]) -> str:
 
 
 def _refusal_json(error: Exception, recovered: Sequence[str]) -> None:
-    """Emit `applied: false` only when this run proved that no edit remains.
+    """Emit `applied: false` only when this run found and left no edit.
 
     A refusal before the startup journal check, a lock or journal conflict, and
     an interrupted replay or restoration all omit the verdict: an earlier run's
-    edit may still be in the tree.
+    edit may still be in the tree. The verdict does not cover a run that starts
+    after that check; the next call meets its lock or its journal.
     """
     result: dict[str, object] = {"error": str(error), "recovered": list(recovered)}
     state = _REFUSAL_STATE.get()
