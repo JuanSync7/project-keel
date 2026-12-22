@@ -1036,8 +1036,8 @@ It is keyed **by layer/concern, never one global `language`**:
   default `none`; `wait_seconds`, default 900; `adapters`, each of kind `none`
   or `argv` with a `submit` argv, an `env`, an `inside_env` list and its two
   reserved statuses). `load_launcher_config` refuses an unknown key, a missing
-  one and a malformed value, and both scripts stop with exit 2 before reading
-  anything else.
+  one and a malformed value, and both scripts stop with exit 14 (`CONFIG`) before
+  reading anything else.
 - `adr` — the two ADR number spaces (§19): `project_dir` (the project's own
   ADRs, `docs/adr`), `template_dir` (the ADRs the template ships,
   `docs/adr/keel`; it must differ from `project_dir`), `template_prefix` (the

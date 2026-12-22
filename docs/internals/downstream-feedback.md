@@ -1201,7 +1201,7 @@ so.
 | 94 | The suite's commits share one moment | decision | low | accepted |
 | 95 | The run date across a daylight-saving change is not tested | missing-check | low | |
 | 96 | A gate longer than `evidence.run_date.max_age_days` refuses | defect | low | |
-| 97 | A Ctrl-C run replaces a long record | defect | low | |
+| 97 | A Ctrl-C run replaces a long record | defect | low | closed on 2026-12-22: startup preserves only measured durations over `launcher.long_after_seconds`, as accepted ADR-K-0020 item 12 requires. Ctrl-C, negative child returncodes, timeout status 124 and shell signal statuses 128 or above record their own outcome and whole seconds unless the prior measured duration is over that threshold and longer than the partial run; then restoration keeps it only while this launch owns the placeholder. A killed launcher leaves a long measurement or an `incomplete` entry without a duration. Advancing-clock regressions cover short-to-long, long-to-short, killed-after-short, short-to-short and missing-record sequences, the next launch decision and repeated runs; isolated integration tests cover SIGINT, SIGTERM, SIGKILL and timeout. |
 | 98 | CONVENTIONS §2 says `scripts/` has two importable modules | doc-drift | low | closed in CMP-5.S4: the note names no count and cites `derived_features`, which reads the set from the import graph |
 | 99 | K-0020's recorded limits: a reserved farm status, last writer wins, queue time in the seconds | decision | low | |
 | 100 | K-0018, K-0019 and K-0020 are proposed | decision | low | closed: accepted after CMP-5.S4 |
@@ -1215,7 +1215,7 @@ so.
 | 108 | The documentation-quality system, phases 4 to 8 | feature | unknown | `docs/internals/documentation-quality.md` not read |
 | 109 | Whether a release tag is on the remote | decision | unknown | not checked over the network |
 | 110 | `scripts/audit_project.py` exits 1 when it judged zero files, the code it uses for a finding, not `ExitCode.NOTHING_JUDGED` | defect | low | closed on 2026-12-22: an empty walk returns `ExitCode.NOTHING_JUDGED` (13) with its own no-files message and remedy |
-| 111 | The launcher does not refuse a configured farm status equal to an `ExitCode` member, so a farm's "not allocated" could read as a script's own code | missing-check | low | `scripts/launch.py` refuses only its reserved statuses; `tests/unit/scripts/test_exit_codes.py` holds 13 alone apart from the configured ones |
+| 111 | The launcher does not refuse a configured farm status equal to an `ExitCode` member, so a farm's "not allocated" could read as a script's own code | missing-check | low | closed on 2026-12-22: `load_launcher_config` refuses either farm status equal to any `ExitCode` member through CONFIG (14), naming the key, value and member. Shipped defaults 251 and 252 do not collide. Unit and CLI regressions cover both keys and every enum member, including inactive adapters. |
 | 112 | The exit gate passes a `passthrough` over a function whose returns mix the script's own literals with a tool's status | missing-check | low | done on 2026-12-22: `scripts/exit_code_table.py` follows every local return, conditional and plain assignment; a script-chosen status on any path is refused at the passthrough file and line. The app runner reports its own fallback statuses as members. |
 
 Contradictions the audit found, each settled here or listed above:

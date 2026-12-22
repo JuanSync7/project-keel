@@ -210,11 +210,22 @@ The shipped adapter is `none`, so on a shared host a long script runs here at
 the lower priority until a project names a farm. `--dry-run` prints the line and
 runs nothing. Exit 12 (`NO_CAPACITY`) means the farm did not start the command
 in time and this host was busy, so nothing ran; it is not the gate's verdict.
-The launcher records each run's seconds, and `make long-scripts` proposes the
-scripts that took longer than `launcher.long_after_seconds` and are not yet
+The launcher records each run's whole seconds, including partial runs.
+`make long-scripts` proposes the scripts that took longer than `launcher.long_after_seconds` and are not yet
 listed (`CONVENTIONS.md` §7, "Where a long script runs").
 A command that cannot start restores the
 entry its incomplete placeholder replaced and reports the startup error number.
+Ctrl-C, negative child returncodes, timeout status 124 and shell signal statuses
+128 or above record their own outcome and duration, except when the previous
+measured duration is over `launcher.long_after_seconds` and longer than the
+partial run. In that case the previous entry is restored while this launch
+owns the placeholder, because a partial run only bounds the full duration
+from below.
+Startup preserves only a measured duration over `launcher.long_after_seconds`,
+so a killed launcher leaves that long measurement or an `incomplete` entry
+with no duration. A prior short success therefore reads unknown after a kill.
+A farm status equal to an `ExitCode` member is a CONFIG (14) refusal naming
+the key, value and member.
 
 ## Slice work vertically
 

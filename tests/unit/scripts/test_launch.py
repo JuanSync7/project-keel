@@ -2,7 +2,7 @@
 title: Unit — launch (where a long script runs, decided from what is true now)
 kind: tests
 layer: n/a
-summary: The launcher's decision core with injected facts, plus duration writes and bounded lock contention in private scratch; no network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, an attempt that measured nothing keeps a measured record over the threshold, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings. Oversized integer load thresholds are named refusals; ordinary loads, boolean refusals, non-finite floats and range refusals retain their behavior.
+summary: The launcher's decision core with injected facts, plus duration writes and bounded lock contention in private scratch; no network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. Either farm status equal to any ExitCode member is refused with its key, value and member named. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, startup and no-capacity keep only a measured duration over the threshold; partial runs record their own seconds unless a previous duration is over the threshold and longer, advancing-clock sequences check the next launch decision, a killed launcher leaves a long measurement or an incomplete placeholder, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings. Oversized integer load thresholds are named refusals; ordinary loads, boolean refusals, non-finite floats and range refusals retain their behavior.
 """
 
 import ast
@@ -367,7 +367,9 @@ def test_script_key_drops_assignments_and_absolute_paths():
     assert key(["A=1"], _ROOT_DIR) == "A=1"
 
 
-@pytest.mark.parametrize("current", [None, _record("succeeded", 1)])
+@pytest.mark.parametrize(
+    "current", [None, _record("succeeded", 1), _record("succeeded", 900)]
+)
 def test_placeholder_uses_only_the_record_read_under_lock(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -392,7 +394,15 @@ def test_placeholder_uses_only_the_record_read_under_lock(
     monkeypatch.setattr(launch, "_save", replace_before_lock)
 
     def run(*args: Any, **kwargs: Any) -> SimpleNamespace:
-        assert json.loads(path.read_text())["probe"]["outcome"] == "incomplete"
+        pending = json.loads(path.read_text())["probe"]
+        assert pending.pop("launch_id")
+        expected = (
+            current
+            if current
+            and current["seconds"] > manifest["launcher"]["long_after_seconds"]
+            else _record("incomplete", None, status=None)
+        )
+        assert pending == expected
         return SimpleNamespace(returncode=0)
 
     assert (
@@ -1191,3 +1201,129 @@ def test_unstartable_command_restores_its_record(
     )
     assert Path(path).read_bytes() == before
     assert "could not be started" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("field", ["not_allocated_status", "farm_error_status"])
+@pytest.mark.parametrize("member", list(launch.ExitCode))
+def test_farm_status_refuses_every_script_exit_code(
+    field: str, member: launch.ExitCode
+) -> None:
+    manifest = _manifest()
+    adapter = _argv_adapter(_cfg())
+    manifest["launcher"]["farm"]["adapters"][adapter][field] = int(member)
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    message = str(refused.value)
+    assert "launcher.farm.adapters.%s.%s" % (adapter, field) in message
+    assert str(int(member)) in message
+    assert "ExitCode.%s" % member.name in message
+
+
+@pytest.mark.parametrize(
+    "ending", ["keyboard", -2, -9, -15, 124, 128, 130, 137, 143, 255]
+)
+@pytest.mark.parametrize(
+    ("previous_seconds", "partial_seconds"),
+    [
+        (5, 3600),
+        (3600, 3),
+        (5, None),
+        (5, 3),
+        (None, 3),
+        (3600, 3601),
+        (3600, 3600),
+        (3600, None),
+        (_cfg().long_after_seconds, 3),
+        (_cfg().long_after_seconds + 1, 3),
+    ],
+)
+def test_partial_run_records_its_bound_unless_a_longer_long_record_exists(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ending: str | int,
+    previous_seconds: int | None,
+    partial_seconds: int | None,
+) -> None:
+    manifest = _manifest()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(launch.git_tree, "is_ignored", lambda *args: True)
+    path = str(tmp_path / manifest["launcher"]["durations_file"])
+    cfg = launch.load_launcher_config(manifest)
+    now = 100.25
+    duration = previous_seconds
+    mode: str | int = 0
+
+    class LauncherKilled(BaseException):
+        """Stop the injected runner without returning to the launch recorder."""
+
+    def runner(*args: Any, **kwargs: Any) -> SimpleNamespace:
+        nonlocal now
+        now += duration if duration is not None else 3
+        if duration is None:
+            raise LauncherKilled
+        if mode == "keyboard":
+            raise KeyboardInterrupt
+        return SimpleNamespace(returncode=mode)
+
+    def run() -> Any:
+        return launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=runner,
+            clock=lambda: now,
+            nicer=lambda n: None,
+        )
+
+    previous = None
+    if previous_seconds is not None:
+        assert run() == 0
+        previous = _record("succeeded", previous_seconds)
+        assert launch._durations(path)["probe"] == previous
+    duration, mode = partial_seconds, ending
+    capsys.readouterr()
+    if partial_seconds is None:
+        with pytest.raises(LauncherKilled):
+            run()
+        pending = launch._durations(path)["probe"].copy()
+        assert pending.pop("launch_id")
+        expected = (
+            previous
+            if previous_seconds is not None
+            and previous_seconds > cfg.long_after_seconds
+            else _record("incomplete", None, status=None)
+        )
+        assert pending == expected
+    else:
+        status = 130 if ending == "keyboard" else int(launch.passthrough(ending))
+        outcome = "interrupted" if status == 130 else "failed"
+        expected = _record(outcome, partial_seconds, status=status)
+        preserved = (
+            previous_seconds is not None
+            and previous_seconds > cfg.long_after_seconds
+            and previous_seconds > partial_seconds
+        )
+        if preserved:
+            expected = previous
+        for _ in range(2):
+            assert run() == status
+            assert launch._durations(path)["probe"] == expected
+            if ending == "keyboard":
+                message = capsys.readouterr().err
+                assert (
+                    "preserved longer record"
+                    if preserved
+                    else "recorded as interrupted"
+                ) in message
+    assert expected is not None
+    length = (
+        "long-recorded"
+        if expected["seconds"] is not None
+        and expected["seconds"] > cfg.long_after_seconds
+        else "unknown"
+    )
+    assert launch.script_length("probe", cfg, launch._durations(path))[0] == length
+    capsys.readouterr()
+    assert launch.main(["--root", str(tmp_path), "--dry-run", "--", "probe"]) == 0
+    assert 'script "probe" ' + length in capsys.readouterr().err

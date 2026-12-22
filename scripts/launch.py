@@ -3,7 +3,7 @@
 title: launch — decide where a long script runs, and say why in one line
 kind: script
 layer: n/a
-summary: The one place that decides where a long script runs, and the one that runs it, called as `launch.py [--root DIR] [--dry-run] -- <command>...`. It works out three facts from what is true now and fails closed toward the least shared harm. The host kind is `own` only when this host's lower-cased name matches an fnmatch pattern in the git-ignored file config/project.json `launcher.own_hosts_file` names; an absent, unreadable, malformed, empty or unmatched file means `shared`, and a set `inside_env` variable of the active farm adapter means `in-farm-job`. The script length comes from the launch key, argv with variable assignments and absolute paths removed: `long-listed` when `launcher.long_scripts` lists it, `long-recorded` when its last recorded run in `launcher.durations_file` took more than `launcher.long_after_seconds`, `short` only when its last run succeeded within that, and `unknown` otherwise, which counts as long. The farm is the `launcher.farm.adapters` entry `launcher.farm.adapter` names, behind the Farm interface: kind `none` (NoFarm) is no farm and is never asked to submit, and kind `argv` (ArgvFarm) submits through a config argv with the config env it renders. A farm job, an own host or a short script runs here; a long or unknown script on a shared host runs here limited (os.nice of `launcher.limited.niceness`, nothing else) when it is `launcher.local_only` or there is no farm, and goes to the farm otherwise. The command starts with `build_child_env` (scripts/child_env.py), given the model adapter `launcher.credentials` names for the launch key and, for a farm submission only, the adapter's rendered env; a launch whose environment would hold a credential name that key's `launcher.credentials` entry does not list is refused before anything runs. After a farm submission the status passes through, the command re-runs here limited when the farm did not allocate and the host is spare (max(load1, load5) per cpu at most `launcher.spare.max_load_per_cpu`; an unknown load is not spare), stops with ExitCode.NO_CAPACITY and runs nothing when it is not, and ends with exit 2 when the farm refused. Every decision is one stderr line naming the decision and its three reasons, never a host name or an absolute path; a fallback adds a second. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a config block that load_launcher_config rejects is CONFIG. It refuses with exit 2 a state path reached through a symlink (scripts/git_tree.py `through_symlink`), a state path git would list, and a git that ran and failed. `--dry-run` prints the decision and runs and writes nothing. A refusal it builds from configured text, a value, a list member, a key name or a state path, and a credential variable's name, shows it through scripts/config_loader.py `shown`, `quoted` and `listed`, so text holding an `@` reads `<hidden: it holds an @>` and a harmless member beside it still shows. A run writes the durations file whole: an `incomplete` entry before the command starts, then the outcome, the whole seconds, the status and where it ran, one canonical-JSON entry per launch key, written to a temporary file in the same directory and moved over the old one; an interrupt is recorded as `interrupted` with status 130, a submission the farm refused or whose submit program is absent restores the entry it replaced, and a farm that did not start the command on a host with no spare compute records `no-capacity`. Neither `incomplete` nor `no-capacity` replaces an entry whose measured duration is over `launcher.long_after_seconds` (`unmeasured_record`): no run was measured, so that one stays the last, and a full farm or a killed launch never hides a long script from long_scripts.py. Stdlib-only and 3.6-safe, because its shebang runs it under the host python3. It is defence in depth for shared compute, not a scheduler: it neither queues, retries nor caps CPU or memory (docs/adr/keel/K-0020-shared-compute-launcher.md). load_launcher_config checks the load threshold range before math.isfinite, so an integer too large for float conversion is a named CONFIG refusal.
+summary: The one place that decides where a long script runs, and the one that runs it, called as `launch.py [--root DIR] [--dry-run] -- <command>...`. It works out three facts from what is true now and fails closed toward the least shared harm. The host kind is `own` only when this host's lower-cased name matches an fnmatch pattern in the git-ignored file config/project.json `launcher.own_hosts_file` names; an absent, unreadable, malformed, empty or unmatched file means `shared`, and a set `inside_env` variable of the active farm adapter means `in-farm-job`. The script length comes from the launch key, argv with variable assignments and absolute paths removed: `long-listed` when `launcher.long_scripts` lists it, `long-recorded` when its last recorded run in `launcher.durations_file` took more than `launcher.long_after_seconds`, `short` only when its last run succeeded within that, and `unknown` otherwise, which counts as long. The farm is the `launcher.farm.adapters` entry `launcher.farm.adapter` names, behind the Farm interface: kind `none` (NoFarm) is no farm and is never asked to submit, and kind `argv` (ArgvFarm) submits through a config argv with the config env it renders. A farm job, an own host or a short script runs here; a long or unknown script on a shared host runs here limited (os.nice of `launcher.limited.niceness`, nothing else) when it is `launcher.local_only` or there is no farm, and goes to the farm otherwise. The command starts with `build_child_env` (scripts/child_env.py), given the model adapter `launcher.credentials` names for the launch key and, for a farm submission only, the adapter's rendered env; a launch whose environment would hold a credential name that key's `launcher.credentials` entry does not list is refused before anything runs. After a farm submission the status passes through, the command re-runs here limited when the farm did not allocate and the host is spare (max(load1, load5) per cpu at most `launcher.spare.max_load_per_cpu`; an unknown load is not spare), stops with ExitCode.NO_CAPACITY and runs nothing when it is not, and ends with exit 2 when the farm refused. Every decision is one stderr line naming the decision and its three reasons, never a host name or an absolute path; a fallback adds a second. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a config block that load_launcher_config rejects is CONFIG. Either farm status equal to an ExitCode member is a CONFIG refusal naming its key, value and member. It refuses with exit 2 a state path reached through a symlink (scripts/git_tree.py `through_symlink`), a state path git would list, and a git that ran and failed. `--dry-run` prints the decision and runs and writes nothing. A refusal it builds from configured text, a value, a list member, a key name or a state path, and a credential variable's name, shows it through scripts/config_loader.py `shown`, `quoted` and `listed`, so text holding an `@` reads `<hidden: it holds an @>` and a harmless member beside it still shows. A run writes the durations file whole as canonical JSON, with one entry per launch key and atomic replacement. Before startup it writes an incomplete entry with a unique launch_id and no duration, unless the previous measured duration is over launcher.long_after_seconds. After a run it records the outcome, whole seconds, status and location. Ctrl-C records interrupted; a negative child returncode, timeout status 124 and shell signal statuses 128 or above use run_outcome. These partial runs restore the previous entry only when its measured duration is over launcher.long_after_seconds and longer than the partial run, and only while this launch owns the placeholder. A killed launcher leaves the prior duration over the threshold or an incomplete entry with no duration. A refused submission or an unstartable command also restores the previous entry. A farm that did not start the command on a host with no spare compute records no-capacity, preserving an earlier measured duration over launcher.long_after_seconds so long_scripts.py still sees it. Stdlib-only and 3.6-safe, because its shebang runs it under the host python3. It is defence in depth for shared compute, not a scheduler: it neither queues, retries nor caps CPU or memory (docs/adr/keel/K-0020-shared-compute-launcher.md). load_launcher_config checks the load threshold range before math.isfinite, so an integer too large for float conversion is a named CONFIG refusal.
 Each duration update holds an exclusive flock across the read and atomic
 replacement, using a persistent lock in `.launch/` named by the resolved record
 path digest. The lock gets the state-path ignore and symlink checks, requires no
@@ -419,6 +419,14 @@ def _templated(value, path):
 
 
 def _status(value, path):
+    if type(value) is int:
+        for member in ExitCode:
+            if value == member:
+                _refuse_key(
+                    path,
+                    "is %d, which already means ExitCode.%s" % (value, member.name),
+                    "choose a status outside ExitCode and the reserved shell statuses",
+                )
     _int(value, path, _STATUS_MIN, _STATUS_MAX)
     if value in _STATUS_TAKEN:
         _refuse_key(
@@ -1248,7 +1256,7 @@ def _stopped(problem, key, submitting, adapter):
         )
     return report(
         ExitCode.INTERRUPTED,
-        "launch: interrupted while the command ran, recorded as interrupted",
+        "launch: interrupted while the command ran, %s" % detail,
         on,
         "run it again",
     )
@@ -1421,24 +1429,55 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
                 hooks,
             )
     if problem is not None and problem[0] == "interrupted":
-        _keep(
+        recorded = _keep_partial(
             path,
             key,
-            _record("interrupted", seconds, int(ExitCode.INTERRUPTED), where),
+            replaced,
             lock_path,
+            cfg,
+            _record("interrupted", seconds, int(ExitCode.INTERRUPTED), where),
         )
-        return _stopped(problem, key, submitting, farm.name)
+        return _stopped(("interrupted", recorded), key, submitting, farm.name)
     if problem is not None:
         if problem[0] == "absent":
             _restore(path, key, replaced, lock_path)
         return _stopped(problem, key, submitting, farm.name)
     outcome, status = run_outcome(returncode)
-    _keep(path, key, _record(outcome, seconds, status, where), lock_path)
+    # timeout(1) uses 124; shells encode signal deaths as 128 + signal. Their
+    # elapsed times only bound the run's full duration from below.
+    if returncode < 0 or status == 124 or status >= 128:
+        _keep_partial(
+            path,
+            key,
+            replaced,
+            lock_path,
+            cfg,
+            _record(outcome, seconds, status, where),
+        )
+    else:
+        _keep(path, key, _record(outcome, seconds, status, where), lock_path)
     return passthrough(returncode)
 
 
+def _keep_partial(path, key, replaced, lock_path, cfg, record):
+    """Record a partial run's whole seconds unless the prior measured duration
+    is over the long threshold and longer: a partial run only bounds the full
+    duration from below. Restore that entry only while this launch owns the
+    placeholder, and return what the recording path chose for the report."""
+    previous_seconds = recorded_seconds(replaced[0])
+    if (
+        previous_seconds is not None
+        and previous_seconds > cfg.long_after_seconds
+        and previous_seconds > record["seconds"]
+    ):
+        _restore(path, key, replaced, lock_path)
+        return "preserved longer record (%d s)" % previous_seconds
+    _keep(path, key, record, lock_path)
+    return "recorded as %s (%d s)" % (record["outcome"], record["seconds"])
+
+
 def _restore(path, key, replaced, lock_path):
-    """Restore an unstarted run's entry only while its placeholder remains."""
+    """Restore an unfinished run's entry only while its placeholder remains."""
     previous, placeholder = replaced
     _keep(
         path,
