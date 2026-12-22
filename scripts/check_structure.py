@@ -19,8 +19,9 @@ Checks:
      declared name, and a declared project-checks dir holds at least one
      module
   C. Each src/ directory containing *.py is a package: __init__.py whose
-     __all__ is one literal list or tuple of strings, each name bound and
-     listed once, judged from the syntax tree by standard_checks.judge_init
+     __all__ is one literal list or tuple of strings, each name listed once and
+     either bound in the file or the name of a sibling module or package,
+     judged from the syntax tree by standard_checks.judge_init
      (the same function scripts/standard_checks.py runs on any repository).
      Assign __all__ once at module level (plain or annotated, with a value).
      Any other occurrence at any depth is an ERR; check_E refuses that
@@ -71,7 +72,7 @@ Checks:
      family is selected, every mypy flag is enforced, no 'deferred' family is
      selected, no ruff per-file-ignore or per-module mypy relaxation is
      undeclared (config/practices.json rulesets; CONVENTIONS section 15).
-     A child-environment refusal WARNs that tracked Ruff sources are unverified
+     A child-environment refusal ERRs: tracked Ruff sources are unverified
   N. Template twin parity (ERR): every `*.jinja` twin is declared in
      config/project.json template.twins and matches its declared kind — a parity
      twin carries no stale non-templated line, a divergence twin still diverges,
@@ -4032,9 +4033,19 @@ def _required_settings():
 
 # The two names ruff reads a configuration from besides pyproject.toml.
 _RUFF_CONFIG_FILES = ("ruff.toml", ".ruff.toml")
-_RUFF_FILE_NOQA = re.compile(
-    r"#\s*ruff:\s*noqa:\s*([A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)\s*"
+# Measured with the installed Ruff on stdin: prefixes are lowercase, whitespace
+# may precede the colon, and only `noqa` is case-insensitive. Python also calls
+# the separators U+001C to U+001F whitespace and Ruff does not, so `\s` would
+# read a directive where Ruff reads none and stop before the real one.
+_RUFF_SPACE = r"[^\S\x1c-\x1f]"
+_RUFF_FILE_DIRECTIVE = re.compile(
+    r"#_*(?:ruff|flake8)_*:_*(?i:noqa)".replace("_", _RUFF_SPACE)
 )
+_RUFF_FILE_NOQA = re.compile(
+    _RUFF_FILE_DIRECTIVE.pattern
+    + r"_*:_*([A-Z]+[0-9]+(?:_*,_*[A-Z]+[0-9]+)*)_*(?:#.*)?".replace("_", _RUFF_SPACE)
+)
+_RUFF_SUFFIX_START = re.compile(r"[:#]|" + _RUFF_SPACE)
 
 
 def _ruff_source_files():
@@ -4048,7 +4059,7 @@ def _ruff_source_files():
         return sorted(git_tree.tracked(ROOT, paths))
     except child_env.ChildEnvError as exc:
         # Environment refusal cannot establish a verdict on tracked sources.
-        warn(
+        err(
             "check_M: tracked Ruff sources unverified -- %s; correct the child "
             "environment or its allowlist, then rerun" % exc
         )
@@ -4109,9 +4120,17 @@ def _ruff_source_findings(practices):
                 if (
                     token.type == tokenize.COMMENT
                     and not token.line[: token.start[1]].strip()
-                    and re.match(r"^\s*#\s*ruff:\s*noqa", token.string)
                 ):
-                    suppression = _RUFF_FILE_NOQA.fullmatch(token.string)
+                    directive = _RUFF_FILE_DIRECTIVE.search(token.string)
+                    if directive is None:
+                        continue
+                    # Ruff's first candidate decides, even when its suffix is invalid.
+                    suffix = token.string[directive.end() :]
+                    if suffix and _RUFF_SUFFIX_START.match(suffix) is None:
+                        continue
+                    suppression = _RUFF_FILE_NOQA.fullmatch(
+                        token.string[directive.start() :]
+                    )
                     if suppression is not None and all(
                         code.strip() in allowed
                         for code in suppression.group(1).split(",")
@@ -7003,6 +7022,8 @@ _POLICY_KEYS = (
 _POLICY_OPTIONAL_KEYS = (
     "gate_timeout_seconds",
     "gate_stop_grace_seconds",
+    "effect_proof_timeout_seconds",
+    "effect_proof_timeouts",
     "pattern_rule_exempt",
 )
 # make's own control variables and the guard: a gate run that let a caller set
@@ -7835,6 +7856,8 @@ def _closed_make_errors(makefiles, exemptions=None):
             if rule is None:
                 continue
             names, colon, body = rule.groups()
+            stop = _rule_stop(body)
+            body = body if stop is None else body[:stop]
             if colon == "::":
                 errors_.append(
                     "%s:%d: cannot judge double-colon rule `%s` -- use one explicit rule"
@@ -8563,6 +8586,15 @@ def _effect_findings(makefiles, policy):
         for key in sorted(policy["effect_proof_skip"])
         if key not in index
     )
+    if "effect_proof_timeouts" in policy:
+        for key in sorted(policy["effect_proof_timeouts"]):
+            if labels_of.get(key) == ("local",):
+                continue
+            errs.append(
+                "config/project.json: make_targets.effect_proof_timeouts names `%s`, "
+                "which is not a [local] target -- drop the stale entry or fix the label"
+                % _shown(key)
+            )
     markers = {m for m in pytest_selections(makefiles).values() if m}
     errs.extend(
         "config/project.json: stale: make_targets.empty_test_selections.%s names "

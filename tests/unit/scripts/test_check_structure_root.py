@@ -2,7 +2,7 @@
 title: Unit — check_structure judges a root it is given
 kind: tests
 layer: n/a
-summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. A valid cache declaration also passes before git init. A refused child environment warns that cache/excluded-tree git state and tracked Ruff sources are unverified, prints no credential, preserves path-shape errors and leaves unverified trees visible. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
+summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. A valid cache declaration also passes before git init. A refused child environment warns that cache/excluded-tree git state is unverified and errors on unverified tracked Ruff sources, prints no credential, preserves path-shape errors and leaves unverified trees visible. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
 """
 
 import json
@@ -98,7 +98,7 @@ def test_a_tree_without_git_accepts_a_valid_cache_path(tmp_path):
     assert cs.run_checks(str(root)) == []
 
 
-def test_child_environment_refusal_warns_without_omitting_trees(tmp_path, monkeypatch):
+def test_child_environment_refusal_errors_without_omitting_trees(tmp_path, monkeypatch):
     root = _tree(
         tmp_path,
         {
@@ -114,15 +114,18 @@ def test_child_environment_refusal_warns_without_omitting_trees(tmp_path, monkey
     proxy = "http://user:sentinel-password@proxy.invalid:9"
     monkeypatch.setenv("HTTPS_PROXY", proxy)
     findings = cs.run_checks(str(root))
-    assert [f for f in findings if f[1] == "error"] == []
-    for check, label in (("H", "tests.cache_dir"), ("M", "Ruff")):
-        warnings = [
-            m for letter, tier, m in findings if letter == check and tier == "warning"
+    assert [letter for letter, tier, _message in findings if tier == "error"] == ["M"]
+    for check, level, label in (
+        ("H", "warning", "tests.cache_dir"),
+        ("M", "error", "Ruff"),
+    ):
+        messages = [
+            m for letter, tier, m in findings if letter == check and tier == level
         ]
-        assert len(warnings) == 1, warnings
-        assert label in warnings[0]
-        assert "unverified" in warnings[0]
-        assert "HTTPS_PROXY" in warnings[0]
+        assert len(messages) == 1, messages
+        assert label in messages[0]
+        assert "unverified" in messages[0]
+        assert "HTTPS_PROXY" in messages[0]
     assert "structure.excluded_trees" in next(
         message for letter, _tier, message in findings if letter == "H"
     )

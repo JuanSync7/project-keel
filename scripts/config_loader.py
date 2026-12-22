@@ -419,6 +419,17 @@ def _gate_grace(value: Any) -> bool:
     return bool(1 <= value <= _GATE_GRACE_MAX)
 
 
+def _seconds_by_target(value: Any) -> bool:
+    # Empty means every target uses the default; bool seconds are a typo.
+    return all(
+        isinstance(name, str)
+        and bool(name.strip())
+        and type(seconds) is int
+        and 1 <= seconds <= _MOST_SECONDS
+        for name, seconds in value.items()
+    )
+
+
 def _null_or_at_least_one(value: Any) -> bool:
     return value is None or bool(value >= 1)
 
@@ -1657,6 +1668,29 @@ KEYS = tuple(
                 "object",
                 {},
                 "pattern rules excused from effect judgement: makefile:target maps to a nonblank reason and positive pinned count; stale counts are refused",
+            ),
+            _row(
+                ("make_targets", "effect_proof_timeout_seconds"),
+                "int",
+                1800,
+                "the seconds the effect proof lets a [local] target run when "
+                "effect_proof_timeouts does not name it",
+                accepts=(
+                    _at_least_one_second,
+                    "a value >= 1 and <= %s" % _MOST_SECONDS_TEXT,
+                ),
+            ),
+            _row(
+                ("make_targets", "effect_proof_timeouts"),
+                "object",
+                {},
+                "each [local] target's own effect proof bound in seconds; "
+                "empty uses effect_proof_timeout_seconds for every target",
+                accepts=(
+                    _seconds_by_target,
+                    "each entry a nonblank target name mapped to integer seconds "
+                    "from 1 to %s" % _MOST_SECONDS_TEXT,
+                ),
             ),
             # 4 h: a full `make verify` took 3 h 12 min (11 520 s) on the
             # slowest host keel runs on (2026-10); 4 h leaves a quarter more,

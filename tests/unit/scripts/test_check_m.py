@@ -762,9 +762,7 @@ def test_other_nested_metadata_is_not_a_ruff_source(bare_repo, name, text):
     assert cs.errors == []
 
 
-@pytest.mark.parametrize(
-    "comment", ["# ruff: noqa", "  #ruff:  noqa: B904", "# ruff: noqaAnything"]
-)
+@pytest.mark.parametrize("comment", ["# ruff: noqa", "  #ruff:  noqa: B904"])
 def test_file_level_noqa_is_refused(bare_repo, comment):
     _declare(bare_repo)
     (bare_repo / "module.py").write_text(comment + "\n", encoding="utf-8")
@@ -774,7 +772,14 @@ def test_file_level_noqa_is_refused(bare_repo, comment):
 
 
 @pytest.mark.parametrize(
-    "text", ['text = """\n# ruff: noqa\n"""\n', "x = 1  # ruff: noqa\n"]
+    "text",
+    [
+        'text = """\n# ruff: noqa\n"""\n',
+        "x = 1  # ruff: noqa\n",
+        "# ruff: noqaAnything\n",
+        "# RUFF: noqa\n",
+        "# Flake8: noqa\n",
+    ],
 )
 def test_noqa_text_and_inline_comments_are_not_file_level(bare_repo, text):
     _declare(bare_repo)
@@ -801,7 +806,6 @@ def test_file_level_noqa_path_must_match_declared_carve_out(bare_repo):
         "# ruff: noqa: I001",
         "# ruff: noqa: B904, I001",
         "# ruff: noqa:",
-        "# ruff: noqaAnything",
         "# ruff: noqa: B904,",
         "# ruff: noqa: B904 garbage",
         "# ruff: noqa: B904; I001",
