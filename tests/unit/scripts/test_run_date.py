@@ -10,6 +10,7 @@ import datetime
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -182,6 +183,39 @@ def test_a_commit_made_on_the_run_date_is_dated_now():
     now = _moment(_CLOCK, 14, 0, 5, 123456)
     dates = run_date.git_dates({_NAME: _CLOCK.isoformat()}, _policy(), lambda: now)
     _dated(dates, "2031-03-01 14:00:05")
+
+
+@pytest.mark.skipif(
+    not hasattr(time, "tzset"), reason="requires a local timezone override"
+)
+@pytest.mark.parametrize(
+    "now, moment_offset, clock_offset",
+    [
+        (datetime.datetime(2025, 3, 30, 4), "+0100", "+0200"),
+        (datetime.datetime(2025, 10, 26, 4), "+0200", "+0100"),
+    ],
+    ids=["daylight-saving-start", "daylight-saving-end"],
+)
+def test_a_commit_uses_the_run_dates_offset_across_dst(
+    monkeypatch, now, moment_offset, clock_offset
+):
+    yesterday = now.date() - _DAY
+    try:
+        with monkeypatch.context() as local:
+            # POSIX rules make both transitions independent of installed tzdata.
+            local.setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
+            time.tzset()
+            assert (
+                time.strftime("%z", time.localtime(time.mktime(now.timetuple())))
+                == clock_offset
+            )
+            dates = run_date.git_dates(
+                {_NAME: yesterday.isoformat()}, _policy(), lambda: now
+            )
+            expected = yesterday.isoformat() + " 23:59:59 " + moment_offset
+            assert dates == dict.fromkeys(_GIT_DATES, expected)
+    finally:
+        time.tzset()
 
 
 def test_outside_a_run_a_commit_keeps_git_s_own_clock():

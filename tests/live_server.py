@@ -1,6 +1,6 @@
 """
 title: Live-server harness — the REST app as a real process on a loopback socket, and an MCP server over its real stdio
-summary: Starts the REST transport under uvicorn as its own process group on a loopback port the OS picks, waits on a readiness probe within config/project.json `e2e.server.ready_timeout_s`, drives it over HTTP with the stdlib and no proxy, and kills the whole group in a `finally` - after a startup that never became ready and after a scenario that raised too - and, while the server lives, on a SIGTERM or SIGHUP to the runner before re-raising it, since neither unwinds to that `finally`. It walks the routes an app serves in a child (`rest_routes`, and `app_routes` for an app `e2e.apps` declares, read by `load_apps_config`, through the walker of its `kind`, the one function that names a web framework), as the installed FastAPI flattens them, marking the documentation routes FastAPI itself added, for the end-to-end gate. Also runs one JSON-RPC exchange with an MCP server over its stdio within `e2e.list_timeout_s`. Every value comes from the `e2e` block, read by key and refused by its dotted name when missing or mistyped; the port alone comes from the OS. Every child starts through scripts/child_env.py build_child_env. It writes nothing into the tree: the server's log goes to an anonymous temporary file.
+summary: Starts the REST transport under uvicorn as its own process group on a loopback port the OS picks, waits on a readiness probe within config/project.json `e2e.server.ready_timeout_s`, drives it over HTTP with the stdlib and no proxy, and kills the whole group in a `finally` - after a startup that never became ready and after a scenario that raised too - and, while the server lives, on a SIGTERM or SIGHUP to the runner before re-raising it, since neither unwinds to that `finally`. On POSIX the child watches a pipe whose only write end stays in the harness process, so runner death before or after watcher startup stops the server even when its launching thread has ended; other children inherit no write end. A stdlib-only launcher preserves python -m uvicorn module search and import state. It walks the routes an app serves in a child (`rest_routes`, and `app_routes` for an app `e2e.apps` declares, read by `load_apps_config`, through the walker of its `kind`, the one function that names a web framework), as the installed FastAPI flattens them, marking the documentation routes FastAPI itself added, for the end-to-end gate. Also runs one JSON-RPC exchange with an MCP server over its stdio within `e2e.list_timeout_s`. Every value comes from the `e2e` block, read by key and refused by its dotted name when missing or mistyped; the port alone comes from the OS. Every child starts through scripts/child_env.py build_child_env. It writes nothing into the tree: the server's log goes to an anonymous temporary file.
 """
 
 import ipaddress
@@ -291,6 +291,26 @@ _UNWINDLESS = tuple(
 )
 
 
+# Stdin source avoids importing this harness in the server. These modules are already
+# present under `python -m`; the watcher imports signal only after EOF, when
+# the server must end, so app imports see the normal module search and cache.
+_SERVER_LAUNCHER = """
+import _thread, os, runpy, sys
+fd = int(sys.argv.pop(1))
+os.set_inheritable(fd, False)
+def watch_parent():
+    try:
+        os.read(fd, 1)
+    finally:
+        os.close(fd)
+        import signal
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+_thread.start_new_thread(watch_parent, ())
+sys.path[0] = os.getcwd()
+runpy._run_module_as_main("uvicorn")
+"""
+
+
 @contextmanager
 def _stopped_on_termination(proc, stop_timeout_s):
     """While inside, a signal in _UNWINDLESS stops *proc*'s group first, then
@@ -400,8 +420,7 @@ def live_server(
     base_url = "http://%s:%d" % (_url_host(host), port)
     cmd = [
         sys.executable,
-        "-m",
-        "uvicorn",
+        "-",
         app,
         "--app-dir",
         str(rest_dir_path),
@@ -410,24 +429,41 @@ def live_server(
         "--port",
         str(port),
     ]
-    with tempfile.TemporaryFile() as log:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(root),
-            env=build_child_env(root=str(root)),
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+    # Only this process holds the write end. Every server receives just its
+    # own read end, so a second server cannot keep an orphaned first one alive.
+    with tempfile.TemporaryFile() as launcher, tempfile.TemporaryFile() as log:
+        # Python 3.14 imports linecache for -c, but neither a module nor
+        # stdin source does; stdin preserves the app's initial import cache.
+        launcher.write(_SERVER_LAUNCHER.encode("utf-8"))
+        launcher.seek(0)
+        parent_read, parent_write = os.pipe()
         try:
-            with _stopped_on_termination(proc, config["stop_timeout_s"]):
-                if on_start is not None:
-                    on_start({"pid": proc.pid, "port": port})
-                _wait_ready(proc, log, base_url + probe_path, config, ready_timeout_s)
-                yield _Handle(base_url, proc.pid, port, config["request_timeout_s"])
+            try:
+                proc = subprocess.Popen(
+                    cmd[:2] + [str(parent_read)] + cmd[2:],
+                    cwd=str(root),
+                    env=build_child_env(root=str(root)),
+                    stdin=launcher,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                    close_fds=True,
+                    pass_fds=(parent_read,),
+                )
+            finally:
+                os.close(parent_read)
+            try:
+                with _stopped_on_termination(proc, config["stop_timeout_s"]):
+                    if on_start is not None:
+                        on_start({"pid": proc.pid, "port": port})
+                    _wait_ready(
+                        proc, log, base_url + probe_path, config, ready_timeout_s
+                    )
+                    yield _Handle(base_url, proc.pid, port, config["request_timeout_s"])
+            finally:
+                _stop_group(proc, config["stop_timeout_s"])
         finally:
-            _stop_group(proc, config["stop_timeout_s"])
+            os.close(parent_write)
 
 
 def _load_app(rest_dir_path, app):

@@ -751,7 +751,7 @@ _INVENTORY = {
     ),
     "scripts/corpus_level.py": (
         (
-            ("sorted_tree", "os.walk(root)"),
+            ("sorted_tree", "os.walk(root, onerror=refuse)"),
             ("walk_markdown", "os.walk(root)"),
         ),
         "reader",
@@ -795,7 +795,7 @@ _INVENTORY = {
         "python_files walks the repository the caller names with --root, which has no config/project.json to declare an excluded tree in, and skips a dot or cache folder; a keel checkout is judged through check_structure.walk by check_C",
     ),
     "scripts/traceability.py": (
-        (("_files_under", "os.walk(top)"),),
+        (("_files_under", "os.walk(top, onerror=unreadable)"),),
         "reader",
         "_files_under asks left_out_trees once and skips what it names",
     ),

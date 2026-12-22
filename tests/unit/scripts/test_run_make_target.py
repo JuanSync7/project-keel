@@ -91,11 +91,51 @@ def real_probe(monkeypatch):
 @pytest.fixture
 def proj(tmp_path):
     (tmp_path / "config").mkdir()
+    manifest = rmt.config_loader.read(str(_ROOT))
     (tmp_path / "config" / "project.json").write_text(
-        json.dumps({"make_targets": _POLICY}), encoding="utf-8"
+        json.dumps({"make_targets": _POLICY, "child_env": manifest["child_env"]}),
+        encoding="utf-8",
     )
     (tmp_path / "Makefile").write_text(_MAKEFILE, encoding="utf-8")
     return tmp_path
+
+
+def test_admission_uses_the_requested_projects_environment_policy(proj):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["names"] = "invalid"
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    result = rmt.run_target("check", cwd=str(proj), runner=_never, snapshot=_never)
+    assert "child_env.names" in result["refused"]
+
+
+def test_gate_values_use_the_requested_projects_credential_patterns(proj):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["credential_value_patterns"] = {
+        "project-value": "^project-only$"
+    }
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    result = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["PY=project-only"],
+        runner=_never,
+        snapshot=_never,
+    )
+    assert "project-value" in result["refused"]
+
+
+def test_program_lookup_uses_the_requested_projects_path(proj, monkeypatch):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["names"].remove("PATH")
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    monkeypatch.setattr(rmt.shutil, "which", lambda value, path: path)
+    assert rmt._resolve_program("python", str(proj)) == ""
 
 
 @pytest.mark.parametrize(
@@ -158,7 +198,8 @@ def test_a_read_only_target_runs_with_the_loop_variable_last(proj):
 def test_the_gate_runner_variable_comes_from_config(proj):
     policy = dict(_POLICY, unattended_vars=["CI", "LOOP"], gate_runner_var="LOOP")
     (proj / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
     )
     runner = _fake(0)
     rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {}))
@@ -399,6 +440,41 @@ def test_a_gate_variable_in_the_parent_environment_is_forwarded_on_the_command_l
     runner = _fake(0)
     rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {}))
     assert runner.calls[0][0] == ["make", "check", "PY=/opt/py/bin/python3", "RALPH=1"]
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"e2e": {"mcp_env": []}},
+        {"evidence": {"run_date": {"env": []}}},
+        {"launcher": {"farm": {"adapters": {"test": {"inside_env": {}}}}}},
+    ],
+)
+def test_forwarding_does_not_read_unrelated_environment_declarations(
+    proj, monkeypatch, block
+):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest.update(block)
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    monkeypatch.setenv("PY", ".venv/bin/python")
+    runner = _fake(0)
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {})
+    )
+    assert result["ok"]
+    assert "PY=.venv/bin/python" in runner.calls[0][0]
+
+
+def test_an_exported_empty_gate_variable_is_forwarded(proj, monkeypatch):
+    monkeypatch.setenv("PY", "")
+    runner = _fake(0)
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {})
+    )
+    assert result["ok"]
+    assert "PY=" in runner.calls[0][0]
 
 
 def test_an_explicit_gate_variable_wins_over_the_environment(proj, monkeypatch):
@@ -983,7 +1059,8 @@ def test_a_run_that_leaks_nothing_names_no_leak(proj):
 def _with_limits(proj, **limits):
     policy = dict(_POLICY, **limits)
     (proj / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
     )
 
 
@@ -1943,7 +2020,8 @@ def test_without_proc_a_reaped_makes_session_is_said_to_be_unlisted(tree):
         _cleanup(pids)
     got = json.loads(out)
     res = got["res"]
-    assert got["sent"] == [], got
+    # Signal 0 only asks whether the group exists, so it stops nothing.
+    assert [s for s in got["sent"] if s[1] != 0] == [], got
     assert res["reaped"] is True and res["ok"] is False and res["leaked"] == [], res
     assert "could not be listed" in res["output"], res["output"]
     assert "may still run" in res["output"], res["output"]
@@ -2055,7 +2133,8 @@ def test_a_policy_refusal_passed_on_hides_configured_text_holding_an_at(tmp_path
     (tmp_path / "config").mkdir()
     policy = dict(_POLICY, gate_vars=["PY", "https://u:tok-SENTINEL@h.invalid"])
     (tmp_path / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps({"make_targets": policy}),
+        encoding="utf-8",
     )
     _, got, why = rmt._policy(str(tmp_path))
     assert got is None and why is not None
@@ -2207,7 +2286,8 @@ def test_a_refused_interpreter_exits_with_config_from_main(
 def test_a_non_interpreter_variable_is_not_probed(proj, real_probe):
     policy = dict(_POLICY, gate_vars=["PY", "TOOL"])
     (proj / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
     )
     runner = _fake(0)
     res = rmt.run_target(
@@ -2298,9 +2378,10 @@ def supervised_probe(monkeypatch, real_probe):
         finally:
             events.append("released")
 
-    def start(child, cmd, cwd, stdin, stderr):
+    def start(child, cmd, cwd, stdin, stderr, root=None):
         assert child is session
         assert cmd == ["/candidate", *rmt._PROBE_ARGS]
+        assert root == cwd
         events.append("start")
         return SimpleNamespace(stdout=object())
 
