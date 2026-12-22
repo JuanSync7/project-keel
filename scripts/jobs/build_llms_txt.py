@@ -133,7 +133,7 @@ def main(argv=None) -> int:
         os.makedirs(os.path.dirname(path), exist_ok=True)
 
     index = sc.llms_index(args.base_url)
-    full = sc.llms_full()
+    full = sc.llms_full(args.base_url)
     for path, text in zip(outputs, (index, full), strict=True):
         write_if_changed(path, text.encode("utf-8"))
     rel = os.path.relpath(out_dir, args.root)

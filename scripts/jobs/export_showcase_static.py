@@ -88,7 +88,7 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--base-url",
         default="",
-        help="site base for llms.txt links (e.g. /my-project); default: relative",
+        help="site base for wiki and llms.txt links (e.g. /my-project); default: site root",
     )
     args = ap.parse_args(argv)
     args.root = os.path.abspath(args.root)
@@ -248,7 +248,7 @@ def main(argv=None) -> int:
             if detail is None:
                 continue
             payload = to_jsonable(detail)
-            payload["markdown"] = sc.markdown(nid)  # renderable body, baked in
+            payload["markdown"] = sc.markdown(nid, base_url=args.base_url)
             nodes[nid] = payload
         write_json(os.path.join(api, "wiki", "nodes.json"), nodes)
 
@@ -257,7 +257,7 @@ def main(argv=None) -> int:
         # The corpus-graph link must point at the snapshot file, not the live route.
         for name, text in (
             ("llms.txt", sc.llms_index(args.base_url, tree_url="/api/wiki/tree.json")),
-            ("llms-full.txt", sc.llms_full()),
+            ("llms-full.txt", sc.llms_full(args.base_url)),
         ):
             p = destinations[os.path.join(out, name)]
             write_if_changed(p, text)

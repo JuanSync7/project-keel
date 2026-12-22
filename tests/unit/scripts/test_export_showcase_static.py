@@ -119,7 +119,7 @@ def test_link_target_shape_refused_before_export_write(tmp_path, capsys, job, ta
     } == before
 
 
-def _doc(doc_id, body, visibility=None):
+def _doc(doc_id: str, body: str, visibility: str | None = None) -> str:
     head = "---\ntitle: %s\nkind: doc\nsummary: About %s.\nid: %s\nowner: alice\n" % (
         doc_id,
         doc_id,
@@ -130,7 +130,7 @@ def _doc(doc_id, body, visibility=None):
     return head + "---\n# %s\n\n## Zebra part\n\n%s\n" % (doc_id, body)
 
 
-def _project(root, served=None):
+def _project(root: Path, served: list[str] | None = None) -> list[str]:
     """A scratch project with an internal doc and a confidential README whose
     body is the codeword, its corpus built; returns the confidential node ids."""
     config = {} if served is None else {"corpus": {"served_visibilities": served}}
@@ -152,6 +152,35 @@ def _project(root, served=None):
     hidden = sorted(n["node_id"] for n in nodes if n["visibility"] == "confidential")
     assert hidden, "the scratch corpus must hold a confidential node"
     return hidden
+
+
+def test_export_routes_relative_document_links_and_keeps_unserved_targets(
+    tmp_path: Path,
+) -> None:
+    from backend.showcase import load_showcase
+
+    _project(tmp_path)
+    body = "[peer](peer.md#part) [secret](secret/README.md) `[code](peer.md)`"
+    (tmp_path / "docs/open.md").write_text(_doc("open", body), encoding="utf-8")
+    (tmp_path / "docs/peer.md").write_text(_doc("peer", "target"), encoding="utf-8")
+    (tmp_path / "wiki/corpus.json").write_text(
+        json.dumps(bc.build_corpus(str(tmp_path))), encoding="utf-8"
+    )
+    args = ["--root", str(tmp_path), "--out-dir", "site", "--base-url", "/project"]
+    assert export.main(args) == ExitCode.OK
+    output = tmp_path / "site/api/wiki/nodes.json"
+    first = output.read_bytes()
+    markdown = json.loads(first)["open"]["markdown"]
+    assert "[peer](/project/wiki?id=peer#part)" in markdown
+    assert "[secret](secret/README.md)" in markdown
+    assert "`[code](peer.md)`" in markdown
+    sc = load_showcase(str(tmp_path), served_visibilities={"public", "internal"})
+    assert markdown == sc.markdown("open", base_url="/project")
+    assert "[peer](/project/wiki?id=peer#part)" in (
+        tmp_path / "site/llms-full.txt"
+    ).read_text("utf-8")
+    assert export.main(args) == ExitCode.OK
+    assert output.read_bytes() == first
 
 
 def _written(out):

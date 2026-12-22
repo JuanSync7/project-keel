@@ -778,6 +778,11 @@ the routes (the `api/` rules). `--check` exits 1 if the committed file is stale.
 **When to run.** Whenever routes/schemas change; in CI. Regenerate with the same
 script (no `--check`).
 
+Write mode publishes through `scripts/atomic_write.py` with an exclusive sibling
+temporary file and atomic replacement.
+A failed publication leaves the previous contract whole.
+An identical render leaves the output untouched.
+
 **Run.** `python api/rest_fastapi/export_openapi.py [--check]` · `make check-openapi`
 When FastAPI is absent, `--check` returns FAILED (exit 1) and names the extra
 to install if the manifest enables REST, or NOTHING_JUDGED (exit 13) if it does

@@ -183,7 +183,8 @@ def test_llms_files_open_with_the_project_title(rest_server):
         status, headers, body = rest_server.request("GET", path)
         assert status == 200, path
         content_type = {k.lower(): v for k, v in headers.items()}["content-type"]
-        assert content_type.startswith("text/markdown"), (path, content_type)
+        expected = "text/plain" if path == "/llms.txt" else "text/markdown"
+        assert content_type == expected + "; charset=utf-8", (path, content_type)
         text = body.decode("utf-8")
         assert text.startswith("# " + title), (path, text[:80])
         assert len(text.splitlines()) > 1, path

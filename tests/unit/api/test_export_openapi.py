@@ -173,3 +173,49 @@ def test_write_mode_still_fails_when_deps_are_absent(monkeypatch, tmp_path, exc)
     nothing and reporting success would be the same defect one target over."""
     monkeypatch.setattr(eo, "_spec", _raise(exc))
     assert eo.main(["--out", str(tmp_path / "openapi.json")]) != 0
+
+
+def test_publication_is_atomic_and_a_fixed_point(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts import atomic_write
+
+    target = tmp_path / "openapi.json"
+    target.write_text("previous contract\n", encoding="utf-8")
+    monkeypatch.setattr(eo, "_spec", lambda: {"paths": {}})
+    replace = atomic_write.os.replace
+    seen: list[str] = []
+
+    def publish(source: str, destination: str) -> None:
+        assert target.read_text("utf-8") == "previous contract\n"
+        assert Path(source).read_text("utf-8") == '{\n  "paths": {}\n}\n'
+        seen.append(destination)
+        replace(source, destination)
+
+    monkeypatch.setattr(atomic_write.os, "replace", publish)
+    args = ["--out", str(target)]
+    assert eo.main(args) == ExitCode.OK
+    assert seen == [str(target)]
+    first = target.stat()
+    assert eo.main(args) == ExitCode.OK
+    assert target.stat().st_ino == first.st_ino
+    assert target.stat().st_mtime_ns == first.st_mtime_ns
+
+
+def test_failed_publication_preserves_the_previous_contract(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts import atomic_write
+
+    target = tmp_path / "openapi.json"
+    target.write_bytes(b"previous contract\n")
+    monkeypatch.setattr(eo, "_spec", lambda: {"paths": {}})
+
+    def cannot_flush(fd: int) -> None:
+        raise OSError("cannot flush output")
+
+    monkeypatch.setattr(atomic_write.os, "fsync", cannot_flush)
+    with pytest.raises(OSError, match="cannot flush output"):
+        eo.main(["--out", str(target)])
+    assert target.read_bytes() == b"previous contract\n"
+    assert list(tmp_path.iterdir()) == [target]

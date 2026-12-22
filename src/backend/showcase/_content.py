@@ -2,13 +2,14 @@
 title: Showcase markdown extraction
 layer: backend
 public_api: no
-summary: Pure helpers that pull a node's renderable markdown body out of source text.
+summary: Pure helpers that extract renderable Markdown and rewrite link destinations outside code through the caller's served-document resolver.
 """
 
 from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Callable
 
 _HEADING = re.compile(r"^(#{1,6})\s")
 # Import layers keep the checker above the domain; agreement tests hold this
@@ -90,8 +91,18 @@ HTML_BLOCK_TYPE_6_TAGS = (
 )
 
 
-def _fence_scan(text: str) -> tuple[list[str], int]:
-    """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener."""
+def _fence_scan(
+    text: str,
+    *,
+    for_links: bool = False,
+    blocks: list[tuple[int, int]] | None = None,
+) -> tuple[list[str], int]:
+    """Return (lines, 1-based EOF opener or 0), blanking fences and HTML 1-7.
+
+    Section mode also blanks inline comments within one cmark-gfm paragraph.
+    Link mode blanks indented code and leaves inline constructs to one scan
+    where the first complete opener wins.
+    """
 
     def leading(line: str) -> int:
         """The number of leading spaces in a tab-expanded line."""
@@ -281,6 +292,10 @@ def _fence_scan(text: str) -> tuple[list[str], int]:
             line = line[width:]
             paragraph = False
 
+        if for_links and not paragraph and leading(line) >= 4:
+            boundaries.append(len(out))
+            out.append("")
+            continue
         html = html_end(line, interrupt=paragraph)
         if html:
             boundaries.append(len(out))
@@ -316,6 +331,17 @@ def _fence_scan(text: str) -> tuple[list[str], int]:
     # An inline comment must close within its paragraph: block and container
     # boundaries end that scope, while lazy continuation lines stay inside it.
     boundaries.append(len(out))
+    if blocks is not None:
+        offsets = [0]
+        for raw in text.split("\n"):
+            offsets.append(offsets[-1] + len(raw) + 1)
+        blocks.extend(
+            (offsets[start], min(len(text), offsets[end] - 1))
+            for start, end in zip(boundaries, boundaries[1:], strict=False)
+            if start < end
+        )
+    if for_links:
+        return out, opened
     prose = []
     for index, start in enumerate(boundaries[:-1]):
         end = boundaries[index + 1]
@@ -340,6 +366,251 @@ def strip_frontmatter(text: str) -> str:
         if lines[i].strip() == "---":
             return "\n".join(lines[i + 1 :])
     return text  # unterminated block -> treat the whole thing as body
+
+
+def _inline_ranges(prose: str, start: int, end: int) -> list[tuple[int, int]]:
+    """Return one inline scope per block, or per GFM table cell."""
+    lines = prose[start:end].split("\n")
+    # GFM splits on unescaped pipes before parsing inline code, even when a
+    # pipe is inside a code span. Ordinary paragraph pipes do not split scope.
+    cells = re.compile(r"(?<!\\)(?:\\\\)*\|")
+    container = r"^(?: {0,3}>[ \t]?| {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)*[ \t]*"
+    table = False
+    offset = start
+    ranges = []
+    for index, line in enumerate(lines):
+        if index + 1 < len(lines):
+            header = re.sub(container, "", line)
+            separator = re.sub(container, "", lines[index + 1])
+            columns = separator.strip().strip("|").split("|")
+            if (
+                cells.search(header)
+                and len(columns) == len(cells.split(header.strip().strip("|")))
+                and all(re.fullmatch(r"\s*:?-+:?\s*", col) for col in columns)
+            ):
+                if offset > start:
+                    ranges.append((start, offset - 1))
+                table = True
+        if table:
+            cell_start = offset
+            for pipe in cells.finditer(line):
+                ranges.append((cell_start, offset + pipe.end() - 1))
+                cell_start = offset + pipe.end()
+            ranges.append((cell_start, offset + len(line)))
+        offset += len(line) + 1
+    return ranges if table else [(start, end)]
+
+
+# cmark-gfm refuses a destination nested deeper than this; without the limit a
+# run of unclosed openers is rescanned to the end of its block from each one.
+_MAX_DESTINATION_PARENS = 32
+
+
+def _link_destination(
+    text: str, start: int, *, limit: int | None = None
+) -> tuple[int, int, int] | None:
+    """Return destination offsets and the offset after its enclosing angle."""
+    angle = text[start : start + 1] == "<"
+    start += int(angle)
+    end, depth = start, 0
+    limit = len(text) if limit is None else limit
+    while end < limit:
+        char = text[end]
+        if char == "\\" and end + 1 < limit:
+            end += 2
+            continue
+        if angle:
+            if char in "<>\n":
+                break
+        elif char.isspace() or (char == ")" and not depth):
+            break
+        elif char == "(":
+            depth += 1
+            if depth > _MAX_DESTINATION_PARENS:
+                return None
+        elif char == ")":
+            depth -= 1
+        end += 1
+    if end == start or depth or (angle and text[end : end + 1] != ">"):
+        return None
+    return start, end, end + int(angle)
+
+
+def _inline_prose(text: str) -> str:
+    """Blank complete code, comments, autolinks and tags in opener order."""
+    tag = re.compile(
+        r"(?:</[A-Za-z][A-Za-z0-9-]*[ \t\n\f\r]*>|<[A-Za-z][A-Za-z0-9-]*"
+        r"(?:[ \t\n\f\r]+[A-Za-z_:][A-Za-z0-9_.:-]*"
+        r"(?:[ \t\n\f\r]*=[ \t\n\f\r]*(?:[^ \t\n\f\r\"'=<>`]+|\"[^\"]*\"|'[^']*'))?)*"
+        r"[ \t\n\f\r]*/?>)"
+    )
+    autolink = re.compile(
+        r"<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\x00-\x20]*|"
+        r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+        r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)>"
+    )
+    # Index runs independently of HTML: an earlier code opener can consume a
+    # backtick that would otherwise belong to an attribute or comment.
+    runs = list(re.finditer(r"`+", text))
+    following: dict[int, int] = {}
+    code_ends: dict[int, int] = {}
+    for run in reversed(runs):
+        length = run.end() - run.start()
+        code_ends[run.start()] = following.get(length, 0)
+        following[length] = run.end()
+    chars = list(text)
+    pos = 0
+    while pos < len(text):
+        end = 0
+        if text[pos] == "\\":
+            pos += 2
+            continue
+        if text[pos] == "`":
+            end = code_ends.get(pos, 0)
+            if not end:
+                while pos < len(text) and text[pos] == "`":
+                    pos += 1
+                continue
+        elif text.startswith("<!--", pos):
+            close = text.find("-->", pos + 4)
+            if close >= 0:
+                end = close + 3
+        elif text[pos] == "<":
+            match = autolink.match(text, pos) or tag.match(text, pos)
+            if match:
+                end = match.end()
+        if end:
+            for index in range(pos, end):
+                if chars[index] != "\n":
+                    chars[index] = " "
+            pos = end
+        else:
+            pos += 1
+    return "".join(chars)
+
+
+def _inline_destinations(
+    body: str, prose: str, start: int, end: int
+) -> list[tuple[int, int]]:
+    """Return destinations of links whose full syntax stays in one block."""
+    labels: list[int] = []
+    targets = []
+    whitespace = re.compile(r"[ \t\n]*")
+    closing = re.compile(
+        r"""(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\])*\)))?\s*\)"""
+    )
+    pos = start
+    while pos < end:
+        char = prose[pos]
+        if char == "\\":
+            pos += 2
+            continue
+        if char == "[":
+            labels.append(pos)
+        elif char == "]" and labels:
+            label = labels.pop()
+            if prose[pos + 1 : pos + 2] == "(" and prose[label - 1 : label] != "!":
+                space = whitespace.match(body, pos + 2, end)
+                assert space is not None
+                parsed = _link_destination(body, space.end(), limit=end)
+                if parsed is not None:
+                    left, right, after = parsed
+                    close = closing.match(body, after, end)
+                    if close:
+                        targets.append((left, right))
+                        # A parsed inner link invalidates all enclosing labels.
+                        labels.clear()
+                        pos = close.end()
+                        continue
+        pos += 1
+    return targets
+
+
+def _reference_definitions(
+    body: str, prose: str, blocks: list[tuple[int, int]]
+) -> list[tuple[int, int, int]]:
+    """Return (destination, start, end) for definitions at block starts."""
+    prefix = r"(?: {0,3}>[ \t]?| {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)* {0,3}"
+    definition = re.compile(
+        r"(?P<prefix>" + prefix + r")\[(?!\^)(?P<label>(?:\\.|[^\[\]\\\n])+)\]:[ \t]*"
+    )
+    title = r"""(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\))"""
+    targets = []
+    for start, end in blocks:
+        text = prose[start:end]
+        authored = body[start:end]
+        pos = 0
+        while match := definition.match(text, pos):
+            original = definition.match(authored, pos)
+            if (
+                original is None
+                or original.end() != match.end()
+                or not match["label"].strip()
+            ):
+                break
+            target = match.end()
+            if authored[target : target + 1] == "\n":
+                continuation = re.match(prefix + r"[ \t]*", authored[target + 1 :])
+                assert continuation is not None
+                if continuation.group().count(">") != match["prefix"].count(">"):
+                    break
+                target += 1 + continuation.end()
+            parsed = _link_destination(authored, target)
+            if parsed is None:
+                break
+            _, _, after = parsed
+            line_end = authored.find("\n", after)
+            if line_end < 0:
+                line_end = len(authored)
+            if not re.fullmatch(
+                r"(?:[ \t]+" + title + r")?[ \t]*", authored[after:line_end]
+            ):
+                break
+            targets.append((start + target, start + pos, start + line_end))
+            pos = line_end + 1
+    return targets
+
+
+def rewrite_links(body: str, destination: Callable[[str], str]) -> str:
+    """Rewrite Markdown link destinations outside code, preserving other bytes.
+
+    Inline links and reference definitions share destination syntax. Inline
+    images keep their source paths. The caller decides which targets it can serve.
+    """
+    blocks: list[tuple[int, int]] = []
+    visible, _ = _fence_scan(body, for_links=True, blocks=blocks)
+    prose = "\n".join(
+        line.ljust(len(raw))
+        for raw, line in zip(body.split("\n"), visible, strict=True)
+    )
+    references = _reference_definitions(body, prose, blocks)
+    # Definitions are block syntax: their labels and titles are never parsed
+    # as inline links or paired with backticks in the following paragraph.
+    for _, start, end in references:
+        prose = prose[:start] + re.sub(r"[^\n]", " ", prose[start:end]) + prose[end:]
+    targets = []
+    for target_start, _, _ in references:
+        parsed = _link_destination(body, target_start)
+        if parsed is not None:
+            targets.append(parsed[:2])
+    for block_start, block_end in blocks:
+        for start, end in _inline_ranges(prose, block_start, block_end):
+            inline = _inline_prose(prose[start:end])
+            targets.extend(
+                (start + left, start + right)
+                for left, right in _inline_destinations(
+                    body[start:end], inline, 0, end - start
+                )
+            )
+    edits = []
+    for start, end in targets:
+        target = body[start:end]
+        rewritten = destination(target)
+        if rewritten != target:
+            edits.append((start, end, rewritten))
+    for start, end, rewritten in sorted(edits, reverse=True):
+        body = body[:start] + rewritten + body[end:]
+    return body
 
 
 def section_slice(body: str, lineno: int | None) -> str:
@@ -395,6 +666,7 @@ def symbol_docstring(text: str, name: str) -> str:
 
 __all__ = [
     "strip_frontmatter",
+    "rewrite_links",
     "section_slice",
     "module_docstring",
     "symbol_docstring",

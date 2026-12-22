@@ -125,7 +125,7 @@ def build_showcase_router(root: str) -> APIRouter:
     # -- agent front door (llms.txt convention), served at the site root -----
     @router.get("/llms.txt")
     def llms_txt():
-        return Response(current().llms_index(), media_type=_MD)
+        return Response(current().llms_index(), media_type="text/plain; charset=utf-8")
 
     @router.get("/llms-full.txt")
     def llms_full_txt():

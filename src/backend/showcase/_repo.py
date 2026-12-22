@@ -10,11 +10,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import posixpath
+import re
 import threading
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
+from urllib.parse import unquote
 
 from scripts import config_loader, corpus_level
 
@@ -137,6 +140,11 @@ class Showcase:
         self._root = root
         self._served = frozenset(served_visibilities)
         self._by_id = {n["node_id"]: n for n in self._corpus.get("nodes", [])}
+        self._docs_by_path = {
+            n["path"]: n
+            for n in self._by_id.values()
+            if n.get("kind") == "doc" and isinstance(n.get("path"), str)
+        }
         # path -> (key, level stated now), see _judge.
         self._levels: dict[
             str,
@@ -465,11 +473,11 @@ class Showcase:
             return ()
         return _query.search(self._live(), query, limit)
 
-    def markdown(self, node_id: str) -> str:
+    def markdown(self, node_id: str, *, base_url: str = "") -> str:
         """Return a node's renderable markdown body, read LIVE from its source file.
 
         Docs return their body (minus frontmatter); sections return their slice;
-        modules/symbols return their docstring as a fenced code block. Reading
+        modules/symbols return their docstring as Markdown. Reading
         on demand (rather than storing bodies in the corpus) keeps the corpus
         small and the content perfectly in sync with the file on disk. Returns
         "" for an unknown node and for a node whose file now states a level
@@ -479,6 +487,8 @@ class Showcase:
         bytes the judgement was made on, so a file replaced after the
         judgement is judged anew by the next request and never served by this
         one.
+        ``base_url`` prefixes wiki link destinations for a static site's base
+        path; the default links to the site root.
         """
         n = self._by_id.get(node_id)
         if n is None:
@@ -487,14 +497,38 @@ class Showcase:
             return str(n.get("text_excerpt", ""))
         with self.reading():
             now, text = self._judge(n.get("path"), self._tls.reading)
-        if text is None or not config_loader.is_served_now(n, self._served, now):
-            return ""
-        kind = n.get("kind")
-        if kind == "doc":
-            return _content.strip_frontmatter(text)
-        if kind == "section":
-            body = _content.strip_frontmatter(text)
-            return _content.section_slice(body, n.get("lineno"))
+            if text is None or not config_loader.is_served_now(n, self._served, now):
+                return ""
+            kind = n.get("kind")
+            if kind in ("doc", "section"):
+                body = _content.strip_frontmatter(text)
+                if kind == "section":
+                    body = _content.section_slice(body, n.get("lineno"))
+
+                def destination(target: str) -> str:
+                    if re.match(r"(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#)", target):
+                        return target
+                    path, fragment_mark, fragment = target.partition("#")
+                    path, query_mark, query = path.partition("?")
+                    path = re.sub(
+                        r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\]^_`{|}~\\])", r"\1", path
+                    )
+                    resolved = posixpath.normpath(
+                        posixpath.join(
+                            posixpath.dirname(n.get("path") or ""), unquote(path)
+                        )
+                    )
+                    doc = self._docs_by_path.get(resolved)
+                    if doc is None or not self._served_now(doc):
+                        return target
+                    return (
+                        _llms._link(base_url, doc["node_id"])
+                        + ("&" + query if query_mark else "")
+                        + fragment_mark
+                        + fragment
+                    )
+
+                return _content.rewrite_links(body, destination)
         if kind == "module":
             # Render the docstring AS markdown (its `backtick` terms become code),
             # not a verbatim fenced block that would show the backticks literally.
@@ -517,11 +551,11 @@ class Showcase:
                 self.overview(), self.doc_tree(), base_url, tree_url
             )
 
-    def llms_full(self) -> str:
-        """Render llms-full.txt: every doc body inlined for one-shot ingestion."""
+    def llms_full(self, base_url: str = "") -> str:
+        """Inline every doc body, with wiki links under ``base_url``."""
         with self.reading():
             docs = [
-                (ref, self.markdown(ref.node_id))
+                (ref, self.markdown(ref.node_id, base_url=base_url))
                 for g in self.doc_tree()
                 for ref in g.docs
             ]

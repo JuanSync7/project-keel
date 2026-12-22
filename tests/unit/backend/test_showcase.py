@@ -8,11 +8,18 @@ summary: Mirrors src/backend/showcase/. Exercises the read model via the public 
 import json
 import os
 import re
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from types import FrameType
+from urllib.parse import urljoin
 
 import pytest
 
 from backend.showcase import CHECKS, FEATURES, Showcase, to_jsonable
 from backend.util import JSON_MAX_DEPTH
+
+_Trace = Callable[[FrameType, str, object], "_Trace | None"]
 
 
 def test_loaded_model_keeps_a_walk_refusal_across_nodes_and_readings(
@@ -900,7 +907,7 @@ def test_a_showcase_needs_its_served_levels():
         Showcase(name="x", project={}, corpus=_corpus())  # type: ignore[call-arg]
 
 
-def _two_public_docs(tmp_path):
+def _two_public_docs(tmp_path: Path) -> Showcase:
     """A scratch root of two public docs, the first linking to the second."""
     nodes = []
     for node_id, other in (("a", "b"), ("b", "a")):
@@ -927,6 +934,349 @@ def _two_public_docs(tmp_path):
         root=str(tmp_path),
         served_visibilities=_SERVED,
     )
+
+
+@pytest.mark.parametrize("kind", ["doc", "section"])
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("[next](b.md#part)", "[next](/wiki?id=b#part)"),
+        ("[next](./b.md)", "[next](/wiki?id=b)"),
+        ("[next](sub/../b.md)", "[next](/wiki?id=b)"),
+        ('[next](<b.md#part> "title")', '[next](</wiki?id=b#part> "title")'),
+        (
+            "[next][dest]\n\n[dest]: b.md#part",
+            "[next][dest]\n\n[dest]: /wiki?id=b#part",
+        ),
+        ("`[next](b.md)`", "`[next](b.md)`"),
+        ("``[next](b.md)`text``", "``[next](b.md)`text``"),
+        ("`span\n[next](b.md)\nend`", "`span\n[next](b.md)\nend`"),
+        ("```md\n[next](b.md)\n```", "```md\n[next](b.md)\n```"),
+        ("~~~\n[next](b.md)\n~~~", "~~~\n[next](b.md)\n~~~"),
+        ("    [next](b.md)", "    [next](b.md)"),
+        ("![image](b.md)", "![image](b.md)"),
+        ("[next](missing.md#part)", "[next](missing.md#part)"),
+        ("[next](https://example.test/b.md)", "[next](https://example.test/b.md)"),
+        ("[next](mailto:reader)", "[next](mailto:reader)"),
+        ("[next](/b.md)", "[next](/b.md)"),
+        ("[next](#part)", "[next](#part)"),
+        ("- item\n    [next](b.md)", "- item\n    [next](/wiki?id=b)"),
+        (
+            "text <!-- [next](b.md) --> [next](b.md)",
+            "text <!-- [next](b.md) --> [next](/wiki?id=b)",
+        ),
+        (
+            "[next](b.md) <!-- [next](b.md) -->",
+            "[next](/wiki?id=b) <!-- [next](b.md) -->",
+        ),
+        ("\\[next](b.md)", "\\[next](b.md)"),
+        ("[next](b.md#p%20art)", "[next](/wiki?id=b#p%20art)"),
+        ("[outer [inner]](b.md)", "[outer [inner]](/wiki?id=b)"),
+        ("[label\nover lines](b.md)", "[label\nover lines](/wiki?id=b)"),
+    ],
+    ids=[str(i) for i in range(24)],
+)
+def test_document_links_use_the_served_corpus(
+    tmp_path: Path, kind: str, source: str, expected: str
+) -> None:
+    sc = _two_public_docs(tmp_path)
+    sc._by_id["a"]["kind"] = kind
+    sc._by_id["a"]["lineno"] = 1
+    (tmp_path / "a.md").write_text(
+        "---\nvisibility: public\n---\n## Start\n\n" + source, encoding="utf-8"
+    )
+    assert sc.markdown("a") == "## Start\n\n" + expected
+
+
+@pytest.mark.parametrize("level", ["confidential", "public"])
+def test_document_links_never_route_to_an_unserved_target(
+    tmp_path: Path, level: str
+) -> None:
+    sc = _two_public_docs(tmp_path)
+    if level == "public":
+        sc._by_id["b"]["visibility"] = "confidential"
+    (tmp_path / "b.md").write_text(
+        "---\nvisibility: " + level + "\n---\n# b", encoding="utf-8"
+    )
+    (tmp_path / "a.md").write_text(
+        "---\nvisibility: public\n---\n[next](b.md#part)", encoding="utf-8"
+    )
+    assert sc.markdown("a") == "[next](b.md#part)"
+
+
+def test_relative_document_links_follow_paths_and_encode_ids(tmp_path: Path) -> None:
+    sc = _two_public_docs(tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/a.md").write_text(
+        "---\nvisibility: public\n---\n[parent](../b.md#part)", encoding="utf-8"
+    )
+    sc._by_id["a"]["path"] = "docs/a.md"
+    sc._by_id["b"]["node_id"] = "doc & other"
+    assert sc.markdown("a") == "[parent](/wiki?id=doc%20%26%20other#part)"
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        pytest.param(
+            "# stray `\n`[x](b.md)`",
+            "# stray `\n`[x](b.md)`",
+            id="CommonMark-6.1-heading-ends-inline-scope",
+        ),
+        pytest.param(
+            "- stray `\n- `[x](b.md)`",
+            "- stray `\n- `[x](b.md)`",
+            id="CommonMark-6.1-list-items-have-separate-inline-scope",
+        ),
+        pytest.param(
+            "stray `\n# `[x](b.md)`",
+            "stray `\n# `[x](b.md)`",
+            id="CommonMark-4.2-heading-interrupts-paragraph",
+        ),
+        pytest.param(
+            "| stray ` | `[x](b.md)` |\n| --- | --- |",
+            "| stray ` | `[x](b.md)` |\n| --- | --- |",
+            id="GFM-4.10-table-header-cells-have-separate-inline-scope",
+        ),
+        pytest.param(
+            "| a | b |\n| --- | --- |\n| stray ` | `[x](b.md)` |",
+            "| a | b |\n| --- | --- |\n| stray ` | `[x](b.md)` |",
+            id="GFM-4.10-table-body-cells-have-separate-inline-scope",
+        ),
+        pytest.param(
+            "- `lazy\n[x](b.md)`",
+            "- `lazy\n[x](b.md)`",
+            id="CommonMark-5.2-lazy-list-paragraph-stays-in-inline-scope",
+        ),
+        pytest.param(
+            "> `lazy\n[x](b.md)`",
+            "> `lazy\n[x](b.md)`",
+            id="CommonMark-5.1-lazy-quote-paragraph-stays-in-inline-scope",
+        ),
+        pytest.param(
+            "[Note]: b.md explains this",
+            "[Note]: b.md explains this",
+            id="CommonMark-4.7-definition-trailing-prose-is-not-a-title",
+        ),
+        pytest.param(
+            "[^1]: b.md covers it",
+            "[^1]: b.md covers it",
+            id="CommonMark-4.7-invalid-title-and-footnote-label-left-authored",
+        ),
+        pytest.param(
+            "[^1]: b.md",
+            "[^1]: b.md",
+            id="GFM-footnote-looking-label-left-authored-conservatively",
+        ),
+        pytest.param(
+            "prose\n[x]: b.md",
+            "prose\n[x]: b.md",
+            id="CommonMark-4.7-definition-cannot-interrupt-paragraph",
+        ),
+        pytest.param(
+            "> [x]: b.md#part\n>\n> [x]",
+            "> [x]: /wiki?id=b#part\n>\n> [x]",
+            id="CommonMark-5.1-definition-in-blockquote",
+        ),
+        pytest.param(
+            "[x]:\n  b.md#part\n\n[x]",
+            "[x]:\n  /wiki?id=b#part\n\n[x]",
+            id="CommonMark-4.7-destination-on-next-line",
+        ),
+        pytest.param(
+            "> [x]:\n>   <b.md> 'title'\n>\n> [x]",
+            "> [x]:\n>   </wiki?id=b> 'title'\n>\n> [x]",
+            id="CommonMark-4.7-next-line-destination-in-blockquote",
+        ),
+        pytest.param(
+            '[x]: b.md "title" trailing',
+            '[x]: b.md "title" trailing',
+            id="CommonMark-4.7-title-must-end-definition-line",
+        ),
+        pytest.param(
+            '[x]: b.md "title"\n[y]: b.md (other)\n\n[x] [y]',
+            '[x]: /wiki?id=b "title"\n[y]: /wiki?id=b (other)\n\n[x] [y]',
+            id="CommonMark-4.7-consecutive-definitions-at-block-start",
+        ),
+        pytest.param(
+            "[a [b](b.md) c](b.md)",
+            "[a [b](/wiki?id=b) c](b.md)",
+            id="CommonMark-6.3-links-cannot-contain-links",
+        ),
+        pytest.param(
+            "plain | `span\n[x](b.md)`",
+            "plain | `span\n[x](b.md)`",
+            id="CommonMark-6.1-paragraph-pipe-keeps-inline-scope",
+        ),
+        pytest.param(
+            "> | stray ` | `[x](b.md)` |\n> | --- | --- |",
+            "> | stray ` | `[x](b.md)` |\n> | --- | --- |",
+            id="GFM-4.10-quoted-table-cells-have-separate-inline-scope",
+        ),
+        pytest.param(
+            "[x]: b.md <!-- trailing comment -->",
+            "[x]: b.md <!-- trailing comment -->",
+            id="CommonMark-4.7-inline-comment-is-not-a-definition-title",
+        ),
+        pytest.param(
+            "> [x]:\nb.md",
+            "> [x]:\nb.md",
+            id="CommonMark-5.1-definition-destination-cannot-be-lazy-quote-text",
+        ),
+        pytest.param(
+            "[ ]: b.md",
+            "[ ]: b.md",
+            id="CommonMark-4.7-definition-label-needs-non-whitespace",
+        ),
+        pytest.param(
+            "[x]:\n  b.md explains this",
+            "[x]:\n  b.md explains this",
+            id="CommonMark-4.7-next-line-destination-also-rejects-trailing-prose",
+        ),
+        pytest.param(
+            "[stray`]: b.md\n`[x](b.md)`",
+            "[stray`]: /wiki?id=b\n`[x](b.md)`",
+            id="CommonMark-4.7-definition-label-is-not-inline-code",
+        ),
+        pytest.param(
+            '- [x]: b.md "title"\n\n  [x]',
+            '- [x]: /wiki?id=b "title"\n\n  [x]',
+            id="CommonMark-5.2-definition-at-list-item-block-start",
+        ),
+        pytest.param(
+            "[x]:\n    b.md\n\n[x]",
+            "[x]:\n    /wiki?id=b\n\n[x]",
+            id="CommonMark-4.7-next-line-destination-can-be-indented",
+        ),
+        pytest.param(
+            '[x]: b.md "title"\r\n\r\n[x]',
+            '[x]: /wiki?id=b "title"\n\n[x]',
+            id="CommonMark-2.1-CRLF-normalized-by-source-loader",
+        ),
+        pytest.param(
+            "Open with `<!--`, close with --> as in `[x](b.md)`.",
+            "Open with `<!--`, close with --> as in `[x](b.md)`.",
+            id="inline-code-hides-comment-opener",
+        ),
+        *[
+            pytest.param(
+                "Text " + wrapper.format(opener) + " as in `[x](b.md)`. [real](b.md)",
+                "Text "
+                + wrapper.format(opener)
+                + " as in `[x](b.md)`. [real](/wiki?id=b)",
+                id="first-opener-" + outer + "-holding-" + inner,
+            )
+            for outer, wrapper in (
+                ("code", "`` {} ``"),
+                ("comment", "<!-- {} -->"),
+                ("autolink", "<urn:example{}>"),
+                ("tag", "<a title='{}'>"),
+            )
+            for inner, opener in (
+                ("code", "`"),
+                ("comment", "<!--"),
+                ("autolink", "<urn:example"),
+                ("tag", '<a title="'),
+            )
+        ],
+        *[
+            pytest.param(source, source, id="links-stay-in-block-" + str(index))
+            for index, source in enumerate(
+                ("[open\n\nclose](b.md)", "- [one\n- two](b.md)", "[x](\n\nb.md)")
+            )
+        ],
+        *[
+            pytest.param(
+                "Text " + opener + " as in `[x](b.md)`. [real](b.md)",
+                "Text " + opener + " as in `[x](b.md)`. [real](/wiki?id=b)",
+                id="unclosed-inline-opener-" + str(index),
+            )
+            for index, opener in enumerate(("``", "<!--", "<urn:example", "<a title='"))
+        ],
+        pytest.param(
+            r"\\[x](b.md) \\[y](b.md)",
+            r"\\[x](/wiki?id=b) \\[y](/wiki?id=b)",
+            id="even-backslash-run-keeps-label-openers",
+        ),
+    ],
+)
+def test_link_rewriting_respects_markdown_blocks(
+    tmp_path: Path, source: str, expected: str
+) -> None:
+    """No installed frontend marked is available; case ids name grammar rules."""
+    sc = _two_public_docs(tmp_path)
+    (tmp_path / "a.md").write_text(
+        "---\nvisibility: public\n---\n" + source, encoding="utf-8"
+    )
+    assert sc.markdown("a") == expected
+
+
+@pytest.mark.parametrize("unit", ["x](b.md) ", "[a](("])
+def test_link_scanner_work_grows_linearly(tmp_path: Path, unit: str) -> None:
+    """Count Python line visits, including label searches, rather than elapsed time."""
+    sc = _two_public_docs(tmp_path)
+
+    def work(repetitions: int) -> int:
+        (tmp_path / "a.md").write_text(
+            "---\nvisibility: public\n---\n" + unit * repetitions,
+            encoding="utf-8",
+        )
+        visits = 0
+
+        def count(frame: FrameType, event: str, arg: object) -> _Trace | None:
+            nonlocal visits
+            if event == "line" and frame.f_code.co_filename.endswith(
+                "/showcase/_content.py"
+            ):
+                visits += 1
+            return count
+
+        previous = sys.gettrace()
+        sys.settrace(count)
+        try:
+            assert sc.markdown("a") == unit * repetitions
+        finally:
+            sys.settrace(previous)
+        return visits
+
+    small, large = work(100), work(200)
+    assert small > 0
+    assert large <= small * 2.5, (small, large)
+
+
+@pytest.mark.parametrize("base", ["", "/project", "/project/"])
+@pytest.mark.parametrize("trailing", ["", "/"])
+def test_document_links_work_from_both_wiki_url_spellings(
+    tmp_path: Path, base: str, trailing: str
+) -> None:
+    sc = _two_public_docs(tmp_path)
+    (tmp_path / "a.md").write_text(
+        "---\nvisibility: public\n---\n[next](b.md#part)", encoding="utf-8"
+    )
+    markdown = sc.markdown("a", base_url=base)
+    target = markdown.partition("](")[2][:-1]
+    assert urljoin(base.rstrip("/") + "/wiki" + trailing, target) == (
+        base.rstrip("/") + "/wiki?id=b#part"
+    )
+
+
+def test_a_document_without_a_source_path_still_serves_its_excerpt() -> None:
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus={
+            "nodes": [
+                {
+                    "node_id": "pathless",
+                    "kind": "doc",
+                    "visibility": "public",
+                    "text_excerpt": "excerpt",
+                }
+            ]
+        },
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("pathless") == "excerpt"
 
 
 def test_a_neighbour_reclassified_since_the_build_is_not_a_ref(tmp_path):

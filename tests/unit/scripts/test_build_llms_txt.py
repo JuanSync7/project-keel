@@ -57,6 +57,19 @@ def test_valid_corpus_exports_are_a_fixed_point(tmp_path):
     assert _written(tmp_path / "site") == before
 
 
+def test_both_llms_exports_use_the_base_url(tmp_path):
+    _project(tmp_path)
+    path = tmp_path / "docs/open.md"
+    path.write_text(_doc("open", "[self](open.md#zebra-part)"), encoding="utf-8")
+    args = ["--root", str(tmp_path), "--out-dir", "site", "--base-url", "/project"]
+    assert llms.main(args) == ExitCode.OK
+    written = _written(tmp_path / "site")
+    assert "](/project/wiki?id=open)" in written["llms.txt"]
+    assert "[self](/project/wiki?id=open#zebra-part)" in written["llms-full.txt"]
+    assert llms.main(args) == ExitCode.OK
+    assert _written(tmp_path / "site") == written
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can list chmod 000 directories")
 def test_unlistable_directory_preserves_both_exports(tmp_path, capsys):
     _project(tmp_path)

@@ -2,7 +2,7 @@
 title: Export OpenAPI schema
 kind: script
 layer: backend
-summary: Emit api/rest_fastapi/openapi.json from the live FastAPI app (one source of truth).
+summary: Emit api/rest_fastapi/openapi.json from the live FastAPI app through atomic_write; failed publication preserves the earlier contract and identical output leaves the file untouched.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-openapi
@@ -23,6 +23,7 @@ _OUT = os.path.join(_HERE, "openapi.json")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(_HERE)), "scripts"))
 
 import optional_import  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
 # These are the only two environment gaps the check recognises: one of these
@@ -137,8 +138,7 @@ def main(argv=None) -> int:
         print("openapi.json up to date")
         return ExitCode.OK
 
-    with open(opts.out, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    write_if_changed(opts.out, text)
     print("wrote", opts.out)
     return ExitCode.OK
 

@@ -317,10 +317,20 @@ def test_search_validates_limit():
 def test_llms_txt_is_served_at_root():
     r = client.get("/llms.txt")
     assert r.status_code == 200
-    assert r.headers["content-type"].startswith("text/markdown")
+    assert r.headers["content-type"] == "text/plain; charset=utf-8"
     body = r.text
     assert body.startswith("# ")  # H1
     assert "## Optional" in body and "/llms-full.txt" in body
+
+
+def test_llms_txt_response_declares_plain_text() -> None:
+    from showcase_api import build_showcase_router
+
+    router = build_showcase_router(str(_ROOT))
+    endpoint = next(
+        route.endpoint for route in router.routes if route.path == "/llms.txt"
+    )
+    assert endpoint().headers["content-type"] == "text/plain; charset=utf-8"
 
 
 def test_llms_full_txt_inlines_documents():

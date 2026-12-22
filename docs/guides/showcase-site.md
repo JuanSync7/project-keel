@@ -57,6 +57,33 @@ Astro pages ──fetch──▶ FastAPI /api/* ──▶ backend.showcase ─�
    (`astro.config.mjs`) forwards those to the backend, so the browser talks to
    one origin and no host:port is hardcoded in the bundle. A badge pings `/health`.
 
+`Showcase.markdown` rewrites relative Markdown links to documents in the served
+corpus as `/wiki?id=<encoded-node-id>#fragment`.
+It resolves each destination relative to the source document's directory and
+keeps its fragment.
+Inline links and reference definitions use the same rule.
+Code spans are scoped to one paragraph, list item, heading or table cell.
+Within that scope, the first complete code span, HTML comment, autolink or
+raw HTML tag hides its contents from link parsing.
+An opener without a closer remains plain text.
+Inline link labels and destinations cannot cross a block boundary.
+Reference definitions begin a block, including within a blockquote, and accept
+a destination on the same or following line with an optional title.
+Prose that resembles a definition keeps its authored spelling.
+The destination must pass the live visibility check in the same tree reading.
+Links in code, absolute URLs, mail links and destinations outside the served
+corpus keep their authored spelling.
+The static exporter prefixes that path with its existing `--base-url`, so
+both `/wiki` and `/wiki/` resolve links under a project subdirectory.
+The frontend renders these destinations as supplied.
+The static export and the live API use the same domain renderer.
+The live API emits root-relative wiki URLs; the project config has no live-site
+base-path setting.
+The standalone llms exporter applies its `--base-url` to both the index and
+links within full document bodies.
+Fragments keep their spelling, but the Markdown renderer assigns no heading ids,
+so a retained `#part` does not provide a heading landing point.
+
 So the loop is real: change a doc → `make site-data` (rebuild the corpus) →
 reload the page → the wiki, counts, and search reflect it. No frontend rebuild.
 
@@ -115,7 +142,8 @@ The same backend serves the **agent-facing** projection at the site root, follow
 the [`llms.txt` convention](https://llmstxt.org):
 
 - **`/llms.txt`** — a curated map: an H1 + summary, then the corpus docs grouped by
-  directory as markdown link lists (the agent reads this first).
+  directory as markdown link lists (the agent reads this first), served as
+  `text/plain; charset=utf-8`.
 - **`/llms-full.txt`** — every served document's body inlined, so an agent can
   ingest the whole served corpus in one fetch.
 
