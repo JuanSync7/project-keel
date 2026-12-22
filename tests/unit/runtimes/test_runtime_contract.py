@@ -2,11 +2,14 @@
 title: Unit — shared runtime checkpoint and fan-out contract
 kind: tests
 layer: backend
-summary: Each engine refuses invalid checkpoint keys before execution and follows the reference fan-out visit and approval semantics; only optional-engine cases skip when its dependency is absent.
+summary: Each engine follows one state-write matrix for plain steps, gated steps, map bodies, selection, reduction and predicates, and shares checkpoint-key, fan-out visit and approval semantics; only optional-engine cases skip when its dependency is absent.
 """
 
 from collections.abc import Iterator
+from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
 from typing import Any, Callable, cast
 
 import pytest
@@ -37,6 +40,659 @@ def engine(request: pytest.FixtureRequest) -> Runtime:
     if request.param == "langgraph":
         pytest.importorskip("langgraph")
     return get_runtime(str(request.param))
+
+
+@pytest.mark.parametrize("selection", ["set-control", "uncopyable-control", "clear"])
+@pytest.mark.parametrize("execute", [False, True])
+def test_items_cannot_change_engine_controls(
+    engine: Runtime, selection: str, *, execute: bool
+) -> None:
+    calls: list[str] = []
+
+    def items(state: dict[str, Any]) -> list[int]:
+        if selection == "clear":
+            state.clear()
+        elif selection == "uncopyable-control":
+            state.update({key: Lock() for key in ("_interrupt", "_execute", "_trace")})
+        else:
+            state["_execute"] = not execute
+            state["_trace"] = []
+        return [1]
+
+    plan = Plan(
+        "controls",
+        "seed",
+        (
+            Step("seed", READ_ONLY, lambda state: None),
+            Step("map", READ_ONLY, lambda state: None, fan_out=items),
+            Step("act", WRITES, lambda state: calls.append("write")),
+        ),
+        (Edge("seed", "map"), Edge("map", "act"), Edge("act", END)),
+    )
+    result = engine.run(plan, execute=execute)
+    assert calls == (["write"] if execute else [])
+    assert [row.step for row in result.trace] == ["seed", "map", "act"]
+    assert result.state == {"map": [None]}
+
+
+def test_clear_cannot_remove_the_next_steps_interrupt(engine: Runtime) -> None:
+    plan = Plan(
+        "clear-hook",
+        "clear",
+        (
+            Step("clear", READ_ONLY, lambda state: state.clear()),
+            Step("ask", READ_ONLY, lambda state: interrupt(state, "approve")),
+        ),
+        (Edge("clear", "ask"), Edge("ask", END)),
+    )
+    result = engine.run(plan)
+    assert (result.status, result.interrupt, result.state) == (PAUSED, "approve", {})
+
+
+def test_items_clear_cannot_remove_the_body_interrupt(engine: Runtime) -> None:
+    def items(state: dict[str, Any]) -> list[int]:
+        state.clear()
+        return [1]
+
+    plan = Plan(
+        "clear-items-hook",
+        "map",
+        (
+            Step(
+                "map",
+                READ_ONLY,
+                lambda state: interrupt(state, "approve"),
+                fan_out=items,
+            ),
+        ),
+        (Edge("map", END),),
+    )
+    result = engine.run(plan)
+    assert (result.status, result.interrupt, result.state) == (PAUSED, "approve", {})
+
+
+@pytest.mark.parametrize("kind", ["exception", "object", "lock", "list"])
+def test_pure_predicates_accept_identity_and_uncopyable_values(
+    engine: Runtime, kind: str
+) -> None:
+    value = {
+        "exception": ValueError("value"),
+        "object": object(),
+        "lock": Lock(),
+        "list": [1],
+    }[kind]
+    identities: list[bool] = []
+
+    def predicate(state: dict[str, Any]) -> bool:
+        copied = state["value"]
+        identities.append(copied is value)
+        if kind == "exception":
+            assert copied.args == cast(ValueError, value).args
+        elif kind == "list":
+            assert copied == value
+        return True
+
+    plan = Plan(
+        "predicate-values",
+        "probe",
+        (Step("probe", READ_ONLY, lambda state: None),),
+        (Edge("probe", END, when=predicate),),
+    )
+    assert engine.run(plan, {"value": value}).status == COMPLETED
+    assert identities and identities == [kind == "lock"] * len(identities)
+
+
+@pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])
+def test_fan_out_bodies_see_only_public_state_and_the_interrupt_hook(
+    engine: Runtime, effect: str
+) -> None:
+    def body(state: dict[str, Any]) -> dict[str, Any]:
+        return {"keys": sorted(state)}
+
+    plan = Plan(
+        "body-keys",
+        "map",
+        (Step("map", effect, body, fan_out=lambda state: [1, 2]),),
+        (Edge("map", END),),
+    )
+    result = engine.run(plan, {"kept": True}, execute=True)
+    assert result.state == {
+        "kept": True,
+        "map": [{"keys": ["_interrupt", "index", "item", "kept"]}] * 2,
+    }
+    assert set(result.state) == {"kept", "map"}
+
+
+@pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])
+@pytest.mark.parametrize("uncopyable", ["item", "state"])
+def test_fan_out_copies_every_pair_before_running_any_body(
+    engine: Runtime, effect: str, uncopyable: str
+) -> None:
+    calls: list[int] = []
+    copies = 0
+
+    class RefuseSecondCopy:
+        def __deepcopy__(self, memo: dict[int, Any]) -> "RefuseSecondCopy":
+            nonlocal copies
+            copies += 1
+            if copies == 2:
+                raise TypeError("cannot pickle second state copy")
+            return self
+
+    items = [1, Lock()] if uncopyable == "item" else [1, 2]
+    initial = {} if uncopyable == "item" else {"value": RefuseSecondCopy()}
+    plan = Plan(
+        "copy-before-spend",
+        "map",
+        (
+            Step(
+                "map",
+                effect,
+                lambda state: calls.append(state["index"]),
+                fan_out=lambda state: items,
+            ),
+        ),
+        (Edge("map", END),),
+    )
+    with pytest.raises(TypeError, match="cannot pickle"):
+        engine.run(plan, initial, execute=True)
+    assert calls == []
+
+
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize("effect", [MODEL_CALL, WRITES])
+def test_dry_run_skip_saves_the_next_cursor_before_a_crash(
+    engine: Runtime, effect: str, *, fan_out: bool
+) -> None:
+    calls: list[str] = []
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+
+    def crash(state: dict[str, Any]) -> None:
+        calls.append("crash")
+        if len(calls) == 1:
+            raise ValueError("crash after skipped step")
+
+    plan = Plan(
+        "skip-checkpoint",
+        "seed",
+        (
+            Step("seed", READ_ONLY, lambda state: None),
+            Step(
+                "gated",
+                effect,
+                lambda state: calls.append("spent"),
+                fan_out=(lambda state: [1]) if fan_out else None,
+            ),
+            Step("crash", READ_ONLY, crash),
+        ),
+        (Edge("seed", "gated"), Edge("gated", "crash"), Edge("crash", END)),
+    )
+    with pytest.raises(ValueError, match="crash after skipped step"):
+        engine.run(plan, checkpointer=cp, identity={})
+    snapshot = cp.load("run")
+    assert snapshot is not None
+    assert snapshot["cursor"] == "crash"
+    assert snapshot["trace"] == [
+        ["seed", READ_ONLY, True, ""],
+        ["gated", effect, False, "dry-run"],
+    ]
+    result = engine.run(plan, checkpointer=cp, identity={}, execute=True, resume=None)
+    assert result.status == COMPLETED
+    assert calls == ["crash", "crash"]
+
+
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "map__worker",
+        "map__gather",
+        "a:b",
+        "a|b",
+        "__start__",
+        "_step_0",
+        "_step_0__worker",
+        "bag",
+    ],
+)
+def test_step_names_do_not_collide_with_engine_nodes(
+    engine: Runtime, name: str, *, fan_out: bool
+) -> None:
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+
+    def body(state: dict[str, Any]) -> dict[str, Any]:
+        return {"seen": interrupt(state, "approve")}
+
+    plan = Plan(
+        "private-nodes",
+        "map",
+        (
+            Step("map", READ_ONLY, lambda state: None, fan_out=lambda state: [1]),
+            Step(
+                name,
+                READ_ONLY,
+                body,
+                fan_out=(lambda state: [1]) if fan_out else None,
+            ),
+            Step("done", READ_ONLY, lambda state: None),
+        ),
+        (
+            Edge("map", name, when=lambda state: True),
+            Edge(name, "done"),
+            Edge("done", END),
+        ),
+    )
+    paused = engine.run(plan, checkpointer=cp, identity={})
+    assert (paused.status, paused.interrupt) == (PAUSED, "approve")
+    snapshot = cp.load("run")
+    assert snapshot is not None
+    assert snapshot["cursor"] == snapshot["paused_step"] == name
+    result = engine.run(plan, checkpointer=cp, identity={}, resume=True)
+    expected = (
+        {"map": [None], name: [{"seen": True}]}
+        if fan_out
+        else {"map": [None], "seen": True}
+    )
+    assert result.state == expected
+    assert [row.step for row in result.trace] == ["map", name, "done"]
+
+
+@dataclass(slots=True)
+class _Slotted:
+    done: bool = False
+
+
+def test_a_predicate_writes_to_a_copy_of_every_value(engine: Runtime) -> None:
+    # One value cannot show this: an object id is reused only by a later copy.
+    values = {f"value{index}": _Slotted() for index in range(12)}
+    seen: list[bool] = []
+
+    def mark(state: dict[str, Any]) -> bool:
+        seen.extend(isinstance(value, _Slotted) for value in state.values())
+        for value in state.values():
+            value.done = True
+        return True
+
+    plan = Plan(
+        "slotted-values",
+        "first",
+        (Step("first", READ_ONLY, lambda state: None),),
+        (Edge("first", END, when=mark),),
+    )
+    result = engine.run(plan, dict(values))
+    assert seen == [True] * len(values)
+    assert [result.state[key].done for key in values] == [False] * len(values)
+
+
+@pytest.mark.parametrize("name", ["_interrupt", "_execute", "_trace"])
+@pytest.mark.parametrize("fan_out", [False, True])
+def test_plan_refuses_a_step_named_after_an_engine_key(
+    name: str, *, fan_out: bool
+) -> None:
+    items = (lambda state: [1]) if fan_out else None
+    with pytest.raises(ValueError, match=f"reserved step name.*{name}"):
+        Plan(
+            "reserved-key",
+            name,
+            (Step(name, READ_ONLY, lambda state: None, fan_out=items),),
+            (Edge(name, END),),
+        )
+
+
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.usefixtures("engine")
+def test_plan_refuses_a_step_named_end(*, fan_out: bool) -> None:
+    with pytest.raises(ValueError, match="reserved step name.*__end__"):
+        Plan(
+            "reserved-end",
+            END,
+            (
+                Step(
+                    END,
+                    READ_ONLY,
+                    lambda state: None,
+                    fan_out=(lambda state: [1]) if fan_out else None,
+                ),
+            ),
+            (Edge(END, END),),
+        )
+
+
+def test_predicate_writes_are_not_seen_by_later_steps(engine: Runtime) -> None:
+    seen: list[list[int]] = []
+
+    def predicate(state: dict[str, Any]) -> bool:
+        state["nested"].append(1)
+        state.clear()
+        state["new"] = True
+        return True
+
+    plan = Plan(
+        "discard-predicate-writes",
+        "probe",
+        (
+            Step("probe", READ_ONLY, lambda state: None),
+            Step(
+                "later", READ_ONLY, lambda state: seen.append(deepcopy(state["nested"]))
+            ),
+        ),
+        (Edge("probe", "later", when=predicate), Edge("later", END)),
+    )
+    assert engine.run(plan, {"nested": []}).state == {"nested": []}
+    assert seen == [[]]
+
+
+@pytest.mark.parametrize("fan_out", [False, True])
+def test_crash_resume_does_not_answer_a_future_interrupt(
+    engine: Runtime, *, fan_out: bool
+) -> None:
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    crashed = False
+    calls: list[str] = []
+
+    def work(state: dict[str, Any]) -> None:
+        nonlocal crashed
+        if not crashed:
+            crashed = True
+            raise ValueError("crash once")
+
+    plan = Plan(
+        "crash-approval",
+        "prep",
+        (
+            Step("prep", READ_ONLY, lambda state: None),
+            Step("work", READ_ONLY, work),
+            Step(
+                "approve",
+                READ_ONLY,
+                lambda state: {"answer": interrupt(state, "approve")},
+                fan_out=(lambda state: [1]) if fan_out else None,
+            ),
+            Step("act", WRITES, lambda state: calls.append("write")),
+        ),
+        (
+            Edge("prep", "work"),
+            Edge("work", "approve"),
+            Edge("approve", "act"),
+            Edge("act", END),
+        ),
+    )
+    with pytest.raises(ValueError, match="crash once"):
+        engine.run(plan, execute=True, checkpointer=cp, identity={})
+    result = engine.run(plan, execute=True, checkpointer=cp, identity={}, resume=None)
+    assert (result.status, result.interrupt, calls) == (PAUSED, "approve", [])
+    snapshot = cp.load("run")
+    assert snapshot is not None
+    assert snapshot["paused_step"] == "approve"
+    result = engine.run(plan, execute=True, checkpointer=cp, identity={}, resume=True)
+    assert (result.status, calls) == (COMPLETED, ["write"])
+
+
+@pytest.mark.parametrize("fan_out", ["plain", "items", "body"])
+@pytest.mark.parametrize("legacy", [False, True])
+def test_resume_answer_is_bound_to_the_paused_step(
+    engine: Runtime, fan_out: str, *, legacy: bool
+) -> None:
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    ask = True
+
+    def conditional(state: dict[str, Any]) -> None:
+        if ask:
+            interrupt(state, "first")
+
+    def items(state: dict[str, Any]) -> list[int]:
+        if fan_out == "items":
+            conditional(state)
+        return [1]
+
+    plan = Plan(
+        "bound-answer",
+        "first",
+        (
+            Step(
+                "first",
+                READ_ONLY,
+                (lambda state: None) if fan_out == "items" else conditional,
+                fan_out=items if fan_out != "plain" else None,
+            ),
+            Step("later", READ_ONLY, lambda state: interrupt(state, "later")),
+        ),
+        (Edge("first", "later"), Edge("later", END)),
+    )
+    assert engine.run(plan, checkpointer=cp, identity={}).interrupt == "first"
+    snapshot = cp.load("run")
+    assert snapshot is not None
+    if legacy:
+        snapshot.pop("paused_step", None)
+        cp.save("run", snapshot)
+    else:
+        ask = False
+    result = engine.run(plan, checkpointer=cp, identity={}, resume="unused")
+    assert (result.status, result.interrupt) == (PAUSED, "first" if legacy else "later")
+
+
+@pytest.mark.parametrize("key", ["_interrupt", "_execute", "_trace"])
+@pytest.mark.parametrize("resume", [False, True])
+def test_reserved_state_keys_are_refused_before_execution(
+    engine: Runtime, key: str, *, resume: bool
+) -> None:
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    calls: list[str] = []
+    plan = Plan(
+        "reserved",
+        "probe",
+        (Step("probe", READ_ONLY, lambda s: calls.append("run")),),
+        (Edge("probe", END),),
+    )
+    kwargs: dict[str, Any] = {}
+    if resume:
+        paused_plan = Plan(
+            "reserved",
+            "probe",
+            (Step("probe", READ_ONLY, lambda s: interrupt(s)),),
+            (Edge("probe", END),),
+        )
+        engine.run(paused_plan, checkpointer=cp, identity={})
+        snapshot = cp.load("run")
+        assert snapshot is not None
+        snapshot["state"][key] = "user value"
+        cp.save("run", snapshot)
+        kwargs = {"checkpointer": cp, "identity": {}, "resume": None}
+    with pytest.raises(ValueError, match="reserved state key.*" + key):
+        engine.run(plan, {key: "user value"}, **kwargs)
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "surface",
+    [
+        "plain",
+        "gated-off",
+        "gated-on",
+        "body-read",
+        "body-write",
+        "body-model",
+        "reduce",
+        "items",
+        "edge",
+    ],
+)
+@pytest.mark.parametrize("mutation", ["new", "changed", "deleted", "nested"])
+@pytest.mark.parametrize(
+    "outcome", ["none", "empty", "other", "same", "raise", "pause"]
+)
+def test_state_write_contract_matrix(
+    engine: Runtime, surface: str, mutation: str, outcome: str
+) -> None:
+    """In-place writes precede returned updates; map bodies own isolated state."""
+    initial = {"old": 0, "a": []}
+    expected: dict[str, Any] = deepcopy(initial)
+    key = {"new": "new", "changed": "old", "deleted": "old", "nested": "a"}[mutation]
+    returned = {"other": 20} if outcome == "other" else {key: 30}
+    if outcome not in ("other", "same"):
+        returned = {}
+    error = ValueError("matrix callback failed")
+    calls: list[str] = []
+
+    def mutate(state: dict[str, Any]) -> None:
+        if mutation == "new":
+            state["new"] = 10
+        elif mutation == "changed":
+            state["old"] = 10
+        elif mutation == "deleted":
+            state.pop("old", None)
+        else:
+            state["a"].append(1)
+
+    def callback(state: dict[str, Any]) -> dict[str, Any] | None:
+        calls.append("callback")
+        mutate(state)
+        if outcome == "raise":
+            raise error
+        if outcome == "pause" and state.get("index", 0) == 0:
+            interrupt(state, "matrix approval")
+        return None if outcome in ("none", "pause") else dict(returned)
+
+    def items(state: dict[str, Any]) -> list[int]:
+        callback(state)
+        return [0, 1]
+
+    is_body = surface.startswith("body-")
+    effect = {
+        "gated-off": WRITES,
+        "gated-on": MODEL_CALL,
+        "body-write": WRITES,
+        "body-model": MODEL_CALL,
+    }.get(surface, READ_ONLY)
+    step = Step("probe", effect, callback)
+    edges = [Edge("seed", "probe"), Edge("probe", END)]
+    if is_body:
+        step = Step("probe", effect, callback, fan_out=lambda state: [0, 1])
+    elif surface == "items":
+        step = Step("probe", effect, lambda state: None, fan_out=items)
+    elif surface == "edge":
+        step = Step("probe", effect, lambda state: None)
+        edges[-1] = Edge("probe", END, when=cast(Any, callback))
+    seed = Step("seed", READ_ONLY, lambda state: None)
+    if surface == "reduce":
+        seed = Step("seed", READ_ONLY, lambda state: None, fan_out=lambda state: [0, 1])
+        expected["seed"] = [None, None]
+    plan = Plan("state-write-matrix", "seed", (seed, step), tuple(edges))
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    identity = {"plan": plan.name}
+    events: list[dict[str, Any]] = []
+    kwargs: dict[str, Any] = {
+        "execute": surface != "gated-off",
+        "checkpointer": cp,
+        "identity": identity,
+        "on_event": events.append,
+    }
+    if surface == "edge":
+        if outcome in ("raise", "pause"):
+            error_type = ValueError if outcome == "raise" else RuntimeError
+            message = (
+                "matrix callback failed"
+                if outcome == "raise"
+                else "interrupt\\(\\) called outside"
+            )
+            with pytest.raises(error_type, match=message):
+                engine.run(plan, deepcopy(initial), **kwargs)
+            snapshot = cp.load("run")
+            assert snapshot is not None
+            assert snapshot["state"] == expected
+        else:
+            result = engine.run(plan, deepcopy(initial), **kwargs)
+            assert (result.status, result.state) == (COMPLETED, expected)
+            assert cp.load("run") is None
+        return
+    if outcome == "raise" and surface != "gated-off":
+        with pytest.raises(ValueError, match="matrix callback failed") as raised:
+            engine.run(plan, initial, **kwargs)
+        assert raised.value is error
+        snapshot = cp.load("run")
+        assert snapshot is not None
+        assert snapshot["state"] == expected
+        if is_body:
+            assert initial == {"old": 0, "a": []}
+        return
+
+    result = engine.run(plan, initial, **kwargs)
+    active = surface != "gated-off"
+    if active and not is_body:
+        mutate(expected)
+        if surface != "items" and outcome != "pause":
+            expected.update(returned)
+    if outcome == "pause" and active:
+        assert (result.status, result.interrupt, result.state) == (
+            PAUSED,
+            "matrix approval",
+            expected,
+        )
+        assert [row.step for row in result.trace] == ["seed"]
+        assert [event["step"] for event in events] == ["seed"]
+        snapshot = cp.load("run")
+        assert snapshot is not None
+        assert (snapshot["cursor"], snapshot["state"]) == ("probe", expected)
+        result = engine.run(plan, resume=True, **kwargs)
+        if not is_body:
+            mutate(expected)
+    if active and (is_body or surface == "items"):
+        value = None if surface == "items" or outcome in ("none", "pause") else returned
+        expected["probe"] = [value, value]
+    assert (result.status, result.state) == (COMPLETED, expected)
+    assert [row.step for row in result.trace] == ["seed", "probe"]
+    assert [event["step"] for event in events] == ["seed", "probe"]
+    assert cp.load("run") is None
+    if surface == "gated-off":
+        assert calls == []
+        assert result.trace[-1].ran is False
+    if is_body:
+        assert initial == {"old": 0, "a": []}
+
+
+@pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])
+@pytest.mark.parametrize("item_shape", ["direct", "wrapped", "root"])
+def test_fan_out_body_state_and_item_aliases_are_isolated(
+    engine: Runtime, effect: str, item_shape: str
+) -> None:
+    shared: list[int] = []
+
+    def body(state: dict[str, Any]) -> dict[str, Any]:
+        if item_shape == "root":
+            assert state["item"] is state
+            state["item"]["a"].append(state["index"])
+            return {"seen": list(state["a"])}
+        value = state["item"] if item_shape == "direct" else state["item"]["ref"]
+        assert value is state["a"]
+        value.append(state["index"])
+        return {"seen": list(state["a"])}
+
+    def items(state: dict[str, Any]) -> list[Any]:
+        if item_shape == "root":
+            return [state, state]
+        value = state["a"] if item_shape == "direct" else {"ref": state["a"]}
+        return [value, value]
+
+    plan = Plan(
+        "isolated-items",
+        "map",
+        (Step("map", effect, body, fan_out=items),),
+        (Edge("map", END),),
+    )
+    result = engine.run(plan, {"a": shared}, execute=True)
+    assert result.state == {"a": [], "map": [{"seen": [0]}, {"seen": [1]}]}
+    assert shared == []
+
+
+def test_edge_predicates_cannot_interrupt(engine: Runtime) -> None:
+    plan = Plan(
+        "pure-routing",
+        "probe",
+        (Step("probe", READ_ONLY, lambda state: None),),
+        (Edge("probe", END, when=lambda state: interrupt(state, "approve?")),),
+    )
+    with pytest.raises(RuntimeError, match=r"interrupt\(\) called outside"):
+        engine.run(plan)
 
 
 @pytest.mark.parametrize("key", ["a b", "../run", "Job", "", "x" * 129])
@@ -549,20 +1205,25 @@ def test_fan_out_collects_returned_exceptions_without_raising(
     engine: Runtime, effect: str, value: Exception
 ) -> None:
     items = [value, {"later": True}]
+    returned: dict[int, Any] = {}
+
+    def body(state: dict[str, Any]) -> Any:
+        returned[state["index"]] = state["item"]
+        return state["item"]
+
     plan = Plan(
         "exception-values",
         "map",
-        (
-            Step(
-                "map", effect, lambda state: state["item"], fan_out=lambda state: items
-            ),
-        ),
+        (Step("map", effect, body, fan_out=lambda state: items),),
         (Edge("map", END),),
     )
     result = engine.run(plan, execute=True)
     assert result.status == COMPLETED
-    assert result.state["map"] == items
-    assert result.state["map"][0] is value
+    assert result.state["map"] == [returned[index] for index in range(2)]
+    assert result.state["map"][0] is returned[0]
+    assert type(returned[0]) is type(value)
+    assert returned[0].args == value.args
+    assert result.state["map"][1] == items[1]
 
 
 @pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])

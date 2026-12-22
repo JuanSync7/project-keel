@@ -2,12 +2,13 @@
 title: LangGraph runtime adapter
 layer: backend
 public_api: no
-summary: One engine adapter -- compiles a neutral Plan into a LangGraph StateGraph (durability, HIL, fan-out via Send, streaming); a resume is checked against the run's identity exactly as the in-process engine checks it.
+summary: One engine adapter -- compiles a neutral Plan into a LangGraph StateGraph with complete state-bag replacement, isolated fan-out bodies via Send, durability, HIL and streaming; a resume is checked against the run's identity exactly as the in-process engine checks it.
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, TypedDict
 
@@ -31,13 +32,6 @@ _UNSET = object()
 _INTERNAL = ("_interrupt", "_execute", "_trace")
 
 
-def _merge(old, new):
-    """Reducer: accumulate the evolving plan state as one last-value-merged dict."""
-    merged = dict(old or {})
-    merged.update(new or {})
-    return merged
-
-
 def _concat(old, new):
     """Append worker results, or clear them when a new dispatch writes None."""
     if new is None:
@@ -45,13 +39,15 @@ def _concat(old, new):
     return list(old or []) + list(new or [])
 
 
-# The evolving plan state rides one merge-reduced `bag` channel; `collect` is a
-# concat-reduced channel where fan-out workers (LangGraph Send) drop their
-# per-item results to be reassembled in order. Defined at module scope so
+# Full plan state replaces the `bag` channel so a deletion stays deleted;
+# only dispatch, ordinary nodes and gather publish it, never parallel workers.
+# `collect` accumulates worker results (LangGraph Send) for ordered gathering.
+# Defined at module scope so
 # get_type_hints resolves it despite `from __future__ import annotations`.
 class _PlanState(TypedDict):
-    bag: Annotated[dict, _merge]
+    bag: dict
     collect: Annotated[list | None, _concat]
+    items: list
 
 
 class _PauseSignal(Exception):
@@ -117,7 +113,7 @@ class LangGraphRuntime(Runtime):
             # A rejected key must not be discovered after a step has spent.
             checkpointer.where(run_key)
         checkpointer = stamp(checkpointer, identity)
-        resume_box = {"has": resume is not _UNSET, "value": resume}
+        resume_box = {"has": False, "value": resume}
         if resume is not _UNSET:
             if checkpointer is None:
                 raise RuntimeError("resume requires a checkpointer")
@@ -126,20 +122,29 @@ class LangGraphRuntime(Runtime):
                 raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
             check_resume(snap, identity, checkpointer.where(run_key))
             bag0 = dict(snap["state"])
-            bag0["_trace"] = [list(r) for r in snap["trace"]]
+            trace0 = [list(r) for r in snap["trace"]]
             entry = snap["cursor"]
+            resume_box["has"] = snap.get("paused_step") == entry
         else:
             bag0 = dict(state or {})
-            bag0["_trace"] = []
+            trace0 = []
             entry = plan.entry
+        for key in _INTERNAL:
+            if key in bag0:
+                raise ValueError("reserved state key %r; use a different key" % key)
+        bag0["_trace"] = trace0
         bag0["_execute"] = execute
 
         holder = {}
         builder = StateGraph(_PlanState)
+        # User names remain in state, traces and checkpoints; graph identifiers
+        # occupy their own namespace so library syntax and helper nodes cannot
+        # collide with any plan step.
+        node_names = {step.name: "_step_%d" % i for i, step in enumerate(plan.steps)}
         for step in plan.steps:
             if step.fan_out is None:
                 builder.add_node(
-                    step.name,
+                    node_names[step.name],
                     self._node(
                         plan, step, checkpointer, run_key, on_event, resume_box, holder
                     ),
@@ -149,20 +154,21 @@ class LangGraphRuntime(Runtime):
                     builder,
                     plan,
                     step,
+                    node_names[step.name],
                     checkpointer,
                     run_key,
                     on_event,
                     resume_box,
                     holder,
                 )
-        builder.set_entry_point(entry)
-        _wire(builder, plan)
+        builder.set_entry_point(node_names[entry])
+        _wire(builder, plan, node_names)
         graph = builder.compile()
 
         try:
             # One resume value belongs to the first interrupt in item order.
             # Serial workers keep scheduling from choosing which item gets it.
-            config = {"max_concurrency": 1} if resume_box["has"] else None
+            config = {"max_concurrency": 1} if resume is not _UNSET else None
             final = graph.invoke({"bag": bag0, "collect": []}, config=config)
         except Exception:
             if not holder.get("paused"):
@@ -172,6 +178,7 @@ class LangGraphRuntime(Runtime):
                     run_key,
                     {
                         "cursor": holder["cursor"],
+                        "paused_step": holder["cursor"],
                         "state": holder["state"],
                         "trace": holder["trace"],
                     },
@@ -206,13 +213,17 @@ class LangGraphRuntime(Runtime):
             execute = bag.get("_execute", False)
             trace = list(bag.get("_trace", []))
             if step.effect in _GATED and not execute:
+                resume_box["has"] = False
                 _emit(on_event, step.name, step.effect, ran=False, reason="dry-run")
-                return {
-                    "bag": {
-                        "_trace": trace + [[step.name, step.effect, False, "dry-run"]]
-                    }
+                new = {
+                    **bag,
+                    "_trace": trace + [[step.name, step.effect, False, "dry-run"]],
                 }
-            local = dict(bag)
+                _checkpoint_after(
+                    checkpointer, run_key, plan, step.name, new, new["_trace"]
+                )
+                return {"bag": new}
+            local = _public(bag)
             local["_interrupt"] = _interrupt
             try:
                 update = step.run(local) or {}
@@ -221,15 +232,19 @@ class LangGraphRuntime(Runtime):
                     paused=True,
                     payload=p.payload,
                     cursor=step.name,
-                    state=_public(bag),
+                    state=_public(local),
                     trace=trace,
                 )
                 raise _PauseSignal from p
-            new = dict(update)
+            new = _public(local)
+            new.update(update)
+            new.pop("_interrupt", None)
+            new["_execute"] = execute
             new["_trace"] = trace + [[step.name, step.effect, True, ""]]
+            resume_box["has"] = False
             _emit(on_event, step.name, step.effect, ran=True, reason="")
             _checkpoint_after(
-                checkpointer, run_key, plan, step.name, bag, update, new["_trace"]
+                checkpointer, run_key, plan, step.name, new, new["_trace"]
             )
             return {"bag": new}
 
@@ -237,13 +252,21 @@ class LangGraphRuntime(Runtime):
 
     @staticmethod
     def _add_fan_out(
-        builder, plan, step, checkpointer, run_key, on_event, resume_box, holder
+        builder,
+        plan,
+        step,
+        node_name,
+        checkpointer,
+        run_key,
+        on_event,
+        resume_box,
+        holder,
     ):
         """Compile a fan-out Step into dispatch -> worker (Send) -> gather nodes."""
         from langgraph.types import Send
 
-        worker_name = step.name + "__worker"
-        gather_name = step.name + "__gather"
+        worker_name = node_name + "__worker"
+        gather_name = node_name + "__gather"
 
         def _interrupt(payload):
             if resume_box["has"]:
@@ -253,26 +276,33 @@ class LangGraphRuntime(Runtime):
 
         def dispatch(state):
             # A visit owns its results even when it dispatches no workers.
-            return {"collect": None}
-
-        def route(state):
             bag = state["bag"]
             if step.effect in _GATED and not bag.get("_execute", False):
-                return gather_name  # skipped: gather emits the skipped trace
-            bag["_interrupt"] = _interrupt
+                return {"bag": bag, "collect": None, "items": []}
+            local = _public(bag)
+            local["_interrupt"] = _interrupt
             try:
-                items = list(step.fan_out(bag))
+                items = list(step.fan_out(local))
             except Pause as p:
                 holder.update(
                     paused=True,
                     payload=p.payload,
                     cursor=step.name,
-                    state=_public(bag),
+                    state=_public(local),
                     trace=list(bag.get("_trace", [])),
                 )
                 raise _PauseSignal from p
-            finally:
-                bag.pop("_interrupt", None)
+            # Preserve the bag object's identity for an item that aliases the
+            # items-function state; workers deepcopy state and item together.
+            for key in _INTERNAL:
+                local.pop(key, None)
+            local["_execute"] = bag.get("_execute", False)
+            local["_trace"] = list(bag.get("_trace", []))
+            return {"bag": local, "collect": None, "items": items}
+
+        def route(state):
+            bag = state["bag"]
+            items = state["items"]
             if not items:
                 return gather_name
             if step.effect == WRITES:
@@ -280,8 +310,11 @@ class LangGraphRuntime(Runtime):
                 return [Send(worker_name, {"bag": bag, "items": items})]
             sends = []
             for index, item in enumerate(items):
-                payload = dict(bag)
-                payload["item"] = item
+                memo = {}
+                payload = deepcopy(bag, memo)
+                payload.pop("_execute", None)
+                payload.pop("_trace", None)
+                payload["item"] = deepcopy(item, memo)
                 payload["index"] = index
                 sends.append(Send(worker_name, {"bag": payload}))
             return sends
@@ -295,13 +328,20 @@ class LangGraphRuntime(Runtime):
 
         def worker(state):
             if step.effect != WRITES:
-                bag = dict(state["bag"])
+                bag = state["bag"]
                 return {"collect": [[step.name, bag["index"], run_item(bag)]]}
             results = []
+            bodies = []
             for index, item in enumerate(state["items"]):
-                bag = dict(state["bag"])
-                bag["item"] = item
+                memo = {}
+                bag = deepcopy(state["bag"], memo)
+                bag.pop("_execute", None)
+                bag.pop("_trace", None)
+                bag["item"] = deepcopy(item, memo)
                 bag["index"] = index
+                bodies.append(bag)
+            # Validate every copy before a body can spend or write externally.
+            for index, bag in enumerate(bodies):
                 result = run_item(bag)
                 results.append([step.name, index, result])
                 if isinstance(result, _ItemError):
@@ -313,12 +353,16 @@ class LangGraphRuntime(Runtime):
             execute = bag.get("_execute", False)
             trace = list(bag.get("_trace", []))
             if step.effect in _GATED and not execute:
+                resume_box["has"] = False
                 _emit(on_event, step.name, step.effect, ran=False, reason="dry-run")
-                return {
-                    "bag": {
-                        "_trace": trace + [[step.name, step.effect, False, "dry-run"]]
-                    }
+                new = {
+                    **bag,
+                    "_trace": trace + [[step.name, step.effect, False, "dry-run"]],
                 }
+                _checkpoint_after(
+                    checkpointer, run_key, plan, step.name, new, new["_trace"]
+                )
+                return {"bag": new}
             mine = [
                 (idx, res)
                 for (nm, idx, res) in state.get("collect", [])
@@ -340,31 +384,32 @@ class LangGraphRuntime(Runtime):
                     raise _PauseSignal from error
                 raise error
             update = {step.name: [res for _, res in mine]}
-            new = dict(update)
+            new = dict(bag)
+            new.update(update)
             new["_trace"] = trace + [[step.name, step.effect, True, ""]]
+            resume_box["has"] = False
             _emit(on_event, step.name, step.effect, ran=True, reason="")
             _checkpoint_after(
-                checkpointer, run_key, plan, step.name, bag, update, new["_trace"]
+                checkpointer, run_key, plan, step.name, new, new["_trace"]
             )
             return {"bag": new}
 
-        builder.add_node(step.name, dispatch)
+        builder.add_node(node_name, dispatch)
         builder.add_node(worker_name, worker)
         builder.add_node(gather_name, gather)
         builder.add_conditional_edges(
-            step.name, route, {gather_name: gather_name, worker_name: worker_name}
+            node_name, route, {gather_name: gather_name, worker_name: worker_name}
         )
         builder.add_edge(worker_name, gather_name)
         # gather_name -> the step's normal successors is wired by _wire (it
         # re-homes the plan edges whose src == step.name onto the gather node).
 
 
-def _checkpoint_after(checkpointer, run_key, plan, name, bag, update, new_trace):
+def _checkpoint_after(checkpointer, run_key, plan, name, bag, new_trace):
     """Durability commit point: snapshot after a step (cursor = the next node)."""
     if checkpointer is None:
         return
-    post = dict(bag)
-    post.update(update or {})
+    post = _public(bag)
     nxt = plan.next_from(name, post)
     if nxt != END:
         checkpointer.save(
@@ -372,10 +417,10 @@ def _checkpoint_after(checkpointer, run_key, plan, name, bag, update, new_trace)
         )
 
 
-def _wire(builder, plan):
+def _wire(builder, plan, node_names):
     """Translate plan edges into LangGraph (conditional) edges, by source.
 
-    A fan-out step's outgoing edges are re-homed onto its ``::gather`` node, so
+    A fan-out step's outgoing edges are re-homed onto its private gather node, so
     routing after the fan-out sees the collected results.
     """
     from langgraph.graph import END as LG_END
@@ -383,33 +428,33 @@ def _wire(builder, plan):
     fan_names = {s.name for s in plan.steps if s.fan_out is not None}
     by_src = OrderedDict()
     for edge in plan.edges:
-        src = edge.src + "__gather" if edge.src in fan_names else edge.src
+        src = node_names[edge.src]
+        if edge.src in fan_names:
+            src += "__gather"
         by_src.setdefault(src, []).append(edge)
     for src, edges in by_src.items():
         if len(edges) == 1 and edges[0].when is None:
             dst = edges[0].dst
-            builder.add_edge(src, LG_END if dst == END else dst)
+            builder.add_edge(src, LG_END if dst == END else node_names[dst])
         else:
-            builder.add_conditional_edges(src, _router(edges), _dest_map(edges, LG_END))
+            builder.add_conditional_edges(
+                src, _router(plan, edges[0].src), _dest_map(edges, LG_END, node_names)
+            )
 
 
-def _router(edges):
+def _router(plan, name):
     """Return a path function mirroring 'first matching outgoing edge' order."""
 
     def route(state):
-        bag = state["bag"]
-        for edge in edges:
-            if edge.when is None or edge.when(bag):
-                return edge.dst
-        return END
+        return plan.next_from(name, _public(state["bag"]))
 
     return route
 
 
-def _dest_map(edges, lg_end):
+def _dest_map(edges, lg_end, node_names):
     """Map each possible router result (incl. END) to its LangGraph target."""
     dest = {}
     for edge in edges:
-        dest[edge.dst] = lg_end if edge.dst == END else edge.dst
+        dest[edge.dst] = lg_end if edge.dst == END else node_names[edge.dst]
     dest[END] = lg_end  # fallback when no edge matched
     return dest

@@ -66,14 +66,45 @@ the later items that are not `writes`.
 | **Stream** | `run(..., on_event=cb)` — `cb` gets `{step, effect, ran, skipped_reason}` per step | per-step callback | per-node callback |
 | **Durable / resume** | `run(..., checkpointer=cp, run_key=k, identity=req)`; resume with `run(..., resume=value, identity=req)` | snapshot at each step, re-enter at cursor | rebuild graph at `entry=cursor` |
 | **Human-in-the-loop** | a step body or its `fan_out` items function calls `interrupt(state, payload)`; the run returns `RunResult(status=PAUSED, interrupt=payload)` with the cursor at that step; resume with `run(..., resume=human_value, identity=req)` reevaluates the items function and supplies the answer to the first interrupt | raise → pause; inject on resume | same hook, caught around `invoke` |
-| **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; all items materialize before any body runs; items-function state writes persist through a pause; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | `Send`: only non-`writes` items run concurrently, only on fresh invocations; `writes` items run one at a time in item order; resumes run serially |
+| **Fan-out (map)** | `Step(..., fan_out=lambda s: items)`; all items materialize and every state/item pair is copied before any body runs; items-function state writes persist through a pause; the body runs per item with `state["item"]`, results collected under `state[name]` in item order | sequential | `Send`: only non-`writes` items run concurrently, only on fresh invocations; `writes` items run one at a time in item order; resumes run serially |
 
-**Durability boundary.** A snapshot is written after *every* step. The `effect`
+**State writes.** An ordinary step's in-place additions, replacements, deletions
+and nested mutations count as state updates on both engines.
+Its returned dict is merged over those mutations; `None` adds no update.
+A pause preserves the mutations and restarts the step on resume.
+A raised error propagates without saving a snapshot of the failed step.
+Fan-out bodies receive deep copies of shared state and each item; local writes never
+change shared state, including on pause or error.
+An item that aliases shared state is rebound to its copy.
+The collector stores only returned values, including `None`, in item order.
+Use a following ordinary step to reduce those results into shared state.
+Conditional edge predicates receive isolated state and cannot interrupt.
+`Plan.next_from` discards predicate writes to copied state without comparing
+values; a value that refuses deep copying is shared, so changes inside it remain.
+Fan-out state and items must support `deepcopy`.
+If any pair cannot be copied, no body runs on either engine, for any effect.
+Bodies see public state, `item`, `index` and the `_interrupt` hook; `_execute`
+and `_trace` are excluded from each body copy.
+Copied predicate values need not preserve identity with objects outside state;
+compare them with `==`, rather than `is`.
+The engine reserves `_interrupt`, `_execute` and `_trace`; both engines refuse
+initial or restored state containing these keys before any step.
+Step writes to those keys do not alter engine controls.
+`tests/unit/runtimes/test_runtime_contract.py` pins these rules on both engines.
+
+Step names are independent of the adapter's private graph node IDs.
+`Plan` refuses a step named `END` (`"__end__"`) with `ValueError` at construction.
+
+**Durability boundary.** A snapshot is written after each step with a successor,
+including a step skipped by a dry run; completion clears the snapshot. The `effect`
 taxonomy means only `writes`/`model-call` steps strictly need it (those are the
 commit points where a crash loses work); snapshotting after `read-only` steps
 too is a harmless over-approximation that simply lets a resume skip re-running
 cheap steps. Use `MemoryCheckpointer` for in-process pauses/tests and
 `FileCheckpointer` for crash recovery across processes (state must be JSON-able).
+Pause snapshots record `paused_step`; only that step can consume a resume answer,
+and an unused answer is discarded at its end.
+A crash snapshot or an older snapshot without this record asks again.
 A `FileCheckpointer` key is its file name, so a key with a character outside
 `a-z0-9._-` (upper case included, because `Job` and `job` are one file on a
 case-insensitive filesystem) or longer than `MAX_KEY_LENGTH` (128) characters is

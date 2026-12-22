@@ -91,9 +91,17 @@ def fan_nodes(monkeypatch: pytest.MonkeyPatch) -> Any:
     )
     monkeypatch.setitem(sys.modules, "langgraph.types", module)
     nodes: dict[str, Any] = {}
+
+    def add_route(name: str, route: Any, *_: Any) -> None:
+        def dispatch_and_route(state: dict[str, Any]) -> Any:
+            state.update(nodes[name](state))
+            return route(state)
+
+        nodes["route"] = dispatch_and_route
+
     builder = SimpleNamespace(
         add_node=lambda name, node: nodes.__setitem__(name, node),
-        add_conditional_edges=lambda name, route, *_: nodes.__setitem__("route", route),
+        add_conditional_edges=add_route,
         add_edge=lambda *args: None,
     )
 
@@ -107,12 +115,15 @@ def fan_nodes(monkeypatch: pytest.MonkeyPatch) -> Any:
             builder,
             plan,
             step,
+            "_step_0",
             None,
             "run",
             None,
             {"has": False, "value": None} if resume_box is None else resume_box,
             {} if holder is None else holder,
         )
+        for suffix in ("", "__worker", "__gather"):
+            nodes[step.name + suffix] = nodes["_step_0" + suffix]
         return nodes
 
     return compile_step
@@ -243,7 +254,7 @@ def test_fan_out_items_answer_is_not_reused_for_another_interrupt(
 
 @pytest.mark.parametrize("effect", [READ_ONLY, MODEL_CALL, WRITES])
 @pytest.mark.parametrize("outcome", ["complete", "pause", "error"])
-def test_items_mutate_the_bag_and_always_remove_their_interrupt_hook(
+def test_items_publish_a_copy_without_changing_the_engine_bag(
     fan_nodes: Any, effect: str, outcome: str
 ) -> None:
     holder: dict[str, Any] = {}
@@ -269,6 +280,7 @@ def test_items_mutate_the_bag_and_always_remove_their_interrupt_hook(
             row for _, sent in sends for row in nodes["map__worker"](sent)["collect"]
         ]
         assert nodes["map__gather"](state)["bag"]["map"] == [10, 10]
+        assert state["bag"] == {"_execute": True, "_trace": [], "prep": 10}
         assert holder == {}
     elif outcome == "error":
         with pytest.raises(ValueError, match="selection failed") as raised:
@@ -286,7 +298,7 @@ def test_items_mutate_the_bag_and_always_remove_their_interrupt_hook(
             "state": {"prep": 10},
             "trace": [],
         }
-    assert bag == {"_execute": True, "prep": 10}
+    assert bag == {"_execute": True}
 
 
 @pytest.mark.parametrize("effect", [MODEL_CALL, WRITES])
@@ -303,7 +315,7 @@ def test_fan_out_dry_run_does_not_evaluate_interrupting_items(
     step = Step("map", effect, lambda state: calls.append("body"), fan_out=items)
     nodes = fan_nodes(step)
     state: dict[str, Any] = {"bag": {}, "collect": []}
-    assert nodes["route"](state) == "map__gather"
+    assert nodes["route"](state) == "_step_0__gather"
     assert nodes["map__gather"](state)["bag"]["_trace"] == [
         ["map", effect, False, "dry-run"]
     ]
@@ -363,9 +375,11 @@ def test_fan_out_keeps_returned_exceptions_as_values(
     fan_nodes: Any, effect: str, value: Exception
 ) -> None:
     calls: list[int] = []
+    returned: dict[int, Any] = {}
 
     def body(state: dict[str, Any]) -> Any:
         calls.append(state["index"])
+        returned[state["index"]] = state["item"]
         return state["item"]
 
     items = [value, {"later": True}]
@@ -383,8 +397,11 @@ def test_fan_out_keeps_returned_exceptions_as_values(
             for index, item in enumerate(items)
         ]
     result = nodes["map__gather"]({"bag": bag, "collect": collected})
-    assert result["bag"]["map"] == items
-    assert result["bag"]["map"][0] is value
+    assert result["bag"]["map"] == [returned[index] for index in range(2)]
+    assert result["bag"]["map"][0] is returned[0]
+    assert type(returned[0]) is type(value)
+    assert returned[0].args == value.args
+    assert result["bag"]["map"][1] == items[1]
     assert calls == [0, 1]
     assert holder == {}
 

@@ -74,6 +74,63 @@ The branch predicates (`when=...`) are named, pure functions in place of
 inline `if execute and not errors` conjunctions, so the plan reads as a
 transition table.
 
+### State updates and isolation
+
+An ordinary step may add, replace or delete state keys in place, or mutate a
+nested value such as a list.
+The runtime merges the returned dict over that mutated state, so a returned
+key takes precedence over an in-place write to the same key.
+Returning `None` or an empty dict preserves the in-place writes.
+A pause preserves the writes made before `interrupt`; resume restarts the step
+with that saved state, so repeated nested mutations must be intentional.
+An error propagates without publishing a new checkpoint of the failed step.
+Run entry shallow-copies the supplied dict; nested writes in ordinary steps
+can therefore affect the caller's objects even when the step raises.
+The keys `_interrupt`, `_execute` and `_trace` belong to the engine.
+Both engines refuse initial or restored state containing one with `ValueError`
+before executing a step.
+Writing or clearing these keys inside a step cannot change the run's execute
+flag, trace or the interrupt hook installed for the next step.
+
+A fan-out items function writes to shared state under the same rules.
+Each fan-out body receives a deep copy of that state and its item.
+Both engines copy every state/item pair before invoking the first body.
+A copy failure therefore spends no body calls, for any effect kind.
+An item that aliases shared state is rebound to the same copy.
+Bodies see public state, `item`, `index` and the `_interrupt` hook;
+the engine's `_execute` and `_trace` keys stay outside each copy.
+Local writes in a body, including nested mutations, never reach shared state
+or another body, whether the body completes, raises or pauses.
+The collector stores only the body's returned value, including `None`, under
+the step name in item order.
+To reduce the results, put a normal step after the map and update state there;
+`Step` has no separate reduce callback.
+Shared state and items passed to map bodies must support `deepcopy`.
+
+Conditional edge predicates choose a route.
+`Plan.next_from` copies state without engine keys and discards predicate writes.
+It deep-copies each value where possible; a value that cannot be copied is shared,
+so changes made inside that value are not undone.
+It never compares values to detect mutations.
+Copied values need not be identical (`is`) to objects outside state;
+compare their values with `==` instead.
+A predicate interrupt raises `RuntimeError`; other predicate errors propagate.
+Put approvals and state writes in ordinary steps before the edge.
+The parametrized matrix in `tests/unit/runtimes/test_runtime_contract.py`
+covers these forms on each engine, including dry runs, errors and pauses.
+
+A pause snapshot records `paused_step`, including pauses in fan-out selection.
+Only that step can consume the resume answer, and any unused answer is discarded
+when the step ends.
+Crash snapshots and older snapshots without this record ask for approval again.
+Steps skipped by a dry run save the next cursor and their skipped trace entry,
+so resuming with execution enabled does not rerun them.
+Exactly-once execution is not promised: a finished step can run again when the
+save or clear after it fails, or when an edge predicate raises after a resumed
+step. A step paused under `execute=True` is skipped, and its snapshot cleared,
+by a resume without `execute=True`. With a checkpointer the LangGraph engine
+evaluates each predicate twice, so a predicate must not count its own calls.
+
 ## Run it on a different engine
 
 `get_runtime(name)` mirrors `models.get_model(name)`:
@@ -93,6 +150,16 @@ pip install -e '.[langgraph]'
 
 Without it installed, `get_runtime("langgraph")` raises `ImportError`; the
 default path imports nothing extra.
+
+The compiled adapter publishes complete state bags through a last-value
+channel so deletions survive a node boundary.
+Fan-out selection publishes its state from the dispatch node; routing returns
+destinations and workers publish only collected results.
+The worker collector uses an annotated reducer to accumulate results and
+clears them at each dispatch.
+Each step has a private graph node ID independent of its public name;
+traces, result keys and checkpoint cursors retain the public name.
+`Plan` rejects a step named `END` (`"__end__"`) with `ValueError` at construction.
 
 ## Add another engine
 

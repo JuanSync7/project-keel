@@ -8,6 +8,7 @@ summary: The neutral Plan/Step/Edge flowchart IR, the Runtime ABC, and the durab
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Optional, Tuple
 
@@ -46,6 +47,10 @@ EFFECTS = (READ_ONLY, WRITES, MODEL_CALL)
 # END marker without importing it, so the IR names no vendor.
 END = "__end__"
 
+# Keys the engines keep beside the public state; a predicate never sees them and
+# a step may not take their names.
+_ENGINE_KEYS = ("_interrupt", "_execute", "_trace")
+
 # RunResult.status values.
 COMPLETED = "completed"
 PAUSED = "paused"
@@ -55,10 +60,13 @@ PAUSED = "paused"
 class Step:
     """One node in a plan: a named unit of work with a declared side-effect.
 
-    ``run(state)`` returns a dict merged into the run state (or ``None`` for no
-    change). ``effect`` is one of EFFECTS; a ``writes``/``model-call`` step is
-    skipped -- its ``run`` is never invoked -- unless the run is authorized
-    (``execute=True``).
+    ``run(state)`` may mutate state in place, including deleting keys and
+    changing nested values. Its returned dict is merged over those mutations;
+    ``None`` adds no returned update. A pause preserves mutations before the
+    interrupt and restarts the step on resume. An error propagates without
+    committing a snapshot of the failed step. ``effect`` is one of EFFECTS;
+    a ``writes``/``model-call`` step is skipped -- its ``run`` is never invoked
+    -- unless the run is authorized (``execute=True``).
 
     ``fan_out`` makes this a **map** step: when set, ``fan_out(state)`` returns
     an iterable of items and ``run`` is invoked once per item with
@@ -68,7 +76,13 @@ class Step:
     The compiled engine runs only non-``writes`` items concurrently, and only
     on fresh invocations. ``writes`` items run one at a time in item order;
     every resume runs serially. Both engines preserve result order.
-    Both engines materialize all items before running any body.
+    Both engines materialize all items and deep-copy every state/item pair
+    before running any body; a copy failure runs no bodies.
+    Each body receives a deep copy of the shared state; its local mutations
+    never update shared state, even on pause or error. Only its returned value
+    is collected. Each item is deep-copied with the state, preserving aliases
+    within that copy. State and items used by a fan-out body must support
+    ``deepcopy``. Use a following ordinary Step to reduce results.
 
     Both ``fan_out(state)`` and the body may call ``interrupt``. A pause keeps
     the cursor at this step, without partial results or a completion trace.
@@ -90,7 +104,11 @@ class Edge:
     ``when=None`` is an unconditional edge. A runtime evaluates a node's
     outgoing edges in declaration order and follows the first whose ``when`` is
     ``None`` or returns true; ``dst == END`` ends the run. Branch predicates are
-    pure functions of state -- this is what keeps control flow deterministic.
+    routing functions. Predicates receive a copy of state without engine keys;
+    writes to that copy are discarded, and interrupting raises RuntimeError.
+    Each value is deep-copied where possible. A value that cannot be deep-copied
+    is shared, so a change made inside it is not undone. Values are never
+    compared to detect mutation. Put state updates and approvals in a Step.
     An edge whose ``dst`` is an earlier node forms a cycle (e.g. iterative RAG).
     """
 
@@ -106,12 +124,23 @@ class Plan:
     ``entry`` names the first step; ``steps`` are the nodes; ``edges`` are the
     transitions. The same Plan runs identically on any Runtime -- the engine
     changes how it executes, never what it means.
+    A step named END, or named after an engine key (``_interrupt``,
+    ``_execute``, ``_trace``), is refused with ValueError when the Plan is
+    built: a fan-out stores its results under its step name, so such a name
+    could overwrite the dry-run flag.
     """
 
     name: str
     entry: str
     steps: Tuple[Step, ...]
     edges: Tuple[Edge, ...]
+
+    def __post_init__(self) -> None:
+        for step in self.steps:
+            if step.name == END or step.name in _ENGINE_KEYS:
+                raise ValueError(
+                    "reserved step name %r; use a different name" % step.name
+                )
 
     def step(self, name: str) -> Step:
         """Return the Step with this name, or raise KeyError if absent."""
@@ -126,9 +155,34 @@ class Plan:
         Edges are tried in declaration order; the first whose ``when`` is None or
         returns true wins, else END. This is the single definition of edge
         semantics both engines share, so routing can't drift between them.
+        Each predicate receives a copy without engine keys; writes to copied
+        state are discarded. Values are deep-copied where possible, so ``is``
+        against a value outside state need not hold; compare with ``==`` instead.
+        A value that refuses copying is shared, so mutations inside it remain.
         """
         for edge in self.edges:
-            if edge.src == current and (edge.when is None or edge.when(state)):
+            if edge.src != current:
+                continue
+            if edge.when is None:
+                return edge.dst
+            local = {}
+            memo = {id(state): local}
+            # A memo is keyed by object id. Freeing one, or the temporaries it
+            # holds, lets a later value reuse an id and receive a stale copy.
+            kept = [memo]
+            for key, value in state.items():
+                if key in _ENGINE_KEYS:
+                    continue
+                candidate = dict(memo)
+                kept.append(candidate)
+                try:
+                    local[key] = deepcopy(value, candidate)
+                except Exception:  # noqa: BLE001 -- user values can refuse copying with any exception; share that value as the contract promises
+                    local[key] = value
+                else:
+                    memo = candidate
+            matches = edge.when(local)
+            if matches:
                 return edge.dst
         return END
 
@@ -218,6 +272,12 @@ class Runtime(ABC):
         snapshotted at step boundaries so it can resume after a crash or a pause.
         ``resume`` (anything other than the default sentinel) resumes a suspended
         run, injecting the value into the paused step's ``interrupt`` call.
+        Only a snapshot recording ``paused_step`` arms an answer for that step;
+        an unused answer is discarded when it ends. Other snapshots ask again.
+        The keys ``_interrupt``, ``_execute`` and ``_trace`` are engine-reserved:
+        initial and restored state containing one raises ValueError before any
+        step. Steps cannot change engine controls by writing or deleting them;
+        writes to these keys are discarded at the step boundary.
         ``on_event`` is called once per step for **streaming** progress.
         ``identity`` is the request this run serves: the fields its caller
         declares (the root, the agent's request such as practice and gate, the
@@ -237,6 +297,8 @@ class Checkpointer(ABC):
     engine writes one at each step boundary. Durability is keyed by ``run_key``,
     so concurrent runs don't collide. Implementations: an in-memory store for
     tests, a JSON file for cross-process recovery (see ``runtimes._checkpoint``).
+    A pause also records ``paused_step``, the step allowed to consume a resume
+    answer. A crash snapshot or older snapshot without it never arms an answer.
     """
 
     @abstractmethod

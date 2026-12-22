@@ -8,6 +8,7 @@ summary: The default zero-dependency Plan executor; reference semantics for the 
 from __future__ import annotations
 
 import os
+from copy import deepcopy
 
 from scripts import config_loader
 
@@ -30,7 +31,7 @@ _GATED = (WRITES, MODEL_CALL)
 _MAX_STEPS = ("runtimes", "max_steps")
 _REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _UNSET = object()
-_INTERNAL = ("_interrupt",)  # engine-injected keys never returned to the caller
+_INTERNAL = ("_interrupt", "_execute", "_trace")
 
 
 def configured_max_steps(root=None):
@@ -57,19 +58,26 @@ def _objs(rows):
     return [TraceEntry(*r) for r in rows]
 
 
-def _run_step(step, state):
+def _run_step(step, state, interrupt_hook):
     """Run a Step. A fan-out step runs its body per item (in order) and collects
     the per-item results, in item order, under ``state[step.name]``."""
     if step.fan_out is None:
         return step.run(state)
-    results = []
     items = list(step.fan_out(state))
+    # Selection's reserved-key writes must not enter body state or copying.
+    for key in _INTERNAL:
+        state.pop(key, None)
+    bodies = []
     for index, item in enumerate(items):
-        sub = dict(state)
-        sub["item"] = item
+        memo = {}
+        sub = deepcopy(state, memo)
+        sub["item"] = deepcopy(item, memo)
         sub["index"] = index
-        results.append(step.run(sub))
-    return {step.name: results}
+        # Selection may clear or replace the hook in its own state bag.
+        sub["_interrupt"] = interrupt_hook
+        bodies.append(sub)
+    # A later uncopyable item must fail before an earlier body can spend.
+    return {step.name: [step.run(sub) for sub in bodies]}
 
 
 class InProcessRuntime(Runtime):
@@ -117,7 +125,7 @@ class InProcessRuntime(Runtime):
             # A rejected key must not be discovered after a step has spent.
             checkpointer.where(run_key)
         checkpointer = stamp(checkpointer, identity)
-        resume_box = {"has": resume is not _UNSET, "value": resume}
+        resume_box = {"has": False, "value": resume}
         if resume is not _UNSET:
             if checkpointer is None:
                 raise RuntimeError("resume requires a checkpointer")
@@ -128,18 +136,21 @@ class InProcessRuntime(Runtime):
             st = dict(snap["state"])
             trace = _objs(snap["trace"])
             current = snap["cursor"]
+            resume_box["has"] = snap.get("paused_step") == current
         else:
             st = dict(state or {})
             trace = []
             current = plan.entry
+
+        for key in _INTERNAL:
+            if key in st:
+                raise ValueError("reserved state key %r; use a different key" % key)
 
         def _interrupt(payload):
             if resume_box["has"]:
                 resume_box["has"] = False
                 return resume_box["value"]
             raise Pause(payload)
-
-        st["_interrupt"] = _interrupt
 
         steps = 0
         while current and current != END:
@@ -160,30 +171,39 @@ class InProcessRuntime(Runtime):
                     on_event, step.name, step.effect, ran=False, reason="dry-run"
                 )
             else:
+                # Each step owns a public bag; clearing it cannot erase the
+                # hook needed by the next step or change engine controls.
+                local = _public(st)
+                local["_interrupt"] = _interrupt
                 try:
-                    update = _run_step(step, st)
+                    update = _run_step(step, local, _interrupt)
                 except Pause as p:
                     if checkpointer is not None:
                         checkpointer.save(
                             run_key,
                             {
                                 "cursor": current,
-                                "state": _public(st),
+                                "paused_step": current,
+                                "state": _public(local),
                                 "trace": _rows(trace),
                             },
                         )
                     return RunResult(
-                        state=_public(st),
+                        state=_public(local),
                         trace=tuple(trace),
                         status=PAUSED,
                         interrupt=p.payload,
                     )
                 if update:
-                    st.update(update)
+                    local.update(update)
+                st = _public(local)
                 trace.append(
                     TraceEntry(step.name, step.effect, ran=True, skipped_reason="")
                 )
                 self._emit(on_event, step.name, step.effect, ran=True, reason="")
+            # A conditional approval that was not asked cannot answer another
+            # step (including another visit to the same step through a cycle).
+            resume_box["has"] = False
             current = plan.next_from(current, st)
             # Durability commit point: snapshot after every step. The effect
             # taxonomy means we only strictly need this after writes/model-call
