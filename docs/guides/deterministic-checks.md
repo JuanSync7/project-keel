@@ -57,7 +57,7 @@ host), so the checks split in two:
   and locally under your venv. The `openapi` and `aad-schema` commit hooks
   use `scripts/project_python.py` to select the project venv before importing
   those dependencies. A contract check that cannot run (FastAPI or
-  pydantic absent, or an interpreter older than `layers.backend.python`) is
+  pydantic absent, or an interpreter older than the readable `pyproject.toml` `project.requires-python` floor) is
   never exit 0: with the REST transport in `transports.enabled` it fails and
   names the extra in `transports.extras` to install, and with the transport
   not enabled it exits `NOTHING_JUDGED`. An import error raised by the
@@ -98,7 +98,8 @@ everything and therefore expect the project interpreter.
 Judged errors exit **1 = FAILED** and a clean run exits **0 = OK**.
 The structure gate refuses a loader-refused project or practices file with
 **14 = CONFIG**, or **2 = USAGE** for a conflict hunk.
-A practices section or numeric Python floor part outside `[0-9]{1,4}` also exits CONFIG.
+A practices section outside its declared shape also exits CONFIG.
+An unreadable Python floor leaves a Python parse failure an error, not CONFIG.
 Warnings (e.g. a missing `owner`) print but never fail the build.
 
 ---
@@ -198,16 +199,21 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   twin would be. A `.py` file that any check
   reading Python cannot parse is one error, naming the file, however many
   checks read it. The one exception is a `SyntaxError` under an interpreter
-  older than the floor of `config/project.json` `layers.backend.python`, as the
+  older than the readable floor of `pyproject.toml` `project.requires-python`, as the
   pre-commit hook's host `python3` can be: newer syntax cannot be told from a
   broken file there, so the run prints one warning that counts those files and
   names both versions and check_C among the checks not run for them;
   `make check-all`, and so `make verify`, which reach `check-python` first (which refuses an interpreter below the floor),
   judge them. `make check` runs `PY`, which is host `python3` when there is no
   `.venv`, so it can defer them too. With no floor to read, the file is the
-  error. Major and minor floor parts fully match `[0-9]{1,4}` before integer
-  conversion. Superscript, non-ASCII and overlong numeric parts produce one
-  `layers.backend.python` finding and exit CONFIG through refusal provenance.
+  error. `scripts/optional_import.py` `required_min` is the shared reader used
+  by `check_structure.py`, optional-import checks and `check_python_version.py`.
+  It returns the highest leading ASCII major/minor lower bound (`>=`, `>`,
+  `~=` or `==`), or `None` when none is readable, including an integer that
+  exceeds the interpreter's conversion limit. It ignores upper bounds and
+  exclusions. Parsed TOML supplies `project.requires-python`; without
+  `tomllib` or `tomli`, the reader scans uncommented literal assignment lines.
+  Only `check_python_version.py` applies the 3.10 minimum to that result.
 - **E. Authored coverage** — every `__all__`-exported symbol defined in-file has
   a docstring: the corpus's symbol summaries (error since ADR-K-0008).
 - **F. Tool specs governed** (error) + **accountability** (error) — valid

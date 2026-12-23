@@ -176,6 +176,9 @@ def test_a_syntax_error_below_the_floor_is_not_ok_either(
             }
         )
     )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=%d.%d"\n' % floor, encoding="utf-8"
+    )
     monkeypatch.setattr(gas, "_ROOT", str(tmp_path))
     exc = SyntaxError("invalid syntax", ("descriptor.py", 7, 1, "x =", 7, 4))
     monkeypatch.setattr(gas, "_schema", _raise(exc))

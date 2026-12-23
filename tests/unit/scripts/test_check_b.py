@@ -282,13 +282,14 @@ def test_exception_allowlist_distinguishes_absent_from_refused(repo, refused):
 
 
 @pytest.mark.parametrize("refused", [False, True])
-def test_python_syntax_judgment_needs_a_readable_declared_floor(repo, refused):
+def test_python_syntax_judgment_is_independent_of_manifest_refusal(repo, refused):
     (repo / "src" / "bad.py").write_text("def\n", encoding="utf-8")
     if refused:
         (repo / "config" / "project.json").write_bytes(b"null")
     cs.check_J()
-    assert len(cs.errors) == 1, cs.errors
-    assert ("config/project.json" if refused else "cannot be parsed") in cs.errors[0]
+    assert len(cs.errors) == 1 + int(refused), cs.errors
+    assert any("cannot be parsed" in error for error in cs.errors)
+    assert any("config/project.json" in error for error in cs.errors) is refused
 
 
 @pytest.mark.parametrize("directory", [False, True])

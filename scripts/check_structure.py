@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 title: check_structure — the deterministic conventions gate
-summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section or numeric Python floor faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
+summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
 
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
@@ -30,7 +30,7 @@ Checks:
      no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a
      private submodule from outside pkg. A .py file any check cannot parse is
      one ERR, unless this interpreter is
-     older than layers.backend.python's floor: then the run prints one WARN
+     older than pyproject.toml's requires-python floor: then the run prints one WARN
      counting the files and naming check_C among the checks not run for them
   E. Authored coverage (ERR): every __all__-exported symbol defined in-file
      has a docstring — the corpus's symbol summaries (WARN until ADR-K-0008)
@@ -225,6 +225,7 @@ import corpus_level  # noqa: E402
 import exit_codes  # noqa: E402
 import git_tree  # noqa: E402
 import markdown_html_data  # noqa: E402
+import optional_import  # noqa: E402
 import run_date  # noqa: E402
 import shell_gate  # noqa: E402
 import standard_checks  # noqa: E402
@@ -610,41 +611,11 @@ def _read_json_config(relpath):
 # interpreter is older than the project's floor, which run_checks prints once.
 _PARSE_REPORTED = set()
 _PARSE_DEFERRED = set()
-_FLOOR_OPERATORS = (">=", "~=", "==")
 
 
 def _declared_python_floor():
-    """(major, minor) from config/project.json layers.backend.python's lower
-    bound (`>=`, `~=`, `==` or a bare version), None when none is declared,
-    or _REFUSED when a config fault prevents deciding the floor."""
-    proj = _read_json_config(os.path.join("config", "project.json"))
-    if proj is _REFUSED:
-        return _REFUSED
-    layers = proj.get("layers") if isinstance(proj, dict) else None
-    backend = layers.get("backend") if isinstance(layers, dict) else None
-    spec = backend.get("python") if isinstance(backend, dict) else None
-    if not isinstance(spec, str):
-        return None
-    for clause in spec.split(","):
-        version = clause.strip()
-        for op in _FLOOR_OPERATORS:
-            if version.startswith(op):
-                version = version[len(op) :].strip()
-                break
-        parts = version.split(".")
-        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-            if _ASCII_NUMBER.fullmatch(parts[0]) and _ASCII_NUMBER.fullmatch(parts[1]):
-                return int(parts[0]), int(parts[1])
-            finding = (
-                "config/project.json: layers.backend.python '%s' has a "
-                "major or minor version that cannot be read as an integer "
-                "-- use one to four ASCII digits per part" % _shown(spec)
-            )
-            _CONFIG_REFUSALS["config/project.json"] = (False, [finding])
-            if finding not in errors:
-                err(finding)
-            return _REFUSED
-    return None
+    """The declared major/minor floor from pyproject.toml, or None."""
+    return optional_import.required_min(ROOT)
 
 
 def _parse_python(full):
@@ -658,7 +629,7 @@ def _parse_python(full):
     first, which refuses an interpreter below the floor, and judge the file.
     `make check` runs whatever `PY` is (host python3 with no .venv), so it can
     defer too.
-    With no floor to compare against the file is the error (fail closed). A
+    Absent or unreadable floors keep a syntax failure as an error. A
     file that cannot be decoded is an error under any interpreter.
     """
     try:
@@ -688,8 +659,6 @@ def _python_parse_failure(full, failure):
         return
     if isinstance(failure, SyntaxError):
         floor = _declared_python_floor()
-        if floor is _REFUSED:
-            return
         if floor is not None and sys.version_info[:2] < floor:
             _PARSE_DEFERRED.add(rel(full).replace(os.sep, "/"))
             return
@@ -716,14 +685,11 @@ def _parse_deferral_note():
     if not _PARSE_DEFERRED:
         return None
     names = sorted(_PARSE_DEFERRED)
-    proj = _read_json_config(os.path.join("config", "project.json"))
-    if proj is _REFUSED:
-        return None
-    spec = proj["layers"]["backend"]["python"]
+    spec = ">=%d.%d" % _declared_python_floor()
     return (
         "%d Python file(s) were not judged: Python %d.%d cannot parse them, and "
         "checks that read Python (including check_C) were not run for these files; "
-        "config/project.json layers.backend.python asks for %s -- `make check-all` "
+        "pyproject.toml project.requires-python asks for %s -- `make check-all` "
         "and `make verify` refuse this interpreter and judge them under one that "
         "meets it (%s)"
         % (
@@ -5084,7 +5050,7 @@ _HTML_ANCHOR = re.compile(r"""<a\s+(?:id|name)=["']([^"']+)["']""")
 _NUMBERED_HEADING = re.compile(r"^#{1,6}\s+(\d+)\.")
 _SECTION_CITE = re.compile(r"(?:`?([A-Za-z0-9_./-]+\.md)`?,?\s+)?§\s*(\d+)")
 # Four digits bound integer conversion; int also accepts underscores and
-# non-ASCII digits, neither of which belongs to section or Python floor numbers.
+# non-ASCII digits, neither of which belongs to section numbers.
 _ASCII_NUMBER = re.compile(r"[0-9]{1,4}")
 _CONVENTIONS_DOC = "CONVENTIONS.md"
 # Where a `§N` may appear: prose, and the code/config whose docstrings and help
@@ -5666,6 +5632,55 @@ def _heading_slug(heading):
     return t.replace(" ", "-")
 
 
+_LINK_DEFINITION = re.compile(
+    r"^ {0,3}\[(?P<label>(?:\\[^\n]|[^\[\]\\]){1,999})\]:[ \t]*"
+    r"(?:\n[ \t]*)?"
+    r"(?P<destination><(?:\\[^\n]|[^<>\\\n])*>|(?!<)(?:\\[^\n]|[^\x00-\x20\x7f\\])+?)"
+    r"(?:(?:[ \t]+|[ \t]*\n[ \t]*)"
+    r"(?:\"(?:\\[\s\S]|[^\"\\])*\"|'(?:\\[\s\S]|[^'\\])*'|"
+    r"\((?:\\[\s\S]|[^()\\])*\)))?"
+    r"[ \t]*(?=\n|$)"
+)
+
+
+def _reference_definition_lines(lines):
+    """Count the leading lines of one complete CommonMark reference definition.
+
+    A destination and an optional title must consume their whole final line.
+    Balanced bare destinations are checked separately because regular
+    expressions cannot count nested parentheses.
+    """
+    match = _LINK_DEFINITION.match("\n".join(lines))
+    if (
+        match is None
+        or not match.group("label").strip()
+        or len(match.group("label")) > 999
+    ):
+        return 0
+    definition = match.group()
+    if re.search(r"\n[ \t]*\n", definition):
+        return 0
+    destination = match.group("destination")
+    if not destination.startswith("<"):
+        depth, escaped = 0, False
+        for char in destination:
+            if ord(char) <= 32 or ord(char) == 127:
+                return 0
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if depth < 0:
+                    return 0
+        if depth:
+            return 0
+    return definition.count("\n") + 1
+
+
 def _markdown_headings(lines, *, skip_frontmatter=True):
     """Yield (line, depth, text) from the shared scanner's visible Markdown lines.
     A caller that holds a body, its frontmatter already cut off, passes
@@ -5686,14 +5701,101 @@ def _markdown_headings(lines, *, skip_frontmatter=True):
             line = line[marker.end() :]
         body.append(line)
         containers.append(stack)
+    # GFM permits tables without outer pipes. Only a delimiter row starts a
+    # table; later rows need no pipe. Escaped characters cannot delimit cells
+    # or supply a delimiter's dashes, including an escaped backslash before |.
+    rows = []
+    for line in body:
+        cells = re.sub(r"\\.", "x", line.strip()).split("|")
+        has_pipe = len(cells) > 1
+        if cells[0] == "":
+            cells = cells[1:]
+        if cells and cells[-1] == "":
+            cells = cells[:-1]
+        rows.append((has_pipe, cells))
+    in_table, table_lines = False, set()
+    table_stack = []
+    for i, _line in enumerate(body):
+        if in_table:
+            matched, rest, column = _continued(
+                lines[start + i].expandtabs(_TAB_STOP), table_stack
+            )
+            content, _indent, inside = _block_start(rest, column)
+            in_table = (
+                bool(content)
+                and matched == len(table_stack)
+                and not (
+                    inside
+                    and (
+                        _ATX_HEADING_ANY.fullmatch(content)
+                        or content.startswith(">")
+                        or _ITEM_START.match(content)
+                        or _THEMATIC_BREAK.fullmatch(content)
+                    )
+                )
+            )
+            if in_table:
+                table_lines.add(i)
+                continue
+        has_pipe, cells = rows[i]
+        delimiter = (
+            has_pipe
+            and bool(cells)
+            and all(re.fullmatch(r"\s*:?-+:?\s*", cell) for cell in cells)
+        )
+        if delimiter and i and rows[i - 1][0]:
+            matched, rest, column = _continued(
+                lines[start + i].expandtabs(_TAB_STOP), containers[i - 1]
+            )
+            _content, _indent, inside = _block_start(rest, column)
+            header_line = body[i - 1].expandtabs(_TAB_STOP)
+            header = rows[i - 1][1]
+            in_table = (
+                len(header) == len(cells)
+                and matched == len(containers[i - 1])
+                and inside
+                and len(header_line) - len(header_line.lstrip(" ")) <= _BLOCK_INDENT
+            )
+            if in_table:
+                table_stack = containers[i - 1]
+                table_lines.add(i - 1)
+        if in_table:
+            table_lines.add(i)
+    paragraphs = {}
+    # A table closes the preceding paragraph even when its rows have no
+    # outer pipes; later list markers may therefore start fresh paragraphs.
+    for _path, first, paragraph, _offsets in markdown_paragraphs(
+        [
+            ("", i, "" if i in table_lines else line)
+            for i, line in enumerate(lines[start:])
+        ]
+    ):
+        for i in range(first, first + paragraph.count("\n") + 1):
+            paragraphs[i] = first
+    # Where each paragraph's text starts after the definitions already passed:
+    # reading them again for every later line is cubic in a long link list.
+    settled = {}
     for i, line in enumerate(body):
+        first = settled.get(paragraphs[i], paragraphs[i])
+        while first <= i:
+            if not body[first].strip():
+                first += 1
+                continue
+            consumed = _reference_definition_lines(body[first : i + 1])
+            if not consumed:
+                break
+            first += consumed
+            # A quote or parenthesis on the next line may open a title that
+            # belongs to this definition, so its end is not known yet.
+            if first <= i and body[first].lstrip()[:1] not in ("'", '"', "("):
+                settled[paragraphs[i]] = first
         underline = None
-        if i + 1 < len(body):
-            matched, rest, column = _continued(lines[start + i + 1], containers[i])
+        if first <= i and i + 1 < len(body):
+            matched, rest, column = _continued(lines[start + i + 1], containers[first])
             content, _indent, inside = _block_start(rest, column)
             # A setext underline must continue its heading's whole container.
             if (
-                matched == len(containers[i])
+                matched == len(containers[first])
                 and inside
                 and _SETEXT_UNDERLINE.fullmatch(content)
             ):
@@ -5704,12 +5806,41 @@ def _markdown_headings(lines, *, skip_frontmatter=True):
             marker = line.lstrip(" ")
             yield start + i + 1, len(marker) - len(marker.lstrip("#")), heading
         elif (
-            line.strip()
-            and not line.lstrip().startswith(("|", "#", "-", "=", ">", "*", "+"))
+            first <= i
+            and line.strip()
+            and not _ONE_LINE_BLOCK.match(line.lstrip())
+            and not _THEMATIC_BREAK.fullmatch(line.lstrip())
+            and not _SETEXT_UNDERLINE.fullmatch(line)
+            and not _ITEM_START.match(body[first].lstrip())
+            and i not in table_lines
             and underline is not None
         ):
+            content = body[first : i + 1]
+            for j in range(first + 1, i + 1):
+                matched, rest, column = _continued(
+                    lines[start + j].expandtabs(_TAB_STOP), containers[first]
+                )
+                text, _indent, _inside = _block_start(rest, column)
+                item = _ITEM_START.match(text)
+                # Noninitial ordered markers cannot interrupt a paragraph,
+                # so their text belongs to the heading, including the number.
+                if (
+                    matched == len(containers[first])
+                    and item is not None
+                    and item.group(1) is not None
+                    and int(item.group(1)) != 1
+                ):
+                    content[j - first] = rest
+            # Only paragraph text can become setext: indented code and link
+            # definitions remain blocks even when a dash rule follows them.
+            if (
+                len(content[0].expandtabs(_TAB_STOP))
+                - len(content[0].expandtabs(_TAB_STOP).lstrip(" "))
+                > _BLOCK_INDENT
+            ):
+                continue
             depth = 1 if underline.startswith("=") else 2
-            yield start + i + 1, depth, line.strip()
+            yield start + first + 1, depth, " ".join(part.strip() for part in content)
 
 
 def _anchors(text):
@@ -7826,7 +7957,6 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
 # Commands that print or test their arguments and never run one of them.
 _RUNS_NO_ARGUMENT = frozenset(("echo", "printf", "test", "[", ":", "true", "false"))
 _MAKE_VARIABLE_WORD = re.compile(r"\$\(MAKE\)|\$\{MAKE\}|\$MAKE")
-_MAKE_PROGRAM = re.compile(r"make|gmake|.*/make")
 
 
 def _make_call(words):
@@ -7837,10 +7967,11 @@ def _make_call(words):
     prints its arguments runs none of them."""
     for i, word in enumerate(words):
         if _MAKE_VARIABLE_WORD.fullmatch(word) or (
-            _MAKE_PROGRAM.fullmatch(word) and (i == 0 or words[i - 1] == "--")
+            posixpath.basename(word) in ("make", "gmake")
+            and (i == 0 or words[i - 1] == "--")
         ):
             return words[i:]
-        if i == 0 and word in _RUNS_NO_ARGUMENT:
+        if i == 0 and posixpath.basename(word) in _RUNS_NO_ARGUMENT:
             return None
     return None
 
@@ -10315,11 +10446,13 @@ def _helper_import_findings(source, path, manifest, copy_names):
     if not calls:
         return []
     block = manifest.get("import_layers")
-    roots = (
-        ["", "src/", "scripts/"]
-        if block is None
-        else (block.get("search_roots") if isinstance(block, dict) else None)
-    )
+    key = ("import_layers", "search_roots")
+    try:
+        roots = config_loader.resolve(
+            manifest, config_loader.rows(key), config_loader.CONFIG_FILE
+        )[key]
+    except config_loader.ConfigError as exc:
+        return exc.lines
     if not isinstance(roots, list) or not all(
         isinstance(root, str) and (not root or root.endswith("/")) for root in roots
     ):

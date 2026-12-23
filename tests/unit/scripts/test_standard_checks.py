@@ -719,7 +719,7 @@ def test_check_d_reports_the_unparseable_init_that_check_c_skips(tmp_path, monke
     monkeypatch.setattr(cs, "errors", [])
     monkeypatch.setattr(cs, "_PARSE_REPORTED", set())
     monkeypatch.setattr(cs, "_PARSE_DEFERRED", set())
-    monkeypatch.setattr(cs, "_declared_python_floor", lambda: None)
+    monkeypatch.setattr(cs, "_declared_python_floor", lambda: (3, 10))
     cs.check_D()
     assert len(cs.errors) == 1, cs.errors
     assert "src/pkg/__init__.py" in cs.errors[0], cs.errors

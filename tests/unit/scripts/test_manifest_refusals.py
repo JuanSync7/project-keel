@@ -235,6 +235,19 @@ _READERS = (
         (0, "no corpus at wiki/corpus.json; run build_corpus.py first.\n", ""),
     ),
     (
+        # Only required_min is called from optional_import; its config reader
+        # belongs to the unused transport helpers, not this guard's paths.
+        "scripts/check_python_version.py",
+        "no-read",
+        (),
+        (
+            0,
+            "check_python_version: %s (%d.%d) satisfies >=3.10\n"
+            % (sys.executable, sys.version_info[0], sys.version_info[1]),
+            "",
+        ),
+    ),
+    (
         "scripts/make_help.py",
         "no-read",
         (),
@@ -1102,6 +1115,9 @@ def _prepare_reader(tmp_path, monkeypatch, module, route):
     import child_env
     import review_docs
 
+    if name == "check_python_version":
+        monkeypatch.setattr(reader, "__file__", str(tmp_path / module))
+
     # Relocate checkout defaults, including the allowlist's file-derived root;
     # leave the loader and its real parsing/classification code intact.
     monkeypatch.chdir(tmp_path)
@@ -1232,6 +1248,8 @@ def test_a_refused_manifest_is_one_config_line(
         or module == "api/grpc/server.py"
     ):
         result = reader.main(root=str(tmp_path))
+    elif module == "scripts/check_python_version.py":
+        result = reader.main()
     else:
         result = reader.main(list(argv))
     captured = capsys.readouterr()
@@ -1322,6 +1340,8 @@ def test_an_absent_manifest_keeps_the_readers_previous_path(
             or module == "api/grpc/server.py"
         ):
             code = reader.main(root=str(tmp_path))
+        elif module == "scripts/check_python_version.py":
+            code = reader.main()
         else:
             code = reader.main(list(argv))
     except Exception as exc:  # noqa: BLE001 -- cf7ca3e raised on some absent paths; preserve the type and message

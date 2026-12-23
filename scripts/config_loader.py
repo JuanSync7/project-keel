@@ -1499,6 +1499,12 @@ KEYS = tuple(
                 "the import policy tests/source_tree.py validates",
             ),
             _row(
+                ("import_layers", "search_roots"),
+                "list_of_str",
+                ["", "src/", "scripts/"],
+                "the ordered import search directories used to verify child helpers",
+            ),
+            _row(
                 ("import_layers", "may_end_the_process"),
                 "object",
                 {},

@@ -52,3 +52,15 @@ def test_highest_lower_bound(tmp_path, requirement, floor):
 
 def test_missing_metadata_uses_the_template_floor(tmp_path):
     assert required_min(str(tmp_path)) == (3, 10)
+
+
+@pytest.mark.parametrize("part", ["major", "minor"])
+def test_overlong_floor_is_unreadable(tmp_path, part):
+    from optional_import import required_min as declared_min
+
+    version = "9" * 5000 + ".1" if part == "major" else "3." + "9" * 5000
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=' + version + '"\n', encoding="utf-8"
+    )
+    assert declared_min(str(tmp_path)) is None
+    assert required_min(str(tmp_path)) == (3, 10)

@@ -45,6 +45,14 @@ _WHERE = "config/project.json"
 _SENTINEL = "tok-SENTINEL"
 
 
+def test_import_search_roots_have_one_loader_default(capsys):
+    key = ("import_layers", "search_roots")
+    expected = ["", "src/", "scripts/"]
+    assert resolve({}, config_loader.rows(key), CONFIG_FILE)[key] == expected
+    line = capsys.readouterr().err.split("  (", 1)[0]
+    assert line.startswith("[using default] import_layers.search_roots")
+
+
 # A generated project has no template twin to merge.
 _MANIFESTS = ["config/project.json"] + (
     ["config/project.json.jinja"] if (_ROOT / "copier.yml").is_file() else []

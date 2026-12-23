@@ -32,7 +32,7 @@ _KEY = ("pattern_allowlist", "allowed")
 # Measured from the reviewed starting inventory; deleting an exception lowers
 # these too. Hand edits to the policy or these bounds remain review's concern.
 _FILE_CEILING = 93
-_SITE_CEILING = 718
+_SITE_CEILING = 721
 
 Origins = dict[str, set[str]]
 

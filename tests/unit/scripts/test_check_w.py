@@ -21,6 +21,26 @@ import check_structure as cs  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.mark.parametrize(
+    "program", ["make", "gmake", "/usr/bin/make", "/usr/bin/gmake", "$(MAKE)"]
+)
+@pytest.mark.parametrize(
+    "driver", ["", "$(PY) scripts/gate_evidence.py --gate verify -- "]
+)
+def test_make_program_basenames_are_recursion_edges(program, driver):
+    assert cs._recursions(driver + program + " write") == (["write"], [])
+
+
+@pytest.mark.parametrize(
+    "program",
+    ["echo", "printf", "true", ":", "/bin/echo", "/usr/bin/printf", "/bin/true"],
+)
+@pytest.mark.parametrize("make", ["make", "/usr/bin/gmake", "$(MAKE)"])
+def test_nonrunning_program_arguments_are_not_recursion_edges(program, make):
+    assert cs._recursions(program + " -- " + make + " write") == ([], [])
+
+
 _POLICY = {
     "unattended_vars": ["CI", "RALPH"],
     "gate_runner_var": "RALPH",
