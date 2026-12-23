@@ -356,7 +356,7 @@ def test_the_writer_stamps_the_gate_runs_date_the_judge_reads(monkeypatch):
     monkeypatch.setattr(
         run_date,
         "today",
-        lambda environ, policy, clock=None: checked(
+        lambda environ, policy, clock=None, root=None: checked(
             environ, policy._replace(max_age_days=bound), lambda: now
         ),
     )

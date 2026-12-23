@@ -505,7 +505,7 @@ def main(argv=None):
     )
     args = ap.parse_args(argv)
     try:
-        today = resolve_today(args.today, os.environ)
+        today = resolve_today(args.today, None)
     except RestampError as exc:
         refusal = _unusable_manifest(exc)
         if refusal is not None:

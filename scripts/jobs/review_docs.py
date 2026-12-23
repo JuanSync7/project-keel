@@ -64,7 +64,7 @@ class DateSourceError(ValueError):
         self.remedy = remedy
 
 
-def resolve_today(argv_today, environ, root=None, clock=datetime.date.today):
+def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today):
     """The date the freshness rule calls today: *argv_today* when given, else
     SOURCE_DATE_EPOCH read in UTC (the reproducible-builds convention, so a
     pinned build agrees with itself on every host), else the date of the gate
@@ -77,7 +77,9 @@ def resolve_today(argv_today, environ, root=None, clock=datetime.date.today):
     scripts/jobs/restamp_docs.py calls this too, because a writer and a judge
     on two clocks disagree about what "fresh" means (measured). A malformed or
     refused source raises DateSourceError, never a silent fallback. *clock*
-    stands in for datetime.date.today."""
+    stands in for datetime.date.today. With no mapping, SOURCE_DATE_EPOCH
+    comes from the process and `run_date.today` reads its declared variable
+    through the config loader."""
     if argv_today is not None:
         if not ISO_DATE.fullmatch(argv_today):
             raise DateSourceError("--today %r is not an ISO date" % argv_today)
@@ -87,8 +89,12 @@ def resolve_today(argv_today, environ, root=None, clock=datetime.date.today):
             raise DateSourceError(
                 "--today %r is not a calendar date" % argv_today
             ) from exc
-    if "SOURCE_DATE_EPOCH" in environ:
-        raw = environ["SOURCE_DATE_EPOCH"]
+    raw = (
+        os.environ.get("SOURCE_DATE_EPOCH")
+        if environ is None
+        else environ.get("SOURCE_DATE_EPOCH")
+    )
+    if raw is not None:
         if not _EPOCH.fullmatch(raw):
             raise DateSourceError(
                 "SOURCE_DATE_EPOCH=%r is not a whole number of seconds" % raw
@@ -102,7 +108,9 @@ def resolve_today(argv_today, environ, root=None, clock=datetime.date.today):
             ) from exc
         return moment.date()
     try:
-        return run_date.today(environ, run_date.load(root or ROOT), clock)
+        return run_date.today(
+            environ, run_date.load(root or ROOT), clock, root=root or ROOT
+        )
     except run_date.RunDateConfigError as exc:
         raise DateSourceError(str(exc), exc.remedy) from exc
     except run_date.RunDateError as exc:
@@ -991,7 +999,7 @@ def _main(argv=None):
             "pass --root a checkout directory that exists, then rerun",
         )
     try:
-        today = resolve_today(args.today, os.environ).isoformat()
+        today = resolve_today(args.today).isoformat()
     except DateSourceError as exc:
         refusal = config_loader.refusal_cause(exc)
         if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):

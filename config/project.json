@@ -48,12 +48,6 @@
       "/config_reads/allowed/scripts~1audit_project.py": {
         "reason": "The manifest auditor reads a different project's config; its template-only implementation is excluded from generated projects (the twin's false block)."
       },
-      "/config_reads/generic/scripts~1audit_project.py": {
-        "reason": "The manifest auditor is template-only and excluded from generated projects; its run-date handoff entry is dropped with it (the twin's false block)."
-      },
-      "/config_reads/generic/scripts~1canary.py": {
-        "reason": "The release canary is template-only and excluded from generated projects; its run-date handoff entry is dropped with it (the twin's false block)."
-      },
       "/layers/frontend": {
         "reason": "The frontend block is absent when frontend_stack is none, matching Copier's frontend directory exclusion.",
         "matches_when": [
@@ -1023,18 +1017,11 @@
       "src/backend/shared/__init__.py": "opens the manifest for the project name at import time; through the loader, a read at import would write a default line in every process that imports the package, and whether it should is not decided"
     },
     "generic": {
-      "scripts/audit_dependencies.py": {"reason": "hands os.environ to the run-date reader (scripts/run_date.py today or a function that calls it), which reads the one variable the config declares; the handoff stays until that reader takes no mapping and reads the process environment itself through the loader", "sites": 1},
-      "scripts/audit_project.py": {"reason": "hands os.environ to the run-date reader (scripts/run_date.py today or a function that calls it), which reads the one variable the config declares; the handoff stays until that reader takes no mapping and reads the process environment itself through the loader", "sites": 1},
-      "scripts/canary.py": {"reason": "hands os.environ to the run-date reader (scripts/run_date.py today or a function that calls it), which reads the one variable the config declares; the handoff stays until that reader takes no mapping and reads the process environment itself through the loader", "sites": 1},
       "scripts/child_env.py": {"reason": "builds a child's environment: it walks the whole parent environment and copies each variable the allowlist or a configured prefix names, so no variable name is spelled in the code", "sites": 6},
-      "scripts/expiring_tier.py": {"reason": "hands os.environ to the run-date reader (scripts/run_date.py today or a function that calls it), which reads the one variable the config declares; the handoff stays until that reader takes no mapping and reads the process environment itself through the loader", "sites": 1},
-      "scripts/gate_evidence.py": {"reason": "hands os.environ to the run-date reader (scripts/run_date.py today or a function that calls it), which reads the one variable the config declares; the handoff stays until that reader takes no mapping and reads the process environment itself through the loader", "sites": 1},
-      "scripts/jobs/restamp_docs.py": {"reason": "hands os.environ to the run-date reader (scripts/run_date.py today or a function that calls it), which reads the one variable the config declares; the handoff stays until that reader takes no mapping and reads the process environment itself through the loader", "sites": 1},
-      "scripts/jobs/review_docs.py": {"reason": "hands os.environ to the run-date reader (scripts/run_date.py today or a function that calls it), which reads the one variable the config declares; the handoff stays until that reader takes no mapping and reads the process environment itself through the loader", "sites": 1},
       "scripts/launch.py": {"reason": "tests whether any variable a farm adapter's configured inside_env names is set, so the names come from config/project.json and no variable name is spelled in the code", "sites": 1},
       "scripts/run_make_target.py": {"reason": "forwards each variable config/project.json make_targets.gate_vars names from the environment to make's command line, so the names come from config and no variable name is spelled in the code", "sites": 3},
       "tests/doc_stamps.py": {"reason": "saves, sets and restores the run-date variables of a mapping it builds, so the names are keys of that mapping and not spelled at the read", "sites": 4},
-      "tests/hermetic_git.py": {"reason": "hands os.environ to the run-date reader for the commit dates, and builds a git child's environment from the whole parent environment minus the repository context, so it spells no variable name", "sites": 2},
+      "tests/hermetic_git.py": {"reason": "builds a git child's environment from the whole parent environment minus the repository context, so it spells no variable name", "sites": 1},
       "tests/isolation_guard.py": {"reason": "resolves the scratch root from a mapping it defaults to os.environ, saves and restores the temporary-directory variables it lists, and points children at a scratch root by diffing the whole environment, so it spells no variable name at the read", "sites": 8}
     }
   },

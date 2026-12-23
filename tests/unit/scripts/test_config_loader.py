@@ -718,6 +718,26 @@ def test_env_reads_a_declared_variable_and_refuses_an_undeclared_one():
     assert "undeclared-value-sentinel" not in str(exc.value)
 
 
+@pytest.mark.parametrize("keep_empty", [False, True])
+@pytest.mark.parametrize("value", [None, "", "v"])
+@pytest.mark.parametrize("declaration", ["row", "config"])
+def test_env_preserves_empty_only_when_requested(
+    tmp_path, keep_empty, value, declaration
+):
+    name = sorted(k.env for k in KEYS if k.env)[0]
+    if declaration == "config":
+        name = "A_RUN_DATE"
+        (tmp_path / "config").mkdir()
+        (tmp_path / CONFIG_FILE).write_text(
+            json.dumps({"evidence": {"run_date": {"env": name}}}), encoding="utf-8"
+        )
+    environ = {} if value is None else {name: value}
+    assert env(name, environ=environ, root=str(tmp_path)) == (value or None)
+    assert env(name, environ=environ, root=str(tmp_path), keep_empty=keep_empty) == (
+        value if keep_empty else value or None
+    )
+
+
 def test_the_declared_variables_are_derived_from_the_config():
     manifest = json.loads((_ROOT / CONFIG_FILE).read_text(encoding="utf-8"))
     got = config_loader.declared_variables(manifest)

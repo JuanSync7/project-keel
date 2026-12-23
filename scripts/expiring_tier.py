@@ -172,7 +172,7 @@ def read_baseline(root: str, relpath: str) -> Optional[Dict[str, Any]]:
 def run_today(root: str) -> datetime.date:
     """The day this run judges by (scripts/run_date.py `today`)."""
     try:
-        return run_date.today(os.environ, run_date.load(root))
+        return run_date.today(policy=run_date.load(root), root=root)
     except run_date.RunDateError as exc:
         raise TierError(str(exc)) from exc
 

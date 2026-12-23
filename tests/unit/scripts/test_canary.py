@@ -19,6 +19,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import canary  # noqa: E402
+import run_date  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -863,3 +864,28 @@ def test_the_unmerged_listing_that_is_a_link_to_a_sibling_is_not_truncated(
     assert code == ExitCode.CONFIG, caught
     assert "canary" in caught.err and "unmerged" in caught.err
     assert "Traceback" not in caught.err
+
+
+@pytest.mark.parametrize("config", [True, False], ids=["config", "supplied"])
+def test_a_refused_run_date_reports_the_remedy_for_its_own_cause(
+    root, monkeypatch, capsys, config
+):
+    """A config fault carries the edit that clears it; a refused supplied date
+    points at the variable instead."""
+    fault = (
+        run_date.RunDateConfigError("the key at fault", "edit that key")
+        if config
+        else run_date.RunDateError("the date at fault")
+    )
+
+    def refuse(**_kwargs):
+        raise fault
+
+    monkeypatch.setattr(run_date, "today", refuse)
+    _config(root)
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    said = capsys.readouterr().err
+    assert code == ExitCode.CONFIG, said
+    assert str(fault) in said
+    assert ("edit that key" in said) is config
+    assert ("evidence.run_date.env" in said) is not config

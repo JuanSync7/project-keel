@@ -3254,11 +3254,15 @@ def env(
     name: str,
     environ: Optional[Mapping[str, str]] = None,
     root: Optional[str] = None,
+    *,
+    keep_empty: bool = False,
 ) -> Optional[str]:
     """The value of declared variable *name*, or None when it is unset or
-    empty. A name no KEYS row names is looked up in *root*'s config (the
-    project this module ships in when None) through declared_variables; one
-    declared nowhere raises ConfigError, never reading its value."""
+    empty. With *keep_empty*, an empty value stays the empty string so the
+    caller can refuse it. A name no KEYS row names is looked up in *root*'s
+    config (the project this module ships in when None) through
+    declared_variables; one declared nowhere raises ConfigError, never
+    reading its value."""
     if name not in {k.env for k in KEYS if k.env is not None}:
         base = _REPO if root is None else root
         if name not in declared_variables(read(base), CONFIG_FILE):
@@ -3270,7 +3274,7 @@ def env(
                 ],
             )
     value = (os.environ if environ is None else environ).get(name)
-    return value or None
+    return value if keep_empty else value or None
 
 
 register_module(__name__, __file__)

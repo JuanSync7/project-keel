@@ -1054,6 +1054,27 @@ def test_a_supplied_date_the_run_could_not_have_is_refused_before_any_goal(
     assert not (repo / ".evidence").exists()
 
 
+def test_a_fault_outside_the_run_date_block_names_its_own_remedy(
+    repo, monkeypatch, capsys
+):
+    """Reading the variable goes through the loader, which refuses an unrelated
+    key too; another date would not clear that."""
+    monkeypatch.delenv(_RUN_DATE, raising=False)
+    _with_run_date(repo)
+    path = repo / "config" / "project.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["models"] = {"credential_env": 5}
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    runner = _Runner()
+    code = ge.main(["--gate", "verify", "--", "make", "test"], runner, _Clock())
+    said = capsys.readouterr().err
+    assert code is ge.ExitCode.CONFIG, said
+    assert "models.credential_env" in said
+    assert "correct config/project.json where the message points" in said
+    assert "unset %s" % _RUN_DATE not in said
+    assert runner.calls == []
+
+
 @pytest.mark.parametrize(
     "block, names, key",
     [
@@ -1069,7 +1090,13 @@ def test_a_bad_run_date_block_is_refused(repo, capsys, block, names, key):
     runner = _Runner()
     code = ge.main(["--gate", "verify", "--", "make", "test"], runner)
     assert code is ge.ExitCode.CONFIG
-    assert key in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert key in said
+    with pytest.raises(ge.run_date.RunDateConfigError) as refused:
+        ge.run_date.policy(
+            json.loads((repo / "config" / "project.json").read_text(encoding="utf-8"))
+        )
+    assert refused.value.remedy in said
     assert runner.calls == []
     assert not (repo / ".evidence").exists()
 

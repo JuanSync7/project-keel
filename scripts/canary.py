@@ -583,13 +583,16 @@ def main(argv=None, runner=None):
         )
 
     try:
-        today = run_date.today(os.environ, run_date.load(ROOT))
+        today = run_date.today(policy=run_date.load(ROOT), root=ROOT)
+    except run_date.RunDateConfigError as exc:
+        return report(ExitCode.CONFIG, "the run date is refused", str(exc), exc.remedy)
     except run_date.RunDateError as exc:
         return report(
             ExitCode.CONFIG,
             "the run date is refused",
             str(exc),
-            "fix config/project.json evidence.run_date or the variable it names",
+            "correct or unset the variable config/project.json evidence.run_date.env "
+            "names",
         )
     run_id = "%s-%s" % ("+".join(chosen) if args.sets else "all", args.path)
     try:

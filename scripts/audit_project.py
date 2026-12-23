@@ -2116,7 +2116,7 @@ def _main(argv=None):
             EXTRA_HINT,
         )
     try:
-        today = review_docs.resolve_today(args.today, os.environ)
+        today = review_docs.resolve_today(args.today)
     except review_docs.DateSourceError as exc:
         refusal = config_loader.refusal_cause(exc)
         if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):

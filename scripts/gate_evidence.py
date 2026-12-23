@@ -69,7 +69,12 @@ _JOBSERVER = ("--jobserver-auth=", "--jobserver-fds=")
 class EvidenceConfigError(Exception):
     """A config/project.json value `evidence` reads cannot be used: the
     manifest itself, `evidence.dir`, `evidence.schema` or the run date block.
-    An edit to config/project.json clears it."""
+    An edit to config/project.json clears it; *remedy* is that edit when the
+    reader that refused the value names one."""
+
+    def __init__(self, message, remedy=None):
+        Exception.__init__(self, message)
+        self.remedy = remedy
 
 
 class EvidenceSchemaError(Exception):
@@ -114,7 +119,7 @@ def load_policy(root):
     try:
         date_policy = run_date.policy(manifest)
     except run_date.RunDateError as exc:
-        raise EvidenceConfigError(str(exc)) from exc
+        raise EvidenceConfigError(str(exc), getattr(exc, "remedy", None)) from exc
     return {
         "run_date": date_policy,
         "dir": declared[("evidence", "dir")].replace("\\", "/").rstrip("/"),
@@ -493,9 +498,15 @@ def main(argv=None, runner=None, clock=None):
             else ExitCode.CONFIG,
             "gate_evidence: refused before any goal ran",
             str(exc),
-            "correct config/project.json `evidence`"
-            if isinstance(config_loader.refusal_cause(exc), config_loader.ConfigAbsent)
-            else "correct config/project.json `evidence` or the schema it names; resolve any hunk",
+            exc.remedy
+            or (
+                "correct config/project.json `evidence`"
+                if isinstance(
+                    config_loader.refusal_cause(exc), config_loader.ConfigAbsent
+                )
+                else "correct config/project.json `evidence` or the schema it "
+                "names; resolve any hunk"
+            ),
         )
     except EvidenceSchemaError as exc:
         return _refuse(str(exc), "correct the schema config/project.json names")
@@ -513,7 +524,14 @@ def main(argv=None, runner=None, clock=None):
         # for the whole run, a dry run's goals included.
         try:
             name, value = run_date.for_run(
-                os.environ, policy["run_date"], clock or datetime.date.today
+                policy=policy["run_date"], clock=clock or datetime.date.today, root=root
+            )
+        except run_date.RunDateConfigError as exc:
+            return report(
+                ExitCode.CONFIG,
+                "gate_evidence: refused before any goal ran",
+                str(exc),
+                exc.remedy,
             )
         except run_date.RunDateError as exc:
             return _refuse(

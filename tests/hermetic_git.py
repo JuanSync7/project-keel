@@ -38,7 +38,8 @@ def git_env_vars(work_dir):
     `env=` (see `git_env`) or feed it to `monkeypatch.setenv` when the git calls
     are made by a library — copier shells out to git itself, so the
     neutralisation has to be the environment, not `git -c`. Inside a gate run
-    it also carries `commit_dates`, read from os.environ when called.
+    it also carries `commit_dates`, whose run-date reader uses the config
+    loader for the process variable.
     """
     cfg = os.path.join(str(work_dir), "gitconfig")
     with open(cfg, "w", encoding="utf-8") as fh:
@@ -48,19 +49,20 @@ def git_env_vars(work_dir):
         "GIT_CONFIG_SYSTEM": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
     }
-    env.update(commit_dates(os.environ))
+    env.update(commit_dates())
     return env
 
 
-def commit_dates(environ):
+def commit_dates(environ=None):
     """GIT_AUTHOR_DATE and GIT_COMMITTER_DATE for a commit a test makes inside
     the gate run *environ* carries: scripts/run_date.py `git_dates` under this
     checkout's config/project.json, {} outside a run. A run date that cannot
-    be the run's raises RunDateError, as every reader of it does."""
+    be the run's raises RunDateError, as every reader of it does. With no
+    mapping, the reader uses the process variable through the config loader."""
     _scripts_on_path(_REPO_ROOT)
     import run_date
 
-    return run_date.git_dates(environ, run_date.load(_REPO_ROOT))
+    return run_date.git_dates(environ, run_date.load(_REPO_ROOT), root=_REPO_ROOT)
 
 
 def _scripts_on_path(root):
