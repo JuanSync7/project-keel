@@ -2,7 +2,7 @@
 title: pytest markers read from source — which collected tests a marker call applies to
 kind: script
 layer: n/a
-summary: The one reader of `pytest.mark.<name>(...)` calls, and of `mark.<name>(...)` after `from pytest import mark`, from a test file's syntax tree, shared by the end-to-end coverage gate (tests/integration/test_e2e_coverage.py) and requirement traceability (scripts/traceability.py). collection_rule and full_rule read the names pytest collects from a running session's ini, and collection_rule_from_ini reads the same four ini values (python_functions, python_classes, python_files, norecursedirs) outside a session by starting pytest in process with collection switched off, so nothing under the tests root is imported; it raises MarkerError when pytest is absent, exits with a usage error, or reads an ini file from outside the project. attached_markers derives from marked_tests and includes only calls that apply to at least one collected test; marked_tests says which collected tests each call applies to, including tests inherited through earlier unrebound direct same-file bases in MRO order and known unittest TestCase bases; unresolved bases supply no inherited tests, while a class retains its own methods; imported/assigned test-like bindings supply no collected tests or placeholder names, and an empty list means none; both count a definition only when pytest would collect it: its name matches, it is neither a fixture nor a property, no later def, class, assignment, import, exception or match capture, or `del` of the same name replaces it (bare annotations and comprehension targets do not replace a value; walruses do), its `__test__` is not false, and a plain pytest class inherits neither a constructor nor a false `__test__`. dir_recursed says whether pytest enters a directory (`norecursedirs`, a virtual environment, `__pycache__`); marker_ids returns a call's string-literal arguments or the reason they cannot be read. It judges by name, never by importing a test, so marked_tests and nonrunning_tests share one inventory of proven tests, including skipped tests (nonrunning_tests identifies source-visible unconditional or literal conditional skips and first applicable xfail marks with a false literal run, including literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip, literal unittest.skipIf/skipUnless and earlier unrebound direct same-file bases, resolving skip names through module import bindings; unittest class skips require TestCase; imported, aliased, conditional or rebound bases supply no inherited tests; a class retains its own methods; runtime changes are not visible (docs/guides/limits-and-troubleshooting.md)), a marker reached through any other name is not seen, and a conftest's `collect_ignore` is not seen either; tests/integration/test_requirement_traceability.py compares the reading with pytest's own collection. It writes nothing and is never run.
+summary: The one reader of `pytest.mark.<name>(...)` calls, and of `mark.<name>(...)` after `from pytest import mark`, from a test file's syntax tree, shared by the end-to-end coverage gate (tests/integration/test_e2e_coverage.py) and requirement traceability (scripts/traceability.py). collection_rule and full_rule read the names pytest collects from a running session's ini, and collection_rule_from_ini reads the same four ini values (python_functions, python_classes, python_files, norecursedirs) outside a session by starting pytest in process with collection switched off, so nothing under the tests root is imported; it raises MarkerError when pytest is absent, exits with a usage error, or reads an ini file from outside the project. attached_markers derives from marked_tests and includes only calls that apply to at least one collected test; marked_tests says which collected tests each call applies to, including tests inherited through earlier unrebound direct same-file bases in MRO order and known unittest TestCase bases; unresolved bases supply no inherited tests, while a class retains its own methods; imported/assigned test-like bindings supply no collected tests or placeholder names, and an empty list means none; both count a definition only when pytest would collect it: its name matches, it is neither a fixture nor a property, no later def, class, assignment, import, exception or match capture, or `del` of the same name replaces it (bare annotations and comprehension targets do not replace a value; walruses do), its `__test__` is not false, and a plain pytest class inherits neither a constructor nor a false `__test__`. dir_recursed says whether pytest enters a directory (`norecursedirs`, a virtual environment, `__pycache__`); marker_ids returns a call's string-literal arguments or the reason they cannot be read. It judges by name, never by importing a test, so marked_tests and nonrunning_tests share one inventory of proven tests, including skipped tests (nonrunning_tests identifies source-visible unconditional or literal conditional skips and first applicable unconditional or literal-true conditional xfail marks with a false literal run, including literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip, literal unittest.skipIf/skipUnless and earlier unrebound direct same-file bases, resolving skip names through module import bindings; unittest class skips require TestCase; imported, aliased, conditional or rebound bases supply no inherited tests; a class retains its own methods; runtime changes are not visible (docs/guides/limits-and-troubleshooting.md)), a marker reached through any other name is not seen, and a conftest's `collect_ignore` is not seen either; tests/integration/test_requirement_traceability.py compares the reading with pytest's own collection. It writes nothing and is never run.
 """
 
 from __future__ import annotations
@@ -483,7 +483,7 @@ def _scope_marks(body, decorators=()):
     return marks + list(reversed(decorators))
 
 
-def _unconditional(node):
+def _unconditional(node: ast.AST) -> bool:
     return not isinstance(node, ast.Call) or (
         not node.args and not any(k.arg in ("condition", None) for k in node.keywords)
     )
@@ -541,9 +541,10 @@ def _fixture_or_property(stmt, resolve):
     )
 
 
-def _literal_skipif(node):
+def _literal_skipif(node: ast.AST) -> bool:
     if _unconditional(node):
         return True
+    assert isinstance(node, ast.Call)
     keyword = next((k.value for k in node.keywords if k.arg == "condition"), None)
     conditions = [keyword] if keyword is not None else list(node.args)
     # Pytest evaluates strings as expressions, so their truth value is not the
@@ -580,12 +581,13 @@ def _nonrunning_marks(marks, resolve):
             k.arg == "run" and isinstance(k.value, ast.Constant) and not k.value.value
             for k in node.keywords
         )
-        if not _unconditional(node) and cannot_run:
+        applies = _literal_skipif(node)
+        if not applies and cannot_run:
             # Either this conditional mark disables execution or pytest tries
             # the next mark; a later unconditional false run closes both paths.
             continue
         xfail_decided = True
-        if _unconditional(node) and cannot_run:
+        if applies and cannot_run:
             return True
     return False
 
@@ -645,8 +647,9 @@ def nonrunning_tests(tree, rule):
     """Test names disabled by supported syntax, without importing tests.
 
     One resolver follows direct module imports of pytest and unittest, with
-    aliases. Read unconditional skips and literal skipif/skipIf/skipUnless, the first applicable xfail with a
-    false literal run, literal parameter lists (including empty lists),
+    aliases. Read unconditional skips and literal skipif/skipIf/skipUnless,
+    and the first applicable unconditional or literal-true conditional xfail
+    with a false literal run, literal parameter lists (including empty lists),
     pytestmark +=, module-level pytest.skip and unittest.skip. Class-level
     unittest skips apply only to TestCase subclasses. Same-file bases must be
     earlier direct definitions with no rebinding; unresolved bases provide no

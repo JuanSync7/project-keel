@@ -12,6 +12,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
+from typing import Any
 from urllib.parse import urljoin
 
 import pytest
@@ -78,6 +79,99 @@ def test_section_keeps_headings_inside_fences(tmp_path, fence):
         served_visibilities=_SERVED,
     )
     assert model.markdown("readme#setup") == body.split("\n# Next")[0]
+
+
+@pytest.mark.parametrize(
+    "first, following",
+    [
+        ("## Setup", "  ## Next"),
+        ("## Setup", "   # Next"),
+        ("## Setup", "Next\n======"),
+        ("## Setup", "Next\n---"),
+        ("Setup\n======", "# Next"),
+        ("Setup\n---", "Next\n======"),
+        ("## Setup", "\nfoo\nbar\n==="),
+        ("## Setup", "\nfoo\nbar\n---"),
+        ("## Setup", "[ref]: target.md trailing\n---"),
+        ("## Setup", "foo\\|bar\n|-|-|\n---"),
+        ("## Setup", "-item\n---"),
+    ],
+)
+def test_section_ends_at_normalized_markdown_headings(
+    tmp_path: Path, first: str, following: str
+) -> None:
+    wanted = first + "\ntext"
+    (tmp_path / "README.md").write_text(
+        "---\nvisibility: internal\n---\n" + wanted + "\n\n" + following + "\nother",
+        encoding="utf-8",
+    )
+    corpus = _corpus()
+    corpus["nodes"][1]["lineno"] = 1
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("readme#setup") == wanted
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "|a|\n|-|\n|b|\n---",
+        "- item\n---",
+        "> quoted\n---",
+        "```\ncode\n```\n---",
+        "    code\n---",
+        "<div>\nhtml\n</div>\n\n---",
+        "[ref]: target.md\n---",
+        "- item\n  ## Nested\n  text",
+        "- item\n  Nested\n  ===",
+        "> ## Nested\n> text",
+        "\ntext\n==== extra",
+        "\ntext\n-- --",
+        "\ntext\n    ===",
+        "\ntext\n=-=",
+    ],
+)
+def test_section_keeps_nonheading_blocks(tmp_path: Path, content: str) -> None:
+    body = "## Setup\n" + content + "\nmore"
+    (tmp_path / "README.md").write_text(
+        "---\nvisibility: internal\n---\n" + body, encoding="utf-8"
+    )
+    corpus = _corpus()
+    corpus["nodes"][1]["lineno"] = 1
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("readme#setup") == body
+
+
+@pytest.mark.parametrize("definition", ["[r]: /u", "[r]:\n/u"])
+def test_section_starts_after_complete_reference_definitions(
+    tmp_path: Path, definition: str
+) -> None:
+    wanted = "## Setup\ntext\n\n" + definition
+    (tmp_path / "README.md").write_text(
+        "---\nvisibility: internal\n---\n" + wanted + "\nSecond\n===\nother",
+        encoding="utf-8",
+    )
+    corpus = _corpus()
+    corpus["nodes"][1]["lineno"] = 1
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=corpus,
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("readme#setup") == wanted
 
 
 @pytest.mark.parametrize("separator", ["\f", "\u2028"])
@@ -223,7 +317,7 @@ pytestmark = pytest.mark.unit
 _SERVED = frozenset({"public", "internal"})
 
 
-def _corpus():
+def _corpus() -> dict[str, Any]:
     """A tiny in-memory corpus: one doc with two sections + one module/symbol."""
     return {
         "schema_version": 1,
@@ -1209,6 +1303,84 @@ def test_link_rewriting_respects_markdown_blocks(
         "---\nvisibility: public\n---\n" + source, encoding="utf-8"
     )
     assert sc.markdown("a") == expected
+
+
+@pytest.mark.parametrize("continuation", ["    [y](b.md)", "<span>\n[y](b.md)"])
+def test_reference_definition_keeps_link_paragraph_boundaries(
+    tmp_path: Path, continuation: str
+) -> None:
+    sc = _two_public_docs(tmp_path)
+    source = "[r]: b.md\n" + continuation
+    (tmp_path / "a.md").write_text(
+        "---\nvisibility: public\n---\n" + source, encoding="utf-8"
+    )
+    assert sc.markdown("a") == source.replace("b.md", "/wiki?id=b")
+
+
+@pytest.mark.parametrize("slashes", range(5))
+def test_image_marker_escape_state_controls_link_rewriting(
+    tmp_path: Path, slashes: int
+) -> None:
+    sc = _two_public_docs(tmp_path)
+    prefix = "\\" * slashes + "!"
+    source = prefix + "[next](b.md)"
+    (tmp_path / "a.md").write_text(
+        "---\nvisibility: public\n---\n" + source, encoding="utf-8"
+    )
+    expected = prefix + "[next](/wiki?id=b)" if slashes % 2 else source
+    assert sc.markdown("a") == expected
+
+
+@pytest.mark.parametrize("kind", ["comments", "links", "definitions"])
+def test_link_rewriter_string_work_is_linear(tmp_path: Path, kind: str) -> None:
+    sc = _two_public_docs(tmp_path)
+
+    def work(size: int) -> int:
+        source = {
+            "comments": "text " + "<!-- " * size,
+            "links": "[x](b.md) " * size,
+            "definitions": "".join(f"[r{i}]: b.md\n" for i in range(size)),
+        }[kind]
+        (tmp_path / "a.md").write_text(
+            "---\nvisibility: public\n---\n" + source, encoding="utf-8"
+        )
+        units = 0
+        previous_strings: dict[str, str] = {}
+
+        def count(frame: FrameType, event: str, arg: object) -> _Trace | None:
+            nonlocal units
+            if frame.f_code.co_filename.endswith("/showcase/_content.py"):
+                if (
+                    event == "c_call"
+                    and frame.f_code.co_name == "_inline_prose"
+                    and getattr(arg, "__name__", None) == "find"
+                ):
+                    units += len(getattr(arg, "__self__", ""))
+                if event == "line" and frame.f_code.co_name == "rewrite_links":
+                    for name in ("body", "prose"):
+                        value = frame.f_locals.get(name)
+                        if (
+                            isinstance(value, str)
+                            and previous_strings.get(name) is not value
+                        ):
+                            units += len(value)
+                            previous_strings[name] = value
+            return count
+
+        trace, profile = sys.gettrace(), sys.getprofile()
+        sys.settrace(count)
+        sys.setprofile(count)
+        try:
+            result = sc.markdown("a")
+        finally:
+            sys.settrace(trace)
+            sys.setprofile(profile)
+        assert result == source.replace("b.md", "/wiki?id=b")
+        return units
+
+    small, large = work(80), work(160)
+    assert small > 0
+    assert large <= small * 2.5, (small, large)
 
 
 @pytest.mark.parametrize("unit", ["x](b.md) ", "[a](("])

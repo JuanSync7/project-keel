@@ -1,6 +1,6 @@
 """
 title: Assertion quality — a test function shows it can fail
-summary: Judges test functions without executing them: reports missing assertions, any recognised tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself, identity membership, stable boolean complements, walrus values and unshadowed builtin quantifiers through the AST, respecting lexical and comprehension scopes. Counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits generator helpers when iterated with the matching sync or async protocol or handed to a call or with item, coroutine helpers when awaited or handed to a call or with item, and deferred generator expressions only when consumed by iteration, unpacking, delegation or configured bare callees in their declared argument position; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
+summary: Judges test functions without executing them: reports missing assertions, any recognised tautology in a test or reachable helper, and handlers in the test that drop errors. Folds bounded literal arithmetic, comparisons, an operand compared with itself, identity membership, stable boolean complements, walrus values and unshadowed builtin quantifiers through the AST, respecting lexical and comprehension scopes. Counts raises/warns expectations only as entered with items or callable checks, and follows every helper within the configured roots and depth, deduplicating cycle findings. Credits generator helpers when themselves iterated with the matching sync or async protocol by a test, configured consumer or known builtin consuming method, or entered as a with item; consuming their enclosing container or passing them to an unresolved consumer supplies no generator credit, coroutine helpers when awaited or handed to a call or with item, and deferred generator expressions only when consumed by iteration, unpacking, delegation, configured bare callees in their declared argument position or known builtin consuming methods; resolves TestCase receivers by single lexical bindings, instance parameters and receiver displays. Collects inherited and nested tests and TestCase assertions, and rejects empty roots, zero tests and stale exemptions; comparisons of calls remain real checks.
 """
 
 import ast
@@ -8,7 +8,18 @@ import builtins
 import operator
 import os
 import sys
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    FrozenSet,
+    List,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+)
 
 _SCRIPTS = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"
@@ -1015,6 +1026,10 @@ class _BindingIndex:
             entries[0] = _Binding(None, self.scopes[func], "receiver")
 
 
+# The prefix of an iteration mode that applies after a value is awaited.
+_AWAITED = "awaited "
+
+
 class _Execution:
     """Bindings and nodes that can run, with generator consumption propagated."""
 
@@ -1023,7 +1038,10 @@ class _Execution:
         func: _Function,
         consumers: Dict[str, str],
         bindings: _BindingIndex,
+        handed: FrozenSet[str] = frozenset(),
     ) -> None:
+        # How the caller iterates what this function returns.
+        self.handed = handed
         # Reuse the outer index so closure values keep their defining scopes.
         self.scope = bindings.scopes[func]
         self.scopes = bindings.scopes
@@ -1074,6 +1092,39 @@ class _Execution:
     ) -> None:
         self._resume(value, scope, "async" if asynchronous else "sync")
 
+    def _method_receiver(
+        self, value: ast.expr, scope: _Scope, seen: Optional[Set[_Binding]] = None
+    ) -> Optional[str]:
+        """The builtin type of a literal receiver or an unshadowed constructor."""
+        if isinstance(value, ast.Name):
+            binding = scope.lookup(value.id)
+            if (
+                binding is not None
+                and binding.value is not None
+                and binding.kind == "alias"
+                and binding not in (seen or set())
+            ):
+                return self._method_receiver(
+                    binding.value, binding.scope, (seen or set()) | {binding}
+                )
+        elif isinstance(value, ast.Constant) and isinstance(value.value, (str, bytes)):
+            return type(value.value).__name__
+        elif isinstance(value, ast.List):
+            return "list"
+        elif isinstance(value, ast.Set):
+            return "set"
+        elif isinstance(value, ast.Dict):
+            return "dict"
+        elif isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+            name = value.func.id
+            if (
+                name in ("str", "bytes", "list", "set", "dict", "bytearray")
+                and not self.module_bindings.bindings.get(name)
+                and not scope.binds(name)
+            ):
+                return name
+        return None
+
     def _resume(self, value: ast.expr, scope: _Scope, mode: str) -> None:
         """Record iteration or awaiting through aliases without running a helper."""
         if (value, scope, mode) in self.consumed:
@@ -1098,6 +1149,8 @@ class _Execution:
             self._resume_items(value, scope, mode)
         elif isinstance(value, ast.Call):
             self.resumed.setdefault(value, set()).add(mode)
+        elif isinstance(value, ast.Await) and mode.endswith("sync"):
+            self._resume(value.value, scope, _AWAITED + mode)
         elif isinstance(value, ast.GeneratorExp) and mode in ("sync", "async"):
             if self._async_generator(value) != (mode == "async"):
                 return
@@ -1125,10 +1178,21 @@ class _Execution:
                 else:
                     self._resume(item, scope, mode)
         elif isinstance(value, ast.Dict):
-            for item in value.values:
-                self._resume(item, scope, mode)
+            if mode == "consumer":
+                for item in value.values:
+                    self._resume(item, scope, mode)
+            else:
+                for key, item in zip(value.keys, value.values, strict=True):
+                    if key is None:
+                        self._resume_items(item, scope, mode)
+                    else:
+                        self._resume(key, scope, mode)
         elif isinstance(value, _COMPREHENSIONS):
-            held = value.value if isinstance(value, ast.DictComp) else value.elt
+            held = (
+                (value.value if mode == "consumer" else value.key)
+                if isinstance(value, ast.DictComp)
+                else value.elt
+            )
             self._resume(held, self.scopes[value], mode)
 
     def _comprehension(
@@ -1166,10 +1230,12 @@ class _Execution:
             for argument in node.args + [keyword.value for keyword in node.keywords]:
                 self._resume(argument, scope, "consumer")
         elif isinstance(node, ast.withitem):
-            self._resume(node.context_expr, scope, "consumer")
+            self._resume(node.context_expr, scope, "context")
         elif isinstance(node, ast.Return) and node.value is not None:
             # The caller of a helper that returns a coroutine can await it.
             self._resume(node.value, scope, "consumer")
+            for mode in sorted(self.handed):
+                self._resume(node.value, scope, mode)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             name = node.func.id
             entries = self.module_bindings.bindings.get(name, [])
@@ -1193,6 +1259,34 @@ class _Execution:
                 and (position == "first" or len(node.args) == 1)
             ):
                 self._consume(node.args[0], scope)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            receiver = self._method_receiver(node.func.value, scope)
+            method = node.func.attr
+            if (
+                not node.keywords
+                and node.args
+                and not any(isinstance(arg, ast.Starred) for arg in node.args)
+                and (
+                    (
+                        receiver in ("str", "bytes")
+                        and method == "join"
+                        and len(node.args) == 1
+                    )
+                    or (
+                        receiver in ("list", "bytearray")
+                        and method == "extend"
+                        and len(node.args) == 1
+                    )
+                    or (
+                        receiver == "dict"
+                        and method == "update"
+                        and len(node.args) == 1
+                    )
+                    or (receiver == "set" and method == "update")
+                )
+            ):
+                for argument in node.args:
+                    self._consume(argument, scope)
         elif isinstance(node, ast.Assign) and any(
             isinstance(target, (ast.Tuple, ast.List)) for target in node.targets
         ):
@@ -1241,13 +1335,14 @@ def _read(
     symbols: Dict[str, Tuple[str, Optional[str]]],
     consumers: Dict[str, str],
     bindings: _BindingIndex,
+    handed: FrozenSet[str] = frozenset(),
 ) -> _Body:
     """What *func*'s body asserts, the handlers in it that swallow, and the
     calls it makes in its own scope, including nested blocks; a nested
     function contributes assertions only when called as a helper."""
     real, tautology, swallowed = 0, [], []
     calls: List[Tuple[ast.Call, Set[str]]] = []
-    execution = _Execution(func, consumers, bindings)
+    execution = _Execution(func, consumers, bindings, handed)
     nodes = execution.active
     # A call through a comprehension's own name cannot reach a helper of
     # this scope, but an assertion method called through it still asserts.
@@ -1372,13 +1467,27 @@ class _Judge:
                 mode = "async" if generator else "await"
             elif generator:
                 mode = "sync"
-            if mode is not None and mode not in resumed and "consumer" not in resumed:
-                continue
+            if mode is not None and mode not in resumed:
+                allowed = {"context"} if generator else {"consumer", "context"}
+                if not allowed.intersection(resumed):
+                    continue
+            # A generator's own iteration ends in its body; any other helper
+            # returns a value its caller goes on to iterate.
+            handed: Set[str] = set()
+            if mode is None:
+                handed = {given for given in resumed if given.endswith("sync")}
+            elif mode == "await":
+                handed = {
+                    given[len(_AWAITED) :]
+                    for given in resumed
+                    if given.startswith(_AWAITED)
+                }
             body = _read(
                 found[0],
                 helper_module.symbols(found[0]),
                 self.consumers,
                 helper_module.binding_index,
+                frozenset(handed),
             )
             tautologies.update((target[0], line) for line in body.tautology)
             deeper_real, deeper = self.helpers_assert(

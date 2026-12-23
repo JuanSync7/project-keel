@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 from typing import Any, Callable, cast
+from xml.etree.ElementTree import Element, SubElement
 
 import pytest
 from runtimes import (
@@ -671,6 +672,108 @@ def test_a_predicate_writes_to_a_copy_of_every_value(engine: Runtime) -> None:
     result = engine.run(plan, dict(values))
     assert seen == [True] * len(values)
     assert [result.state[key].done for key in values] == [False] * len(values)
+
+
+def test_predicate_copy_uses_one_memo_and_visits_each_value_once() -> None:
+    visits: list[int] = []
+
+    class Counted:
+        def __deepcopy__(self, memo: dict[int, Any]) -> list[int]:
+            visits.append(id(memo))
+            return []
+
+    state = {str(index): Counted() for index in range(120)}
+    plan = Plan("copy-work", "s", (), (Edge("s", END, when=lambda state: True),))
+    assert plan.next_from("s", state) == END
+    assert len(visits) == len(state)
+    assert len(set(visits)) == 1
+
+
+def test_predicate_copies_elements_and_rolls_back_c_extension_memo_writes() -> None:
+    root = Element("root")
+    child = SubElement(root, "child")
+
+    class Refuses:
+        def __deepcopy__(self, memo: dict[int, Any]) -> object:
+            deepcopy(root, memo)[0].set("partial", "yes")
+            raise ValueError("copy refused")
+
+    refused = Refuses()
+
+    def predicate(local: dict[str, Any]) -> bool:
+        assert local["bad"] is refused
+        assert local["root"] is not root
+        assert local["child"] is local["root"][0]
+        assert local["child"].attrib == {}
+        local["root"].set("changed", "yes")
+        local["child"].set("changed", "yes")
+        return True
+
+    plan = Plan("element-copy", "s", (), (Edge("s", "chosen", when=predicate),))
+    assert (
+        plan.next_from("s", {"bad": refused, "root": root, "child": child}) == "chosen"
+    )
+    assert root.attrib == {}
+    assert child.attrib == {}
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["setitem", "setdefault", "update", "ior", "pop", "popitem", "del", "clear"],
+)
+def test_failed_predicate_copy_discards_partial_memo_and_keeps_aliases(
+    mutation: str,
+) -> None:
+    shared = [1]
+
+    class Refuses:
+        def __deepcopy__(self, memo: dict[int, Any]) -> object:
+            deepcopy(shared, memo).append(99)
+            if mutation == "setitem":
+                memo[id(self)] = "half-copied"
+            elif mutation == "setdefault":
+                memo.setdefault(id(self), "half-copied")
+            elif mutation == "update":
+                memo.update({id(self): "half-copied", id(state): "overwritten"})
+            elif mutation == "ior":
+                memo |= {id(self): "half-copied", id(state): "overwritten"}
+            elif mutation == "pop":
+                memo.pop(id(state))
+            elif mutation == "popitem":
+                while memo:
+                    memo.popitem()
+            elif mutation == "del":
+                del memo[id(state)]
+            else:
+                memo.clear()
+            raise ValueError("copy refused")
+
+    refused = Refuses()
+    state: dict[str, Any] = {
+        "first": [2],
+        "bad": refused,
+        "bad_alias": refused,
+        "value": shared,
+        "alias": shared,
+    }
+    state["self"] = state
+    state["first_alias"] = state["first"]
+
+    def predicate(local: dict[str, Any]) -> bool:
+        assert local["first"] == [2]
+        local["first"].append(3)
+        assert local["bad"] is refused and local["bad_alias"] is refused
+        assert local["value"] == [1]
+        assert local["value"] is local["alias"]
+        assert local["self"] is local
+        assert local["first_alias"] is local["first"]
+        local["value"].append(2)
+        return True
+
+    plan = Plan("copy-rollback", "s", (), (Edge("s", END, when=predicate),))
+    assert plan.next_from("s", state) == END
+    assert shared == [1]
+    assert state["first"] == [2]
 
 
 @pytest.mark.parametrize("name", ["_interrupt", "_execute", "_trace"])

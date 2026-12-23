@@ -26,7 +26,7 @@ agent runs on*; a `Runtime` is *how an agent's steps are run*.
 | Path | Role |
 |------|------|
 | `__init__.py` | public API — `Plan`/`Step`/`Edge` + `get_runtime(name=None)` |
-| `contracts.py` | the `Plan` IR (Step/Edge/RunResult) and the `Runtime` ABC |
+| `contracts.py` | the `Plan` IR (Step/Edge/RunResult) and the `Runtime` ABC; predicate state copies share one transactional dict memo, rolling back mapping mutations and C-written child entries from a failed copy |
 | `registry.py` | name -> engine + the default (`inprocess`) |
 | `_inprocess.py` | the default **zero-dependency** engine (reference semantics) |
 | `langgraph_adapter.py` | one engine adapter — compiles a Plan to a LangGraph `StateGraph` |
@@ -80,7 +80,10 @@ The collector stores only returned values, including `None`, in item order.
 Use a following ordinary step to reduce those results into shared state.
 Conditional edge predicates receive isolated state and cannot interrupt.
 `Plan.next_from` discards predicate writes to copied state without comparing
-values; a value that refuses deep copying is shared, so changes inside it remain.
+values. Copies share one memo per predicate, preserving aliases without copying
+the growing memo for each value. A failed copy rolls back its memo entries and
+retained originals before the next value. A value that refuses deep copying
+is shared, so changes inside it remain.
 Fan-out state and items must support `deepcopy`.
 If any pair cannot be copied, no body runs on either engine, for any effect.
 Bodies see public state, `item`, `index` and the `_interrupt` hook; `_execute`

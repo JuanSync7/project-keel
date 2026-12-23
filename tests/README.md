@@ -168,7 +168,11 @@ truthy constant, compares one name or attribute chain with itself, or has a
 handler in its body that only passes or continues. An assertion in a helper
 counts when the test calls it by name and it lives in the same module or in a
 module under the roots the test imports. A generator helper contributes only
-when its result is iterated or handed to a call or `with` item; a coroutine
+when its result is itself iterated by the test, a configured consumer, or a
+known builtin receiver's consuming method (`str.join`, `list.extend` and
+`set.update` among them),
+or entered as a `with` item. Iterating a container does not iterate generator
+objects held inside it. An unresolved consumer supplies no generator credit. A coroutine
 helper contributes when awaited or handed to a call or `with` item.
 The scanner follows these operations through local aliases and requires async
 iteration for an async generator. Assert the result the code returns

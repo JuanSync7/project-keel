@@ -117,7 +117,7 @@ def test_lazy_helper_asserts_only_when_executed(tmp_path, kind, executed, alias)
     assert [f.kind for f in findings] == ([] if executed else [aq.NO_ASSERTION])
 
 
-def _tree(tmp_path, files):
+def _tree(tmp_path: Path, files: dict[str, str]) -> str:
     (tmp_path / "config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "config/project.json").write_text(
         json.dumps(
@@ -138,9 +138,176 @@ def _tree(tmp_path, files):
     return str(tmp_path)
 
 
-def _scan(tmp_path, files, depth=3, roots=_ROOTS):
+def _scan(
+    tmp_path: Path,
+    files: dict[str, str],
+    depth: int = 3,
+    roots: tuple[str, ...] = _ROOTS,
+) -> tuple[int, list[aq.Finding]]:
     root = _tree(tmp_path, files)
-    return aq.scan(root, aq.test_files(root, roots), roots, depth, _SEARCH)
+    count, findings = aq.scan(root, aq.test_files(root, roots), roots, depth, _SEARCH)
+    return count, findings
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "list([check(0)])",
+        "tuple((check(0),))",
+        "list({check(0)})",
+        "list({'held': check(0)})",
+        "list(check(0) for _ in range(2))",
+        "consume(check(0))",
+        "consume([check(0)])",
+        "''.join([check(0)])",
+        "[].extend([check(0)])",
+        "set().update([check(0)])",
+        "unknown.join(check(0))",
+        "unknown.extend(check(0))",
+        "unknown.update(check(0))",
+        "set = unknown\n    set().update(check(0))",
+        "for key in {'held': check(0)}:\n        list(key)",
+        "for key in {str(i): check(0) for i in range(2)}:\n        list(key)",
+    ],
+)
+def test_generator_objects_require_proven_iteration(
+    tmp_path: Path, statement: str
+) -> None:
+    source = (
+        "def check(value):\n    assert value == 1\n    yield None\n"
+        "def test_empty():\n    " + statement + "\n"
+    )
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [finding.kind for finding in findings] == [aq.NO_ASSERTION]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "''.join(check(1))",
+        "[].extend(check(1))",
+        "set().update(check(1))",
+        "items = []\n    items.extend(check(1))",
+        "items = set()\n    items.update(check(1))",
+        "separator = ''\n    separator.join(check(1))",
+    ],
+)
+def test_known_method_consumers_iterate_the_generator(
+    tmp_path: Path, statement: str
+) -> None:
+    source = (
+        "def check(value):\n    assert value == 1\n    yield 'ok'\n"
+        "def test_consumed():\n    " + statement + "\n"
+    )
+    assert _scan(tmp_path, {_TEST: source}) == (1, [])
+
+
+_SYNC_CHECK = "def check(value):\n    assert value == 1\n    yield value\n"
+_ASYNC_CHECK = "async " + _SYNC_CHECK
+
+
+@pytest.mark.parametrize(
+    ("helpers", "statement", "kinds"),
+    [
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    return check(1)\n",
+            "list(make())",
+            [],
+            id="returned-listed",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    return check(1)\n",
+            "for _ in make():\n        pass",
+            [],
+            id="returned-looped",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    held = check(1)\n    return held\n",
+            "list(make())",
+            [],
+            id="returned-by-name",
+        ),
+        pytest.param(
+            _SYNC_CHECK
+            + "def inner():\n    return check(1)\ndef make():\n    return inner()\n",
+            "list(make())",
+            [],
+            id="returned-twice",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "async def make():\n    return check(1)\n",
+            "list(await make())",
+            [],
+            id="awaited-then-listed",
+        ),
+        pytest.param(
+            _ASYNC_CHECK + "def make():\n    return check(1)\n",
+            "async for _ in make():\n        pass",
+            [],
+            id="async-returned-looped",
+        ),
+        pytest.param(
+            "def check(value):\n    assert value == 1\n"
+            "def make():\n    return (check(v) for v in [1])\n",
+            "list(make())",
+            [],
+            id="generator-expression",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "async def inner():\n    return check(1)\n"
+            "async def make():\n    return await inner()\n",
+            "list(await make())",
+            [],
+            id="awaited-twice-then-listed",
+        ),
+        pytest.param(
+            "def check(value):\n    assert value == 1\n"
+            "def make():\n    return (check(v) for v in [1])\n",
+            "make()",
+            [aq.NO_ASSERTION],
+            id="expression-never-iterated",
+        ),
+        pytest.param(
+            "def check(value):\n    assert value == 1\n"
+            "def make():\n    return (check(v) for v in [1])\n",
+            "async for _ in make():\n        pass",
+            [aq.NO_ASSERTION],
+            id="expression-wrong-protocol",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    return check(1)\n",
+            "make()",
+            [aq.NO_ASSERTION],
+            id="never-iterated",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "def make():\n    check(1)\n    return [1]\n",
+            "list(make())",
+            [aq.NO_ASSERTION],
+            id="other-value-returned",
+        ),
+        pytest.param(
+            _ASYNC_CHECK + "def make():\n    return check(1)\n",
+            "list(make())",
+            [aq.NO_ASSERTION],
+            id="wrong-protocol",
+        ),
+        pytest.param(
+            _SYNC_CHECK + "async def make():\n    return check(1)\n",
+            "await make()",
+            [aq.NO_ASSERTION],
+            id="awaited-never-iterated",
+        ),
+    ],
+)
+def test_iteration_reaches_a_generator_a_helper_returns(
+    tmp_path: Path, helpers: str, statement: str, kinds: list[str]
+) -> None:
+    source = helpers + "async def test_a():\n    " + statement + "\n"
+    count, findings = _scan(tmp_path, {_TEST: source})
+    assert count == 1
+    assert [finding.kind for finding in findings] == kinds
 
 
 # (row id, files, the kinds the judge reports for the one test in _TEST)
@@ -516,7 +683,7 @@ def test_cmp13_receiver_controls(tmp_path, method):
         ("gen = " + _GEN + "\ngen = " + _GEN + "\nlist(gen)", [aq.NO_ASSERTION]),
         ("list(*(" + _GEN + ",))", [aq.NO_ASSERTION]),
         ("list(" + _GEN + ", **options)", [aq.NO_ASSERTION]),
-        ("''.join(" + _GEN + ")", [aq.NO_ASSERTION]),
+        ("''.join(" + _GEN + ")", []),
     ],
 )
 def test_generator_execution_boundaries(tmp_path, body, kinds):

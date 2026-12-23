@@ -322,7 +322,8 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
 
   - `pytest.mark.skip`, with or without a call, and `skipif` without a condition
     or with a true non-string literal condition.
-  - The first applicable `xfail` with no condition and a false literal `run`.
+  - The first applicable `xfail` with no condition or a true non-string literal
+    condition (positional or `condition=`), and a false literal `run`.
     Literal false conditions fall through to later marks, including class and
     module marks; an earlier applicable `xfail` with `run=True` still runs.
     A conditional false-run mark also falls through: if every possible path
@@ -343,8 +344,9 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   These forms still receive credit although pytest can skip them:
 
   - `skipif`, `unittest.skipIf` and `unittest.skipUnless` with nonliteral
-    conditions, string expressions in `skipif`, and conditional
-    `xfail(run=False)` alone.
+    conditions, string expressions in `skipif`, and `xfail(run=False)` alone
+    with a nonliteral condition or a string expression. Literal false `xfail`
+    conditions also receive credit unless a later mark disables execution.
   - `pytestmark.append`, tuple assignment to `pytestmark`, list addition in a
     `pytestmark` value, and marks assigned inside an `if` block.
   - A module-level `raise unittest.SkipTest(...)`.

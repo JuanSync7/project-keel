@@ -1011,6 +1011,12 @@ _RUNNING_CASES = [
     ("skipif-conditional", "@pytest.mark.skipif(False, reason='off')\n", True),
     ("skipif-true", "@pytest.mark.skipif(True, reason='off')\n", False),
     ("xfail-zero", "@pytest.mark.xfail(run=0)\n", False),
+    ("literal-xfail", "@pytest.mark.xfail(True, run=False, reason='off')\n", False),
+    (
+        "literal-keyword-xfail",
+        "@pytest.mark.xfail(condition=True, run=False, reason='off')\n",
+        False,
+    ),
     (
         "xfail-conditional",
         "@pytest.mark.xfail(False, run=False, reason='live')\n",
@@ -1117,7 +1123,7 @@ _LIMIT_CASES = [
     ),
     (
         "conditional-xfail",
-        "@pytest.mark.xfail(True, run=False, reason='off')\n",
+        "OFF = True\n@pytest.mark.xfail(OFF, run=False, reason='off')\n",
         False,
         True,
     ),

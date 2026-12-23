@@ -153,7 +153,7 @@ that has no criteria.
 
 | Verdict | When |
 | --- | --- |
-| `covered` | a marker on a test pytest collects names the unit's id exactly, and source-visible unconditional skips or a first applicable unconditional `xfail` with a false literal `run` do not disable every case; conditional `skipif` and `xfail` alone still count; a test in a directory pytest's `norecursedirs` skips, a definition a later one of the same name replaces, and a class pytest refuses (it defines `__init__` or `__new__`, or sets `__test__` false) are not collected |
+| `covered` | a marker on a test pytest collects names the unit's id exactly, and source-visible unconditional or true non-string literal conditional skips or a first applicable `xfail` with no condition or a true non-string literal condition (positional or `condition=`) and a false literal `run` do not disable every case; nonliteral conditions and string expressions alone still count; literal false `xfail` conditions fall through to later marks, and an earlier applicable running `xfail` blocks later false-run marks; a test in a directory pytest's `norecursedirs` skips, a definition a later one of the same name replaces, and a class pytest refuses (it defines `__init__` or `__new__`, or sets `__test__` false) are not collected |
 | `gap` | no test names it, and `traceability.gaps` maps its id to a reason |
 | `uncovered` | neither; `make trace` exits 1 and names it |
 

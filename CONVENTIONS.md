@@ -180,20 +180,20 @@ the checkout out from the path as written and never resolves a symlink, so a
 `wiki/` or a `corpus.json` linked into another checkout is still the corpus of
 the checkout that holds the link (`tests/unit/scripts/test_corpus_level.py`).
 
-The rest act on the corpus as built. The index enforcer
-(`agents/index_enforcer/_brain.py`) fills only a gap `config_loader.is_served`
-serves on the levels of the corpus its report step loaded, and never asks
-`stated_now`. A fresh run on a clean tree runs `scripts/jobs/build_corpus.py`
-on the checkout the agent ships in before that report step, and does not read
-the build's exit status. That build, and the link check after it, act on the
-checkout the agent ships in whatever `root` names, while the report step loads
-the corpus under `root`. So a fresh run with `root` set to another checkout
-also fills from stale levels: that checkout's corpus as last built, which a
-file made stricter since the build still serves. A run resumed after a crash restarts at the step its
-last checkpoint names, with the corpus that checkpoint saved; past the report
-step it neither rebuilds nor reads a file's level again. So a file made
-stricter between the crash and the resume can still have its gap sent to a
-model, and the commit step writes the saved corpus back.
+The index enforcer (`agents/index_enforcer/_brain.py`) selects gaps through
+`config_loader.is_served_now`, checking both the corpus level and the level
+`scripts/corpus_level.py` `stated_now` reads from the file and its walked
+README chain under the requested root. It rechecks eligibility at selection
+and commit, including after a resume. A missing or unreadable level, a stricter
+live level and an unserved corpus level each leave the gap unfilled.
+On an executing run with a clean structure report, its build and link steps
+operate on `state["root"]`; a nonzero status raises `ToolReportUnreadable`
+before reporting or filling gaps. The report step loads that root's corpus.
+A resumed run continues from its saved cursor and may keep the checkpoint's
+corpus, but the commit step reloads the corpus on disk. It merges generated
+summaries only into still-served gaps with the same node id, path and text
+excerpt. Authored summaries, newer nodes and edges survive the merge.
+A missing disk corpus refuses the commit and preserves the checkpoint.
 `query_corpus.py` and the showcase pass the full walked chain to the live
 level reader, including every alias and the build exclusions.
 A directory that cannot be listed raises `corpus_level.ChainWalkRefused`;

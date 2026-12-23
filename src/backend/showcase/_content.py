@@ -10,8 +10,9 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Callable
+from heapq import merge
 
-_HEADING = re.compile(r"^(#{1,6})\s")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 # Import layers keep the checker above the domain; agreement tests hold this
 # local scan to check_structure._unfenced_lines until a shared lower-layer helper exists.
 # CommonMark 6.6 permits > inside quoted values; a whole tag ends type 7's start.
@@ -96,6 +97,7 @@ def _fence_scan(
     *,
     for_links: bool = False,
     blocks: list[tuple[int, int]] | None = None,
+    heading_levels: dict[int, int] | None = None,
 ) -> tuple[list[str], int]:
     """Return (lines, 1-based EOF opener or 0), blanking fences and HTML 1-7.
 
@@ -218,6 +220,8 @@ def _fence_scan(
     containers: list[tuple[str, int, bool]] = []
     boundaries = [0]
     out, fence, opened, paragraph = [], "", 0, False
+    paragraph_start = 0
+    table = False
     html: tuple[str, ...] = ()
     for number, raw in enumerate(text.split("\n"), 1):
         line = raw.expandtabs(4).rstrip("\r")
@@ -316,12 +320,41 @@ def _fence_scan(
             out.append("")
             continue
         body = line.lstrip(" ")
+        if not paragraph:
+            paragraph_start = len(out)
+            table = False
+        # A GFM delimiter row makes the preceding paragraph a table. Its
+        # body rows cannot become the text of a following setext heading.
+        cells = re.compile(r"(?<!\\)(?:\\\\)*\|")
+        if paragraph and cells.search(out[-1]):
+            columns = body.strip().strip("|").split("|")
+            if len(columns) == len(cells.split(out[-1].strip().strip("|"))) and all(
+                re.fullmatch(r"[ \t]*:?-+:?[ \t]*", col) for col in columns
+            ):
+                table = True
+        underline = bool(
+            paragraph and leading(line) <= 3 and re.fullmatch(r"(?:=+|-+)[ \t]*", body)
+        )
+        if heading_levels is not None and not containers:
+            atx = _HEADING.match(line)
+            if atx:
+                heading_levels[len(out)] = len(atx.group(1))
+            elif underline and not table:
+                # Definitions precede heading text without ending the paragraph.
+                # Parse the full prefix so destinations on later lines count too.
+                prefix = "\n".join(out[paragraph_start:])
+                definitions = _reference_definitions(prefix, prefix, [(0, len(prefix))])
+                start = paragraph_start
+                if definitions:
+                    start += prefix.count("\n", 0, definitions[-1][2]) + 1
+                if start < len(out):
+                    heading_levels[start] = 1 if body[0] == "=" else 2
         continues = bool(body) and not (
             (leading(line) <= 3 and (heading(body) or thematic(body)))
             or (not paragraph and leading(line) >= 4)
             # Setext underlines end a paragraph, including the one- and
             # two-dash forms that cannot be thematic breaks or list items.
-            or (paragraph and leading(line) <= 3 and re.fullmatch(r"(?:=+|-+) *", body))
+            or underline
         )
         if not paragraph or not continues:
             boundaries.append(len(out))
@@ -458,6 +491,8 @@ def _inline_prose(text: str) -> str:
         length = run.end() - run.start()
         code_ends[run.start()] = following.get(length, 0)
         following[length] = run.end()
+    comment_ends = iter(re.finditer("-->", text))
+    comment_end = next(comment_ends, None)
     chars = list(text)
     pos = 0
     while pos < len(text):
@@ -472,9 +507,10 @@ def _inline_prose(text: str) -> str:
                     pos += 1
                 continue
         elif text.startswith("<!--", pos):
-            close = text.find("-->", pos + 4)
-            if close >= 0:
-                end = close + 3
+            while comment_end is not None and comment_end.start() < pos + 4:
+                comment_end = next(comment_ends, None)
+            if comment_end is not None:
+                end = comment_end.end()
         elif text[pos] == "<":
             match = autolink.match(text, pos) or tag.match(text, pos)
             if match:
@@ -493,7 +529,7 @@ def _inline_destinations(
     body: str, prose: str, start: int, end: int
 ) -> list[tuple[int, int]]:
     """Return destinations of links whose full syntax stays in one block."""
-    labels: list[int] = []
+    labels: list[tuple[int, bool]] = []
     targets = []
     whitespace = re.compile(r"[ \t\n]*")
     closing = re.compile(
@@ -506,10 +542,13 @@ def _inline_destinations(
             pos += 2
             continue
         if char == "[":
-            labels.append(pos)
+            labels.append((pos, False))
+        elif char == "!" and prose[pos + 1 : pos + 2] == "[":
+            labels.append((pos + 1, True))
+            pos += 1
         elif char == "]" and labels:
-            label = labels.pop()
-            if prose[pos + 1 : pos + 2] == "(" and prose[label - 1 : label] != "!":
+            _, image = labels.pop()
+            if prose[pos + 1 : pos + 2] == "(" and not image:
                 space = whitespace.match(body, pos + 2, end)
                 assert space is not None
                 parsed = _link_destination(body, space.end(), limit=end)
@@ -586,31 +625,39 @@ def rewrite_links(body: str, destination: Callable[[str], str]) -> str:
     references = _reference_definitions(body, prose, blocks)
     # Definitions are block syntax: their labels and titles are never parsed
     # as inline links or paired with backticks in the following paragraph.
+    chars = list(prose)
     for _, start, end in references:
-        prose = prose[:start] + re.sub(r"[^\n]", " ", prose[start:end]) + prose[end:]
+        for index in range(start, end):
+            if chars[index] != "\n":
+                chars[index] = " "
+    prose = "".join(chars)
     targets = []
     for target_start, _, _ in references:
         parsed = _link_destination(body, target_start)
         if parsed is not None:
             targets.append(parsed[:2])
+    inline_targets: list[tuple[int, int]] = []
     for block_start, block_end in blocks:
         for start, end in _inline_ranges(prose, block_start, block_end):
             inline = _inline_prose(prose[start:end])
-            targets.extend(
+            inline_targets.extend(
                 (start + left, start + right)
                 for left, right in _inline_destinations(
                     body[start:end], inline, 0, end - start
                 )
             )
-    edits = []
-    for start, end in targets:
+    pieces: list[str] = []
+    previous = 0
+    # Each scan yields disjoint destinations in source order; merging their
+    # two streams avoids sorting and copying the document once per edit.
+    for start, end in merge(targets, inline_targets):
         target = body[start:end]
         rewritten = destination(target)
         if rewritten != target:
-            edits.append((start, end, rewritten))
-    for start, end, rewritten in sorted(edits, reverse=True):
-        body = body[:start] + rewritten + body[end:]
-    return body
+            pieces.extend((body[previous:start], rewritten))
+            previous = end
+    pieces.append(body[previous:])
+    return "".join(pieces)
 
 
 def section_slice(body: str, lineno: int | None) -> str:
@@ -627,13 +674,12 @@ def section_slice(body: str, lineno: int | None) -> str:
     lines = body.split("\n")
     start = body.count("\n", 0, offset)
     first = body[offset:].split("\n", 1)[0]
-    m = _HEADING.match(first)
-    level = len(m.group(1)) if m else 6
+    levels: dict[int, int] = {}
+    _fence_scan(body, heading_levels=levels)
+    level = levels.get(start, 6)
     out = [first]
-    headings, _ = _fence_scan(body)
     for index in range(start + 1, len(lines)):
-        hm = _HEADING.match(headings[index])
-        if hm and len(hm.group(1)) <= level:
+        if index in levels and levels[index] <= level:
             break
         out.append(lines[index])
     return "\n".join(out).strip("\n")

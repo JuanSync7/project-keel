@@ -8,6 +8,7 @@ summary: The neutral Plan/Step/Edge flowchart IR, the Runtime ABC, and the durab
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import MutableMapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Callable, Iterable, Mapping, Optional, Tuple
@@ -54,6 +55,89 @@ _ENGINE_KEYS = ("_interrupt", "_execute", "_trace")
 # RunResult.status values.
 COMPLETED = "completed"
 PAUSED = "paused"
+
+
+class _CopyMemo(dict[int, object]):
+    """One deepcopy memo with an undo log for the current value."""
+
+    def __init__(self, state: dict, local: dict) -> None:
+        super().__init__({id(state): local})
+        self.committed = set(self)
+        self.changes: list[tuple[int, bool, object]] = []
+
+    def __setitem__(self, key: int, value: object) -> None:
+        self.changes.append((key, key in self, self.get(key)))
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key: int) -> None:
+        previous = self[key]
+        self.changes.append((key, True, previous))
+        super().__delitem__(key)
+
+    def __ior__(self, other: Mapping[int, object]) -> _CopyMemo:
+        self.update(other)
+        return self
+
+    # dict's mutators bypass __setitem__/__delitem__; the mapping mixins route
+    # every write through them so an unsuccessful copy can undo all mutations.
+    pop = MutableMapping.pop
+    popitem = MutableMapping.popitem
+    clear = MutableMapping.clear
+    setdefault = MutableMapping.setdefault
+    update = MutableMapping.update
+
+    def copy_value(self, value: object) -> object:
+        """Copy a value, rolling back memo writes if its copy raises."""
+        # deepcopy appends originals to this list in place, outside __setitem__.
+        # Roll those appends back too so failed copies leave no stale references.
+        alive = self.get(id(self))
+        length = len(alive) if isinstance(alive, list) else 0
+        try:
+            result = deepcopy(value, self)
+        except Exception:
+            # Element's C copier caches children with PyDict_SetItem, bypassing
+            # our log. Discard its new keys as well as Python's logged additions.
+            # They are the newest keys, so walk back over as many as there are
+            # rather than over the whole memo.
+            gone = {
+                key
+                for key, _, _ in self.changes
+                if key in self.committed and key not in self
+            }
+            extra = len(self) - (len(self.committed) - len(gone))
+            added: list[int] = []
+            for key in reversed(self):
+                if len(added) == extra:
+                    break
+                if key not in self.committed:
+                    added.append(key)
+            for key in added:
+                super().__delitem__(key)
+            for key, existed, previous in reversed(self.changes):
+                if key not in self.committed:
+                    continue
+                if existed:
+                    super().__setitem__(key, previous)
+                elif key in self:
+                    super().__delitem__(key)
+            if isinstance(alive, list):
+                del alive[length:]
+            raise
+        else:
+            # C-written additions form a new suffix. Visit only that suffix,
+            # rather than snapshotting the growing memo for every state value.
+            for key in reversed(self):
+                if key in self.committed:
+                    break
+                self.committed.add(key)
+            for key, _, _ in self.changes:
+                if key in self:
+                    self.committed.add(key)
+                else:
+                    self.committed.discard(key)
+        finally:
+            self.changes.clear()
+        return result
 
 
 @dataclass(frozen=True)
@@ -166,21 +250,14 @@ class Plan:
             if edge.when is None:
                 return edge.dst
             local = {}
-            memo = {id(state): local}
-            # A memo is keyed by object id. Freeing one, or the temporaries it
-            # holds, lets a later value reuse an id and receive a stale copy.
-            kept = [memo]
+            memo = _CopyMemo(state, local)
             for key, value in state.items():
                 if key in _ENGINE_KEYS:
                     continue
-                candidate = dict(memo)
-                kept.append(candidate)
                 try:
-                    local[key] = deepcopy(value, candidate)
+                    local[key] = memo.copy_value(value)
                 except Exception:  # noqa: BLE001 -- user values can refuse copying with any exception; share that value as the contract promises
                     local[key] = value
-                else:
-                    memo = candidate
             matches = edge.when(local)
             if matches:
                 return edge.dst
