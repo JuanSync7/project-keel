@@ -1597,3 +1597,25 @@ def test_a_null_layer_and_a_comment_are_no_layers():
         served_visibilities=_SERVED,
     )
     assert [layer.name for layer in model.overview().layers] == ["backend"]
+
+
+@pytest.mark.parametrize(
+    "layers",
+    [
+        [1],
+        {"frontend": "astro"},
+        {"frontend": {"stack": 7}},
+        {"frontend": {"stack": "astro", "root": 7}},
+        {"frontend": {"stack": "astro", "available": 5}},
+    ],
+)
+def test_a_malformed_frontend_block_is_refused_before_an_overview(layers):
+    from scripts import config_loader
+
+    with pytest.raises(config_loader.ConfigError, match="layers"):
+        Showcase(
+            name="sample",
+            project={"layers": layers},
+            corpus={},
+            served_visibilities=["internal"],
+        ).overview()

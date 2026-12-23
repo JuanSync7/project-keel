@@ -90,6 +90,18 @@ _READERS = (
         ),
     ),
     (
+        "scripts/fast_tests.py",
+        "ship_set",
+        (),
+        (
+            14,
+            "",
+            "test-fast: cannot select the ship-set complement: config/project.json does not exist; "
+            "configure existing renderer modules in tests.ship_set; use make test in a project "
+            "without a ship set\n",
+        ),
+    ),
+    (
         "scripts/audit_dependencies.py",
         "settings",
         (),
@@ -1404,33 +1416,20 @@ def test_a_triggered_hook_ends_a_conflict_hunk_as_config_not_2(
         {"frontend": {"stack": "astro", "available": 5}},
     ],
 )
-@pytest.mark.parametrize("caller", ["export", "export-explicit", "overview"])
+@pytest.mark.parametrize("caller", ["export", "export-explicit"])
 def test_showcase_frontend_shapes_are_config_faults(tmp_path, capsys, layers, caller):
     if not (_ROOT / "scripts/jobs/export_showcase_static.py").is_file():
         pytest.skip("this project declined the showcase exporter")
     import export_showcase_static
 
-    from backend.showcase import Showcase
-
     (tmp_path / "config").mkdir()
-    project = {"layers": layers}
-    (tmp_path / "config/project.json").write_text(json.dumps(project))
-    if caller.startswith("export"):
-        args = ["--root", str(tmp_path)]
-        if caller == "export-explicit":
-            args += ["--out-dir", "site"]
-        assert export_showcase_static.main(args) is ExitCode.CONFIG
-        assert "config/project.json" in capsys.readouterr().err
-        assert not (tmp_path / "src").exists()
-    else:
-        with pytest.raises(config_loader.ConfigError):
-            model = Showcase(
-                name="sample",
-                project=project,
-                corpus={},
-                served_visibilities=["internal"],
-            )
-            model.overview()
+    (tmp_path / "config/project.json").write_text(json.dumps({"layers": layers}))
+    args = ["--root", str(tmp_path)]
+    if caller == "export-explicit":
+        args += ["--out-dir", "site"]
+    assert export_showcase_static.main(args) is ExitCode.CONFIG
+    assert "config/project.json" in capsys.readouterr().err
+    assert not (tmp_path / "src").exists()
 
 
 def test_showcase_shape_cases_skip_without_exporter(tmp_path, capsys, monkeypatch):

@@ -2109,6 +2109,11 @@ def test_a_generated_project_accepts_what_keel_accepts_beside_a_report(
 _EXIT_GATE = "tests/integration/test_exit_gate.py"
 _EXIT_GATE_TEST = "test_no_process_in_the_tree_ends_outside_the_helper"
 _EXIT_HELPER = "scripts/exit_codes.py"
+# The guide's Script/When table lists keel's own entry scripts, so a generated
+# project, which prunes some and adds its own, skips the one test that reads it.
+_EXIT_TEMPLATE_ONLY_TEST = (
+    "test_the_script_when_table_names_every_script_entry_and_only_those"
+)
 _EXIT_ENUM = "ExitCode"
 
 
@@ -2165,8 +2170,9 @@ def test_a_generated_project_ends_every_process_through_the_exit_helper(
     tmp_path, answers, generate
 ):
     """The exit helper held downstream: every answer set ships the helper, the
-    generator and the gate test; the gate file passes there with nothing
-    skipped and `make check-exit-codes` finds the shipped table current. A
+    generator and the gate test; the gate file passes there, skipping only
+    the template's own Script/When table, and `make check-exit-codes` finds the
+    shipped table current. A
     project script that ends on `sys.exit(main())` then fails the gate test
     naming its line. A member added to the enum fails `make check-exit-codes`
     naming it, `make exit-codes` writes its row, and a second run leaves the
@@ -2181,7 +2187,10 @@ def test_a_generated_project_ends_every_process_through_the_exit_helper(
     )
     ran = _exit_gate(dest)
     assert ran.returncode == 0, ran.stdout[-6000:] + ran.stderr[-2000:]
-    assert "SKIPPED" not in ran.stdout, ran.stdout[-6000:]
+    outcomes = _TEST_OUTCOME.findall(ran.stdout)
+    assert {test for _file, test, outcome in outcomes if outcome != "PASSED"} == {
+        _EXIT_TEMPLATE_ONLY_TEST
+    }, ran.stdout[-6000:]
     assert "%s PASSED" % _EXIT_GATE_TEST in ran.stdout, ran.stdout[-6000:]
     current = _make_in(dest, "check-exit-codes")
     assert current.returncode == 0, current.stdout[-3000:] + current.stderr[-3000:]
@@ -2286,7 +2295,8 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     """A project generated with default answers holds one member for a red
     evidence record and one for an absent backend, with different values; its
     own command-line test drives its own copies of both scripts to every code
-    with nothing skipped, its exit gate passes, and its generated exit-code
+    and skips only the template's own Script/When table, its exit gate passes,
+    and its generated exit-code
     table names both members and is current. Its config carries the run-date
     channel and the model adapter's host allowlist as the template states
     them, and its own tests of the one-date rule, the symlink refusal, the
@@ -2305,7 +2315,9 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]
     outcomes = _TEST_OUTCOME.findall(ran.stdout)
     assert outcomes, "the project's exit-code tests ran no test -- zero items"
-    assert {outcome for _file, _test, outcome in outcomes} == {"PASSED"}, outcomes
+    assert {test for _file, test, outcome in outcomes if outcome != "PASSED"} == {
+        _EXIT_TEMPLATE_ONLY_TEST
+    }, outcomes
     assert {path for path, _test, _outcome in outcomes} == set(_EXIT_CODE_TESTS)
     cases = [test for _file, test, _outcome in outcomes if _EXIT_CLI_CASE in test]
     # Each of the two scripts at success, a usage refusal and its own red fact.
