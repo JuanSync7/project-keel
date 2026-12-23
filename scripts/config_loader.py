@@ -1101,6 +1101,16 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("status_transitions", "exempt"),
+                "object",
+                {},
+                "document ids excused from ancestor status refusals; stale entries fail",
+                accepts=(
+                    _is_any_reason_map,
+                    "document ids mapped to non-blank reasons",
+                ),
+            ),
+            _row(
                 ("commit_subject", "scope_chars"),
                 "nonempty_str",
                 NONE,

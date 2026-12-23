@@ -258,6 +258,8 @@ ADR — a link to a file that moved, a citation made ambiguous by a later
 grammar, a note that a check letter moved — may be maintained, in a one-clause
 edit that leaves the decision untouched, and that edit restamps `updated:`.
 
+`tests/integration/test_status_transition_gate.py` compares each governed document id with every ancestor status within the project root and outside the trees check_A excludes: an accepted ADR stays accepted or becomes superseded or deprecated, and a superseded or deprecated document stays in those retired states. It counts unreadable historical blobs, states why missing or shallow history or no committed governed documents is skipped, refuses zero readable past documents when governed documents were committed, and accepts only nonblank `config/project.json` `status_transitions.exempt` reasons that excuse a finding.
+
 ## 9. What is enforced, advised, and judged
 
 | Property | Enforced by | Tier |

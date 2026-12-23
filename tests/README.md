@@ -322,3 +322,14 @@ import names; `test_import_layers_gate.py` checks dependency direction.
 REST sibling imports and exporters load modules by file under unique names.
 The generic `tests/live_server.py` route walker imports the configured bare
 name in a separate child, matching the server configuration.
+
+`tests/integration/test_status_transition_gate.py` follows governed document ids
+across renames and compares their working statuses with every ancestor status.
+It refuses reopening retired documents and undoing accepted ADRs, including
+committed rollbacks; reasoned `status_transitions.exempt` entries excuse only
+existing findings. Unreadable historical blobs are counted; check_A judges
+unreadable current documents. Missing git, no repository, no commit, shallow
+history and no committed governed documents are stated skips. The scan stays
+within the project root and leaves out check_A's excluded trees in both versions.
+It ships unchanged, has no renderer calls and therefore stays outside
+`tests.ship_set`; `test_doc_freshness.py` judges dates instead.

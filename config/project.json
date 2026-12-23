@@ -581,6 +581,10 @@
     "settings_reference": "docs/reference/settings.md",
     "features_reference": "docs/reference/features.md"
   },
+  "status_transitions": {
+    "_comment": "tests/integration/test_status_transition_gate.py compares each current governed document id with every ancestor status. exempt maps an id to a nonblank reason for a mistaken historical lifecycle commitment; blank reasons and entries excusing no finding fail. Empty excuses none.",
+    "exempt": {}
+  },
   "commit_subject": {
     "types": [
       "feat",
