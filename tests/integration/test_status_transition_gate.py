@@ -832,3 +832,20 @@ def test_a_retired_document_in_an_added_folder_stays_retired(
     assert "notes/a.md (n): deprecated -> %s" % after in "\n".join(
         status_findings(root)["findings"]
     )
+
+
+def test_a_status_written_only_in_a_merge_commit_is_judged(toy: Any) -> None:
+    root, git, write, commit = toy
+    write("draft", kind="doc")
+    commit()
+    git("checkout", "-q", "-b", "other")
+    (root / "y.txt").write_text("Second parent.\n", encoding="utf-8")
+    commit()
+    git("checkout", "-q", "main")
+    (root / "x.txt").write_text("First parent.\n", encoding="utf-8")
+    commit()
+    git("merge", "-q", "--no-commit", "other")
+    write("deprecated", kind="doc")
+    commit()
+    write("draft", kind="doc")
+    assert "deprecated -> draft" in "\n".join(status_findings(root)["findings"])

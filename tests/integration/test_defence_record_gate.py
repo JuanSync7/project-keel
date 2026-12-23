@@ -800,3 +800,25 @@ def test_fixture_cases_ignore_a_zero_document_project_manifest(
     target = tmp_path / "case"
     target.mkdir()
     case(target)
+
+
+def test_a_later_campaigns_record_does_not_cover_an_earlier_campaign() -> None:
+    record = _GREEN[_GREEN.index("## Defence record") :].replace("## ", "### ")
+    text = "## First\n### Design\nAnswer.\n## Second\n" + record
+    findings = _record_findings("docs/plan.md", text, campaign_lines=[1, 4])
+    missing = [line for line in findings if "DT-2 missing or repeated" in line]
+    assert len(missing) == 1 and missing[0].startswith("docs/plan.md:2:"), findings
+
+
+def test_the_record_header_must_hold_exactly_the_five_columns_in_order() -> None:
+    head = "| Feature | Question | Answered in | Verdict | Change or cut |"
+    for wrong in (
+        "| Question | Feature | Answered in | Verdict | Change or cut |",
+        "| feature | Question | Answered in | Verdict | Change or cut | Note |",
+    ):
+        text = _GREEN.replace(head, wrong)
+        assert text != _GREEN
+        if wrong.count("|") == 7:
+            text = text.replace("|---|---|---|---|---|", "|---|---|---|---|---|---|")
+        findings = _record_findings("docs/a.md", text, ["REQ-0001"])
+        assert any("five-column record rows" in line for line in findings), findings
