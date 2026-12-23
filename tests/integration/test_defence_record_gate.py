@@ -33,6 +33,15 @@ def _finding(path: str, line: int, rule: str, fix: str) -> str:
     return "%s:%d: %s — %s" % (path, line, rule, fix)
 
 
+def _is_delimiter(line: str, columns: int) -> bool:
+    """Whether every cell is dashes with optional alignment colons, one per column.
+    The shared table reader looks only at the first cell; a renderer shows a row
+    with a bad or missing cell as text, not as a table."""
+    cells = cs._pipe_cells(line)
+    dashes = [cell.removeprefix(":").removesuffix(":") for cell in cells]
+    return len(cells) == columns and all(d and not d.strip("-") for d in dashes)
+
+
 def _record_findings(
     path: str,
     text: str,
@@ -60,7 +69,9 @@ def _record_findings(
     findings: list[str] = []
     features: set[str] = set()
     for start, end, level in scopes:
-        scoped = "\n".join(lines[start:end])
+        # The campaign's own heading stays first: a body that opens with ---
+        # would otherwise be read as frontmatter and blanked.
+        scoped = "\n".join(lines[max(start - 1, 0) : end])
         records = [
             body
             for name, body in cs._sections(scoped, level=level)
@@ -84,16 +95,22 @@ def _record_findings(
                 )
             )
             continue
-        body = "\n".join(records[0])
+        # The record's heading line opens the text for the same reason, so line
+        # 1 of body is line "at" of the document.
+        body = "\n".join([lines[at - 1], *records[0]])
         row_lines: list[int] = []
         consumed_lines: list[int] = []
         table = cs._pipe_table(
             body, _COLUMNS, row_lines=row_lines, consumed_lines=consumed_lines
         )
+        if table is not None and not _is_delimiter(
+            lines[at + consumed_lines[1] - 2], len(table[0])
+        ):
+            table = None
         findings.extend(
             _finding(
                 path,
-                at + number,
+                at + number - 1,
                 "DT-2 unconsumed record table line",
                 "put every record row in the single five-column table with edge pipes",
             )
@@ -111,7 +128,7 @@ def _record_findings(
             )
             continue
         for index, row in enumerate(table[1]):
-            row_at = at + row_lines[index]
+            row_at = at + row_lines[index] - 1
             if len(row) != 5 or not row[0] or not row[1]:
                 findings.append(
                     _finding(
@@ -315,6 +332,61 @@ Persistence is outside this contract because the value lives in memory.
 
 def test_a_record_with_escaped_pipe_and_an_explicit_scope_cut_is_green() -> None:
     assert _record_findings("docs/specs/example.md", _GREEN, ["REQ-0001"]) == []
+
+
+@pytest.mark.parametrize(
+    "delimiter",
+    [
+        "|---|oops|---|---|---|",
+        "|---|---|---|---|oops|",
+        "|---|---|---|---|",
+        "|---|---|---|---|---|---|",
+        "|---|:|---|---|---|",
+    ],
+)
+def test_every_record_delimiter_cell_and_its_count_must_be_valid(
+    tmp_path: Path, delimiter: str
+) -> None:
+    root = _project(tmp_path)
+    (root / "docs/specs/own.md").write_text(
+        _GREEN.replace("|---|---|---|---|---|", delimiter), encoding="utf-8"
+    )
+    assert any("DT-2" in finding for finding in _findings(root))
+
+
+@pytest.mark.parametrize("delimiter", ["|-|-|-|-|-|", "|:-:| -: | :- |---|:----:|"])
+def test_record_delimiters_keep_the_shared_readers_dash_and_alignment_grammar(
+    delimiter: str,
+) -> None:
+    text = _GREEN.replace("|---|---|---|---|---|", delimiter)
+    assert _record_findings("docs/specs/example.md", text, ["REQ-0001"]) == []
+
+
+def test_campaign_body_horizontal_rules_do_not_hide_its_record(
+    tmp_path: Path,
+) -> None:
+    root = _project(tmp_path)
+    text = """---
+kind: design
+---
+# Campaign plan
+## CMP-1 Reader repair
+---
+### Answer
+The reader keeps the complete campaign body.
+### Defence record
+| Feature | Question | Answered in | Verdict | Change or cut |
+|---|---|---|---|---|
+| Reader | Is the body complete? | Answer | defended | — |
+
+---
+### Slices
+| Slice | Deliverable |
+|---|---|
+| CMP-1.S1 | Repair the reader |
+"""
+    (root / "docs/own.md").write_text(text, encoding="utf-8")
+    assert _findings(root) == []
 
 
 @pytest.mark.parametrize(

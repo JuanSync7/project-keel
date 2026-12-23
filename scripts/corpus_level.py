@@ -387,6 +387,7 @@ def frontmatter_key_lines(
     """Line number, key and value inside frontmatter; None keys mark if/elif/else/endif
     statements only when *template* names a Jinja document.
     Comments, sequence items, indentation and template expressions are not keys.
+    Quoted keys keep doubled single quotes and double-quoted backslash escapes.
     Only LF and CRLF delimit lines. An unclosed block yields what was read. Pure.
     """
     if not opens_frontmatter(text):
@@ -411,9 +412,22 @@ def frontmatter_key_lines(
             or line.startswith(("#", "- ", "-\t", "{", "["))
         ):
             continue
-        # A colon between the quotes belongs to the key; an unpaired quote is
-        # read as the bare text it is.
-        close = line.find(line[0], 1) + 1 if line[0] in "\"'" else 0
+        # A colon between the quotes belongs to the key; escaped quotes cannot
+        # close it. An unpaired quote is read as the bare text it is.
+        close = 0
+        if line[0] in "\"'":
+            quote = line[0]
+            index = 1
+            while index < len(line):
+                if (quote == '"' and line[index] == "\\") or (
+                    quote == "'" and line[index : index + 2] == "''"
+                ):
+                    index += 2
+                elif line[index] == quote:
+                    close = index + 1
+                    break
+                else:
+                    index += 1
         key, colon, value = line[close:].partition(":")
         key = (line[:close] + key).strip()
         if colon and key:

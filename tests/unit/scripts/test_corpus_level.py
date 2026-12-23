@@ -508,6 +508,16 @@ def test_a_quoted_key_that_holds_a_colon_is_one_key():
     assert corpus_level.quoted_top_level_keys(text) == ['"custom:key"', "'a:b'"]
 
 
+@pytest.mark.parametrize(
+    "key",
+    ["'owner''s:team'", r'"owner\"s:team"', r'"owner\\\"s:team"'],
+)
+def test_escaped_quotes_do_not_end_a_quoted_frontmatter_key(key: str) -> None:
+    text = "---\n" + key + ": ops\n---\n"
+    assert list(corpus_level.frontmatter_key_lines(text)) == [(2, key, "ops")]
+    assert corpus_level.quoted_top_level_keys(text) == [key]
+
+
 def test_the_stamp_names_one_family_and_its_known_versions():
     assert corpus_level.DOC_FORMAT_FAMILY == "keel-doc"
     assert corpus_level.DOC_FORMAT_VERSIONS == (1,)

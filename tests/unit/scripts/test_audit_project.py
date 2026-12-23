@@ -6,6 +6,7 @@ summary: scripts/audit_project.py pinned against a small fake template (a git hi
 """
 
 import copy
+import datetime
 import json
 import os
 import re
@@ -1429,6 +1430,66 @@ def test_a_stamp_the_restamp_refuses_is_not_promised_to_the_update(
     fresh = json.loads(out)["groups"]["freshness"]
     assert [f["path"] for f in fresh] == ["docs/README.md"]
     assert "resolved_by" not in fresh[0], fresh
+
+
+@pytest.mark.parametrize("restamp_refused", [False, True])
+@pytest.mark.parametrize(
+    "path,fields,repair",
+    [
+        (
+            "docs/own.md",
+            "owner: Alice\nowner: Bob\n",
+            "duplicate top-level 'owner' key; keep one",
+        ),
+        (
+            "docs/own.md",
+            "'owner''s:team': ops\n",
+            "quoted top-level key 'owner''s:team'; write it bare",
+        ),
+        ("docs/own.md", "owner: Alice\n", ""),
+        ("wiki/own.md", "owner: Alice\nowner: Bob\n", ""),
+    ],
+)
+def test_freshness_follows_the_writers_frontmatter_verdict(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    fields: str,
+    repair: str,
+    *,
+    restamp_refused: bool,
+) -> None:
+    doc = tmp_path / path
+    doc.parent.mkdir()
+    doc.write_text("---\nupdated: 2026-01-01\n" + fields + "---\n", encoding="utf-8")
+    records = [(path, "2026-01-01", None, True)]
+    monkeypatch.setattr(ap.review_docs, "collect", lambda root: records)
+    monkeypatch.setattr(ap.restamp_docs, "_inside_work_tree", lambda root: False)
+    monkeypatch.setattr(ap, "origin_of", lambda *a, **k: {"kind": "project"})
+    groups: dict[str, list[dict[str, Any]]] = {name: [] for name in ap.GROUPS}
+    not_checked: list[dict[str, str]] = []
+
+    ap._freshness(
+        str(tmp_path),
+        datetime.date.fromisoformat(TODAY),
+        None,
+        {},
+        groups,
+        not_checked,
+        restamp_refused,
+    )
+
+    fresh = groups["freshness"]
+    assert len(fresh) == 1 and fresh[0]["path"] == path
+    if repair:
+        assert "resolved_by" not in fresh[0], fresh
+        assert repair in fresh[0]["message"], fresh
+        assert repair in groups["restamp"][0]["message"]
+    elif restamp_refused:
+        assert ap.RESTAMP_RERUN in fresh[0]["resolved_by"], fresh
+    else:
+        assert fresh[0]["resolved_by"] == ap.FRESHNESS_RESOLVED_BY, fresh
+    assert not_checked == []
 
 
 def test_exit_code_follows_letter_errors_only(tmp_path, template, capsys):

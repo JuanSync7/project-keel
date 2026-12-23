@@ -1293,6 +1293,13 @@ def test_refuses_ambiguous_frontmatter(extra):
         restamp_docs.restamp_text(text, TODAY)
 
 
+@pytest.mark.parametrize("key", ["'owner''s:team'", r'"owner\"s:team"'])
+def test_governed_restamp_refuses_a_key_with_an_escaped_quote(key: str) -> None:
+    text = _doc("2026-01-01").replace("---\n", "---\n" + key + ": ops\n", 1)
+    with pytest.raises(restamp_docs.RestampError, match="quoted top-level key"):
+        restamp_docs.restamp_text(text, TODAY)
+
+
 @pytest.mark.parametrize("mode", [[], ["--check"]])
 @pytest.mark.parametrize("fault", ["bom", "duplicate", "quoted"])
 def test_run_names_refused_frontmatter_and_keeps_bytes(tmp_path, capsys, mode, fault):
