@@ -378,6 +378,14 @@ class Checkpointer(ABC):
     answer. A crash snapshot or older snapshot without it never arms an answer.
     When ``step_done`` is set, ``cursor`` names a finished step whose routing
     failed; resume retries its outgoing edges without running that step again.
+    A failed ordinary boundary save after an authorized effect attempts a
+    ``result_not_saved`` refusal marker with the finished cursor and the prior
+    snapshot's state and trace (initial public state if this run has saved or
+    resumed none, empty state if that cannot be serialized). The routing-failure save uses
+    the same fallback. The original error propagates, with save failures in
+    its cause chain. If the marker save fails too, the older snapshot remains
+    and resume can repeat the effect. No snapshot is saved before a body runs.
+    Pauses restart their step; a failed pause save keeps the previous snapshot.
     """
 
     @abstractmethod

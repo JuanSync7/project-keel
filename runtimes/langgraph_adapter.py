@@ -12,7 +12,12 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, TypedDict
 
-from ._checkpoint import check_result_saved, save_step_done
+from ._checkpoint import (
+    check_result_saved,
+    initial_context,
+    save_boundary,
+    save_step_done,
+)
 from ._identity import check_resume, stamp
 from ._inprocess import configured_max_steps
 from .contracts import (
@@ -147,7 +152,7 @@ class LangGraphRuntime(Runtime):
             if snap is None:
                 raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
             check_resume(snap, identity, checkpointer.where(run_key))
-            check_result_saved(snap, checkpointer.where(run_key))
+            check_result_saved(snap, checkpointer.where(run_key), plan.name)
             bag0 = dict(snap["state"])
             trace0 = [list(r) for r in snap["trace"]]
             entry = snap["cursor"]
@@ -164,6 +169,8 @@ class LangGraphRuntime(Runtime):
         for key in _INTERNAL:
             if key in bag0:
                 raise ValueError("reserved state key %r; use a different key" % key)
+        fallback_state = initial_context(bag0) if checkpointer is not None else {}
+
         if step_done:
             # A completed effect is durable even if choosing its successor fails.
             plan.step(entry)
@@ -181,7 +188,7 @@ class LangGraphRuntime(Runtime):
         bag0["_trace"] = trace0
         bag0["_execute"] = execute
 
-        holder = {}
+        holder = {"resumed": resume is not _UNSET}
         builder = StateGraph(_PlanState)
         # User names remain in state, traces and checkpoints; graph identifiers
         # occupy their own namespace so library syntax and helper nodes cannot
@@ -192,7 +199,14 @@ class LangGraphRuntime(Runtime):
                 builder.add_node(
                     node_names[step.name],
                     self._node(
-                        plan, step, checkpointer, run_key, on_event, resume_box, holder
+                        plan,
+                        step,
+                        checkpointer,
+                        run_key,
+                        on_event,
+                        resume_box,
+                        holder,
+                        fallback_state,
                     ),
                 )
             else:
@@ -206,6 +220,7 @@ class LangGraphRuntime(Runtime):
                     on_event,
                     resume_box,
                     holder,
+                    fallback_state,
                 )
         builder.set_entry_point(node_names[entry])
         _wire(builder, plan, node_names)
@@ -251,7 +266,17 @@ class LangGraphRuntime(Runtime):
             status=COMPLETED,
         )
 
-    def _node(self, plan, step, checkpointer, run_key, on_event, resume_box, holder):
+    def _node(
+        self,
+        plan,
+        step,
+        checkpointer,
+        run_key,
+        on_event,
+        resume_box,
+        holder,
+        fallback_state,
+    ):
         """Wrap a normal Step as a LangGraph node (dry-run guard, HIL, checkpoint)."""
 
         def _interrupt(payload):
@@ -273,7 +298,14 @@ class LangGraphRuntime(Runtime):
                     "_trace": trace + [[step.name, step.effect, False, "dry-run"]],
                 }
                 nxt = _checkpoint_after(
-                    checkpointer, run_key, plan, step.name, new, new["_trace"]
+                    checkpointer,
+                    run_key,
+                    plan,
+                    step.name,
+                    new,
+                    new["_trace"],
+                    fallback_state,
+                    prior_in_run=holder.get("resumed", False) or len(new["_trace"]) > 1,
                 )
                 return {"bag": new, "next_step": nxt}
             local = _public(bag)
@@ -297,7 +329,14 @@ class LangGraphRuntime(Runtime):
             resume_box["has"] = False
             _emit(on_event, step.name, step.effect, ran=True, reason="")
             nxt = _checkpoint_after(
-                checkpointer, run_key, plan, step.name, new, new["_trace"]
+                checkpointer,
+                run_key,
+                plan,
+                step.name,
+                new,
+                new["_trace"],
+                fallback_state,
+                prior_in_run=holder.get("resumed", False) or len(new["_trace"]) > 1,
             )
             return {"bag": new, "next_step": nxt}
 
@@ -314,6 +353,7 @@ class LangGraphRuntime(Runtime):
         on_event,
         resume_box,
         holder,
+        fallback_state,
     ):
         """Compile a fan-out Step into dispatch -> worker (Send) -> gather nodes."""
         from langgraph.types import Send
@@ -414,7 +454,14 @@ class LangGraphRuntime(Runtime):
                     "_trace": trace + [[step.name, step.effect, False, "dry-run"]],
                 }
                 nxt = _checkpoint_after(
-                    checkpointer, run_key, plan, step.name, new, new["_trace"]
+                    checkpointer,
+                    run_key,
+                    plan,
+                    step.name,
+                    new,
+                    new["_trace"],
+                    fallback_state,
+                    prior_in_run=holder.get("resumed", False) or len(new["_trace"]) > 1,
                 )
                 return {"bag": new, "next_step": nxt}
             mine = [
@@ -444,7 +491,14 @@ class LangGraphRuntime(Runtime):
             resume_box["has"] = False
             _emit(on_event, step.name, step.effect, ran=True, reason="")
             nxt = _checkpoint_after(
-                checkpointer, run_key, plan, step.name, new, new["_trace"]
+                checkpointer,
+                run_key,
+                plan,
+                step.name,
+                new,
+                new["_trace"],
+                fallback_state,
+                prior_in_run=holder.get("resumed", False) or len(new["_trace"]) > 1,
             )
             return {"bag": new, "next_step": nxt}
 
@@ -459,20 +513,36 @@ class LangGraphRuntime(Runtime):
         # re-homes the plan edges whose src == step.name onto the gather node).
 
 
-def _checkpoint_after(checkpointer, run_key, plan, name, bag, new_trace):
-    """Return the successor; save the completed step only when routing raises."""
+def _checkpoint_after(
+    checkpointer, run_key, plan, name, bag, new_trace, initial_state, *, prior_in_run
+):
+    """Route once and save the boundary through the completed-effect fallback."""
     post = _public(bag)
     try:
         nxt = plan.next_from(name, post)
     except BaseException as routing_error:
         if checkpointer is not None:
             save_step_done(
-                checkpointer, run_key, plan.step(name), post, new_trace, routing_error
+                checkpointer,
+                run_key,
+                plan.step(name),
+                post,
+                new_trace,
+                routing_error,
+                initial_state,
+                executed=bag.get("_execute", False),
+                prior_in_run=prior_in_run,
             )
         raise
     if checkpointer is not None and nxt != END:
-        checkpointer.save(
-            run_key, {"cursor": nxt, "state": _public(post), "trace": new_trace}
+        save_boundary(
+            checkpointer,
+            run_key,
+            plan.step(name),
+            {"cursor": nxt, "state": post, "trace": new_trace},
+            initial_state,
+            executed=bag.get("_execute", False),
+            prior_in_run=prior_in_run,
         )
     return nxt
 

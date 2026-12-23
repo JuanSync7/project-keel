@@ -28,6 +28,7 @@ from runtimes import (
     MemoryCheckpointer,
     Pause,
     Plan,
+    ResumeRefused,
     Runtime,
     Step,
     get_runtime,
@@ -42,6 +43,424 @@ def engine(request: pytest.FixtureRequest) -> Runtime:
     if request.param == "langgraph":
         pytest.importorskip("langgraph")
     return get_runtime(str(request.param))
+
+
+class _RejectingCheckpointer(Checkpointer):
+    def __init__(self) -> None:
+        self.store = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+        self.reject: Callable[[dict[str, Any]], bool] = lambda snapshot: False
+        self.error = OSError("checkpoint unavailable")
+        self.saved: list[dict[str, Any]] = []
+        self.loads: list[str] = []
+
+    def save(self, key: str, snapshot: dict[str, Any]) -> None:
+        if self.reject(snapshot):
+            raise self.error
+        self.store.save(key, snapshot)
+        self.saved.append(deepcopy(snapshot))
+
+    def load(self, key: str) -> dict[str, Any] | None:
+        self.loads.append(key)
+        return self.store.load(key)
+
+    def clear(self, key: str) -> None:
+        self.store.clear(key)
+
+
+@pytest.mark.parametrize("failure", ["ordinary", "routing", "corrupt"])
+@pytest.mark.parametrize("effect", [WRITES, MODEL_CALL])
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize("paused", [False, True])
+def test_result_save_precedes_any_context_load(
+    engine: Runtime, failure: str, effect: str, *, fan_out: bool, paused: bool
+) -> None:
+    class FailingLoad(_RejectingCheckpointer):
+        broken = False
+
+        def load(self, key: str) -> dict[str, Any] | None:
+            if self.broken:
+                self.broken = False
+                if failure == "corrupt":
+                    raise json.JSONDecodeError("corrupt leftover", "", 0)
+                raise OSError("context load failed")
+            return super().load(key)
+
+    cp = FailingLoad()
+    calls: list[str] = []
+    route_error = ValueError("route failed")
+    tail_error = LookupError("tail failed")
+    broken = True
+
+    def body(state: dict[str, Any]) -> dict[str, bool]:
+        if paused:
+            assert interrupt(state, "approve") == "yes"
+        calls.append("effect")
+        cp.broken = True
+        return {"finished": True}
+
+    def route(state: dict[str, Any]) -> bool:
+        if broken and failure == "routing":
+            raise route_error
+        return True
+
+    def tail(state: dict[str, Any]) -> None:
+        if broken and failure != "corrupt":
+            raise tail_error
+
+    plan = Plan(
+        "load-after-effect",
+        "effect" if failure == "corrupt" else "seed",
+        (
+            Step("seed", READ_ONLY, lambda state: None),
+            Step(
+                "effect", effect, body, fan_out=(lambda state: [1]) if fan_out else None
+            ),
+            Step("tail", READ_ONLY, tail),
+        ),
+        (Edge("seed", "effect"), Edge("effect", "tail", when=route), Edge("tail", END)),
+    )
+    kwargs: dict[str, Any] = {}
+    if paused:
+        assert (
+            engine.run(plan, execute=True, checkpointer=cp, identity={}).status
+            == PAUSED
+        )
+        kwargs["resume"] = "yes"
+    if failure == "corrupt":
+        cp.broken = not paused
+        assert (
+            engine.run(
+                plan, execute=True, checkpointer=cp, identity={}, **kwargs
+            ).status
+            == COMPLETED
+        )
+    else:
+        expected = route_error if failure == "routing" else tail_error
+        with pytest.raises(type(expected)) as raised:
+            engine.run(plan, execute=True, checkpointer=cp, identity={}, **kwargs)
+        assert raised.value is expected
+        cp.broken = False
+        snapshot = cp.load("run")
+        assert snapshot is not None
+        assert snapshot.get("step_done") is (True if failure == "routing" else None)
+        broken = False
+        assert (
+            engine.run(
+                plan, execute=True, checkpointer=cp, identity={}, resume=None
+            ).status
+            == COMPLETED
+        )
+    assert calls == ["effect"]
+
+
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize("old_trace", [False, True])
+@pytest.mark.parametrize("effect", [WRITES, MODEL_CALL])
+def test_fresh_marker_uses_this_runs_context(
+    engine: Runtime, effect: str, *, fan_out: bool, old_trace: bool
+) -> None:
+    cp = _RejectingCheckpointer()
+    cp.store.save(
+        "run",
+        {
+            "cursor": "effect",
+            "state": {"execute": False},
+            "trace": [["old", READ_ONLY, True, ""]] if old_trace else [],
+        },
+    )
+    cp.reject = lambda snapshot: snapshot["cursor"] == "tail"
+    plan = Plan(
+        "fresh-context",
+        "effect",
+        (
+            Step(
+                "effect",
+                effect,
+                lambda state: {"done": True},
+                fan_out=(lambda state: [1]) if fan_out else None,
+            ),
+            Step("tail", READ_ONLY, lambda state: None),
+        ),
+        (Edge("effect", "tail"), Edge("tail", END)),
+    )
+    with pytest.raises(OSError):
+        engine.run(plan, {"execute": True}, execute=True, checkpointer=cp, identity={})
+    snapshot = cp.load("run")
+    assert snapshot is not None and snapshot["result_not_saved"] is True
+    assert snapshot["state"] == {"execute": True}
+    assert snapshot["trace"] == []
+
+
+def test_boundary_save_error_keeps_implicit_context_visible(engine: Runtime) -> None:
+    implicit = LookupError("encoder context")
+    original = OSError("save failed")
+
+    class FailingSave(_RejectingCheckpointer):
+        def save(self, key: str, snapshot: dict[str, Any]) -> None:
+            try:
+                raise implicit
+            except LookupError:
+                raise original  # noqa: B904 -- the regression requires implicit rather than explicit context
+
+    plan = Plan(
+        "implicit-save-context",
+        "read",
+        (
+            Step("read", READ_ONLY, lambda state: None),
+            Step("tail", READ_ONLY, lambda state: None),
+        ),
+        (Edge("read", "tail"), Edge("tail", END)),
+    )
+    with pytest.raises(OSError) as raised:
+        engine.run(plan, checkpointer=FailingSave(), identity={})
+    assert raised.value is original
+    assert original.__context__ is implicit
+    assert original.__cause__ is None
+    assert not original.__suppress_context__
+
+
+@pytest.mark.parametrize("failure", ["clear", "event"])
+def test_clear_or_event_error_can_repeat_a_finished_step(
+    engine: Runtime, failure: str
+) -> None:
+    broken = True
+    error = OSError("completion failed")
+    calls: list[str] = []
+
+    class FailingClear(_RejectingCheckpointer):
+        def clear(self, key: str) -> None:
+            nonlocal broken
+            if broken and failure == "clear":
+                broken = False
+                raise error
+            super().clear(key)
+
+    def event(row: dict[str, Any]) -> None:
+        nonlocal broken
+        if broken and failure == "event" and row["step"] == "effect":
+            broken = False
+            raise error
+
+    cp = FailingClear()
+    plan = Plan(
+        "durability-residuals",
+        "seed",
+        (
+            Step("seed", READ_ONLY, lambda state: None),
+            Step("effect", WRITES, lambda state: calls.append("effect")),
+        ),
+        (Edge("seed", "effect"), Edge("effect", END)),
+    )
+    with pytest.raises(OSError) as raised:
+        engine.run(plan, execute=True, checkpointer=cp, identity={}, on_event=event)
+    assert raised.value is error
+    assert calls == ["effect"]
+    snapshot = cp.load("run")
+    assert snapshot is not None and snapshot["cursor"] == "effect"
+    assert (
+        engine.run(
+            plan,
+            execute=True,
+            checkpointer=cp,
+            identity={},
+            resume=None,
+            on_event=event,
+        ).status
+        == COMPLETED
+    )
+    assert calls == ["effect", "effect"]
+
+
+@pytest.mark.parametrize("effect", [WRITES, MODEL_CALL])
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize("paused", [False, True])
+def test_boundary_save_failure_never_replays_finished_effect(
+    engine: Runtime, effect: str, *, fan_out: bool, paused: bool
+) -> None:
+    cp = _RejectingCheckpointer()
+    calls: list[int] = []
+    tail_calls: list[str] = []
+    broken = True
+
+    def body(state: dict[str, Any]) -> dict[str, Any]:
+        if paused and state.get("index", 0) == 0:
+            assert interrupt(state, "approve") == "yes"
+        calls.append(state.get("index", 0))
+        if broken:
+            cp.reject = lambda snapshot: snapshot["cursor"] == "tail"
+        return {"finished": True}
+
+    plan = Plan(
+        "boundary-save",
+        "seed",
+        (
+            Step("seed", READ_ONLY, lambda state: {"seed": True}),
+            Step(
+                "effect",
+                effect,
+                body,
+                fan_out=(lambda state: [1] if paused else [1, 2]) if fan_out else None,
+            ),
+            Step("tail", READ_ONLY, lambda state: tail_calls.append("tail")),
+        ),
+        (Edge("seed", "effect"), Edge("effect", "tail"), Edge("tail", END)),
+    )
+    if paused:
+        assert (
+            engine.run(plan, execute=True, checkpointer=cp, identity={}).status
+            == PAUSED
+        )
+    with pytest.raises(OSError) as raised:
+        resume_args: dict[str, Any] = {"resume": "yes"} if paused else {}
+        engine.run(
+            plan,
+            execute=True,
+            checkpointer=cp,
+            identity={},
+            **resume_args,
+        )
+    assert raised.value is cp.error
+    expected = [0, 1] if fan_out and not paused else [0]
+    assert sorted(calls) == expected
+    snapshot = cp.load("run")
+    cp.reject = lambda snapshot: False
+    for execute in (True, False):
+        with pytest.raises(ResumeRefused) as refused:
+            engine.run(
+                plan, execute=execute, checkpointer=cp, identity={}, resume="yes"
+            )
+        message = str(refused.value)
+        assert all(
+            word in message
+            for word in (
+                "effect",
+                "boundary-save",
+                "inspect",
+                "clear",
+                "checkpoint",
+                "spent",
+                "first step",
+                "earlier steps",
+            )
+        )
+        assert cp.load("run") == snapshot
+        assert sorted(calls) == expected
+        assert tail_calls == []
+    # Clearing is an explicit operator decision to repeat from entry.
+    cp.clear("run")
+    broken = False
+    if paused:
+        assert (
+            engine.run(plan, execute=True, checkpointer=cp, identity={}).status
+            == PAUSED
+        )
+    result = engine.run(
+        plan,
+        execute=True,
+        checkpointer=cp,
+        identity={},
+        **resume_args,
+    )
+    assert result.status == COMPLETED
+    assert tail_calls == ["tail"]
+    assert cp.load("run") is None
+    assert sorted(calls) == sorted(expected * 2)
+
+
+@pytest.mark.parametrize("effect", [WRITES, MODEL_CALL])
+@pytest.mark.parametrize("fan_out", [False, True])
+@pytest.mark.parametrize(
+    "failure", ["pause", "body", "interrupt", "boundary-and-marker"]
+)
+def test_failed_incomplete_step_or_unavailable_marker_retries_previous_snapshot(
+    engine: Runtime, effect: str, failure: str, *, fan_out: bool
+) -> None:
+    cp = _RejectingCheckpointer()
+    calls: list[str] = []
+    broken = True
+    body_error = ValueError("body failed")
+    original_cause = LookupError("underlying save failure")
+    cp.error.__cause__ = original_cause
+
+    def body(state: dict[str, Any]) -> dict[str, bool]:
+        calls.append("body")
+        if broken:
+            cp.reject = lambda snapshot: True
+            if failure == "interrupt":
+                raise KeyboardInterrupt("mid-step crash")
+            if failure == "body":
+                raise body_error
+            if failure == "pause":
+                interrupt(state, "approve")
+        return {"done": True}
+
+    plan = Plan(
+        "retry-old-snapshot",
+        "seed",
+        (
+            Step("seed", READ_ONLY, lambda state: {"kept": True}),
+            Step(
+                "effect", effect, body, fan_out=(lambda state: [1]) if fan_out else None
+            ),
+            Step("tail", READ_ONLY, lambda state: None),
+        ),
+        (Edge("seed", "effect"), Edge("effect", "tail"), Edge("tail", END)),
+    )
+    expected_error = {"body": ValueError, "interrupt": KeyboardInterrupt}.get(
+        failure, OSError
+    )
+    with pytest.raises(expected_error) as raised:
+        engine.run(plan, execute=True, checkpointer=cp, identity={})
+    if failure != "interrupt":
+        assert raised.value is (body_error if failure == "body" else cp.error)
+    if failure not in ("body", "interrupt"):
+        assert cp.error.__cause__ is original_cause
+    snapshot = cp.load("run")
+    assert snapshot is not None
+    assert snapshot["cursor"] == "effect" and snapshot["state"] == {"kept": True}
+    assert snapshot["trace"] == [["seed", READ_ONLY, True, ""]]
+    broken = False
+    cp.reject = lambda snapshot: False
+    assert (
+        engine.run(plan, execute=True, checkpointer=cp, identity={}, resume=None).status
+        == COMPLETED
+    )
+    assert calls == ["body", "body"]
+
+
+@pytest.mark.parametrize("effect", [READ_ONLY, WRITES, MODEL_CALL])
+@pytest.mark.parametrize("execute", [False, True])
+@pytest.mark.parametrize("fan_out", [False, True])
+def test_successful_visits_save_only_the_boundary(
+    engine: Runtime, effect: str, *, execute: bool, fan_out: bool
+) -> None:
+    cp = _RejectingCheckpointer()
+
+    def body(state: dict[str, Any]) -> dict[str, bool]:
+        assert cp.saved == []
+        return {"ok": True}
+
+    plan = Plan(
+        "boundary-cost",
+        "effect",
+        (
+            Step(
+                "effect",
+                effect,
+                body,
+                fan_out=(lambda state: [1, 2]) if fan_out else None,
+            ),
+            Step("later", READ_ONLY, lambda state: None),
+        ),
+        (Edge("effect", "later"), Edge("later", END)),
+    )
+    assert (
+        engine.run(plan, execute=execute, checkpointer=cp, identity={}).status
+        == COMPLETED
+    )
+    assert len(cp.saved) == 1
+    assert cp.loads == []
+    assert cp.saved[0]["cursor"] == "later"
 
 
 def _cap_project(tmp_path: Path, value: Any) -> str:
@@ -464,7 +883,7 @@ def test_unsaveable_routing_failure_marks_finished_step_and_preserves_original_e
     assert snapshot["cursor"] == "write"
     assert snapshot["result_not_saved"] is True
     assert snapshot["state"] == {}
-    assert snapshot["trace"] == [["write", WRITES, True, ""]]
+    assert snapshot["trace"] == []
     for execute in (False, True):
         with pytest.raises(
             RuntimeError, match="write.*finished.*result could not be saved"
@@ -582,8 +1001,14 @@ def test_routing_save_failure_preserves_progress_and_failure_chain(
     if failure == "result" and effect != READ_ONLY:
         snapshot = store.load("run")
         assert snapshot is not None and snapshot["result_not_saved"] is True
+        assert snapshot["state"] == {}
+        assert snapshot["trace"] == []
     else:
         assert store.load("run") == original
+    if failure == "result" and effect != READ_ONLY:
+        with pytest.raises(ResumeRefused, match="work.*save-failure.*inspect"):
+            engine.run(plan, execute=True, checkpointer=cp, identity={}, resume=None)
+        assert calls == ["work"]
 
 
 @pytest.mark.parametrize("selection", ["set-control", "uncopyable-control", "clear"])
@@ -714,6 +1139,7 @@ def test_fan_out_copies_every_pair_before_running_any_body(
 ) -> None:
     calls: list[int] = []
     copies = 0
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
 
     class RefuseSecondCopy:
         def __deepcopy__(self, memo: dict[int, Any]) -> "RefuseSecondCopy":
@@ -739,8 +1165,9 @@ def test_fan_out_copies_every_pair_before_running_any_body(
         (Edge("map", END),),
     )
     with pytest.raises(TypeError, match="cannot pickle"):
-        engine.run(plan, initial, execute=True)
+        engine.run(plan, initial, execute=True, checkpointer=cp, identity={})
     assert calls == []
+    assert cp.load("run") is None
 
 
 @pytest.mark.parametrize("fan_out", [False, True])
@@ -1945,3 +2372,57 @@ def test_writes_fan_out_stops_body_calls_at_approval_and_replays_only_the_prefix
     expected[ask_index] = {"approved": True}
     assert resumed.state == {"map": expected}
     assert calls == list(range(ask_index + 1)) + [0, 1, 2]
+
+
+@pytest.mark.parametrize("routing", [False, True])
+def test_save_failures_keep_the_original_errors_own_causes(
+    engine: Runtime, *, routing: bool
+) -> None:
+    save_error = OSError("result save failed")
+    save_cause = ValueError("underlying encoder failed")
+    save_error.__cause__ = save_cause
+    marker_error = OSError("marker save failed")
+    marker_cause = LookupError("underlying marker failure")
+    marker_error.__cause__ = marker_cause
+    route_error = RuntimeError("route failed")
+    route_cause = ValueError("underlying predicate failure")
+    route_error.__cause__ = route_cause
+
+    def reject(key: str, snapshot: dict[str, Any]) -> None:
+        if snapshot.get("result_not_saved"):
+            raise marker_error
+        raise save_error
+
+    class FailingSave(_RejectingCheckpointer):
+        def save(self, key: str, snapshot: dict[str, Any]) -> None:
+            reject(key, snapshot)
+
+    cp = FailingSave()
+
+    def route(state: dict[str, Any]) -> bool:
+        if routing:
+            raise route_error
+        return True
+
+    plan = Plan(
+        "save-causes",
+        "effect",
+        (
+            Step("effect", WRITES, lambda state: None),
+            Step("tail", READ_ONLY, lambda state: None),
+        ),
+        (Edge("effect", "tail", when=route), Edge("tail", END)),
+    )
+    with pytest.raises(RuntimeError if routing else OSError) as raised:
+        engine.run(plan, execute=True, checkpointer=cp, identity={})
+    assert raised.value is (route_error if routing else save_error)
+    assert route_error.__cause__ is route_cause
+    assert save_error.__cause__ is save_cause
+    assert marker_error.__cause__ is marker_cause
+    chain: list[BaseException] = []
+    error: BaseException | None = raised.value
+    while error is not None:
+        assert error not in chain
+        chain.append(error)
+        error = error.__cause__
+    assert save_error in chain and marker_error in chain

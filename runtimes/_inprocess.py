@@ -12,7 +12,12 @@ from copy import deepcopy
 
 from scripts import config_loader
 
-from ._checkpoint import check_result_saved, save_step_done
+from ._checkpoint import (
+    check_result_saved,
+    initial_context,
+    save_boundary,
+    save_step_done,
+)
 from ._identity import check_resume, stamp
 from .contracts import (
     COMPLETED,
@@ -140,7 +145,7 @@ class InProcessRuntime(Runtime):
             if snap is None:
                 raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
             check_resume(snap, identity, checkpointer.where(run_key))
-            check_result_saved(snap, checkpointer.where(run_key))
+            check_result_saved(snap, checkpointer.where(run_key), plan.name)
             st = dict(snap["state"])
             trace = _objs(snap["trace"])
             current = snap["cursor"]
@@ -162,6 +167,8 @@ class InProcessRuntime(Runtime):
         for key in _INTERNAL:
             if key in st:
                 raise ValueError("reserved state key %r; use a different key" % key)
+
+        fallback_state = initial_context(st) if checkpointer is not None else {}
 
         if step_done:
             # Routing may fail repeatedly; completed effects must not replay.
@@ -242,6 +249,9 @@ class InProcessRuntime(Runtime):
                         _public(st),
                         _rows(trace),
                         routing_error,
+                        fallback_state,
+                        executed=execute,
+                        prior_in_run=resume is not _UNSET or steps > 0,
                     )
                 raise
             current = successor
@@ -250,9 +260,14 @@ class InProcessRuntime(Runtime):
             # steps; snapshotting after read-only steps too is a harmless, simpler
             # over-approximation (a resume just skips re-running cheap steps).
             if checkpointer is not None and current != END:
-                checkpointer.save(
+                save_boundary(
+                    checkpointer,
                     run_key,
+                    step,
                     {"cursor": current, "state": _public(st), "trace": _rows(trace)},
+                    fallback_state,
+                    executed=execute,
+                    prior_in_run=resume is not _UNSET or steps > 0,
                 )
             steps += 1
         if checkpointer is not None:

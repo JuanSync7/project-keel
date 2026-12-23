@@ -153,7 +153,7 @@ def _fire_pause_node() -> tuple[Exception, dict[str, Any]]:
         name="ask", effect=READ_ONLY, run=lambda state: interrupt(state, _PAYLOAD)
     )
     node = cast(Any, get_runtime("langgraph"))._node(
-        None, step, None, "run", None, {"has": False, "value": None}, holder
+        None, step, None, "run", None, {"has": False, "value": None}, holder, {}
     )
     with pytest.raises(Exception) as excinfo:  # noqa: PT011 - signal type is private
         node({"bag": {"_execute": True}})
@@ -223,6 +223,7 @@ def fan_nodes(monkeypatch: pytest.MonkeyPatch) -> Any:
             None,
             {"has": False, "value": None} if resume_box is None else resume_box,
             {} if holder is None else holder,
+            {},
         )
         for suffix in ("", "__worker", "__gather"):
             nodes[step.name + suffix] = nodes["_step_0" + suffix]

@@ -115,16 +115,55 @@ discover omitted fields.
 
 `runtimes/_inprocess.py` and `runtimes/langgraph_adapter.py` strip reserved
 engine keys from step updates and reject them in initial or restored state.
-`runtimes/_checkpoint.py` saves a completed step when its routing fails,
-so resume can retry routing without repeating that step if the save succeeds.
-If that save fails after an effectful step, it attempts to save a refusal marker;
-failure of both saves leaves no durable protection against replay.
-A failed save at an ordinary boundary, after routing succeeded, writes no marker:
-resume then starts from the older snapshot and repeats the effectful step.
-An ordinary step exception propagates without saving that failed step.
-Completion clears the snapshot through the checkpointer.
-`tests/unit/runtimes/test_runtime_contract.py` covers checkpoint boundaries.
+Both engines save snapshots after completed steps, never before a body runs.
+A mid-step exception or process kill leaves the last snapshot for retry.
+Effects before that failure may repeat on resume.
+
+If an ordinary boundary save fails after an authorized `writes` or `model-call`
+step finishes, `runtimes/_checkpoint.py` attempts a `result_not_saved` refusal marker.
+Both engines use this fallback for ordinary steps and whole fan-out visits,
+including a visit that completed after resuming a pause.
+The marker records the finished cursor and this run's previous snapshot's state and trace.
+Only a snapshot saved or resumed by this invocation supplies previous context.
+Otherwise it records the run's initial public state and empty trace.
+An initial state JSON cannot hold falls back to empty state.
+Keeping this context lets agents validate their saved execution flags before
+reaching the engine's refusal.
+Resume refuses the marker before any step or predicate, naming the step, plan
+and checkpoint, and keeps it for operator review.
+The message directs the operator to inspect what the step wrote or spent and
+reconcile its effects.
+It states that clearing the checkpoint starts again from the first step and
+repeats the earlier steps too.
+
+When routing raises, the same helper first tries to save the completed result
+with `step_done`, so resume retries routing without repeating the finished body.
+If that result save fails after an authorized effect, it uses the same refusal marker.
+The original boundary or routing error remains raised.
+Save and fallback-load failures are chained without replacing an error's existing cause;
+process interrupts during saves propagate directly and can leave an older snapshot,
+so resume can repeat the finished step.
+The result save is attempted before any fallback read.
+A failed fallback read still permits a marker-save attempt using initial context.
+If the marker save fails as well, as on a full or vanished disk, the older
+snapshot stays and resume repeats the step.
 These boundaries do not make an external side effect atomic with its checkpoint.
+
+A successful boundary adds no read or extra checkpoint write.
+The initial public JSON context is captured in memory once per invocation.
+A failed effectful boundary adds at most one previous-context read and one marker-save attempt.
+Read-only and dry-run visits add no marker write.
+Pause saves retain their existing behavior: a saved pause restarts its step,
+including code and fan-out items before the interrupt.
+A failed pause save likewise leaves the previous snapshot for retry; no finished
+result exists to mark, and its prefix may already repeat under the pause contract.
+Existing marker-free checkpoints retain their resume and identity rules.
+Completion clears the snapshot through the checkpointer.
+A failed checkpoint clear can leave a snapshot that repeats a finished step.
+An event-callback error before the boundary save can also repeat a finished step.
+`tests/unit/runtimes/test_runtime_contract.py` and
+`tests/unit/runtimes/test_checkpoint.py` exercise these boundaries on both engines.
+Starting without a checkpoint or explicitly clearing one permits effects to repeat.
 Design repeat-safe step bodies using [the idempotency guide](../guides/idempotency.md).
 
 `on_event` receives progress for completed or skipped steps from the executors.
@@ -239,3 +278,10 @@ Connecting a playbook's instructions to agent policy is an author's responsibili
 with no gate proving that the agent follows those instructions.
 The lock proves agreement with recorded hashes, not the correctness or safety
 of the instructions, nor their continued agreement with a remote source.
+
+## Corrections log
+
+- 2026-12-23: Corrected fallback read order and run-local marker context; restored
+  checkpoint-clear and event-callback replay residuals.
+- 2026-12-23: Corrected durability to describe completed-effect save fallback,
+  preserved approval context, retryable pauses and the replay risk when both saves fail.

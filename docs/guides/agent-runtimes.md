@@ -10,7 +10,7 @@ tags: [agents, runtime, control-flow, langgraph, determinism, guide]
 summary: How to declare an agent's control flow as a neutral Plan, run it on the default engine, and opt into LangGraph as one adapter.
 id: docs-guides-agent-runtimes
 created: 2026-06-22
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -134,26 +134,26 @@ and trace with `step_done`.
 Resume checks that the finished step exists in the plan, then retries routing
 from that result without rerunning the step or consuming the resume answer.
 An unknown finished step raises `KeyError` and keeps the snapshot.
-If saving the result fails after a `writes` or `model-call` step, both engines
-replace the checkpoint with a marker containing the finished cursor, its trace,
-empty state and `result_not_saved`.
+If any save after an authorized `writes` or `model-call` step fails, both engines
+try to replace the checkpoint with a marker holding `result_not_saved`, the
+finished step, and the state and trace this run last saved.
+A run that has saved or resumed nothing puts its initial state in the marker.
 Resume refuses this marker before any step or predicate runs and keeps it.
 The refusal names the finished step and directs the caller to inspect what it
-wrote, then clear that run's checkpoint to start again.
-For a `read-only` step, a failed result save leaves the previous snapshot intact.
-The original routing error is raised with the result-save failure as its cause.
-If saving the marker also fails, the old snapshot remains and both save errors
-appear in the routing error's cause chain.
-An interrupt during either save propagates directly, without clearing progress.
+wrote or spent. Clearing the checkpoint starts again from the first step, which
+repeats the earlier steps too.
+For a `read-only` step, a failed save leaves the previous snapshot intact.
+The original error is raised with the save failures in its cause chain.
+If saving the marker also fails, the old snapshot remains.
+An interrupt during a save propagates directly, without clearing progress.
 Each predicate reached in edge order is evaluated once per step visit on both
 engines, with or without a checkpointer; routing retries evaluate it again.
 Successful routing saves only a successor cursor; a final result need not be
 checkpointable because completion clears the snapshot without saving it.
 Exactly-once execution is not promised.
-A failed or interrupted marker save, an interrupted result save, a failed or
-interrupted successor save, or a failed checkpoint clear can leave an older
-cursor that repeats a finished step.
-A failed read-only result save permits that read-only step to repeat.
+A failed or interrupted marker save, any other interrupted save, or a failed
+checkpoint clear can leave an older cursor that repeats a finished step.
+A failed save after a read-only step permits that step to repeat.
 An unfinished or paused step restarts on resume, including its fan-out prefix;
 effects before a step error, pause, process crash or event-callback error can
 repeat because no finished-step checkpoint records them.

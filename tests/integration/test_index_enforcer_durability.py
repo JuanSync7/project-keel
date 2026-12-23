@@ -701,3 +701,45 @@ def test_a_saved_run_resumed_with_other_flags_is_refused_and_kept(
     assert _snapshot(tmp_path).read_bytes() == snapshot
     assert (tmp_path / "wiki" / "corpus.json").read_bytes() == corpus
     assert len(prompts) == sent
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+def test_unsaved_build_reaches_engine_refusal_through_public_entry(
+    tmp_path, monkeypatch, engine
+):
+    from runtimes import ResumeRefused
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    _project(tmp_path, _corpus())
+    cp = FileCheckpointer(str(tmp_path / "checkpoints"))
+    calls = []
+
+    def run(args):
+        calls.append(args[0])
+        return _fake_run(args)
+
+    def unsaveable_build(state):
+        run(["build"])
+        return {"bad_result": {1, 2}}
+
+    monkeypatch.setattr(_BRAIN + "._run", run)
+    monkeypatch.setattr(_BRAIN + "._build", unsaveable_build)
+    kwargs = {
+        "root": str(tmp_path),
+        "execute": True,
+        "fix_gaps": False,
+        "runtime": engine,
+        "checkpointer": cp,
+    }
+    with pytest.raises(TypeError):
+        enforce(**kwargs)
+    snapshot = cp.load("index_enforce")
+    # The public entry validates saved flags before handing control to the engine.
+    assert snapshot is not None and snapshot["state"]["execute"] is True
+    before = list(calls)
+    with pytest.raises(
+        ResumeRefused, match="finished.*inspect what the step wrote or spent"
+    ):
+        enforce(**kwargs)
+    assert calls == before

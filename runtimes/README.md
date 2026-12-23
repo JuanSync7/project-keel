@@ -72,7 +72,9 @@ the later items that are not `writes`.
 and nested mutations count as state updates on both engines.
 Its returned dict is merged over those mutations; `None` adds no update.
 A pause preserves the mutations and restarts the step on resume.
-A raised error propagates without saving a snapshot of the failed step.
+A raised body error propagates without saving the failed step's state.
+A mid-step exception or process kill leaves the last snapshot for retry.
+Effects before that failure may repeat on resume.
 Fan-out bodies receive deep copies of shared state and each item; local writes never
 change shared state, including on pause or error.
 An item that aliases shared state is rebound to its copy.
@@ -98,32 +100,54 @@ Step writes to those keys do not alter engine controls.
 Step names are independent of the adapter's private graph node IDs.
 `Plan` refuses a step named `END` (`"__end__"`) with `ValueError` at construction.
 
-**Durability boundary.** A predicate error saves the completed step's state and
-trace with `step_done`, including a step skipped by a dry run. Resume checks
-that the finished step exists in the plan, then retries routing without
-repeating the step or consuming the answer. An unknown finished step raises
-`KeyError` and keeps the snapshot.
-If saving this result fails after a `writes` or `model-call` step, both engines
-save a marker with the finished cursor, its trace, empty state and
-`result_not_saved`.
-Resume refuses this marker before any step or predicate runs and keeps it.
-The refusal names the finished step and directs the caller to inspect what it
-wrote, then clear that run's checkpoint to start again.
-A failed read-only result save leaves the old snapshot intact.
-The original routing error chains the result-save failure; if the marker save
-also fails, both save errors appear in its cause chain and the old snapshot stays.
-An interrupt during either save propagates directly without clearing progress.
-Each predicate reached in edge order runs once per step visit on both engines;
-a routing retry evaluates it again.
-After successful routing, a successor snapshot records the next cursor;
-completion clears the snapshot without saving the final result.
+**Durability boundary.** Both engines save after a completed step, never before
+its body runs. If an ordinary boundary save fails after an authorized `writes`
+or `model-call` step, the shared helper in `runtimes/_checkpoint.py` attempts a
+`result_not_saved` refusal marker. This covers ordinary steps and whole fan-out
+visits, including a visit completed after resuming a pause.
+The marker keeps the finished cursor and this run's previous snapshot's state and trace,
+so agents' saved-flag checks can reach the engine's refusal.
+Only a snapshot saved or resumed by this invocation supplies previous context.
+Otherwise the marker uses the initial public state and empty trace;
+initial state JSON cannot hold falls back to empty state.
+Resume raises `ResumeRefused` before any step or predicate and keeps the marker.
+The message names the step, plan and checkpoint and directs the operator to inspect
+what the step wrote or spent and reconcile its effects.
+It states that clearing the checkpoint starts again from the first step and
+repeats the earlier steps too.
+
+A predicate error first saves the completed state and trace with `step_done`,
+including a step skipped by a dry run. Resume checks that the finished step exists,
+then retries routing without repeating its body or consuming the answer.
+An unknown finished step raises `KeyError` and keeps the snapshot.
+If saving the result of an authorized effect fails, the same helper attempts the
+refusal marker. The original boundary or routing error remains raised, with save
+and fallback-load failures in its cause chain and each error's own cause preserved.
+The result save is attempted before any fallback read.
+A failed fallback read still permits a marker-save attempt using initial context.
+Process interrupts during these saves propagate directly and can leave an older
+snapshot, so resume can repeat the finished step.
+If the marker save fails too, as on a full or vanished disk, the older snapshot
+stays and resume repeats the step.
+A failed read-only result save also leaves the older snapshot for retry.
+Each predicate reached in edge order runs once per step visit; a routing retry
+reevaluates it.
+Successful routing saves the next cursor; completion clears the snapshot without
+saving the final result.
+
+Healthy boundaries add no read or extra checkpoint write.
+Initial public JSON context is captured in memory once per invocation.
+A failed effectful boundary adds at most one previous-context read and one
+marker-save attempt.
+Read-only and dry-run visits add no marker write.
+Pause saves stay unchanged: the step restarts on resume, including its prefix and
+fan-out items. A failed pause save leaves the previous snapshot and permits the
+same retry; no completed result exists to mark.
+Marker-free checkpoints keep their existing resume and identity rules.
 Exactly-once execution is not promised.
-A failed or interrupted marker save, an interrupted result save, a failed or
-interrupted successor save, or a failed checkpoint clear can leave an older
-cursor that repeats a finished step.
-A failed read-only result save permits that read-only step to repeat.
-An unfinished or paused step restarts on resume, including its fan-out prefix;
-effects before a step error, pause, process crash or event-callback error can repeat.
+A failed checkpoint clear can leave a snapshot that repeats a finished step.
+An event-callback error before the boundary save can also repeat a finished step.
+Non-`writes` fan-out items after an item that pauses or raises may already have run.
 Starting without a checkpoint or explicitly clearing one repeats work from entry.
 Use `MemoryCheckpointer` for in-process pauses/tests and
 `FileCheckpointer` for crash recovery across processes (state must be JSON-able).

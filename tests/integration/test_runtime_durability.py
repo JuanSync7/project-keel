@@ -93,7 +93,7 @@ def test_unsaved_write_marker_blocks_load_or_start_replay(
     assert snapshot is not None
     assert snapshot["cursor"] == "w2" and snapshot["state"] == {}
     assert snapshot["result_not_saved"] is True
-    assert snapshot["trace"] == [["w1", WRITES, True, ""], ["w2", WRITES, True, ""]]
+    assert snapshot["trace"] == [["w1", WRITES, True, ""]]
     marker_bytes = Path(cp.where("run")).read_bytes()
     cp.save("run", snapshot)
     assert Path(cp.where("run")).read_bytes() == marker_bytes
