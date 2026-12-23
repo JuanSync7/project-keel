@@ -352,3 +352,11 @@ excludes root-level files. The integration scan refuses zero files.
 The gate ships unchanged and has no renderer calls, so it stays outside
 `tests.ship_set`. Building an environment belongs to `scripts/child_env.py`;
 these tests judge the static proof at its callers.
+
+The heading-contract gate, `tests/integration/test_heading_contract_gate.py`,
+checks root README and new ADR headings in registry order and folder README
+skeletons against the same kind rows. Fenced headings do not count, and zero
+documents held to a contract fails. `adr.template_contract_from` exempts only old K-
+template ADRs; project ADRs start at 0001. Findings use the `heading-contract`
+expiring tier. check_S retains `What ships here`; the defence-record gate
+retains record validation.

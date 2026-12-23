@@ -17,6 +17,10 @@ _EXIT = "tests/integration/test_exit_gate.py::"
 _SWALLOW = "tests/integration/test_swallowed_error_gate.py::"
 
 CHECKS = {
+    "heading-contract": (
+        "tests/integration/test_heading_contract_gate.py::"
+        "test_documents_meet_heading_contracts"
+    ),
     "document-kind-home": (
         "tests/integration/test_document_kinds_gate.py::"
         "test_governed_documents_use_their_kind_homes_and_statuses"

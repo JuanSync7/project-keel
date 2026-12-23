@@ -1,0 +1,1 @@
+- Heading contracts bind root README and new ADR headings to ordered kind-registry rows, with matching folder README skeletons and a template-only K- ADR cutoff. `tests/integration/test_heading_contract_gate.py` judges findings through the `heading-contract` expiring tier.

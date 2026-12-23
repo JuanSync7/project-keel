@@ -313,6 +313,18 @@ skips a path `shell.excluded_paths` covers.
 
 ## 2. Directory taxonomy
 
+`tests/integration/test_heading_contract_gate.py` checks the root README's
+ordered headings and folder README skeletons against `DOCUMENT_KINDS` in
+`scripts/document_kinds_data.py`. The `heading-contract` expiring-tier check
+also judges new ADR headings, including `Alternatives considered`.
+Only template-space `K-` ADRs below `adr.template_contract_from` (5) are exempt;
+project-space ADRs are judged from 0001. `What ships here` remains check_S's.
+A kind's optional `headings` tuple supplies its ordered headings, and a nested
+tuple is a group in either order. The `readme` row holds only headings any project
+needs. A kind's
+`defence_record` flag supplies that heading in its folder README skeleton,
+whose record is judged only by the defence-record gate.
+
 | Dir | kind | What goes in | What does NOT |
 |-----|------|--------------|---------------|
 | `src/frontend` | package | UI, client, view logic | server/domain logic |

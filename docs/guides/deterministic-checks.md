@@ -2548,3 +2548,27 @@ The gate also judges project-owned kinds outside the usual governed folders.
 It runs with the test suite under the `document-kind-home` expiring-tier id;
 a generated project needs no keel-only folder.
 Status transitions belong to `tests/integration/test_status_transition_gate.py`.
+
+## Heading contracts
+
+`tests/integration/test_heading_contract_gate.py` hands root README and new ADR
+heading findings to the `heading-contract` expiring-tier check. Required
+headings and their order come from optional `headings` tuples in
+`scripts/document_kinds_data.py` `DOCUMENT_KINDS`. The gate uses the existing
+fence-aware Markdown reader in `scripts/check_structure.py`; fenced examples
+and HTML comments supply no headings. A pass over zero documents held to a contract
+fails. Missing headings and reversed required headings name the file and repair.
+A nested tuple in a row is a group whose headings take either order, so an ADR
+may put `Alternatives considered` before `Consequences`. The `readme` row names only
+headings any project needs, because a generated project rewrites its README.
+
+`adr.template_contract_from`, read through `scripts/config_loader.py`, exempts
+only template-space K- ADRs numbered below 5. A project-space ADR is judged
+from 0001 whatever that cutoff holds. Accepted legacy ADRs retain their text.
+Folder README skeletons are rendered from the kind row, including its
+`defence_record` flag, and compared byte for byte. The defence-record gate
+owns record validation; check_S alone judges `What ships here`.
+The gate reads `README.md.jinja` as Markdown and evaluates no Jinja, so a required
+heading inside a conditional block counts as present. Any other `.md.jinja` file is
+not judged. Only a shipped kind's own home folders need a skeleton: a folder that
+`document_kinds.extra_homes` adds does not.

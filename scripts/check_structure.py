@@ -11153,11 +11153,12 @@ def adr_policy(
 ):
     """config/project.json's `adr` block -> (policy, errs). Pure.
 
-    policy is a dict of _ADR_KEYS (the directories as given, without a trailing
-    slash) or None when errs is not empty. Filename limits are measured by
-    the caller; an unknown limit uses the common NAME_MAX. A consumer refuses
-    rather than half-trusting it. Every key is required and an unknown key is an error
-    (`_comment` aside), so a typo cannot fall back to a default."""
+    policy is a dict of _ADR_KEYS plus the loader-resolved heading cutoff (the
+    directories as given, without a trailing slash), or None when errs is not
+    empty. Filename limits are measured by the caller; an unknown limit uses the common NAME_MAX. A consumer refuses
+    rather than half-trusting it. The space keys are required; the heading cutoff
+    is optional. Unknown keys are errors (`_comment` aside), so a typo cannot
+    fall back to a default."""
     if not isinstance(manifest, dict) or _ADR_BLOCK not in manifest:
         return None, [
             "%s is missing -- a project with ADRs (kind: adr) declares its ADR "
@@ -11176,11 +11177,18 @@ def adr_policy(
     errs.extend(
         "%s has an unknown key `%s`" % (_ADR_BLOCK, _shown(key))
         for key in sorted(block)
-        if key not in _ADR_KEYS and key != "_comment"
+        if key not in _ADR_KEYS and key not in ("_comment", "template_contract_from")
     )
     if errs:
         return None, errs
-    policy = {}
+    cutoff = ("adr", "template_contract_from")
+    try:
+        resolved = config_loader.resolve(
+            manifest, config_loader.rows(cutoff), config_loader.CONFIG_FILE, environ={}
+        )
+    except config_loader.ConfigError as exc:
+        return None, list(exc.lines)
+    policy = {"template_contract_from": resolved[cutoff]}
     for key in ("project_dir", "template_dir", "template_prefix"):
         value = block[key]
         if not isinstance(value, str) or not value.strip():

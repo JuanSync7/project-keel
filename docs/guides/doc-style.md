@@ -60,6 +60,14 @@ paragraph, and it does not do a sibling's job:
 
 `form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` in `scripts/check_structure.py`, enforced by `check_A`.
 
+`tests/integration/test_heading_contract_gate.py` checks root README and new
+ADR heading order against the optional `headings` tuples in
+`scripts/document_kinds_data.py` `DOCUMENT_KINDS`. Folder READMEs carry a fenced
+skeleton rendered from their kind's row; the same gate fails drift.
+Template-space K- ADRs below `adr.template_contract_from` (5) are exempt;
+project ADRs are judged from 0001. The defence-record gate owns the record,
+and check_S alone judges `What ships here`.
+
 When a document and the rule it describes disagree, the rule wins and the
 document is the thing to fix.
 

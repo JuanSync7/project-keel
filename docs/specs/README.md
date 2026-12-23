@@ -186,3 +186,14 @@ The gate skips DT-2 to DT-6 for it and rejects an entry outside the design/spec
 inventory or whose document already has a Defence record. Remove stale entries.
 The check cannot judge a question's quality or whether an answer holds;
 review and `make doc-review` do that.
+
+## Document skeleton
+
+Start a spec from these headings.
+`tests/integration/test_heading_contract_gate.py` holds this block to
+`scripts/document_kinds_data.py`; the defence-record gate judges the record.
+
+<!-- heading-contract: spec -->
+```markdown
+## Defence record
+```

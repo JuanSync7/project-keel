@@ -1094,6 +1094,13 @@ def _showcase_models(value: Any) -> bool:
 KEYS = tuple(
     sorted(
         (
+            _row(
+                ("adr", "template_contract_from"),
+                "int",
+                5,
+                "first K-space ADR number judged by the heading contract; project ADRs start at 0001",
+                accepts=(lambda value: value > 0, "a positive integer"),
+            ),
             _row(("name",), "str", "", "the project identity shown by the showcase"),
             _row(
                 ("layers",),
