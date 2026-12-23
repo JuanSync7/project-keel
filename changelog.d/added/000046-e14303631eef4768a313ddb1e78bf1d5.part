@@ -1,0 +1,1 @@
+- `make test-fast` runs the collected Python suite minus `tests.ship_set` on the configured workers before `make test-ship` in every fix or review round. The selection is derived from the ship set, refuses empty or stale inputs, and passes pytest failures through. Generated projects declare no ship set and use `make test`.

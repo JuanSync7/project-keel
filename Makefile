@@ -53,7 +53,7 @@ PY_ROOTS := $(wildcard $(CODE_ROOTS))
 # the guard.
 override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '$@': make is ignoring recipe errors (-i, --ignore-errors or .IGNORE), so a failing guard could not stop this [write] target; run it without that flag (docs/adr/keel/K-0011-make-target-effect-labels.md)))@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing '$@': a [write] target never runs under CI or a Ralph loop (docs/adr/keel/K-0011-make-target-effect-labels.md)" >&2; exit 1; fi
 
-.PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
+.PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-fast test-ship test-changed trace eval eval-live unit integration e2e smoke \
         lint lint-py lint-fe fmt fmt-check typecheck typecheck-py typecheck-fe \
         test-fe test-fe-unit test-fe-e2e lint-sh fmt-sh fmt-check-sh test-sh \
         fe-install fe-browsers fe-audit secrets-install secret-scan run run-api run-web site-data site-static demo openapi agent-surface-schema check-docs restamp-docs check-playbook-copies sync-playbook-copies doc-review doc-review-apply
@@ -227,7 +227,7 @@ verify: ## [local] Check local installs first, then run all gates (all checks + 
 # from a busy worker, so consecutive heavy modules do not leave workers idle.
 # The suite runs on as many workers as
 # config/project.json tests.workers says (tests/conftest.py answers xdist's
-# count with it; 0 keeps one process). `make test` and `make test-ship` ask
+# count with it; 0 keeps one process). `make test`, `make test-fast` and `make test-ship` ask
 # for workers. The ship set is the heaviest part of the suite, so test-ship
 # uses workers too. A tier target and a direct pytest invocation stay in one
 # process.
@@ -245,6 +245,9 @@ test-ship: check-python ## [local] Run exactly config/project.json tests.ship_se
 	ship_paths="$$(printf '%s\n' "$$ship_set" | $(PY) -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')" && \
 	{ test -n "$$ship_paths" || { echo "test-ship: tests.ship_set is empty; configure renderer test modules" >&2; exit 2; }; } && \
 	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -n auto --dist worksteal $$ship_paths
+
+test-fast: check-python ## [local] Run the collected Python suite minus tests.ship_set before test-ship
+	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/fast_tests.py -p no:cacheprovider -n auto --dist worksteal
 
 test-changed: check-python ## [local] Rerun only recorded failures (--lf keeps the loop small; cold cache runs all); never the gate
 	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/changed_tests.py

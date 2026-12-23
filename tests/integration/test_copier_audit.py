@@ -923,6 +923,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "make_targets.effect_proof_skip.preflight",
         "make_targets.effect_proof_skip.secret-scan",
         "make_targets.effect_proof_skip.test-changed",
+        "make_targets.effect_proof_skip.test-fast",
         "make_targets.effect_proof_skip.test-fe",
         "make_targets.effect_proof_skip.test-fe-e2e",
         "make_targets.effect_proof_skip.test-fe-unit",
@@ -1061,7 +1062,8 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     `make_targets.effect_proof_skip` entry for its `make secret-scan`, the
     entry for `make test-ship`, which repeats renderer tests already in
     `make test`, the entry for `make test-changed`, whose cached selection can
-    repeat the suite, the `agents` block scripts/apply_refactor.py reads and the
+    repeat the suite, the entry for `make test-fast`, which holds the
+    effect sweep itself, the `agents` block scripts/apply_refactor.py reads and the
     `rosters` block
     check_S reads since CMP-6.S6, the `expiring_tier` block the config loader
     declares since CMP-6.S4, and one more name in
@@ -1141,6 +1143,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "make_targets.effect_proof_skip.preflight",
         "make_targets.effect_proof_skip.secret-scan",
         "make_targets.effect_proof_skip.test-changed",
+        "make_targets.effect_proof_skip.test-fast",
         "make_targets.effect_proof_skip.test-fe",
         "make_targets.effect_proof_skip.test-fe-e2e",
         "make_targets.effect_proof_skip.test-fe-unit",

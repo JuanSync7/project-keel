@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -895,6 +895,7 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/canary.py` | 0: every selected project and update path passes. 1: a project fails, copier questions or git cannot be read, or the template snapshot fails. 2: an unknown set, an update without a prior release, or a manifest merge-conflict hunk is refused. 13: no answer set is selected. 14: settings, answer keys, run date or confined scratch paths are refused |
 | `scripts/cdmon_sync.py` | 0: `config/cdmon/cdmon.yaml` is absent (the example is not opt-in), with one stderr line saying the drift check did not run, why and how to enable it. 2: config is unreadable or a dangling link. 11: config is present but cdmon is absent. Tool failure reports failure and keeps its non-zero status; refusals never say skipping. Otherwise cdmon's own code passes through |
 | `scripts/changed_tests.py` | 0: --help is printed. Otherwise pytest's own status passes through when it returns. 2: cacheprovider is disabled or the manifest holds a merge-conflict hunk. 14: the configured cache path cannot be used |
+| `scripts/fast_tests.py` | 0: --help is printed. Otherwise pytest's own status passes through, including refusal of an uncollected ship module or an empty complement. 2: the manifest holds a merge-conflict hunk. 14: tests.ship_set cannot be read, is empty, or names a missing file; use make test in a generated project without a ship set |
 | `scripts/check_generic.py` | 0: advisory scanning completes, findings included, or advisory scanning is disabled. 2: a consumed configuration holds a merge-conflict hunk. 14: configuration is refused before scanning |
 | `scripts/check_practices.py` | 0: advisory scanning completes, findings included, or advisory scanning is disabled. 2: a consumed configuration holds a merge-conflict hunk. 14: configuration is refused before scanning |
 | `scripts/check_python_version.py` | 0: the interpreter meets `requires-python`. 1: it does not, and the message names the floor |

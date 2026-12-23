@@ -1247,7 +1247,9 @@ govern *how you work*; their executable analog — a loop a program runs unatten
   `@pytest.mark.req("REQ-0001#AC-1")`. A bare requirement id never covers a
   requirement that has numbered criteria.
 - **Run the ship set every round.** In a template checkout, a fix or review
-  round, doc-only included, runs `make test-ship` before full `make verify`. The loader reads
+  round, doc-only included, runs `make test-fast`, then `make test-ship`, before
+  full `make verify`. The fast tier derives the collected suite's complement
+  from `tests.ship_set`, with no second list. The loader reads
   `tests.ship_set`; `tests/integration/test_copier_ship_set.py` derives the
   modules that render a project from Copier API calls and child-process argv
   across `tests/`, following helper imports and fixture requests. It fails an

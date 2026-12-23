@@ -5,6 +5,7 @@ layer: backend
 summary: Exercises the adapter's real node callbacks without the optional graph runner: pause causes survive, each fan-out visit starts fresh, returned exceptions remain values, and write bodies run in order only through the first pause or error.
 """
 
+import importlib
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -44,7 +45,8 @@ _PAYLOAD = {"q": "approve?", "gaps": ["g1"]}
 def test_recursion_limit_leaves_the_plan_cap_in_control(
     monkeypatch: pytest.MonkeyPatch, *, fan_out: bool, cap: int, over: bool
 ) -> None:
-    graph_api = pytest.importorskip("langgraph.graph")
+    pytest.importorskip("langgraph")
+    graph_api = importlib.import_module("langgraph.graph")
     compile_graph = graph_api.StateGraph.compile
     limits: list[int] = []
 
@@ -98,7 +100,8 @@ def test_the_recursion_limit_grows_with_a_large_plan_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A fan-out visit costs three library steps, so the limit covers all three."""
-    graph_api = pytest.importorskip("langgraph.graph")
+    pytest.importorskip("langgraph")
+    graph_api = importlib.import_module("langgraph.graph")
     limits: list[int] = []
 
     def compile_stub(builder: Any) -> Any:
@@ -117,7 +120,8 @@ def test_the_recursion_limit_grows_with_a_large_plan_cap(
 
 def test_a_small_plan_cap_does_not_limit_a_graph_a_step_runs() -> None:
     """A step may drive its own graph; the plan cap counts plan steps only."""
-    graph_api = pytest.importorskip("langgraph.graph")
+    pytest.importorskip("langgraph")
+    graph_api = importlib.import_module("langgraph.graph")
     visits = 40
 
     def count(state: dict[str, Any]) -> dict[str, Any]:

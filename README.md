@@ -109,6 +109,14 @@ make new DEST=../my-project                  # the same generation, against the 
 [generate-and-upgrade.md](docs/guides/generate-and-upgrade.md) says what
 `make new` records and when it refuses.
 
+In a template fix or review round, run `make test-fast` before `make test-ship`,
+then the full `make verify`.
+The fast tier runs the collected Python suite minus the configured renderer
+modules on `tests.workers` workers; [dev-loops.md](docs/guides/dev-loops.md)
+describes the ladder.
+Generated projects declare an empty ship set, so both tier targets refuse it;
+use `make test` there.
+
 If your system `python3` predates `pyproject.toml` `requires-python`, build the
 venv from an interpreter that meets it — `python3.11 -m venv .venv` in place of
 the Quickstart's `python3 -m venv .venv` — which is what

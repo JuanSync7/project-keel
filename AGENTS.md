@@ -8,7 +8,7 @@ owner: TBD
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -138,7 +138,9 @@ of truth for labeling and the directory taxonomy. Each directory's own
   transports/agents), independently verifiable — not one horizontal layer at a
   time. Each convergence pass should complete one slice.
 - **Run the ship set every round.** In a template checkout, a fix or review
-  round, including a doc-only round, runs `make test-ship` before the full `make verify`.
+  round, including a doc-only round, runs `make test-fast`, then `make test-ship`,
+  before the full `make verify`. The fast tier derives the collected suite's
+  complement from `tests.ship_set`; it keeps no second list.
   `tests.ship_set` names the renderer modules;
   `tests/integration/test_copier_ship_set.py` holds the list to their render
   APIs, child processes, helper imports and fixture requests under `tests/`.
