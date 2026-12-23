@@ -17,6 +17,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "mcp"))
 
 import action_server  # noqa: E402
+from protocol import handle_message  # noqa: E402
 from scripts.jobs import rebuild_index as index_job  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -32,23 +33,42 @@ def action(monkeypatch):
 @pytest.mark.parametrize("execute", ["false", "true", 1, 0, None, [], {}])
 def test_execute_refuses_non_booleans_before_any_doer_call(action, execute):
     server, doer = action
-    result = server.call_tool("rebuild_index", {"execute": execute})
+    response = handle_message(
+        server,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "rebuild_index", "arguments": {"execute": execute}},
+        },
+    )
 
     doer.assert_not_called()
-    assert result["isError"] is True
-    assert "execute" in result["content"][0]["text"]
-    assert "boolean" in result["content"][0]["text"]
+    assert response["error"]["code"] == -32602
+    assert "execute" in response["error"]["message"]
+    assert "boolean" in response["error"]["message"]
 
 
 @pytest.mark.parametrize("out", [True, False, 1, 0, None, [], {}])
 def test_out_refuses_non_strings_before_any_doer_call(action, out):
     server, doer = action
-    result = server.call_tool("rebuild_index", {"out": out, "execute": True})
+    response = handle_message(
+        server,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "rebuild_index",
+                "arguments": {"out": out, "execute": True},
+            },
+        },
+    )
 
     doer.assert_not_called()
-    assert result["isError"] is True
-    assert "out" in result["content"][0]["text"]
-    assert "string" in result["content"][0]["text"]
+    assert response["error"]["code"] == -32602
+    assert "out" in response["error"]["message"]
+    assert "string" in response["error"]["message"]
 
 
 @pytest.mark.parametrize("arguments", [{}, {"execute": False}])

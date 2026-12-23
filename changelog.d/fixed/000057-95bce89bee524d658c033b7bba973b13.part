@@ -1,0 +1,17 @@
+- Agent tool-report tests parametrize each harness once per test
+  (`tests/unit/agents/test_tool_report_fields.py`), preserving the reviewer-only
+  cases without combining fixture and indirect parametrization.
+  MCP tool calls validate flat schemas before dispatch: property types,
+  required keys and extra keys when `additionalProperties` is false
+  (`tests/unit/mcp/test_protocol.py::test_each_json_value_against_each_declared_type`
+  and `test_extra_missing_and_required_arguments`).
+  Validation refusals return `isError` directly and `-32602` over stdio
+  (`tests/e2e/test_mcp_stdio.py::test_invalid_action_arguments_are_refused_over_real_stdio`).
+  Unsupported nested constraints refuse registration rather than being enforced
+  (`tests/unit/mcp/test_protocol.py::test_nested_schema_keywords_are_a_registration_refusal_not_a_silent_pass`).
+  Both MCP entries report refused tool schemas and return `ExitCode.CONFIG`
+  before serving (`tests/integration/test_mcp_servers.py::test_a_refused_tool_schema_is_reported_before_the_server_serves`).
+  Mixed-type schema keys are refused at registration and after registration
+  (`test_a_malformed_schema_is_refused_at_registration` and
+  `test_a_schema_malformed_after_registration_refuses_the_call_and_keeps_serving`
+  in `tests/unit/mcp/test_protocol.py`).

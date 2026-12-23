@@ -29,7 +29,7 @@ class _Edits(ModelBackend):
         )
 
 
-@pytest.fixture(params=["practice_refactor", "doc_reviewer"])
+@pytest.fixture()
 def harness(request, tmp_path, monkeypatch):
     name = request.param
     package = importlib.import_module("agents." + name)
@@ -93,6 +93,9 @@ def harness(request, tmp_path, monkeypatch):
     return name, replies, tools, model, invoke
 
 
+@pytest.mark.parametrize(
+    "harness", ["practice_refactor", "doc_reviewer"], indirect=True
+)
 @pytest.mark.parametrize("excluded", [False, True])
 def test_live_visibility_uses_one_walk_including_alias_chains(
     harness, tmp_path, monkeypatch, excluded
@@ -120,6 +123,9 @@ def test_live_visibility_uses_one_walk_including_alias_chains(
 
 
 @pytest.mark.parametrize(
+    "harness", ["practice_refactor", "doc_reviewer"], indirect=True
+)
+@pytest.mark.parametrize(
     "report",
     [
         {"error": "RollbackError: could not restore docs/a.md", "recovered": []},
@@ -140,6 +146,9 @@ def test_uncertain_rollback_stops_before_next_chunk(harness, report):
     assert tools.count("scripts/apply_refactor.py") == 1
 
 
+@pytest.mark.parametrize(
+    "harness", ["practice_refactor", "doc_reviewer"], indirect=True
+)
 @pytest.mark.parametrize("report", [{"ok": "false"}, {}, {"ok": 0}, {"ok": None}])
 def test_gate_fields_refused_before_model(harness, report):
     _, replies, _, model, invoke = harness
@@ -178,6 +187,9 @@ def test_empty_review_object_is_unreadable(harness):
 
 
 @pytest.mark.parametrize(
+    "harness", ["practice_refactor", "doc_reviewer"], indirect=True
+)
+@pytest.mark.parametrize(
     "field,bad",
     [
         (field, bad)
@@ -202,6 +214,9 @@ def test_apply_fields_refused_before_next_chunk(harness, field, bad):
     assert tools.count("scripts/apply_refactor.py") == 1
 
 
+@pytest.mark.parametrize(
+    "harness", ["practice_refactor", "doc_reviewer"], indirect=True
+)
 @pytest.mark.parametrize("field", ["journal_conflict", "lock_busy", "error"])
 def test_apply_optional_fields_are_typed_when_present(harness, field):
     _, replies, _, model, invoke = harness
