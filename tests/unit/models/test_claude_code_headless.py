@@ -241,6 +241,7 @@ def test_non_text_cli_stdout_is_refused_without_content(monkeypatch, reply):
         "CLI failed\r\n" + "Aa12" * 10 + "\r\nretry later",
         "Invalid API key: " + "Aa12" * 10,
         "prefix " + "x" * 500 + " Authorization: Bearer undeclared-canary",
+        pytest.param("x" * 200000, id="oversized-line"),
     ],
 )
 def test_failing_cli_hides_credential_shapes_before_truncation(
@@ -256,6 +257,22 @@ def test_failing_cli_hides_credential_shapes_before_truncation(
     with pytest.raises(RuntimeError) as caught:
         get_model("claude-code-headless").run("hi")
     assert str(caught.value) == "claude headless failed (exit 2): <hidden>"
+
+
+def test_oversized_stderr_keeps_the_child_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        mod,
+        "run_bounded",
+        lambda *a, **k: SimpleNamespace(returncode=3, stdout="", stderr="x" * 200000),
+    )
+    with pytest.raises(
+        RuntimeError, match=r"^claude headless failed \(exit 3\): <hidden>$"
+    ):
+        get_model("claude-code-headless").run("hi")
 
 
 @pytest.mark.parametrize("number", [7, 5, 12, 24])

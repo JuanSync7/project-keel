@@ -153,7 +153,9 @@ def test_a_wrong_value_refusal_is_printed_exactly_once(tmp_path):
     manifest["shell"]["formatter"] = 3
     code, out, err = _run(_project(tmp_path, manifest), "shell.formatter")
     assert (code, out) == (ExitCode.CONFIG, ""), err
-    refusal = "config/project.json: shell.formatter is integer 3; accepted: a non-empty string"
+    refusal = (
+        "config/project.json: shell.formatter is integer; accepted: a non-empty string"
+    )
     assert err.count(refusal) == 1, err
 
 

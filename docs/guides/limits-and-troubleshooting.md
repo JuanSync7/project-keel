@@ -983,6 +983,33 @@ Three more codes come from the tools around these scripts:
   script's own code is on the goal's own make line, printed before it
   (`tests/integration/test_exit_codes_through_make.py`).
 
+## Configured regular expressions
+
+Loader type refusals omit values and name the key, expected type and actual
+type.
+Bound refusals show only short values (at most 256 characters), hiding matches
+of `child_env.credential_value_patterns` from the same loaded data as a length.
+Screening checks whole text, tokens split at whitespace and punctuation, and
+suffixes after each equals sign.
+Slashes, backslashes, dots, underscores, tildes, plus signs, hyphens and equals
+signs remain inside tokens so path/URL text and token padding stay intact.
+Secret rows keep their existing redaction.
+Child environment construction refuses values longer than 131072 characters,
+including explicit replacements and declared credentials, naming the variable
+and asking the caller to shorten it.
+The shared credential scanner marks oversized text for hiding or refusal before
+configured matching, so a model diagnostic retains its child exit status.
+Child environment policy refusals use the loader's omission rule for configured
+text, including key names, members and invalid labels.
+A pattern label that satisfies the lower-case word-list grammar is a key-path
+segment and always prints, including when its pattern cannot compile.
+Other values are screened with the patterns that compile; any unusable pattern
+keeps a value that cannot be judged hidden instead of exposing compiler text.
+Configured patterns have no general in-process runtime guarantee because Python
+`re` has no timeout: pathological expressions can still hang on length-bounded
+loader diagnostics or child environment values, and changelog heading text has
+no fixed length cap.
+
 ## Direct decoder refusals
 
 keel's own limit is 100 nested objects or arrays, with a scalar at depth zero,
@@ -1115,25 +1142,28 @@ Refused and repeated members are deduplicated by canonical JSON when it
 renders, and by object identity otherwise, never by hidden text or deep equality.
 Distinct deep members therefore each appear once, even with the same marker.
 
-A value of the wrong type, or out of a key's range, is a third line,
-`<config file>: <key> is <JSON type> <value>; accepted: <what it accepts>`,
-with `<value>` left out for a list, an object or a secret, and also stops the
-script with exit 14. A refused string that holds an `@` anywhere, such as
+A value of the wrong type produces a third line,
+`<config file>: <key> is <JSON type>; accepted: <what it accepts>`,
+and stops the script with exit 14. A value-bound refusal may add a short
+`<value>` after the type, subject to the credential-pattern omission rule in
+Configured regular expressions above; a list, object or secret omits that slot.
+Where a string value is shown, one that holds an `@` anywhere, such as
 `https://user:token@mirror.example/simple`, shows as
 `<hidden: it holds an @>` in place of `<value>` under any key, because the
 part before the `@` may be a credential and a malformed URL such as
 `https:/user:token@host` hides where it ends. A value such as `a@b.com` is
-hidden too; that is the cost of not parsing the value to decide. A refused
-list ends `; refused members:` or `; repeated members:` and a refused object
+hidden too; that is the cost of not parsing the value to decide. A value-bound
+list refusal ends `; refused members:` or `; repeated members:` and a value-bound object refusal
 `; refused entries:`, naming what the key refuses, and a member or entry name
 that holds an `@` is hidden the same way. A member that is a list or an object
 is hidden when any string inside it holds an `@`, at any depth and in a key
 name too, while the harmless members beside it still show. A key written twice
 in one object, and an adapter name under `launcher.farm.adapters` that a
 refusal names, are hidden the same way. The refusals `scripts/child_env.py`
-raises when a child starts, about the `child_env` block,
-`make_targets.unattended_vars` and `gate_vars`, and the `models` adapters, and
-the `make_targets` policy refusal check W gives and
+raises about its policy, including the `child_env` block,
+`make_targets.unattended_vars` and `gate_vars`, and the `models` adapters,
+also apply the length and credential-pattern rule through `refusal_value`.
+The `make_targets` policy refusal check W gives and
 `scripts/run_make_target.py` passes on, hide a value, member or key name that
 holds an `@` by the same rule (`scripts/config_loader.py` `shown`), and show
 every other renderable value and member as JSON and every other segment of a dotted key
@@ -1184,7 +1214,9 @@ it writes, and none of these refusals chains an error whose message holds the
 text it hides: a traceback of one that escapes, as from a gate test, hides it
 too (`tests/unit/scripts/test_config_loader.py`,
 `tests/unit/scripts/test_config_text_leaks.py`). A value read from an environment variable is blamed on
-it instead: `the environment: <variable> is <JSON type> <value>; accepted: <what it accepts>`. The loader writes every `[not set]` and wrong-value line before it stops,
+it instead: `the environment: <variable> is <JSON type>; accepted: <what it accepts>`,
+with a value-bound refusal's optional value subject to the same omission rules.
+The loader writes every `[not set]` and wrong-value line before it stops,
 so one run names every key at fault. A script that config/project.json
 `config_reads.allowed` still lists reads its config directly: it writes its own
 message and stops with exit 2 until it is moved onto the loader.

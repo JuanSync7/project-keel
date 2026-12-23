@@ -2,7 +2,7 @@
 title: Unit — the one config loader (declared keys, the default line, the not-set line, a refused value)
 kind: tests
 layer: n/a
-summary: scripts/config_loader.py resolves a parsed config against declared rows. An unset key with a default takes it and writes one `[using default]` line naming the key, its canonical-JSON value and the file, once per (file, key) per process under either import name, and a secret shows `<hidden>` and never its value; a set key of the wrong type or out of its bound is refused in one line naming the key, the file, the value's JSON type and what is accepted (null first for a bounded row that takes null, so the bound never reads as one on null), a secret's value never in the exception or the stream, nor a refused string that holds an `@` anywhere, which may begin a URL user part however the URL is spelled and shows as `<hidden: it holds an @>`, while a `%40` still shows; a release URL urllib cannot split, or whose port is not one, is refused and never raised; every unset required key is written as one `[not set]` line in sorted key order before one NotSet; a wrong value and a missing one together write every line and raise WrongValue. An environment value wins only for a row that names a variable and only when it is not empty, and `env` refuses a variable nothing declares. resolve neither mutates its input nor hands out the table's own default, and gives the same values and lines twice. A refused map names each entry that is refused on its own, and a named member or entry that holds an `@` is hidden as a refused value is. One table holds every place a loader message names project text (a wrong value from the file or a variable, refused and repeated members, refused entries, a key written twice at any depth, a declared variable's adapter name) against every shape (a string, a list holding one, a list inside a list, fifty deep, an object value, an object key): one `@` anywhere hides the whole of it, and its harmless neighbours, empty containers included, still show. Each seconds key refuses a value past threading.TIMEOUT_MAX, keeps one at it, and models.timeout_seconds refuses an empty map. The key table is well formed against keel's own config, every models.credential_env name has a secret variable-only row, the variables the config declares are derived from it, and the module parses on the oldest hook interpreter. A body read from disk is served only when both the corpus level and the strictest level its file states now are served, never when that level cannot be read or is outside the vocabulary; a chain with no level stated is `internal`. `shown` gives `<hidden: it holds an @>` for text holding an `@` anywhere (a key name, a later key or value of an object, a member past any cut-off) and canonical JSON otherwise; bare mode also hides the whole value containing `@`, and escapes controls and line separators in a string containing none. `quoted` and `listed` print exactly what `%r` printed for a value holding no `@`, as a value, a list member and a key name: every control character kind escaped (newline, carriage return, tab, ESC, NUL, DEL, a C1 next line, a line separator), a backslash and either quote as repr writes them, and a value of any type as itself, never its JSON spelling; one holding an `@` is still hidden. Every way `read` refuses a file (absent, unreadable, not UTF-8, not JSON, a key twice, a top level that is not an object, a conflict hunk) hides a path holding an `@` in its lines and in the formatted traceback, the reason still shown, and names one holding none as written.
+summary: Exercises declared configuration rows, defaults, required keys, source precedence, type and bound refusals, private diagnostics, JSON depth and numeric limits, shared import identity, visibility decisions and terminal controls. Type refusals omit values and members; bound refusals hide configured credential matches and long values without loading recursively. Secret rows retain their existing redaction.
 @covers scripts/config_loader.py
 """
 
@@ -222,6 +222,126 @@ def _key(
     return Key(
         tuple(path), type_, default, secret, "a row under test", env_name, file, accepts
     )
+
+
+@pytest.mark.parametrize(
+    "value,type_", [("SYNTH-123456", "int"), (["SYNTH-123456", 1], "list_of_str")]
+)
+def test_type_refusal_never_needs_the_value(value, type_):
+    stream = io.StringIO()
+    with pytest.raises(WrongValue) as caught:
+        resolve({"x": value}, (_key(("x",), type_),), _WHERE, environ={}, stream=stream)
+    assert "SYNTH" not in str(caught.value) + stream.getvalue()
+    assert "x is " in stream.getvalue() and "accepted:" in stream.getvalue()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "SYNTH-123456",
+        "note SYNTH-123456",
+        "note\tSYNTH-123456",
+        "note\nSYNTH-123456",
+        "token:SYNTH-123456,",
+        "(SYNTH-123456)",
+        '"SYNTH-123456"',
+        "key=" + "SYNTH-123456",
+        "x" * 257,
+    ],
+)
+def test_bound_refusal_hides_configured_credentials_and_long_values(value):
+    loaded = {
+        "x": value,
+        "child_env": {"credential_value_patterns": {"test-token": "^SYNTH-[0-9]+$"}},
+    }
+    with pytest.raises(WrongValue) as caught:
+        resolve(
+            loaded,
+            (_key(("x",), "str", accepts=(lambda v: v == "ok", "ok")),),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+    assert value not in str(caught.value)
+    assert "x" in str(caught.value) and str(len(value)) in str(caught.value)
+
+
+@pytest.mark.parametrize("shape", ["member", "repeated", "entry", "environment"])
+def test_bound_refusal_uses_configured_patterns_for_every_value_source(
+    shape, monkeypatch
+):
+    token = "SYNTH-" + "123456"
+    loaded = {
+        "child_env": {"credential_value_patterns": {"test-token": "^SYNTH-[0-9]+$"}}
+    }
+    environ = {}
+    if shape == "entry":
+        value = {token: 0}
+        row = _key(
+            ("x",), "object", accepts=(lambda v: all(v.values()), "positive entries")
+        )
+    elif shape == "environment":
+        value = "ok"
+        environ = {"X": token}
+        row = _key(("x",), "str", env_name="X", accepts=(lambda v: v == "ok", "ok"))
+    else:
+        value = [token, token] if shape == "repeated" else [token]
+        accepts = _UNIQUE if shape == "repeated" else (lambda v: v == ["ok"], "ok")
+        row = _key(("x",), "list_of_str", accepts=accepts)
+    loaded["x"] = value
+
+    def must_not_load(*args, **kwargs):
+        raise AssertionError("diagnostic recursively loaded config")
+
+    monkeypatch.setattr(config_loader, "read", must_not_load)
+    stream = io.StringIO()
+    with pytest.raises(WrongValue) as caught:
+        resolve(loaded, (row,), _WHERE, environ=environ, stream=stream)
+    assert token not in str(caught.value) + stream.getvalue()
+    assert "length 12" in str(caught.value)
+
+
+@pytest.mark.parametrize("pattern", ["[", "x" * 65537, None, "(?a)(?u)x"])
+def test_bound_refusal_hides_values_when_redaction_policy_is_unusable(pattern):
+    loaded = {
+        "x": "private-value",
+        "child_env": {"credential_value_patterns": {"test": pattern}},
+    }
+    with pytest.raises(WrongValue) as caught:
+        resolve(
+            loaded,
+            (_key(("x",), "str", accepts=(lambda v: False, "ok")),),
+            _WHERE,
+            environ={},
+            stream=io.StringIO(),
+        )
+    assert "private-value" not in str(caught.value)
+    assert "length 13" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "wrapper", ["token:%s,", "(%s)", '"%s"', "key=%s", "^%s$", "&%s#", "%%%s"]
+)
+@pytest.mark.parametrize("token", ["aB3" * 12, "aB3" * 12 + "=="])
+def test_refusal_hides_punctuation_wrapped_opaque_tokens(wrapper, token):
+    loaded = config_loader.read(str(Path(__file__).resolve().parents[3]))
+    value = wrapper % token
+    assert config_loader.refusal_value(value, loaded) == "<hidden: length %d>" % len(
+        value
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "/opt/toolchain-AB12cd34EF56gh78IJ90kl12MN34op/bin",
+        "https://mirror.invalid/packages/latest?mode=full",
+        "An ordinary sentence (with punctuation), key=value.",
+    ],
+)
+def test_refusal_keeps_ordinary_paths_urls_and_prose(value):
+    loaded = config_loader.read(str(Path(__file__).resolve().parents[3]))
+    assert config_loader.refusal_value(value, loaded) == config_loader.shown(value)
 
 
 @pytest.fixture(autouse=True)
@@ -491,7 +611,11 @@ def test_a_refused_value_holding_a_user_part_is_never_shown(value):
 def test_a_refused_value_with_no_at_sign_is_still_shown():
     """The differential: a percent-encoded `%40` is no `@`, so the value shows."""
     buf = io.StringIO()
-    rows = (_key(("mirror", "url"), "int", NONE),)
+    rows = (
+        _key(
+            ("mirror", "url"), "str", NONE, accepts=(lambda v: False, "a supported URL")
+        ),
+    )
     with pytest.raises(WrongValue):
         resolve(
             {"mirror": {"url": "ftp://mirror.invalid/a%40b"}},
@@ -554,7 +678,7 @@ def test_a_wrong_and_a_missing_key_write_every_line_and_raise_wrong_value():
     with pytest.raises(WrongValue) as exc:
         resolve({"a": 1}, rows, _WHERE, environ={}, stream=buf)
     assert buf.getvalue().splitlines() == [
-        "config/project.json: a is integer 1; accepted: a string",
+        "config/project.json: a is integer; accepted: a string",
         "[not set] b  (required, no default; set b in config/project.json)",
     ]
     assert exc.value.lines == buf.getvalue().splitlines()
@@ -1201,7 +1325,7 @@ def test_a_served_level_outside_the_vocabulary_is_refused(tmp_path, value):
         (["public", "secret"], '; refused members: "secret"'),
         (["unreadable-readme"], '; refused members: "unreadable-readme"'),
         (["secret", "public", "hush", "secret"], '; refused members: "secret", "hush"'),
-        (["public", None], "; refused members: null"),
+        (["public", None], "; accepted: a list of strings"),
         (["public", "internal", "public"], '; repeated members: "public"'),
         (None, "; accepted: a list of strings"),
     ],
@@ -1353,7 +1477,7 @@ def test_at_redaction_precedes_either_rendering_fallback(
     assert getattr(config_loader, renderer)(value) == expected
 
 
-def test_refused_deep_members_deduplicate_by_identity(rendering_depth):
+def test_type_refusal_omits_deep_members(rendering_depth):
     depth = rendering_depth()
     first = _deep("leaf", depth)
     second = _deep("leaf", depth)
@@ -1367,14 +1491,12 @@ def test_refused_deep_members_deduplicate_by_identity(rendering_depth):
             stream=buf,
         )
     assert caught.value.lines == [
-        "config/project.json: members is array; accepted: a list of strings; "
-        "refused members: <hidden: nested too deep to show>, "
-        "<hidden: nested too deep to show>, []"
+        "config/project.json: members is array; accepted: a list of strings"
     ]
     assert buf.getvalue() == caught.value.lines[0] + "\n"
 
 
-def test_shallow_members_still_deduplicate_by_canonical_text():
+def test_type_refusal_omits_shallow_members():
     with pytest.raises(WrongValue) as caught:
         resolve(
             {"members": [{"z": 1, "a": []}, {"a": [], "z": 1}, [], []]},
@@ -1383,7 +1505,9 @@ def test_shallow_members_still_deduplicate_by_canonical_text():
             environ={},
             stream=io.StringIO(),
         )
-    assert caught.value.lines[0].endswith('; refused members: {"a": [], "z": 1}, []')
+    assert caught.value.lines == [
+        "config/project.json: members is array; accepted: a list of strings"
+    ]
 
 
 def test_repeated_deep_members_use_identity_for_counts(monkeypatch, rendering_depth):
@@ -1507,7 +1631,7 @@ _SHOWN_AT_CASES = (
     (
         "wrong value, a string, from the file",
         _refused(("k", "x"), _AT_MEMBER, (_key(("k", "x"), "int"),)),
-        "config/project.json: k.x is string %s;" % _HID,
+        "config/project.json: k.x is string;",
     ),
     (
         "wrong value, a string, from a variable",
@@ -1517,7 +1641,7 @@ _SHOWN_AT_CASES = (
             (_key(("k", "x"), "int", env_name="KEEL_T"),),
             {"KEEL_T": _AT_MEMBER},
         ),
-        "the environment: KEEL_T is string %s;" % _HID,
+        "the environment: KEEL_T is string;",
     ),
     (
         "refused member, a string",
@@ -1527,53 +1651,52 @@ _SHOWN_AT_CASES = (
     (
         "refused member, a list holding one",
         _refused(_VIS, ["public", [_AT_MEMBER]]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, a list inside a list",
         _refused(_VIS, ["public", [["x", [_AT_MEMBER]]]]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, nested fifty deep",
         _refused(_VIS, ["public", _deep(_AT_MEMBER, 50)]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, an object value holding one",
         _refused(_VIS, ["public", {"u": [1, {"v": _AT_MEMBER}]}]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, an object key holding one",
         _refused(_VIS, ["public", {"a": {_AT_MEMBER: 1}}]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, an object holding one in a later key",
         _refused(_VIS, ["public", {"a": 1, "b": 2, _AT_MEMBER: 3}]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, an object holding one in a middle value",
         _refused(_VIS, ["public", {"a": 1, "b": _AT_MEMBER, "c": 3}]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, a list wider than any cut-off, one first",
         _refused(_VIS, ["public", [_AT_MEMBER] + ["x"] * _WIDE]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused member, a list wider than any cut-off, one last",
         _refused(_VIS, ["public", ["x"] * _WIDE + [_AT_MEMBER]]),
-        "; refused members: %s\n" % _HID,
+        "; accepted: a list of strings\n",
     ),
     (
         "refused members, harmless ones beside it still show",
         _refused(_VIS, ["public", 7, {"u": _AT_MEMBER}, [], {}, [["x"]]]),
-        "corpus.served_visibilities is array; accepted: a list of strings; "
-        'refused members: 7, %s, [], {}, [["x"]]\n' % _HID,
+        "corpus.served_visibilities is array; accepted: a list of strings\n",
     ),
     (
         "repeated members, a harmless one beside it still shows",
