@@ -625,9 +625,13 @@ def test_a_value_that_is_not_one_word_is_refused_without_being_quoted(
 
 
 def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
+    import threading
+
     monkeypatch.setenv("KEEL_PLANTED_SECRET", "s")
     monkeypatch.setenv("GITHUB_TOKEN", "g")
     seen = []
+    acknowledgements = []
+    received = []
 
     class _Done:
         returncode = 0
@@ -641,6 +645,22 @@ def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
 
         def __init__(self, cmd, **kw):
             seen.append(kw)
+            if kw.get("pass_fds"):
+                # The stand-in consumes the bootstrap release and acknowledges
+                # exec by closing its error pipe, as the real child does.
+                gate, errors = (os.dup(fd) for fd in kw["pass_fds"])
+
+                def exec_ack():
+                    try:
+                        with os.fdopen(gate, "rb") as stream:
+                            received.append(stream.read())
+                        os.write(errors, b"exec\n")
+                    finally:
+                        os.close(errors)
+
+                thread = threading.Thread(target=exec_ack, daemon=True)
+                acknowledgements.append(thread)
+                thread.start()
             # A real pipe whose writer is already closed: make printed nothing.
             read_end, write_end = os.pipe()
             os.close(write_end)
@@ -665,6 +685,18 @@ def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
     monkeypatch.setattr(rmt.subprocess, "Popen", _Started)
     monkeypatch.setattr(rmt.os, "killpg", no_group)
     rmt._default_runner(["make", "x"], str(proj), 5, grace=1)
+    for thread in acknowledgements:
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "bootstrap acknowledgement did not finish"
+    assert [json.loads(payload) for payload in received] == [
+        [
+            [os.fsencode(arg).decode("latin-1") for arg in ["make", "x"]],
+            {
+                os.fsencode(key).decode("latin-1"): os.fsencode(value).decode("latin-1")
+                for key, value in seen[0]["env"].items()
+            },
+        ]
+    ]
     rmt._git(str(proj), "status")
     # make, the watcher scripts/resource_limits.py starts beside it, then git.
     assert len(seen) == 3

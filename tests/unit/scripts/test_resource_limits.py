@@ -266,6 +266,177 @@ def test_the_child_gets_the_allowlisted_environment(monkeypatch):
     assert done.stdout.strip() == "None"
 
 
+def test_gated_exec_preserves_the_exact_allowlisted_environment():
+    from scripts.child_env import build_child_env
+
+    # A non-Python target observes the environment before Python can coerce locale.
+    done = resource_limits.run_bounded(
+        ["/usr/bin/env", "-0"], timeout=30, max_output_bytes=1 << 20
+    )
+    observed = dict(entry.split("=", 1) for entry in done.stdout.split("\0") if entry)
+    assert observed == build_child_env()
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["empty", "missing", "permission", "directory", "format", "large", "cwd", "null"],
+)
+@pytest.mark.parametrize("as_bytes", [False, True])
+def test_gated_exec_preserves_spawn_errors(tmp_path, mode, as_bytes):
+    program = tmp_path / "program"
+    if mode == "directory":
+        program.mkdir()
+    elif mode not in ("missing", "empty", "large", "cwd"):
+        program.write_text("invalid executable\n")
+        program.chmod(0o600 if mode == "permission" else 0o700)
+    command = [str(program)]
+    cwd = None
+    if mode == "empty":
+        command = [""]
+    elif mode == "large":
+        command = ["/bin/echo", "x" * 200000]
+    elif mode == "cwd":
+        command = ["/bin/echo", "RAN"]
+        cwd = str(tmp_path / "absent")
+    if mode == "null":
+        command.append("bad\0argument")
+    if as_bytes:
+        command = [os.fsencode(arg) for arg in command]
+    expected = ValueError if mode == "null" else OSError
+    with pytest.raises(expected) as original:
+        subprocess.Popen(command, cwd=cwd)
+    with pytest.raises(type(original.value)) as bounded:
+        resource_limits.run_bounded(command, cwd=cwd, timeout=30, max_output_bytes=1024)
+    if isinstance(original.value, OSError):
+        assert isinstance(bounded.value, OSError)
+        assert bounded.value.errno == original.value.errno
+        assert bounded.value.filename == original.value.filename
+
+
+@pytest.mark.parametrize("closed_fds", [(0,), (1,), (2,), (0, 1, 2)])
+def test_control_pipes_do_not_reuse_closed_standard_descriptors(tmp_path, closed_fds):
+    result = tmp_path / "result.json"
+    script = """
+import json, os
+from scripts import resource_limits
+for fd in %r:
+    os.close(fd)
+done = resource_limits.run_bounded(["/bin/echo", "RAN"], timeout=30,
+                                   max_output_bytes=1024)
+with open(%r, "w") as stream:
+    json.dump([done.returncode, done.stdout, done.stderr], stream)
+""" % (closed_fds, str(result))
+    proc = subprocess.run([_PY, "-c", script], capture_output=True, timeout=40)
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert json.loads(result.read_text()) == [0, "RAN\n", ""]
+
+
+@pytest.mark.parametrize("kind", ["path", "bytes"])
+def test_gated_exec_accepts_filesystem_arguments(kind):
+    command = [Path("/bin/echo"), Path("RAN")]
+    if kind == "bytes":
+        command = [os.fsencode(arg) for arg in command]
+    done = resource_limits.run_bounded(command, timeout=30, max_output_bytes=1024)
+    assert (done.returncode, done.stdout) == (0, "RAN\n")
+
+
+def test_bootstrap_death_is_not_a_target_exit(monkeypatch):
+    monkeypatch.setattr(resource_limits, "_GATED_EXEC", "import sys; sys.exit(23)")
+    with pytest.raises(RuntimeError, match="bootstrap.*before exec"):
+        resource_limits.run_bounded(["/bin/true"], timeout=30, max_output_bytes=1024)
+
+
+@pytest.mark.parametrize("suffix", ["\u00e9", "\u4e2d", "\udcff"])
+@pytest.mark.parametrize("locale_name", ["C", "en_US.iso88591"])
+def test_gated_exec_preserves_runner_filesystem_bytes(
+    tmp_path: Path, suffix: str, locale_name: str
+) -> None:
+    script = r"""
+import json, locale, os, subprocess, sys
+from scripts import resource_limits
+try:
+    locale.setlocale(locale.LC_CTYPE, %r)
+except locale.Error:
+    sys.exit(77)
+assert sys.flags.utf8_mode == 1
+os.environ["HOME"] = "/tmp/" + %r
+program = os.fsencode(sys.argv[1]) + os.fsencode(%r)
+os.symlink(os.fsencode(sys.executable), program)
+probe = "import json, os, sys; print(json.dumps([os.environb[b'HOME'].hex(), [os.fsencode(a).hex() for a in sys.argv]]))"
+command = [program, b"-c", probe.encode("ascii"), os.fsencode(%r)]
+environment = resource_limits.build_child_env()
+with subprocess.Popen(command, env=environment, stdout=subprocess.PIPE,
+                      stderr=subprocess.PIPE) as plain:
+    expected, errors = plain.communicate(timeout=30)
+    assert plain.returncode == 0, errors
+done = resource_limits.run_bounded(command, timeout=30, max_output_bytes=4096)
+assert done.returncode == 0, done.stderr
+assert json.loads(done.stdout) == json.loads(expected), "filesystem bytes changed"
+"""
+    environment = resource_limits.build_child_env()
+    environment.pop("LC_ALL", None)
+    environment["LANG"] = locale_name
+    environment["LC_CTYPE"] = locale_name
+    done = subprocess.run(
+        [
+            _PY,
+            "-X",
+            "utf8",
+            "-c",
+            script % (locale_name, suffix, suffix, suffix),
+            str(tmp_path / "program-"),
+        ],
+        env=environment,
+        capture_output=True,
+        timeout=40,
+    )
+    if done.returncode == 77:
+        pytest.skip("requested locale is not installed: " + locale_name)
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "UnicodeEncodeError('ascii', '\\u4e2d', 0, 1, 'probe')",
+        "RuntimeError('probe')",
+        "SystemExit(0)",
+    ],
+)
+def test_bootstrap_exception_at_exec_is_not_a_target_exit(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    # A stand-in exec fails after the marker, where EOF alone resembles exec.
+    prefix = (
+        "import os\ndef broken(*args):\n    raise %s\nos.execvpe = broken\n"
+    ) % failure
+    monkeypatch.setattr(
+        resource_limits, "_GATED_EXEC", prefix + resource_limits._GATED_EXEC
+    )
+    with pytest.raises(RuntimeError, match="bootstrap.*before exec"):
+        resource_limits.run_bounded(["/bin/true"], timeout=30, max_output_bytes=1024)
+
+
+def test_watcher_spawn_failure_does_not_execute_the_target(tmp_path, monkeypatch):
+    marker = tmp_path / "ran"
+
+    def refused(pid):
+        # Give an ungated target time to leave evidence before teardown ends it.
+        deadline = time.monotonic() + 0.5
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        raise OSError("watcher unavailable")
+
+    monkeypatch.setattr(resource_limits, "_watch", refused)
+    with pytest.raises(OSError, match="watcher unavailable"):
+        resource_limits.run_bounded(
+            [_PY, "-c", "open(%r, 'w').close()" % str(marker)],
+            timeout=30,
+            max_output_bytes=1024,
+        )
+    assert not marker.exists()
+
+
 def test_a_child_past_its_time_limit_has_its_session_ended_and_is_refused(tmp_path):
     pidfile = tmp_path / "grandchild.pid"
     # The grandchild outlives a plain kill of its parent: only ending the
@@ -737,6 +908,39 @@ def test_a_sigkilled_runner_leaves_no_bounded_child_running(tmp_path):
         assert probe.wait(10) == -signal.SIGKILL
         _wait_for(
             lambda: not process_state.alive(child), 10, "the bounded child outlived it"
+        )
+    finally:
+        _reap_probe(probe, child)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="reads a pid's state in /proc")
+def test_runner_killed_between_child_and_watcher_starts_leaves_no_survivor(tmp_path):
+    """Run only in a private PID namespace: kill at the pre-watcher boundary."""
+    pid_file = tmp_path / "pending.pid"
+    probe = _start_probe(
+        tmp_path,
+        "_spawn = resource_limits.subprocess.Popen\n"
+        "def spawn(*args, **kwargs):\n"
+        "    child = _spawn(*args, **kwargs)\n"
+        "    open(%r, 'w').write(str(child.pid) + '\\n')\n"
+        "    return child\n"
+        "resource_limits.subprocess.Popen = spawn\n"
+        "def before_watch(pid):\n"
+        "    open('before.watch', 'w').close()\n"
+        "    signal.pause()\n"
+        "resource_limits._watch = before_watch\n"
+        "resource_limits.run_bounded([sys.executable, '-c', "
+        "'import time; time.sleep(60)'], timeout=60, max_output_bytes=1000)\n"
+        % str(pid_file),
+    )
+    child = None
+    try:
+        _wait_for((tmp_path / "before.watch").exists, 10, "watch boundary not reached")
+        child = _started_child(pid_file)
+        os.kill(probe.pid, signal.SIGKILL)
+        assert probe.wait(10) == -signal.SIGKILL
+        _wait_for(
+            lambda: not process_state.alive(child), 3, "pre-watcher child survived"
         )
     finally:
         _reap_probe(probe, child)
