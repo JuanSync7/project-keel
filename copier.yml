@@ -585,7 +585,7 @@ _migrations:
   # Prune removes labels last after other removals succeed; a surviving file
   # keeps present labels and gets missing labels back only when HEAD holds them.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "containers", "--finish-with", "{{ _copier_python }}"]
-    when: "{{ _stage == 'after' and 'containers' not in optional_surfaces }}"
+    when: "{{ _stage == 'after' and 'containers' not in (optional_surfaces | default(['containers'])) }}"
   # Mirrors the showcase prunes.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/backend/showcase", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
