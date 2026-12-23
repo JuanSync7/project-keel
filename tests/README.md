@@ -340,3 +340,15 @@ the `document-kind-home` expiring tier. Zero governed documents fails.
 `document_kinds.extra` adds project kinds; rebinding shipped kinds fails.
 Status transitions remain `tests/integration/test_status_transition_gate.py`'s
 contract. The binding gate needs no keel-only folder in a generated project.
+
+`tests/integration/test_spawn_flow_gate.py` applies the `spawn-flow` expiring
+tier to check_X's module-local receiver and argument-flow findings.
+`tests/unit/scripts/test_check_x.py` preserves direct parameter and splat
+refusals and covers parent-to-extra parameter edges, receiver origins and
+bounded helper/alias cycles. It also proves that REEXEC_LINE already guards
+walked shell scripts. Methods as forwarders, factories, computed names,
+cross-module calls and unresolved receivers remain unseen; the shell walk
+excludes root-level files. The integration scan refuses zero files.
+The gate ships unchanged and has no renderer calls, so it stays outside
+`tests.ship_set`. Building an environment belongs to `scripts/child_env.py`;
+these tests judge the static proof at its callers.

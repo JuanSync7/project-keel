@@ -580,7 +580,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   scan covers every `.py` at the repo root and under every top-level directory
   except `tests/`, hidden directories, `IGNORE_DIRS` and a symlinked directory,
   so an undeclared directory is scanned too. A spawn with no `env=`, one whose
-  `env=` is anything else, and one with `**kwargs` (which cannot be proven) are
+  `env=` is anything else, and one with `**kwargs` are
   errors. The environment argument of `os.execve`, `os.execvpe`,
   `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is
   judged as `env=` is, and a `*args` at or before it is an error because the
@@ -661,10 +661,37 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   (`matched: HTTP_HEADER=authorization-header`). This opt-in is config, not a
   keyword, because an authenticating proxy is a property of the site that
   every child crosses, not of one call.
-  It under-reports, never over-reports, in two places: a spawn through a
-  receiver it cannot resolve (`self.runner(...)`, `loop.subprocess_exec`,
-  `sp = subprocess; sp.run`), and a parent-environment value that reaches the
-  helper across a function parameter. It is defence-in-depth, not a sandbox: a
+  Two additive rules use `spawn-flow` in `scripts/expiring_tier.py`.
+  A receiver bound once from an imported module or its attribute, an attribute
+  assigned once in the module (including `self.runner` and class attributes),
+  or literal `getattr`, `importlib.import_module` and `__import__` is resolved.
+  Each resolved spawn receives the direct rule's environment and forbidden-API
+  checks. The direct rule still refuses parameters, `*args` over an environment
+  argument and `**kwargs`; no sink is deferred to its callers.
+  A visible call to a same-module undecorated function is refused when a
+  parent-environment value reaches `build_child_env(extra=...)` through its
+  parameters, directly or through further such functions. Positional, keyword
+  and default values use the direct rule's parent-value detector. Each bad call
+  is reported once. A parameter copied into a local, such as
+  `def f(p): d={'A': p}; build_child_env(extra=d)`, is not followed.
+  Only actual parameters without rebinding are linked; positional mapping stops
+  at the first starred argument, and explicit keywords still link.
+  Default dependency and parent-value walks are cached across callers.
+  Iterative memoised walks terminate helper and alias cycles.
+  Methods as parameter forwarders, factories, computed names, cross-module
+  calls and values, decorated functions and unresolved receivers remain unseen.
+  Argument unpacking is not expanded by the additive parameter rule.
+  An aliased spawn API passed without a call, such as
+  `sp = subprocess; pool.submit(sp.run, [])`, is not seen.
+  An attribute is keyed by its written name, so rebinding its root object, or
+  two module-level functions with a `self` parameter, can share one key and give
+  a false finding; use distinct names.
+  Template findings fail; a generated project's recorded findings warn until
+  `expiring_tier.expires`, and additional findings fail immediately.
+  Without usable tier configuration, findings remain errors alongside the
+  configuration fault. `tests/integration/test_spawn_flow_gate.py` runs the
+  analysis through that tier and refuses a scan of zero files.
+  It is defence-in-depth, not a sandbox: a
   same-user child can still read the parent's environment from
   `/proc/$PPID/environ`. See
   [`docs/adr/keel/K-0012-child-process-environment-allowlist.md`](../adr/keel/K-0012-child-process-environment-allowlist.md).

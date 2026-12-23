@@ -79,9 +79,18 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   ([ADR-K-0012](../adr/keel/K-0012-child-process-environment-allowlist.md),
   "What this is not"). A proxy URL that embeds a credential is refused unless
   `child_env.credentialed_values` names it (CONVENTIONS §7).
-- **The allowlist covers Python spawns only.** check_X holds every Python
-  `subprocess` call to `env=build_child_env(...)`. A recipe that runs `npm` or
-  a shell command hands that program make's whole environment.
+- **The allowlist covers resolved Python spawns and walked shell scripts.**
+  check_X adds once-bound imported module/attribute receivers and literal
+  getattr/importlib/__import__ names, and visible parent-environment values
+  passed through same-module undecorated function parameters to extra=.
+  Direct spawn parameters, *args over env and **kwargs remain errors.
+  Methods as forwarders, factories, computed names, cross-module calls/values,
+  decorated functions, unresolved receivers and unpacked arguments remain
+  outside the additive parameter proof. Additions use the spawn-flow tier.
+  Walked shell scripts open with `scripts/child_exec.py` `REEXEC_LINE`.
+  A root-level shell file is outside that walk.
+  A make recipe that runs `npm` or a shell command directly hands that program
+  make's whole environment.
 - **An effect label is a claim.** A make target's `[local]`, `[tree]`,
   `[read]`, `[cost]` or `[write]` label is what its author says it does;
   `tests/integration/test_make_target_effects.py` measures each gate target

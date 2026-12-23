@@ -160,9 +160,15 @@ Checks:
      allowlist copies), `models.credential_env` and `models.allowed_hosts`
      are well-formed, as is `evidence.run_date` (scripts/run_date.py
      `policy`), whose variable `child_env.names` must list. Names resolve
-     with Python's scope rules; a spawn through an unresolvable receiver
-     (`self.runner(...)`, an alias of the module) or a parent value crossing a
-     function parameter is under-reported, never over-reported
+     with Python's scope rules. Two additive spawn-flow tier rules resolve
+     once-bound imported module/attribute receivers and literal getattr/importlib/
+     __import__ names, and report visible parent-environment values passed through
+     same-module undecorated function parameters to build_child_env(extra=...).
+     The direct rule still refuses parameters, *args over env and **kwargs.
+     Methods as forwarders, factories, computed names, decorated functions,
+     unresolved receivers and cross-module calls/values remain unseen.
+     Parameter values copied into locals are not followed; rebound parameters
+     and positional arguments from the first *arg onward are not linked.
   Y. ADR number spaces (ERR): config/project.json `adr` is well-formed once
      the tree holds a `kind: adr` document; a project-space ADR is
      NNNN-<slug>.md without the template prefix, a template-space ADR is
@@ -9714,12 +9720,9 @@ def check_W():
 # tool or a nested make would see the cloud keys, the forge token and the API keys
 # of whoever ran the gate. scripts/child_env.py builds the allowlisted environment
 # from config/project.json; this check holds every spawn to it, statically
-# (docs/adr/keel/K-0012-child-process-environment-allowlist.md). It resolves each call's
-# base through the import that binds it in the scope Python would look in, so a
-# receiver it cannot resolve (`self.runner(...)`, `sp = subprocess; sp.run`) is
-# not seen, and it follows the parent's environment through names in one module
-# but not across a parameter: it under-reports and never fires on correct code. There is no waiver -- a spawn that truly needs another variable
-# declares it in config/project.json, where review sees it.
+# (docs/adr/keel/K-0012-child-process-environment-allowlist.md). The additive
+# spawn-flow rule leaves direct refusals intact; its memoised module-local proof
+# resolves unique receiver assignments and parent-to-extra parameter edges.
 
 # module -> the calls on it that start a process and take env=.
 _SPAWN_NEEDS_ENV = {
@@ -10391,8 +10394,13 @@ def spawn_findings(source, relpath, helper_modules=()):
     mod = _parse_module(source, helper_modules)
     if mod is None:
         return []
+    return _spawn_module_findings(mod, relpath)
+
+
+def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
+    """The direct rule, also used to judge resolved receiver calls."""
     found = []
-    for lineno, origin in mod.references():
+    for lineno, origin in mod.references() if references else []:
         found.append(
             (
                 lineno,
@@ -10402,7 +10410,7 @@ def spawn_findings(source, relpath, helper_modules=()):
                 % (relpath, lineno, origin, _ADR_0012),
             )
         )
-    for node in ast.walk(mod.tree):
+    for node in ast.walk(mod.tree) if calls is None else calls:
         if not isinstance(node, ast.Call):
             continue
         where = "%s:%d: " % (relpath, node.lineno)
@@ -10520,6 +10528,258 @@ def spawn_findings(source, relpath, helper_modules=()):
                 )
             )
     return [m for _, m in sorted(found)]
+
+
+class _SpawnAliases(object):
+    """Resolve unique assignments iteratively, memoising AST dependencies."""
+
+    def __init__(self, mod):
+        self.mod, self.cache, self.attrs = mod, {}, {}
+        for scope in mod.scopes:
+            for node in scope.nodes:
+                if isinstance(node, ast.Attribute):
+                    key = self.key(node)
+                elif isinstance(node, ast.Name) and isinstance(
+                    scope.node, ast.ClassDef
+                ):
+                    key = (id(scope.node), node.id)
+                else:
+                    continue
+                if key is not None and not isinstance(node.ctx, ast.Load):
+                    stmt = mod.parents.get(id(node))
+                    value = (
+                        stmt.value
+                        if isinstance(stmt, (ast.Assign, ast.AnnAssign))
+                        else None
+                    )
+                    self.attrs.setdefault(key, []).append(value)
+
+    def key(self, node):
+        parts = []
+        while isinstance(node, ast.Attribute):
+            parts.append(node.attr)
+            node = node.value
+        if not isinstance(node, ast.Name):
+            return None
+        home = self.mod.home(node.id, self.mod.scope_of(node))
+        events = home.binds.get(node.id, []) if home else []
+        if len(events) == 1 and isinstance(events[0], ast.ClassDef):
+            key = (id(events[0]),)
+        elif node.id == "self" and home and isinstance(home.node, _FUNCTION_SCOPES):
+            key = (id(home.parent.node) if home.parent else None,)
+        else:
+            key = (id(home), node.id)
+        return key + tuple(reversed(parts))
+
+    def origin(self, root, **unused):
+        todo, visiting = [(root, False)], set()
+        while todo:
+            node, ready = todo.pop()
+            if id(node) in self.cache:
+                continue
+            direct, dep, suffix = self.mod.dotted(node), None, ""
+            if isinstance(node, ast.Name):
+                home = self.mod.home(node.id, self.mod.scope_of(node))
+                events = home.binds[node.id] if home else []
+                if len(events) == 1:
+                    stmt = self.mod.parents.get(id(events[0]))
+                    if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+                        dep = stmt.value
+            elif isinstance(node, ast.Attribute):
+                assigned = self.attrs.get(self.key(node), [])
+                if len(assigned) == 1:
+                    dep = assigned[0]
+                elif not assigned:
+                    dep, suffix = node.value, "." + node.attr
+            elif isinstance(node, ast.Call):
+                name = self.mod.dotted(node.func)
+                builtin = (
+                    node.func.id
+                    if isinstance(node.func, ast.Name)
+                    and self.mod.home(node.func.id, self.mod.scope_of(node)) is None
+                    else None
+                )
+                if (name == "builtins.getattr" or builtin == "getattr") and len(
+                    node.args
+                ) == 2:
+                    literal = getattr(
+                        node.args[1], "value", getattr(node.args[1], "s", None)
+                    )
+                    if isinstance(literal, str):
+                        attr = ast.Attribute(
+                            value=node.args[0], attr=literal, ctx=ast.Load()
+                        )
+                        assigned = self.attrs.get(self.key(attr), [])
+                        if len(assigned) == 1:
+                            dep = assigned[0]
+                        elif not assigned:
+                            dep, suffix = node.args[0], "." + literal
+                elif (
+                    name in ("importlib.import_module", "builtins.__import__")
+                    or builtin == "__import__"
+                ):
+                    args = node.args or [
+                        k.value for k in node.keywords if k.arg == "name"
+                    ]
+                    literal = (
+                        getattr(args[0], "value", getattr(args[0], "s", None))
+                        if args
+                        else None
+                    )
+                    direct = literal if isinstance(literal, str) else None
+            if direct or dep is None:
+                self.cache[id(node)] = direct
+            elif ready:
+                value = self.cache.get(id(dep))
+                self.cache[id(node)] = value + suffix if value else None
+            elif id(node) in visiting:
+                self.cache[id(node)] = None
+            else:
+                visiting.add(id(node))
+                todo.extend([(node, True), (dep, False)])
+        return self.cache.get(id(root))
+
+
+def _spawn_flow_module(mod, relpath):
+    """Add receiver findings and parent-to-extra parameter reachability only."""
+    calls = [node for node in ast.walk(mod.tree) if isinstance(node, ast.Call)]
+    aliases = _SpawnAliases(mod)
+    resolved = [
+        c for c in calls if not mod.spawn_api(c) and _spawn_kind(aliases.origin(c.func))
+    ]
+    proxy = object.__new__(_Module)
+    proxy.__dict__ = dict(mod.__dict__)
+    proxy.dotted = aliases.origin
+    found = [
+        m.replace(": `", ": X-FLOW — `", 1)
+        for m in _spawn_module_findings(proxy, relpath, resolved, references=False)
+    ]
+    functions, parameters, defaults, homes = {}, {}, {}, {}
+    stable_parameters, positional_only = {}, {}
+    for scope in mod.scopes:
+        fn = scope.node
+        if (
+            not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+            or fn.decorator_list
+            or isinstance(scope.parent.node, ast.ClassDef)
+        ):
+            continue
+        functions[id(fn)], homes[id(scope)] = fn, fn
+        leading = list(getattr(fn.args, "posonlyargs", []))
+        positional_only[id(fn)] = {a.arg for a in leading}
+        positional = leading + fn.args.args
+        parameters[id(fn)] = [a.arg for a in positional]
+        stable_parameters[id(fn)] = {
+            name
+            for name, events in scope.binds.items()
+            if len(events) == 1 and isinstance(events[0], ast.arg)
+        }
+        names = parameters[id(fn)]
+        paired = zip(names[len(names) - len(fn.args.defaults) :], fn.args.defaults)  # noqa: B905 -- strict= is unavailable on 3.6
+        defaults[id(fn)] = dict(paired)
+        defaults[id(fn)].update(
+            (a.arg, v)
+            for a, v in zip(fn.args.kwonlyargs, fn.args.kw_defaults)  # noqa: B905 -- 3.6 has no strict= keyword
+            if v is not None
+        )
+    edges, marked, bindings = {}, set(), []
+    dependencies, parent_values = {}, {}
+    for call in calls:
+        home = (
+            mod.home(call.func.id, mod.scope_of(call.func))
+            if isinstance(call.func, ast.Name)
+            else None
+        )
+        events = home.binds[call.func.id] if home else []
+        fn = events[0] if len(events) == 1 and id(events[0]) in functions else None
+        values = dict(defaults[id(fn)]) if fn else {}
+        if fn:
+            for name, value in zip(parameters[id(fn)], call.args):  # noqa: B905 -- 3.6 has no strict= keyword
+                if isinstance(value, ast.Starred):
+                    # Expansion changes every subsequent positional index.
+                    for remaining in parameters[id(fn)][
+                        parameters[id(fn)].index(name) :
+                    ]:
+                        values.pop(remaining, None)
+                    break
+                values[name] = value
+            values.update(
+                (k.arg, k.value)
+                for k in call.keywords
+                if k.arg in stable_parameters[id(fn)] - positional_only[id(fn)]
+            )
+            values = {
+                name: value
+                for name, value in values.items()
+                if name in stable_parameters[id(fn)]
+            }
+            bindings.append((call, fn, values))
+        elif mod.is_helper_call(call):
+            values = {k.arg: k.value for k in call.keywords if k.arg == "extra"}
+            # extra is build_child_env's second parameter; a star before it
+            # leaves its position unknown.
+            leading = call.args[:2]
+            if len(leading) == 2 and not any(
+                isinstance(value, ast.Starred) for value in leading
+            ):
+                values["extra"] = leading[1]
+        else:
+            continue
+        for name, value in values.items():
+            target = (id(fn), name) if fn else None
+            # Defaults are shared AST nodes: callers reuse their dependency proof.
+            if id(value) not in dependencies:
+                sources = set()
+                for node in ast.walk(value):
+                    key = mod._key(node)
+                    if key is None or key[0] not in homes:
+                        continue
+                    source = (id(homes[key[0]]), node.id)
+                    if node.id in stable_parameters[source[0]]:
+                        sources.add(source)
+                dependencies[id(value)] = sources
+            for source in dependencies[id(value)]:
+                if target is None:
+                    marked.add(source)
+                else:
+                    edges.setdefault(target, set()).add(source)
+    todo = list(marked)
+    while todo:
+        for source in edges.get(todo.pop(), ()):
+            if source not in marked:
+                marked.add(source)
+                todo.append(source)
+    for call, fn, values in bindings:
+        bad = False
+        for name, value in values.items():
+            if (id(fn), name) not in marked:
+                continue
+            if id(value) not in parent_values:
+                parent_values[id(value)] = bool(mod.parent_env_in(value))
+            if parent_values[id(value)]:
+                bad = True
+                break
+        if bad:
+            found.append(
+                "%s:%d: X-FLOW — parent environment reaches build_child_env(extra=...) through a local parameter -- declare copied names in child_env.names (%s)"
+                % (relpath, call.lineno, _ADR_0012)
+            )
+    return sorted(
+        found, key=lambda message: int(message[len(relpath) + 1 :].split(":", 1)[0])
+    )
+
+
+def spawn_flow_findings(source, relpath, helper_modules=()):
+    """Only additions: bound receivers and local parameters reaching extra=.
+
+    Methods as forwarders, factories, computed names, cross-module calls and
+    values, decorated functions and unresolved receivers remain unseen.
+    Parameters copied into locals and rebound parameters are not followed.
+    Positional mapping stops at the first *arg; keyword arguments still link.
+    The direct spawn rule still refuses parameters, *args and **kwargs.
+    """
+    mod = _parse_module(source, helper_modules)
+    return _spawn_flow_module(mod, relpath) if mod else []
 
 
 # A shell script cannot pass env=, so it re-runs itself under the allowlist
@@ -10736,10 +10996,23 @@ def check_X():
             err(m)
         names = child_env_copy.derived_names(copy)
     findings = []
+    widened = []
     spawns = False
     for path in sorted(modules):
-        spawns = spawns or bool(spawn_sites(modules[path], names))
-        findings.extend(spawn_findings(modules[path], path, names))
+        mod = _parse_module(modules[path], names)
+        if mod is not None:
+            extra = _spawn_flow_module(mod, path)
+            widened.extend(extra)
+            spawns = (
+                spawns
+                or bool(extra)
+                or any(
+                    mod.spawn_api(n)
+                    for n in ast.walk(mod.tree)
+                    if isinstance(n, ast.Call)
+                )
+            )
+            findings.extend(_spawn_module_findings(mod, path))
         if isinstance(manifest, dict):
             for message in _helper_import_findings(
                 modules[path], path, manifest, names
@@ -10778,6 +11051,23 @@ def check_X():
             err(str(exc))
     for m in findings:
         err(m)
+
+    if widened or isinstance(manifest, dict) and "expiring_tier" in manifest:
+        import expiring_tier
+
+        try:
+            verdict = expiring_tier.judge("spawn-flow", widened, ROOT)
+        except expiring_tier.TierError as exc:
+            err(str(exc))
+            for message in widened:
+                err(message)
+        else:
+            for message in verdict.red:
+                err(message)
+            for message in verdict.warned:
+                warn(message)
+            if verdict.note:
+                warn(verdict.note)
 
 
 # --- check_Y: ADR number spaces --------------------------------------------------

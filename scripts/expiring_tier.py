@@ -125,8 +125,10 @@ def load_policy(root: str) -> Policy:
         raise TierError("; ".join(exc.lines)) from exc
     # The loader's row already holds the spelling to YYYY-MM-DD, so this
     # parse cannot fail on a value resolve handed out.
-    expires = datetime.date.fromisoformat(values[_EXPIRES])
-    ceiling = datetime.date.fromisoformat(expiring_tier_data.CEILING)
+    # check_X reaches this policy on the 3.6 hook interpreter, where date has
+    # no fromisoformat. The loader already holds the exact calendar grammar.
+    expires = datetime.datetime.strptime(values[_EXPIRES], "%Y-%m-%d").date()
+    ceiling = datetime.datetime.strptime(expiring_tier_data.CEILING, "%Y-%m-%d").date()
     if expires > ceiling:
         raise TierError(
             "%s: expiring_tier.expires is %s, later than the ceiling %s that "
