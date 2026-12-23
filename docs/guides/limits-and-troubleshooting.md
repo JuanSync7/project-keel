@@ -990,9 +990,20 @@ type.
 Bound refusals show only short values (at most 256 characters), hiding matches
 of `child_env.credential_value_patterns` from the same loaded data as a length.
 Screening checks whole text, tokens split at whitespace and punctuation, and
-suffixes after each equals sign.
-Slashes, backslashes, dots, underscores, tildes, plus signs, hyphens and equals
-signs remain inside tokens so path/URL text and token padding stay intact.
+the text on each side of a run of equals signs.
+Screening also strips leading and trailing dots, slashes and backslashes from
+each candidate, and checks each path segment, each piece between its dots, and
+what stands before and after each dot.
+A long path segment that looks like a token is hidden too: a build folder name of
+32 or more letters, digits, `_` and `-` with two of each letter case and two digits
+matches the shipped `opaque-token` pattern.
+Whole candidates retain token characters and padding for patterns that need them.
+The 256-character cap bounds candidate construction before configured matching.
+`scripts/launch.py`, the policy refusals of `scripts/child_env.py` and the key-name
+refusal in `models/openai_compatible.py` screen the values they show through the same `config_loader.refusal_value`; a caller that has
+no loaded policy passes `None`, which shows only the length.
+Every other script shows a refused value through `shown` or `quoted`, which
+hide only text holding an `@`.
 Secret rows keep their existing redaction.
 Child environment construction refuses values longer than 131072 characters,
 including explicit replacements and declared credentials, naming the variable
@@ -1183,12 +1194,14 @@ the template hidden and the plan doc's numbers shown
 (`tests/unit/scripts/test_check_structure_leak.py`).
 The refusals `scripts/launch.py` builds from the `launcher` block, and the
 state paths and credential names it refuses a launch over, hide a value, member,
-key name or path segment that holds an `@` the same way, a list member by
-member (`scripts/config_loader.py` `quoted` and `listed`), so
-`inside_env is ['SLURM_JOB_ID', '<hidden: it holds an @>']` still names the
-harmless member (`tests/unit/scripts/test_config_text_leaks.py`). Hiding is
+key name or path segment that holds an `@`, matches a credential pattern or is
+longer than 256 characters, a list member by member
+(`scripts/config_loader.py` `refusal_value`), so
+`inside_env is ['SLURM_JOB_ID', <hidden: it holds an @>]` still names the
+harmless member (`tests/unit/scripts/test_config_text_leaks.py`). When git
+fails over a state path, git's message shows with that path screened. Hiding is
 the only change to such a refusal, and to a check finding built the same way: a
-renderable value that holds no `@` prints as Python's `repr` prints it, so a value holding
+value that is not hidden prints as Python's `repr` prints it, so a value holding
 a newline reads `'a\nb'` on one line and an escape character never reaches the
 terminal (`tests/unit/scripts/test_config_loader.py`). The same hiding holds
 for the evals config's refusals (an unknown key's name, a schema path and the error text

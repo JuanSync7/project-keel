@@ -3,7 +3,7 @@
 title: launch — decide where a long script runs, and say why in one line
 kind: script
 layer: n/a
-summary: The one place that decides where a long script runs, and the one that runs it, called as `launch.py [--root DIR] [--dry-run] -- <command>...`. It works out three facts from what is true now and fails closed toward the least shared harm. The host kind is `own` only when this host's lower-cased name matches an fnmatch pattern in the git-ignored file config/project.json `launcher.own_hosts_file` names; an absent, unreadable, malformed, empty or unmatched file means `shared`, and a set `inside_env` variable of the active farm adapter means `in-farm-job`. The script length comes from the launch key, argv with variable assignments and absolute paths removed: `long-listed` when `launcher.long_scripts` lists it, `long-recorded` when its last recorded run in `launcher.durations_file` took more than `launcher.long_after_seconds`, `short` only when its last run succeeded within that, and `unknown` otherwise, which counts as long. The farm is the `launcher.farm.adapters` entry `launcher.farm.adapter` names, behind the Farm interface: kind `none` (NoFarm) is no farm and is never asked to submit, and kind `argv` (ArgvFarm) submits through a config argv with the config env it renders. A farm job, an own host or a short script runs here; a long or unknown script on a shared host runs here limited (os.nice of `launcher.limited.niceness`, nothing else) when it is `launcher.local_only` or there is no farm, and goes to the farm otherwise. The command starts with `build_child_env` (scripts/child_env.py), given the model adapter `launcher.credentials` names for the launch key and, for a farm submission only, the adapter's rendered env; a launch whose environment would hold a credential name that key's `launcher.credentials` entry does not list is refused before anything runs. After a farm submission the status passes through, the command re-runs here limited when the farm did not allocate and the host is spare (max(load1, load5) per cpu at most `launcher.spare.max_load_per_cpu`; an unknown load is not spare), stops with ExitCode.NO_CAPACITY and runs nothing when it is not, and ends with exit 2 when the farm refused. Every decision is one stderr line naming the decision and its three reasons, never a host name or an absolute path; a fallback adds a second. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a config block that load_launcher_config rejects is CONFIG. Either farm status equal to an ExitCode member is a CONFIG refusal naming its key, value and member. It refuses with exit 2 a state path reached through a symlink (scripts/git_tree.py `through_symlink`), a state path git would list, and a git that ran and failed. `--dry-run` prints the decision and runs and writes nothing. A refusal it builds from configured text, a value, a list member, a key name or a state path, and a credential variable's name, shows it through scripts/config_loader.py `shown`, `quoted` and `listed`, so text holding an `@` reads `<hidden: it holds an @>` and a harmless member beside it still shows. A run writes the durations file whole as canonical JSON, with one entry per launch key and atomic replacement. Before startup it writes an incomplete entry with a unique launch_id and no duration, unless the previous measured duration is over launcher.long_after_seconds. After a run it records the outcome, whole seconds, status and location. Ctrl-C records interrupted; a negative child returncode, timeout status 124 and shell signal statuses 128 or above use run_outcome. These partial runs restore the previous entry only when its measured duration is over launcher.long_after_seconds and longer than the partial run, and only while this launch owns the placeholder. A killed launcher leaves the prior duration over the threshold or an incomplete entry with no duration. A refused submission or an unstartable command also restores the previous entry. A farm that did not start the command on a host with no spare compute records no-capacity, preserving an earlier measured duration over launcher.long_after_seconds so long_scripts.py still sees it. Stdlib-only and 3.6-safe, because its shebang runs it under the host python3. It is defence in depth for shared compute, not a scheduler: it neither queues, retries nor caps CPU or memory (docs/adr/keel/K-0020-shared-compute-launcher.md). load_launcher_config checks the load threshold range before math.isfinite, so an integer too large for float conversion is a named CONFIG refusal.
+summary: The one place that decides where a long script runs, and the one that runs it, called as `launch.py [--root DIR] [--dry-run] -- <command>...`. It works out three facts from what is true now and fails closed toward the least shared harm. The host kind is `own` only when this host's lower-cased name matches an fnmatch pattern in the git-ignored file config/project.json `launcher.own_hosts_file` names; an absent, unreadable, malformed, empty or unmatched file means `shared`, and a set `inside_env` variable of the active farm adapter means `in-farm-job`. The script length comes from the launch key, argv with variable assignments and absolute paths removed: `long-listed` when `launcher.long_scripts` lists it, `long-recorded` when its last recorded run in `launcher.durations_file` took more than `launcher.long_after_seconds`, `short` only when its last run succeeded within that, and `unknown` otherwise, which counts as long. The farm is the `launcher.farm.adapters` entry `launcher.farm.adapter` names, behind the Farm interface: kind `none` (NoFarm) is no farm and is never asked to submit, and kind `argv` (ArgvFarm) submits through a config argv with the config env it renders. A farm job, an own host or a short script runs here; a long or unknown script on a shared host runs here limited (os.nice of `launcher.limited.niceness`, nothing else) when it is `launcher.local_only` or there is no farm, and goes to the farm otherwise. The command starts with `build_child_env` (scripts/child_env.py), given the model adapter `launcher.credentials` names for the launch key and, for a farm submission only, the adapter's rendered env; a launch whose environment would hold a credential name that key's `launcher.credentials` entry does not list is refused before anything runs. After a farm submission the status passes through, the command re-runs here limited when the farm did not allocate and the host is spare (max(load1, load5) per cpu at most `launcher.spare.max_load_per_cpu`; an unknown load is not spare), stops with ExitCode.NO_CAPACITY and runs nothing when it is not, and ends with exit 2 when the farm refused. Every decision is one stderr line naming the decision and its three reasons, never a host name or an absolute path; a fallback adds a second. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a config block that load_launcher_config rejects is CONFIG. Either farm status equal to an ExitCode member is a CONFIG refusal naming its key, value and member. It refuses with exit 2 a state path reached through a symlink (scripts/git_tree.py `through_symlink`), a state path git would list, and a git that ran and failed. `--dry-run` prints the decision and runs and writes nothing. A refusal it builds from configured text, a value, a list member, a key name or a state path, and a credential variable's name, shows it through scripts/config_loader.py `refusal_value` with the manifest's own child_env.credential_value_patterns, so a credential reads as its length, text holding an `@` is hidden, and a harmless member beside it still shows. A run writes the durations file whole as canonical JSON, with one entry per launch key and atomic replacement. Before startup it writes an incomplete entry with a unique launch_id and no duration, unless the previous measured duration is over launcher.long_after_seconds. After a run it records the outcome, whole seconds, status and location. Ctrl-C records interrupted; a negative child returncode, timeout status 124 and shell signal statuses 128 or above use run_outcome. These partial runs restore the previous entry only when its measured duration is over launcher.long_after_seconds and longer than the partial run, and only while this launch owns the placeholder. A killed launcher leaves the prior duration over the threshold or an incomplete entry with no duration. A refused submission or an unstartable command also restores the previous entry. A farm that did not start the command on a host with no spare compute records no-capacity, preserving an earlier measured duration over launcher.long_after_seconds so long_scripts.py still sees it. Stdlib-only and 3.6-safe, because its shebang runs it under the host python3. It is defence in depth for shared compute, not a scheduler: it neither queues, retries nor caps CPU or memory (docs/adr/keel/K-0020-shared-compute-launcher.md). load_launcher_config checks the load threshold range before math.isfinite, so an integer too large for float conversion is a named CONFIG refusal.
 Each duration update holds an exclusive flock across the read and atomic
 replacement, using a persistent lock in `.launch/` named by the resolved record
 path digest. The lock gets the state-path ignore and symlink checks, requires no
@@ -233,25 +233,30 @@ def _path(*parts):
     return ".".join((_BLOCK,) + tuple(parts))
 
 
-def _key(path, name):
+def _key(path, name, loaded=None):
     """*path* with the configured key *name* appended as its loader-shown
     segment, so a key holding an `@` is hidden and the path around it shows."""
-    return "%s.%s" % (path, config_loader.shown(name, bare=True))
+    return "%s.%s" % (path, config_loader.refusal_value(name, loaded, bare=True))
 
 
-def _said(value):
-    """Configured *value* where a refusal names it: a list member by member
-    (config_loader.listed), anything else as config_loader.quoted gives it."""
-    if isinstance(value, list):
-        return config_loader.listed(value)
-    return config_loader.quoted(value)
+def _said(value, loaded=None):
+    """Configured *value* screened by the manifest's credential patterns."""
+    members = value if isinstance(value, list) else [value]
+    parts = []
+    for member in members:
+        said = config_loader.refusal_value(member, loaded)
+        # Keep the launcher's existing repr spelling only after screening the value.
+        parts.append(
+            said if said.startswith("<hidden:") else config_loader.quoted(member)
+        )
+    return "[%s]" % ", ".join(parts) if isinstance(value, list) else parts[0]
 
 
 def _refuse_key(path, problem, fix):
     raise LauncherConfigError("config/project.json %s %s" % (path, problem), fix)
 
 
-def _object(value, path, required, optional=()):
+def _object(value, path, required, optional=(), loaded=None):
     if not isinstance(value, dict):
         _refuse_key(path, "is not a JSON object", "write it as one")
     missing = [k for k in required if k not in value]
@@ -266,54 +271,58 @@ def _object(value, path, required, optional=()):
     )
     if unknown:
         _refuse_key(
-            _key(path, unknown[0]),
+            _key(path, unknown[0], loaded=loaded),
             "is not a key the launcher reads",
             "remove it, or correct its spelling",
         )
     return value
 
 
-def _int(value, path, low, high=None):
+def _int(value, path, low, high=None, loaded=None):
     # type(), not isinstance: JSON `true` loads as a bool, which is an int.
     if type(value) is not int or value < low or (high is not None and value > high):
         bound = "%d or more" % low if high is None else "%d to %d" % (low, high)
         _refuse_key(
-            path, "is %s, not a whole number %s" % (_said(value), bound), "correct it"
+            path,
+            "is %s, not a whole number %s" % (_said(value, loaded=loaded), bound),
+            "correct it",
         )
     return value
 
 
-def _text(value, path):
+def _text(value, path, loaded=None):
     if not isinstance(value, str) or not value.strip() or _CONTROL.search(value):
         _refuse_key(
             path,
-            "is %s, not a non-blank one-line string" % _said(value),
+            "is %s, not a non-blank one-line string" % _said(value, loaded=loaded),
             "write it as one line of text",
         )
     return value
 
 
-def _state_path(value, path):
+def _state_path(value, path, loaded=None):
     """A repo-relative POSIX path that stays inside the project: the launcher
     reads or writes there, so it may not climb out."""
-    _text(value, path)
+    _text(value, path, loaded=loaded)
     parts = value.split("/")
     if value.startswith("/") or "\\" in value or ".." in parts or "" in parts:
         _refuse_key(
             path,
-            "is %s, not a repo-relative path inside the project" % _said(value),
+            "is %s, not a repo-relative path inside the project"
+            % _said(value, loaded=loaded),
             "write a relative path with no `..`, such as the shipped default",
         )
     return value
 
 
-def _names(value, path):
+def _names(value, path, loaded=None):
     if not isinstance(value, list) or not all(
         isinstance(v, str) and _ENV_NAME.match(v) for v in value
     ):
         _refuse_key(
             path,
-            "is %s, not a list of environment variable names" % _said(value),
+            "is %s, not a list of environment variable names"
+            % _said(value, loaded=loaded),
             "list names such as OPENAI_API_KEY",
         )
     if len(set(value)) != len(value):
@@ -321,15 +330,17 @@ def _names(value, path):
     return tuple(value)
 
 
-def _size(value, path):
-    _object(value, path, _SIZE_KEYS)
-    return Size(*[_int(value[k], "%s.%s" % (path, k), 1) for k in _SIZE_KEYS])
+def _size(value, path, loaded=None):
+    _object(value, path, _SIZE_KEYS, loaded=loaded)
+    return Size(
+        *[_int(value[k], "%s.%s" % (path, k), 1, loaded=loaded) for k in _SIZE_KEYS]
+    )
 
 
-def _launch_key(value, path):
+def _launch_key(value, path, loaded=None):
     """A map key that script_key can produce: anything else would never match a
     launch, so the entry would be dead config that looks alive."""
-    _text(value, path)
+    _text(value, path, loaded=loaded)
     words = value.split(" ")
     if "" in words or script_key(words, "/") != value:
         _refuse_key(
@@ -340,20 +351,20 @@ def _launch_key(value, path):
     return value
 
 
-def _keyed(value, path, entry):
+def _keyed(value, path, entry, loaded=None):
     if not isinstance(value, dict):
         _refuse_key(path, "is not a JSON object", "write it as one")
     out = {}
     for key in sorted(value):
-        where = _key(path, key)
-        _launch_key(key, where)
-        out[key] = entry(value[key], where)
+        where = _key(path, key, loaded=loaded)
+        _launch_key(key, where, loaded=loaded)
+        out[key] = entry(value[key], where, loaded=loaded)
     return out
 
 
 def _credential(available):
-    def read(value, path):
-        _object(value, path, ("model_adapter", "names"))
+    def read(value, path, loaded=None):
+        _object(value, path, ("model_adapter", "names"), loaded=loaded)
         adapter = value["model_adapter"]
         if adapter is not None and (
             not isinstance(adapter, str) or adapter not in available
@@ -361,28 +372,30 @@ def _credential(available):
             _refuse_key(
                 path + ".model_adapter",
                 "is %s, which config/project.json models.available does not list"
-                % _said(adapter),
+                % _said(adapter, loaded=loaded),
                 "name a listed model adapter, or null",
             )
-        return Credential(adapter, _names(value["names"], path + ".names"))
+        return Credential(
+            adapter, _names(value["names"], path + ".names", loaded=loaded)
+        )
 
     return read
 
 
-def render(template, values):
+def render(template, values, loaded=None):
     """*template* with each `{name}` replaced by str(values[name]), for a name in
     PLACEHOLDERS. Raises LauncherConfigError for any other `{...}`, an
     unmatched brace, or a placeholder *values* has no value for."""
     out, at = [], 0
     for match in _TOKEN.finditer(template):
-        out.append(_literal(template[at : match.start()], template))
+        out.append(_literal(template[at : match.start()], template, loaded=loaded))
         name = match.group(1)
         if name not in PLACEHOLDERS:
             raise LauncherConfigError(
                 "%s holds the placeholder %s, which is not one of {%s}"
                 % (
-                    _said(template),
-                    config_loader.shown(match.group(0), bare=True),
+                    _said(template, loaded=loaded),
+                    config_loader.refusal_value(match.group(0), loaded, bare=True),
                     "}, {".join(PLACEHOLDERS),
                 ),
                 "replace the placeholder with one of {%s}" % "}, {".join(PLACEHOLDERS),
@@ -390,35 +403,38 @@ def render(template, values):
         if name not in values:
             raise LauncherConfigError(
                 "%s holds the placeholder %s, which has no value here"
-                % (_said(template), config_loader.shown(match.group(0), bare=True)),
+                % (
+                    _said(template, loaded=loaded),
+                    config_loader.refusal_value(match.group(0), loaded, bare=True),
+                ),
                 "replace the placeholder with a literal value for this invocation",
             )
         out.append(str(values[name]))
         at = match.end()
-    out.append(_literal(template[at:], template))
+    out.append(_literal(template[at:], template, loaded=loaded))
     return "".join(out)
 
 
-def _literal(text, template):
+def _literal(text, template, loaded=None):
     if "{" in text or "}" in text:
         raise LauncherConfigError(
-            "%s holds an unmatched brace" % _said(template),
+            "%s holds an unmatched brace" % _said(template, loaded=loaded),
             "write a placeholder as {name}, or remove the unmatched brace",
         )
     return text
 
 
-def _templated(value, path):
+def _templated(value, path, loaded=None):
     """Refuse a template that render would refuse, with every placeholder given
     a value, so a bad token is a config error before anything runs."""
     try:
-        render(value, dict.fromkeys(PLACEHOLDERS, 1))
+        render(value, dict.fromkeys(PLACEHOLDERS, 1), loaded=loaded)
     except LauncherConfigError as exc:
         _refuse_key(path, "is not a valid template: %s" % exc, exc.fix)
     return value
 
 
-def _status(value, path):
+def _status(value, path, loaded=None):
     if type(value) is int:
         for member in ExitCode:
             if value == member:
@@ -427,7 +443,7 @@ def _status(value, path):
                     "is %d, which already means ExitCode.%s" % (value, member.name),
                     "choose a status outside ExitCode and the reserved shell statuses",
                 )
-    _int(value, path, _STATUS_MIN, _STATUS_MAX)
+    _int(value, path, _STATUS_MIN, _STATUS_MAX, loaded=loaded)
     if value in _STATUS_TAKEN:
         _refuse_key(
             path,
@@ -438,7 +454,7 @@ def _status(value, path):
     return value
 
 
-def _adapter(name, value, path):
+def _adapter(name, value, path, loaded=None):
     if not isinstance(name, str) or not _ADAPTER_NAME.match(name):
         _refuse_key(path, "is not a plain lower-case adapter name", "rename it")
     if not isinstance(value, dict) or value.get("kind") not in ADAPTER_KINDS:
@@ -446,15 +462,18 @@ def _adapter(name, value, path):
             path + ".kind",
             "is %s, not one of %s"
             % (
-                _said(value.get("kind") if isinstance(value, dict) else value),
+                _said(
+                    value.get("kind") if isinstance(value, dict) else value,
+                    loaded=loaded,
+                ),
                 ADAPTER_KINDS,
             ),
             "use none (no farm) or argv (submit through a command)",
         )
     if value["kind"] == "none":
-        _object(value, path, ("kind",))
+        _object(value, path, ("kind",), loaded=loaded)
         return Adapter(name, "none", (), {}, None, None, ())
-    _object(value, path, _ARGV_KEYS)
+    _object(value, path, _ARGV_KEYS, loaded=loaded)
     submit = value["submit"]
     if not isinstance(submit, list) or not submit:
         _refuse_key(path + ".submit", "is not a non-empty list", "list the argv words")
@@ -462,23 +481,27 @@ def _adapter(name, value, path):
         if not isinstance(word, str) or not word:
             _refuse_key(
                 "%s.submit[%d]" % (path, i),
-                "is %s, not a word" % _said(word),
+                "is %s, not a word" % _said(word, loaded=loaded),
                 "correct it",
             )
-        _templated(word, "%s.submit[%d]" % (path, i))
+        _templated(word, "%s.submit[%d]" % (path, i), loaded=loaded)
     env = value["env"]
     if not isinstance(env, dict):
         _refuse_key(path + ".env", "is not a JSON object", "write it as one")
     for var in sorted(env):
         if not _ENV_NAME.match(var) or not isinstance(env[var], str):
             _refuse_key(
-                _key(path + ".env", var),
+                _key(path + ".env", var, loaded=loaded),
                 "is not a variable name with a string value",
                 "correct it",
             )
-        _templated(env[var], _key(path + ".env", var))
-    absent = _status(value["not_allocated_status"], path + ".not_allocated_status")
-    refused = _status(value["farm_error_status"], path + ".farm_error_status")
+        _templated(env[var], _key(path + ".env", var, loaded=loaded), loaded=loaded)
+    absent = _status(
+        value["not_allocated_status"], path + ".not_allocated_status", loaded=loaded
+    )
+    refused = _status(
+        value["farm_error_status"], path + ".farm_error_status", loaded=loaded
+    )
     if absent == refused:
         _refuse_key(
             path + ".farm_error_status",
@@ -492,7 +515,7 @@ def _adapter(name, value, path):
         dict(env),
         absent,
         refused,
-        _names(value["inside_env"], path + ".inside_env"),
+        _names(value["inside_env"], path + ".inside_env", loaded=loaded),
     )
 
 
@@ -500,14 +523,17 @@ def load_launcher_config(manifest):
     """LauncherConfig from config/project.json's parsed *manifest*. Raises
     LauncherConfigError naming the key path and the fix for an absent block, a
     missing, unknown or mistyped key, or a value outside its range."""
+    loaded = manifest
     if not isinstance(manifest, dict) or _BLOCK not in manifest:
         raise LauncherConfigError(
             "config/project.json has no `launcher` block",
             "add it (config/project.json.jinja holds the shipped default)",
         )
-    block = _object(manifest[_BLOCK], _BLOCK, _TOP_KEYS)
-    limited = _object(block["limited"], _path("limited"), ("niceness",))
-    spare_block = _object(block["spare"], _path("spare"), ("max_load_per_cpu",))
+    block = _object(manifest[_BLOCK], _BLOCK, _TOP_KEYS, loaded=loaded)
+    limited = _object(block["limited"], _path("limited"), ("niceness",), loaded=loaded)
+    spare_block = _object(
+        block["spare"], _path("spare"), ("max_load_per_cpu",), loaded=loaded
+    )
     threshold = spare_block["max_load_per_cpu"]
     if (
         not isinstance(threshold, (int, float))
@@ -518,11 +544,14 @@ def load_launcher_config(manifest):
         _refuse_key(
             _path("spare", "max_load_per_cpu"),
             "is %s, not a number above 0 and at most %d"
-            % (_said(threshold), _LOAD_PER_CPU_MAX),
+            % (_said(threshold, loaded=loaded), _LOAD_PER_CPU_MAX),
             "set the load per cpu below which this host counts as spare, such as 0.25",
         )
     farm = _object(
-        block["farm"], _path("farm"), ("adapter", "wait_seconds", "adapters")
+        block["farm"],
+        _path("farm"),
+        ("adapter", "wait_seconds", "adapters"),
+        loaded=loaded,
     )
     raw_adapters = farm["adapters"]
     if not isinstance(raw_adapters, dict) or not raw_adapters:
@@ -532,40 +561,64 @@ def load_launcher_config(manifest):
             "keep at least the none adapter",
         )
     adapters = {
-        name: _adapter(name, raw_adapters[name], _key(_path("farm", "adapters"), name))
+        name: _adapter(
+            name,
+            raw_adapters[name],
+            _key(_path("farm", "adapters"), name, loaded=loaded),
+            loaded=loaded,
+        )
         for name in sorted(raw_adapters)
     }
     if not isinstance(farm["adapter"], str) or farm["adapter"] not in adapters:
         _refuse_key(
             _path("farm", "adapter"),
             "is %s, which launcher.farm.adapters does not define"
-            % _said(farm["adapter"]),
-            "name one of %s" % config_loader.joined(sorted(adapters)),
+            % _said(farm["adapter"], loaded=loaded),
+            "name one of %s"
+            % ", ".join(
+                config_loader.refusal_value(name, manifest, bare=True)
+                for name in sorted(adapters)
+            ),
         )
     models = manifest.get("models")
     available = (models or {}).get("available") if isinstance(models, dict) else None
     return LauncherConfig(
-        own_hosts_file=_state_path(block["own_hosts_file"], _path("own_hosts_file")),
-        durations_file=_state_path(block["durations_file"], _path("durations_file")),
-        long_after_seconds=_int(
-            block["long_after_seconds"], _path("long_after_seconds"), 1
+        own_hosts_file=_state_path(
+            block["own_hosts_file"], _path("own_hosts_file"), loaded=loaded
         ),
-        long_scripts=_keyed(block["long_scripts"], _path("long_scripts"), _size),
-        default_size=_size(block["default_size"], _path("default_size")),
-        local_only=_keyed(block["local_only"], _path("local_only"), _text),
+        durations_file=_state_path(
+            block["durations_file"], _path("durations_file"), loaded=loaded
+        ),
+        long_after_seconds=_int(
+            block["long_after_seconds"], _path("long_after_seconds"), 1, loaded=loaded
+        ),
+        long_scripts=_keyed(
+            block["long_scripts"], _path("long_scripts"), _size, loaded=loaded
+        ),
+        default_size=_size(block["default_size"], _path("default_size"), loaded=loaded),
+        local_only=_keyed(
+            block["local_only"], _path("local_only"), _text, loaded=loaded
+        ),
         credentials=_keyed(
             block["credentials"],
             _path("credentials"),
             _credential(
                 set(available) if isinstance(available, (dict, list)) else set()
             ),
+            loaded=loaded,
         ),
         niceness=_int(
-            limited["niceness"], _path("limited", "niceness"), _NICE_MIN, _NICE_MAX
+            limited["niceness"],
+            _path("limited", "niceness"),
+            _NICE_MIN,
+            _NICE_MAX,
+            loaded=loaded,
         ),
         max_load_per_cpu=float(threshold),
         farm_adapter=farm["adapter"],
-        wait_seconds=_int(farm["wait_seconds"], _path("farm", "wait_seconds"), 1),
+        wait_seconds=_int(
+            farm["wait_seconds"], _path("farm", "wait_seconds"), 1, loaded=loaded
+        ),
         adapters=adapters,
     )
 
@@ -1053,7 +1106,7 @@ def _duration_lock(root: str, path: str) -> str:
     return os.path.join(root, _STATE_DIR, "durations-" + digest + ".lock")
 
 
-def _unsafe_state(root, cfg):
+def _unsafe_state(root, cfg, loaded=None):
     """(what is wrong, what to do) for a state path that is linked, listed or
     unknowable, else None; main refuses with it."""
     lock = _duration_lock(root, os.path.join(root, cfg.durations_file))
@@ -1063,7 +1116,9 @@ def _unsafe_state(root, cfg):
         return (
             "config/project.json launcher reaches %s through a symlink, so a read "
             "or a write there could land outside the project"
-            % config_loader.joined(linked),
+            % ", ".join(
+                config_loader.refusal_value(path, loaded, bare=True) for path in linked
+            ),
             "replace the symlink with a real file or directory inside the project",
         )
     try:
@@ -1072,16 +1127,27 @@ def _unsafe_state(root, cfg):
         # With no repository nothing can commit the file, so nothing to refuse.
         listed = []
     except git_tree.GitFailedError as exc:
+        # Screen the configured paths alone: git's own words are the reason the
+        # reader needs, and they can be longer than a screened value may be.
+        said = str(exc)
+        # The longest first, so a path inside another is not cut short.
+        for path in sorted(state, key=len, reverse=True):
+            screened = config_loader.refusal_value(path, loaded, bare=True)
+            if screened != path:
+                said = said.replace(path, screened)
         return (
             "git could not say whether the launcher's state files are ignored, "
             "and a failure is not an answer (%s)"
-            % config_loader.shown(str(exc), bare=True),
+            % config_loader.shown(said, bare=True),
             "repair the repository git reads here and run it again",
         )
     if listed:
         return (
             "git would list %s, so a host pattern or a run record could be "
-            "committed" % config_loader.joined(listed),
+            "committed"
+            % ", ".join(
+                config_loader.refusal_value(path, loaded, bare=True) for path in listed
+            ),
             "keep config/project.json launcher.own_hosts_file and "
             "launcher.durations_file under paths .gitignore ignores",
         )
@@ -1210,7 +1276,7 @@ def _attempt(argv, how, niceness, on_start, hooks):
     return done.returncode, _seconds(start, clock()), None
 
 
-def _stopped(problem, key, submitting, adapter):
+def _stopped(problem, key, submitting, adapter, loaded=None):
     """The report for an attempt that did not run to an exit status."""
     kind, detail = problem
     on = json.dumps(key)
@@ -1223,7 +1289,13 @@ def _stopped(problem, key, submitting, adapter):
         return _refuse(
             "the command's environment would hold the credential %s, which "
             "config/project.json launcher.credentials does not name for %s"
-            % (config_loader.joined(detail), on),
+            % (
+                ", ".join(
+                    config_loader.refusal_value(name, loaded, bare=True)
+                    for name in detail
+                ),
+                on,
+            ),
             "name it under launcher.credentials for that launch key, or stop "
             "child_env copying it",
         )
@@ -1287,7 +1359,8 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
             "pass --root a checkout directory that exists, then rerun",
         )
     try:
-        cfg = load_launcher_config(config_loader.read(root, _MANIFEST))
+        loaded = config_loader.read(root, _MANIFEST)
+        cfg = load_launcher_config(loaded)
     except LauncherConfigError as exc:
         return report(
             ExitCode.CONFIG,
@@ -1311,7 +1384,7 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
             "repair config/project.json, resolving any hunk, then rerun",
         )
     try:
-        unsafe = _unsafe_state(root, cfg)
+        unsafe = _unsafe_state(root, cfg, loaded)
     except child_env.ChildEnvError as exc:
         return report(
             ExitCode.CONFIG,
@@ -1437,11 +1510,11 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
             cfg,
             _record("interrupted", seconds, int(ExitCode.INTERRUPTED), where),
         )
-        return _stopped(("interrupted", recorded), key, submitting, farm.name)
+        return _stopped(("interrupted", recorded), key, submitting, farm.name, loaded)
     if problem is not None:
         if problem[0] == "absent":
             _restore(path, key, replaced, lock_path)
-        return _stopped(problem, key, submitting, farm.name)
+        return _stopped(problem, key, submitting, farm.name, loaded)
     outcome, status = run_outcome(returncode)
     # timeout(1) uses 124; shells encode signal deaths as 128 + signal. Their
     # elapsed times only bound the run's full duration from below.

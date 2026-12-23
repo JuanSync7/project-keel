@@ -328,7 +328,38 @@ def test_bound_refusal_hides_values_when_redaction_policy_is_unusable(pattern):
 
 
 @pytest.mark.parametrize(
-    "wrapper", ["token:%s,", "(%s)", '"%s"', "key=%s", "^%s$", "&%s#", "%%%s"]
+    "wrapper",
+    [
+        "token:%s,",
+        "(%s)",
+        '"%s"',
+        "key=%s",
+        "^%s$",
+        "&%s#",
+        "%%%s",
+        "the token is %s.",
+        "%s.",
+        "...%s",
+        "%s.json",
+        "%s/",
+        "/x/%s",
+        "key/%s",
+        "a\\%s",
+        "https://mirror.invalid/%s/file",
+        ".../%s.json/..",
+        "key=%s.json",
+        "key=/x/%s.json",
+        "%s..json",
+        "a\\%s.json",
+        "%s/leaf.json",
+        "%s\\leaf.json",
+        "config.%s",
+        "%s.tar.gz",
+        "v1.%s.json",
+        "%s.json.bak",
+        "/x/%s.tar.gz",
+        "%s=tail",
+    ],
 )
 @pytest.mark.parametrize("token", ["aB3" * 12, "aB3" * 12 + "=="])
 def test_refusal_hides_punctuation_wrapped_opaque_tokens(wrapper, token):
@@ -339,12 +370,25 @@ def test_refusal_hides_punctuation_wrapped_opaque_tokens(wrapper, token):
     )
 
 
+@pytest.mark.parametrize("wrapper", ["%s.tar.gz", "v1.%s", "/x/%s.a.b", "k=%s"])
+def test_refusal_hides_a_token_that_holds_dots(wrapper):
+    loaded = {
+        "child_env": {"credential_value_patterns": {"test": r"^SYNTH\.[0-9]+\.[A-Z]+$"}}
+    }
+    said = config_loader.refusal_value(wrapper % "SYNTH.123456.ABC", loaded)
+    assert "123456" not in said
+
+
 @pytest.mark.parametrize(
     "value",
     [
-        "/opt/toolchain-AB12cd34EF56gh78IJ90kl12MN34op/bin",
+        "/opt/toolchain-release-2026/bin",
         "https://mirror.invalid/packages/latest?mode=full",
         "An ordinary sentence (with punctuation), key=value.",
+        "package.module_name",
+        "1234567890123456789012345678901234567890",
+        "version=123.456",
+        "a/b/c.module",
     ],
 )
 def test_refusal_keeps_ordinary_paths_urls_and_prose(value):

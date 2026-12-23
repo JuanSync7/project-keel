@@ -442,7 +442,7 @@ def test_render_substitutes_only_the_closed_placeholder_set():
     assert launch.render("--", values) == "--"
     for bad in ("{cpu}", "{0}", "{cpus.__class__}", "{}", "{cpus", "cpus}"):
         with pytest.raises(launch.LauncherConfigError) as refused:
-            launch.render(bad, values)
+            launch.render(bad, values, loaded={})
         assert bad.strip("{}") in str(refused.value) or "brace" in str(refused.value), (
             refused.value
         )
@@ -568,6 +568,122 @@ def test_load_launcher_config_refuses_each_malformed_key(name, edit, where):
     with pytest.raises(launch.LauncherConfigError) as refused:
         launch.load_launcher_config(manifest)
     assert where in str(refused.value), (name, str(refused.value))
+
+
+@pytest.mark.parametrize(
+    "edit,where",
+    [
+        (_set(("limited", "niceness"), "SYNTH-123456"), "limited.niceness"),
+        (_set(("local_only",), {"make eval": ["SYNTH-123456"]}), "local_only"),
+        (_set(("durations_file",), "/x/SYNTH-123456.json"), "durations_file"),
+        (
+            _set(
+                ("credentials",),
+                {"make eval": {"model_adapter": None, "names": ["SYNTH-123456"]}},
+            ),
+            "credentials",
+        ),
+        (_set(("spare", "max_load_per_cpu"), "SYNTH-123456"), "max_load_per_cpu"),
+        (_set(("farm", "adapter"), "SYNTH-123456"), "farm.adapter"),
+        (_set(("farm", "adapters", "none", "kind"), "SYNTH-123456"), "kind"),
+        (
+            _set(
+                ("credentials",),
+                {"make eval": {"model_adapter": "SYNTH-123456", "names": []}},
+            ),
+            "model_adapter",
+        ),
+        (_set(("SYNTH-123456",), None), "launcher"),
+        (_slurm("submit", ["{SYNTH-123456}"]), "submit"),
+        (_slurm("submit", ["SYNTH-123456{"]), "submit"),
+        (_slurm("submit", [["SYNTH-123456"]]), "submit"),
+    ],
+)
+def test_launcher_refusals_screen_configured_values(edit, where):
+    manifest = _manifest()
+    manifest["child_env"]["credential_value_patterns"] = {"test": "^SYNTH-[0-9]+$"}
+    edit(manifest["launcher"])
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    message = str(refused.value)
+    assert where in message
+    assert "SYNTH-123456" not in message
+    assert "hidden" in message
+
+
+@pytest.mark.parametrize(
+    "edit,shown",
+    [
+        (_set(("limited", "niceness"), "harmless"), "harmless"),
+        (_set(("farm", "adapter"), "harmless"), "harmless"),
+        (_set(("farm", "adapters", "none", "kind"), "harmless"), "harmless"),
+        (_set(("local_only",), {"make eval": ["harmless"]}), "harmless"),
+        (
+            _set(
+                ("credentials",),
+                {"make eval": {"model_adapter": "harmless", "names": []}},
+            ),
+            "harmless",
+        ),
+        (_set(("harmless",), None), "harmless"),
+        (_slurm("submit", ["{harmless}"]), "harmless"),
+    ],
+)
+def test_launcher_refusals_show_a_value_no_pattern_matches(edit, shown):
+    """A refusal that lost the loaded patterns would hide every value."""
+    manifest = _manifest()
+    edit(manifest["launcher"])
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    assert shown in str(refused.value)
+    assert "hidden" not in str(refused.value)
+
+
+def test_a_git_failure_keeps_gits_words_and_screens_the_state_path(monkeypatch):
+    token = "aB3" * 12
+
+    class Cfg:
+        durations_file = ".launch/%s.json" % token
+        own_hosts_file = "config/own-hosts.local.json"
+
+    def is_ignored(_root, path):
+        raise launch.git_tree.GitFailedError(
+            128, "fatal: %s: %s the end" % (path, "a long reason " * 20)
+        )
+
+    monkeypatch.setattr(launch.git_tree, "through_symlink", lambda _root, _p: [])
+    monkeypatch.setattr(launch.git_tree, "is_ignored", is_ignored)
+    said = launch._unsafe_state(str(_ROOT), Cfg(), loaded=_manifest())[0]
+    assert token not in said
+    assert "the end" in said
+
+
+def test_a_git_failure_screens_a_state_path_inside_another(monkeypatch):
+    outer, inner = "aB3" * 12, "xY7" * 12
+
+    class Cfg:
+        durations_file = ".launch/" + outer
+        own_hosts_file = ".launch/%s/%s" % (outer, inner)
+
+    def is_ignored(_root, _path):
+        raise launch.git_tree.GitFailedError(128, "fatal: " + Cfg.own_hosts_file)
+
+    monkeypatch.setattr(launch.git_tree, "through_symlink", lambda _root, _p: [])
+    monkeypatch.setattr(launch.git_tree, "is_ignored", is_ignored)
+    said = launch._unsafe_state(str(_ROOT), Cfg(), loaded=_manifest())[0]
+    assert outer not in said and inner not in said
+
+
+def test_launcher_nested_wrong_type_refusal_stays_bounded():
+    value: object = "leaf"
+    for _ in range(1200):
+        value = [value]
+    manifest = _manifest()
+    manifest["launcher"]["limited"]["niceness"] = value
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    assert "limited.niceness" in str(refused.value)
+    assert "hidden" in str(refused.value)
 
 
 @pytest.mark.parametrize(
@@ -912,7 +1028,7 @@ def test_duration_lock_gets_the_state_path_checks(
         lambda _root, paths: [p for p in paths if p == lock and fault == "linked"],
     )
     monkeypatch.setattr(launch.git_tree, "is_ignored", lambda _root, path: path != lock)
-    problem = launch._unsafe_state(str(_ROOT), cfg)
+    problem = launch._unsafe_state(str(_ROOT), cfg, loaded={})
     assert problem is not None
     assert lock in problem[0]
 

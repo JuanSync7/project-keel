@@ -1,0 +1,1 @@
+- Config refusals hide a credential that sits beside a dot or a slash, or inside a path segment, not only one that stands alone. The launcher and the model adapter's key-name refusal screen the values they show the same way.

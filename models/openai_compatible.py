@@ -23,7 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import suppress
-from typing import IO, Any, Callable, List, Optional, Tuple
+from typing import IO, Any, Callable, Dict, List, Optional, Tuple
 
 from scripts import config_loader
 from scripts.child_env import canonical_host_entry, load_policy
@@ -165,7 +165,12 @@ def _checked_host(
     )
 
 
-def _checked_key_env(adapter: str, api_key_env: str, declared: Tuple[str, ...]) -> str:
+def _checked_key_env(
+    adapter: str,
+    api_key_env: str,
+    declared: Tuple[str, ...],
+    loaded: Optional[Dict[str, Any]] = None,
+) -> str:
     """*api_key_env*, or ValueError when *declared* (config/project.json
     `models.credential_env.<adapter>`) does not list it."""
     if api_key_env not in declared:
@@ -174,10 +179,14 @@ def _checked_key_env(adapter: str, api_key_env: str, declared: Tuple[str, ...]) 
             "this adapter sends that variable's value to base_url, so add the "
             "name there to allow it"
             % (
-                config_loader.quoted(api_key_env),
+                config_loader.refusal_value(api_key_env, loaded),
                 _MANIFEST_KEY,
                 adapter,
-                config_loader.joined(declared) or "none",
+                ", ".join(
+                    config_loader.refusal_value(name, loaded, bare=True)
+                    for name in declared
+                )
+                or "none",
             )
         )
     return api_key_env
@@ -524,7 +533,17 @@ class OpenAICompatible(ModelBackend):
         )
         self.model = model
         self.api_key_env = _checked_key_env(
-            self.name, api_key_env, policy.credentials.get(self.name, ())
+            self.name,
+            api_key_env,
+            policy.credentials.get(self.name, ()),
+            {
+                "child_env": {
+                    "credential_value_patterns": {
+                        label: pattern.pattern  # type: ignore[attr-defined]
+                        for label, pattern in policy.value_patterns
+                    }
+                }
+            },
         )
         # None: the configured limit, so no call waits on a socket unbounded.
         self.timeout = timeout_seconds(self.name) if timeout is None else timeout

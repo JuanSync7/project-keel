@@ -2903,10 +2903,11 @@ _DIAGNOSTIC_MAX_CHARS = 256
 
 
 def refusal_value(
-    value: object, loaded: Mapping[str, Any], *, bare: bool = False
+    value: object, loaded: Optional[Mapping[str, Any]], *, bare: bool = False
 ) -> str:
     """Show short configured text only when neither it nor its tokens match the
     loaded credential patterns; hide long text or an unusable redaction policy.
+    A caller without the loaded policy passes None and omits the value.
     With *bare*, preserve a safe key-path segment without JSON quotes."""
     if _holds_at(value):
         return _HIDDEN_AT
@@ -2915,6 +2916,8 @@ def refusal_value(
     if text == _HIDDEN_DEPTH:
         return _HIDDEN_DEPTH
     if len(text) > _DIAGNOSTIC_MAX_CHARS:
+        return hidden
+    if loaded is None:
         return hidden
     patterns, _ = _lookup(loaded, ("child_env", "credential_value_patterns"))
     if patterns is not NONE:
@@ -2933,16 +2936,32 @@ def refusal_value(
             elif isinstance(item, dict):
                 stack.extend(item)
                 stack.extend(item.values())
-        candidates = []
+        candidates = set()
         for string in strings:
-            candidates.append(string)
-            # Keep path and URL punctuation, token characters and padding intact.
-            # Assignment suffixes also expose tokens after a key without losing `=`.
+            candidates.add(string)
+            # Keep padding intact while screening sentence and path boundaries.
+            # The 256-character cap also bounds the overlapping assignment suffixes.
             for part in re.split(r"[^\w.~+/\\=-]+", string):
-                candidates.append(part)
-                candidates.extend(
-                    part[index + 1 :] for index, char in enumerate(part) if char == "="
-                )
+                parts = [part]
+                for index, char in enumerate(part):
+                    if char != "=":
+                        continue
+                    # One cut per run of equals signs, on each side of the run.
+                    if part[index - 1 : index] != "=":
+                        parts.append(part[:index])
+                    if part[index + 1 : index + 2] != "=":
+                        parts.append(part[index + 1 :])
+                for candidate in parts:
+                    candidates.add(candidate)
+                    candidates.add(candidate.strip("./\\"))
+                    for segment in candidate.replace("\\", "/").split("/"):
+                        pieces = segment.strip(".").split(".")
+                        candidates.update(pieces)
+                        # A token may hold dots itself (a JSON Web Token), so
+                        # try what each dot leaves before it and after it.
+                        for cut in range(len(pieces)):
+                            candidates.add(".".join(pieces[cut:]))
+                            candidates.add(".".join(pieces[: cut + 1]))
         usable = True
         for pattern in patterns.values():
             if not isinstance(pattern, str):

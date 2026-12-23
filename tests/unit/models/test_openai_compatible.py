@@ -15,6 +15,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
 from models import get_model  # noqa: E402
+from models.openai_compatible import _checked_key_env  # noqa: E402
 from scripts.child_env import load_policy  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -907,3 +908,15 @@ def test_a_reason_that_is_no_short_token_is_named_by_its_type(monkeypatch, reaso
         backend.run("q")
     expected = "completion refused: finish_reason=<%s, not a short token>"
     assert str(caught.value) == expected % type(reason).__name__
+
+
+def test_a_token_given_as_a_key_name_is_not_echoed():
+    """A credential pasted where its variable's name belongs is refused by
+    length, while an ordinary wrong name still shows."""
+    patterns = {"child_env": {"credential_value_patterns": {"t": "^SYNTH-[0-9]+$"}}}
+    with pytest.raises(ValueError) as refused:
+        _checked_key_env("example", "SYNTH-123456", (), patterns)
+    assert "SYNTH-123456" not in str(refused.value)
+    assert "<hidden: length 12>" in str(refused.value)
+    with pytest.raises(ValueError, match="OTHER_KEY"):
+        _checked_key_env("example", "OTHER_KEY", (), patterns)

@@ -230,13 +230,14 @@ def test_launch_hides_a_state_path_and_a_credential_name_holding_an_at(
 
     # Both paths reported as linked: the refusal names each configured path.
     monkeypatch.setattr(launch.git_tree, "through_symlink", lambda _root, paths: paths)
-    found = launch._unsafe_state(str(_ROOT), Cfg())
+    found = launch._unsafe_state(str(_ROOT), Cfg(), loaded={})
     _hides(found[0], "config/own-hosts.local.json")
     launch._stopped(
         ("credential", ["LC_" + _AT, "OTHER_NAME"]),
         ["make"],
         submitting=False,
         adapter=None,
+        loaded={},
     )
     _hides(capsys.readouterr().err, "OTHER_NAME")
 
@@ -254,7 +255,7 @@ def test_launch_hides_a_state_path_git_lists_or_names_in_its_error(monkeypatch, 
 
     monkeypatch.setattr(launch.git_tree, "through_symlink", lambda _root, _p: [])
     monkeypatch.setattr(launch.git_tree, "is_ignored", is_ignored)
-    found = launch._unsafe_state(str(_ROOT), Cfg())
+    found = launch._unsafe_state(str(_ROOT), Cfg(), loaded={})
     neighbour = "config/own-hosts.local.json" if fault == "listed" else "a failure"
     _hides(found[0], neighbour)
 
@@ -751,7 +752,7 @@ def test_run_date_hides_a_value_holding_an_at():
     "key_env, declared, neighbours",
     [
         (_AT, ("KEY_A",), ("KEY_A",)),
-        ("KEY_Z", ("KEY_A", _AT), ("'KEY_Z'", "KEY_A, ")),
+        ("KEY_Z", ("KEY_A", _AT), ('"KEY_Z"', "KEY_A, ")),
     ],
     ids=["undeclared-name", "declared-member"],
 )
@@ -759,7 +760,7 @@ def test_openai_compatible_hides_a_credential_name_holding_an_at(
     key_env, declared, neighbours
 ):
     with pytest.raises(ValueError) as refused:
-        openai_compatible._checked_key_env("openai-compatible", key_env, declared)
+        openai_compatible._checked_key_env("openai-compatible", key_env, declared, {})
     _hides_raised(refused.value, *neighbours)
 
 
