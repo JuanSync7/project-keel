@@ -2568,6 +2568,7 @@ from 0001 whatever that cutoff holds. Accepted legacy ADRs retain their text.
 Folder README skeletons are rendered from the kind row, including its
 `defence_record` flag, and compared byte for byte. The defence-record gate
 owns record validation; check_S alone judges `What ships here`.
+A skeleton is matched as whole lines of text: one hidden inside an HTML block passes.
 The gate reads `README.md.jinja` as Markdown and evaluates no Jinja, so a required
 heading inside a conditional block counts as present. Any other `.md.jinja` file is
 not judged. Only a shipped kind's own home folders need a skeleton: a folder that

@@ -1605,8 +1605,10 @@ def test_a_positional_extra_is_followed_like_the_keyword():
     findings = cs.spawn_flow_findings(source, "scripts/x.py")
     assert len(findings) == 1
     assert "scripts/x.py:5:" in findings[0]
-    other = source.replace("(None, p)", "(p)").replace("(None, p)", "(None, None, p)")
-    assert cs.spawn_flow_findings(other, "scripts/x.py") == []
+    for position in ("(p)", "(None, None, p)"):
+        other = source.replace("(None, p)", position)
+        assert other != source
+        assert cs.spawn_flow_findings(other, "scripts/x.py") == [], position
     starred = source.replace("(None, p)", "(*p, p)")
     assert cs.spawn_flow_findings(starred, "scripts/x.py") == []
 
@@ -1618,6 +1620,14 @@ def test_a_keyword_never_binds_a_positional_only_parameter():
     assert cs.spawn_flow_findings(_ENV_AS + body + call, "scripts/x.py") == []
     call = "f(os.environ)\n"
     assert len(cs.spawn_flow_findings(_ENV_AS + body + call, "scripts/x.py")) == 1
+
+
+def test_a_path_holding_the_message_separator_keeps_its_name_and_order():
+    source = "import subprocess\nsp = subprocess\nsp.run([])\n"
+    path = "scripts/a: `b.py"
+    findings = cs.spawn_flow_findings(source, path)
+    assert len(findings) == 1
+    assert findings[0].startswith(path + ":3: X-FLOW — ")
 
 
 def test_a_colon_in_the_path_keeps_the_findings_in_line_order():

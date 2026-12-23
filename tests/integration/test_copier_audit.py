@@ -860,6 +860,9 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     trees, and the `reference_fragments` block whose empty set list
     scripts/assemble_fragments.py reads, carried so a generated project's
     config loader stays silent.
+    The `agent_surface`, `defence_record`, `document_kinds`,
+    `pattern_allowlist` and `status_transitions` blocks the document, agent and
+    pattern gates read, and the `transports.rest` port, arrive as well.
     `make_targets.pattern_rule_exempt` arrives as an empty mapping because
     the old manifest predates the pattern-rule declaration.
     `structure.project_checks` does not: the template never ships it, because a
@@ -892,6 +895,11 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     ]
     assert {f["key"] for f in arrived} == {
         "accountability",
+        "status_transitions",
+        "pattern_allowlist",
+        "document_kinds",
+        "defence_record",
+        "agent_surface",
         "adr",
         "agents",
         "audit",
@@ -959,6 +967,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "traceability",
         "transports.extras",
         "transports.grpc",
+        "transports.rest",
         "transports.serve",
         "venv",
         "work_naming",
@@ -1088,7 +1097,11 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     `traceability.statuses`, `traceability.ears_modal` and
     `traceability.ears_patterns`, the requirement field vocabularies the
     trace command reads, and the `e2e.apps` key of the `e2e` block, `{}` for
-    no declared app, arrive too. The audit reports exactly those keys and the
+    no declared app, arrive too. The `agent_surface`, `defence_record`, `document_kinds`,
+    `pattern_allowlist` and `status_transitions` blocks the document, agent and
+    pattern gates read, and the `transports.rest` port, arrive as well,
+    with `adr.template_contract_from` and `evals.spend_basis` inside blocks the old
+    project has. The audit reports exactly those keys and the
     newer `make_targets.pattern_rule_exempt` declaration as arrivals and the
     list as changed, owes no X error, and a real update leaves the run date
     block as the template ships it with its variable on the allowlist."""
@@ -1121,6 +1134,12 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     assert phrases, "an arrival check over zero phrases proves nothing"
     assert arrived == {"doc_drift.forbidden_phrases." + p for p in phrases} | {
         "accountability",
+        "adr.template_contract_from",
+        "status_transitions",
+        "pattern_allowlist",
+        "document_kinds",
+        "defence_record",
+        "agent_surface",
         "agents",
         "audit",
         "audit_project",
@@ -1132,6 +1151,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "dependency_audit",
         "doc_drift.check_name_guide",
         "e2e.apps",
+        "evals.spend_basis",
         "evidence.run_date",
         "expiring_tier",
         "import_layers",
@@ -1178,6 +1198,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "traceability.ears_patterns",
         "transports.extras",
         "transports.grpc",
+        "transports.rest",
         "transports.serve",
         "venv",
     }, manifest
@@ -1305,9 +1326,9 @@ def test_the_shipped_audit_target_points_back_at_the_template(generated):
         )
         assert r.returncode == 2, r.stdout + r.stderr
         assert "make -C" in r.stderr and "_src_path" in r.stderr, r.stderr
-        assert r.stderr.rstrip().endswith("DEST=%s" % os.path.abspath(str(dest))), (
-            r.stderr
-        )
+        # make adds its own "Error 2" line after the stub's one line.
+        stub = r.stderr.splitlines()[0]
+        assert stub.endswith("DEST=%s" % os.path.abspath(str(dest))), r.stderr
     manifest = json.loads((project / "config" / "project.json").read_text())
     assert "audit-project" in manifest["make_targets"]["effect_proof_skip"]
     own = subprocess.run(

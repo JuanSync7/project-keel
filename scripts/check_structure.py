@@ -10651,7 +10651,8 @@ def _spawn_flow_module(mod, relpath):
     proxy.__dict__ = dict(mod.__dict__)
     proxy.dotted = aliases.origin
     found = [
-        m.replace(": `", ": X-FLOW — `", 1)
+        # The path may hold the same characters, so only the text after it changes.
+        relpath + m[len(relpath) :].replace(": `", ": X-FLOW — `", 1)
         for m in _spawn_module_findings(proxy, relpath, resolved, references=False)
     ]
     functions, parameters, defaults, homes = {}, {}, {}, {}

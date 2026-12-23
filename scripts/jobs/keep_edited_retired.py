@@ -67,6 +67,13 @@ _RESTORABLE = (_MODE_FILE, _MODE_EXEC, _MODE_LINK)
 _TEMPLATE_SUFFIX = ".jinja"
 # check_B requires labels on top-level directories that still hold project files.
 _DIRECTORY_LABELS = ("README.md", "AGENTS.md", "CLAUDE.md")
+# The labels name files of the pruned directory, not the root files of the same
+# name, so a conflict in a root file must not stop this job.
+PROJECT_PATHS_NOT_READ = (
+    ("README.md", "a label's basename in a pruned directory, not the root file"),
+    ("AGENTS.md", "a label's basename in a pruned directory, not the root file"),
+    ("CLAUDE.md", "a label's basename in a pruned directory, not the root file"),
+)
 
 
 class GuardError(Exception):

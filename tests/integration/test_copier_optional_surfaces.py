@@ -50,6 +50,55 @@ def test_declined_containers_are_excluded() -> None:
     assert "containers" in excluded, "declined containers still ship"
 
 
+# The first release already asked these, so every project that can update holds
+# an answer to them and copier never judges their lines without one.
+_ASKED_SINCE_FIRST_RELEASE = {
+    "project_name",
+    "showcase",
+    "frontend_stack",
+    "backend_python",
+    "transports",
+    "profiles",
+}
+
+
+def _dropped_without_an_answer(entries: list[str]) -> list[str]:
+    """Each path an exclude line drops only because one answer is missing."""
+    engine = jinja_sandbox.SandboxedEnvironment(keep_trailing_newline=True)
+    answers = _answers(["containers"])
+    later = [
+        name
+        for name, question in _config().items()
+        if not name.startswith("_")
+        and isinstance(question, dict)
+        and name not in _ASKED_SINCE_FIRST_RELEASE
+    ]
+    assert "optional_surfaces" in later
+    out = []
+    for entry in entries:
+        kept = engine.from_string(entry).render(**answers)
+        for name in later:
+            older = {k: v for k, v in answers.items() if k != name}
+            path = engine.from_string(entry).render(**older)
+            if path and path != kept:
+                out.append("%s without %s" % (path, name))
+    return out
+
+
+def test_a_project_older_than_a_question_keeps_what_the_default_keeps() -> None:
+    """copier renders the merge base from the OLD version with this version's
+    exclude lines and the answers recorded then, so a line that drops a path when
+    its answer is missing makes every older project's update conflict there."""
+    assert _dropped_without_an_answer(_config()["_exclude"]) == []
+
+
+def test_an_exclude_line_with_no_default_is_named() -> None:
+    entry = "{% if 'containers' not in optional_surfaces %}containers{% endif %}"
+    assert _dropped_without_an_answer([entry]) == [
+        "containers without optional_surfaces"
+    ]
+
+
 def test_question_keeps_existing_output_by_default() -> None:
     question = _config()["optional_surfaces"]
     assert question["type"] == "str"

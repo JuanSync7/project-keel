@@ -185,7 +185,11 @@ _exclude:
   # Containers hold labels only: no target, config block or test depends on them.
   # On update copier deletes old labels before migrations. The prune job restores
   # missing HEAD labels when project files stay, without replacing occupied paths.
-  - "{% if 'containers' not in optional_surfaces %}containers{% endif %}"
+  # Copier also applies these lines when it renders the OLD version as the merge
+  # base, with the answers recorded then. A project that predates the question has
+  # no answer, so the default stands in; without it the base loses containers/
+  # and the update conflicts.
+  - "{% if 'containers' not in (optional_surfaces | default(['containers'])) %}containers{% endif %}"
   # Showcase pruning. The bundled demo is 1,205 of a generated project's 1,433
   # Python lines against a 30-line example_feature, so declining it is the largest
   # single thing this template can do for a user who wants a skeleton rather than a
