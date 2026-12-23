@@ -1057,6 +1057,14 @@ _INVENTORY = {
         "not-source",
         "lists the evals dataset folder, which holds cases",
     ),
+    "tests/integration/test_fast_selection.py": (
+        (
+            ("_run", "(root / 'tests').rglob('*.py')"),
+            ("test_empty_complement_refuses", "(project / 'tests').rglob('*.py')"),
+        ),
+        "not-source",
+        "lists the test modules of a temporary project",
+    ),
     "tests/integration/test_exit_codes_cli.py": (
         (
             (

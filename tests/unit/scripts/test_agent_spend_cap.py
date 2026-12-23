@@ -386,6 +386,10 @@ _DYNAMIC_LOADS = {
         "loads the project's own checks from config/project.json "
         "structure.project_checks, a directory outside scripts/, mcp/ and api/"
     ),
+    "scripts/import_paths.py": (
+        "load_module runs the file its caller names, and the scan reads each "
+        "caller's argument, because load_module is a loader in _BY_FILE"
+    ),
     "scripts/run_app.py": (
         "runs config/project.json layers.app.module, the app under app/, "
         "which is outside scripts/, mcp/ and api/"
@@ -400,14 +404,28 @@ _BY_FILE = {
     "spec_from_file_location": (1, "location"),
     "run_path": (0, "path_name"),
     "SourceFileLoader": (1, "path"),
+    "load_module": (0, "path"),  # scripts/import_paths.py
 }
 _LOADERS = (*_BY_NAME, *_BY_FILE)
 _RUNS_TEXT = ("exec", "eval")
 # The modules the loaders live in: a getattr on one of them may fetch a loader.
-_LOADER_MODULES = ("importlib", "importlib.util", "importlib.machinery", "runpy")
+_LOADER_MODULES = (
+    "importlib",
+    "importlib.util",
+    "importlib.machinery",
+    "runpy",
+    "import_paths",
+    "scripts.import_paths",
+)
 # The only names a file path's anchor may use, so the anchor is the doer's own
 # file and the literal parts after it say where the loaded module is.
-_ANCHOR_NAMES = {"__file__", "os", "path", "Path", "pathlib"}
+_ANCHOR_NAMES = {"__file__", "os", "path", "Path", "pathlib", "str"}
+
+
+def _without(assigned, name):
+    """*assigned* less *name*, so a name bound to itself ends the walk while a
+    second reading of the same path still finds every other name."""
+    return {key: value for key, value in assigned.items() if key != name}
 
 
 def _literal(node, assigned):
@@ -418,7 +436,7 @@ def _literal(node, assigned):
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.Name) and node.id in assigned:
-        return _literal(assigned.pop(node.id), assigned)
+        return _literal(assigned[node.id], _without(assigned, node.id))
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         left = _literal(node.left, assigned)
         right = _literal(node.right, assigned)
@@ -431,18 +449,32 @@ def _literal(node, assigned):
 
 def _anchored(node, assigned):
     """Whether *node* is a directory derived from the doer's own `__file__`
-    and nothing else, so a path built on it is known up to its literal tail."""
-    if isinstance(node, ast.Name) and node.id in assigned:
-        return _anchored(assigned.pop(node.id), assigned)
-    ids = {part.id for part in ast.walk(node) if isinstance(part, ast.Name)}
-    return "__file__" in ids and ids <= _ANCHOR_NAMES
+    and nothing else, so a path built on it is known up to its literal tail. A
+    literal inside it, other than a step up, is a component the caller of this
+    function would lose, so it refuses the node."""
+    texts = {
+        part.value
+        for part in ast.walk(node)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str)
+    }
+    if texts - {".", ".."}:
+        return False
+    names = {part.id for part in ast.walk(node) if isinstance(part, ast.Name)}
+    own = names - set(assigned)
+    return (
+        ("__file__" in own or bool(names - own))
+        and own <= _ANCHOR_NAMES
+        and all(
+            _anchored(assigned[name], _without(assigned, name)) for name in names - own
+        )
+    )
 
 
 def _path_parts(node, assigned):
     """The literal path components *node* names, or None when the path holds
     a part the scan cannot read; an anchor on `__file__` may open the path."""
     if isinstance(node, ast.Name) and node.id in assigned:
-        return _path_parts(assigned.pop(node.id), assigned)
+        return _path_parts(assigned[node.id], _without(assigned, node.id))
     text = _literal(node, assigned)
     if text is not None:
         return [text]
@@ -453,6 +485,20 @@ def _path_parts(node, assigned):
             return None
         tail = [_literal(arg, assigned) for arg in rest]
         return None if None in tail else (head or []) + tail
+    if isinstance(node, ast.Call) and _called(node) == "str" and len(node.args) == 1:
+        return _path_parts(node.args[0], assigned)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "with_name"
+        and len(node.args) == 1
+    ):
+        # The name it replaces stays in the list, so nothing on the path is lost.
+        name = _literal(node.args[0], assigned)
+        head = _path_parts(node.func.value, assigned)
+        if name is None or (head is None and not _anchored(node.func.value, assigned)):
+            return None
+        return (head or []) + [name]
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
         right = _literal(node.right, assigned)
         head = _path_parts(node.left, assigned)
@@ -474,6 +520,9 @@ def _called(node, aliases=None):
     func = node.func
     if isinstance(func, ast.Attribute):
         return func.attr
+    # runpy.run_path returns a module's names in a dict: _imports["load_module"](...)
+    if isinstance(func, ast.Subscript) and isinstance(func.slice, ast.Constant):
+        return func.slice.value
     if not isinstance(func, ast.Name):
         return None
     return (aliases or {}).get(func.id, func.id)
@@ -537,7 +586,7 @@ def _loader_aliases(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0:
             for alias in node.names:
                 full = "%s.%s" % (node.module, alias.name)
-                if node.module in _LOADER_MODULES and alias.name in _LOADERS:
+                if alias.name in _LOADERS:  # from any module: one may re-export it
                     aliases[alias.asname or alias.name] = alias.name
                 elif full in _LOADER_MODULES:
                     modules.add(alias.asname or alias.name)
@@ -554,11 +603,61 @@ def _names_a_loader(node, aliases):
     return isinstance(node, ast.Name) and (node.id in aliases or node.id in _LOADERS)
 
 
+def _unread_namespaces(tree, aliases):
+    """A _DYNAMIC for each use of the dict a runpy call returns that is not a
+    read of one key spelled as a literal: the key may be a loader's name. A
+    loader's name read by a literal key and not called at once is one too."""
+    parents = {
+        id(child): node
+        for node in ast.walk(tree)
+        for child in ast.iter_child_nodes(node)
+    }
+    runs = {
+        id(node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and _called(node, aliases) in ("run_path", "run_module")
+    }
+    held = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and id(node.value) in runs
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    for node in ast.walk(tree):
+        parent = parents.get(id(node))
+        if id(node) in runs:
+            if isinstance(parent, ast.Expr) or (
+                isinstance(parent, ast.Assign)
+                and all(isinstance(target, ast.Name) for target in parent.targets)
+            ):
+                continue
+        elif not (
+            isinstance(node, ast.Name)
+            and node.id in held
+            and isinstance(node.ctx, ast.Load)
+        ):
+            continue
+        key = parent.slice if isinstance(parent, ast.Subscript) else None
+        if not isinstance(key, ast.Constant) or parent.value is not node:
+            yield _DYNAMIC
+            continue
+        user = parents.get(id(parent))
+        called = isinstance(user, ast.Call) and user.func is parent
+        if key.value in _LOADERS and not called:
+            yield _DYNAMIC
+
+
 def _escaped_loaders(tree, aliases, modules):
     """A _DYNAMIC for each loader the scan cannot follow to its call: one
-    named other than as the callee of a call (assigned, passed as a value), and
+    imported under another name (a module may import that name from here, where
+    nothing says it is a loader), one named other than as the callee of a call
+    (assigned, passed as a value), and
     one fetched by getattr from a loader's module by a loader's name or by a
     name the scan cannot read."""
+    if any(name != loader for name, loader in aliases.items()):
+        yield _DYNAMIC
     callees = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     for node in ast.walk(tree):
         if id(node) in callees or not isinstance(getattr(node, "ctx", None), ast.Load):
@@ -598,6 +697,7 @@ def _imported_names(path):
     }
     aliases, modules = _loader_aliases(tree)
     yield from _escaped_loaders(tree, aliases, modules)
+    yield from _unread_namespaces(tree, aliases)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -651,9 +751,84 @@ def _imports_an_agent_package(path, reaching, root=None):
 # Each shape a doer can reach models through, as the files that build it: the
 # doer is the last file, and the scan must count it as reaching.
 _REACH_SHAPES = {
+    "a loader another module exports under a new name": {
+        "scripts/bridge.py": "from scripts.import_paths import load_module as load\n",
+        "scripts/probe_helper.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "from pathlib import Path\nfrom scripts.bridge import load\n"
+            "load(str(Path(__file__).with_name('probe_helper.py')), 'x')\n"
+        ),
+    },
     "a sibling under scripts/jobs/": {
         "scripts/jobs/probe_helper.py": "import models\n",
         "scripts/jobs/probe_doer.py": "import probe_helper\n",
+    },
+    "a file loaded by a helper fetched from the run module's names": {
+        "scripts/probe_helper.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\nfrom pathlib import Path\n"
+            "_names = runpy.run_path(str(Path(__file__).with_name('quiet.py')))\n"
+            "_names['load_module'](str(Path(__file__).with_name('probe_helper.py')))\n"
+        ),
+    },
+    "the shared file loader under another name": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "from scripts.import_paths import load_module as load\n"
+            "load('models/probe.py', '_probe')\n"
+        ),
+    },
+    "a package directory inside a resolved path": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "from pathlib import Path\n"
+            "ROOT = Path(__file__).resolve().parents[1]\n"
+            "runpy.run_path(str((ROOT / 'models').resolve() / 'probe.py'))\n"
+        ),
+    },
+    "a loader read from a run module by a variable key": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "ns = runpy.run_path('scripts/import_paths.py')\n"
+            "key = 'load_module'\n"
+            "ns[key]('models/probe.py', '_probe')\n"
+        ),
+    },
+    "a loader read from a module run by name": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "ns = runpy.run_module('scripts.import_paths')\n"
+            "key = 'load_module'\n"
+            "ns[key]('models/probe.py', '_probe')\n"
+        ),
+    },
+    "the shared file loader re-exported and renamed": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_loads.py": "from scripts.import_paths import load_module\n",
+        "scripts/probe_doer.py": (
+            "from scripts.probe_loads import load_module as load\n"
+            "load('models/probe.py', '_probe')\n"
+        ),
+    },
+    "a loader kept from a run module and called later": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "ns = runpy.run_path('scripts/import_paths.py')\n"
+            "load = ns['load_module']\n"
+            "load('models/probe.py', '_probe')\n"
+        ),
+    },
+    "a loader fetched with get from a run module": {
+        "models/probe.py": "import models\n",
+        "scripts/probe_doer.py": (
+            "import runpy\n"
+            "ns = runpy.run_path('scripts/import_paths.py')\n"
+            "ns.get('load_module')('models/probe.py', '_probe')\n"
+        ),
     },
     "a helper's helper": {
         "scripts/probe_low.py": "from models import get_model\n",
@@ -783,6 +958,12 @@ def test_a_doer_reaching_models_through_any_import_chain_is_seen(tmp_path, shape
 # whole in literals, so the scan names the helper instead of counting the load
 # as one it cannot read.
 _QUIET_SHAPES = {
+    "a file loaded by a helper fetched from the run module's names": (
+        "import runpy\nfrom pathlib import Path\n"
+        "_ROOT = str(Path(__file__).resolve().parents[1])\n"
+        "_names = runpy.run_path(str(Path(_ROOT) / 'scripts' / 'probe_helper.py'))\n"
+        "_names['load_module'](str(Path(__file__).with_name('probe_helper.py')), 'x')\n"
+    ),
     "a plain import": "import probe_helper\n",
     "a name joined from two literals": (
         "import importlib\nimportlib.import_module('scripts.' + 'probe_helper')\n"

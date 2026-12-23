@@ -23,6 +23,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 from exit_codes import ExitCode  # noqa: E402
 from scripts import config_loader, resource_limits  # noqa: E402
 
+import script_copy  # noqa: E402
 from backend.shared import IdentityUnreadable  # noqa: E402
 from backend.util import JSON_MAX_DEPTH  # noqa: E402
 
@@ -46,10 +47,7 @@ def _run_symlinked_entry(serve, tmp_path, monkeypatch, capsys, reload):
     real_api.mkdir(parents=True)
     for name in ("serve.py", "app.py", "schemas.py"):
         shutil.copyfile(_SERVE.parent / name, real_api / name)
-    (real_root / "scripts").mkdir()
-    shutil.copyfile(
-        _ROOT / "scripts/import_paths.py", real_root / "scripts/import_paths.py"
-    )
+    script_copy.copy_with_imports(real_root, _ROOT, ["scripts/import_paths.py"])
     (real_root / "config").mkdir()
     (real_root / "config/project.json").write_text("[]", encoding="utf-8")
 

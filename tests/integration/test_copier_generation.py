@@ -512,6 +512,15 @@ def test_generated_project_syncs_pinned_playbooks_and_passes_check_all(
     assert (dest / block["lock"]).is_file()
     for name, data in _FILES.items():
         assert (dest / block["copies_dir"] / "alpha" / name).read_bytes() == data
+    # playbooks/README.md hands this step to the project: it lists what the first
+    # sync wrote, and check_S refuses a member the roster leaves out.
+    roster = dest / block["copies_dir"] / "README.md"
+    header = "| Member | Purpose | Not for |\n|--------|---------|---------|\n"
+    text = roster.read_text(encoding="utf-8")
+    assert text.count(header) == 1, text
+    rows = "| `alpha/` | The copied playbook | An edit by hand |\n"
+    rows += "| `playbooks.lock.json` | The digest of each copy | An edit by hand |\n"
+    roster.write_text(text.replace(header, header + rows), encoding="utf-8")
     for target in ("check-playbook-copies", "check-all"):
         checked = _make_in(dest, target)
         assert checked.returncode == 0, checked.stdout + checked.stderr
@@ -3835,8 +3844,8 @@ def test_a_generated_projects_children_never_receive_a_credentialed_proxy(
 
     With a proxy URL carrying a password in HTTPS_PROXY, the project's freshness
     judge (which starts git through build_child_env) refuses by name and prints
-    the password nowhere. Its structure gate stays green, because a gate cannot
-    see the environment its doers run under. Once the project's own config opts
+    the password nowhere. Its structure gate starts git too, so it refuses the
+    tracked Ruff sources it could not list, as one error naming the variable. Once the project's own config opts
     HTTPS_PROXY in with a reason, the judge behaves as without a proxy and the
     helper hands a child the value; a stale opt-in reds the gate."""
     dest = tmp_path / "proj"
@@ -3905,12 +3914,18 @@ def test_a_generated_projects_children_never_receive_a_credentialed_proxy(
         capture_output=True,
         text=True,
     )
-    assert r.returncode == 0, "the gate cannot see values:\n" + r.stdout + r.stderr
     out = r.stdout + r.stderr
-    for check, label in (("check_H", "tests.cache_dir"), ("check_M", "Ruff")):
+    assert r.returncode == 1, "the gate judged sources it could not list:\n" + out
+    assert [line for line in r.stdout.splitlines() if line.startswith("ERROR")] == [
+        line for line in out.splitlines() if "check_M:" in line
+    ], out
+    for level, check, label in (
+        ("WARN", "check_H", "tests.cache_dir"),
+        ("ERROR", "check_M", "Ruff"),
+    ):
         lines = [line for line in out.splitlines() if check + ":" in line]
         assert len(lines) == 1, out
-        assert lines[0].startswith("WARN"), lines
+        assert lines[0].startswith(level), lines
         assert label in lines[0] and "unverified" in lines[0], lines
         assert "HTTPS_PROXY" in lines[0], lines
     assert "secret@" not in out, "the gate printed the proxy's credential"
@@ -3920,8 +3935,15 @@ def test_a_generated_projects_children_never_receive_a_credentialed_proxy(
         "HTTPS_PROXY": "the site proxy authenticates every request"
     }
     manifest.write_text(json.dumps(edited, indent=2) + "\n", encoding="utf-8")
-    r = _structure_gate(dest)
-    assert r.returncode == 0, "a reasoned opt-in reds the gate:\n" + r.stdout
+    for environ in (env, proxied):
+        r = subprocess.run(
+            [sys.executable, "scripts/check_structure.py"],
+            cwd=str(dest),
+            env=environ,
+            capture_output=True,
+            text=True,
+        )
+        assert r.returncode == 0, "a reasoned opt-in reds the gate:\n" + r.stdout
     opted = judged(proxied)
     assert (opted.returncode, opted.stdout) == (plain.returncode, plain.stdout), (
         opted.stdout + opted.stderr
@@ -4195,14 +4217,26 @@ _RESOLVE_PROJECT_ROWS = (
     "import json, sys; sys.path.insert(0, 'scripts'); import config_loader as c; "
     "rows = [k for k in c.KEYS if k.file == c.CONFIG_FILE]; "
     "got = c.resolve(c.read('.'), rows, c.CONFIG_FILE); "
-    "print(json.dumps({'resolved': len(got), "
-    "'defaulted': [k.path for k in rows if not k.required]}))"
+    "need = [k.path for k in rows if k.required]; "
+    "print(json.dumps({'resolved': len(got), 'defaulted': [k.path for k in rows "
+    "if not k.required and k.path not in [p[:len(k.path)] for p in need]]}))"
+)
+# The optional rows left out above, each a parent of a required key, resolved
+# alone over a config that holds none of them.
+_RESOLVE_HOLDER_ROWS = (
+    "import json, sys; sys.path.insert(0, 'scripts'); import config_loader as c; "
+    "every = [k for k in c.KEYS if k.file == c.CONFIG_FILE]; "
+    "need = [k.path for k in every if k.required]; "
+    "rows = [k for k in every if not k.required "
+    "and k.path in [p[:len(k.path)] for p in need]]; "
+    "c.resolve({}, rows, c.CONFIG_FILE); "
+    "print(json.dumps([k.path for k in rows]))"
 )
 
 
-def _resolve_project_rows(project):
+def _resolve_project_rows(project, code=_RESOLVE_PROJECT_ROWS):
     return subprocess.run(
-        [sys.executable, "-c", _RESOLVE_PROJECT_ROWS],
+        [sys.executable, "-c", code],
         cwd=str(project),
         env=build_child_env(root=str(project)),
         capture_output=True,
@@ -4217,7 +4251,8 @@ def test_a_default_project_prints_no_default_lines(tmp_path, generate):
     `[using default]` and no `[not set]` line. Deleting each key that has a
     default writes exactly one `[using default]` line per deleted key, sorted,
     naming the project's config file, so the silence above is not a loader that
-    never writes."""
+    never writes. A key that holds a required one stays, because the loader
+    refuses a project without it; its own line is checked by resolving it alone."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
     ran = _resolve_project_rows(dest)
@@ -4230,7 +4265,9 @@ def test_a_default_project_prints_no_default_lines(tmp_path, generate):
 
     manifest_path = dest / "config" / "project.json"
     manifest = json.loads(manifest_path.read_text("utf-8"))
-    for path in defaulted:
+    # Longest path first: a row may sit under another row's key, and deleting the
+    # outer key first would leave nothing to delete the inner one from.
+    for path in sorted(defaulted, key=len, reverse=True):
         parent = manifest
         for part in path[:-1]:
             parent = parent[part]
@@ -4244,6 +4281,14 @@ def test_a_default_project_prints_no_default_lines(tmp_path, generate):
     ], lines
     for line in lines:
         assert line.endswith(" in config/project.json)"), line
+
+    ran = _resolve_project_rows(dest, _RESOLVE_HOLDER_ROWS)
+    assert ran.returncode == 0, ran.stderr[-4000:]
+    holders = sorted(tuple(path) for path in json.loads(ran.stdout))
+    assert holders, "no optional row holds a required key -- zero items"
+    assert [line.split(" = ", 1)[0] for line in ran.stderr.splitlines()] == [
+        "[using default] " + ".".join(path) for path in holders
+    ], ran.stderr
 
 
 _READS_GATE = "tests/integration/test_config_reads_gate.py"

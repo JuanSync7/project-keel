@@ -460,6 +460,21 @@ _COPY_EXEMPTIONS = {
         "str(_CASES / ('case_%s.py' % case))",
     ): "Fault-injection test cases are copied verbatim; the harness imports use the helper.",
     (
+        "integration/test_transport_imports_gate.py",
+        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
+        "_ROOT / name",
+    ): "The scratch app reads the real src and scripts through links; the documented wiring under test names modules the copied files do not import.",
+    (
+        "integration/test_transport_imports_gate.py",
+        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
+        "_ROOT / 'api/rest_fastapi/schemas.py'",
+    ): "The path-loaded app reads its schemas beside itself; everything it imports comes through the src and scripts links.",
+    (
+        "integration/test_transport_imports_gate.py",
+        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
+        "_ROOT / 'api/rest_fastapi/aad'",
+    ): "The documented wiring imports the adapter package from its place beside the scratch app; the case tests that path, not a copy of it.",
+    (
         "unit/api/test_rest_serve.py",
         "_run_symlinked_entry",
         "_SERVE.parent / name",
