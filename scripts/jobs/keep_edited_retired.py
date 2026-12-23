@@ -68,10 +68,14 @@ _TEMPLATE_SUFFIX = ".jinja"
 # check_B requires labels on top-level directories that still hold project files.
 _DIRECTORY_LABELS = ("README.md", "AGENTS.md", "CLAUDE.md")
 # The labels name files of the pruned directory, not the root files of the same
-# name, so a conflict in a root file must not stop this job.
+# name. A carry onto the root AGENTS.md compares its bytes: one with a conflict
+# hunk differs from the template's and is kept, so it need not stop this job.
 PROJECT_PATHS_NOT_READ = (
     ("README.md", "a label's basename in a pruned directory, not the root file"),
-    ("AGENTS.md", "a label's basename in a pruned directory, not the root file"),
+    (
+        "AGENTS.md",
+        "a label's basename; a --carry onto the root file compares bytes only",
+    ),
     ("CLAUDE.md", "a label's basename in a pruned directory, not the root file"),
 )
 
