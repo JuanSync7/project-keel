@@ -147,6 +147,7 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
             ("status_transitions", "exempt"),
             ("tests", "child_timeout_seconds"),
             ("document_kinds", "extra"),
+            ("document_kinds", "extra_homes"),
         ),
         config_loader.CONFIG_FILE,
         environ={},
@@ -157,6 +158,16 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
     statuses = _STATUSES.union(
         *(row["statuses"] for row in policy[("document_kinds", "extra")].values())
     )
+    # The kinds a project may keep outside the usual governed folders, by the
+    # rule test_document_kinds_gate.py judges homes with.
+    widened = {
+        *policy[("document_kinds", "extra")],
+        *policy[("document_kinds", "extra_homes")],
+    }
+
+    def judged(path: str, meta: dict[str, str] | None) -> bool:
+        return _governed(path, meta) or bool(meta and meta.get("kind") in widened)
+
     result: dict[str, Any] = {
         "skip": None,
         "findings": [],
@@ -247,7 +258,7 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
     for oid, data in _batch_blobs(root, timeout, objects, env):
         meta = _metadata(data)
         if not any(
-            _in_scope(root, path, leave_out) and _governed(path, meta)
+            _in_scope(root, path, leave_out) and judged(path, meta)
             for path in objects[oid]
         ):
             continue
@@ -280,7 +291,7 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
             meta = _metadata((Path(root) / path).read_bytes())
         except OSError:  # noqa: DROP001 -- check_A owns a current document nobody can read
             continue
-        if not meta or not _governed(path, meta) or meta.get("status") not in statuses:
+        if not meta or not judged(path, meta) or meta.get("status") not in statuses:
             continue
         identity = meta.get("id")
         for before, kind, commit in sorted(past.get(identity or "", ())):
@@ -787,3 +798,37 @@ def test_a_project_kind_cannot_reopen_a_retired_document(toy: Any) -> None:
     commit()
     write("open", kind="note")
     assert "deprecated -> open" in "\n".join(status_findings(root)["findings"])
+
+
+@pytest.mark.parametrize(
+    "kinds,kind,after",
+    [
+        (
+            {
+                "extra": {
+                    "note": {"homes": ["notes"], "statuses": ["deprecated", "open"]}
+                }
+            },
+            "note",
+            "open",
+        ),
+        ({"extra_homes": {"design": ["notes"]}}, "design", "draft"),
+    ],
+)
+def test_a_retired_document_in_an_added_folder_stays_retired(
+    toy: Any, kinds: Any, kind: str, after: str
+) -> None:
+    root, git, write, commit = toy
+    config = json.loads((root / "config/project.json").read_text(encoding="utf-8"))
+    config["document_kinds"] = kinds
+    (root / "config/project.json").write_text(json.dumps(config), encoding="utf-8")
+    write("stable")
+    text = "---\nid: n\nkind: %s\nstatus: %s\n---\n# N\n"
+    note = root / "notes/a.md"
+    note.parent.mkdir()
+    note.write_text(text % (kind, "deprecated"), encoding="utf-8")
+    commit()
+    note.write_text(text % (kind, after), encoding="utf-8")
+    assert "notes/a.md (n): deprecated -> %s" % after in "\n".join(
+        status_findings(root)["findings"]
+    )

@@ -407,8 +407,10 @@ def test_an_added_home_outside_the_governed_folders_is_judged(tmp_path: Path) ->
 def test_a_template_expression_is_judged_only_once_rendered(tmp_path: Path) -> None:
     _project(tmp_path)
     _doc(tmp_path, "docs/one.md.jinja", "doc", "{{ 'stable' }}")
-    _doc(tmp_path, "docs/two.md.jinja", "{{ kind }}", "stable")
+    _doc(tmp_path, "README.md.jinja", "{{ kind }}", "stable")
     assert _findings(tmp_path) == []
+    _doc(tmp_path, "README.md", "{{ kind }}", "stable")
+    assert "no registry row" in "\n".join(_findings(tmp_path))
     _doc(tmp_path, "docs/one.md", "doc", "{{ 'stable' }}")
     assert "invalid status" in "\n".join(_findings(tmp_path))
     _doc(tmp_path, "docs/one.md", "doc", "stable")
