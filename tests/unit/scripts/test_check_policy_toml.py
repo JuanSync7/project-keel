@@ -504,7 +504,13 @@ def test_additional_mypy_settings_that_preserve_checks_pass(key, value):
     assert _find(text, overrides={}) == []
 
 
-@pytest.mark.parametrize("name", ["pyproject.toml", "pyproject.toml.jinja"])
+# A generated project has no template twin to judge.
+_SHIPPED = ["pyproject.toml"] + (
+    ["pyproject.toml.jinja"] if (_ROOT / "copier.yml").is_file() else []
+)
+
+
+@pytest.mark.parametrize("name", _SHIPPED)
 def test_shipped_mypy_settings_stay_accepted(name):
     # These siblings share literal mypy policy, so no renderer is needed.
     text = (_ROOT / name).read_text(encoding="utf-8").split("[tool.mypy]", 1)[1]

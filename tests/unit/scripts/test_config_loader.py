@@ -45,7 +45,13 @@ _WHERE = "config/project.json"
 _SENTINEL = "tok-SENTINEL"
 
 
-@pytest.mark.parametrize("name", ["config/project.json", "config/project.json.jinja"])
+# A generated project has no template twin to merge.
+_MANIFESTS = ["config/project.json"] + (
+    ["config/project.json.jinja"] if (_ROOT / "copier.yml").is_file() else []
+)
+
+
+@pytest.mark.parametrize("name", _MANIFESTS)
 def test_project_setting_edit_merges_beside_template_comment(tmp_path, name):
     import subprocess
 
