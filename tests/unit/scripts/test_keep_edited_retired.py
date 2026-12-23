@@ -221,7 +221,9 @@ def test_a_refusal_names_the_finish_command_under_an_update(
     monkeypatch.chdir(tmp_path)
     if case == "failed":
         monkeypatch.setattr(
-            ker, "judge", lambda *a, **k: ([], [], ["could not restore x"])
+            ker,
+            "judge",
+            lambda *a, **k: {"x": ("failed", ["could not restore x"], False)},
         )
     else:
 
@@ -359,7 +361,7 @@ def test_a_deferred_carry_refusal_restores_head_at_the_old_name(
     )
 
     carried, refused, failed = result
-    assert carried == [] and failed == []
+    assert carried == [] and failed == {}
     assert refused[old.name][0] == target.name
     assert old.read_bytes() == b"project\n"
     assert old.stat().st_mode & 0o777 == 0o755
@@ -393,7 +395,7 @@ def test_carry_moves_only_a_file_judged_edited_and_retired(
         str(project),
     )
 
-    assert failures == []
+    assert failures == {}
     if edited:
         assert carried == [("a/AGENT.md", "a/AGENTS.md")] and refused == {}
         assert (project / "a/AGENTS.md").read_text() == "old\n"
@@ -416,7 +418,7 @@ def test_carry_refuses_a_target_that_head_holds(tmp_path, monkeypatch):
         str(project),
     )
 
-    assert carried == [] and failures == []
+    assert carried == [] and failures == {}
     destination, why = refused["a/AGENT.md"]
     assert destination == "a/AGENTS.md"
     assert "already holds" in why
@@ -439,7 +441,7 @@ def test_carry_refuses_a_target_the_template_did_not_write(tmp_path, monkeypatch
         str(project),
     )
 
-    assert carried == [] and failures == []
+    assert carried == [] and failures == {}
     assert refused["a/AGENT.md"] == (
         "a/AGENTS.md",
         "a/AGENTS.md is not what the template",
@@ -502,7 +504,7 @@ def test_carry_refuses_a_directory_reached_through_a_link_and_a_root_behind_one_
         str(door), kept, {"AGENT.md": "AGENTS.md"}, str(door)
     )
 
-    assert failures == []
+    assert failures == {}
     assert carried == [("x/AGENT.md", "x/AGENTS.md")]
     assert refused == {
         "a/AGENT.md": ("a/AGENTS.md", "its directory is reached through a link")
@@ -531,14 +533,17 @@ def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
 
     assert carried == [] and refused == {}
     assert len(failures) == 1
-    assert "disk says no" in failures[0]
-    assert "cannot carry it to a/AGENTS.md" in failures[0]
-    assert "it is at a/AGENT.md" in failures[0] and "by hand" in failures[0]
+    assert "disk says no" in failures["a/AGENT.md"]
+    assert "cannot carry it to a/AGENTS.md" in failures["a/AGENT.md"]
+    assert (
+        "it is at a/AGENT.md" in failures["a/AGENT.md"]
+        and "by hand" in failures["a/AGENT.md"]
+    )
     assert (project / "a/AGENT.md").read_text() == "old\n"
     assert (project / "a/AGENTS.md").read_text() == "new\n"
     monkeypatch.chdir(project)
     monkeypatch.setattr(
-        ker, "judge", lambda *a, **k: ([("a/AGENT.md", "why", True)], [], [])
+        ker, "judge", lambda *a, **k: {"a/AGENT.md": ("kept", "why", True)}
     )
     assert (
         ker.main(
@@ -554,8 +559,83 @@ def test_a_failed_move_leaves_the_file_and_the_report_says_where_it_is(
         == ExitCode.USAGE
     )
     captured = capsys.readouterr()
-    assert "kept a/AGENT.md" in captured.err
-    assert "1 judged, 1 kept, 0 left deleted, 1 failed" in captured.out
+    assert "kept a/AGENT.md" not in captured.err
+    assert "1 judged, 0 kept, 0 left deleted, 1 failed" in captured.out
+
+
+@pytest.mark.parametrize("count", [1, 3])
+@pytest.mark.parametrize("finish", [None, "/opt/py 3/bin/python"])
+def test_summary_counts_a_failed_carry_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    count: int,
+    finish: str | None,
+) -> None:
+    paths = ["dir:%d/AGENT.md" % i for i in range(count)]
+    for rel in paths:
+        path = tmp_path / rel
+        path.parent.mkdir()
+        path.write_bytes(b"project\n")
+        (path.parent / "AGENTS.md").write_bytes(b"template\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        ker, "judge", lambda *a, **k: dict.fromkeys(paths, ("kept", "edited", True))
+    )
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a: False)
+    monkeypatch.setattr(ker, "_not_the_templates", lambda *a, **k: None)
+    replace = os.replace
+
+    def blocked(source: str, destination: str) -> None:
+        if source == str(tmp_path / paths[0]):
+            raise OSError("cannot publish carry")
+        replace(source, destination)
+
+    monkeypatch.setattr(ker.os, "replace", blocked)
+    flags = ["--finish-with", finish] if finish else []
+    status = ker.main(
+        ["--template", ".", "--from", "HEAD", "--carry", "AGENT.md:AGENTS.md", *flags]
+    )
+    captured = capsys.readouterr()
+    assert status == ExitCode.USAGE
+    assert (
+        "%d judged, %d kept, 0 left deleted, 1 failed" % (count, count - 1)
+        in captured.out
+    )
+    assert paths[0] + ": cannot carry it" in captured.err
+    assert (tmp_path / paths[0]).read_bytes() == b"project\n"
+    assert (tmp_path / paths[0]).with_name("AGENTS.md").read_bytes() == b"template\n"
+    for rel in paths[1:]:
+        assert not (tmp_path / rel).exists()
+        assert (tmp_path / rel).with_name("AGENTS.md").read_bytes() == b"project\n"
+    if finish:
+        assert conflict_guard.finish_rerun(finish) in captured.err
+
+
+def test_summary_counts_a_failed_restoration_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(ker, "deleted_paths", lambda *a: ["missing.md"])
+    monkeypatch.setattr(ker, "_resolve", lambda *a: "base")
+    monkeypatch.setattr(
+        ker, "_tree", lambda *a, **k: {"missing.md": ("100644", "blob")}
+    )
+    monkeypatch.setattr(ker, "_blob", lambda *a: b"project\n")
+    monkeypatch.setattr(ker, "_keel_render", lambda *a: (b"template\n", None))
+    monkeypatch.setattr(ker, "_successors", lambda *a: {})
+
+    def blocked(*args: object, **kwargs: object) -> None:
+        raise OSError("cannot restore")
+
+    monkeypatch.setattr(ker, "_restore", blocked)
+    assert ker.main(["--template", ".", "--from", "HEAD"]) == ExitCode.USAGE
+    captured = capsys.readouterr()
+    assert "1 judged, 0 kept, 0 left deleted, 1 failed" in captured.out
+    assert "missing.md: cannot restore" in captured.err
+    assert not (tmp_path / "missing.md").exists()
 
 
 def test_a_failed_carry_exits_2_and_its_next_step_is_the_move_not_a_git_restore(
@@ -563,10 +643,12 @@ def test_a_failed_carry_exits_2_and_its_next_step_is_the_move_not_a_git_restore(
 ):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(
-        ker, "judge", lambda *a, **k: ([("a/AGENT.md", "why", True)], [], [])
+        ker, "judge", lambda *a, **k: {"a/AGENT.md": ("kept", "why", True)}
     )
     monkeypatch.setattr(
-        ker, "carry", lambda *a, **k: ([], {}, ["a/AGENT.md: cannot carry it"])
+        ker,
+        "carry",
+        lambda *a, **k: ([], {}, {"a/AGENT.md": "a/AGENT.md: cannot carry it"}),
     )
 
     status = ker.main(
@@ -600,12 +682,20 @@ def test_a_prune_listing_error_fails_and_names_the_directory(
     monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
     monkeypatch.setattr(ker, "_head_answers", lambda *a: None)
     status = ker.main(["--template", str(tmp_path), "--from", "HEAD", "--prune", "d"])
-    err = capsys.readouterr().err
+    captured = capsys.readouterr()
+    err = captured.err
     assert status != ExitCode.OK, err
     assert ("d/blocked" if nested else "d") + ": cannot list" in err, err
     if nested:
         assert "d: cannot remove the directory" in err, err
         assert "not empty" in err.lower(), err
+    else:
+        # Listing and cleanup fail on the same path, with both errors retained.
+        assert "d: cannot remove the directory" in err, err
+    assert (
+        "0 pruned, 0 kept under --prune, %d failed" % (2 if nested else 1)
+        in captured.out
+    )
     assert (blocked / "keep.txt").read_text() == "unread\n"
 
 
@@ -695,17 +785,20 @@ def test_prune_keeps_top_level_labels_when_a_file_cannot_be_judged(
     def prune():
         return ker.prune(str(tmp_path), "template", "base", ["containers"])
 
-    kept, gone, failed = prune()
-    assert [rel for rel, _ in kept] == ["containers/" + name for name in sorted(labels)]
-    assert all("check_B needs its labels" in reason for _, reason in kept)
-    assert gone == ["containers/.keep"]
-    assert failed and "containers/blocked: cannot" in failed[0]
+    outcomes = prune()
+    assert {rel for rel, v in outcomes.items() if v[0] == "kept"} == {
+        "containers/" + name for name in labels
+    }
+    assert all(
+        "check_B needs its labels" in v[1] for v in outcomes.values() if v[0] == "kept"
+    )
+    assert outcomes["containers/.keep"][0] == "gone"
+    assert outcomes["containers/blocked"][0] == "failed"
+    assert "containers/blocked: cannot" in outcomes["containers/blocked"][1][0]
     for name in labels:
         assert (directory / name).read_bytes() == b"template\n"
-    again_kept, again_gone, again_failed = prune()
-    assert again_kept == kept
-    assert again_gone == []
-    assert again_failed == failed
+    again = prune()
+    assert again == {rel: v for rel, v in outcomes.items() if v[0] != "gone"}
 
 
 def _prune_label_head(tmp_path, monkeypatch, missing=()):
@@ -751,9 +844,9 @@ def test_prune_restores_only_missing_head_labels_with_saved_bytes_and_modes(
         ),
     )
 
-    kept, gone, failed = ker.prune(str(tmp_path), "template", "base", ["containers"])
+    outcomes = ker.prune(str(tmp_path), "template", "base", ["containers"])
 
-    assert gone == [] and failed == []
+    assert all(v[0] == "kept" for v in outcomes.values())
     expected = set(ker._DIRECTORY_LABELS) - set(missing)
     assert {p.name for p in directory.iterdir()} == expected | {"Dockerfile"}
     for name in expected:
@@ -764,17 +857,12 @@ def test_prune_restores_only_missing_head_labels_with_saved_bytes_and_modes(
         else:
             assert path.read_bytes() == data
             assert path.stat().st_mode & 0o777 == (0o755 if mode == "100755" else 0o644)
-        assert any(
-            rel == "containers/" + name
-            and "restored from HEAD" in why
-            and "check_B needs its labels" in why
-            for rel, why in kept
-        )
-    again_kept, again_gone, again_failed = ker.prune(
-        str(tmp_path), "template", "base", ["containers"]
-    )
-    assert again_gone == [] and again_failed == []
-    assert not any("restored from HEAD" in why for _, why in again_kept)
+        outcome, why, _edited = outcomes["containers/" + name]
+        assert outcome == "kept"
+        assert "restored from HEAD" in why and "check_B needs its labels" in why
+    again = ker.prune(str(tmp_path), "template", "base", ["containers"])
+    assert all(v[0] == "kept" for v in again.values())
+    assert not any("restored from HEAD" in v[1] for v in again.values())
     assert {p.name for p in directory.iterdir()} == expected | {"Dockerfile"}
 
 
@@ -802,13 +890,14 @@ def test_prune_restores_labels_beside_an_occupied_label_without_overwriting_it(
         ),
     )
 
-    kept, gone, failed = ker.prune(str(tmp_path), "template", "base", ["containers"])
+    outcomes = ker.prune(str(tmp_path), "template", "base", ["containers"])
 
-    assert gone == [] and failed == []
+    assert all(v[0] == "kept" for v in outcomes.values())
     assert (directory / "AGENTS.md").read_bytes() == b"Container rules\n"
     assert (directory / "CLAUDE.md").is_symlink()
     assert not any(
-        rel == "containers/README.md" and "restored" in why for rel, why in kept
+        rel == "containers/README.md" and "restored" in v[1]
+        for rel, v in outcomes.items()
     )
     if occupied == "link":
         assert os.readlink(path) == "missing"
@@ -821,7 +910,7 @@ def test_prune_restores_labels_beside_an_occupied_label_without_overwriting_it(
 
 @pytest.mark.parametrize("failure", ["unlink", "rmdir", "label"])
 def test_prune_removes_labels_last_and_keeps_them_after_other_removal_fails(
-    tmp_path, monkeypatch, failure
+    tmp_path, monkeypatch, capsys, failure
 ):
     directory, records = _prune_label_head(tmp_path, monkeypatch)
     for rel, (mode, data) in records.items():
@@ -844,19 +933,33 @@ def test_prune_removes_labels_last_and_keeps_them_after_other_removal_fails(
         return remove(path, *args, **kwargs)
 
     monkeypatch.setattr(ker.os, operation, blocked)
-    kept, gone, failed = ker.prune(str(tmp_path), "template", "base", ["containers"])
+    outcomes = ker.prune(str(tmp_path), "template", "base", ["containers"])
 
-    assert (
-        failed
-        and ("containers/CLAUDE.md" if failure == "label" else "containers/sub")
-        in failed[0]
+    failed_path = "containers/CLAUDE.md" if failure == "label" else "containers/sub"
+    failed = {p: v for p, v in outcomes.items() if v[0] == "failed"}
+    assert len(failed) == 1
+    assert failed_path in next(iter(failed.values()))[1][0]
+    assert not any(
+        rel.rsplit("/", 1)[-1] in ker._DIRECTORY_LABELS
+        for rel, v in outcomes.items()
+        if v[0] == "gone"
     )
-    assert not any(rel.rsplit("/", 1)[-1] in ker._DIRECTORY_LABELS for rel in gone)
     for name in ker._DIRECTORY_LABELS:
         assert (directory / name).read_bytes() == records["containers/" + name][1]
-        assert any(
-            rel == "containers/" + name and "removal failed" in why for rel, why in kept
-        )
+        outcome, why, _edited = outcomes["containers/" + name]
+        if failure == "label" and name == "CLAUDE.md":
+            assert outcome == "failed"
+        else:
+            assert outcome == "kept" and "removal failed" in why
+
+    monkeypatch.chdir(tmp_path)
+    assert (
+        ker.main(["--template", "template", "--from", "base", "--prune", "containers"])
+        == ExitCode.USAGE
+    )
+    captured = capsys.readouterr()
+    expected_kept = 2 if failure == "label" else 3
+    assert "0 pruned, %d kept under --prune, 1 failed" % expected_kept in captured.out
 
 
 @pytest.mark.parametrize("error_type", [OSError, ker.GuardError])
@@ -876,7 +979,9 @@ def test_prune_reports_a_failed_label_restoration_and_retries(
     monkeypatch.chdir(tmp_path)
     args = ["--template", "template", "--from", "base", "--prune", "containers"]
     assert ker.main(args) == ExitCode.USAGE
-    err = capsys.readouterr().err
+    captured = capsys.readouterr()
+    err = captured.err
+    assert "0 pruned, 2 kept under --prune, 1 failed" in captured.out
     assert "containers/AGENTS.md: cannot restore label from HEAD" in err
     assert "cannot publish label" in err
     assert "restore each missing directory label from HEAD" in err
@@ -897,9 +1002,10 @@ def test_prune_removes_a_top_level_directory_holding_only_removable_labels(
         mode, data = records["containers/" + name]
         ker._restore(str(tmp_path), "containers/" + name, mode, data)
 
-    kept, gone, failed = ker.prune(str(tmp_path), "template", "base", ["containers"])
+    outcomes = ker.prune(str(tmp_path), "template", "base", ["containers"])
 
-    assert kept == [] and failed == []
-    assert gone == ["containers/" + name for name in sorted(ker._DIRECTORY_LABELS)]
+    assert outcomes == {
+        "containers/" + name: ("gone", "", False) for name in ker._DIRECTORY_LABELS
+    }
     assert not directory.exists()
-    assert ker.prune(str(tmp_path), "template", "base", ["containers"]) == ([], [], [])
+    assert ker.prune(str(tmp_path), "template", "base", ["containers"]) == {}
