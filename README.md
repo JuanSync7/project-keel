@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -144,7 +144,7 @@ In a checkout of keel, the install step takes `.[dev,template]`, as above.
 │   ├── shared/     #   FE<->BE data contract (DTOs/enums/error codes)
 │   └── app/        #   OPTIONAL composition root (single-process apps only)
 ├── tests/          # unit (mirrors src/) + integration/e2e/smoke (by scenario)
-├── test-docs/      # test plans, coverage register, test strategy
+├── test-docs/      # test plans, generated requirement coverage, test strategy
 ├── docs/           # architecture / specs / design / guides / reference / adr
 ├── agents/         # autonomous/LLM agents
 ├── mcp/            # Model Context Protocol servers (tool gateways)

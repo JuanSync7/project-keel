@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-7.
 id: docs-internals-campaigns-cmp-7
 created: 2026-10-22
-updated: 2026-11-24
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -23,7 +23,7 @@ The maintainer approved this campaign on 2026-10-22. It is KEEL-DOC-1, the first
 | CMP-7.S1 | KEEL-DOC-1: a design or spec document can describe itself without meeting its features; nothing records which questions it answers and which it leaves open (DT-1 to DT-7 below) | planned |
 | CMP-7.S2 | KEEL-DOC-1: a document's kind is not bound to the folders it may sit in, and its status is checked against one list every kind shares: check_A reads the flat `KINDS` and `STATUSES` sets in `scripts/check_structure.py`, so a `kind: spec` file under `docs/guides/` passes while `make trace` never reads it (`read_specs` reads only `traceability.specs_root`), and an ADR marked `stable` passes; only an ADR's folder is bound, by check_Y | proposed |
 | CMP-7.S3 | KEEL-DOC-1: the headings of a root README, a new ADR and a folder README that holds a kind are read by no check. check_F reads a tool spec's, and check_S reads `## What ships here` in the 10 READMEs `config/project.json` `rosters.readmes` lists and refuses it in any other; 3 of keel's 27 template ADRs have no `## Alternatives considered`, and of the folder READMEs only `docs/specs/README.md` shows the skeleton of the document it holds | proposed |
-| CMP-7.S4 | KEEL-DOC-1: the freshness judge reads a git that ran and failed as no git, so a corrupt `.git` skips the gate rather than stopping it: `scripts/jobs/review_docs.py` `_git` returns None for any failed call, and does not use `scripts/git_tree.py`, whose `GitFailedError` ADR-K-0019 made the other gates refuse on; and `test-docs/coverage/register.md` is a hand copy of what `make trace` derives, which no test holds to the matrix | proposed |
+| CMP-7.S4 | KEEL-DOC-1: shared read-only git runner, HEAD then discovered-root comparison before ls-files, generated coverage only. Reconciliation on 2026-12-22: git failures already raise, head_commit already proves unborn HEAD through symbolic-ref/show-ref, and collection already omits unborn log; those failures were not reproduced and those contracts are preserved. Review round 1 on 2026-12-23 preserves global excludes and filesystem path bytes, keeps git_argv's missing-git OSError contract, checks standalone modified_paths discovery, and tiers a restored project register through CHECKS as this plan requires. | implemented, not landed |
 
 ### What each CMP-7 slice builds
 
@@ -209,13 +209,14 @@ ran and failed (a corrupt `.git`, a repository git refuses as unsafe), so the
 gate stops with git's status quoted rather than skipping. Exit 128 is git's
 generic failure and is never an answer. Two non-zero exits are expected, and
 each is named at its call (measured). `rev-parse --verify -q HEAD^{commit}`,
-as `git_tree.head_commit` runs it, exits 1 with an unborn HEAD. The runner
-answers that exit by reusing `git_tree.head_commit`, which returns None, rather
-than by a second rule. `config --get-regexp` with no key matched exits 1.
+as `git_tree.head_commit` runs it, exits 1 with an unborn HEAD, and
+`head_commit` returns None; the runner has no rule of its own for it, so
+`collect` asks `head_commit` first. `config --get-regexp` with no key matched exits 1.
 `log -1 --format=%cs -- <file>` over a file never committed, in a repository
 with a commit, exits 0 with empty output. That empty output is the answer
-"no commit". On main the judge runs `log -1` for every file even with an
-unborn HEAD, and reads the 128 as None. S4 makes the judge ask
+"no commit". At the opening pass the judge ran `log -1` with an unborn HEAD.
+At implementation, collection already omitted that call and rejected failed
+reads. S4 preserves both contracts and makes the judge ask
 `git_tree.head_commit` before `ls-files`, and run no `log` when it returns
 None. `log -1` with an unborn HEAD exits 128, the same as a corrupt repository.
 A corrupt `.git` nested inside another repository does not fail (measured).
@@ -227,15 +228,16 @@ On a mismatch the judge raises `GitFailedError` with a message that names
 both directories; git's exit 0 is not quoted as a failure status.
 The judge's call order is `head_commit`, then the top-level comparison, then
 `ls-files`.
-S4 makes that walk return the directory it found.
-`inside_a_repository` keeps its true-or-false answer over it. A project
+S4 makes that walk return the directory it found through
+`repository_directory`. The current `repository_kind` keeps bare-repository
+discovery ahead of that walk; `inside_a_repository` keeps its true-or-false
+answer over `repository_kind`, preserving the bare-repository contract. A project
 generated as a subproject ("Open decisions for CMP-7", item 8) is the layout
 that reaches this case.
-`scripts/jobs/review_docs.py` calls the runner in place of its own `_git`.
+`scripts/jobs/review_docs.py` calls the runner in `git_output` in place of its own subprocess call.
 `test-docs/coverage/register.md` is deleted. With `coverage/` empty,
 `test-docs/README.md` stops naming a coverage register: its frontmatter
-`summary:` (line 9) and its opening line (line 19), which both say "coverage
-register", and the `coverage/` bullet, which calls it "a living register",
+`summary:` and its opening line, which both say "coverage register", and the `coverage/` bullet, which calls it "a living register",
 point at `make trace` and `.evidence/traceability/matrix.json` instead;
 `test-docs/coverage/` has no README of its own. A gate test fails a hand
 register beside the generated matrix (the study's TST-16).
@@ -273,6 +275,29 @@ register beside the generated matrix (the study's TST-16).
 - Depends on: no CMP-7 slice; the open branches named above; and is not
   built beside CMP-7.S3.
 
+The shared API is `read_only_git`, `read_only_argv`,
+`configured_filter_drivers` and `repository_directory`; `GitConfigError`
+and `GIT_READ_ONLY` keep compatibility names in the judge.
+
+Not reproduced as gaps, because the base already did them: corrupt-index and
+config refusal, bare-repository refusal, failed-log refusal, read-only filter
+protection, and collection of an unborn HEAD without `log`.
+
+Each planted fault below turned the named test red in a container, and the test
+passed again on the restored code:
+
+- Catch `GitFailedError` as absence in `collect`: `test_strict_freshness_quotes_a_corrupt_heads_git_status`.
+- Catch it as absence in `git_output`: `test_a_repository_git_cannot_read_is_a_failure_not_an_absent_one`.
+- Accept a log that exits 128: `test_strict_freshness_refuses_a_log_that_exits_128`.
+- Drop the discovered-root comparison: `test_collect_refuses_a_corrupt_nested_repository`.
+- Drop the read-only prefix: `test_freshness_disables_filter_drivers_and_keeps_the_index`.
+- Restore the register: `test_requirement_coverage_has_no_hand_register`.
+
+Global excludes stay in the shared read-only prefix; stdout and filter config
+are decoded with `os.fsdecode`, so a path that is not UTF-8 survives. The
+register gate emits the finding grammar and passes through
+`expiring_tier.apply` under the `hand-coverage-register` row of `CHECKS`.
+
 ### How the candidates were reconciled
 
 The opening pass read each candidate in "KEEL-DOC-1, the candidate slices"
@@ -288,8 +313,8 @@ proposed position the maintainer has not approved, and the state `planned`.
 | Kinds and status lists | as above; a transition check needs git, which check_A does not run (ADR-K-0009) | CMP-7.S2 for membership; transitions queued as KEEL-STATUS-1 |
 | Heading contracts | check_F reads a tool spec's body and check_S a roster README's `## What ships here`; nothing reads another kind's headings; 3 of 27 template ADRs lack `## Alternatives considered` | CMP-7.S3, beside check_S and without the five-W header |
 | Placeholders per kind | only `docs/specs/README.md` shows a skeleton, inside a fenced block | CMP-7.S3, rendered from the contract row |
-| Freshness that fails closed | the gate already reads the gate-run date; it calls `pytest.skip` with no git, which ADR-K-0019 keeps, and also when git ran and failed, which it does not | CMP-7.S4, for a git that ran and failed only |
-| The coverage register | `test-docs/coverage/register.md` is `status: template`, and no test or script reads it | CMP-7.S4 |
+| Freshness that fails closed | the gate reads the gate-run date and skips with no git; at implementation it already rejects failed git reads and proves unborn HEAD; S4 adds the shared runner and discovered-root comparison | CMP-7.S4 |
+| The coverage register | the hand register is deleted; `test_requirement_coverage_has_no_hand_register` refuses its return beside the generated matrix | CMP-7.S4 |
 | Check ids and registry | `config/practices.json` holds 44 practices with `enforced_by`, and check_T refuses an unknown mechanism; no check id namespace and no fault-injection twin field exist | queued as KEEL-CHECKID-1, after CMP-7, at the position the maintainer picks |
 | A genre for `kind: doc` | 26 tracked `kind: doc` files ending `.md`, 27 with the `.jinja` twin of `docs/guides/README.md`; the study calls the same facet `form`, under guides only | queued as KEEL-GENRE-1; the facet's name is open |
 | Changelog heading and commit message | `CHANGELOG.md` has `### Known limitation` and `### Earlier in this release`; no `commit-msg` hook | queued as KEEL-CHLOG-1, after KEEL-FRAG-1, which changes how the changelog is written |
@@ -342,10 +367,10 @@ as if they are taken as recommended; a different ruling rewrites it.
 | CMP-7.S3 | A README that check_S does not list: do check_S and the contract disagree on it? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S3 | A writer copies a folder README's skeleton: can it drift from the check? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S4 | A generated project before its first `git init`: is its first `make verify` red? | What each CMP-7 slice builds | defended | — |
-| CMP-7.S4 | A corrupt `.git`: does the freshness gate read it as no git and skip? | What each CMP-7 slice builds | gap | Change: S4 reads git through `scripts/git_tree.py` and stops on `GitFailedError` |
+| CMP-7.S4 | A corrupt `.git`: does the freshness gate read it as no git and skip? | What each CMP-7 slice builds | defended | `test_strict_freshness_quotes_a_corrupt_heads_git_status` refuses exit 128 |
 | CMP-7.S4 | A corrupt `.git` nested inside another repository: does git answer from the parent, so the judge judges the wrong repository? | What each CMP-7 slice builds, the nested corrupt-`.git` case | defended | — |
-| CMP-7.S4 | Is the judge's git truly read-only: can it take the index lock or run the judged repository's filter? | What each CMP-7 slice builds | gap | Change: S4's runner keeps the read-only prefix, and a case shows no lock file and no filter run |
-| CMP-7.S4 | The same tree on another host or a clean home: does the verdict change? | What each CMP-7 slice builds | gap | Change: S4's cases run under `tests/hermetic_git.py` `git_env`. Cut: no case runs on a second host or interpreter |
+| CMP-7.S4 | Is the judge's git truly read-only: can it take the index lock or run the judged repository's filter? | What each CMP-7 slice builds | defended | `test_freshness_disables_filter_drivers_and_keeps_the_index` checks filter suppression, lock absence and index bytes/mtime |
+| CMP-7.S4 | The same tree on another host or a clean home: does the verdict change? | What each CMP-7 slice builds | gap | Change: S4's cases run under `tests/hermetic_git.py` `git_env`. Cut: no case runs on a second host; direct cases run on Python 3.11 and 3.14 |
 | The campaign | A month later, a check depends on today's date | What each CMP-7 slice builds | defended | — |
 | The campaign | Can a project's own config switch a new check off? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S3 | A project edits keel's `adr.template_contract_from` to exempt more `K-` ADRs: does a check see it? | What each CMP-7 slice builds | gap | Cut: nothing inside a repository stops the edit; it shows as a diff on the next `copier update`, and review holds it, as for `scripts/expiring_tier_data.py` |
@@ -440,4 +465,14 @@ recommendation. Items 1 to 5 block CMP-7.S1.
 9. **The cap.** Recommendation: read "five slices, the opening pass included"
    as four built slices, so CMP-7.S4 is the last; a fifth needs the
    maintainer's word.
+
+### Corrections log
+
+- 2026-12-22: Reconciled CMP-7.S4 with the implementation base. The judge
+  already rejected failed git reads and omitted log for unborn HEAD.
+  `head_commit` already proved an unborn branch before accepting exit 1.
+  `repository_kind` already distinguished bare repositories; the directory
+  walk extraction preserves that contract. The slice row and candidate
+  inventory above describe the remaining shared-runner, discovery-order and
+  hand-register gaps rather than rebuilding those existing defences.
 

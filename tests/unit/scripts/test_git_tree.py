@@ -24,6 +24,112 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+def test_read_only_argv_preserves_the_compatibility_prefix():
+    assert git_tree.read_only_argv("unused", "status", filter_drivers=["probe"]) == [
+        "git",
+        "--no-optional-locks",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "log.showSignature=false",
+        "-c",
+        "filter.probe.clean=",
+        "-c",
+        "filter.probe.smudge=",
+        "-c",
+        "filter.probe.process=",
+        "-c",
+        "filter.probe.required=false",
+        "status",
+    ]
+
+
+def test_read_only_git_honours_global_excludes(repo, tmp_path, monkeypatch):
+    excludes = tmp_path / "global-ignore"
+    excludes.write_text("secret.local\n", encoding="utf-8")
+    config = tmp_path / "global-config"
+    config.write_text('[core]\n\texcludesFile = "%s"\n' % excludes, encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    (repo / "secret.local").write_text("private\n", encoding="utf-8")
+    assert (
+        git_tree.read_only_git(
+            str(repo), "ls-files", "--others", "--exclude-standard", "-z"
+        )
+        == ""
+    )
+
+
+def test_read_only_git_preserves_path_bytes_and_carriage_returns(repo, monkeypatch):
+    raw = b"path-\xff\r\n"
+
+    def run(argv, **kwargs):
+        assert not kwargs.get("universal_newlines"), "git paths must be read as bytes"
+        return subprocess.CompletedProcess(argv, 0, raw, b"")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert git_tree.read_only_git(
+        str(repo), "ls-files", filter_drivers=[]
+    ) == os.fsdecode(raw)
+
+
+def test_filter_discovery_accepts_non_utf8_command_bytes(repo):
+    with (repo / ".git" / "config").open("ab") as config:
+        config.write(b'[filter "probe"]\n\tclean = command-\xff\n')
+    assert git_tree.configured_filter_drivers(str(repo)) == ["probe"]
+
+
+def test_repository_directory_returns_the_nearest_entry(repo):
+    nested = repo / "nested"
+    nested.mkdir()
+    assert git_tree.repository_directory(str(nested)) == str(repo)
+    (nested / ".git").write_text("gitdir: absent\n", encoding="utf-8")
+    assert git_tree.repository_directory(str(nested)) == str(nested)
+
+
+def test_public_read_only_git_returns_empty_log_for_a_new_file(repo):
+    assert "read_only_git" in git_tree.__all__
+    assert (
+        git_tree.read_only_git(
+            str(repo), "log", "-1", "--format=%as", "--", "never-committed.md"
+        )
+        == ""
+    )
+
+
+def test_public_read_only_git_refuses_a_failed_log(repo, monkeypatch):
+    run = subprocess.run
+
+    def failed_log(argv, **kwargs):
+        if "log" in argv:
+            return subprocess.CompletedProcess(argv, 128, "", "unreadable history")
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", failed_log)
+    with pytest.raises(git_tree.GitFailedError, match="git exited 128"):
+        git_tree.read_only_git(str(repo), "log", "-1", "--format=%as")
+
+
+def test_public_read_only_git_accepts_no_filter_keys(repo):
+    assert git_tree.configured_filter_drivers(str(repo)) == []
+    assert git_tree.read_only_git(
+        str(repo), "rev-parse", "--show-toplevel"
+    ).strip() == str(repo)
+
+
+def test_public_read_only_git_distinguishes_absence_from_failure(tmp_path, monkeypatch):
+    for key, value in hermetic_git.git_env(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    assert git_tree.repository_directory(str(tmp_path)) is None
+    with pytest.raises(git_tree.NoRepositoryError):
+        git_tree.read_only_git(str(tmp_path), "ls-files")
+    tools = tmp_path / "no-tools"
+    tools.mkdir()
+    monkeypatch.setenv("PATH", str(tools))
+    with pytest.raises(git_tree.NoGitError):
+        git_tree.read_only_git(str(tmp_path), "ls-files")
+
+
 def _repository_contract_rows(root):
     """The module and roster rows this checkout must judge."""
     rows = [

@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside test-docs/.
 id: test-docs-agent
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -20,5 +20,6 @@ These rules are **local and authoritative** for this directory. They inherit fro
 ## Rules
 
 - Plans describe intent and acceptance criteria; they don't duplicate test code.
-- Keep the coverage register in sync when you add/remove scenarios.
+- Mark requirement coverage in tests; `make trace` derives
+  `.evidence/traceability/matrix.json`. Do not keep a hand coverage register.
 - Organize by test level and feature, not by source file.

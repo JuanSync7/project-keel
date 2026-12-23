@@ -541,7 +541,7 @@ def main(argv=None):
         for target, reason in errors:
             print("restamp_docs: %s: %s" % (target, reason), file=sys.stderr)
         for target, _current, _target_day in rows:
-            print(target)
+            print(review_docs.printable(target))
         if not errors and not rows:
             return ExitCode.OK
         return report(
@@ -585,7 +585,7 @@ def main(argv=None):
                 changed.append(target)
     if args.check or not args.quiet:
         for rel in changed:
-            print(rel)
+            print(review_docs.printable(rel))
     if not failed:
         return ExitCode.OK
     return report(

@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -91,7 +91,7 @@ everything and therefore expect the project interpreter.
 | Exit-code table | `scripts/exit_code_table.py --check` | error | ≥3.10 | The exit-code table in `docs/guides/limits-and-troubleshooting.md` is what `scripts/exit_codes.py` `ExitCode` and the scripts `make verify` runs say: a member with no row, a row with no member and a script row naming other codes each fail it. Reached from `check-all` via `make check-exit-codes`; `make exit-codes` regenerates |
 | Packaged child-environment copy | `scripts/child_env_copy.py --check` | error | ≥3.10 | The copy of the child-environment helper under `packaged_child_env.path` is the six files the writer would write: a file missing, edited, stale against the live helpers or the manifest, or an entry the writer did not write fails it, naming the file. No declared path is a stated pass. Reached from `check-all` via `make check-child-env-copy`; `make child-env-copy` writes it |
 | Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner, and counts apart those on the default owner and those with a real owner (informational; rides `make advise`) |
-| Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. The fix it names is `make restamp-docs` (`scripts/jobs/restamp_docs.py`) |
+| Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. A failed git stops the gate with its status; a repository discovery mismatch stops it naming both directories. The fix it names is `make restamp-docs` (`scripts/jobs/restamp_docs.py`) |
 | Generic-solution advisor | `scripts/check_generic.py` | report | ≥3.10 | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — never fails the build |
 | Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — never fails the build (see [coding-practices](coding-practices.md)) |
 

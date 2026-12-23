@@ -21,7 +21,11 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
+import declare_no_app  # noqa: E402
+import finish_update  # noqa: E402
 import git_tree  # noqa: E402
+import keep_edited_retired  # noqa: E402
+import resolve_stamp_conflicts  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -30,6 +34,84 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 TODAY = "2026-09-02"
+
+
+@pytest.mark.parametrize("name", ["repo-\udcff", "répertoire", "repo\rname"])
+def test_collect_accepts_filesystem_repository_names(repo, name):
+    renamed = repo.with_name(name)
+    repo.rename(renamed)
+    assert review_docs.collect(str(renamed))
+
+
+@pytest.mark.parametrize("name", ["note-\udcff.md", "note\rname.md"])
+def test_collect_and_status_preserve_filesystem_document_names(repo, name):
+    doc = repo / "sub" / "docs" / name
+    doc.write_text("---\nupdated: 2026-01-01\n---\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    records = review_docs.collect(str(repo))
+    assert any(row[0] == "sub/docs/" + name and row[3] for row in records)
+
+
+def test_a_stale_document_whose_name_is_not_utf8_is_named_with_an_escape(repo, capfd):
+    doc = repo / "sub" / "docs" / "note-\udcff.md"
+    doc.write_text("---\nupdated: 2026-01-01\n---\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    code = review_docs.main(["--root", str(repo), "--strict", "--today", TODAY])
+    assert code == ExitCode.FAILED
+    assert r"STALE sub/docs/note-\xff.md: " in capfd.readouterr().out
+
+
+def test_modified_paths_preserves_whitespace_in_a_subdirectory_prefix(repo):
+    sub = repo / " spaced\r "
+    sub.mkdir()
+    doc = sub / "note.md"
+    doc.write_text("changed\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    assert review_docs.modified_paths(str(sub)) == {"note.md"}
+
+
+def test_git_argv_keeps_missing_git_as_an_oserror(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(FileNotFoundError):
+        review_docs.git_argv(str(tmp_path), "status")
+
+
+def test_git_argv_reports_a_git_that_cannot_be_started_as_an_oserror(
+    tmp_path, monkeypatch
+):
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", "git")
+
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(subprocess, "run", refuse)
+    with pytest.raises(OSError):
+        review_docs.git_argv(str(tmp_path), "status")
+
+
+@pytest.mark.parametrize(
+    ("reader", "error"),
+    [
+        (
+            lambda root: finish_update._read_git(root, "status"),
+            finish_update.FinishError,
+        ),
+        (lambda root: keep_edited_retired._git(root, "status"), OSError),
+        (lambda root: declare_no_app._git(root, "status"), OSError),
+        (lambda root: resolve_stamp_conflicts._git(root, ["status"]), OSError),
+    ],
+    ids=[
+        "finish_update",
+        "keep_edited_retired",
+        "declare_no_app",
+        "resolve_stamp_conflicts",
+    ],
+)
+def test_git_argv_callers_keep_their_missing_git_contract(
+    tmp_path, monkeypatch, reader, error
+):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(error):
+        reader(str(tmp_path))
 
 
 def test_review_skips_the_shared_walk_directories_and_wiki(tmp_path):
@@ -814,7 +896,7 @@ def test_collect_leaves_the_git_index_untouched(repo):
 def test_collect_lists_filter_drivers_once_and_keeps_log_overrides(repo, monkeypatch):
     listings = []
     logs = []
-    run = review_docs.subprocess.run
+    run = subprocess.run
 
     def counted_run(argv, **kwargs):
         if "--get-regexp" in argv:
@@ -823,7 +905,7 @@ def test_collect_lists_filter_drivers_once_and_keeps_log_overrides(repo, monkeyp
             logs.append(argv)
         return run(argv, **kwargs)
 
-    monkeypatch.setattr(review_docs.subprocess, "run", counted_run)
+    monkeypatch.setattr(subprocess, "run", counted_run)
     _git(repo, "config", "filter.probe.clean", "unused-filter")
 
     records = review_docs.collect(str(repo / "sub"))
@@ -916,6 +998,7 @@ def test_collect_raises_the_manifests_refusal_for_its_callers_to_report(repo):
 
 def test_modified_paths_is_none_outside_a_repository(tmp_path):
     assert review_docs.modified_paths(str(tmp_path)) is None
+    assert review_docs.modified_paths(str(tmp_path / "absent")) is None
 
 
 def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch):
@@ -932,13 +1015,74 @@ def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch)
     (top / "a.md").write_text(_DOC % ("a", "a"), encoding="utf-8")
     _git(top, "init", "-q")
     _git(top, "add", "-A")
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
     records = review_docs.collect(str(top))
     assert [(r[0], r[2], r[3]) for r in records] == [("a.md", None, True)]
+    assert (
+        review_docs.main(["--root", str(top), "--strict", "--today", "2026-01-01"])
+        == ExitCode.OK
+    )
+    assert not any("log" in argv for argv in calls)
 
 
 def test_collect_is_none_outside_a_repository(tmp_path):
     # Compatibility test, green before and after: no repository stays "absent".
     assert review_docs.collect(str(tmp_path)) is None
+
+
+def test_collect_checks_head_then_repository_top_before_listing(repo, monkeypatch):
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    review_docs.collect(str(repo / "sub"))
+    head = next(i for i, argv in enumerate(calls) if "HEAD^{commit}" in argv)
+    top = next(i for i, argv in enumerate(calls) if "--show-toplevel" in argv)
+    listing = next(i for i, argv in enumerate(calls) if "ls-files" in argv)
+    assert head == 0
+    assert head < top < listing
+
+
+@pytest.mark.parametrize("call", ["collect", "modified_paths"])
+def test_collect_refuses_a_corrupt_nested_repository(repo, monkeypatch, call):
+    nested = repo / "sub"
+    (nested / ".git").mkdir()
+    (nested / ".git" / "HEAD").write_bytes(b"not a git head\n")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(repo.parent))
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        getattr(review_docs, call)(str(nested))
+    assert str(repo) in str(caught.value)
+    assert str(nested) in str(caught.value)
+    assert caught.value.returncode is None
+    assert "exited 0" not in str(caught.value)
+    assert "could not be started" not in str(caught.value)
+
+
+def test_corrupt_head_stops_freshness_on_the_first_git_call(repo, monkeypatch):
+    (repo / ".git" / "HEAD").write_bytes(b"not a git head\n")
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    with pytest.raises(git_tree.GitFailedError, match="git exited 128"):
+        review_docs.collect(str(repo))
+    assert len(calls) == 1
+    assert "HEAD^{commit}" in calls[0]
 
 
 def _break_index(top):
@@ -976,6 +1120,24 @@ def test_a_failed_log_call_is_not_a_document_never_committed(repo, monkeypatch):
     monkeypatch.setattr(review_docs, "git_output", failing_log)
     with pytest.raises(git_tree.GitFailedError):
         review_docs.collect(str(repo))
+
+
+def test_strict_freshness_refuses_a_log_that_exits_128(repo, monkeypatch, capsys):
+    run = subprocess.run
+
+    def failed_log(argv, **kwargs):
+        if "log" in argv:
+            return subprocess.CompletedProcess(argv, 128, "", "unreadable history")
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", failed_log)
+    result = review_docs.main(
+        ["--root", str(repo), "--strict", "--today", "2026-01-01"]
+    )
+    seen = capsys.readouterr()
+    assert result == ExitCode.USAGE
+    assert "git exited 128" in seen.err
+    assert "freshness unverified" not in seen.out
 
 
 def test_strict_on_a_broken_repository_exits_usage_and_does_not_skip(repo, capsys):
@@ -1121,7 +1283,7 @@ def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch, tm
         calls.append(argv)
         return _Proc()
 
-    monkeypatch.setattr(review_docs.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     with pytest.raises(review_docs.GitConfigError) as exc:
         review_docs.git_argv("/nowhere", "status")
     assert "bad config line 7" in str(exc.value)

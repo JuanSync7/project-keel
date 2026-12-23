@@ -444,6 +444,15 @@ def _git(cwd, *argv):
     return proc.stdout
 
 
+@pytest.mark.parametrize("check", [["--check"], []], ids=["check", "write"])
+def test_a_document_whose_name_is_not_utf8_is_listed_with_an_escape(
+    tmp_path, capfd, check
+):
+    (tmp_path / "note-\udcff.md").write_text(_doc("2026-01-01"), encoding="utf-8")
+    restamp_docs.main([*check, "--root", str(tmp_path), "--today", "2026-09-02"])
+    assert r"note-\xff.md" in capfd.readouterr().out.splitlines()
+
+
 def test_check_mode_leaves_the_git_index_untouched(tmp_path, monkeypatch, capsys):
     work = tmp_path / "gitwork"
     work.mkdir()

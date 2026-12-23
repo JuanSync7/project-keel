@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -291,7 +291,7 @@ skips a path `shell.excluded_paths` covers.
 | `tests/integration` | tests | 2+ real components, by scenario | full-stack journeys |
 | `tests/e2e`    | tests | full system, user journeys | unit-level asserts |
 | `tests/smoke`  | tests | "is it alive" post-deploy checks | exhaustive cases |
-| `test-docs`    | test-doc | test plans, coverage register, strategy | the tests themselves |
+| `test-docs`    | test-doc | test plans and strategy; `make trace` derives `.evidence/traceability/matrix.json` | the tests themselves (`tests/`), or a hand coverage register |
 | `docs`         | doc | architecture, specs, design, guides, ADRs | API code |
 | `agents`       | agent | autonomous/LLM agent brains | the MCP/API transport |
 | `mcp`          | mcp | MCP servers exposing tools | business logic (call into `src/`) |

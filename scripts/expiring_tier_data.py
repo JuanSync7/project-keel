@@ -17,6 +17,10 @@ _EXIT = "tests/integration/test_exit_gate.py::"
 _SWALLOW = "tests/integration/test_swallowed_error_gate.py::"
 
 CHECKS = {
+    "hand-coverage-register": (
+        "tests/integration/test_doc_freshness.py::"
+        "test_requirement_coverage_has_no_hand_register"
+    ),
     "config-reads-file": _CONFIG_READS
     + "test_no_code_root_reads_a_config_file_outside_the_loader",
     "config-reads-variable": _CONFIG_READS
