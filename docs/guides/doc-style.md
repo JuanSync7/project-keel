@@ -296,3 +296,40 @@ propose one gated edit per finding, with this guide's rules retrieved from the
 corpus as its context. Each is a tier of the same
 rule: decidable, suspected, judged. None of them replaces the sentence you
 write with the reader in mind.
+
+## Defence records for designs and specifications
+
+`tests/integration/test_defence_record_gate.py` reads every `kind: design` and
+`kind: spec` document under `docs/`. Put one `## Defence record` in a document
+with one subject. A campaign plan uses `### Defence record` under each
+campaign's `##` heading. The reader is `scripts/check_structure.py`:
+`_sections(text, level=2)` keeps existing callers at level two, and
+`_pipe_table` keeps an escaped `\|` inside its cell.
+
+| Feature | Question | Answered in | Verdict | Change or cut |
+|---|---|---|---|---|
+| Feature name or requirement id | A hard question about this feature | Exact heading in this document | defended | — |
+| Another feature | What remains outside the answer? | Exact heading that describes the limit | gap | Cut: name the scope cut and its reason |
+
+Every requirement id read by `scripts/traceability.py` `read_specs` needs a
+Feature row in its own spec. Every Answered in cell names an existing heading
+in the same document. Verdict is exactly `defended` or `gap`. A gap carries
+`Change:` followed by the design change, or `Cut:` followed by the named scope
+cut. Split a partly defended answer into defended and gap rows.
+Zero design or spec documents is red unless `defence_record.no_documents`
+gives a reason in config/project.json. Set the reason to null when a document
+exists; the gate rejects stale reasons.
+The gate reports malformed requirement or criterion syntax as a DT-3 finding
+for that spec through the expiring tier and continues reading other specs.
+Only a document that predates this rule may use `defence_record.exempt` in
+config/project.json, mapping its repo-relative path to a nonempty reason.
+The gate skips DT-2 to DT-6 for that document. It rejects an entry outside
+its design/spec inventory or an entry whose document has a Defence record;
+remove either stale entry. The config loader refuses a blank reason.
+
+Findings have the form `<file>:<line>: <rule> — <fix>` and pass through
+`scripts/expiring_tier.py` under `defence-record`. The template is red on every
+finding. A generated project's recorded findings warn until
+`expiring_tier.expires`; an unrecorded finding is red immediately.
+The gate proves structure. It cannot judge whether a question is a good one
+or whether an answer holds; `make doc-review` and review hold that judgment.

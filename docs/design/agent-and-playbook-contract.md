@@ -105,6 +105,12 @@ Resuming a paused `writes` or `model-call` step requires `execute=True`;
 both executors reject the resume with `RuntimeError` otherwise.
 
 Pass a `Checkpointer` and `run_key` to retain boundary snapshots.
+`FileCheckpointer` persists JSON snapshots for recovery across processes,
+including paused runs, with the reference in-process executor.
+`MemoryCheckpointer` retains snapshots only in the current process.
+`tests/integration/test_runtime_durability.py`
+`test_file_resume_keeps_approval_then_saves_write_on_routing_failure` proves
+file-backed pause, approval and recovery through a fresh checkpointer.
 An explicit `resume` requires an existing snapshot.
 `runtimes/_identity.py` compares its saved identity with the identity supplied
 by the caller before any resumed step.
@@ -285,3 +291,11 @@ of the instructions, nor their continued agreement with a remote source.
   checkpoint-clear and event-callback replay residuals.
 - 2026-12-23: Corrected durability to describe completed-effect save fallback,
   preserved approval context, retryable pauses and the replay risk when both saves fail.
+
+## Defence record
+
+| Feature | Question | Answered in | Verdict | Change or cut |
+|---|---|---|---|---|
+| Effect guard | Can a dry run execute writes or model calls? | Run request and control flow | defended | — |
+| Durability | Can a paused reference run recover from a persisted snapshot? | Pause, resume and durability | defended | — |
+| Effect truth | Does an effect label prove the callable has no other effects? | Run request and control flow | gap | Cut: actual callable effects require review; executors enforce the declared label |

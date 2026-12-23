@@ -1676,6 +1676,24 @@ KEYS = tuple(
                 "record_gate_baseline.py writes it",
             ),
             _row(
+                ("defence_record", "no_documents"),
+                "nonempty_str_or_null",
+                None,
+                "the reason this project has no design or spec documents; "
+                "null when any exist; test_defence_record_gate judges liveness",
+            ),
+            _row(
+                ("defence_record", "exempt"),
+                "object",
+                {},
+                "documents that predate the defence record rule, mapped to reasons; "
+                "test_defence_record_gate refuses stale entries",
+                accepts=(
+                    _any_reasoned_paths,
+                    "repo-relative document paths to nonempty reasons",
+                ),
+            ),
+            _row(
                 ("expiring_tier", "expires"),
                 "nonempty_str",
                 NONE,

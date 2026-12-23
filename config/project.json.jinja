@@ -988,6 +988,10 @@
       "tests/unit/scripts/test_traceability.py": {"reason": "matches setext underline lines in heading fixtures to exclude them from paragraph assertions without rendering Markdown", "sites": 1}
     }
   },
+  "defence_record": {
+    "no_documents": null,
+    "exempt": {}
+  },
   "expiring_tier": {
     "_comment": "The tier for a generated project's own code (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md), read through scripts/config_loader.py by scripts/expiring_tier.py. In the template repository, which holds copier.yml, every finding of a gate test that adopts the tier is red. In a generated project a finding recorded in `baseline` warns until `expires` and is red from that day; a finding with no entry is red at once, and an entry no finding matches is red, so the file only shrinks. `make gate-baseline` (scripts/record_gate_baseline.py) writes `baseline`, and it may add entries only when .copier-answers.yml `_commit` differs from the commit the file records. `expires` is a calendar date, YYYY-MM-DD, no later than scripts/expiring_tier_data.py CEILING, which copier rewrites on every update; an earlier date ends the grace sooner, and a later one is red.",
 

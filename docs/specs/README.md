@@ -9,7 +9,7 @@ owner: TBD
 summary: Requirements, each with an EARS sentence, a status, a rationale and numbered acceptance criteria, written in the grammar `make trace` reads so each one is named by a test or excused as a documented gap in config/project.json `traceability.gaps`.
 id: docs-specs-readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -169,3 +169,20 @@ names a requirement, not that the test proves it; review holds that.
 [`docs/guides/dev-loops.md`](../guides/dev-loops.md) gives the loop, and
 [`docs/guides/limits-and-troubleshooting.md`](../guides/limits-and-troubleshooting.md)
 gives each failure and its fix.
+
+## Defence record
+
+Each spec carries a `## Defence record` table with Feature, Question,
+Answered in, Verdict and Change or cut columns. Feature names each requirement
+id at least once. Answered in names an exact heading in this spec. Verdict is
+`defended` or `gap`; a gap names a `Change:` or `Cut:` and its content.
+`tests/integration/test_defence_record_gate.py` enforces these structural rules
+through the `defence-record` expiring-tier check. A zero-document project needs
+a `defence_record.no_documents` reason in config/project.json; a stale reason
+fails. `docs/guides/doc-style.md` gives the table shape and campaign placement.
+Only a document that predates the rule may be listed in `defence_record.exempt`,
+with its repo-relative path mapped to a nonempty reason in config/project.json.
+The gate skips DT-2 to DT-6 for it and rejects an entry outside the design/spec
+inventory or whose document already has a Defence record. Remove stale entries.
+The check cannot judge a question's quality or whether an answer holds;
+review and `make doc-review` do that.

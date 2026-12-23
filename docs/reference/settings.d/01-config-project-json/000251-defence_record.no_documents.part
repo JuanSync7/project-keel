@@ -1,0 +1,1 @@
+| `defence_record.no_documents` | null or nonempty string | `null` | nonempty reason or null | `tests/integration/test_defence_record_gate.py` | Reason this project has no design or spec documents under `docs/`; zero without a reason fails, and a reason becomes stale when a document exists. | Excusing an existing document: write its record instead. | always |

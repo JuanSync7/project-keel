@@ -12,6 +12,99 @@
   },
   "template": {
     "manifest_differences": {
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-1.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-10.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-11.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-12.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-13.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-14.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-15.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-16.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-17.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-18.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-19.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-2.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-20.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-21.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-22.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-23.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-24.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-25.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-26.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-27.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-28.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-29.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-3.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-30.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-31.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-4.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-5.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-6.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-8.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1campaigns~1cmp-9.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
+      "/defence_record/exempt/docs~1internals~1runs~12026-10-24-autonomous.md": {
+        "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
+      },
       "/pattern_allowlist/allowed/src~1backend~1showcase~1_repo.py": {
         "reason": "The showcase file and its regular-expression allowance ship only when showcase is selected.",
         "matches_when": [
@@ -1231,6 +1324,42 @@
       "tests/live_server.py": {"reason": "matches module:attribute application names before dynamic import, a token grammar beyond argument parsing", "sites": 1},
       "tests/integration/test_aad_conformance.py": {"reason": "matches served agent slug spelling, a lexical constraint beyond JSON decoding", "sites": 1},
       "tests/unit/scripts/test_traceability.py": {"reason": "matches setext underline lines in heading fixtures to exclude them from paragraph assertions without rendering Markdown", "sites": 1}
+    }
+  },
+  "defence_record": {
+    "no_documents": null,
+    "exempt": {
+      "docs/internals/campaigns/cmp-1.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-10.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-11.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-12.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-13.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-14.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-15.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-16.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-17.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-18.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-19.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-2.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-20.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-21.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-22.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-23.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-24.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-25.md": "Campaign plan drafted on 2026-11-18 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-26.md": "Campaign plan drafted on 2026-11-18 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-27.md": "Campaign plan drafted on 2026-11-18 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-28.md": "Campaign plan drafted on 2026-11-22 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-29.md": "Campaign plan drafted on 2026-11-24 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-3.md": "Campaign plan drafted on 2026-10-07 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-30.md": "Campaign plan drafted on 2026-12-03 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-31.md": "Campaign plan drafted before the defence record rule; S1 is built on a branch and S2-S5 remain proposed pending the owner's decision, not approved work.",
+      "docs/internals/campaigns/cmp-4.md": "Campaign plan drafted on 2026-10-07 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-5.md": "Campaign plan drafted on 2026-10-12 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-6.md": "Campaign plan drafted on 2026-10-17 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-8.md": "Campaign plan drafted on 2026-11-03 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/campaigns/cmp-9.md": "Campaign plan drafted on 2026-10-06 before the defence record rule; retained as planning history without retroactively asserting a defence.",
+      "docs/internals/runs/2026-10-24-autonomous.md": "a contemporaneous execution log written before the defence record rule; it records what ran, not prospective design answers"
     }
   },
   "expiring_tier": {

@@ -2481,3 +2481,28 @@ DEST is a keel project when every one of these holds:
 `--json` prints the same report as canonical JSON, so two runs over the same
 DEST on the same day are byte-identical: the scratch git's commit dates and
 `SOURCE_DATE_EPOCH` are midnight UTC of the day the audit calls today.
+
+## Defence record gate
+
+`tests/integration/test_defence_record_gate.py` reads every design and spec
+under `docs/` through `scripts/check_structure.py` and uses
+`scripts/traceability.py` `read_specs` for requirement ids. One record has five
+columns: Feature, Question, Answered in, Verdict, Change or cut. A single
+subject uses `## Defence record`; campaign plans use `### Defence record`
+under each campaign's `##` heading. Every requirement has a Feature row,
+Answered in names a heading in the same document, Verdict is `defended` or
+`gap`, and a gap supplies `Change:` or `Cut:` with content. Escaped pipes stay
+inside cells. Zero documents needs a `defence_record.no_documents` reason;
+a reason with existing documents is stale and fails.
+Only documents that predate the rule may use `defence_record.exempt` in
+config/project.json: repo-relative document paths mapped to nonempty reasons.
+The loader refuses blank reasons. The gate skips DT-2 to DT-6 for an exempt
+document, but rejects entries outside its design/spec inventory and entries
+whose document has a Defence record; remove those stale entries.
+
+Findings use `<file>:<line>: <rule> — <fix>` and the `defence-record` row in
+`scripts/expiring_tier_data.py`. The template fails every finding; a generated
+project warns only for recorded findings before `expiring_tier.expires`.
+The gate cannot judge question quality or answer truth; review and
+`make doc-review` hold that boundary. The authoring shape is in
+[doc-style.md](doc-style.md#defence-records-for-designs-and-specifications).

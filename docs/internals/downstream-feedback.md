@@ -535,10 +535,10 @@ every feature it must serve, and records each answer. The table is a section
 of the design or spec document. It has one row per question, with five
 columns: Feature, Question, Answered in, Verdict, and Change or cut. Feature is
 a requirement id, or a feature name in a design document, which has no ids.
-Answered in is a heading in the same document. Verdict is one of `defended`,
-`partly` or `gap`. Beside the requirements sits a "Will not do" list: each
-entry is a scope cut with its reason. A gap is closed by a design change or by
-an entry in that list. The opening pass fixed the parts the study settles
+Answered in is a heading in the same document. Verdict is `defended` or `gap`.
+A gap's Change or cut cell holds `Change:` followed by a design change, or
+`Cut:` followed by a scope cut and its reason. The gate requires nonempty text
+after either label; it requires no separate "Will not do" list. The opening pass fixed the parts the study settles
 and listed the rest as open decisions, under "The defence-record schema: what
 the study settles" and "Open decisions for CMP-7".
 
@@ -556,11 +556,11 @@ Requirements, in EARS form, for the check the slice builds:
 - **DT-4** (unwanted): If a row's Answered in is empty or names a heading the
   document does not have, then the check shall be red, naming the file, the
   row and the heading.
-- **DT-5** (unwanted): If a row's Verdict is empty or not one of the three
+- **DT-5** (unwanted): If a row's Verdict is empty or not one of the two
   words, then the check shall be red.
 - **DT-6** (unwanted): If a row's Verdict is `gap`, and its Change or cut cell
-  names neither a design change nor an entry in the "Will not do" list, then
-  the check shall be red.
+  has neither `Change:` nor `Cut:` followed by nonempty text, then the check
+  shall be red. A `Cut:` cell needs no separate "Will not do" entry.
 - **DT-7** (ubiquitous): The check's documentation shall say that it cannot
   judge whether a question is a good one, or whether an answer holds. Review
   holds that, and `make doc-review` is where it is asked.
@@ -1230,3 +1230,12 @@ Contradictions the audit found, each settled here or listed above:
   constrained: item 6.
 - CMP-1.S1 to CMP-2.S3 and CMP-2.S5 predate the `Slice:` trailer rule, so
   their commits carry no trailer, and `work_naming.adoption_boundary` is null.
+
+## Defence record
+
+| Feature | Question | Answered in | Verdict | Change or cut |
+|---|---|---|---|---|
+| Queue discipline | Can a proposed queue position be mistaken for an approved build order? | Queued after Campaign 6 | defended | — |
+| Defence record | Can an Answered in cell silently point outside its document? | Build lanes ahead of the merge line | defended | — |
+| Update migration | Does an old project get permanent grace for its own gate findings? | Rulings recorded during CMP-6 | defended | — |
+| Audit limits | Does every open item have an execution proof rather than an audit reading? | Open items | gap | Change: reproduce an audited item before implementing its shared fix |

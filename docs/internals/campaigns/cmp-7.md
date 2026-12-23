@@ -20,7 +20,7 @@ The maintainer approved this campaign on 2026-10-22. It is KEEL-DOC-1, the first
 
 | Slice | Gap | Status |
 |-------|-----|--------|
-| CMP-7.S1 | KEEL-DOC-1: a design or spec document can describe itself without meeting its features; nothing records which questions it answers and which it leaves open (DT-1 to DT-7 below) | planned |
+| CMP-7.S1 | KEEL-DOC-1: a design or spec document can describe itself without meeting its features; nothing records which questions it answers and which it leaves open (DT-1 to DT-7 below). Review round 1 on 2026-12-23 records explicit, reasoned exemptions for documents that predate the rule and rejects stale entries. | implemented, not landed |
 | CMP-7.S2 | KEEL-DOC-1: a document's kind is not bound to the folders it may sit in, and its status is checked against one list every kind shares: check_A reads the flat `KINDS` and `STATUSES` sets in `scripts/check_structure.py`, so a `kind: spec` file under `docs/guides/` passes while `make trace` never reads it (`read_specs` reads only `traceability.specs_root`), and an ADR marked `stable` passes; only an ADR's folder is bound, by check_Y | proposed |
 | CMP-7.S3 | KEEL-DOC-1: the headings of a root README, a new ADR and a folder README that holds a kind are read by no check. check_F reads a tool spec's, and check_S reads `## What ships here` in the 10 READMEs `config/project.json` `rosters.readmes` lists and refuses it in any other; 3 of keel's 27 template ADRs have no `## Alternatives considered`, and of the folder READMEs only `docs/specs/README.md` shows the skeleton of the document it holds | proposed |
 | CMP-7.S4 | KEEL-DOC-1: shared read-only git runner, HEAD then discovered-root comparison before ls-files, generated coverage only. Reconciliation on 2026-12-22: git failures already raise, head_commit already proves unborn HEAD through symbolic-ref/show-ref, and collection already omits unborn log; those failures were not reproduced and those contracts are preserved. Review round 1 on 2026-12-23 preserves global excludes and filesystem path bytes, keeps git_argv's missing-git OSError contract, checks standalone modified_paths discovery, and tiers a restored project register through CHECKS as this plan requires. | implemented, not landed |
@@ -352,13 +352,13 @@ under "Open decisions for CMP-7".
 This record holds the campaign to R-DOC-15: each question is put to the slice
 plan as written above, with R-DOC-16's probes among them. It uses the two
 verdict words and the five columns of "Open decisions for CMP-7" items 1 and 2
-as if they are taken as recommended; a different ruling rewrites it.
+under the recorded ruling, open to the owner's reversal.
 
 | Feature | Question | Answered in | Verdict | Change or cut |
 |---------|----------|-------------|---------|---------------|
-| CMP-7.S1 | A cell holds an escaped `\|`: does the reader split the row wrongly? | What each CMP-7 slice builds | gap | Change: S1 reads tables by the GFM rule, with a fixture |
-| CMP-7.S1 | A plan document holds seven campaigns: is there one record or one per campaign? | Open decisions for CMP-7 | gap | Change: ruled by the maintainer before S1 (item 4) |
-| CMP-7.S1 | Zero design or spec documents: does the check pass over nothing? | Open decisions for CMP-7 | gap | Change: S1 states what zero means with a reason in config, the `traceability.no_requirements` pattern (item 5) |
+| CMP-7.S1 | A cell holds an escaped `\|`: does the reader split the row wrongly? | What each CMP-7 slice builds | defended | — |
+| CMP-7.S1 | A plan document holds seven campaigns: is there one record or one per campaign? | Open decisions for CMP-7 | defended | — |
+| CMP-7.S1 | Zero design or spec documents: does the check pass over nothing? | Open decisions for CMP-7 | defended | — |
 | CMP-7.S1 | A generated project arrives with older documents and no record: is `copier update` red? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S2 | A project needs a kind keel does not ship: must it edit the checker? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S2 | The kind list lives in check_A and in the registry: what proves the copies agree? | What each CMP-7 slice builds | gap | Change: S2 removes the flat sets, so the registry is the one list |
@@ -368,7 +368,7 @@ as if they are taken as recommended; a different ruling rewrites it.
 | CMP-7.S3 | A writer copies a folder README's skeleton: can it drift from the check? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S4 | A generated project before its first `git init`: is its first `make verify` red? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S4 | A corrupt `.git`: does the freshness gate read it as no git and skip? | What each CMP-7 slice builds | defended | `test_strict_freshness_quotes_a_corrupt_heads_git_status` refuses exit 128 |
-| CMP-7.S4 | A corrupt `.git` nested inside another repository: does git answer from the parent, so the judge judges the wrong repository? | What each CMP-7 slice builds, the nested corrupt-`.git` case | defended | — |
+| CMP-7.S4 | A corrupt `.git` nested inside another repository: does git answer from the parent, so the judge judges the wrong repository? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S4 | Is the judge's git truly read-only: can it take the index lock or run the judged repository's filter? | What each CMP-7 slice builds | defended | `test_freshness_disables_filter_drivers_and_keeps_the_index` checks filter suppression, lock absence and index bytes/mtime |
 | CMP-7.S4 | The same tree on another host or a clean home: does the verdict change? | What each CMP-7 slice builds | gap | Change: S4's cases run under `tests/hermetic_git.py` `git_env`. Cut: no case runs on a second host; direct cases run on Python 3.11 and 3.14 |
 | The campaign | A month later, a check depends on today's date | What each CMP-7 slice builds | defended | — |
@@ -421,26 +421,36 @@ recommended.
 
 ### Open decisions for CMP-7
 
-Each is a question for the maintainer, with the opening pass's
-recommendation. Items 1 to 5 block CMP-7.S1.
+Items 1 to 5 are decided as recommended: recorded ruling, open to the owner's reversal. The remaining items retain the opening pass's recommendations.
+S1 gives `_sections` a `level` parameter and keeps its default at two.
+`defence_record.no_documents` is null while documents exist; zero documents
+requires a nonempty reason, and a reason becomes stale when a document exists.
 
 1. **The verdict words.** R-DOC-15 says "defended or gap"; DT-5 adds
    `partly`, and the word "partly" in the deck's R-DOC-15 row marks how far the
    rule can be checked, not a verdict. Recommendation: two words, and a partly
    defended feature gets two rows, one `defended` and one `gap`, so every gap
    has its own change or cut.
+   Decided as recommended: recorded ruling, open to the owner's reversal.
+
 2. **The fifth column.** The study's record has four fields; the proposed
    schema adds Change or cut. Recommendation: keep it, because DT-6 then reads
    one cell rather than the prose around the table.
+   Decided as recommended: recorded ruling, open to the owner's reversal.
+
 3. **The column and heading names.** The study writes `## Defence record` and
    a Section column; the proposal writes "defence table" and Answered in.
    Recommendation: the heading text `Defence record`, as in the study, at
    `##` in a document with one subject and at `###` under each campaign's
    `##` heading in a plan; and the column Answered in, which says what the cell
    must hold.
+   Decided as recommended: recorded ruling, open to the owner's reversal.
+
 4. **Several campaigns in one plan document.** Recommendation: one record per
    campaign heading, at `###` under it, because each campaign is planned and
    approved on its own; this one is written that way.
+   Decided as recommended: recorded ruling, open to the owner's reversal.
+
 5. **What zero documents means**, and **the reader DT-1 names.** No shared
    Markdown reader exists: check_structure, traceability and the corpus builder
    each parse headings and tables. Recommendation: zero is `ok` only with a
@@ -448,6 +458,8 @@ recommendation. Items 1 to 5 block CMP-7.S1.
    `scripts/check_structure.py` the one reader, and since `_sections` reads
    only `##` headings, either gives it a heading level or adds a sibling reader
    beside it in the same module, rather than adding a fourth parser.
+   Decided as recommended: recorded ruling, open to the owner's reversal.
+
 6. **The five-W header.** It comes from a draft vault note, not an approved
    rule package. Recommendation: leave it out of CMP-7.S3 until a deck rule
    carries it.
@@ -476,3 +488,38 @@ recommendation. Items 1 to 5 block CMP-7.S1.
   inventory above describe the remaining shared-runner, discovery-order and
   hand-register gaps rather than rebuilding those existing defences.
 
+
+### S1 implementation pass
+
+The parser regressions were reproduced before the fix. The gate fixtures
+cover DT-1 to DT-6 and the expiring baseline. The repository inventory also
+contains split campaign designs and an autonomous run design without records;
+the tree gate exempts the 30 older campaigns and the run file through explicit
+`defence_record.exempt` reasons. The lead's review-round-1 ruling is recorded,
+open to the owner's reversal: do not invent retrospective answers for past
+campaigns or a run record. Only a document that predates the rule may use the
+exemption. Its path must name an inventoried design or spec, its reason must
+be nonempty, and its document must have no Defence record. A stale entry is
+red and must be removed. The template twin renders an empty object because
+`copier.yml` excludes the internal cabinet. Mutation proofs and
+generated-project verification require the lead's container run.
+
+Validation handoff: the selected reader unit files passed 3,843 cases on each
+of Python 3.11 and 3.14. The defence/tier/traceability selection passed 451
+cases on each; its initial tree case was red on the 30 campaign files other than
+this one and the autonomous-run design. Review round 1 adds reasoned exemptions
+for those 31 documents and regression fixtures for stale paths, wrong kinds,
+records already present and blank reasons. The requested records and the shipped
+agent/playbook design pass. Reference drift needs the lead's fragment assembly;
+this lane leaves generated documents untouched. A strict isolated check of
+check_structure reports the same 1,253 typing errors on the base and worktree.
+`traceability.read_specs` accepts explicit paths so DT-3 also covers specs
+outside the configured tracing directory without another id parser.
+
+Review-round-1 validation: the defence gate, config-loader and expiring-tier
+selection passes 971 cases on each of Python 3.11 and 3.14. The full reference
+drift file has 23 passing and eight failing cases on each while generated
+references await the lead's batch assembly. The defence settings fragments
+cover both template and rendered paths in a read-only check. The structure
+checker reports zero errors. Ruff and the loader's mypy check pass; checking
+the gate test with mypy reports 14 shared-reader typing errors.

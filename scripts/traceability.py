@@ -2,7 +2,7 @@
 title: traceability — the requirement-id grammar, the spec reader, the verdicts and the matrix
 kind: script
 layer: n/a
-summary: The one home of requirement traceability's rules, imported by scripts/trace_requirements.py (the command) and tests/integration/test_requirement_traceability.py (the gate test). load_policy reads the `traceability` block of config/project.json and refuses a missing, unknown or mistyped key by its dotted name. parse_id is the only parser of an id: `<prefix><digits>` or `<prefix><digits>#AC-<n>`, where the prefix and its digit count are a row of `traceability.id_prefixes`, the longest listed prefix wins with no fallback, and an unlisted prefix is refused. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in each `kind: spec` document under `traceability.specs_root`, and refuses by `file:line` whatever was meant as one and is not: an id that is not a plain heading's bare first word, a list item opening with `AC-` in any other form, a fenced block never closed, and a document of another kind that would define a requirement if read as a spec; scan_tests reads `traceability.marker` calls from the files pytest collects under `traceability.tests_root` through scripts/pytest_markers.py, entering no directory pytest's `norecursedirs` skips and counting no definition pytest would not collect and no test disabled by source-visible unconditional or true non-string literal conditional skips or a first applicable xfail with no condition or a true non-string literal condition (positional or keyword) and a false literal run; nonliteral conditions and string expressions alone still count. Skip detection uses first applicable xfail marks, literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip and earlier unrebound direct same-file bases through module import bindings; unittest class skips require TestCase; other base forms remain limits (docs/guides/limits-and-troubleshooting.md); unreadable subtrees and unstatable or dangling candidate symlinks raise TraceError; judge gives every unit one verdict from `covered`, `gap` and `uncovered`, and a finding for each fault; build_matrix and render give the canonical JSON the command writes. A bare requirement id never covers a requirement that has numbered criteria. It imports no test and runs none, so it says a test names a requirement and never that the test proves it. It writes nothing and is never run.
+summary: The one home of requirement traceability's rules, imported by scripts/trace_requirements.py (the command) and tests/integration/test_requirement_traceability.py (the gate test). load_policy reads the `traceability` block of config/project.json and refuses a missing, unknown or mistyped key by its dotted name. parse_id is the only parser of an id: `<prefix><digits>` or `<prefix><digits>#AC-<n>`, where the prefix and its digit count are a row of `traceability.id_prefixes`, the longest listed prefix wins with no fallback, and an unlisted prefix is refused. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in each `kind: spec` document under `traceability.specs_root` or an explicit checkout-relative path selection, and refuses by `file:line` whatever was meant as one and is not: an id that is not a plain heading's bare first word, a list item opening with `AC-` in any other form, a fenced block never closed, and a document of another kind that would define a requirement if read as a spec; scan_tests reads `traceability.marker` calls from the files pytest collects under `traceability.tests_root` through scripts/pytest_markers.py, entering no directory pytest's `norecursedirs` skips and counting no definition pytest would not collect and no test disabled by source-visible unconditional or true non-string literal conditional skips or a first applicable xfail with no condition or a true non-string literal condition (positional or keyword) and a false literal run; nonliteral conditions and string expressions alone still count. Skip detection uses first applicable xfail marks, literal parameter cases and empty sets, augmented pytestmark, module-level pytest.skip, unittest.skip and earlier unrebound direct same-file bases through module import bindings; unittest class skips require TestCase; other base forms remain limits (docs/guides/limits-and-troubleshooting.md); unreadable subtrees and unstatable or dangling candidate symlinks raise TraceError; judge gives every unit one verdict from `covered`, `gap` and `uncovered`, and a finding for each fault; build_matrix and render give the canonical JSON the command writes. A bare requirement id never covers a requirement that has numbered criteria. It imports no test and runs none, so it says a test names a requirement and never that the test proves it. It writes nothing and is never run.
 """
 
 from __future__ import annotations
@@ -884,7 +884,9 @@ def _spec_requirements(
         )
 
 
-def read_specs(root: str, policy: Policy) -> Catalogue:
+def read_specs(
+    root: str, policy: Policy, *, paths: Sequence[str] | None = None
+) -> Catalogue:
     """Every requirement the `kind: spec` documents under
     `traceability.specs_root` define. A heading whose first word is an id of a
     `requirement` prefix defines it; a `- AC-<n>: <text>` line below, before
@@ -893,9 +895,16 @@ def read_specs(root: str, policy: Policy) -> Catalogue:
     `file:line`, for anything written like an id or a criterion that does not
     parse, for a duplicate, and for a document of another kind that, read as a
     spec, would define a requirement or be refused: its requirements would
-    otherwise go untraced without a word."""
+    otherwise go untraced without a word. Explicit checkout-relative *paths*
+    let another gate judge its selected specs through this same id grammar.
+    Without them, the configured specs-root walk is unchanged."""
     found: dict[str, Requirement] = {}
-    for rel in _files_under(root, policy.specs_root, "specs_root", _SPEC_SUFFIX):
+    selected = (
+        _files_under(root, policy.specs_root, "specs_root", _SPEC_SUFFIX)
+        if paths is None
+        else sorted(set(paths))
+    )
+    for rel in selected:
         text = _read(root, rel)
         front = cs.parse_frontmatter(os.path.join(root, *rel.split("/")))
         if front is None:

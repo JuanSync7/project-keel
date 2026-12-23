@@ -1514,12 +1514,19 @@ _TOOL_SECTIONS = (
 _NOT_BULLET = re.compile(r"^\s*[-*]\s+NOT\b")
 
 
-def _sections(text):
-    """[(heading text, [body lines])] for every `## ` heading outside fenced code."""
+def _sections(text, level=2):
+    """[(heading text, [body lines])] at *level*, outside fenced code.
+
+    The default retains the tool and roster readers' level-two sections.
+    """
     out = []
-    for line in _unfenced_lines(text):
-        if line.startswith("## "):
-            out.append((line[3:].strip(), []))
+    lines = _unfenced_lines(text)
+    headings = {
+        at: name for at, depth, name in _markdown_headings(lines) if depth == level
+    }
+    for at, line in enumerate(lines, 1):
+        if at in headings:
+            out.append((headings[at], []))
         elif out:
             out[-1][1].append(line)
     return out
@@ -6187,23 +6194,57 @@ _TABLE_RULE = re.compile(r"^\|\s*:?-+")
 _HOOK_ID = re.compile(r"^\s*-\s*id:\s*(\S+)", re.MULTILINE)
 
 
-def _pipe_table(text, required_columns):
+def _pipe_cells(line: str) -> List[str]:
+    """Cells of a pipe row, with GFM's escaped pipes kept as cell text."""
+    cells = []  # type: List[str]
+    cell = []  # type: List[str]
+    index = 0
+    line = line.strip()
+    while index < len(line):
+        char = line[index]
+        if char == "\\" and line[index + 1 : index + 2] == "|":
+            cell.append("|")
+            index += 2
+            continue
+        if char == "|":
+            cells.append("".join(cell).strip())
+            cell = []
+        else:
+            cell.append(char)
+        index += 1
+    cells.append("".join(cell).strip())
+    if line.startswith("|"):
+        cells.pop(0)
+    if line.endswith("|") and not line.endswith("\\|"):
+        cells.pop()
+    return cells
+
+
+def _pipe_table(text, required_columns, row_lines=None, consumed_lines=None):
     """The first pipe table (outside fenced code) whose header carries every
-    required column -> (header cells, lowercased; row cell lists), else None."""
+    required column -> (header cells, lowercased; row cell lists), else None.
+    Append one-based row locations to row_lines, and every selected table line
+    (including its header and delimiter) to consumed_lines when requested."""
     lines = _unfenced_lines(text)
     for i, line in enumerate(lines):
         if not line.startswith("|") or i + 1 >= len(lines):
             continue
-        header = [c.strip().lower() for c in line.strip().strip("|").split("|")]
+        header = [c.lower() for c in _pipe_cells(line)]
         if not all(col.lower() in header for col in required_columns):
             continue
         if not _TABLE_RULE.match(lines[i + 1]):
             continue
+        if consumed_lines is not None:
+            consumed_lines.extend((i + 1, i + 2))
         rows = []
-        for row in lines[i + 2 :]:
+        for at, row in enumerate(lines[i + 2 :], i + 3):
             if not row.startswith("|"):
                 break
-            rows.append([c.strip() for c in row.strip().strip("|").split("|")])
+            rows.append(_pipe_cells(row))
+            if row_lines is not None:
+                row_lines.append(at)
+            if consumed_lines is not None:
+                consumed_lines.append(at)
         return header, rows
     return None
 

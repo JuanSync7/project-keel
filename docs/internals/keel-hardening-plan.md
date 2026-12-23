@@ -9,7 +9,7 @@ tags: [plan, template, copier, upgrade, gate, environment, convergence]
 summary: The bounded-convergence record for keel's template-as-product hardening: eight numbered passes plus four unnumbered units, all merged to main as 956b7da, with the still-open release blockers for v0.1.0 and every deferral's measurement and trigger. The status table and the release-readiness section are authoritative; the per-pass narratives below them are historical and carry inline corrections where they went stale.
 id: docs-design-keel-hardening-plan
 created: 2026-08-04
-updated: 2026-11-24
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -805,3 +805,12 @@ that describes work is a claim, and claims go stale as the work lands.
   only a ~400-char excerpt per node rather than the section body — so for most
   questions it costs more than `grep` + `Read` and answers less). Real, but it is
   an optimisation of a working thing, not a defect in the template contract.
+
+## Defence record
+
+| Feature | Question | Answered in | Verdict | Change or cut |
+|---|---|---|---|---|
+| Upgrade identity | Can tagging an older commit strand descendants ahead of a release? | Release readiness — what blocks `v0.1.0` | defended | — |
+| Convergence | Can an agent declare a pass complete before the gate is green? | Ground rules (AGENT.md §"Converge in bounded passes") | defended | — |
+| Scope | Does this campaign also supply migration tooling for existing descendants? | Explicit non-goals | gap | Cut: migration tooling is outside this campaign; the upgrade identity comes first |
+| Historical claims | Are the original audit statements treated as permanently current? | Corrections to this document (2026-09-02) | defended | — |
