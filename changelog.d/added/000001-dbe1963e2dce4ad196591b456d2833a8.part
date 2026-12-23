@@ -1,0 +1,7 @@
+- **Regular expression exceptions only shrink.** A tree gate counts source
+  references through static imports, aliases and project re-exports. The
+  manifest records a concrete reason and exact count per file; growth fails
+  with every site line and a parser/string-operation remedy, and shrinkage requires lowering the record. Generated projects retain only shipped exceptions and
+  judge additional uses through the existing expiring tier. Its finding
+  identities remain stable when current or recorded counts change; class
+  bodies resolve local bindings in execution order.

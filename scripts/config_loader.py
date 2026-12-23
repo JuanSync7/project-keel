@@ -1445,6 +1445,16 @@ KEYS = tuple(
                 "variable directly, mapped to the reason",
             ),
             _row(
+                ("pattern_allowlist", "allowed"),
+                "object",
+                NONE,
+                "files permitted to reference re, each with a reason and exact sites count",
+                accepts=(
+                    _counted_env_sites,
+                    "repo paths mapped to {reason: non-blank string, sites: positive integer}",
+                ),
+            ),
+            _row(
                 ("config_reads", "generic"),
                 "object",
                 {},

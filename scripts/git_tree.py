@@ -17,7 +17,6 @@ summary: The one definition of "what git lists" in a work tree. tree_snapshot re
 import hashlib
 import json
 import os
-import re
 import stat
 import subprocess
 from typing import Optional, Set
@@ -389,7 +388,8 @@ GIT_READ_ONLY = (
     "-c",
     "log.showSignature=false",
 )
-_FILTER_KEY = re.compile(r"^filter\.(.+)\.(?:clean|smudge|process)$")
+_FILTER_PREFIX = "filter."
+_FILTER_COMMANDS = ("clean", "smudge", "process")
 
 
 class GitConfigError(GitFailedError):
@@ -416,9 +416,11 @@ def configured_filter_drivers(root):
         raise GitConfigError(proc.returncode, os.fsdecode(proc.stderr))
     names = set()
     for entry in os.fsdecode(proc.stdout).split("\0"):
-        m = _FILTER_KEY.fullmatch(entry.split("\n", 1)[0])
-        if m:
-            names.add(m.group(1))
+        # A driver name may itself hold dots, so the command is the last part.
+        driver, _, command = entry.split("\n", 1)[0].rpartition(".")
+        name = driver[len(_FILTER_PREFIX) :]
+        if driver.startswith(_FILTER_PREFIX) and name and command in _FILTER_COMMANDS:
+            names.add(name)
     return sorted(names)
 
 

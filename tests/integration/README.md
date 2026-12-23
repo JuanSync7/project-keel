@@ -8,7 +8,7 @@ owner: TBD
 summary: Two or more real components together, named by scenario.
 id: tests-integration-readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -21,3 +21,4 @@ Two or more real components together, named by scenario. Do **not** mirror sourc
 |---|---|---|
 | `test_ci_pipeline_gate.py` | Adapter parity, CI cancellation, explicit permissions, deployment-scoped Pages writes and pinned external workflow references. | Canary cadence and uploads belong to the template's release checks. |
 | `test_live_server_launcher.py` | Drives `tests/live_server.py` with a stub server to check launching-thread independence and `python -m uvicorn` module search and import state. | Real server shutdown and harness death belong to `tests/e2e/test_server_shutdown.py`. |
+| `test_pattern_allowlist_gate.py` | Exact counts of `re` references through static aliases and project re-exports; reasoned exceptions only shrink, with stable count-independent identities in the expiring tier for generated-project additions. | Literal reflection against banned APIs belongs to `test_banned_api_gate.py`; runtime alias mutation requires review. |

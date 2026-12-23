@@ -32,6 +32,10 @@ CHECKS = {
     "dropped-error-narrow": _SWALLOW
     + "test_no_narrow_handler_in_the_tree_only_drops_an_error",
     "dropped-error-call": _SWALLOW + "test_no_call_in_the_tree_drops_an_error",
+    "pattern-allowlist": (
+        "tests/integration/test_pattern_allowlist_gate.py::"
+        "test_references_in_the_tree_match_the_shrinking_allowlist"
+    ),
 }
 
 # The maintainer ruled on 2026-10-30 that the held-status rule ships as a
