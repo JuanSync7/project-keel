@@ -221,6 +221,30 @@ The judge reads the author date because cherry-pick and rebase keep it.
 `git commit --amend` without `--reset-author` also keeps the old author date;
 that is a known limit of this rule.
 
+For a generated document, keep date ownership with the freshness writer.
+Read `updated:` from the existing output in the working tree, including a
+restamp that has not been committed, and retain that line verbatim when
+rendering and when checking the output byte for byte.
+Seed a stamp from the generator's source only when the output does not exist.
+After generation changes the output, run `scripts/jobs/restamp_docs.py` before
+the freshness gate: no gate runs it for you. Generation followed by restamping and a
+byte comparison must converge without another edit.
+`scripts/assemble_fragments.py` `_render` follows this rule even when the body
+changes; `tests/integration/test_reference_fragments.py`
+`test_two_independent_entries_survive_assembly` covers a changed body followed
+by restamping and a read-only assembly check.
+
+An unchanged generated body still needs the freshness check: its stamp can be
+older than its last commit's author date, or the document can be modified in
+the working tree on a later day.
+`scripts/jobs/review_docs.py` `stale_findings` judges those cases without a
+generated-document exception, as `tests/integration/test_doc_freshness.py`
+requires.
+Reading the stamp from HEAD instead of the working-tree output would also
+undo the freshness writer's uncommitted edit.
+The writer's `resolve_today` and `target_date` use the judge's date source and
+the last commit's author date; `restamp_text` preserves a later existing stamp.
+
 A design record carries a **corrections log**: when a claim above it goes
 stale, the claim is corrected inline and the correction is logged with its
 date, so a reader can tell what was true when.

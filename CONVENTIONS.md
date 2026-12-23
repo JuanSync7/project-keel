@@ -343,6 +343,13 @@ pair and validates the exact pointer. Check A validates the frontmatter in
 `README.md` and `AGENTS.md`. Every directory directly under `agents/` carries
 the same three files, enforced by the same checks:
 each agent directory `agents/<name>/` (§13) and the shared `agents/tools/` (§10).
+Link the directory's `README.md` and `AGENTS.md` from the label table in
+`docs/README.md`. In a template checkout, add the row to its Jinja twin too:
+`tests/integration/test_doc_index.py`
+`test_every_shipped_document_is_reachable_from_the_root_readme` reads the
+twin's table and fails when a missing row leaves a shipped label document
+unreachable from the root README. In a generated project review alone holds
+the row.
 No other nested directory is required to carry them; where one does, `check_A`
 validates their frontmatter. Hidden directories (§5) and the tool directories
 named in `IGNORE_DIRS` in `scripts/check_structure.py` are outside the rule. An

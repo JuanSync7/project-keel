@@ -191,6 +191,16 @@ Every rule here exists because one of those was found and measured:
   into the code that uses it makes every change to the user a change to the
   shared code. (Gated: `tests/integration/test_import_layers_gate.py`, and
   check_D for `from pkg import _sub`.)
+  A test imports the public names of the package it tests.
+  For example, `tests/unit/pkg/test_run.py` uses `from pkg import run`, with
+  `pkg/__init__.py` re-exporting `run` from `._sub` and listing it in `__all__`.
+  Export a name the tests need, or exercise the private helper through the
+  public function.
+  `check_D` gives tests no exception for private submodules:
+  `_private_submodule_findings` in `scripts/check_structure.py` excuses a
+  `from pkg import _sub` only inside that package's directory.
+  `tests/unit/scripts/test_check_d.py` proves the boundary and the public-module
+  private-function case that this submodule check does not judge.
 - **A configured value comes through the loader.** Read config/project.json,
   config/practices.json or a variable they declare through
   `scripts/config_loader.py` `read`, `resolve` or `env`, and declare a default

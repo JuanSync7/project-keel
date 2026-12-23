@@ -35,6 +35,13 @@ is the one member nothing fires: it is a library those four copier jobs and
 `finish_update.py` import before anything else from the project, so it has no
 `--help` (`scripts/AGENTS.md`).
 
+`build_corpus.py` and `review_docs.py` skip every `CLAUDE.md` by basename,
+through `corpus_level.is_import_stub`, without reading or judging its contents.
+A job run alone therefore does not validate the import pointer.
+`scripts/check_structure.py` `check_I` judges it in the full gate: the file
+must be a regular file holding exactly the one-line `@AGENTS.md` import and
+have a sibling `AGENTS.md`.
+
 ## What ships here
 
 | Member | Purpose | Not for | Trigger |

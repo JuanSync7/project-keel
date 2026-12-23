@@ -117,6 +117,12 @@ of truth for labeling and the directory taxonomy. Each directory's own
   check I requires the `AGENTS.md`/`CLAUDE.md` sibling pair and the exact pointer;
   check A validates `README.md` and `AGENTS.md` frontmatter;
   no other nested directory is required to carry them.
+  Link the directory's `README.md` and `AGENTS.md` in the label table of
+  `docs/README.md`. In a template checkout, add the row to its Jinja twin too:
+  `tests/integration/test_doc_index.py`
+  `test_every_shipped_document_is_reachable_from_the_root_readme` reads the
+  twin's table and fails when a missing row leaves a shipped label document
+  unreachable. In a generated project review alone holds the row.
 - **Put code where the taxonomy says.** Transport layers (`api/`,
   `mcp/`) must stay thin and call into `src/`; never duplicate domain
   logic there. Triggers (hooks/schedules) stay thin over
