@@ -14,7 +14,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import runpy
 import sys
+from pathlib import Path
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(_HERE))
@@ -24,15 +26,14 @@ WHO = "export_showcase_static"
 # truth, so the snapshot matches the live JSON byte-for-byte in shape.
 # The root too: the domain reads the served levels through the package
 # `scripts`, whose config_loader is the one served-or-not decision.
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "src"))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
-
-import config_loader  # noqa: E402
-import optional_import  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_entry  # noqa: E402
+_imports = runpy.run_path(str(Path(ROOT) / "scripts" / "import_paths.py"))
+project_imports = _imports["project_imports"]
+with project_imports(str(ROOT)):
+    import config_loader
+    import optional_import
+    from atomic_write import write_if_changed
+    from exit_codes import ExitCode, finish, report
+    from git_tree import PathEscape, confined_entry
 
 # The showcase domain is product-specific: a project that left it out (or has no
 # backend package) lacks exactly these modules. An ImportError raised by anything
@@ -101,7 +102,8 @@ def main(argv=None) -> int:
             "pass --root a checkout directory that exists, then rerun",
         )
     try:
-        from backend.showcase import load_showcase, to_jsonable
+        with project_imports(ROOT):
+            from backend.showcase import load_showcase, to_jsonable
     except ImportError as exc:
         if optional_import.absent_module(exc, _SHOWCASE_MODULES) is None:
             return report(

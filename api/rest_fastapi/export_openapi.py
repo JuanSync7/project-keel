@@ -15,16 +15,17 @@ rerun_proof: make:check-openapi
 import argparse
 import json
 import os
+import runpy
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _OUT = os.path.join(_HERE, "openapi.json")
-# The exit helper lives with the scripts, two directories up from this adapter.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(_HERE)), "scripts"))
-
-import optional_import  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+_CODE_ROOT = os.path.dirname(os.path.dirname(_HERE))
+_imports = runpy.run_path(os.path.join(_CODE_ROOT, "scripts", "import_paths.py"))
+with _imports["project_imports"](_CODE_ROOT):
+    import optional_import
+    from atomic_write import write_if_changed
+    from exit_codes import ExitCode, finish, report
 
 # These are the only two environment gaps the check recognises: one of these
 # third-party modules is absent (the import system proves it), or the host
@@ -42,11 +43,11 @@ _ROOT = os.path.dirname(os.path.dirname(_HERE))
 
 def _spec() -> dict:
     """Return the live OpenAPI document from the FastAPI app."""
-    if _HERE not in sys.path:
-        sys.path.insert(0, _HERE)
-    from app import app  # imported here so --help / old python need no FastAPI
-
-    return app.openapi()
+    with _imports["project_imports"](_CODE_ROOT):
+        module = _imports["load_module"](
+            os.path.join(_HERE, "app.py"), "_keel_rest_app"
+        )
+    return module.app.openapi()
 
 
 def main(argv=None) -> int:

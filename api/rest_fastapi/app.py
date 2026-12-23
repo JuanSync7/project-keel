@@ -7,22 +7,27 @@ summary: Thin FastAPI transport over the backend domain; auto OpenAPI.
 
 from __future__ import annotations
 
-import sys
+import runpy
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# Transport calls into the domain via the package public API. In an
-# installed project (`pip install -e .`) `backend` is importable and this
-# sys.path shim goes away.
 _ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_ROOT / "src"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from schemas import ThingIn, ThingOut  # noqa: E402
+_imports = runpy.run_path(str(_ROOT / "scripts" / "import_paths.py"))
+with _imports["project_imports"](str(_ROOT)):
+    from scripts.import_paths import load_module
 
-from backend import do_thing  # noqa: E402
-from backend.shared import project_identity  # noqa: E402
+    if TYPE_CHECKING:
+        from api.rest_fastapi.schemas import ThingIn, ThingOut
+    else:
+        schemas = load_module(
+            str(Path(__file__).with_name("schemas.py")), "_keel_rest_schemas"
+        )
+        ThingIn, ThingOut = schemas.ThingIn, schemas.ThingOut
+    from backend import do_thing
+    from backend.shared import project_identity
 
 # Titled after THIS project, read from config/project.json (the manifest check_H
 # already keeps true). Not a copier answer: an answer is fixed at generation and
@@ -46,9 +51,11 @@ app.add_middleware(
 # ImportError: a showcase that is present but broken must still fail loudly instead
 # of the app quietly starting with fewer routes than it should have.
 if (Path(__file__).resolve().parent / "showcase_api.py").is_file():
-    from showcase_api import build_showcase_router
-
-    app.include_router(build_showcase_router(str(_ROOT)))
+    with _imports["project_imports"](str(_ROOT)):
+        showcase = load_module(
+            str(Path(__file__).with_name("showcase_api.py")), "_keel_rest_showcase"
+        )
+        app.include_router(showcase.build_showcase_router(str(_ROOT)))
 
 
 @app.get("/health")

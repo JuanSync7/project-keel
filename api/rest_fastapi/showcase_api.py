@@ -8,20 +8,17 @@ summary: Thin FastAPI router exposing backend.showcase as JSON + the agent llms.
 from __future__ import annotations
 
 import os
-import sys
+import runpy
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
-# The repository root, so the bottom-layer config reader imports as the package
-# `scripts`, the way serve.py reaches it; before the domain, which reads its
-# served-or-not decision from there too.
 _REPO = str(Path(__file__).resolve().parents[2])
-if _REPO not in sys.path:
-    sys.path.insert(0, _REPO)
-from scripts import config_loader, corpus_level  # noqa: E402
+_imports = runpy.run_path(str(Path(_REPO) / "scripts" / "import_paths.py"))
+with _imports["project_imports"](_REPO):
+    from scripts import config_loader, corpus_level
 
-from backend.showcase import load_showcase, to_jsonable  # noqa: E402
+    from backend.showcase import load_showcase, to_jsonable
 
 _MD = "text/markdown; charset=utf-8"
 

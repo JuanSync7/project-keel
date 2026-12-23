@@ -10,7 +10,7 @@ tags: []
 summary: Unit tests mirror src/. Integration, e2e and smoke tests go by scenario. Nested sessions inherit a scratch directory for each test-running process.
 id: tests-readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -307,3 +307,18 @@ config/project.json `adr` block, the credential opt-ins from
 `tests/unit/scripts/test_child_env.py` each run their check once on keel's tree
 and once on a fixture that adds what a project adds, so an assertion that only
 keel's facts satisfy goes red in keel too.
+
+`tests/integration/test_transport_imports_gate.py` checks that importing transport
+entries and the showcase export jobs preserves `sys.path`. It scans top-level
+Python modules and packages under `src/` and `transports.available` directories;
+zero scanned directories, a missing source directory or a missing declared
+transport fails. A tree declaring no transports reports that the comparison
+is not applicable. A collision requires a nonblank reason in
+`config/project.json` `import_layers.bare_name_collisions`, keyed by the two
+paths separated by ` | `. A declaration with either path absent does not apply.
+A declaration whose paths both exist but do not collide fails as stale. This gate covers bare
+import names; `test_import_layers_gate.py` checks dependency direction.
+
+REST sibling imports and exporters load modules by file under unique names.
+The generic `tests/live_server.py` route walker imports the configured bare
+name in a separate child, matching the server configuration.

@@ -6,6 +6,7 @@ summary: The FastAPI showcase router serves overview/features/checks/wiki/search
 """
 
 import json
+import runpy
 import sys
 import threading
 from pathlib import Path
@@ -24,7 +25,10 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "src"))
 sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
 
-from app import app  # noqa: E402
+_imports = runpy.run_path(str(_ROOT / "scripts" / "import_paths.py"))
+app = _imports["load_module"](
+    str(_ROOT / "api/rest_fastapi/app.py"), "_keel_showcase_test_app"
+).app
 
 # The showcase read model reads wiki/corpus.json, a GENERATED view that a
 # fresh clone and a freshly generated project do not have. Declared as a

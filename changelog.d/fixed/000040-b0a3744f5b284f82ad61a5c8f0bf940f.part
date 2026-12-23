@@ -1,0 +1,1 @@
+- Transport entries and showcase export jobs restore scoped dependency paths; REST sibling imports and exporters use unique module names. The collision gate ignores declarations with absent paths and rejects existing noncolliding pairs as stale. Agent wiring documents use scoped qualified imports, and symlink regressions restore the actual schema cache entry.

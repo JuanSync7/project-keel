@@ -7,6 +7,7 @@ summary: The REST transport's entry, run by `make run-api`. It caps its address 
 
 import argparse
 import os
+import runpy
 import sys
 from pathlib import Path
 
@@ -15,21 +16,20 @@ _ROOT = os.path.dirname(os.path.dirname(_HERE))
 # The repository root, so the shared limits import as `scripts.resource_limits`,
 # and the scripts directory, so the exit helper imports as `exit_codes`, as
 # export_openapi.py imports it.
-sys.path.insert(0, _ROOT)
-sys.path.insert(0, os.path.join(_ROOT, "scripts"))
-sys.path.insert(0, os.path.join(_ROOT, "src"))
+_imports = runpy.run_path(str(Path(_ROOT) / "scripts" / "import_paths.py"))
+project_imports = _imports["project_imports"]
+with project_imports(str(_ROOT)):
+    import optional_import
+    from exit_codes import ExitCode, finish, report
+    from scripts import config_loader, resource_limits
 
-import optional_import  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from scripts import config_loader, resource_limits  # noqa: E402
-
-from backend.shared import IdentityUnreadable, project_identity  # noqa: E402
+    from backend.shared import IdentityUnreadable, project_identity
 
 _LIMITS = "config/project.json transports.serve"
 
 
 def main(argv=None):
-    """Serve app:app from this directory on --host/--port until a stop signal."""
+    """Serve api.rest_fastapi.app:app from the root on --host/--port."""
     parser = argparse.ArgumentParser(description="Serve the REST API under uvicorn.")
     parser.add_argument("--host", default="127.0.0.1", help="the address to bind")
     parser.add_argument("--port", type=int, required=True, help="the TCP port")
@@ -79,10 +79,10 @@ def main(argv=None):
             "install the REST transport's requirements (api/rest_fastapi/requirements.txt)",
         )
     sys.stderr.write(resource_limits.cap_memory(memory_cap) + "\n")
-    with resource_limits.shutdown_owner("REST server"):
+    with project_imports(_ROOT), resource_limits.shutdown_owner("REST server"):
         uvicorn.run(
-            "app:app",
-            app_dir=_HERE,
+            "api.rest_fastapi.app:app",
+            app_dir=_ROOT,
             host=args.host,
             port=args.port,
             reload=args.reload,

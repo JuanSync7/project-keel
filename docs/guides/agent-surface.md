@@ -10,7 +10,7 @@ tags: [agent, surface, aad, discovery, guide]
 summary: When and how to make a service discoverable as an agent — the neutral surface + a wire adapter (AAD).
 id: docs-guides-agent-surface
 created: 2026-06-18
-updated: 2026-12-11
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -57,9 +57,13 @@ slug/name/kind/capabilities), answers a question (`ask`), and reports liveness
 
 ## Make a service an agent (3 steps)
 
+In `api/rest_fastapi/app.py`, import dependencies inside its checkout import
+scope so the wiring also works when the REST module is loaded by path.
+
 ```python
-from backend.agent_surface import AgentCard, AgentReply, AgentSurface
-from aad import build_aad_router   # the AAD adapter
+with _imports["project_imports"](str(_ROOT)):
+    from backend.agent_surface import AgentCard, AgentReply, AgentSurface
+    from api.rest_fastapi.aad import build_aad_router   # the AAD adapter
 
 class MyService(AgentSurface):
     def card(self):   return AgentCard(slug="my-svc", name="My Service")

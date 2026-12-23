@@ -1150,10 +1150,6 @@ def _prepare_reader(tmp_path, monkeypatch, module, route):
         config.parent.mkdir(parents=True, exist_ok=True)
         config.write_text("# probe\n", encoding="utf-8")
     if name == "export_openapi":
-        monkeypatch.syspath_prepend(str(_ROOT / "api/rest_fastapi"))
-        # Restore either the previous module or its absence after this case.
-        monkeypatch.setitem(sys.modules, "app", sys.modules.get("app"))
-        monkeypatch.delitem(sys.modules, "app")
         monkeypatch.setattr(reader, "_OUT", str(tmp_path / "openapi.json"))
     if name == "generate_aad_schema":
         monkeypatch.syspath_prepend(str(_ROOT / "api/rest_fastapi"))
