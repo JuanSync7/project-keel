@@ -44,8 +44,8 @@ WRITES = "writes"
 MODEL_CALL = "model-call"
 EFFECTS = (READ_ONLY, WRITES, MODEL_CALL)
 
-# Neutral terminal sentinel: an edge to END ends the run. Mirrors LangGraph's
-# END marker without importing it, so the IR names no vendor.
+# An edge to END ends the run; keeping the sentinel here lets plans terminate
+# without importing an engine's marker.
 END = "__end__"
 
 # Keys the engines keep beside the public state; a predicate never sees them and
@@ -267,8 +267,8 @@ class Plan:
         """Render the plan as a Mermaid ``flowchart`` (it is already a graph).
 
         Nodes show their effect; a fan-out step is marked; conditional edges are
-        dashed. Useful for docs/review and as the neutral analogue of LangGraph
-        Studio -- no engine or vendor needed to visualise the flow.
+        dashed. Useful for docs and review without an engine-specific
+        visualisation tool.
         """
         shape = {
             READ_ONLY: ('["', '"]'),
@@ -316,7 +316,7 @@ class RunResult:
 
 
 class Runtime(ABC):
-    """Executes a Plan. Engines (in-process, LangGraph, ...) are adapters of this.
+    """Executes a Plan through interchangeable engine adapters.
 
     Callers depend on THIS, never on a concrete engine. An adapter changes HOW a
     plan executes (eager walk, compiled graph, durable checkpoints, fan-out) but

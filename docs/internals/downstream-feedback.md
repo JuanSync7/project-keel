@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The bounded-convergence record for the defects bedrock-platform, the first real project generated from keel, reported back — a red gate on arrival, unknown directories the gate never sees, make targets whose effect nobody declares, and child processes that inherit every credential — plus the command that checks any keel-generated project for all of them. It keeps the queue, the rulings and the open items; each campaign's slices and passes live in its own document under `docs/internals/campaigns/`.
 id: docs-design-downstream-feedback
 created: 2026-10-06
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -1176,7 +1176,7 @@ so.
 | 69 | `copy_makefiles` does not follow an include named by a variable | defect | low | `tests/makefile_copy.py` |
 | 70 | npm writes to `~/.npm` | defect | low | |
 | 71 | `make new-test` is absent | feature | low | closed: `make new-test SOURCE=src/<pkg>/<mod>.py` creates the mirror under `tests/unit/` with a failing placeholder and refuses overwrites; `tests/unit/scripts/test_new_test.py` proves a second run leaves files unchanged |
-| 72 | The agent and playbook contract has no design document | doc-drift | low | |
+| 72 | The agent and playbook contract has no design document | doc-drift | low | closed: docs/design/agent-and-playbook-contract.md connects agent files and their gates, runtime requests and results, tool registration, adapter boundaries and locked playbook copies; it identifies guarantees left to review and links the existing guides and decisions. |
 | 73 | The D0 decisions are not made | decision | low | |
 | 74 | `make new` is not refused inside a generated project | defect | low | closed: `new` checks for the template-only audit script before any other work and refuses through `scripts/exit_codes.sh`, naming `make -C` and the answers file's `_src_path` |
 | 75 | Port 8000 is written in the `Makefile`, not read from config | defect | low | closed: both REST development recipes read `transports.rest.port` through `scripts/config_get.py` and stop on a refusal; the loader bounds it to 1 through 65535 |

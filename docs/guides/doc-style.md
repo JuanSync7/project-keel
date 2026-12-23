@@ -10,7 +10,7 @@ tags: [documentation, style, rosters, citations, freshness, guide]
 summary: The canonical statement of how documentation is written in this repo — the judgment half above the gated floor. What a document is for, one claim per sentence, the discriminator between siblings (rosters and NOT lines), the citation grammar, freshness as a fact, the plain imperative over BCP 14, idempotency stated and proven, and what the gate checks versus what a reviewer must judge. The twin of python-style.md.
 id: docs-guides-doc-style
 created: 2026-09-02
-updated: 2026-12-09
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -55,7 +55,7 @@ paragraph, and it does not do a sibling's job:
 | `rules` (`AGENTS.md`) | the imperatives an agent follows in this directory | explain why at length (link the rule that does) |
 | `doc` | a living document whose purpose is declared by `form` | record an immutable decision (an ADR) |
 | `adr` | one decision, its context, its alternatives, at one moment — immutable once accepted | a living catalogue (supersede it; never edit the decision) |
-| `design` | a bounded-convergence record: status table, passes, decisions, corrections | ship to a generated project (keel-only design records are pruned) |
+| `design` | per-feature technical design, code contracts and campaign plans (`plan_kinds` in `config/project.json`) | a run record, or a keel-only plan placed in `docs/design/`, which `copier.yml` ships (put that plan in the `internals/` cabinet, which it excludes) |
 | `spec` / `tool` | a contract: command, purpose, when (and when NOT) to use, args, output, effects | narrative |
 
 `form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` beside `KINDS` in `scripts/check_structure.py`, enforced by `check_A`.
