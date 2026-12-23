@@ -407,8 +407,14 @@ def test_an_added_home_outside_the_governed_folders_is_judged(tmp_path: Path) ->
 def test_a_template_expression_is_judged_only_once_rendered(tmp_path: Path) -> None:
     _project(tmp_path)
     _doc(tmp_path, "docs/one.md.jinja", "doc", "{{ 'stable' }}")
-    _doc(tmp_path, "README.md.jinja", "{{ kind }}", "stable")
+    # Only a "form" key puts a twin whose kind is an expression in the gate.
+    twin = _doc(tmp_path, "docs/two.md.jinja", "{{ kind }}", "stable")
+    text = twin.read_text(encoding="utf-8").replace("title: T", "title: T\nform: guide")
+    twin.write_text(text, encoding="utf-8")
     assert _findings(tmp_path) == []
+    twin.write_text(text.replace("{{ kind }}", "nonsense"), encoding="utf-8")
+    assert "no registry row" in "\n".join(_findings(tmp_path))
+    twin.unlink()
     _doc(tmp_path, "README.md", "{{ kind }}", "stable")
     assert "no registry row" in "\n".join(_findings(tmp_path))
     _doc(tmp_path, "docs/one.md", "doc", "{{ 'stable' }}")

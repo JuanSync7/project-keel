@@ -793,6 +793,7 @@ def test_fixture_cases_ignore_a_zero_document_project_manifest(
     ambient.mkdir()
     _project(ambient)
     manifest = config_loader.read(str(ambient))
+    manifest["name"] = "ambient"
     manifest["defence_record"]["no_documents"] = "No design or specification yet."
     manifest["expiring_tier"]["expires"] = "2027-01-15"
     (ambient / "config/project.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -800,6 +801,8 @@ def test_fixture_cases_ignore_a_zero_document_project_manifest(
     target = tmp_path / "case"
     target.mkdir()
     case(target)
+    built = config_loader.read(str(target))
+    assert built["name"] == "fixture"
 
 
 def test_a_later_campaigns_record_does_not_cover_an_earlier_campaign() -> None:
