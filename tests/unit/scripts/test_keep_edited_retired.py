@@ -2,7 +2,7 @@
 title: Unit — keep_edited_retired (the rule that says a retired file was edited)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group shares this byte comparison; the guard separately compares HEAD and template git modes. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one atomic publication; a deleted carry source is read from HEAD straight into the new name, and interruptions before publication or a failed write leave the old name deleted so a retry still judges it; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name.
+summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group shares this byte comparison; the guard separately compares HEAD and template git modes. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one atomic publication; a deleted carry source is read from HEAD straight into the new name, and interruptions before publication or a failed write leave the old name deleted so a retry still judges it; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name. `prune` restores missing direct labels from HEAD for a surviving top-level directory without replacing occupied paths or inventing labels absent from HEAD; restorations retain bytes and mode, report failures and retry safely. Labels are removed after every other removal succeeds, and a failed removal retains or restores them; removable labels alone do not retain a directory.
 """
 
 import errno
@@ -655,3 +655,251 @@ def test_a_prune_read_error_fails_and_names_the_finish_command(
     assert "1 pruned, 0 kept under --prune, 1 failed" in captured.out
     assert not removable.exists()
     assert blocked.read_bytes() == b"unread\n"
+
+
+@pytest.mark.parametrize("obstruction", ["read", "listing"])
+def test_prune_keeps_top_level_labels_when_a_file_cannot_be_judged(
+    tmp_path, monkeypatch, obstruction
+):
+    directory = tmp_path / "containers"
+    directory.mkdir()
+    labels = ("README.md", "AGENTS.md", "CLAUDE.md")
+    for name in (*labels, ".keep"):
+        (directory / name).write_bytes(b"template\n")
+    blocked = directory / "blocked"
+    if obstruction == "listing":
+        blocked.mkdir()
+        (blocked / "file").write_bytes(b"unread\n")
+    else:
+        blocked.write_bytes(b"unread\n")
+    open_file, scandir = open, os.scandir
+
+    def unreadable(path, *args, **kwargs):
+        if os.fspath(path) == str(blocked) and obstruction == "read":
+            raise PermissionError(errno.EACCES, "cannot read", str(blocked))
+        return open_file(path, *args, **kwargs)
+
+    def unlistable(path):
+        if os.fspath(path) == str(blocked) and obstruction == "listing":
+            raise PermissionError(errno.EACCES, "cannot list", str(blocked))
+        return scandir(path)
+
+    monkeypatch.setattr(ker, "open", unreadable, raising=False)
+    monkeypatch.setattr(ker.os, "scandir", unlistable)
+    monkeypatch.setattr(ker, "_resolve", lambda *a: "base")
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: {})
+    monkeypatch.setattr(ker, "_head_answers", lambda *a: None)
+    monkeypatch.setattr(ker, "_keel_render", lambda *a: (b"template\n", None))
+    monkeypatch.setattr(ker, "_mode_reason", lambda *a: None)
+
+    def prune():
+        return ker.prune(str(tmp_path), "template", "base", ["containers"])
+
+    kept, gone, failed = prune()
+    assert [rel for rel, _ in kept] == ["containers/" + name for name in sorted(labels)]
+    assert all("check_B needs its labels" in reason for _, reason in kept)
+    assert gone == ["containers/.keep"]
+    assert failed and "containers/blocked: cannot" in failed[0]
+    for name in labels:
+        assert (directory / name).read_bytes() == b"template\n"
+    again_kept, again_gone, again_failed = prune()
+    assert again_kept == kept
+    assert again_gone == []
+    assert again_failed == failed
+
+
+def _prune_label_head(tmp_path, monkeypatch, missing=()):
+    """A retired directory whose HEAD labels copier may already have removed."""
+    directory = tmp_path / "containers"
+    directory.mkdir()
+    records = {
+        "containers/README.md": ("100755", b"Container notes\n"),
+        "containers/AGENTS.md": ("100644", b"Container rules\n"),
+        "containers/CLAUDE.md": ("120000", b"AGENTS.md"),
+        "containers/sub/f": ("100644", b"template\n"),
+    }
+    heads = {
+        rel: (mode, rel)
+        for rel, (mode, _data) in records.items()
+        if rel.rsplit("/", 1)[-1] not in missing
+    }
+    monkeypatch.setattr(ker, "_resolve", lambda *a: "base")
+    monkeypatch.setattr(ker, "_tree", lambda *a, **k: heads)
+    monkeypatch.setattr(ker, "_head_answers", lambda *a: None)
+    monkeypatch.setattr(ker, "_blob", lambda root, sha: records[sha][1])
+    monkeypatch.setattr(
+        ker, "_keel_render", lambda src, template, rel, answers: (records[rel][1], None)
+    )
+    return directory, records
+
+
+@pytest.mark.parametrize("missing", [(), ("AGENTS.md",), tuple(ker._DIRECTORY_LABELS)])
+def test_prune_restores_only_missing_head_labels_with_saved_bytes_and_modes(
+    tmp_path, monkeypatch, missing
+):
+    directory, records = _prune_label_head(tmp_path, monkeypatch, missing)
+    (directory / "Dockerfile").write_bytes(b"FROM scratch\n")
+    # This file is the project's own, so it survives without a template blob.
+    render = ker._keel_render
+    monkeypatch.setattr(
+        ker,
+        "_keel_render",
+        lambda src, template, rel, answers: (
+            (None, "absent")
+            if rel.endswith("/Dockerfile")
+            else render(src, template, rel, answers)
+        ),
+    )
+
+    kept, gone, failed = ker.prune(str(tmp_path), "template", "base", ["containers"])
+
+    assert gone == [] and failed == []
+    expected = set(ker._DIRECTORY_LABELS) - set(missing)
+    assert {p.name for p in directory.iterdir()} == expected | {"Dockerfile"}
+    for name in expected:
+        mode, data = records["containers/" + name]
+        path = directory / name
+        if mode == "120000":
+            assert os.readlink(path) == os.fsdecode(data)
+        else:
+            assert path.read_bytes() == data
+            assert path.stat().st_mode & 0o777 == (0o755 if mode == "100755" else 0o644)
+        assert any(
+            rel == "containers/" + name
+            and "restored from HEAD" in why
+            and "check_B needs its labels" in why
+            for rel, why in kept
+        )
+    again_kept, again_gone, again_failed = ker.prune(
+        str(tmp_path), "template", "base", ["containers"]
+    )
+    assert again_gone == [] and again_failed == []
+    assert not any("restored from HEAD" in why for _, why in again_kept)
+    assert {p.name for p in directory.iterdir()} == expected | {"Dockerfile"}
+
+
+@pytest.mark.parametrize("occupied", ["file", "link", "directory"])
+def test_prune_restores_labels_beside_an_occupied_label_without_overwriting_it(
+    tmp_path, monkeypatch, occupied
+):
+    directory, _ = _prune_label_head(tmp_path, monkeypatch)
+    path = directory / "README.md"
+    if occupied == "link":
+        path.symlink_to("missing")
+    elif occupied == "directory":
+        path.mkdir()
+        (path / "notes").write_bytes(b"project\n")
+    else:
+        path.write_bytes(b"project\n")
+    render = ker._keel_render
+    monkeypatch.setattr(
+        ker,
+        "_keel_render",
+        lambda src, template, rel, answers: (
+            (None, "absent")
+            if rel.endswith("/notes")
+            else render(src, template, rel, answers)
+        ),
+    )
+
+    kept, gone, failed = ker.prune(str(tmp_path), "template", "base", ["containers"])
+
+    assert gone == [] and failed == []
+    assert (directory / "AGENTS.md").read_bytes() == b"Container rules\n"
+    assert (directory / "CLAUDE.md").is_symlink()
+    assert not any(
+        rel == "containers/README.md" and "restored" in why for rel, why in kept
+    )
+    if occupied == "link":
+        assert os.readlink(path) == "missing"
+        assert not (directory / "missing").exists()
+    elif occupied == "directory":
+        assert (path / "notes").read_bytes() == b"project\n"
+    else:
+        assert path.read_bytes() == b"project\n"
+
+
+@pytest.mark.parametrize("failure", ["unlink", "rmdir", "label"])
+def test_prune_removes_labels_last_and_keeps_them_after_other_removal_fails(
+    tmp_path, monkeypatch, failure
+):
+    directory, records = _prune_label_head(tmp_path, monkeypatch)
+    for rel, (mode, data) in records.items():
+        ker._restore(str(tmp_path), rel, mode, data)
+    # A regular label is removable; a symlink label would itself keep the directory.
+    (directory / "CLAUDE.md").unlink()
+    records["containers/CLAUDE.md"] = ("100644", b"@AGENTS.md\n")
+    (directory / "CLAUDE.md").write_bytes(b"@AGENTS.md\n")
+    monkeypatch.setattr(ker, "_mode_reason", lambda *a: None)
+    operation = "rmdir" if failure == "rmdir" else "unlink"
+    remove = getattr(os, operation)
+
+    def blocked(path, *args, **kwargs):
+        target = (
+            directory
+            / {"unlink": "sub/f", "rmdir": "sub", "label": "CLAUDE.md"}[failure]
+        )
+        if os.fspath(path) == str(target):
+            raise PermissionError(errno.EACCES, "cannot remove", str(target))
+        return remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(ker.os, operation, blocked)
+    kept, gone, failed = ker.prune(str(tmp_path), "template", "base", ["containers"])
+
+    assert (
+        failed
+        and ("containers/CLAUDE.md" if failure == "label" else "containers/sub")
+        in failed[0]
+    )
+    assert not any(rel.rsplit("/", 1)[-1] in ker._DIRECTORY_LABELS for rel in gone)
+    for name in ker._DIRECTORY_LABELS:
+        assert (directory / name).read_bytes() == records["containers/" + name][1]
+        assert any(
+            rel == "containers/" + name and "removal failed" in why for rel, why in kept
+        )
+
+
+@pytest.mark.parametrize("error_type", [OSError, ker.GuardError])
+def test_prune_reports_a_failed_label_restoration_and_retries(
+    tmp_path, monkeypatch, capsys, error_type
+):
+    directory, _ = _prune_label_head(tmp_path, monkeypatch)
+    (directory / "README.md").write_bytes(b"project notes\n")
+    restore = ker._restore
+
+    def blocked(project, rel, mode, data):
+        if rel == "containers/AGENTS.md":
+            raise error_type("cannot publish label")
+        restore(project, rel, mode, data)
+
+    monkeypatch.setattr(ker, "_restore", blocked)
+    monkeypatch.chdir(tmp_path)
+    args = ["--template", "template", "--from", "base", "--prune", "containers"]
+    assert ker.main(args) == ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert "containers/AGENTS.md: cannot restore label from HEAD" in err
+    assert "cannot publish label" in err
+    assert "restore each missing directory label from HEAD" in err
+    assert "kept containers/CLAUDE.md:" in err and "restored from HEAD" in err
+    assert (directory / "README.md").read_bytes() == b"project notes\n"
+    monkeypatch.setattr(ker, "_restore", restore)
+    assert ker.main(args) == ExitCode.OK
+    assert (directory / "AGENTS.md").read_bytes() == b"Container rules\n"
+
+
+def test_prune_removes_a_top_level_directory_holding_only_removable_labels(
+    tmp_path, monkeypatch
+):
+    directory, records = _prune_label_head(tmp_path, monkeypatch)
+    records["containers/CLAUDE.md"] = ("100644", b"@AGENTS.md\n")
+    monkeypatch.setattr(ker, "_mode_reason", lambda *a: None)
+    for name in ker._DIRECTORY_LABELS:
+        mode, data = records["containers/" + name]
+        ker._restore(str(tmp_path), "containers/" + name, mode, data)
+
+    kept, gone, failed = ker.prune(str(tmp_path), "template", "base", ["containers"])
+
+    assert kept == [] and failed == []
+    assert gone == ["containers/" + name for name in sorted(ker._DIRECTORY_LABELS)]
+    assert not directory.exists()
+    assert ker.prune(str(tmp_path), "template", "base", ["containers"]) == ([], [], [])

@@ -912,6 +912,85 @@ def test_a_pruned_directory_nothing_of_the_project_is_in_goes_away_whole(tmp_pat
     assert (project / ".answers.yml").is_file()
 
 
+@pytest.mark.parametrize("staying", ["Dockerfile", "README.md", "link", None])
+@pytest.mark.parametrize(
+    "directory", ["containers", "api/edge_nginx", "src/backend/showcase"]
+)
+def test_pruned_directory_labels_follow_top_level_files_that_stay(
+    tmp_path, staying, directory
+):
+    labels = {
+        "README.md": "# Container definitions\n",
+        "AGENTS.md": "# Container rules\n",
+        "CLAUDE.md": "@AGENTS.md\n",
+    }
+    rendered = {directory + "/" + name: body for name, body in labels.items()}
+    rendered.update(
+        {directory + "/nested/" + name: body for name, body in labels.items()}
+    )
+    rendered[directory + "/.keep"] = ""
+    files = dict(rendered)
+    if staying == "Dockerfile":
+        files[directory + "/Dockerfile"] = "FROM scratch\n"
+    elif staying == "README.md":
+        files[directory + "/README.md"] = "# Project container notes\n"
+    template, project, env = _prune_setup(tmp_path, files)
+    _write(template, rendered)
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", "directory labels")
+    if staying == "link":
+        os.symlink("missing", str(project / directory / "link"))
+
+    first = _prune(project, env, template, directory, ref="HEAD")
+
+    assert first.returncode == 0, first.stderr
+    expected = set()
+    if staying:
+        expected.add(staying)
+        if "/" not in directory:
+            expected.update(labels)
+    actual = set(_state(project / directory)) if expected else set()
+    assert actual == expected
+    if not expected:
+        assert not (project / directory).exists()
+    for name in expected.intersection(labels):
+        assert (project / directory / name).read_text() == files[directory + "/" + name]
+        if name != staying:
+            assert (
+                "kept %s/%s: the directory still holds other files and check_B "
+                "needs its labels" % (directory, name)
+            ) in first.stderr
+    before = _state(project)
+    again = _prune(project, env, template, directory, ref="HEAD")
+    assert again.returncode == 0, again.stderr
+    assert _state(project) == before
+    assert again.stderr == first.stderr
+
+
+def test_pruned_top_level_directory_restores_only_labels_head_holds(tmp_path):
+    files = {"containers/README.md": "# Containers\n"}
+    template, project, env = _prune_setup(
+        tmp_path, dict(files, **{"containers/Dockerfile": "FROM scratch\n"})
+    )
+    _write(template, files)
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", "one label")
+    (project / "containers/README.md").unlink()
+
+    result = _prune(project, env, template, "containers", ref="HEAD")
+
+    assert result.returncode == 0, result.stderr
+    assert "kept containers/README.md: restored from HEAD" in result.stderr
+    assert set(_state(project / "containers")) == {
+        "README.md",
+        "Dockerfile",
+    }
+    before = _state(project)
+    again = _prune(project, env, template, "containers", ref="HEAD")
+    assert again.returncode == 0, again.stderr
+    assert _state(project) == before
+
+
 def test_a_pruned_file_the_project_wrote_itself_is_kept_and_named(tmp_path):
     """The project generated without keel's pages workflow and wrote its own at
     the same path with differing bytes: it is kept and named."""

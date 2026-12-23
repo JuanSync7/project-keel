@@ -188,13 +188,13 @@ In a checkout of keel, the install step takes `.[dev,template]`, as above.
 
 ## Making it yours
 
-Delete any optional dirs you don't need (`containers/`) and
-rename `src/backend/example_feature/` to your first real package. Then drop
-each deleted directory's line from the tree under Top-level layout:
-`tests/integration/test_doc_drift.py` fails while the tree lists a directory
-that does not exist.
-Remove every row from `docs/README.md` whose Directory cell names a deleted
-directory or one of its subdirectories.
+Select optional surfaces through `copier update` and its `optional_surfaces`
+question so the recorded selection governs later updates.
+Decline `containers` there to remove template-owned container files and their
+documentation rows; project files and their directory labels stay. When the
+directory stays, restore its line in the layout tree above and its rows in
+`docs/README.md`: the update removes both.
+Rename `src/backend/example_feature/` to your first real package.
 
 `models/` is the exception: `config/project.json` **declares** the adapters that live
 there, so deleting the directory alone leaves the manifest claiming adapters that no

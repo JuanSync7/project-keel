@@ -1619,3 +1619,12 @@ def test_a_malformed_frontend_block_is_refused_before_an_overview(layers):
             corpus={},
             served_visibilities=["internal"],
         ).overview()
+
+
+def test_setup_steps_persist_optional_surface_choices() -> None:
+    from backend.showcase import SETUP_STEPS
+
+    step = next(step for step in SETUP_STEPS if step.title == "Make it yours")
+    assert "optional_surfaces" in step.body
+    assert "copier update" in step.body
+    assert "delete any optional dirs" not in step.body

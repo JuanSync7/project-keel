@@ -568,8 +568,9 @@ SETUP_STEPS: tuple[Step, ...] = (
         # `make check` correctly reports 3 errors. The product page used to say
         # `models/`, so the two shipped surfaces gave opposite advice and this one
         # broke the newcomer's first command.
-        body="Rename src/backend/example_feature/ to your first real package and delete "
-        "any optional dirs you don't need (evals/, containers/). Removing "
+        body="Rename src/backend/example_feature/ to your first real package. "
+        "To decline containers persistently, run copier update --trust --defaults "
+        "--data 'optional_surfaces=[]'. Wiki and evals remain required. Removing "
         "models/ also means removing its adapters from config/project.json, or "
         "`make check` will report the manifest claiming what is gone.",
         command="",

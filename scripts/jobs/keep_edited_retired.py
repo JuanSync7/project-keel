@@ -3,7 +3,7 @@
 title: keep_edited_retired — puts back a file the template retired but the project edited
 kind: script
 layer: n/a
-summary: Copier's first `after` migration on update. copier's `_remove_old_files` deletes every file the old render had and the new one lacks before any migration runs, whether the project edited it or not (measured on copier 9.17), so an edit to a file the template retired or moved -- an ADR that became docs/adr/keel/K-NNNN-<slug>.md -- would be lost without a word. This job lists the files the update deleted (`git diff-index --name-only --diff-filter=D HEAD` in the project, read-only: plumbing that writes no index, `--no-optional-locks`, filters off through review_docs' `git_argv`) and compares each one's HEAD bytes and git mode with the template's render at `--from` (the commit the project was generated from). `is_edited` calls a copy unedited only when the two differ in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span`; an edited copy is put back from HEAD with HEAD's mode (an executable, a symlink) and named on stderr with its successor in the template where a rename says so. A file the template renders from `<path>.jinja` is judged against that twin rendered (jinja2's sandbox, strict undefined) with the answers file HEAD holds (`--answers`); one that will not render is put back and named, and so is a path the template does not hold at `--from`. Each `--retire NAME:PATH` is a CI adapter the `ci_pipeline` answer declines, judged in the same run by the same verdict, so one file never gets two: removed when its bytes and HEAD's git mode match keel's render (discounting the frontmatter `updated:` value), else kept with one stderr line that says whether it carries the `--marker` line filled with NAME (or that it is not a regular file), why it is kept, and that CI runs it beside the chosen adapter until `git rm PATH`. Each `--carry OLD:NEW` is a file the template renamed. A kept regular copy named OLD that is still deleted is read from HEAD and written atomically straight to NEW beside it, preserving its mode without first restoring OLD; a copy already on disk moves with one `os.replace`, which keeps its mode and replaces NEW (the project's text wins; stderr says to diff it against the update's), only when the job judged it edited and retired (that verdict is the third field of a kept entry, not a match on the reason text), OLD's directory is not reached through a link (its resolved path is its lexical path under the resolved project root), NEW is a regular file on disk, HEAD holds no entry of any kind at NEW's path (a NEW the project committed as a file, a link, a submodule or a directory is its own), and NEW on disk differs, in nothing but the frontmatter `updated:` value (`is_edited`), from what the `--template` checkout's HEAD (the revision being applied) renders at NEW's path (its blob, or its `.jinja` twin rendered with the `--answers` file HEAD holds) or from OLD's bytes (a second run is a fixed point, because the last migration restamps the carried text); the only bytes of NEW a carry removes that neither of the two holds are that stamp value. A NEW that differs from OLD in any other byte is refused when it also differs from that render in any other byte, when the template holds no file at NEW's path, and when the twin will not render; an untracked NEW is judged the same way. Any other kept copy stays at OLD and its `kept` line says why it was not carried and that the hand step is to move its text into NEW and remove OLD; that is not a failure and the exit status is as without `--carry`. An OSError from the carry is a failure (exit 2) that names the bytes at OLD or HEAD and the same hand step; a failed write from HEAD leaves OLD deleted so the next run judges and retries it. Which adapters the old render held is read from the `--answer-key` value in HEAD's answers file (copier commits nothing before the migrations run, so HEAD holds the old answer; `--answer-all` names the value that chose every adapter): a path copier did not delete whose adapter that value did not choose is the project's own file and is neither removed nor named, even byte-equal to keel's; the kept line says the answer "no longer chooses" NAME only when copier deleted the path or the old value chose it, and "does not choose" it when the answers cannot say. The index is never written. A failed restoration preserves the write error; a cleanup that also fails names its leftover temporary and chains the write error as its cause. An unresolvable `--from` or a git failure puts back deleted files and exits 2; regular carry sources stay deleted with their bytes named at HEAD so a rerun still judges and carries them. Only copies on disk at the old or carried name are reported and counted as kept; a failed carry counts once as judged. scripts/audit_project.py's `retired` group shares the `is_edited` byte comparison; its audit does not judge mode-only edits. Each `--prune PATH` is a file or directory an answer retires, and the one way a retirement removes anything; a run given `--prune` and neither `--retire` nor `--carry` judges only those paths, not the files copier deleted, because the first migration judged them and a second judgement would put back an edited file it had carried: a file under it is removed only when its bytes (`is_edited`, discounting `updated:`) and HEAD's git mode match what the template at `--from` would render (a `.jinja` twin rendered with `--answers` takes precedence over a plain sibling), a directory loses those files one by one and then the directories they leave empty, and every other file (one with differing bytes or mode, one the template did not hold, one whose twin will not render, one HEAD holds no blob for) is kept and named on stderr with the reason and `git rm PATH`. Old exclusions are not evaluated: an identical project-made file is removed too and can be restored from the template. Directory listing errors fail and name the directory; a nonempty parent after a failed child listing is reported too. A link, at the path or inside a directory, is kept and never followed, a path whose directory is reached through a link is kept, an empty value prunes nothing, a path that is absolute or holds a `.` or `..` part exits 2, and an unresolvable `--from` removes nothing and exits 2. It runs before the restamp, which stays last. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Copier's first `after` migration on update. copier's `_remove_old_files` deletes every file the old render had and the new one lacks before any migration runs, whether the project edited it or not (measured on copier 9.17), so an edit to a file the template retired or moved -- an ADR that became docs/adr/keel/K-NNNN-<slug>.md -- would be lost without a word. This job lists the files the update deleted (`git diff-index --name-only --diff-filter=D HEAD` in the project, read-only: plumbing that writes no index, `--no-optional-locks`, filters off through review_docs' `git_argv`) and compares each one's HEAD bytes and git mode with the template's render at `--from` (the commit the project was generated from). `is_edited` calls a copy unedited only when the two differ in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span`; an edited copy is put back from HEAD with HEAD's mode (an executable, a symlink) and named on stderr with its successor in the template where a rename says so. A file the template renders from `<path>.jinja` is judged against that twin rendered (jinja2's sandbox, strict undefined) with the answers file HEAD holds (`--answers`); one that will not render is put back and named, and so is a path the template does not hold at `--from`. Each `--retire NAME:PATH` is a CI adapter the `ci_pipeline` answer declines, judged in the same run by the same verdict, so one file never gets two: removed when its bytes and HEAD's git mode match keel's render (discounting the frontmatter `updated:` value), else kept with one stderr line that says whether it carries the `--marker` line filled with NAME (or that it is not a regular file), why it is kept, and that CI runs it beside the chosen adapter until `git rm PATH`. Each `--carry OLD:NEW` is a file the template renamed. A kept regular copy named OLD that is still deleted is read from HEAD and written atomically straight to NEW beside it, preserving its mode without first restoring OLD; a copy already on disk moves with one `os.replace`, which keeps its mode and replaces NEW (the project's text wins; stderr says to diff it against the update's), only when the job judged it edited and retired (that verdict is the third field of a kept entry, not a match on the reason text), OLD's directory is not reached through a link (its resolved path is its lexical path under the resolved project root), NEW is a regular file on disk, HEAD holds no entry of any kind at NEW's path (a NEW the project committed as a file, a link, a submodule or a directory is its own), and NEW on disk differs, in nothing but the frontmatter `updated:` value (`is_edited`), from what the `--template` checkout's HEAD (the revision being applied) renders at NEW's path (its blob, or its `.jinja` twin rendered with the `--answers` file HEAD holds) or from OLD's bytes (a second run is a fixed point, because the last migration restamps the carried text); the only bytes of NEW a carry removes that neither of the two holds are that stamp value. A NEW that differs from OLD in any other byte is refused when it also differs from that render in any other byte, when the template holds no file at NEW's path, and when the twin will not render; an untracked NEW is judged the same way. Any other kept copy stays at OLD and its `kept` line says why it was not carried and that the hand step is to move its text into NEW and remove OLD; that is not a failure and the exit status is as without `--carry`. An OSError from the carry is a failure (exit 2) that names the bytes at OLD or HEAD and the same hand step; a failed write from HEAD leaves OLD deleted so the next run judges and retries it. Which adapters the old render held is read from the `--answer-key` value in HEAD's answers file (copier commits nothing before the migrations run, so HEAD holds the old answer; `--answer-all` names the value that chose every adapter): a path copier did not delete whose adapter that value did not choose is the project's own file and is neither removed nor named, even byte-equal to keel's; the kept line says the answer "no longer chooses" NAME only when copier deleted the path or the old value chose it, and "does not choose" it when the answers cannot say. The index is never written. A failed restoration preserves the write error; a cleanup that also fails names its leftover temporary and chains the write error as its cause. An unresolvable `--from` or a git failure puts back deleted files and exits 2; regular carry sources stay deleted with their bytes named at HEAD so a rerun still judges and carries them. Only copies on disk at the old or carried name are reported and counted as kept; a failed carry counts once as judged. scripts/audit_project.py's `retired` group shares the `is_edited` byte comparison; its audit does not judge mode-only edits. Each `--prune PATH` is a file or directory an answer retires, and the one way a retirement removes anything; a run given `--prune` and neither `--retire` nor `--carry` judges only those paths, not the files copier deleted, because the first migration judged them and a second judgement would put back an edited file it had carried: a file under it is removed only when its bytes (`is_edited`, discounting `updated:`) and HEAD's git mode match what the template at `--from` would render (a `.jinja` twin rendered with `--answers` takes precedence over a plain sibling), a directory loses those files one by one and then the directories they leave empty, and every other file (one with differing bytes or mode, one the template did not hold, one whose twin will not render, one HEAD holds no blob for) is kept and named on stderr with the reason and `git rm PATH`. A top-level directory is judged before any removal. Its direct `README.md`, `AGENTS.md` and `CLAUDE.md` labels are removed last, only after every other file and child-directory removal succeeds. Whenever a file stays, including an edited label, link or unreadable file, the job retains present labels and restores missing labels that HEAD holds, with HEAD's bytes and mode through `_restore`, without replacing any occupied path. Each restored label is named with its reason; a label HEAD lacks is not invented, and a restoration failure is reported with exit 2. A directory holding only removable labels is removed whole. Nested paths retain per-file pruning, and a rerun preserves the tree. Old exclusions are not evaluated: an identical project-made file is removed too and can be restored from the template. Directory listing errors fail and name the directory; a nonempty parent after a failed child listing is reported too. A link, at the path or inside a directory, is kept and never followed, a path whose directory is reached through a link is kept, an empty value prunes nothing, a path that is absolute or holds a `.` or `..` part exits 2, and an unresolvable `--from` removes nothing and exits 2. It runs before the restamp, which stays last. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_edited_retired_files.py
@@ -65,6 +65,8 @@ _RESTORABLE = (_MODE_FILE, _MODE_EXEC, _MODE_LINK)
 # check_N's twin suffix, restated rather than imported: this job must not
 # import check_structure, whose copy in a project mid-update may be conflicted.
 _TEMPLATE_SUFFIX = ".jinja"
+# check_B requires labels on top-level directories that still hold project files.
+_DIRECTORY_LABELS = ("README.md", "AGENTS.md", "CLAUDE.md")
 
 
 class GuardError(Exception):
@@ -533,14 +535,16 @@ def _prune_reason(rel, ref, keel, why):
             "judged" % (rel + _TEMPLATE_SUFFIX)
         )
     else:
-        reason = "the project edited it"
+        # Labels an earlier update kept go stale when the template changes them,
+        # so differing bytes alone do not prove the project's edit.
+        reason = "the project edited it, or an earlier update kept an older render"
     return "%s; it stays until you remove it (`git rm %s`)" % (reason, rel)
 
 
-def _prune_one(project, src, ref, template, heads, answers, rel, kept, gone, failed):
-    """Remove *rel* only when its bytes (`is_edited`) and HEAD git mode match
-    the template's render at *ref*. Otherwise append to *kept* with its reason.
-    Append to *failed* when reading or removal raises an OSError."""
+def _judge_prune_one(project, src, ref, template, heads, answers, rel, kept, failed):
+    """Whether *rel* matches the template's render in bytes and HEAD git mode.
+    Append other files to *kept* with their reason and read errors to *failed*.
+    Remove nothing."""
     full = os.path.join(project, *rel.split("/"))
     if os.path.islink(full) or not os.path.isfile(full):
         kept.append(
@@ -550,13 +554,13 @@ def _prune_one(project, src, ref, template, heads, answers, rel, kept, gone, fai
                 "stays until you remove it (`git rm %s`)" % rel,
             )
         )
-        return
+        return False
     try:
         with open(full, "rb") as fh:
             data = fh.read()
     except OSError as e:
         failed.append("%s: cannot read it: %s" % (rel, e))
-        return
+        return False
     keel, why = _keel_render(src, template, rel, answers)
     mode_reason = _mode_reason(template, rel, heads.get(rel))
     if keel is None or is_edited(data, keel) or mode_reason:
@@ -567,7 +571,13 @@ def _prune_one(project, src, ref, template, heads, answers, rel, kept, gone, fai
                 rel,
             )
         kept.append((rel, reason))
-        return
+        return False
+    return True
+
+
+def _remove_pruned(project, rel, gone, failed):
+    """Remove a file already judged removable; record its removal or error."""
+    full = os.path.join(project, *rel.split("/"))
     try:
         os.unlink(full)
     except OSError as e:
@@ -604,6 +614,44 @@ def _remove_emptied(project, dirs, failed, unreadable=()):
     failed.extend(p for p in problems if p is not None)
 
 
+def _keep_pruned_labels(
+    project, rel, heads, labels, kept, gone, failed, removal_failed
+):
+    """Keep direct labels for a surviving directory, restoring missing HEAD blobs."""
+    reason = (
+        "a removal failed and the directory still holds other files"
+        if removal_failed
+        else "the directory still holds other files"
+    )
+    reason += (
+        " and check_B needs its labels (restore the `%s/` line in README.md's "
+        "layout tree and its docs/README.md rows)" % rel
+    )
+    for name in _DIRECTORY_LABELS:
+        sub = rel + "/" + name
+        full = os.path.join(project, *sub.split("/"))
+        restored = False
+        if not os.path.lexists(full) and sub in heads:
+            mode, sha = heads[sub]
+            try:
+                _restore(project, sub, mode, _blob(project, sha))
+            except (GuardError, OSError) as e:
+                failed.append("%s: cannot restore label from HEAD: %s" % (sub, e))
+                continue
+            restored = True
+            if sub in gone:
+                gone.remove(sub)
+        if restored or sub in labels:
+            kept.append(
+                (
+                    sub,
+                    ("restored from HEAD because " if restored else "")
+                    + reason
+                    + "; it stays until you remove it (`git rm %s`)" % sub,
+                )
+            )
+
+
 def prune(project, src, ref, paths, answers_rel=None):
     """(kept, gone, failed) for each of *paths* (a file or a directory, relative
     to *project*) that is on disk. A file is removed only when its bytes
@@ -611,7 +659,11 @@ def prune(project, src, ref, paths, answers_rel=None):
     *ref* of *src* would render. A `.jinja` twin rendered with HEAD's answers
     takes precedence over a plain sibling. Old exclusions are not evaluated:
     an identical project-made file is removed too. A directory loses each such
-    file and the directories they leave empty. Every other file is *kept*,
+    file and the directories they leave empty. A top-level directory that keeps
+    any file also keeps its direct labels, restoring missing labels from HEAD's
+    bytes and mode without replacing an occupied path, named in *kept* with why.
+    Labels are removed last, only after all other removals succeed.
+    Every other file is *kept*,
     [(path, reason)], and a link is kept and never followed. Reading errors,
     listing errors and nonempty parents above them are failures. Raises
     GuardError when *ref* cannot be resolved or git fails, with nothing removed."""
@@ -644,17 +696,58 @@ def prune(project, src, ref, paths, answers_rel=None):
     for rel in present:
         full = os.path.join(project, *rel.split("/"))
         if os.path.islink(full) or not os.path.isdir(full):
-            _prune_one(
-                project, src, ref, template, heads, answers, rel, kept, gone, failed
-            )
+            if _judge_prune_one(
+                project, src, ref, template, heads, answers, rel, kept, failed
+            ):
+                _remove_pruned(project, rel, gone, failed)
             continue
+        failures_before = len(failed)
         entries, dirs, errors = _walk_files(full, rel)
         failed.extend("%s: cannot list the directory: %s" % e for e in errors)
+        removable, directory_kept = [], []
+        top_level = "/" not in rel
         for _path, sub in entries:
-            _prune_one(
-                project, src, ref, template, heads, answers, sub, kept, gone, failed
-            )
-        _remove_emptied(project, dirs, failed, [p for p, _error in errors])
+            if _judge_prune_one(
+                project, src, ref, template, heads, answers, sub, directory_kept, failed
+            ):
+                if top_level:
+                    removable.append(sub)
+                else:
+                    _remove_pruned(project, sub, gone, failed)
+        labels = [sub for sub in removable if sub[len(rel) + 1 :] in _DIRECTORY_LABELS]
+        for sub in removable:
+            if sub not in labels:
+                _remove_pruned(project, sub, gone, failed)
+        unreadable = [p for p, _error in errors]
+        if top_level:
+            # Child directory failures must be known before any label is removed.
+            _remove_emptied(project, [d for d in dirs if d != rel], failed, unreadable)
+            if (
+                not errors
+                and len(removable) == len(entries)
+                and len(failed) == failures_before
+            ):
+                for sub in labels:
+                    _remove_pruned(project, sub, gone, failed)
+                    if len(failed) != failures_before:
+                        break
+            if (
+                errors
+                or len(removable) < len(entries)
+                or len(failed) != failures_before
+            ):
+                _keep_pruned_labels(
+                    project,
+                    rel,
+                    heads,
+                    labels,
+                    directory_kept,
+                    gone,
+                    failed,
+                    len(failed) != failures_before,
+                )
+        kept.extend(sorted(directory_kept))
+        _remove_emptied(project, [rel] if top_level else dirs, failed, unreadable)
     return kept, gone, failed
 
 
@@ -1105,7 +1198,10 @@ def main(argv=None):
             "by hand (read it from the location named above) and remove any old copy"
         )
     if pruned_failed:
-        steps.append("remove each pruned path named as not removed by hand")
+        steps.append(
+            "remove each pruned path named as not removed and restore each missing "
+            "directory label from HEAD by hand"
+        )
     return report(
         ExitCode.USAGE,
         "keep_edited_retired: an edited file the update deleted was not put back, "

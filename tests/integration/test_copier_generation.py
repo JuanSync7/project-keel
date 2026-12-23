@@ -244,6 +244,7 @@ def test_default_transports_prune_the_addon_dirs(tmp_path, generate):
 # serves them: the default, the plainest skeleton, and one add-on transport.
 _SHIPPING_ANSWERS = [
     {"project_name": "demo_proj"},
+    {"project_name": "demo_proj", "optional_surfaces": []},
     {"project_name": "demo_proj", "frontend_stack": "none", "showcase": False},
     {"project_name": "demo_proj", "transports": ["grpc"]},
 ]
@@ -886,27 +887,6 @@ def test_pyproject_twin_stays_pinned_to_keels_own():
     )
 
 
-# The README's "delete what you don't need" advice, read out of the GENERATED
-# project's own README rather than restated here — so adding a directory to that
-# sentence is covered by this test instead of quietly widening a false promise.
-_DELETE_ADVICE = re.compile(
-    r"Delete any optional dirs you don't need \(([^)]*)\)(.*?)(?:\n\n|\Z)",
-    re.DOTALL,
-)
-_BACKTICKED = re.compile(r"`([^`]+)`")
-
-
-def _readme_deletable_dirs(project):
-    text = (project / "README.md").read_text()
-    hit = _DELETE_ADVICE.search(text)
-    assert hit, (
-        "the generated README no longer carries the 'delete any optional dirs' "
-        "sentence this test verifies; re-derive it rather than deleting the pin"
-    )
-    assert "docs/README.md" in hit.group(2), hit.group(0)
-    return [name.rstrip("/") for name in _BACKTICKED.findall(hit.group(1))]
-
-
 def _remove_document_index_rows(project, deleted):
     """Apply the advised index edit for a directory and all its descendants."""
     path = project / "docs" / "README.md"
@@ -925,43 +905,6 @@ def _remove_document_index_rows(project, deleted):
     path.write_text("".join(kept), encoding="utf-8")
 
 
-def test_the_readmes_delete_advice_leaves_a_green_gate(tmp_path, generate):
-    """Doing exactly what the generated README says must not break the project.
-
-    It used to: the README named `models/` among the dirs you may delete, but
-    `config/project.json` declares the model adapters and their directory, so
-    following the advice produced `3 error(s)` and exit 1 on a project whose owner
-    had done nothing wrong. Advice that reddens the gate is worse than no advice —
-    the first thing a new user does is exactly what the README told them to.
-    """
-    dest = tmp_path / "proj"
-    generate(dest, project_name="demo_proj", frontend_stack="none")
-    deletable = _readme_deletable_dirs(dest)
-    assert deletable, "the delete-advice sentence lists no directories"
-    # evals/ holds a verify goal's dataset and harness: deleting it reddens
-    # `make eval`, which check_structure alone would not show.
-    assert "evals" not in deletable, deletable
-
-    for name in deletable:
-        assert (dest / name).exists(), (
-            "the README offers to delete %r, which a generated project does not "
-            "even have" % name
-        )
-        shutil.rmtree(str(dest / name))
-        _remove_document_index_rows(dest, name)
-
-    r = subprocess.run(
-        [sys.executable, "scripts/check_structure.py"],
-        cwd=str(dest),
-        capture_output=True,
-        text=True,
-    )
-    assert r.returncode == 0, (
-        "following the README's own delete advice breaks the generated project's "
-        "gate:\n" + r.stdout + r.stderr
-    )
-
-
 def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works(
     tmp_path,
     generate,
@@ -978,10 +921,7 @@ def test_deleting_a_manifest_declared_dir_is_caught_and_the_documented_fix_works
     """
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", frontend_stack="none")
-    assert "models" not in _readme_deletable_dirs(dest), (
-        "the README lists `models/` as free to delete, but the manifest declares "
-        "the adapters that live there — that advice reddens the gate"
-    )
+    assert "Delete any optional dirs" not in (dest / "README.md").read_text()
 
     shutil.rmtree(str(dest / "models"))
     r = subprocess.run(
@@ -1712,6 +1652,7 @@ def test_declining_the_showcase_prunes_the_whole_surface_and_leaves_a_green_gate
 # runs anything. One case per axis, not one test per bug found.
 _ANSWER_MATRIX = [
     pytest.param({}, id="defaults"),
+    pytest.param({"optional_surfaces": []}, id="no-optional-surfaces"),
     pytest.param({"profiles": ["ai", "cuda"]}, id="profiles-enabled"),
     pytest.param({"frontend_stack": "none"}, id="no-frontend"),
 ]
@@ -4949,3 +4890,167 @@ def test_the_shell_answer_ships_the_helper_the_exit_gate_holds_a_script_to(
         ran = _make_in(dest, target)
         assert ran.returncode == 0, (target, ran.stdout[-3000:], ran.stderr[-3000:])
         assert "shell.no_scripts says why" in ran.stdout, (target, ran.stdout)
+
+
+# --- optional surfaces: recorded answers survive real template updates --------
+
+
+def _surface_git(cwd: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=child_timeout(),
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def _surface_commit(repo: Path, message: str) -> None:
+    if not _surface_git(repo, "status", "--porcelain"):
+        return
+    _surface_git(repo, "add", "-A")
+    _surface_git(repo, "commit", "--quiet", "-m", message)
+
+
+def _surface_structure(project: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, "-B", "scripts/check_structure.py"],
+        cwd=project,
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=child_timeout(),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _surface_tree(project: Path) -> dict[str, bytes]:
+    return {
+        name: (project / name).read_bytes()
+        for name in _surface_git(project, "ls-files", "-z").split("\0")
+        if name
+    }
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "declined-copy",
+        "legacy-decline",
+        "legacy-default",
+        "legacy-dockerfile",
+        "legacy-readme",
+    ],
+)
+def test_real_copy_update_preserves_the_recorded_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scenario: str
+) -> None:
+    """Real repository retirement; restricted hosts must run this in a container."""
+    git_vars = hermetic_git.git_env_vars(tmp_path)
+    for key, value in git_vars.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("COPIER_CACHE_DIR", str(tmp_path / "copier-cache"))
+    with plumbum.local.env(**git_vars, COPIER_CACHE_DIR=str(tmp_path / "copier-cache")):
+        template = hermetic_git.clone_including_worktree(
+            _ROOT, tmp_path / "template", tmp_path
+        )
+        project = tmp_path / "project"
+        legacy = scenario.startswith("legacy")
+        kept = scenario == "legacy-default"
+        staying = scenario in ("legacy-dockerfile", "legacy-readme")
+        data: dict[str, object] = {"project_name": "surface_project"}
+        if not legacy:
+            data["optional_surfaces"] = []
+        copier.run_copy(
+            str(template),
+            str(project),
+            data=data,
+            vcs_ref="HEAD",
+            defaults=True,
+            unsafe=True,
+            quiet=True,
+        )
+        assert (project / "containers").exists() == legacy
+        recorded = yaml.safe_load((project / ".copier-answers.yml").read_text())
+        if legacy:
+            # Saved answers from before this question have no selection. Build
+            # that contract locally so the proof needs no historical commit.
+            recorded.pop("optional_surfaces")
+            (project / ".copier-answers.yml").write_text(yaml.safe_dump(recorded))
+        else:
+            assert recorded["optional_surfaces"] == []
+        if scenario == "legacy-dockerfile":
+            (project / "containers/Dockerfile").write_text("FROM scratch\n")
+        elif scenario == "legacy-readme":
+            readme = project / "containers/README.md"
+            readme.write_text(readme.read_text() + "\nProject container notes.\n")
+        labels = ("README.md", "AGENTS.md", "CLAUDE.md")
+        saved_labels = (
+            {
+                name: (
+                    (project / "containers" / name).read_bytes(),
+                    (project / "containers" / name).stat().st_mode,
+                )
+                for name in labels
+            }
+            if staying
+            else {}
+        )
+        _surface_git(project, "init", "--quiet", "-b", "main")
+        _surface_commit(project, "generated project")
+
+        copier.run_update(
+            str(project),
+            data={"optional_surfaces": []}
+            if scenario == "legacy-decline" or staying
+            else {},
+            vcs_ref="HEAD",
+            defaults=True,
+            overwrite=True,
+            unsafe=True,
+            quiet=True,
+        )
+        assert (project / "containers").exists() == (kept or staying)
+        for name, (data_bytes, mode) in saved_labels.items():
+            path = project / "containers" / name
+            assert path.read_bytes() == data_bytes
+            assert path.stat().st_mode == mode
+        if staying:
+            assert set(_tree_bytes(project / "containers")) == set(labels) | (
+                {"Dockerfile"} if scenario == "legacy-dockerfile" else set()
+            )
+        _surface_structure(project)
+        _surface_commit(project, "first template update")
+
+        # A newer template adds content under the declined surface. An exclusion
+        # driven only by the initial CLI data would bring that content back.
+        (template / "containers/upstream.txt").write_text("New container context.\n")
+        _surface_commit(template, "extend container context")
+        copier.run_update(
+            str(project),
+            vcs_ref="HEAD",
+            defaults=True,
+            overwrite=True,
+            unsafe=True,
+            quiet=True,
+        )
+        assert (project / "containers").exists() == (kept or staying)
+        assert (project / "containers/upstream.txt").exists() == kept
+        recorded = yaml.safe_load((project / ".copier-answers.yml").read_text())
+        assert recorded["optional_surfaces"] == (["containers"] if kept else [])
+        _surface_structure(project)
+        _surface_commit(project, "second template update")
+        before = _surface_tree(project)
+        copier.run_update(
+            str(project),
+            vcs_ref="HEAD",
+            defaults=True,
+            overwrite=True,
+            unsafe=True,
+            quiet=True,
+        )
+        assert _surface_tree(project) == before
+        assert not _surface_git(project, "status", "--porcelain")
