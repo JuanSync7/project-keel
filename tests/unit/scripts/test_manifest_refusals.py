@@ -219,6 +219,10 @@ _READERS = (
             "check_structure: 6 error(s), 0 warning(s)\n"
             "next: `make advise` reports what this gate does not fail on; `make doc-review` runs the doc "
             "reviewer (dry-run)\n",
+            "[using default] document_kinds.extra = {}  (not set; to change it, set document_kinds.extra in "
+            "config/project.json)\n"
+            "[using default] document_kinds.extra_homes = {}  (not set; to change it, set "
+            "document_kinds.extra_homes in config/project.json)\n"
             '[using default] packaged_child_env.path = ""  (not set; to change it, set '
             "packaged_child_env.path in config/project.json)\n"
             "[using default] evidence.run_date = null  (not set; to change it, set evidence.run_date in "
