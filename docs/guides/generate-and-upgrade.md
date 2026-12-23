@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -200,6 +200,16 @@ each file that already exists, and `--overwrite` replaces them all without
 asking. Your history survives: keel's own template tests, which never ship to a
 project, generate into a repository with commits and hold the gate green once
 the generation is committed.
+
+Keep your tests under `tests/`; unit tests mirror `src/` as
+`tests/unit/<package>/test_<module>.py` (CONVENTIONS §17).
+Give every test file a base name no other file under `tests/` has, the
+template's included: pytest imports test files by base name, so two
+`test_config.py` files in different directories stop the whole suite at
+collection. Its error, "import file mismatch", names both files. Rename yours;
+a renamed template file comes back on the next `copier update`. An update can
+bring a new template test whose name one of yours already has, and the same
+rename fixes it.
 
 Then move your code under `src/` and make the checks green in this order, each
 step on top of the last:

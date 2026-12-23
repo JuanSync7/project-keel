@@ -1,0 +1,4 @@
+- **The adoption guide says that test file names are unique across `tests/`.** Two
+  test files with one base name in different directories stop the whole suite at
+  collection; the guide names the error, says which file to rename, and warns
+  that an update can bring such a name (KEEL-TESTNAMES-1).
