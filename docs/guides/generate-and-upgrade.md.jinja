@@ -204,10 +204,12 @@ Keep your tests under `tests/`; unit tests mirror `src/` as
 Give every test file a base name no other file under `tests/` has, the
 template's included: pytest imports test files by base name, so two
 `test_config.py` files in different directories stop the whole suite at
-collection. Its error, "import file mismatch", names both files. Rename yours;
-a renamed template file comes back on the next `copier update`. An update can
-bring a new template test whose name one of yours already has, and the same
-rename fixes it.
+collection. Its error, "import file mismatch", names both files. Rename yours,
+not the template's: a renamed template file may stop receiving updates. An
+update can bring a new template test whose name one of yours already has, and
+the same rename fixes it. Where two of your modules would mirror to one name,
+put the package in it: `test_<package>_<module>.py`. `make new-test` refuses a
+name another test file already has.
 
 Then move your code under `src/` and make the checks green in this order, each
 step on top of the last:
