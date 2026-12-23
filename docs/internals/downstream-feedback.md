@@ -492,7 +492,7 @@ The CMP-7 opening pass proposes the rows below. Their positions are proposals th
 | 48 | KEEL-ROADMAP-1 | `docs/reference/features.md` has no status column, so a planned feature cannot be listed and an `implemented` row with no test cannot fail; the study's slice 7; found by the CMP-7 opening pass | planned |
 | 49 | KEEL-STATUS-1 | A document's status can move backward between commits, and no check reads the previous version from git; the transition half of the study's PLC-02, which CMP-7.S2 leaves out; found by the CMP-7 opening pass | planned |
 | 50 | KEEL-COVSCHEMA-1 | The coverage report has no schema keel and pyverdex share; the study's slice 13; found by the CMP-7 opening pass | planned |
-| 51 | KEEL-EVALREC-1 | An eval run leaves no record with its spend basis; the study's slice 15; found by the CMP-7 opening pass | planned |
+| 51 | KEEL-EVALREC-1 | An eval run leaves no record with its spend basis; the study's slice 15; found by the CMP-7 opening pass. The report carries the adapter's declared basis from `evals.spend_basis` in `config/project.json` (`evals/_report.py`) | done |
 | 52 | KEEL-CABINET-1 | There is no `docs/internal/` cabinet and no document index, and moving files there needs its own export check; the study's slice 16 and its decision 2; found by the CMP-7 opening pass Already on main when a queue audit read it: CMP-18.S1 to S3 (56365723, f425eaa7, eb8e0c30). | done |
 
 ### Build lanes ahead of the merge line
