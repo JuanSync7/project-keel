@@ -1054,7 +1054,7 @@
     ]
   },
   "runtimes": {
-    "_comment": "Agent control-flow engines this project makes available (registered in runtimes/registry.py, CONVENTIONS section 16). 'default' is declarative: check_H requires it to be in 'available' and each engine's directory to exist, but runtimes/registry.py DEFAULT_RUNTIME decides what get_runtime() returns with no name, and nothing ties the two together. max_steps is how many steps one in-process run may take before runtimes/_inprocess.py refuses it as a plan that never reaches its end; the langgraph engine keeps its own recursion limit.",
+    "_comment": "Agent control-flow engines this project makes available (registered in runtimes/registry.py, CONVENTIONS section 16). 'default' is declarative: check_H requires it to be in 'available' and each engine's directory to exist, but runtimes/registry.py DEFAULT_RUNTIME decides what get_runtime() returns with no name, and nothing ties the two together. max_steps caps Plan-step visits per run on both engines; the next visit raises RuntimeError naming the plan, cap and runtimes.max_steps.",
 
     "default": "inprocess",
     "max_steps": 10000,

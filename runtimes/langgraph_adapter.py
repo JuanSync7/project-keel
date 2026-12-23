@@ -2,7 +2,7 @@
 title: LangGraph runtime adapter
 layer: backend
 public_api: no
-summary: One engine adapter -- compiles a neutral Plan into a LangGraph StateGraph with complete state-bag replacement, isolated fan-out bodies via Send, durability, HIL and streaming; a resume is checked against the run's identity exactly as the in-process engine checks it.
+summary: One engine adapter -- compiles a neutral Plan into a LangGraph StateGraph with complete state-bag replacement, isolated fan-out bodies via Send, durability, HIL and streaming; resume identity and the per-invocation Plan step cap match the in-process engine, sharing its cap reader and validator.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from typing import Annotated, TypedDict
 
 from ._checkpoint import check_result_saved, save_step_done
 from ._identity import check_resume, stamp
+from ._inprocess import configured_max_steps
 from .contracts import (
     COMPLETED,
     END,
@@ -72,6 +73,13 @@ def _emit(on_event, name, effect, ran, reason):
         on_event({"step": name, "effect": effect, "ran": ran, "skipped_reason": reason})
 
 
+# A graph a step body runs inherits the outer call's recursion limit, so a small
+# plan cap must not lower it below the library's shipped default (10007). A
+# higher default set through the library's environment variable does not reach
+# such a nested graph; it passes its own limit in its config.
+_NESTED_GRAPH_STEPS = 10_007
+
+
 class LangGraphRuntime(Runtime):
     """Execute a Plan on LangGraph -- the vendor name is confined to THIS file.
 
@@ -93,6 +101,21 @@ class LangGraphRuntime(Runtime):
     """
 
     name = "langgraph"
+
+    def __init__(self, max_steps=None, root=None):
+        """Cap Plan steps per invocation, using the reference engine's config."""
+        self.max_steps = configured_max_steps(root, max_steps=max_steps)
+
+    def _count_step(self, plan, holder):
+        """Count a Plan visit before its effects, independently of helper nodes."""
+        steps = holder.get("steps", 0)
+        if steps >= self.max_steps:
+            raise RuntimeError(
+                "plan %r exceeded %d steps (cyclic plan with no exit?); "
+                "raise config/project.json `runtimes.max_steps` if the plan "
+                "is meant to run longer" % (plan.name, self.max_steps)
+            )
+        holder["steps"] = steps + 1
 
     def run(
         self,
@@ -191,7 +214,13 @@ class LangGraphRuntime(Runtime):
         try:
             # One resume value belongs to the first interrupt in item order.
             # Serial workers keep scheduling from choosing which item gets it.
-            config = {"max_concurrency": 1} if resume is not _UNSET else None
+            # A Plan visit uses at most dispatch, worker and gather super-steps.
+            # Leave room for the next visit to raise our cap error first.
+            config = {
+                "recursion_limit": max(3 * self.max_steps + 2, _NESTED_GRAPH_STEPS)
+            }
+            if resume is not _UNSET:
+                config["max_concurrency"] = 1
             final = graph.invoke({"bag": bag0, "collect": []}, config=config)
         except Exception:
             if not holder.get("paused"):
@@ -232,6 +261,7 @@ class LangGraphRuntime(Runtime):
             raise Pause(payload)
 
         def node(state):
+            self._count_step(plan, holder)
             bag = state["bag"]
             execute = bag.get("_execute", False)
             trace = list(bag.get("_trace", []))
@@ -273,8 +303,8 @@ class LangGraphRuntime(Runtime):
 
         return node
 
-    @staticmethod
     def _add_fan_out(
+        self,
         builder,
         plan,
         step,
@@ -298,6 +328,7 @@ class LangGraphRuntime(Runtime):
             raise Pause(payload)
 
         def dispatch(state):
+            self._count_step(plan, holder)
             # A visit owns its results even when it dispatches no workers.
             bag = state["bag"]
             if step.effect in _GATED and not bag.get("_execute", False):

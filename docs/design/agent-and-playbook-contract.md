@@ -133,12 +133,11 @@ The runtime contract supplies no delivery acknowledgement or retry guarantee.
 
 ## Bounds and diagnostic text
 
-The reference engine caps node visits per invocation using its `max_steps` argument,
-or the loaded `runtimes.max_steps` setting.
-Exceeding the cap raises `RuntimeError`; it is not a terminal result status.
-`tests/unit/runtimes/test_inprocess.py` exercises the reference engine's bound.
-`runtimes/langgraph_adapter.py` delegates traversal to its graph library without
-passing this setting; the configured node cap is not a cross-engine guarantee.
+Both executors cap node visits per invocation using their `max_steps` argument,
+or the loaded `runtimes.max_steps` setting. A fan-out visit counts once, and a
+resume starts a fresh budget. Exceeding the cap raises the same `RuntimeError`;
+it is not a terminal result status.
+`tests/unit/runtimes/test_runtime_contract.py` exercises the bound on both engines.
 
 Model-call budgets live in `models/budget.py`, outside `Runtime.run`.
 `CountedModel` counts before invoking its backend, including calls that raise.

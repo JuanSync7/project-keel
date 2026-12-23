@@ -35,10 +35,22 @@ _UNSET = object()
 _INTERNAL = ("_interrupt", "_execute", "_trace")
 
 
-def configured_max_steps(root=None):
-    """config/project.json `runtimes.max_steps` of *root* (this checkout when
-    None), through scripts/config_loader.py: its default when unset, and
-    config_loader.WrongValue when it is not an integer >= 1."""
+def configured_max_steps(root=None, *, max_steps=None):
+    """Resolve and validate a step cap, preferring an explicit argument.
+
+    None reads config/project.json `runtimes.max_steps` of *root* (this
+    checkout when None) through scripts/config_loader.py. Invalid config
+    raises config_loader.WrongValue; an invalid argument raises ValueError.
+    """
+    if max_steps is not None:
+        # bool is an int to isinstance, and `True` steps is a typo, not a cap.
+        if (
+            isinstance(max_steps, bool)
+            or not isinstance(max_steps, int)
+            or max_steps < 1
+        ):
+            raise ValueError("max_steps must be an integer >= 1, not %r" % max_steps)
+        return max_steps
     loaded = config_loader.read(_REPO if root is None else root)
     values = config_loader.resolve(
         loaded, config_loader.rows(_MAX_STEPS), config_loader.CONFIG_FILE
@@ -98,14 +110,7 @@ class InProcessRuntime(Runtime):
     def __init__(self, max_steps=None, root=None):
         """*max_steps* caps the steps of one run; None reads
         `runtimes.max_steps` from *root*'s config (this checkout when None)."""
-        if max_steps is None:
-            max_steps = configured_max_steps(root)
-        # bool is an int to isinstance, and `True` steps is a typo, not a cap.
-        elif isinstance(max_steps, bool) or not isinstance(max_steps, int):
-            raise ValueError("max_steps must be an integer >= 1, not %r" % max_steps)
-        if max_steps < 1:
-            raise ValueError("max_steps must be an integer >= 1, not %r" % max_steps)
-        self.max_steps = max_steps
+        self.max_steps = configured_max_steps(root, max_steps=max_steps)
 
     def run(
         self,

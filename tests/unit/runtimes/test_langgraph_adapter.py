@@ -38,6 +38,104 @@ pytestmark = pytest.mark.unit
 _PAYLOAD = {"q": "approve?", "gaps": ["g1"]}
 
 
+@pytest.mark.parametrize("fan_out", [False, True], ids=["ordinary", "fan-out"])
+@pytest.mark.parametrize("cap", [1, 3])
+@pytest.mark.parametrize("over", [False, True], ids=["at-cap", "over-cap"])
+def test_recursion_limit_leaves_the_plan_cap_in_control(
+    monkeypatch: pytest.MonkeyPatch, *, fan_out: bool, cap: int, over: bool
+) -> None:
+    graph_api = pytest.importorskip("langgraph.graph")
+    compile_graph = graph_api.StateGraph.compile
+    limits: list[int] = []
+
+    def checked_compile(builder: Any, *args: Any, **kwargs: Any) -> Any:
+        compiled = compile_graph(builder, *args, **kwargs)
+
+        def invoke(state: dict[str, Any], *, config: dict[str, Any]) -> Any:
+            limit = config.get("recursion_limit")
+            assert isinstance(limit, int), "pass an explicit recursion_limit"
+            # A nonempty fan-out visits dispatch, worker and gather. The next
+            # dispatch must be allowed to report the Plan cap before the library.
+            assert limit >= cap * (3 if fan_out else 1) + 1
+            limits.append(limit)
+            return compiled.invoke(state, config=config)
+
+        return SimpleNamespace(invoke=invoke)
+
+    monkeypatch.setattr(graph_api.StateGraph, "compile", checked_compile)
+    events: list[dict[str, Any]] = []
+    plan = Plan(
+        "recursion-budget",
+        "visit",
+        (
+            Step(
+                "visit",
+                READ_ONLY,
+                lambda state: {"done": True},
+                fan_out=(lambda state: ["a", "b"]) if fan_out else None,
+            ),
+        ),
+        (
+            Edge("visit", "visit", when=lambda state: len(events) < cap + int(over)),
+            Edge("visit", END),
+        ),
+    )
+    runtime = get_runtime("langgraph", max_steps=cap)
+    if over:
+        with pytest.raises(
+            RuntimeError,
+            match="recursion-budget.*exceeded %d steps.*runtimes.max_steps" % cap,
+        ):
+            runtime.run(plan, on_event=events.append)
+    else:
+        result = runtime.run(plan, on_event=events.append)
+        assert len(result.trace) == cap
+    assert len(limits) == 1
+    assert len(events) == cap
+
+
+def test_the_recursion_limit_grows_with_a_large_plan_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fan-out visit costs three library steps, so the limit covers all three."""
+    graph_api = pytest.importorskip("langgraph.graph")
+    limits: list[int] = []
+
+    def compile_stub(builder: Any) -> Any:
+        def invoke(state: dict[str, Any], *, config: dict[str, Any]) -> Any:
+            limits.append(config["recursion_limit"])
+            return state
+
+        return SimpleNamespace(invoke=invoke)
+
+    monkeypatch.setattr(graph_api.StateGraph, "compile", compile_stub)
+    plan = Plan("wide", "one", (Step("one", READ_ONLY, dict),), (Edge("one", END),))
+    cap = 100_000
+    get_runtime("langgraph", max_steps=cap).run(plan)
+    assert limits[0] > 3 * cap
+
+
+def test_a_small_plan_cap_does_not_limit_a_graph_a_step_runs() -> None:
+    """A step may drive its own graph; the plan cap counts plan steps only."""
+    graph_api = pytest.importorskip("langgraph.graph")
+    visits = 40
+
+    def count(state: dict[str, Any]) -> dict[str, Any]:
+        builder = graph_api.StateGraph(dict)
+        builder.add_node("add", lambda inner: {"n": inner["n"] + 1})
+        builder.set_entry_point("add")
+        builder.add_conditional_edges(
+            "add", lambda inner: "add" if inner["n"] < visits else graph_api.END
+        )
+        return {"n": builder.compile().invoke({"n": 0})["n"]}
+
+    plan = Plan(
+        "nested", "count", (Step("count", READ_ONLY, count),), (Edge("count", END),)
+    )
+    result = get_runtime("langgraph", max_steps=1).run(plan)
+    assert result.state["n"] == visits
+
+
 def _fire_pause_node() -> tuple[Exception, dict[str, Any]]:
     """Drive the adapter's node wrapper through a human-in-the-loop pause.
 
@@ -196,6 +294,7 @@ def test_fan_out_items_have_the_same_pause_and_resume_hook(
     assert isinstance(raised.value.__cause__, Pause)
     assert raised.value.__cause__.payload == _PAYLOAD
     assert holder == {
+        "steps": 1,
         "paused": True,
         "payload": _PAYLOAD,
         "cursor": "map",
@@ -281,17 +380,18 @@ def test_items_publish_a_copy_without_changing_the_engine_bag(
         ]
         assert nodes["map__gather"](state)["bag"]["map"] == [10, 10]
         assert state["bag"] == {"_execute": True, "_trace": [], "prep": 10}
-        assert holder == {}
+        assert holder == {"steps": 1}
     elif outcome == "error":
         with pytest.raises(ValueError, match="selection failed") as raised:
             nodes["route"](state)
         assert raised.value is error
-        assert holder == {}
+        assert holder == {"steps": 1}
     else:
         with pytest.raises(Exception) as paused:  # noqa: PT011 -- signal type is private
             nodes["route"](state)
         assert isinstance(paused.value.__cause__, Pause)
         assert holder == {
+            "steps": 1,
             "paused": True,
             "payload": {"prep": 10},
             "cursor": "map",

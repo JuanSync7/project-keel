@@ -1869,8 +1869,8 @@ KEYS = tuple(
                 ("runtimes", "max_steps"),
                 "int",
                 10000,
-                "the steps one in-process runtime run may take before it is "
-                "refused as a plan that never reaches its end",
+                "the Plan-step visits per run on both engines; the next visit "
+                "raises RuntimeError naming the plan, cap and runtimes.max_steps",
                 accepts=(_at_least_one, "a value >= 1"),
             ),
             _row(

@@ -5,6 +5,7 @@ layer: backend
 summary: Each engine follows one state-write matrix for plain steps, gated steps, map bodies, selection, reduction and predicates, and shares checkpoint-key, fan-out visit and approval semantics; only optional-engine cases skip when its dependency is absent.
 """
 
+import json
 from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import dataclass
@@ -41,6 +42,199 @@ def engine(request: pytest.FixtureRequest) -> Runtime:
     if request.param == "langgraph":
         pytest.importorskip("langgraph")
     return get_runtime(str(request.param))
+
+
+def _cap_project(tmp_path: Path, value: Any) -> str:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps({"runtimes": {"max_steps": value}}), encoding="utf-8"
+    )
+    return str(tmp_path)
+
+
+@pytest.mark.parametrize("source", ["config", "argument"])
+@pytest.mark.parametrize("over", [False, True], ids=["at-cap", "over-cap"])
+@pytest.mark.parametrize("count", [1, 32])
+@pytest.mark.parametrize(
+    "effect,execute", [(READ_ONLY, True), (WRITES, True), (WRITES, False)]
+)
+def test_step_cap_bounds_visits_before_effects(
+    engine: Runtime,
+    tmp_path: Path,
+    source: str,
+    *,
+    over: bool,
+    count: int,
+    effect: str,
+    execute: bool,
+) -> None:
+    cap = count
+    target = count + int(over)
+    calls: list[int] = []
+    events: list[dict[str, Any]] = []
+
+    def body(state: dict[str, Any]) -> dict[str, Any]:
+        calls.append(len(calls) + 1)
+        return {"n": len(calls)}
+
+    def again(state: dict[str, Any]) -> bool:
+        return len(events) < target
+
+    plan = Plan(
+        "bounded-loop",
+        "visit",
+        (Step("visit", effect, body),),
+        (Edge("visit", "visit", when=again), Edge("visit", END)),
+    )
+    kwargs: dict[str, Any] = {
+        "root": _cap_project(tmp_path, cap if source == "config" else 0)
+    }
+    if source == "argument":
+        kwargs["max_steps"] = cap
+    runtime = get_runtime(engine.name, **kwargs)
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    if over:
+        with pytest.raises(RuntimeError) as raised:
+            runtime.run(
+                plan,
+                execute=execute,
+                checkpointer=cp,
+                identity={},
+                on_event=events.append,
+            )
+        assert str(raised.value) == (
+            "plan 'bounded-loop' exceeded %d steps (cyclic plan with no exit?); "
+            "raise config/project.json `runtimes.max_steps` if the plan "
+            "is meant to run longer" % cap
+        )
+        snap = cp.load("run")
+        assert snap is not None and len(snap["trace"]) == cap
+    else:
+        assert (
+            runtime.run(
+                plan,
+                execute=execute,
+                checkpointer=cp,
+                identity={},
+                on_event=events.append,
+            ).status
+            == COMPLETED
+        )
+        assert cp.load("run") is None
+    assert len(events) == cap
+    assert len(calls) == (cap if effect == READ_ONLY or execute else 0)
+
+
+def test_default_step_cap_exceeds_library_default(engine: Runtime) -> None:
+    plan = Plan(
+        "long-loop",
+        "visit",
+        (Step("visit", READ_ONLY, lambda s: {"n": s.get("n", 0) + 1}),),
+        (Edge("visit", "visit", when=lambda s: s["n"] < 32), Edge("visit", END)),
+    )
+    assert engine.run(plan).state == {"n": 32}
+
+
+@pytest.mark.parametrize("items", [0, 40])
+@pytest.mark.parametrize("visits", [1, 12])
+@pytest.mark.parametrize("over", [False, True])
+@pytest.mark.parametrize(
+    "effect,execute", [(READ_ONLY, True), (WRITES, True), (WRITES, False)]
+)
+def test_step_cap_counts_fan_out_as_one_visit(
+    engine: Runtime, items: int, visits: int, effect: str, *, execute: bool, over: bool
+) -> None:
+    events: list[dict[str, Any]] = []
+    selections: list[int] = []
+    bodies: list[int] = []
+
+    def select(state: dict[str, Any]) -> range:
+        selections.append(1)
+        return range(items)
+
+    def body(state: dict[str, Any]) -> dict[str, Any]:
+        bodies.append(state["item"])
+        return {"item": state["item"]}
+
+    plan = Plan(
+        "mapped-loop",
+        "map",
+        (
+            Step(
+                "map",
+                effect,
+                body,
+                fan_out=select,
+            ),
+        ),
+        (
+            Edge("map", "map", when=lambda s: len(events) < visits + int(over)),
+            Edge("map", END),
+        ),
+    )
+    runtime = get_runtime(engine.name, max_steps=visits)
+    if over:
+        with pytest.raises(
+            RuntimeError,
+            match="mapped-loop.*exceeded %d steps.*runtimes.max_steps" % visits,
+        ):
+            runtime.run(plan, execute=execute, on_event=events.append)
+        assert len(events) == visits
+        assert len(selections) == (visits if execute else 0)
+        assert len(bodies) == (visits * items if execute else 0)
+        return
+    result = runtime.run(plan, execute=execute, on_event=events.append)
+    assert result.status == COMPLETED and len(result.trace) == visits
+    assert result.state == (
+        {"map": [{"item": n} for n in range(items)]} if execute else {}
+    )
+
+
+@pytest.mark.parametrize("cap", [1, 2])
+def test_step_cap_restarts_on_resume(engine: Runtime, cap: int) -> None:
+    plan = Plan(
+        "paused-loop",
+        "visit",
+        (
+            Step(
+                "visit",
+                READ_ONLY,
+                lambda s: (
+                    {"n": s.get("n", 0) + 1}
+                    if s.get("n", 0) == 0
+                    else {"answer": interrupt(s, "approve")}
+                ),
+            ),
+        ),
+        (Edge("visit", "visit", when=lambda s: "answer" not in s), Edge("visit", END)),
+    )
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    runtime = get_runtime(engine.name, max_steps=cap)
+    if cap == 1:
+        with pytest.raises(RuntimeError, match="exceeded 1 steps"):
+            runtime.run(plan, checkpointer=cp, identity={})
+        assert (
+            runtime.run(plan, checkpointer=cp, identity={}, resume="yes").status
+            == PAUSED
+        )
+    else:
+        assert runtime.run(plan, checkpointer=cp, identity={}).status == PAUSED
+    result = runtime.run(plan, checkpointer=cp, identity={}, resume="yes")
+    assert result.status == COMPLETED and result.state == {"n": 1, "answer": "yes"}
+    assert len(result.trace) == 2
+
+
+@pytest.mark.parametrize("bad", [0, -1, "10", 2.5, True, False, [], {}])
+def test_step_cap_refuses_invalid_values(
+    engine: Runtime, tmp_path: Path, bad: Any
+) -> None:
+    from scripts import config_loader
+
+    with pytest.raises(config_loader.WrongValue, match="runtimes.max_steps"):
+        get_runtime(engine.name, root=_cap_project(tmp_path, bad))
+    with pytest.raises(ValueError) as raised:
+        get_runtime(engine.name, max_steps=bad)
+    assert str(raised.value) == "max_steps must be an integer >= 1, not %r" % bad
 
 
 @pytest.mark.parametrize("surface", ["plain", "items", "body"])

@@ -10,7 +10,7 @@ tags: [runtime, orchestration, control-flow, agents]
 summary: Execute an agent's control flow as a neutral Plan — engines (in-process, LangGraph) are adapters behind one contract.
 id: runtimes-readme
 created: 2026-06-22
-updated: 2026-12-22
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -28,8 +28,8 @@ agent runs on*; a `Runtime` is *how an agent's steps are run*.
 | `__init__.py` | public API — `Plan`/`Step`/`Edge` + `get_runtime(name=None)` |
 | `contracts.py` | the `Plan` IR (Step/Edge/RunResult) and the `Runtime` ABC; predicate state copies share one transactional dict memo, rolling back mapping mutations and C-written child entries from a failed copy |
 | `registry.py` | name -> engine + the default (`inprocess`) |
-| `_inprocess.py` | the default **zero-dependency** engine (reference semantics) |
-| `langgraph_adapter.py` | one engine adapter — compiles a Plan to a LangGraph `StateGraph` |
+| `_inprocess.py` | the default **zero-dependency** engine (reference semantics), with the shared step-cap reader and validator |
+| `langgraph_adapter.py` | one engine adapter — compiles a Plan to a LangGraph `StateGraph` and counts Plan visits independently of helper nodes |
 
 ## Why a Plan, not inline `if`s
 
@@ -155,8 +155,19 @@ with instructions to remove the checkpoint to start afresh.
 
 `FileCheckpointer` publishes JSON through a unique sibling temporary file,
 created exclusively with mode `0600` and `O_NOFOLLOW`, then replaced atomically.
-The in-process runtime checks `max_steps` before each step; a cap of one permits
+Both engines check `max_steps` before each Plan step; a cap of one permits
 exactly one step, including its effects and checkpoint.
+The constructor argument overrides `config/project.json` `runtimes.max_steps`;
+both engines share its reader and validator in `runtimes/_inprocess.py`.
+An invalid argument raises `ValueError`; invalid configuration raises
+`config_loader.WrongValue` naming the key.
+Exceeding the cap raises the same `RuntimeError` naming the plan, cap and key.
+A fan-out visit counts once, including an empty or dry-run visit.
+Each invocation, including a resume, starts a fresh budget; saved trace entries
+and retrying routing for a finished step do not consume it.
+The compiled adapter counts before the ordinary node or fan-out dispatch runs;
+its recursion limit allows three helper super-steps per permitted visit plus
+room for the next visit to raise the Plan cap error.
 
 ## Engines are interchangeable (the vendor stays in one file)
 
