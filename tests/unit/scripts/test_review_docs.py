@@ -187,16 +187,14 @@ def test_a_stale_reason_names_the_remedy():
     assert "`updated: %s`" % TODAY in modified
 
 
-def test_a_bom_prefixed_doc_is_governed(tmp_path):
-    """`text.startswith('---')` is False after a U+FEFF, so a BOM document used
-    to be silently ungoverned. The span helper is the one grammar the judge and
-    the writer (restamp_docs) share."""
+def test_a_bom_prefixed_doc_has_no_writable_span(tmp_path):
+    """A BOM is a check_A finding and is never a date-writer input."""
     doc = tmp_path / "bom.md"
     text = "\ufeff---\ntitle: x\nupdated: 2026-01-01\n---\n# x\n"
     doc.write_text(text, encoding="utf-8")
-    assert review_docs._frontmatter_updated(str(doc)) == "2026-01-01"
-    start, end = review_docs.updated_span(text)
-    assert text[start:end] == "2026-01-01"
+    fault = review_docs._frontmatter_updated(str(doc))
+    assert isinstance(fault, review_docs.UpdatedFault) and "byte-order" in fault
+    assert review_docs.updated_span(text) is None
 
 
 def test_an_empty_updated_never_borrows_the_next_line():
@@ -1339,3 +1337,71 @@ def test_the_import_file_is_no_shipped_document_and_no_mention_source(tmp_path):
 
     assert [relpath for relpath, _text in shipped] == ["a.md"]
     assert {m[0] for m in review_docs.unresolved_mentions(str(tmp_path))} == {"a.md"}
+
+
+@pytest.mark.parametrize("opener", ["----", "---x"])
+def test_prefix_opener_has_no_updated_span(opener):
+    assert review_docs.updated_span(opener + "\nupdated: 2020-01-01\n---\n") is None
+
+
+def test_prefix_closer_does_not_hide_the_updated_key():
+    text = "---\n---x\nupdated: 2020-01-01\n---\n"
+    start, end = review_docs.updated_span(text)
+    assert text[start:end] == "2020-01-01"
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n", "\r"])
+def test_updated_span_uses_the_block_readers_line_boundaries(eol):
+    text = eol.join(["--- ", "updated: 2020-01-01", "--- ", "Body"])
+    span = review_docs.updated_span(text)
+    if eol == "\r":
+        assert span is None
+        return
+    assert span is not None
+    assert text[span[0] : span[1]] == "2020-01-01"
+
+
+@pytest.mark.parametrize("separator", ["\f", "\u2028"])
+def test_non_line_endings_do_not_create_a_frontmatter_closer(separator):
+    text = "---\n---" + separator + "content\nupdated: 2020-01-01\n---\n"
+    start, end = review_docs.updated_span(text)
+    assert text[start:end] == "2020-01-01"
+
+
+@pytest.mark.parametrize("name", ["README.md", "CONVENTIONS.md"])
+@pytest.mark.parametrize(
+    "fault,reason",
+    [("bom", "byte-order"), ("quoted", "quoted"), ("duplicate", "duplicate")],
+)
+def test_any_stamped_document_names_stamp_fault(repo, capsys, name, fault, reason):
+    text = "---\nupdated: 2026-01-01\n---\n"
+    if fault == "bom":
+        text = "\ufeff" + text
+    elif fault == "quoted":
+        text = text.replace("updated:", '"updated":')
+    else:
+        text = text.replace("updated:", "updated: 2025-01-01\nupdated:")
+    path = repo / name
+    path.write_text(text, encoding="utf-8")
+    _git(repo, "add", "--", name)
+    assert (
+        review_docs.main(["--root", str(repo), "--strict", "--today", TODAY])
+        == ExitCode.FAILED
+    )
+    output = capsys.readouterr()
+    assert name in output.err + output.out and reason in output.err + output.out
+
+
+def test_every_malformed_stamp_is_a_finding_and_none_hides_another(repo):
+    """One document with two dates used to end the whole report."""
+    for name in ("a.md", "b.md"):
+        (repo / name).write_text(
+            "---\ntitle: x\nupdated: 2026-01-01\nupdated: 2026-01-02\n---\n",
+            encoding="utf-8",
+        )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "two dates each")
+    findings = review_docs.stale_findings(review_docs.collect(str(repo)), TODAY)
+    faults = {f["path"]: f["reason"] for f in findings if f["updated"] is None}
+    assert set(faults) == {"a.md", "b.md"}
+    assert all("duplicate" in reason for reason in faults.values())

@@ -78,7 +78,8 @@ def is_edited(head_bytes, template_bytes):
     (the template's blob it was generated from) in anything but the frontmatter
     `updated:` value. That value alone is discounted because the restamp writer
     moves it on every update; a byte outside it is the project's edit. Bytes
-    that are not UTF-8, or a side with no governed stamp, are compared whole."""
+    that are not UTF-8, or a side with no unambiguous stamp (including duplicate
+    updated keys), are compared whole."""
     if head_bytes == template_bytes:
         return False
     try:

@@ -1141,7 +1141,10 @@ def test_the_gate_runners_limits_are_optional_and_kept_when_set():
             "from 1 to 604800",
         ),
         ({"gate_stop_grace_seconds": 3601}, "a value from 1 to 3600"),
-        ({"gate_timeout_seconds": 10**400}, "gate_timeout_seconds is 1000"),
+        (
+            {"gate_timeout_seconds": 10**400},
+            "gate_timeout_seconds is <hidden: length 401>",
+        ),
     ],
     ids=[
         "zero",
@@ -1869,3 +1872,88 @@ def test_stale_nested_policy_is_reported_once(repo, monkeypatch, missing_file, k
     # A qualified marker is refused as no marker; the rest are stale entries.
     refusal = "bare pytest" if key == "empty_test_selections" else "stale"
     assert refusal in cs.errors[0], cs.errors
+
+
+@pytest.mark.parametrize("site", ["recipe", "policy", "eval"])
+def test_effect_diagnostics_hide_token_shaped_recipe(repo, site):
+    token = "".join(["gh", "p_", "aB3" * 12])
+    manifest = {
+        "make_targets": _policy(),
+        "child_env": {
+            "credential_value_patterns": {"test": "gh[p]_" + "[A-Za-z0-9]{36}"}
+        },
+    }
+    source = "publish-push: ## [write] publish\n\techo " + token + "\n"
+    if site == "policy":
+        manifest["make_targets"]["unattended_vars"] = [token]
+    elif site == "eval":
+        source = "$(eval X := " + token + ")\ncheck: ## [read] check\n"
+    _write(repo, source, manifest=manifest)
+    cs.check_W()
+    assert cs.errors
+    assert token not in "\n".join(cs.errors + cs.warnings)
+    assert "<hidden:" in "\n".join(cs.errors + cs.warnings)
+
+
+@pytest.mark.parametrize(
+    "site",
+    [
+        "pattern",
+        "pattern_stale",
+        "write_shape_exempt",
+        "effect_proof_skip",
+        "effect_proof_timeouts",
+        "standalone",
+        "empty_test_selections",
+        "target",
+        "inline",
+        "two_recipes",
+        "composite",
+        "area_target",
+    ],
+)
+@pytest.mark.parametrize("secret", [False, True])
+def test_effect_diagnostics_redact_names_and_show_harmless_names(
+    repo, monkeypatch, site, secret
+):
+    name = "".join(["gh", "p_", "aB3" * 12]) if secret else "ordinary-name"
+    policy = _policy()
+    source = "ok: ## [local] OK\n"
+    if site == "pattern":
+        source = name + "%.o: %.c\n"
+    elif site == "target":
+        source = name + ": ## Missing label\n"
+    elif site == "inline":
+        source = name + ": ; echo ok\n"
+    elif site == "two_recipes":
+        source = (name + ":\n\techo one\n") + (name + ":\n\techo two\n")
+    elif site == "composite":
+        source = "check: " + name + " ## [read] Check\n" + name + ": ## [write] Write\n"
+    elif site == "area_target":
+        policy["area_dir"] = "mk"
+        (repo / "mk").mkdir()
+        (repo / "mk" / "jobs.mk").write_text("##@ jobs\n" + name + ": ## [local] Job\n")
+        source += "include mk/jobs.mk\n"
+    elif site == "pattern_stale":
+        policy["pattern_rule_exempt"] = {
+            "Makefile:" + name + "%.o": {"reason": "reviewed", "count": 1}
+        }
+    elif site == "standalone":
+        policy["effect_proof_skip"] = {"api/absent/Makefile:" + name: "reviewed"}
+    else:
+        policy[site] = {name: 5 if site == "effect_proof_timeouts" else "reviewed"}
+    manifest = {
+        "make_targets": policy,
+        "child_env": {
+            "credential_value_patterns": {"test": "gh[p]_" + "[A-Za-z0-9]{36}"}
+        },
+    }
+    _write(repo, source, manifest=manifest)
+    cs.check_W()
+    output = "\n".join(cs.errors + cs.warnings)
+    assert cs.errors
+    if secret:
+        assert name not in output
+        assert "<hidden:" in output
+    else:
+        assert name in output

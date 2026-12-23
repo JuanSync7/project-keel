@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
@@ -28,14 +29,12 @@ from git_tree import PathEscape, confined_entry  # noqa: E402
 def _title_of(md_path: str) -> str:
     """Pull the frontmatter `title:` from a markdown file (best-effort)."""
     with open(md_path, encoding="utf-8") as fh:
-        if not fh.readline().startswith("---"):
-            return os.path.relpath(md_path, ROOT)
-        for line in fh:
-            if line.strip() == "---":
-                break
-            if line.startswith("title:"):
-                return line.split(":", 1)[1].strip()
-    return os.path.relpath(md_path, ROOT)
+        fields = corpus_level.frontmatter_keys(fh.read())
+    return (
+        fields.get("title", os.path.relpath(md_path, ROOT))
+        if fields
+        else os.path.relpath(md_path, ROOT)
+    )
 
 
 def build_index(root: str, output_dir: str | None = None) -> str:

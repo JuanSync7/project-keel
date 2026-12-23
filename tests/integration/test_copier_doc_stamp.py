@@ -5,6 +5,7 @@ layer: n/a
 summary: The placement claim behind the frontmatter `schema:` stamp, measured against the REAL template. A toy is generated from a clone of keel whose root AGENTS.md carries no stamp (the clone is stripped first, so the test keeps measuring the transition from an unstamped template after the template itself is stamped), the project edits that document's body and commits it on a later day than it was generated, and the template then adds `schema: keel-doc/1` as the first frontmatter key and moves `updated:`. A real `copier update --trust --defaults --vcs-ref HEAD` must exit 0, leave nothing unmerged and no conflict marker, keep the project's body edit, and put the stamp on line 2. A project that also edited the document's first key meets the stamp inserted directly above it: that is one hunk the resolver does not take, so the update exits 0, names the document on stderr, leaves it unmerged with the project's key and the stamp on the two sides of the markers, and merges no stamp. Both conflict placements keep the complete merge bytes and all three index stage records, including blob ids, derived from independent pre-update snapshots. The document is the shipped one whose `updated:` sits nearest the top of its frontmatter (key order is not fixed), because a stamp inserted near that line is the case most likely to merge its hunk with the stamp-line hunk and leave the file conflicted for scripts/jobs/resolve_stamp_conflicts.py, which resolves only a one-line hunk. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
 """
 
+import datetime
 import os
 import subprocess
 import sys
@@ -160,7 +161,7 @@ def _update_a_stamped_template(
     _git(template, "commit", "--quiet", "--allow-empty", "-am", "an unstamped template")
 
     newest = doc_stamps.newest_stamp(template)
-    day = lambda n: newest + __import__("datetime").timedelta(days=n)  # noqa: E731
+    day = lambda n: newest + datetime.timedelta(days=n)  # noqa: E731
     generated_epoch = doc_stamps.epoch_of(day(1))
     project_epoch = doc_stamps.epoch_of(day(1 + project_day_offset))
     update_epoch = doc_stamps.epoch_of(day(3))
@@ -234,31 +235,31 @@ def test_stamped_template_updates_into_an_edited_document(
 
 
 @pytest.mark.parametrize("project_day_offset", [0, 1], ids=["same-day", "later-day"])
-def test_a_project_that_edited_the_first_key_keeps_a_conflict_at_the_stamp_line(
+def test_a_stamp_inserted_above_an_edited_first_key_is_resolved_by_the_update(
     tmp_path, monkeypatch, project_day_offset
 ):
     """The template inserts the stamp directly above the line the project
-    edited, so the two moves are one hunk the resolver does not take: the
-    update names the document, leaves it unmerged holding both sides, and
-    merges no stamp."""
+    edited, so git leaves one hunk. The update's resolver settles that shape:
+    the document is the project's own plus the stamp, dated the update day,
+    and nothing stays unmerged."""
     proc, project, expected = _update_a_stamped_template(
         tmp_path, monkeypatch, project_day_offset, _stamp_first, edit_title=True
     )
 
-    # Copier exits 0 with its inline markers in the file; the jobs name it.
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "left %s: " % _DOC in proc.stderr, proc.stderr
-    assert "restamp_docs: %s: conflicted" % _DOC in proc.stderr, proc.stderr
-    status, merged, stages = expected
-    assert status == 1, "the independent merge must conflict"
-    assert (project / _DOC).read_bytes() == merged
-    assert _git(project, "ls-files", "-u") == stages
+    assert expected[0] == 1, "the independent merge must conflict"
+    assert "left %s: " % _DOC not in proc.stderr, proc.stderr
+    assert _git(project, "ls-files", "-u") == ""
+    update_day = doc_stamps.newest_stamp(_ROOT) + datetime.timedelta(days=3)
+    lines = _git(project, "show", "HEAD:" + _DOC).splitlines(keepends=True)
+    _stamp_first(lines)
+    merged = (project / _DOC).read_text(encoding="utf-8")
+    assert merged == _set_updated("".join(lines), update_day)
+    assert _PROJECT_TITLE in merged.splitlines()
 
 
-def test_a_stamp_beside_updated_is_also_a_conflict_left_for_the_merge(
-    tmp_path, monkeypatch
-):
-    """The other placement that leaves one: put the line next to `updated:`
+def test_a_stamp_beside_updated_is_a_conflict_left_for_the_merge(tmp_path, monkeypatch):
+    """The placement that does leave one: put the line next to `updated:`
     and the two moves are one hunk, which no job resolves."""
     proc, project, expected = _update_a_stamped_template(
         tmp_path, monkeypatch, 1, _stamp_beside_updated

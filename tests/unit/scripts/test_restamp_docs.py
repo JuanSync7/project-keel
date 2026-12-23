@@ -2,7 +2,7 @@
 title: Unit — restamp_docs (the writer that keeps `updated:` true)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/restamp_docs.py, pinned: only the ten date bytes of the `updated:` value change, BOM and CRLF and a trailing comment survive, a stamp is never moved backwards, a non-date stamp is a loud error that leaves the file alone while the other documents are still restamped, the date comes from --today then SOURCE_DATE_EPOCH (UTC) then the local clock, `--check` writes nothing, and the no-git walk skips exactly check_structure's IGNORE_DIRS. Measured before it existed: a project generated from keel and committed the same day had 112 of 112 governed documents stale.
+summary: The pure half of scripts/jobs/restamp_docs.py, pinned: only the ten date bytes of the `updated:` value change, CRLF and a trailing comment survive; a BOM is refused, a stamp is never moved backwards, a non-date stamp is a loud error that leaves the file alone while the other documents are still restamped, the date comes from --today then SOURCE_DATE_EPOCH (UTC) then the local clock, `--check` writes nothing, and the no-git walk skips exactly check_structure's IGNORE_DIRS. Measured before it existed: a project generated from keel and committed the same day had 112 of 112 governed documents stale.
 """
 
 import datetime
@@ -159,10 +159,9 @@ def test_a_stamp_on_or_after_today_is_never_moved():
     assert restamp_docs.restamp_text(_doc("2027-01-01"), TODAY) is None
 
 
-def test_a_bom_prefixed_doc_is_restamped_and_keeps_its_bom():
-    after = restamp_docs.restamp_text("\ufeff" + _doc("2026-01-01"), TODAY)
-    assert after is not None and after.startswith("\ufeff---")
-    assert "updated: 2026-09-02\n" in after
+def test_a_bom_prefixed_doc_is_refused():
+    with pytest.raises(restamp_docs.RestampError, match="byte-order mark"):
+        restamp_docs.restamp_text("\ufeff" + _doc("2026-01-01"), TODAY)
 
 
 def test_a_non_date_stamp_is_a_loud_error_not_a_rewrite(tmp_path, capsys):
@@ -292,7 +291,7 @@ def test_the_no_git_walk_keeps_the_declared_loop_cache_in_view(tmp_path, monkeyp
 
 def test_the_writer_and_the_judge_read_the_same_bytes():
     """One grammar: the span the writer rewrites is the value the judge reads."""
-    text = "\ufeff" + _doc("2026-01-01", newline="\r\n", tail="  # c")
+    text = _doc("2026-01-01", newline="\r\n", tail="  # c")
     start, end = review_docs.updated_span(text)
     assert text[start:end] == "2026-01-01"
     after = restamp_docs.restamp_text(text, TODAY)
@@ -655,6 +654,59 @@ def test_conflicted_doc_left_for_merge(tmp_path, monkeypatch, capsys):
     assert restamp_docs.main(argv + ["--quiet"]) == 0
     assert _tree_bytes(repo) == first
     assert "docs/x.md: conflicted" in capsys.readouterr().err
+
+
+def _repo_of(tmp_path, monkeypatch, **docs):
+    work = tmp_path / "gitwork"
+    work.mkdir()
+    for key, value in hermetic_git.git_env_vars(work).items():
+        monkeypatch.setenv(key, value)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for stem, text in docs.items():
+        (repo / (stem + ".md")).write_text(text, encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+    return repo
+
+
+def test_a_conflict_over_the_stamp_itself_is_left_for_the_merge(
+    tmp_path, monkeypatch, capsys
+):
+    """Both dates sit in the hunk, so the frontmatter holds two updated keys.
+    The judge must not call that a malformed document: the update ends 0."""
+    sides = tmp_path / "sides"
+    sides.mkdir()
+    repo = _repo_of(tmp_path, monkeypatch, x=_doc("2026-01-02"), y=_doc("2026-01-01"))
+    _unmerge(repo, sides, "x.md", _doc("2026-01-01"), _doc("2026-01-03"))
+    (repo / "y.md").write_text(_doc("2026-01-01", tail="  # edited"), encoding="utf-8")
+    before = (repo / "x.md").read_bytes()
+    assert before.count(b"\nupdated:") == 2
+
+    argv = ["--root", str(repo), "--today", TODAY.isoformat()]
+    assert restamp_docs.main(argv) == 0
+    out = capsys.readouterr()
+    assert out.out.splitlines() == ["y.md"]
+    assert "restamp_docs: x.md: conflicted" in out.err
+    assert (repo / "x.md").read_bytes() == before
+
+
+def test_a_malformed_stamp_is_named_and_the_other_documents_are_restamped(
+    tmp_path, monkeypatch, capsys
+):
+    twice = _doc("2026-01-01").replace(
+        "updated: 2026-01-01\n", "updated: 2026-01-01\nupdated: 2026-01-02\n"
+    )
+    repo = _repo_of(tmp_path, monkeypatch, x=twice, y=_doc("2026-01-01"))
+    (repo / "y.md").write_text(_doc("2026-01-01", tail="  # edited"), encoding="utf-8")
+
+    argv = ["--root", str(repo), "--today", TODAY.isoformat()]
+    assert restamp_docs.main(argv) == 1
+    out = capsys.readouterr()
+    assert out.out.splitlines() == ["y.md"]
+    assert "restamp_docs: x.md: duplicate" in out.err
+    assert (repo / "x.md").read_text(encoding="utf-8") == twice
 
 
 def test_a_doc_with_markers_is_skipped_without_git(tmp_path, monkeypatch, capsys):
@@ -1041,9 +1093,9 @@ def test_a_document_removed_after_reading_is_not_recreated(
     doc.write_text(_doc("2026-01-01"), encoding="utf-8")
     restamp = restamp_docs.restamp_text
 
-    def disappear(text: str, today: datetime.date) -> Any:
+    def disappear(text: str, today: datetime.date, **kwargs: Any) -> Any:
         doc.unlink()
-        return restamp(text, today)
+        return restamp(text, today, **kwargs)
 
     monkeypatch.setattr(restamp_docs, "restamp_text", disappear)
     changed, error = restamp_docs._restamp_file(str(doc), TODAY, check=False)
@@ -1229,3 +1281,155 @@ def test_a_repository_git_cannot_read_is_refused_not_read_as_empty(
     assert rc == ExitCode.USAGE, err
     assert "git could not be read" in err
     assert doc.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["updated: 2020-01-01\n", '"custom": value\n', "custom: one\ncustom: two\n"],
+)
+def test_refuses_ambiguous_frontmatter(extra):
+    text = _doc("2026-01-01").replace("---\n", "---\n" + extra, 1)
+    with pytest.raises(restamp_docs.RestampError):
+        restamp_docs.restamp_text(text, TODAY)
+
+
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+@pytest.mark.parametrize("fault", ["bom", "duplicate", "quoted"])
+def test_run_names_refused_frontmatter_and_keeps_bytes(tmp_path, capsys, mode, fault):
+    text = _doc("2026-01-01")
+    if fault == "bom":
+        text = "\ufeff" + text
+    else:
+        extra = "updated: 2020-01-01\n" if fault == "duplicate" else '"custom": value\n'
+        text = text.replace("---\n", "---\n" + extra, 1)
+    path = tmp_path / "README.md"
+    path.write_text(text, encoding="utf-8")
+    assert (
+        restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"] + mode)
+        != 0
+    )
+    assert path.read_text(encoding="utf-8") == text
+    assert "README.md" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "# owner: x\n# owner: y\n",
+        "items:\n- name: x\n- name: y\n",
+        "{% if choice %}\nbranch_key: x\n{% else %}\nbranch_key: y\n{% endif %}\n",
+        "  {% if choice %}\nbranch_key: x\n  {% else %}\nbranch_key: y\n  {% endif %}\n",
+        "nested:\n  name: x\n  name: y\n",
+    ],
+)
+def test_non_key_lines_and_template_branches_are_not_duplicate_keys(extra):
+    text = _doc("2026-01-01").replace("---\n", "---\n" + extra, 1)
+    assert restamp_docs.restamp_text(text, TODAY, template=True) == text.replace(
+        "2026-01-01", "2026-09-02"
+    )
+
+
+@pytest.mark.parametrize(
+    "name,text",
+    [
+        ("notes.md", "\ufeffPersonal notes\n"),
+        ("skill.md", '---\n"title": Skill\nupdated: 2026-01-01\n---\n'),
+    ],
+)
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+def test_ungoverned_frontmatter_faults_are_skipped(tmp_path, capsys, name, text, mode):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    assert restamp_docs.main(
+        ["--root", str(tmp_path), "--today", "2026-09-02"] + mode
+    ) == (ExitCode.FAILED if mode and name == "skill.md" else ExitCode.OK)
+    expected = text if mode else text.replace("2026-01-01", "2026-09-02")
+    assert path.read_text(encoding="utf-8") == expected
+    error = capsys.readouterr().err
+    assert "quoted" not in error and "byte-order" not in error
+    if mode and name == "skill.md":
+        assert "0 unreadable" in error
+    else:
+        assert error == ""
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "README.md",
+        "CONVENTIONS.md",
+        "CONTRIBUTING.md",
+        "agents/demo/tools.md",
+        "changed.md",
+    ],
+)
+@pytest.mark.parametrize(
+    "fault,reason",
+    [("bom", "byte-order"), ("quoted", "quoted"), ("duplicate", "duplicate")],
+)
+@pytest.mark.parametrize("mode", [[], ["--check"]])
+def test_any_stamped_document_names_stamp_fault(
+    tmp_path, capsys, name, fault, reason, mode
+):
+    text = "---\nupdated: 2026-01-01\n---\n"
+    if fault == "bom":
+        text = "\ufeff" + text
+    elif fault == "quoted":
+        text = text.replace("updated:", '"updated":')
+    else:
+        text = text.replace("updated:", "updated: 2025-01-01\nupdated:")
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    assert (
+        restamp_docs.main(["--root", str(tmp_path), "--today", "2026-09-02"] + mode)
+        == ExitCode.FAILED
+    )
+    assert path.read_text(encoding="utf-8") == text
+    message = capsys.readouterr().err
+    assert name in message and reason in message
+
+
+@pytest.mark.parametrize(
+    "name,fields,refused",
+    [
+        ("README.md", "custom: one\n{% if a %}\ncustom: two\n{% endif %}\n", True),
+        (
+            "README.md.jinja",
+            "custom: one\n{% raw %}\ncustom: two\n{% endraw %}\n",
+            True,
+        ),
+        (
+            "README.md.jinja",
+            "{% if a %}\ncustom: one\n{% else %}\ncustom: two\n{% endif %}\n",
+            False,
+        ),
+        (
+            "README.md.jinja",
+            "custom: one\n{% if a %}\ncustom: two\n{% endif %}\n",
+            True,
+        ),
+        (
+            "README.md.jinja",
+            "custom: one\n{% if a %}\nother: two\n{% endif %}\ncustom: three\n",
+            True,
+        ),
+        (
+            "README.md.jinja",
+            "{% if a %}\n{% if b %}\ncustom: one\n{% else %}\ncustom: two\n{% endif %}\n{% else %}\ncustom: three\n{% endif %}\n",
+            False,
+        ),
+    ],
+)
+def test_restamp_duplicate_keys_follow_file_branch_scope(
+    tmp_path, name, fields, refused
+):
+    text = "---\nkind: doc\nform: guide\n" + fields + "updated: 2026-01-01\n---\n"
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    changed, error = restamp_docs._restamp_file(str(path), TODAY, check=False)
+    assert changed is not refused
+    assert bool(error) is refused
+    if refused:
+        assert "duplicate" in error
+        assert path.read_text(encoding="utf-8") == text

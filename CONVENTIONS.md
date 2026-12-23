@@ -48,13 +48,29 @@ canonical: true                      # true = authoritative; or a path/id to the
 ---
 ```
 
+A frontmatter block opens only when its first line is exactly `---` after
+trailing whitespace is stripped, as `scripts/corpus_level.py` `opens_frontmatter`
+decides for every reader. The closer follows the same rule; `----`, `---x`
+and indented dashes are content. `check_A` reports a leading byte-order mark,
+a duplicate top-level key of any name and any quoted top-level key with the
+file, line and repair. A byte-order mark does not exempt a document selected
+by its keys: selection reads those keys as if the mark were absent.
+The stamp writers refuse duplicate `updated:` keys. In governed files the
+restamp writer also refuses every quoted or duplicate top-level key and a
+leading byte-order mark.
+Stamp writers and the freshness reviewer name a stamped file and its reason
+when it carries a byte-order mark or a quoted or repeated `updated` key,
+whether or not `check_A` governs it. The stamp conflict resolver refuses the
+last two and keeps a byte-order mark as it is. A stamped file carries a frontmatter
+`updated` key in any of those spellings.
+
 **KINDS:** `readme` `rules` `package` `module` `tests` `test-doc` `doc`
 `spec` `design` `adr` `config` `script` `agent` `mcp` `api` `wiki`
 `demo` `model` `eval` `container` `ops` `tool`.
 
 `form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` beside `KINDS` in `scripts/check_structure.py`, enforced by `check_A`.
 
-`schema` names the version of this frontmatter format the document is written in, as one value `family/n`: the family is `keel-doc` and `n` is a plain integer without leading zeros. It is required on every document `check_A` governs and is written first. A project's own edit of `updated:` merges beside it without a conflict unless `updated:` sits directly beside the stamp. Adjacent edits share a hunk, which `scripts/jobs/resolve_stamp_conflicts.py` leaves for the project to resolve. A project's edit of its first key also shares a hunk with the stamp: `scripts/jobs/resolve_stamp_conflicts.py` keeps both lines, the stamp first, only when the file's sole hunk is the template's base lines plus one leading schema line, the project frontmatter has no schema key, stage 1 exists, and both rebuilt sides match Git's merge outputs from stages 2/1/3; it names every refused file for the project to resolve. `check_A` gives a separate error for each fault: the key is missing, the value is not of the form `family/n`, the family is not `keel-doc`, the version is not in `KNOWN_DOC_VERSIONS` beside `REQUIRED_KEYS` in `scripts/check_structure.py`, the key is written quoted (`"schema":`), or the key is written twice. The number moves only when the format's fields change, and a file moves to the new one when it is next edited, so `check_A` holds a set of known versions. `scripts/jobs/stamp_docs.py` is the one writer of the stamp. It is not for Python docstring headers, tool specs or JSON records, which keep their own labels.
+`schema` names the version of this frontmatter format the document is written in, as one value `family/n`: the family is `keel-doc` and `n` is a plain integer without leading zeros. It is required on every document `check_A` governs and is written first. A project's own edit of `updated:` merges beside it without a conflict unless `updated:` sits directly beside the stamp. Adjacent edits share a hunk, which `scripts/jobs/resolve_stamp_conflicts.py` leaves for the project to resolve. A project's edit of its first key also shares a hunk with the stamp: `scripts/jobs/resolve_stamp_conflicts.py` keeps both lines, the stamp first, only when the file's sole hunk is the template's base lines plus one leading schema line, the project frontmatter has no schema key, stage 1 exists, and both rebuilt sides match Git's merge outputs from stages 2/1/3; it names every refused file for the project to resolve. `check_A` gives a separate error for each fault: the key is missing, the value is not of the form `family/n`, the family is not `keel-doc`, the version is not in `KNOWN_DOC_VERSIONS` beside `REQUIRED_KEYS` in `scripts/check_structure.py`, any top-level key is written quoted, or any top-level key is written twice. The number moves only when the format's fields change, and a file moves to the new one when it is next edited, so `check_A` holds a set of known versions. `scripts/jobs/stamp_docs.py` is the one writer of the stamp. It is not for Python docstring headers, tool specs or JSON records, which keep their own labels.
 
 **LAYERS:** `frontend` `backend` `shared` `app` `cross-cutting` `n/a`.
 

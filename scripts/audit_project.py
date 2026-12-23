@@ -1903,17 +1903,19 @@ def _freshness(
         return
     for finding in review_docs.stale_findings(records, today.isoformat()):
         message = "%s: %s" % (finding["path"], finding["reason"])
-        groups["freshness"].append(
-            {
-                "tier": "warning",
-                "path": finding["path"],
-                "message": message,
-                "expected": finding["expected"],
-                "updated": finding["updated"],
-                "resolved_by": resolved_by,
-                "origin": origin_of(dest, message, base_sha, tree, excluded=excluded),
-            }
-        )
+        item = {
+            "tier": "warning",
+            "path": finding["path"],
+            "message": message,
+            "expected": finding["expected"],
+            "updated": finding["updated"],
+            "origin": origin_of(dest, message, base_sha, tree, excluded=excluded),
+        }
+        # restamp_docs moves a date forward and refuses anything else, so a stamp
+        # with no date in it waits for its author, whatever the update runs.
+        if review_docs.ISO_DATE.fullmatch(finding["updated"] or ""):
+            item["resolved_by"] = resolved_by
+        groups["freshness"].append(item)
     errs = []
     try:
         rows = restamp_docs.pending(dest, today, errs)

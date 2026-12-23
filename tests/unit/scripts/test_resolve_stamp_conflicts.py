@@ -2,7 +2,7 @@
 title: Unit — resolve_stamp_conflicts date and schema accept-lists
 kind: tests
 layer: n/a
-summary: Pins complete ASCII calendar-date lines and the exact leading schema insertion over a base, with Git merge-output equality, LF/CRLF boundaries and preserved byte-order marks. Refuses other separators, existing schema keys, template schema-hunk edits, body hunks and invalid dates; covers confinement and write failures.
+summary: Pins complete ASCII calendar-date lines and the exact leading schema insertion over a base, with Git merge-output equality, LF/CRLF boundaries and kept byte-order marks. Refuses other separators, existing schema keys, template schema-hunk edits, body hunks and invalid dates; covers confinement and write failures.
 """
 
 import os
@@ -432,6 +432,8 @@ def test_the_reasons_are_a_closed_vocabulary():
         rsc.UNSUPPORTED_SEPARATOR,
         rsc.NO_BASE,
         rsc.NOT_SCHEMA_INSERTION,
+        "duplicate updated: key; keep one",
+        "quoted updated: key; write it bare",
     }
     assert used == set(rsc.REFUSALS), "a refusal no test reaches"
 
@@ -770,3 +772,77 @@ def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypat
 
     assert str(error) == "[Errno 28] No space left on device"
     assert "could not be removed" not in str(error)
+
+
+def test_duplicate_updated_is_refused():
+    conflict = _stamp_conflict("2026-01-01", "2026-02-01")
+    extra = "updated: 2020-01-01\n"
+    conflict = conflict.replace(_HEAD, _HEAD + extra)
+    project = (_HEAD + extra + "updated: 2026-01-01\n" + _TAIL).encode()
+    template = (_HEAD + extra + "updated: 2026-02-01\n" + _TAIL).encode()
+    result, why = rsc.resolve_stamp_conflict(conflict.encode(), project, template)
+    assert result is None and "duplicate updated" in why
+
+
+@pytest.mark.parametrize("governed", [False, True])
+@pytest.mark.parametrize(
+    "fault,reason",
+    [("quoted", "quoted"), ("duplicate", "duplicate")],
+)
+def test_any_stamped_document_refuses_stamp_fault(governed, fault, reason):
+    text = _stamp_conflict("2026-01-01", "2026-02-01")
+    if governed:
+        text = text.replace("title: t\n", "title: t\nkind: doc\nform: guide\n")
+    if fault == "quoted":
+        text = text.replace("updated:", '"updated":')
+    else:
+        text = text.replace("owner: TBD\n", "owner: TBD\nupdated: 2025-01-01\n")
+    result, why = _run(text)
+    assert result is None and reason in why
+
+
+@pytest.mark.parametrize("name", ["README.md", "CONVENTIONS.md"])
+@pytest.mark.parametrize(
+    "fault,reason",
+    [("quoted", "quoted"), ("duplicate", "duplicate")],
+)
+def test_run_names_any_stamped_document_fault(
+    tmp_path, monkeypatch, capsys, name, fault, reason
+):
+    text = _stamp_conflict("2026-01-01", "2026-02-01")
+    project = _doc("2026-01-01")
+    template = _doc("2026-02-01")
+
+    def malformed(value):
+        if fault == "quoted":
+            return value.replace("updated:", '"updated":')
+        return value.replace("owner: TBD\n", "owner: TBD\nupdated: 2025-01-01\n")
+
+    text, project, template = map(malformed, (text, project, template))
+    doc = tmp_path / name
+    doc.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        rsc,
+        "unmerged",
+        lambda root: {
+            name: {
+                "1": ("100644", "c" * 40),
+                "2": ("100644", "a" * 40),
+                "3": ("100644", "b" * 40),
+            }
+        },
+    )
+
+    def git(root, args, stdin=None):
+        if args[:2] == ["cat-file", "blob"]:
+            return (project if args[2] == "a" * 40 else template).encode()
+        return b""
+
+    monkeypatch.setattr(rsc, "_git", git)
+    monkeypatch.setattr(
+        rsc, "_merged_sides", lambda *args: (project.encode(), template.encode())
+    )
+    assert rsc.main(["--root", str(tmp_path)]) == ExitCode.OK
+    message = capsys.readouterr().err
+    assert name in message and reason in message
+    assert doc.read_text(encoding="utf-8") == text

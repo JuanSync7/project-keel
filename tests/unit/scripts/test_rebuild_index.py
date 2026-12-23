@@ -126,3 +126,10 @@ def test_symlinked_root_produces_the_same_index(tmp_path):
     expected = (root / "wiki/INDEX.md").read_bytes()
     assert job.main(["--root", str(alias)] + args) == ExitCode.OK
     assert (root / "wiki/INDEX.md").read_bytes() == expected
+
+
+@pytest.mark.parametrize("opener", ["----", "---x"])
+def test_prefix_opener_is_not_index_frontmatter(tmp_path, opener):
+    path = tmp_path / "README.md"
+    path.write_text(opener + "\ntitle: wrong\n---\n")
+    assert job._title_of(str(path)) != "wrong"

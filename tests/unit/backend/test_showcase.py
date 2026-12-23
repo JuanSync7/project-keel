@@ -1628,3 +1628,20 @@ def test_setup_steps_persist_optional_surface_choices() -> None:
     assert "optional_surfaces" in step.body
     assert "copier update" in step.body
     assert "delete any optional dirs" not in step.body
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n", "\r"])
+def test_markdown_frontmatter_closer_is_not_indented(tmp_path, eol):
+    body = "# Setup\n\nBody\n"
+    (tmp_path / "README.md").write_text(
+        "--- \n  ---\nvisibility: internal\n--- \n".replace("\n", eol) + body,
+        encoding="utf-8",
+    )
+    model = Showcase(
+        name="sample",
+        project={},
+        corpus=_corpus(),
+        root=str(tmp_path),
+        served_visibilities=_SERVED,
+    )
+    assert model.markdown("readme") == body

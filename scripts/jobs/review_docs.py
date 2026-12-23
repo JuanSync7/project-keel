@@ -40,7 +40,6 @@ PROJECT_PATHS_NOT_READ = (("README.md", "a worklist basename, not a fixed read")
 # NEXT line's first token as its date.
 _UPDATED = re.compile(r"^updated:[ \t]*(\S+)", re.MULTILINE)
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_BOM = "\ufeff"
 _EPOCH = re.compile(r"^[0-9]+$")
 
 
@@ -173,6 +172,31 @@ def printable(path):
     return path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
 
 
+def updated_fault(text):
+    """The refusal for a malformed stamped block, or None, regardless of governance.
+    A stamped block carries a top-level updated key in plain or quoted spelling."""
+    unmarked = text.lstrip("\ufeff")
+    values = corpus_level.top_level_values(unmarked, "updated") or ()
+    quoted = corpus_level.quoted_top_level_keys(unmarked, "updated")
+    if not values and not quoted:
+        return None
+    if text.startswith("\ufeff"):
+        return "leading byte-order mark; remove the mark"
+    if len(values) + len(quoted) > 1:
+        return "duplicate updated: key; keep one"
+    if quoted:
+        return "quoted updated: key; write it bare"
+    return None
+
+
+class UpdatedFault(str):
+    """Stands in a record where the date would be: why the stamp has none.
+    A record, not an exception, so that one malformed document neither hides
+    the others nor stops a job that would leave it out (a conflicted one)."""
+
+    __slots__ = ()
+
+
 def updated_span(text):
     """The (start, end) offsets of the frontmatter `updated:` value in *text*, or
     None when there is no frontmatter block or no top-level `updated:` with a
@@ -181,25 +205,40 @@ def updated_span(text):
     The one grammar the judge (this module) and the writer
     (scripts/jobs/restamp_docs.py) share: the writer replaces exactly
     `text[start:end]`, so what it rewrites is by construction what is judged.
-    A leading U+FEFF is allowed, because a BOM document is still a document."""
-    offset = len(_BOM) if text.startswith(_BOM) else 0
-    if not text.startswith("---", offset):
+    A BOM or duplicate updated key has no writable span."""
+    if not corpus_level.opens_frontmatter(text):
         return None
-    end = text.find("\n---", offset + 3)
-    if end < 0:
+    if (
+        corpus_level.quoted_top_level_keys(text, "updated")
+        or len(corpus_level.top_level_values(text, "updated") or ()) > 1
+    ):
         return None
-    m = _UPDATED.search(text, offset, end)
-    return m.span(1) if m else None
+    lines = text.split("\n")
+    offset = len(lines[0]) + 1
+    span = None
+    for line in lines[1:]:
+        if corpus_level.opens_frontmatter(line):
+            return span
+        match = _UPDATED.match(line)
+        if match:
+            start, end = match.span(1)
+            span = (offset + start, offset + end)
+        offset += len(line) + 1
+    return None
 
 
 def _frontmatter_updated(path):
     """The frontmatter `updated:` value of a Markdown file, or None when it is
-    not governed (see `updated_span`)."""
+    not stamped (see `updated_span`), or an UpdatedFault when the block is
+    malformed."""
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
     except (OSError, ValueError):  # noqa: DROP001 -- None when there is no readable stamp, as documented
         return None
+    fault = updated_fault(text)
+    if fault:
+        return UpdatedFault(fault)
     span = updated_span(text)
     return text[span[0] : span[1]] if span else None
 
@@ -346,6 +385,16 @@ def stale_findings(records, today):
     testable and the report reproducible."""
     findings = []
     for relpath, updated, last_commit, modified in records:
+        if isinstance(updated, UpdatedFault):
+            findings.append(
+                {
+                    "path": relpath,
+                    "updated": None,
+                    "expected": "one bare `updated:` key and no byte-order mark",
+                    "reason": str(updated),
+                }
+            )
+            continue
         if not ISO_DATE.fullmatch(updated):
             findings.append(
                 {

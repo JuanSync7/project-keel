@@ -1009,3 +1009,8 @@ def test_prune_removes_a_top_level_directory_holding_only_removable_labels(
     }
     assert not directory.exists()
     assert ker.prune(str(tmp_path), "template", "base", ["containers"]) == {}
+
+
+def test_duplicate_updated_is_compared_whole():
+    text = _DOC.replace("---\n", "---\nupdated: 2020-01-01\n", 1)
+    assert ker.is_edited(_b(text), _b(text.replace("2020-01-01", "2021-01-01")))

@@ -3,7 +3,7 @@
 title: resolve_stamp_conflicts — resolves an isolated document date or schema stamp conflict
 kind: script
 layer: n/a
-summary: Resolves an unmerged Markdown document only when its sole hunk is a complete updated: calendar-date line per side, or the template adds one leading schema: line to the base beside an edited first key. Rebuilt project and template bytes must equal git merge-file -p --ours and --theirs outputs from stages 2/1/3, retaining clean changes from both sides; an absent stage 1 refuses both rules. Checkout conversion mismatches are refused. One line reader admits LF/CRLF only, including documents with a preserved UTF-8 BOM. Date lines require matching horizontal spacing and ASCII digits; the later calendar date wins verbatim. Schema resolution requires no schema key in the project frontmatter and uses stage 1. Every refusal preserves the file and index stages and names its reason on stderr. A second run changes nothing. Git/write failures exit 2; unusable configuration exits 14. The conflict guard precedes project imports and outputs are confined to the project root.
+summary: Resolves an unmerged Markdown document only when its sole hunk is a complete updated: calendar-date line per side, or the template adds one leading schema: line to the base beside an edited first key. Rebuilt project and template bytes must equal git merge-file -p --ours and --theirs outputs from stages 2/1/3, retaining clean changes from both sides; an absent stage 1 refuses both rules. Checkout conversion mismatches are refused. One line reader admits LF/CRLF only, and a leading UTF-8 BOM is kept as it is, for check_A and the restamp to report. Date lines require matching horizontal spacing and ASCII digits; the later calendar date wins verbatim. Schema resolution requires no schema key in the project frontmatter and uses stage 1. Every refusal preserves the file and index stages and names its reason on stderr. A second run changes nothing. Git/write failures exit 2; unusable configuration exits 14. The conflict guard precedes project imports and outputs are confined to the project root.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_stamp_conflicts.py
@@ -55,6 +55,7 @@ if __name__ == "__main__":
 import atomic_write  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
@@ -77,6 +78,8 @@ UNSUPPORTED_SEPARATOR = "unsupported line separator"
 NO_BASE = "no base side"
 NOT_SCHEMA_INSERTION = "not a leading schema insertion"
 REFUSALS = (
+    "duplicate updated: key; keep one",
+    "quoted updated: key; write it bare",
     NOT_UTF8,
     UNBALANCED,
     NO_HUNK,
@@ -143,10 +146,10 @@ def _lines(text):
 def _frontmatter(text):
     """The lines inside a closed frontmatter block, or None."""
     lines = _lines(text)
-    if not lines or lines[0].lstrip("\ufeff") not in ("---\n", "---\r\n"):
+    if not lines or not corpus_level.opens_frontmatter(text.lstrip("\ufeff")):
         return None
     for at, line in enumerate(lines[1:], 1):
-        if line.strip() == "---":
+        if corpus_level.opens_frontmatter(line):
             return lines[1:at]
     return None
 
@@ -241,6 +244,11 @@ def resolve_stamp_conflict(data, project, template, base=None):
     # Byte comparison deliberately refuses checkout filters/EOL conversion.
     if o_text.encode("utf-8") != project or t_text.encode("utf-8") != template:
         return None, SIDE_MISMATCH
+    for side in (o_text, t_text):
+        # The merge changes no opener: check_A and the restamp report the mark.
+        fault = review_docs.updated_fault(side.lstrip("\ufeff"))
+        if fault:
+            return None, fault
     if theirs and _SCHEMA.match(theirs[0]):
         return _resolve_schema(prefix, ours, ancestor, theirs, suffix, base)
     return _resolve_stamp(prefix, ours, theirs, suffix)
@@ -248,7 +256,10 @@ def resolve_stamp_conflict(data, project, template, base=None):
 
 def _resolve_schema(prefix, ours, ancestor, theirs, suffix, base):
     """Resolve only the template's one leading schema line over a first-key edit."""
-    if prefix.lstrip("\ufeff") not in ("---\n", "---\r\n"):
+    if (
+        not corpus_level.opens_frontmatter(prefix.lstrip("\ufeff"))
+        or len(prefix.splitlines()) != 1
+    ):
         return None, NOT_SCHEMA_INSERTION
     project = prefix + "".join(ours) + suffix
     fields = _frontmatter(project)
@@ -288,9 +299,8 @@ def _resolve_stamp(prefix, ours, theirs, suffix):
         return None, SIDE_NOT_ONE_LINE
     if _eol(ours[0]) != _eol(theirs[0]):
         return None, LINE_ENDINGS_DIFFER
-    # The field reader accepts delimiter prefixes. Automatic resolution needs
-    # a closed block and must not mistake a body line for a frontmatter key.
-    if not prefix.lstrip("\ufeff").startswith(("---\n", "---\r\n")):
+    # A closed block keeps a body date from becoming a writable stamp.
+    if not corpus_level.opens_frontmatter(prefix.lstrip("\ufeff")):
         return None, NO_FIELD
     if _frontmatter(prefix) is not None:
         return None, NOT_THE_STAMP_LINE
@@ -299,7 +309,9 @@ def _resolve_stamp(prefix, ours, theirs, suffix):
         whole = prefix + line + suffix
         if _frontmatter(whole) is None:
             return None, NO_FIELD
-        span = review_docs.updated_span(whole)
+        span = review_docs.updated_span(whole.lstrip("\ufeff"))
+        if span is not None and whole.startswith("\ufeff"):
+            span = (span[0] + 1, span[1] + 1)
         if span is None:
             return None, NO_FIELD
         if not (len(prefix) <= span[0] and span[1] <= len(prefix) + len(line)):

@@ -92,12 +92,30 @@ class RestampError(Exception):
         self.remedy = remedy
 
 
-def restamp_text(text, today):
+def restamp_text(text, today, *, governed=True, template=False):
     """*text* with its frontmatter `updated:` value set to *today* (a date), or
     None when there is nothing to do: no governed stamp, or a stamp already on or
     after *today*. Only the value's own characters change. Raises RestampError
     when the stamp is not an ISO date, because the judge reports that and a
-    writer that overwrote it would hide what the author meant."""
+    writer that overwrote it would hide what the author meant. With *governed*,
+    also refuse frontmatter spellings check_A rejects."""
+    fault = review_docs.updated_fault(text)
+    if fault:
+        raise RestampError(fault)
+    if governed and text.startswith("\ufeff"):
+        raise RestampError("leading byte-order mark; remove the mark")
+    fields = corpus_level.frontmatter_keys(text)
+    if governed and fields is not None:
+        quoted = corpus_level.quoted_top_level_keys(text)
+        if quoted:
+            raise RestampError(
+                "quoted top-level key %s; write it bare" % ", ".join(quoted)
+            )
+        duplicates = corpus_level.duplicate_frontmatter_keys(text, template=template)
+        if duplicates:
+            raise RestampError(
+                "duplicate top-level '%s' key; keep one" % duplicates[0][1]
+            )
     span = review_docs.updated_span(text)
     if span is None:
         return None
@@ -322,8 +340,8 @@ class UnreadableError(Exception):
     """A governed file exists but cannot be read; the message says why."""
 
 
-def _read_stamp(full):
-    """(text, current stamp) of a governed file, or None when there is nothing
+def _read_stamp(full, root=None):
+    """(text, current stamp, check_A governance) of a file, or None when there is nothing
     to judge: a symlink, a missing path, undecodable text, or no stamp. Raises
     UnreadableError when the file exists and cannot be opened or read."""
     if os.path.islink(full) or not os.path.isfile(full):
@@ -337,10 +355,24 @@ def _read_stamp(full):
         text = raw.decode("utf-8")
     except UnicodeDecodeError:  # noqa: DROP001 -- None when there is no text to stamp, as documented
         return None
+    rel = os.path.relpath(full, root or os.path.dirname(full)).replace(os.sep, "/")
+    top = rel.split("/", 1)[0] if "/" in rel else ""
+    governed = corpus_level.is_governed(
+        top,
+        os.path.basename(full),
+        corpus_level.frontmatter_keys(text.lstrip("\ufeff")),
+    )
     span = review_docs.updated_span(text)
     if span is None:
+        # A refused block has no span; validate it before treating it as ungoverned.
+        restamp_text(
+            text,
+            datetime.date.min,
+            governed=governed,
+            template=full.endswith(TWIN_SUFFIX),
+        )
         return None
-    return text, text[span[0] : span[1]]
+    return text, text[span[0] : span[1]], governed
 
 
 def pending(root, today, errors=None, skipped=None, *, copies=None):
@@ -362,16 +394,21 @@ def pending(root, today, errors=None, skipped=None, *, copies=None):
             if os.path.realpath(targets[target]) in held:
                 continue
             try:
-                read = _read_stamp(targets[target])
-            except UnreadableError as exc:
+                read = _read_stamp(targets[target], root)
+            except (UnreadableError, RestampError) as exc:
                 if errors is not None:
                     errors.append((target, str(exc)))
                 continue
             if read is None:
                 continue
-            text, current = read
+            text, current, governed = read
             try:
-                new = restamp_text(text, target_day)
+                new = restamp_text(
+                    text,
+                    target_day,
+                    governed=governed,
+                    template=target.endswith(TWIN_SUFFIX),
+                )
             except RestampError as exc:
                 if errors is not None:
                     errors.append((target, str(exc)))
@@ -381,21 +418,23 @@ def pending(root, today, errors=None, skipped=None, *, copies=None):
     return sorted(rows)
 
 
-def _restamp_file(full, today, check):
+def _restamp_file(full, today, check, root=None):
     """Restamp one file in place (or only report it, under *check*). Returns
     (rewritten, error): *rewritten* when it was, or would be, rewritten, and
     *error* the reason a stamp could not be read or the file written, leaving the file alone. A symlink, a missing path and non-UTF-8 text
     are skipped: a symlink's target carries the date, a deletion has none, and
     the judge cannot read undecodable text either, so it is not governed."""
     try:
-        read = _read_stamp(full)
-    except UnreadableError as exc:
+        read = _read_stamp(full, root)
+    except (UnreadableError, RestampError) as exc:
         return False, str(exc)
     if read is None:
         return False, None
     text = read[0]
     try:
-        new = restamp_text(text, today)
+        new = restamp_text(
+            text, today, governed=read[2], template=full.endswith(TWIN_SUFFIX)
+        )
     except RestampError as exc:
         return False, str(exc)
     if new is None:
@@ -577,7 +616,9 @@ def main(argv=None):
             # plain name and worklist filtered only the plain one.
             if os.path.realpath(targets[target]) in held:
                 continue
-            rewritten, error = _restamp_file(targets[target], target_day, args.check)
+            rewritten, error = _restamp_file(
+                targets[target], target_day, args.check, root
+            )
             if error is not None:
                 print("restamp_docs: %s: %s" % (target, error), file=sys.stderr)
                 failed = True
@@ -592,7 +633,7 @@ def main(argv=None):
         ExitCode.FAILED,
         "restamp_docs: a document could not be restamped",
         "each is named above",
-        "make it writable, then run `%s`" % rerun(args.finish_with),
+        "fix what each line names, then run `%s`" % rerun(args.finish_with),
     )
 
 

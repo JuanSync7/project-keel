@@ -2,7 +2,7 @@
 title: Unit — stamp_docs (the writer of the frontmatter format stamp)
 kind: tests
 layer: n/a
-summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-doc/1` as the first frontmatter key, in the document's own line ending, changes no other byte, leaves a document that already carries it alone, refuses one that carries another value (reported, never overwritten), and writes nothing into a text with no frontmatter, one whose block never closes or one that starts with a BOM (the gate reads no block there either; a property test holds the job's stamping to the gate's reader over openers, line endings, a BOM and unterminated shapes). A run stamps the documents check_A governs, selected by scripts/corpus_level.py `is_governed` (the parity test sets the run beside check_A's own judged set on one tree), and a governed document's `.md.jinja` twin with it; leaves an ungoverned Markdown file byte for byte; stamps a link and its target once and keeps the link a link; skips a document that holds a conflict hunk; exits 1 and names the file when a stamp holds another value while the rest are still stamped; a second run changes no byte; `--check` lists and writes nothing; a link that leaves the root exits 2 before any write; and a root with no governed document fails.
+summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-doc/1` as the first frontmatter key, in the document's own line ending, changes no other byte, leaves a document that already carries it alone, refuses one that carries another value (reported, never overwritten), and writes nothing into a text with no frontmatter, one whose block never closes or one that starts with a BOM (the gate reports the mark; a property test holds the job's stamping to the gate's reader over openers, line endings, a BOM and unterminated shapes). A run stamps the documents check_A governs, selected by scripts/corpus_level.py `is_governed` (the parity test sets the run beside check_A's own judged set on one tree), and a governed document's `.md.jinja` twin with it; leaves an ungoverned Markdown file byte for byte; stamps a link and its target once and keeps the link a link; skips a document that holds a conflict hunk; exits 1 and names the file when a stamp holds another value while the rest are still stamped; a second run changes no byte; `--check` lists and writes nothing; a link that leaves the root exits 2 before any write; and a root with no governed document fails.
 """
 
 import os
@@ -650,20 +650,18 @@ def _doc_text(opener, eol, bom, shape):
 def test_the_job_stamps_a_document_if_and_only_if_the_gate_reads_a_block_in_it(
     tmp_path, capsys, opener, eol, bom, shape
 ):
-    """The stamp job stamps a text exactly when check_A reads a frontmatter
-    block in it. The gate's side is computed by the gate's own reader on the
-    file as the gate opens it (parse_frontmatter, plain UTF-8), with nothing
-    stripped here: a leading BOM keeps the first line from being `---` for
-    both, so neither finds a block. A stamped document keeps every other byte
-    and a second run changes nothing; an unstamped one is byte for byte as it
-    was and is named."""
+    """A valid unmarked block is stamped once; a BOM is selected but refused."""
     text = _doc_text(opener, eol, bom, shape)
     doc = tmp_path / "docs" / "a.md"
     doc.parent.mkdir(parents=True)
     doc.write_bytes(text.encode("utf-8"))
-    gate_reads_a_block = cs.parse_frontmatter(str(doc)) is not None
+    gate_reads_a_block = not bom and cs.parse_frontmatter(str(doc)) is not None
 
-    assert _run(tmp_path, "--quiet") == ExitCode.OK
+    assert _run(tmp_path, "--quiet") == (
+        ExitCode.FAILED
+        if bom and opener.rstrip() == "---" and eol != "\r" and shape == "closed"
+        else ExitCode.OK
+    )
 
     after = doc.read_bytes().decode("utf-8")
     assert (after != text) == gate_reads_a_block, (opener, eol, bom, shape)
@@ -870,3 +868,43 @@ def test_a_temporary_already_gone_leaves_no_leftover_to_name(tmp_path, monkeypat
 
     assert str(error) == "[Errno 28] No space left on device"
     assert "could not be removed" not in str(error)
+
+
+def test_refuses_duplicate_updated_before_stamping():
+    text = _FM.replace("---\n", "---\nupdated: 2020-01-01\nupdated: 2021-01-01\n", 1)
+    with pytest.raises(stamp_docs.DuplicateStamp):
+        stamp_docs.stamp_text(text, STAMP)
+
+
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_run_refuses_duplicate_updated_and_names_it(tmp_path, capsys, flags):
+    text = _FM.replace("---\n", "---\nupdated: 2020-01-01\nupdated: 2021-01-01\n", 1)
+    doc = _write(tmp_path, "README.md", text)
+    assert _run(tmp_path, *flags) == ExitCode.FAILED
+    assert doc.read_text(encoding="utf-8") == text
+    message = capsys.readouterr().err
+    assert "README.md" in message and "duplicate updated" in message
+    assert "schema:" not in message
+
+
+@pytest.mark.parametrize("name", ["README.md", "CONVENTIONS.md"])
+@pytest.mark.parametrize(
+    "fault,reason",
+    [("bom", "byte-order"), ("quoted", "quoted"), ("duplicate", "duplicate")],
+)
+@pytest.mark.parametrize("flags", [(), ("--check",)])
+def test_any_stamped_document_names_stamp_fault(
+    tmp_path, capsys, name, fault, reason, flags
+):
+    text = "---\nupdated: 2026-01-01\n---\n"
+    if fault == "bom":
+        text = "\ufeff" + text
+    elif fault == "quoted":
+        text = text.replace("updated:", '"updated":')
+    else:
+        text = text.replace("updated:", "updated: 2025-01-01\nupdated:")
+    doc = _write(tmp_path, name, text)
+    assert _run(tmp_path, *flags) == ExitCode.FAILED
+    assert doc.read_text(encoding="utf-8") == text
+    message = capsys.readouterr().err
+    assert name in message and reason in message

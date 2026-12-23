@@ -110,7 +110,17 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
 
 - **A. Frontmatter** — every `README.md` / `AGENTS.md`, `docs/**`,
   `test-docs/**` markdown, and `agents/**/*.tool.md` has the required keys with
-  valid `kind` / `layer` / `status` / `visibility`; `id` is unique; a path-like
+  valid `kind` / `layer` / `status` / `visibility`;
+  the first line and closer are exactly three dashes after trailing whitespace,
+  through `corpus_level.opens_frontmatter`. A leading byte-order mark, any
+  duplicate top-level key or any quoted top-level key is an error with
+  file, line and repair; a mark does not bypass selection by document keys.
+  Only alternative branches of a Jinja `if` block exclude one another from
+  duplicate checks; keys outside that block count against every branch.
+  Stamp writers and freshness review refuse malformed `updated` keys and
+  byte-order marks by path on stamped files regardless of governance; the
+  stamp conflict resolver keeps a mark it finds.
+  `id` is unique; a path-like
   `canonical` resolves; `deprecated` and `superseded` both require
   `superseded_by` (one rule, two lifecycle vocabularies). A document that
   states a `visibility` less restrictive than a `README.md` above it, such as
@@ -490,7 +500,9 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   doers that claim it. A shell script outside `tests/` declares the same
   fields in the comment block that opens it, and states `effect:` every
   time, because no detector reads shell. See [idempotency](idempotency.md).
-- **W. Make targets declare their effect** — every `## `-annotated target opens
+- **W. Make targets declare their effect** — diagnostic values pass through
+  `config_loader.refusal_value`, so token-shaped recipe, argv and policy values
+  are hidden. Every `## `-annotated target opens
   its help with one bracketed label from `local`, `tree`, `read`, `cost`,
   `write` (comma-joined in that order, no duplicates, `local` alone, one
   bracket). A composite's label must cover every word its prerequisites and
@@ -2268,10 +2280,11 @@ the configured cap below. The project's own checks
 (`structure.project_checks`) never run, because they are DEST's code; the
 not-checked section names them. The freshness judge
 (`scripts/jobs/review_docs.py`) and the restamp writer's `pending` list
-(`scripts/jobs/restamp_docs.py`) run on DEST itself. Each freshness finding
-carries `resolved_by`, because the update's last `_migrations` step runs
-`restamp_docs` and clears it; the `pending` list names the stamps that
-migration will rewrite. When the update stops before that step (below), both
+(`scripts/jobs/restamp_docs.py`) run on DEST itself. A freshness finding
+whose stamp holds a date carries `resolved_by`, because the update's last
+`_migrations` step runs `restamp_docs` and clears it. A stamp with no date in
+it carries none: `restamp_docs` refuses it, so its author repairs it. The
+`pending` list names the stamps that migration will rewrite. When the update stops before that step (below), both
 name `make restamp-docs` instead, to run once the conflicts are resolved.
 
 **The predicted tree.** The tree after the update is copier's own merge, so

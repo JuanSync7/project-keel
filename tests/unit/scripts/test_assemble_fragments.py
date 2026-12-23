@@ -213,3 +213,15 @@ def test_a_set_that_also_writes_the_changelog_is_refused(tmp_path, capsys, linke
         assert af.main(["--root", str(tmp_path)]) == ExitCode.USAGE
         assert "duplicate output" in capsys.readouterr().err
         assert changelog.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "opener,expected",
+    [("---", True), ("--- ", True), ("---\t", True), ("----", False), ("---x", False)],
+)
+def test_stamp_reader_uses_shared_frontmatter_delimiters(opener, expected):
+    text = opener + "\n  ---\nupdated: 2020-01-01\n--- \nBody"
+    stamp = af._stamp(text)
+    assert (stamp is not None) is expected
+    if stamp is not None:
+        assert text[stamp.start() : stamp.end()] == "updated: 2020-01-01"

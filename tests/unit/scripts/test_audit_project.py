@@ -1412,6 +1412,25 @@ def test_head_commit_documentation_names_every_none_case(rel):
     ), statement.group()
 
 
+@pytest.mark.parametrize(
+    "stamp", ["updated: soon", "updated: 2026-01-01\n'updated': x"]
+)
+def test_a_stamp_the_restamp_refuses_is_not_promised_to_the_update(
+    tmp_path, template, capsys, stamp
+):
+    dest = _dest(tmp_path, template)
+    readme = dest / "docs" / "README.md"
+    lines = readme.read_text().split("\n")
+    at = next(n for n, line in enumerate(lines) if line.startswith("updated:"))
+    lines[at] = stamp
+    readme.write_text("\n".join(lines))
+    _commit_dest(dest)
+    _code, out, _err = _run([str(dest), "--today", TODAY, "--json"], capsys)
+    fresh = json.loads(out)["groups"]["freshness"]
+    assert [f["path"] for f in fresh] == ["docs/README.md"]
+    assert "resolved_by" not in fresh[0], fresh
+
+
 def test_exit_code_follows_letter_errors_only(tmp_path, template, capsys):
     dest = _dest(tmp_path, template)
     _commit_dest(dest)

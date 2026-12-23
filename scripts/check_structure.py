@@ -704,12 +704,12 @@ def _parse_deferral_note():
 
 def parse_frontmatter(path):
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8", newline="") as fh:
             text = fh.read()
     except UNREADABLE as e:
         err("%s: cannot read (%s)" % (rel(path), e))
         return {}
-    return frontmatter_keys(text)
+    return frontmatter_keys(text.lstrip("\ufeff"))
 
 
 def _check_doc_stamp(path, fm):
@@ -751,62 +751,48 @@ def _check_doc_stamp(path, fm):
         )
 
 
-def _check_one_stamp_key(path):
-    """Name a block that writes the stamp key more than once: the dict
-    parse_frontmatter returns keeps the last, so _check_doc_stamp alone judges
-    only one of them and which one depends on their order."""
+def _check_frontmatter_spelling(path):
+    """Name ambiguous top-level keys and a leading byte-order mark with their fixes."""
     try:
-        with open(path, encoding="utf-8") as fh:
-            values = corpus_level.top_level_values(
-                fh.read(), corpus_level.DOC_FORMAT_KEY
+        with open(path, encoding="utf-8", newline="") as fh:
+            text = fh.read()
+    except UNREADABLE:  # noqa: DROP001 -- parse_frontmatter reports unreadable files
+        return set()
+    if text.startswith("\ufeff"):
+        err("%s:1: leading byte-order mark; remove the mark" % rel(path))
+        text = text[1:]
+    keys = frontmatter_keys(text)
+    if keys is None:
+        return set()
+    quoted = corpus_level.quoted_top_level_keys(text)
+    for number, key, _value in corpus_level.frontmatter_key_lines(text):
+        if key in quoted:
+            err(
+                "%s:%d: key %s is written quoted; write it bare"
+                % (rel(path), number, key)
             )
-    except UNREADABLE:  # noqa: DROP001 -- parse_frontmatter reported the unreadable file
-        return
-    if values is not None and len(values) > 1:
+    for number, bare in corpus_level.duplicate_frontmatter_keys(
+        text, template=path.endswith(".jinja")
+    ):
         err(
-            "%s: more than one top-level '%s' key (%d); keep one"
-            % (rel(path), corpus_level.DOC_FORMAT_KEY, len(values))
+            "%s:%d: more than one top-level '%s' key; keep one"
+            % (rel(path), number, bare)
         )
-
-
-def _check_quoted_stamp_key(path):
-    """True, and one error naming the spellings, when the block writes the stamp
-    key in quotes. A YAML reader reads `"schema":` as the key and this gate's
-    line reader does not, so the spelling is refused whole: the stamp is neither
-    reported missing nor judged from the one key the line reader sees."""
-    try:
-        with open(path, encoding="utf-8") as fh:
-            quoted = corpus_level.quoted_top_level_keys(
-                fh.read(), corpus_level.DOC_FORMAT_KEY
-            )
-    except UNREADABLE:  # noqa: DROP001 -- parse_frontmatter reported the unreadable file
-        return False
-    if quoted:
-        err(
-            "%s: the stamp key is written quoted (%s); write it bare, as '%s: %s'"
-            % (
-                rel(path),
-                ", ".join(quoted),
-                corpus_level.DOC_FORMAT_KEY,
-                corpus_level.doc_stamp(),
-            )
-        )
-    return bool(quoted)
+    return {key[1:-1] for key in quoted}
 
 
 def check_frontmatter(path, seen_ids):
     fm = parse_frontmatter(path)
+    quoted_keys = _check_frontmatter_spelling(path)
     if fm is None:
         err("%s: missing or unterminated frontmatter block" % rel(path))
         return
-    quoted_stamp = _check_quoted_stamp_key(path)
     for k in REQUIRED_KEYS:
-        if k == corpus_level.DOC_FORMAT_KEY and quoted_stamp:
+        if k in quoted_keys:
             continue  # named above as the quoted spelling it is
         if not fm.get(k):
             err("%s: frontmatter missing required key '%s'" % (rel(path), k))
     _check_doc_stamp(path, fm)
-    _check_one_stamp_key(path)
     if fm.get("kind") and fm["kind"] not in KINDS:
         err("%s: invalid kind '%s'" % (rel(path), fm["kind"]))
     _check_form(path, fm)
@@ -856,7 +842,7 @@ def _check_form(path: str, fm: Dict[str, str]) -> None:
     try:
         with open(path, encoding="utf-8") as fh:
             for number, line in enumerate(fh.read().splitlines()[1:], 2):
-                if line.strip() == "---":
+                if corpus_level.opens_frontmatter(line):
                     break
                 if (
                     line[:1] not in (" ", "\t")
@@ -1000,17 +986,21 @@ def check_A():
             if f.endswith(".md.jinja"):
                 # A twin shares its source's id; judge its facet without
                 # adding a second corpus identity or visibility chain.
+                if fm is None:
+                    check_frontmatter(full, seen_ids)
+                    continue
                 _check_form(full, fm)
                 # The stamp is the one required key a twin states in plain
                 # text; the rest of its block may hold template expressions.
-                quoted_stamp = _check_quoted_stamp_key(full)
+                quoted_stamp = (
+                    corpus_level.DOC_FORMAT_KEY in _check_frontmatter_spelling(full)
+                )
                 if not fm.get(corpus_level.DOC_FORMAT_KEY) and not quoted_stamp:
                     err(
                         "%s: frontmatter missing required key '%s'"
                         % (rel(full), corpus_level.DOC_FORMAT_KEY)
                     )
                 _check_doc_stamp(full, fm)
-                _check_one_stamp_key(full)
             else:
                 judged.append(served(full))
                 check_frontmatter(full, seen_ids)
@@ -5061,9 +5051,9 @@ _CITING_NAMES = ("Makefile",)
 
 def _frontmatter_end(lines):
     """Index of the first body line: past a leading `---` block, else 0."""
-    if lines and lines[0].strip() == "---":
+    if lines and corpus_level.opens_frontmatter(lines[0]):
         for i in range(1, len(lines)):
-            if lines[i].strip() == "---":
+            if corpus_level.opens_frontmatter(lines[i]):
                 return i + 1
     return 0
 
@@ -8230,13 +8220,12 @@ def _is_name_list(value):
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
-def _shown_all(values):
-    """Each configured member of *values* as config_loader.shown gives it (hidden
-    when it holds an `@`), joined for one refusal line."""
-    return ", ".join(config_loader.shown(v) for v in values)
+def _shown_all(values, loaded):
+    """Each configured member redacted by the loader, joined for one refusal line."""
+    return ", ".join(config_loader.refusal_value(v, loaded) for v in values)
 
 
-def _kept_dirs_errors(kept, where):
+def _kept_dirs_errors(kept, where, loaded):
     """make_targets.effect_proof_kept_dirs -> errs. Each key is an upper-case
     variable name other than HOME; each value the directory's path under HOME,
     used when the caller leaves the variable unset: relative, strictly inside
@@ -8252,7 +8241,7 @@ def _kept_dirs_errors(kept, where):
     errs = []
     for key in sorted(kept):
         value = kept[key]
-        name = "%s.%s" % (key_path, config_loader.shown(key, bare=True))
+        name = "%s.%s" % (key_path, config_loader.refusal_value(key, loaded, bare=True))
         if not _KEPT_DIR_NAME.fullmatch(key):
             errs.append(name + " is not an upper-case environment variable name")
         elif key == _SANDBOXED_HOME:
@@ -8271,7 +8260,7 @@ def _kept_dirs_errors(kept, where):
             errs.append(
                 name + " must be a literal relative path strictly inside HOME (no "
                 "leading `/`, no `~` or `$`, no `..` leaving it, not HOME itself), "
-                "got %s" % config_loader.shown(value)
+                "got %s" % config_loader.refusal_value(value, loaded)
             )
     return errs
 
@@ -8303,7 +8292,11 @@ def make_targets_policy(manifest):
     known = _POLICY_KEYS + _POLICY_OPTIONAL_KEYS
     errs.extend(
         "%s has an unknown key %s (the keys are %s)"
-        % (_POLICY_BLOCK, config_loader.shown(key), ", ".join(known))
+        % (
+            _POLICY_BLOCK,
+            config_loader.refusal_value(key, manifest or {}),
+            ", ".join(known),
+        )
         for key in sorted(block)
         if key not in known and key != "_comment"
     )
@@ -8324,7 +8317,7 @@ def make_targets_policy(manifest):
                 errs.append(
                     where
                     + "pattern_rule_exempt.%s needs a nonblank reason and positive pinned count"
-                    % _shown(key)
+                    % config_loader.refusal_value(key, manifest or {}, bare=True)
                 )
     for row in config_loader.rows(
         *((_POLICY_BLOCK, key) for key in _POLICY_OPTIONAL_KEYS)
@@ -8344,7 +8337,7 @@ def make_targets_policy(manifest):
             errs.append(
                 where
                 + "%s is %s; accepted: %s"
-                % (key, config_loader.shown(block[key]), text)
+                % (key, config_loader.refusal_value(block[key], manifest or {}), text)
             )
     unattended = block.get("unattended_vars")
     unattended_ok = False
@@ -8361,10 +8354,13 @@ def make_targets_policy(manifest):
                 errs.append(
                     where
                     + "unattended_vars: %s is not a make variable name"
-                    % _shown_all(bad)
+                    % _shown_all(bad, manifest or {})
                 )
             elif dup:
-                errs.append(where + "unattended_vars names %s twice" % _shown_all(dup))
+                errs.append(
+                    where
+                    + "unattended_vars names %s twice" % _shown_all(dup, manifest or {})
+                )
             else:
                 unattended_ok = True
     if "gate_runner_var" in block:
@@ -8375,7 +8371,10 @@ def make_targets_policy(manifest):
             errs.append(
                 where + "gate_runner_var %s is not in unattended_vars (%s), so a "
                 "gate run would not trip WRITE_GUARD"
-                % (config_loader.shown(runner), _shown_all(unattended))
+                % (
+                    config_loader.refusal_value(runner, manifest or {}),
+                    _shown_all(unattended, manifest or {}),
+                )
             )
     if "gate_effects" in block:
         gate = block["gate_effects"]
@@ -8388,7 +8387,7 @@ def make_targets_policy(manifest):
                 errs.append(
                     where
                     + "gate_effects: %s is not an effect label (%s)"
-                    % (_shown_all(unknown), ", ".join(EFFECT_LABELS))
+                    % (_shown_all(unknown, manifest or {}), ", ".join(EFFECT_LABELS))
                 )
             elif _GATE_MUST_HOLD not in gate:
                 errs.append(
@@ -8411,7 +8410,7 @@ def make_targets_policy(manifest):
                 errs.append(
                     where
                     + "write_shapes: %s is not a `-word` target-name suffix"
-                    % _shown_all(bad)
+                    % _shown_all(bad, manifest or {})
                 )
     if "area_dir" in block:
         area_dir = block["area_dir"]
@@ -8422,7 +8421,7 @@ def make_targets_policy(manifest):
         ):
             errs.append(
                 where + "area_dir must be null or one directory name at the root, "
-                "got %s" % config_loader.shown(area_dir)
+                "got %s" % config_loader.refusal_value(area_dir, manifest or {})
             )
     if "effect_proof_skip" in block:
         skip = block["effect_proof_skip"]
@@ -8437,10 +8436,13 @@ def make_targets_policy(manifest):
             if bad:
                 errs.append(
                     where + "effect_proof_skip: %s carries no reason -- a skip says "
-                    "why the target cannot run unattended" % _shown_all(bad)
+                    "why the target cannot run unattended"
+                    % _shown_all(bad, manifest or {})
                 )
     if "effect_proof_kept_dirs" in block:
-        errs.extend(_kept_dirs_errors(block["effect_proof_kept_dirs"], where))
+        errs.extend(
+            _kept_dirs_errors(block["effect_proof_kept_dirs"], where, manifest or {})
+        )
     if "write_shape_exempt" in block:
         exempt = block["write_shape_exempt"]
         if not isinstance(exempt, dict):
@@ -8456,7 +8458,7 @@ def make_targets_policy(manifest):
                 errs.append(
                     where + "write_shape_exempt: %s carries no reason -- an "
                     "exemption says why a write-shaped name is not a write"
-                    % _shown_all(bad)
+                    % _shown_all(bad, manifest or {})
                 )
     if "empty_test_selections" in block:
         empty = block["empty_test_selections"]
@@ -8471,13 +8473,14 @@ def make_targets_policy(manifest):
                     errs.append(
                         where + "empty_test_selections.%s is not a bare pytest "
                         "marker name -- only a `-m <marker>` selection can be "
-                        "declared empty" % config_loader.shown(key, bare=True)
+                        "declared empty"
+                        % config_loader.refusal_value(key, manifest or {}, bare=True)
                     )
                 elif not isinstance(empty[key], str) or not empty[key].strip():
                     errs.append(
                         where + "empty_test_selections.%s carries no reason -- a "
                         "declaration says why the selection may run zero tests"
-                        % config_loader.shown(key, bare=True)
+                        % config_loader.refusal_value(key, manifest or {}, bare=True)
                     )
     if "gate_vars" in block:
         gate_vars = block["gate_vars"]
@@ -8498,13 +8501,14 @@ def make_targets_policy(manifest):
             if bad:
                 errs.append(
                     where
-                    + "gate_vars: %s is not a make variable name" % _shown_all(bad)
+                    + "gate_vars: %s is not a make variable name"
+                    % _shown_all(bad, manifest or {})
                 )
             elif owned:
                 errs.append(
                     where + "gate_vars may not name %s -- a caller who sets make's "
                     "control variables, the guard or an unattended variable can run "
-                    "what no label declares" % _shown_all(owned)
+                    "what no label declares" % _shown_all(owned, manifest or {})
                 )
     if errs:
         return None, errs
@@ -8576,6 +8580,9 @@ def _rule_index(makefiles):
 
 def _closed_make_errors(makefiles, exemptions=None):
     """Refuse constructs outside the effect reader's closed grammar."""
+    loaded = _read_json_config("config/project.json")
+    if not isinstance(loaded, dict):
+        loaded = {}
     errors_, recipes, patterns = [], {}, collections.Counter()
     sites = {}
     for path, text in makefiles:
@@ -8585,7 +8592,11 @@ def _closed_make_errors(makefiles, exemptions=None):
             if re.search(r"\$\(\s*eval\b|\$\{\s*eval\b", head):
                 errors_.append(
                     "%s:%d: cannot judge $(eval) in `%s` -- remove dynamic make rules"
-                    % (path, lineno, head.strip())
+                    % (
+                        path,
+                        lineno,
+                        config_loader.refusal_value(head.strip(), loaded, bare=True),
+                    )
                 )
         for lineno, line in _logical_lines(text, skip_defines=True):
             if line.startswith("\t"):
@@ -8607,12 +8618,20 @@ def _closed_make_errors(makefiles, exemptions=None):
             if colon == "::":
                 errors_.append(
                     "%s:%d: cannot judge double-colon rule `%s` -- use one explicit rule"
-                    % (path, lineno, names.strip())
+                    % (
+                        path,
+                        lineno,
+                        config_loader.refusal_value(names.strip(), loaded, bare=True),
+                    )
                 )
             if _TARGET_VAR.match(body):
                 errors_.append(
                     "%s:%d: cannot judge target-specific variable assignment `%s` -- use a global assignment"
-                    % (path, lineno, head.strip())
+                    % (
+                        path,
+                        lineno,
+                        config_loader.refusal_value(head.strip(), loaded, bare=True),
+                    )
                 )
             elif "%" in names or ("%" in body and ":" in body):
                 key = path + ":" + names.strip()
@@ -8624,7 +8643,12 @@ def _closed_make_errors(makefiles, exemptions=None):
             if rule.target in recipes:
                 errors_.append(
                     "%s:%d: cannot judge `%s`: two recipes (first at %s) -- keep one recipe"
-                    % (path, rule.lineno, rule.target, recipes[rule.target])
+                    % (
+                        path,
+                        rule.lineno,
+                        config_loader.refusal_value(rule.target, loaded, bare=True),
+                        recipes[rule.target],
+                    )
                 )
             recipes.setdefault(rule.target, "%s:%d" % (path, rule.lineno))
     exemptions = exemptions or {}
@@ -8633,11 +8657,18 @@ def _closed_make_errors(makefiles, exemptions=None):
         if entry is None or entry["count"] != count:
             errors_.append(
                 "%s:%d: cannot judge pattern rule `%s` (%d occurrences) -- remove it or declare make_targets.pattern_rule_exempt with a reason and this count"
-                % (key.rsplit(":", 1)[0], sites[key], key, count)
+                % (
+                    config_loader.refusal_value(
+                        key.rsplit(":", 1)[0], loaded, bare=True
+                    ),
+                    sites[key],
+                    config_loader.refusal_value(key, loaded, bare=True),
+                    count,
+                )
             )
     errors_.extend(
         "config/project.json: make_targets.pattern_rule_exempt.%s is stale -- remove it"
-        % _shown(key)
+        % config_loader.refusal_value(key, loaded, bare=True)
         for key in sorted(set(exemptions) - set(patterns))
     )
     return errors_
@@ -9073,6 +9104,8 @@ def _area_findings(makefiles, by_file, area_dir):
     """errs for the area-makefile rules; area_dir None means areas are off, and
     then a `##@` header is itself the error (it promises a grouping nothing
     checks)."""
+    loaded = _read_json_config("config/project.json")
+    loaded = loaded if isinstance(loaded, dict) else {}
     errs = []
     headers = {}
     for relpath, text in makefiles:
@@ -9100,7 +9133,8 @@ def _area_findings(makefiles, by_file, area_dir):
     if not os.path.isdir(base):
         errs.append(
             "config/project.json: make_targets.area_dir names `%s`, which is not a "
-            "directory -- the declaration is stale" % area_dir
+            "directory -- the declaration is stale"
+            % config_loader.refusal_value(area_dir, loaded, bare=True)
         )
         return errs
     walked = {relpath for relpath, _ in makefiles}
@@ -9134,13 +9168,22 @@ def _area_findings(makefiles, by_file, area_dir):
                 errs.append(
                     "%s:%d: `%s` is not prefixed `%s-` -- a public area target "
                     "carries its area's name (prefix a private helper with `_`)"
-                    % (relpath, rule.lineno, rule.target, area)
+                    % (
+                        relpath,
+                        rule.lineno,
+                        config_loader.refusal_value(rule.target, loaded, bare=True),
+                        area,
+                    )
                 )
             elif rule.help is None:
                 errs.append(
                     "%s:%d: `%s` carries no `## ` annotation -- a public area "
                     "target is listed by `make help` with its effect label"
-                    % (relpath, rule.lineno, rule.target)
+                    % (
+                        relpath,
+                        rule.lineno,
+                        config_loader.refusal_value(rule.target, loaded, bare=True),
+                    )
                 )
     return errs
 
@@ -9148,6 +9191,8 @@ def _area_findings(makefiles, by_file, area_dir):
 def _unmodelled_errors(relpath, unmodelled):
     """errs for the constructs make_target_rules reports it does not model: each
     could hide a recipe, a label or the guard from the judgements built on it."""
+    loaded = _read_json_config("config/project.json")
+    loaded = loaded if isinstance(loaded, dict) else {}
     errs = []
     for lineno, kind, name in unmodelled:
         if kind == "recipeprefix":
@@ -9162,7 +9207,11 @@ def _unmodelled_errors(relpath, unmodelled):
                 "%s:%d: `%s` has a recipe after a `;` on its rule line, which "
                 "this gate does not read as a recipe, so its label and guard are "
                 "unjudged -- move the recipe to its own tab-indented line"
-                % (relpath, lineno, name)
+                % (
+                    relpath,
+                    lineno,
+                    config_loader.refusal_value(name, loaded, bare=True),
+                )
             )
     return errs
 
@@ -9174,6 +9223,8 @@ def _effect_findings(makefiles, policy, standalone=()):
     guard sees a marker and never the makefile that selected it, so a declared
     marker is live when any of them selects it.
     """
+    loaded = _read_json_config("config/project.json")
+    loaded = loaded if isinstance(loaded, dict) else {}
     errs = _closed_make_errors(makefiles, policy.get("pattern_rule_exempt", {}))
     if errs:
         return errs, []
@@ -9193,14 +9244,30 @@ def _effect_findings(makefiles, policy, standalone=()):
                 continue
             labels, _, why = parse_effect_labels(rule.help)
             if why is not None:
-                errs.append("%s:%d: `%s` %s" % (relpath, rule.lineno, rule.target, why))
+                errs.append(
+                    "%s:%d: `%s` %s"
+                    % (
+                        relpath,
+                        rule.lineno,
+                        config_loader.refusal_value(rule.target, loaded, bare=True),
+                        config_loader.refusal_value(why, loaded, bare=True),
+                    )
+                )
             elif rule.target not in labels_of:
                 labels_of[rule.target] = labels
     conflicts = _label_conflicts(makefiles)
     for name in sorted(conflicts):
         relpath, lineno, _ = conflicts[name][1]
         errs.append(
-            "%s:%d: %s" % (relpath, lineno, _conflict_text(name, conflicts[name]))
+            "%s:%d: %s"
+            % (
+                relpath,
+                lineno,
+                _conflict_text(
+                    config_loader.refusal_value(name, loaded, bare=True),
+                    conflicts[name],
+                ),
+            )
         )
     # A composite's label covers what it reaches. A labelled child answers for
     # its own subtree (its label is checked in turn); an unlabelled one is
@@ -9219,12 +9286,23 @@ def _effect_findings(makefiles, policy, standalone=()):
                     % (
                         first[node.target][0],
                         first[node.target][1].lineno,
-                        node.target,
-                        item,
+                        config_loader.refusal_value(node.target, loaded, bare=True),
+                        config_loader.refusal_value(
+                            item, _read_json_config("config/project.json"), bare=True
+                        ),
                     )
                     if node.target == name
                     else "%s:%d: `%s` reaches `%s`, which runs `%s` this gate cannot "
-                    "follow" % (relpath, rule.lineno, name, node.target, item)
+                    "follow"
+                    % (
+                        relpath,
+                        rule.lineno,
+                        config_loader.refusal_value(name, loaded, bare=True),
+                        config_loader.refusal_value(node.target, loaded, bare=True),
+                        config_loader.refusal_value(
+                            item, _read_json_config("config/project.json"), bare=True
+                        ),
+                    )
                 )
                 if msg not in run_once:
                     run_once.add(msg)
@@ -9248,7 +9326,13 @@ def _effect_findings(makefiles, policy, standalone=()):
                     warns.append(
                         "%s:%d: `%s` reaches `%s`, which has a recipe but no effect "
                         "label, so `%s`'s label cannot account for it -- annotate it"
-                        % (relpath, rule.lineno, name, child, name)
+                        % (
+                            relpath,
+                            rule.lineno,
+                            config_loader.refusal_value(name, loaded, bare=True),
+                            config_loader.refusal_value(child, loaded, bare=True),
+                            config_loader.refusal_value(name, loaded, bare=True),
+                        )
                     )
                 stack.append(child)
         if short:
@@ -9258,10 +9342,15 @@ def _effect_findings(makefiles, policy, standalone=()):
                 % (
                     relpath,
                     rule.lineno,
-                    name,
+                    config_loader.refusal_value(name, loaded, bare=True),
                     ",".join(labels_of[name]),
                     ", ".join(
-                        "`%s` [%s]" % (c, ",".join(short[c])) for c in sorted(short)
+                        "`%s` [%s]"
+                        % (
+                            config_loader.refusal_value(c, loaded, bare=True),
+                            ",".join(short[c]),
+                        )
+                        for c in sorted(short)
                     ),
                 )
             )
@@ -9293,7 +9382,11 @@ def _effect_findings(makefiles, policy, standalone=()):
             # A named, reasoned exemption: the name is a write's, the target
             # is not one, and its label stands (K-0015).
             shaped = []
-        where = "%s:%d: `%s`" % (relpath, at.lineno, name)
+        where = "%s:%d: `%s`" % (
+            relpath,
+            at.lineno,
+            config_loader.refusal_value(name, loaded, bare=True),
+        )
         if (
             labels is not None
             and not is_write
@@ -9313,7 +9406,7 @@ def _effect_findings(makefiles, policy, standalone=()):
                 "%s is named like a write (`%s`) but %s -- label it [write]"
                 % (
                     where,
-                    shaped[0],
+                    config_loader.refusal_value(shaped[0], loaded, bare=True),
                     "carries no effect label"
                     if rule.help is None
                     else "is labelled [%s]" % ",".join(labels),
@@ -9322,7 +9415,7 @@ def _effect_findings(makefiles, policy, standalone=()):
         if is_write and shapes and not shaped:
             errs.append(
                 "%s is labelled [write] but its name ends in none of the "
-                "make_targets.write_shapes (%s)" % (where, ", ".join(shapes))
+                "make_targets.write_shapes (%s)" % (where, _shown_all(shapes, loaded))
             )
         if (is_write or shaped) and rule.recipe:
             needs_guard.append(name)
@@ -9330,7 +9423,15 @@ def _effect_findings(makefiles, policy, standalone=()):
                 errs.append(
                     "%s: a [write] target opens its recipe with `$(%s)`, so CI and "
                     "gate runs refuse it before it acts (its recipe opens with `%s`)"
-                    % (where, _GUARD_NAME, rule.first_recipe)
+                    % (
+                        where,
+                        _GUARD_NAME,
+                        config_loader.refusal_value(
+                            rule.first_recipe,
+                            _read_json_config("config/project.json"),
+                            bare=True,
+                        ),
+                    )
                 )
             elif "-" in rule.first_prefix:
                 errs.append(
@@ -9342,16 +9443,24 @@ def _effect_findings(makefiles, policy, standalone=()):
         errs.append(
             "Makefile: `%s` is never defined, but %s open their recipes with it -- "
             "define it (docs/adr/keel/K-0011-make-target-effect-labels.md)"
-            % (_GUARD_NAME, ", ".join("`%s`" % n for n in needs_guard))
+            % (
+                _GUARD_NAME,
+                ", ".join(
+                    "`%s`" % config_loader.refusal_value(n, loaded, bare=True)
+                    for n in needs_guard
+                ),
+            )
         )
     errs.extend(
         "config/project.json: make_targets.write_shape_exempt names `%s`, %s -- "
-        "drop the stale entry" % (_shown(name), stale_exempt[name])
+        "drop the stale entry"
+        % (config_loader.refusal_value(name, loaded, bare=True), stale_exempt[name])
         for name in sorted(stale_exempt)
     )
     errs.extend(
         "config/project.json: make_targets.effect_proof_skip names `%s`, "
-        "which no make target defines -- drop the stale entry" % _shown(key)
+        "which no make target defines -- drop the stale entry"
+        % config_loader.refusal_value(key, loaded, bare=True)
         for key in sorted(policy["effect_proof_skip"])
         if key not in index
     )
@@ -9362,7 +9471,7 @@ def _effect_findings(makefiles, policy, standalone=()):
             errs.append(
                 "config/project.json: make_targets.effect_proof_timeouts names `%s`, "
                 "which is not a [local] target -- drop the stale entry or fix the label"
-                % _shown(key)
+                % config_loader.refusal_value(key, loaded, bare=True)
             )
     markers = {
         m
@@ -9374,7 +9483,7 @@ def _effect_findings(makefiles, policy, standalone=()):
     errs.extend(
         "config/project.json: stale: make_targets.empty_test_selections.%s names "
         "no pytest -m recipe -- no make target selects that marker, so drop the "
-        "entry" % key
+        "entry" % config_loader.refusal_value(key, loaded, bare=True)
         for key in sorted(policy["empty_test_selections"])
         if key not in markers
     )
@@ -9540,7 +9649,7 @@ def check_W():
             err(
                 "config/project.json: make_targets.%s names `%s`, "
                 "which no standalone Makefile defines -- drop the stale entry"
-                % (key, _shown(name))
+                % (key, config_loader.refusal_value(name, manifest or {}, bare=True))
             )
 
 
@@ -10647,7 +10756,6 @@ _ADR_LABELS = ("README.md", "AGENTS.md", "CLAUDE.md")
 # A slug is lower-case words joined by single hyphens: the grammar every ADR
 # file name keel and its two measured downstream projects use already has.
 _ADR_SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
-_ADR_KIND = re.compile(r"^kind:[ \t]*['\"]?adr['\"]?[ \t]*$", re.MULTILINE)
 
 
 # 255 bytes is the common NAME_MAX when the platform supplies no known limit.
@@ -10887,10 +10995,8 @@ def adr_documents():
                     text = fh.read()
             except UNREADABLE:  # noqa: DROP001 -- check_A reports an unreadable document
                 continue
-            if not text.startswith("---"):
-                continue
-            end = text.find("\n---", 3)
-            if end > 0 and _ADR_KIND.search(text, 3, end):
+            fm = frontmatter_keys(text)
+            if fm and _unquote(fm.get("kind", "")) == "adr":
                 found.append(rel(full).replace(os.sep, "/"))
     return sorted(found)
 
@@ -11073,8 +11179,7 @@ _WORK_KEYS = (
 )
 # What finds a plan doc when the block itself is missing, so that error can
 # name the document that needs the block. They are the template's shipped
-# default, and tests/unit/scripts/test_check_z.py pins them to it: check_Y's
-# _ADR_KIND makes the same move for the same reason.
+# default, and tests/unit/scripts/test_check_z.py pins them to it.
 _WORK_PLAN_KINDS_FALLBACK = ("design",)
 _WORK_SLICE_COLUMN_FALLBACK = "Slice"
 # A number in an id is a positive integer without a leading zero, so CMP-01
@@ -11088,7 +11193,6 @@ _WORK_NUMBER_LOOSE = "[0-9][A-Za-z0-9_]*"
 _WORK_PLACEHOLDER = re.compile(r"<([^<>]*)>")
 # git(1) interpret-trailers: a key is letters, digits and hyphens.
 _TRAILER_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*$")
-_FRONTMATTER_KIND = re.compile(r"^kind:[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 
 
 def _id_template_error(key, template, placeholder):
@@ -11419,13 +11523,8 @@ def parse_plan(text, policy, own_name):
 
 
 def _frontmatter_kind(text):
-    if not text.startswith("---"):
-        return None
-    end = text.find("\n---", 3)
-    if end < 0:
-        return None
-    m = _FRONTMATTER_KIND.search(text, 3, end)
-    return _unquote(m.group(1)) if m else None
+    fm = frontmatter_keys(text)
+    return _unquote(fm["kind"]) if fm and "kind" in fm else None
 
 
 def _markdown_texts(root):

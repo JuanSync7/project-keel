@@ -59,6 +59,7 @@ if __name__ == "__main__":
     sys.dont_write_bytecode = True
 
 import config_loader
+import corpus_level
 from atomic_write import write_if_changed
 from exit_codes import ExitCode, finish, report
 
@@ -181,10 +182,19 @@ def _table(folder: Path, suffix: str) -> str:
 
 
 def _stamp(text: str) -> re.Match[str] | None:
-    frontmatter = re.match(r"\A---\n.*?\n---\n", text, re.DOTALL)
-    if frontmatter is None:
+    if not corpus_level.opens_frontmatter(text):
         return None
-    return re.search(r"(?m)^updated: [^\n]+$", frontmatter.group())
+    lines = text.splitlines(keepends=True)
+    offset = len(lines[0])
+    stamp = None
+    pattern = re.compile(r"updated: [^\r\n]+")
+    for line in lines[1:]:
+        if corpus_level.opens_frontmatter(line):
+            return stamp
+        if stamp is None:
+            stamp = pattern.match(text, offset)
+        offset += len(line)
+    return None
 
 
 def _render(root: Path, spec: object, suffix: str) -> tuple[Path, str]:
