@@ -782,6 +782,63 @@ def _is_reason_map(value: Any) -> bool:
     return _is_any_reason_map(value) and bool(value)
 
 
+def _document_kind_additions(value: Any) -> bool:
+    """Nonempty home and status lists for each project-owned kind."""
+
+    def token(item: Any) -> bool:
+        return (
+            isinstance(item, str)
+            and bool(item)
+            and "a" <= item[0] <= "z"
+            and all(char in "abcdefghijklmnopqrstuvwxyz0123456789-" for char in item)
+            and all(item.split("-"))
+        )
+
+    def strings(items: Any) -> bool:
+        return (
+            isinstance(items, list)
+            and bool(items)
+            and all(isinstance(item, str) for item in items)
+            and len(set(items)) == len(items)
+        )
+
+    if not isinstance(value, dict):
+        return False
+    for name, row in value.items():
+        if (
+            not token(name)
+            or not isinstance(row, dict)
+            or set(row) != {"homes", "statuses"}
+        ):
+            return False
+        if not strings(row["statuses"]) or not all(
+            token(item) for item in row["statuses"]
+        ):
+            return False
+        if not strings(row["homes"]):
+            return False
+        for home in row["homes"]:
+            if home == ".":
+                continue
+            if (
+                not _is_repo_path(home)
+                or "\\" in home
+                or any(
+                    part in ("", ".", "..") or "*" in part or "?" in part
+                    for part in home.split("/")
+                )
+            ):
+                return False
+    return True
+
+
+def _document_kind_homes(value: Any) -> bool:
+    """Extra folders by shipped kind, each list held to an added kind's rules."""
+    return isinstance(value, dict) and _document_kind_additions(
+        {kind: {"homes": homes, "statuses": ["any"]} for kind, homes in value.items()}
+    )
+
+
 def _is_any_reason_map(value: Any) -> bool:
     # Empty allowed: for a map that only lifts protection, empty is the
     # strictest setting, so the at-least-one bound of a deny map would force
@@ -1098,6 +1155,29 @@ KEYS = tuple(
                 accepts=(
                     _commit_types,
                     "a non-empty unique list of lowercase words (a letter, then letters or digits)",
+                ),
+            ),
+            _row(
+                ("document_kinds", "extra"),
+                "object",
+                {},
+                "project-owned kinds with allowed folders and lifecycle statuses; shipped kinds cannot be rebound",
+                accepts=(
+                    _document_kind_additions,
+                    "kind names mapped to exactly homes and statuses: nonempty unique lists; "
+                    "homes are canonical relative folders or a dot for root files, "
+                    "names and statuses are lowercase hyphen-separated words",
+                ),
+            ),
+            _row(
+                ("document_kinds", "extra_homes"),
+                "object",
+                {},
+                "folders a project adds to a shipped kind's own; its statuses stay keel's",
+                accepts=(
+                    _document_kind_homes,
+                    "shipped kind names mapped to nonempty unique lists of canonical "
+                    "relative folders, or a dot for root files",
                 ),
             ),
             _row(

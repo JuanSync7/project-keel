@@ -21,7 +21,7 @@ The maintainer approved this campaign on 2026-10-22. It is KEEL-DOC-1, the first
 | Slice | Gap | Status |
 |-------|-----|--------|
 | CMP-7.S1 | KEEL-DOC-1: a design or spec document can describe itself without meeting its features; nothing records which questions it answers and which it leaves open (DT-1 to DT-7 below). Review round 1 on 2026-12-23 records explicit, reasoned exemptions for documents that predate the rule and rejects stale entries. | implemented, not landed |
-| CMP-7.S2 | KEEL-DOC-1: a document's kind is not bound to the folders it may sit in, and its status is checked against one list every kind shares: check_A reads the flat `KINDS` and `STATUSES` sets in `scripts/check_structure.py`, so a `kind: spec` file under `docs/guides/` passes while `make trace` never reads it (`read_specs` reads only `traceability.specs_root`), and an ADR marked `stable` passes; only an ADR's folder is bound, by check_Y | proposed |
+| CMP-7.S2 | KEEL-DOC-1: a document's kind is not bound to the folders it may sit in, and its status is checked against one list every kind shares: check_A reads the flat `KINDS` and `STATUSES` sets in `scripts/check_structure.py`, so a `kind: spec` file under `docs/guides/` passes while `make trace` never reads it (`read_specs` reads only `traceability.specs_root`), and an ADR marked `stable` passes; only an ADR's folder is bound, by check_Y | implemented, not landed |
 | CMP-7.S3 | KEEL-DOC-1: the headings of a root README, a new ADR and a folder README that holds a kind are read by no check. check_F reads a tool spec's, and check_S reads `## What ships here` in the 10 READMEs `config/project.json` `rosters.readmes` lists and refuses it in any other; 3 of keel's 27 template ADRs have no `## Alternatives considered`, and of the folder READMEs only `docs/specs/README.md` shows the skeleton of the document it holds | proposed |
 | CMP-7.S4 | KEEL-DOC-1: shared read-only git runner, HEAD then discovered-root comparison before ls-files, generated coverage only. Reconciliation on 2026-12-22: git failures already raise, head_commit already proves unborn HEAD through symbolic-ref/show-ref, and collection already omits unborn log; those failures were not reproduced and those contracts are preserved. Review round 1 on 2026-12-23 preserves global excludes and filesystem path bytes, keeps git_argv's missing-git OSError contract, checks standalone modified_paths discovery, and tiers a restored project register through CHECKS as this plan requires. | implemented, not landed |
 
@@ -361,7 +361,7 @@ under the recorded ruling, open to the owner's reversal.
 | CMP-7.S1 | Zero design or spec documents: does the check pass over nothing? | Open decisions for CMP-7 | defended | — |
 | CMP-7.S1 | A generated project arrives with older documents and no record: is `copier update` red? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S2 | A project needs a kind keel does not ship: must it edit the checker? | What each CMP-7 slice builds | defended | — |
-| CMP-7.S2 | The kind list lives in check_A and in the registry: what proves the copies agree? | What each CMP-7 slice builds | gap | Change: S2 removes the flat sets, so the registry is the one list |
+| CMP-7.S2 | The kind list lives in check_A and in the registry: what proves the copies agree? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S2 | A kind has no registry row: does the check fail closed? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S3 | An accepted ADR breaks the contract, and its body is frozen: does the check force an edit? | What each CMP-7 slice builds | defended | — |
 | CMP-7.S3 | A README that check_S does not list: do check_S and the contract disagree on it? | What each CMP-7 slice builds | defended | — |
@@ -523,3 +523,21 @@ references await the lead's batch assembly. The defence settings fragments
 cover both template and rendered paths in a read-only check. The structure
 checker reports zero errors. Ruff and the loader's mypy check pass; checking
 the gate test with mypy reports 14 shared-reader typing errors.
+
+### S2 implementation pass
+
+The pass plan was to reproduce missing home, status and rebind checks; add the
+shared registry and loader extension; migrate importers and policy references;
+then verify focused tests and safe import consumers on both project interpreters.
+The three base regressions failed before implementation. `DOCUMENT_KINDS` in
+`scripts/document_kinds_data.py` replaces check_A's flat kind and status sets.
+The class search found the status-history importer and defence-kind selector.
+The corpus check's `KINDS` describes graph node kinds and remains separate.
+The `document-kind-home` gate binds folders and statuses, rejects unknown kinds
+and zero governed documents, and admits project additions through
+`document_kinds.extra` without allowing shipped-kind rebinding.
+The registry keeps `docs/design/` as the design home; this repository adds
+`docs/internals/` through `document_kinds.extra_homes`, because a generated
+project never has it. It lets `doc` sit in every folder.
+No internal path is required in a project. Mutation proofs and full generated
+project verification remain the lead's container checks under the host rules.

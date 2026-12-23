@@ -21,6 +21,7 @@ import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
 import expiring_tier_data  # noqa: E402
 import traceability  # noqa: E402
+from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -204,7 +205,9 @@ def _findings(root: Path) -> list[str]:
             full = Path(directory) / filename
             text = full.read_text(encoding="utf-8")
             front, _ = cs.split_frontmatter(text)
-            if front is not None and front.get("kind") in ("design", "spec"):
+            if front is not None and DOCUMENT_KINDS.get(front.get("kind", ""), {}).get(
+                "defence_record", False
+            ):
                 documents.append(
                     (full.relative_to(root).as_posix(), text, front["kind"])
                 )

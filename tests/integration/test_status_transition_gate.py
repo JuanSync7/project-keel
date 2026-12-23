@@ -28,11 +28,13 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 import git_tree  # noqa: E402
-from check_structure import STATUSES  # noqa: E402
+from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
 
 from hermetic_git import git_env_vars  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+_STATUSES = {status for row in DOCUMENT_KINDS.values() for status in row["statuses"]}
 
 
 # CONVENTIONS section 1 declares vocabularies, not a total order. Only these
@@ -244,7 +246,7 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
         ):
             continue
         governed_history = True
-        if not meta or not meta.get("id") or meta.get("status") not in STATUSES:
+        if not meta or not meta.get("id") or meta.get("status") not in _STATUSES:
             result["ignored_blobs"] += 1
             continue
         result["past_documents"] += 1
@@ -272,7 +274,7 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
             meta = _metadata((Path(root) / path).read_bytes())
         except OSError:  # noqa: DROP001 -- check_A owns a current document nobody can read
             continue
-        if not meta or not _governed(path, meta) or meta.get("status") not in STATUSES:
+        if not meta or not _governed(path, meta) or meta.get("status") not in _STATUSES:
             continue
         identity = meta.get("id")
         for before, kind, commit in sorted(past.get(identity or "", ())):
@@ -369,8 +371,8 @@ def test_document_status_history() -> None:
 
 
 @pytest.mark.parametrize("kind", ["adr", "doc"])
-@pytest.mark.parametrize("before", sorted(STATUSES))
-@pytest.mark.parametrize("after", sorted(STATUSES))
+@pytest.mark.parametrize("before", sorted(_STATUSES))
+@pytest.mark.parametrize("after", sorted(_STATUSES))
 def test_each_vocabulary_move(toy: Any, kind: str, before: str, after: str) -> None:
     root, _git, write, commit = toy
     write(before, kind)

@@ -2506,3 +2506,18 @@ project warns only for recorded findings before `expiring_tier.expires`.
 The gate cannot judge question quality or answer truth; review and
 `make doc-review` hold that boundary. The authoring shape is in
 [doc-style.md](doc-style.md#defence-records-for-designs-and-specifications).
+
+## Document kind homes and statuses
+
+`tests/integration/test_document_kinds_gate.py` binds each governed document to
+its kind's folders and own status list from `scripts/document_kinds_data.py`
+`DOCUMENT_KINDS`. check_A derives membership errors from the same registry.
+check_Y retains the ADR folder and number-space rule.
+The kind binding gate fails unknown kinds and zero governed documents.
+Folder entries include descendants; `.` means root files only and `**` means
+every folder. `document_kinds.extra` adds project kinds with nonempty, unique
+home and status lists, but cannot rebind a shipped kind.
+The gate also judges project-owned kinds outside the usual governed folders.
+It runs with the test suite under the `document-kind-home` expiring-tier id;
+a generated project needs no keel-only folder.
+Status transitions belong to `tests/integration/test_status_transition_gate.py`.

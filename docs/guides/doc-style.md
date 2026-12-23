@@ -58,7 +58,7 @@ paragraph, and it does not do a sibling's job:
 | `design` | per-feature technical design, code contracts and campaign plans (`plan_kinds` in `config/project.json`) | a run record, or a keel-only plan placed in `docs/design/`, which `copier.yml` ships (put that plan in the `internals/` cabinet, which it excludes) |
 | `spec` / `tool` | a contract: command, purpose, when (and when NOT) to use, args, output, effects | narrative |
 
-`form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` beside `KINDS` in `scripts/check_structure.py`, enforced by `check_A`.
+`form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` in `scripts/check_structure.py`, enforced by `check_A`.
 
 When a document and the rule it describes disagree, the rule wins and the
 document is the thing to fix.

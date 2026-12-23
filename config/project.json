@@ -105,6 +105,9 @@
       "/defence_record/exempt/docs~1internals~1runs~12026-10-24-autonomous.md": {
         "reason": "This document is in the maintainer-only internals cabinet, which Copier excludes; generated projects start with no historical defence-record exemptions."
       },
+      "/document_kinds/extra_homes/design": {
+        "reason": "docs/internals is the maintainer-only cabinet, which Copier excludes; a generated project starts with no extra homes."
+      },
       "/pattern_allowlist/allowed/src~1backend~1showcase~1_repo.py": {
         "reason": "The showcase file and its regular-expression allowance ship only when showcase is selected.",
         "matches_when": [
@@ -580,6 +583,10 @@
     "gate_target": "verify",
     "settings_reference": "docs/reference/settings.md",
     "features_reference": "docs/reference/features.md"
+  },
+  "document_kinds": {
+    "extra": {},
+    "extra_homes": {"design": ["docs/internals"]}
   },
   "status_transitions": {
     "_comment": "tests/integration/test_status_transition_gate.py compares each current governed document id with every ancestor status. exempt maps an id to a nonblank reason for a mistaken historical lifecycle commitment; blank reasons and entries excusing no finding fail. Empty excuses none.",

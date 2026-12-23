@@ -333,3 +333,10 @@ history and no committed governed documents are stated skips. The scan stays
 within the project root and leaves out check_A's excluded trees in both versions.
 It ships unchanged, has no renderer calls and therefore stays outside
 `tests.ship_set`; `test_doc_freshness.py` judges dates instead.
+
+The document-kind gate, `tests/integration/test_document_kinds_gate.py`, judges
+kind homes and per-kind statuses from `scripts/document_kinds_data.py` through
+the `document-kind-home` expiring tier. Zero governed documents fails.
+`document_kinds.extra` adds project kinds; rebinding shipped kinds fails.
+Status transitions remain `tests/integration/test_status_transition_gate.py`'s
+contract. The binding gate needs no keel-only folder in a generated project.

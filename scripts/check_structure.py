@@ -243,6 +243,7 @@ from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's reader
     served_chain,
     split_frontmatter,
 )
+from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
 
 # Run as a script this module is `__main__`; a project check's `import
 # check_structure` must get THIS module (its live ROOT and helpers), not load a
@@ -297,41 +298,8 @@ IGNORE_DIRS = {
     "htmlcov",
 }
 
-KINDS = {
-    "readme",
-    "rules",
-    "package",
-    "module",
-    "tests",
-    "test-doc",
-    "doc",
-    "spec",
-    "design",
-    "adr",
-    "config",
-    "script",
-    "agent",
-    "mcp",
-    "api",
-    "wiki",
-    "demo",
-    "model",
-    "eval",
-    "container",
-    "ops",
-    "tool",  # agents/tools/*.tool.md adapters
-}
 FORMS = {"guide", "reference", "index", "explanation", "runbook"}
 LAYERS = {"frontend", "backend", "shared", "app", "cross-cutting", "n/a"}
-STATUSES = {
-    "draft",
-    "stable",
-    "deprecated",
-    "template",  # general lifecycle
-    "proposed",
-    "accepted",
-    "superseded",  # ADR lifecycle
-}
 # The frontmatter `visibility` vocabulary, least restrictive first: the order
 # CONVENTIONS §1 lists it in, and the one build_corpus ranks a node's chain by.
 VISIBILITY_ORDER = ("public", "internal", "confidential", "restricted")
@@ -781,7 +749,46 @@ def _check_frontmatter_spelling(path):
     return {key[1:-1] for key in quoted}
 
 
-def check_frontmatter(path, seen_ids):
+def document_kind_registry(manifest: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The shipped rows, each with the project's extra homes, plus its own kinds."""
+    added, homes = ("document_kinds", "extra"), ("document_kinds", "extra_homes")
+    values = config_loader.resolve(
+        manifest,
+        config_loader.rows(added, homes),
+        config_loader.CONFIG_FILE,
+        environ={},
+    )
+    faults = []
+    rebound = sorted(set(values[added]).intersection(DOCUMENT_KINDS))
+    if rebound:
+        faults.append(
+            "config/project.json: document_kinds.extra: kinds %s belong to keel; "
+            "add a new kind, or give one more folders in document_kinds.extra_homes"
+            % config_loader.listed(rebound)
+        )
+    unknown = sorted(set(values[homes]).difference(DOCUMENT_KINDS))
+    if unknown:
+        faults.append(
+            "config/project.json: document_kinds.extra_homes: kinds %s are not keel's; "
+            "name a project kind's folders in its document_kinds.extra row"
+            % config_loader.listed(unknown)
+        )
+    if faults:
+        raise config_loader.WrongValue(config_loader.CONFIG_FILE, faults)
+    kinds = dict(DOCUMENT_KINDS, **values[added])
+    for kind, folders in values[homes].items():
+        kinds[kind] = dict(kinds[kind], homes=kinds[kind]["homes"] + tuple(folders))
+    return kinds
+
+
+def check_frontmatter(path, seen_ids, kinds=None):
+    if kinds is None:
+        try:
+            manifest = config_loader.read(ROOT)
+        except config_loader.ConfigAbsent:  # noqa: DROP001 -- a tree without the file has added no kinds, so the shipped rows are the whole answer
+            manifest = {}
+        kinds = document_kind_registry(manifest)
+
     fm = parse_frontmatter(path)
     quoted_keys = _check_frontmatter_spelling(path)
     if fm is None:
@@ -793,12 +800,14 @@ def check_frontmatter(path, seen_ids):
         if not fm.get(k):
             err("%s: frontmatter missing required key '%s'" % (rel(path), k))
     _check_doc_stamp(path, fm)
-    if fm.get("kind") and fm["kind"] not in KINDS:
+    if fm.get("kind") and fm["kind"] not in kinds:
         err("%s: invalid kind '%s'" % (rel(path), fm["kind"]))
     _check_form(path, fm)
     if fm.get("layer") and fm["layer"] not in LAYERS:
         err("%s: invalid layer '%s'" % (rel(path), fm["layer"]))
-    if fm.get("status") and fm["status"] not in STATUSES:
+    if fm.get("status") and fm["status"] not in {
+        status for row in kinds.values() for status in row["statuses"]
+    }:
         err("%s: invalid status '%s'" % (rel(path), fm["status"]))
     if fm.get("visibility") and fm["visibility"] not in VISIBILITIES:
         err("%s: invalid visibility '%s'" % (rel(path), fm["visibility"]))
@@ -949,6 +958,10 @@ def _visibility_contradictions(stated, chain=None, unwalked=None):
 
 
 def check_A():
+    manifest = _read_json_config(os.path.join("config", "project.json"))
+    if manifest is _REFUSED:
+        return
+    kinds = document_kind_registry(manifest if isinstance(manifest, dict) else {})
     seen_ids = {}
     seen_real = set()  # dedupe a file reached by a link and by its target
     doc_count = 0
@@ -987,7 +1000,7 @@ def check_A():
                 # A twin shares its source's id; judge its facet without
                 # adding a second corpus identity or visibility chain.
                 if fm is None:
-                    check_frontmatter(full, seen_ids)
+                    check_frontmatter(full, seen_ids, kinds)
                     continue
                 _check_form(full, fm)
                 # The stamp is the one required key a twin states in plain
@@ -1003,7 +1016,7 @@ def check_A():
                 _check_doc_stamp(full, fm)
             else:
                 judged.append(served(full))
-                check_frontmatter(full, seen_ids)
+                check_frontmatter(full, seen_ids, kinds)
                 if fm:
                     GOVERNED.append((rel(full), fm.get("kind"), fm.get("owner")))
                     if fm.get("visibility"):
@@ -3891,7 +3904,7 @@ _OVERRIDE_KILL_SWITCH = "ignore_errors"
 # loosening by another name: mypy's --strict is exactly this set, and a block that
 # switches these off has un-stricted the module without ever writing
 # `strict = false`. Named here because it is a fixed property of mypy, in the same
-# spirit as KINDS/LAYERS above — a vocabulary, not a policy. Source: mypy's
+# spirit as the document-kind registry and LAYERS above — a vocabulary, not a policy. Source: mypy's
 # `--strict` flag list.
 _MYPY_STRICT_COMPONENTS = (
     "disallow_untyped_defs",

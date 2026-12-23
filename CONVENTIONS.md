@@ -64,11 +64,27 @@ whether or not `check_A` governs it. The stamp conflict resolver refuses the
 last two and keeps a byte-order mark as it is. A stamped file carries a frontmatter
 `updated` key in any of those spellings.
 
-**KINDS:** `readme` `rules` `package` `module` `tests` `test-doc` `doc`
-`spec` `design` `adr` `config` `script` `agent` `mcp` `api` `wiki`
-`demo` `model` `eval` `container` `ops` `tool`.
+**KINDS:** `DOCUMENT_KINDS` in `scripts/document_kinds_data.py` is the one
+registry of shipped kinds, allowed folders, per-kind status lists and the
+defence-record obligation for `design` and `spec`.
+`check_A` derives its kind and status membership errors from that registry.
+`tests/integration/test_document_kinds_gate.py` binds each governed document to
+its kind's folders and statuses under the `document-kind-home` expiring-tier
+check. Unknown kinds and zero governed documents fail.
+Folder entries include descendants; `.` means root files only and `**` means
+every folder. The `doc` row takes every folder, so a
+directory a project declares can hold a plain document. check_Y retains the ADR number-space and folder rule.
+A project adds its own kind through `config/project.json` `document_kinds.extra`:
+`{"project-note": {"homes": ["docs/notes"], "statuses": ["open", "closed"]}}`.
+Each row requires nonempty, unique home and status lists. Project homes are
+canonical relative folders or `.`, and `document_kinds.extra_homes` adds such
+folders to a shipped kind: `{"design": ["docs/plans"]}`. Names and statuses are lowercase words
+joined by hyphens. A shipped kind cannot be rebound, even to an identical row.
+The loader's `KEYS` row validates the extension; the gate also judges project
+kinds outside the usual governed folders. Status transitions belong to
+`tests/integration/test_status_transition_gate.py`.
 
-`form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` beside `KINDS` in `scripts/check_structure.py`, enforced by `check_A`.
+`form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` in `scripts/check_structure.py`, enforced by `check_A`.
 
 `schema` names the version of this frontmatter format the document is written in, as one value `family/n`: the family is `keel-doc` and `n` is a plain integer without leading zeros. It is required on every document `check_A` governs and is written first. A project's own edit of `updated:` merges beside it without a conflict unless `updated:` sits directly beside the stamp. Adjacent edits share a hunk, which `scripts/jobs/resolve_stamp_conflicts.py` leaves for the project to resolve. A project's edit of its first key also shares a hunk with the stamp: `scripts/jobs/resolve_stamp_conflicts.py` keeps both lines, the stamp first, only when the file's sole hunk is the template's base lines plus one leading schema line, the project frontmatter has no schema key, stage 1 exists, and both rebuilt sides match Git's merge outputs from stages 2/1/3; it names every refused file for the project to resolve. `check_A` gives a separate error for each fault: the key is missing, the value is not of the form `family/n`, the family is not `keel-doc`, the version is not in `KNOWN_DOC_VERSIONS` beside `REQUIRED_KEYS` in `scripts/check_structure.py`, any top-level key is written quoted, or any top-level key is written twice. The number moves only when the format's fields change, and a file moves to the new one when it is next edited, so `check_A` holds a set of known versions. `scripts/jobs/stamp_docs.py` is the one writer of the stamp. It is not for Python docstring headers, tool specs or JSON records, which keep their own labels.
 
@@ -534,7 +550,7 @@ pre-commit hook) fails the build if the conventions above drift:
 | Exit helper (`docs/guides/python-style.md`) | not a `check_structure.py` letter: `tests/integration/test_exit_gate.py` (`make test`) reads every Python file's syntax tree and fails an exit written outside `scripts/exit_codes.py` (`sys.exit`, an argparse `.exit(...)`, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those reached through `builtins`, and an import that renames one; `os._exit` is accepted only as a call inside the child branch of a fork, by the shape `docs/guides/limits-and-troubleshooting.md` states, and every other form of it fails, the child branch included), an entry block whose `finish(...)` is handed anything that cannot be read as an `ExitCode` member returned through `report(...)` or a wrapped tool's status returned through `passthrough(...)`, a returned name bound by anything but a plain assignment, an entry block that calls a function of its module and drops the value it returns, and a `report` or `fail` call with a missing or blank-literal message part or a code that is not a failure member, and a `fail` or `finish` call outside the entry block of a module another project module imports (§3); it reads every shell script `scripts/shell_gate.py` finds too, less `scripts/exit_codes.sh`, and fails one that does not source that helper or ends other than through `exit "$EXIT_<NAME>"`, `exit_fail` or `exit_passthrough` over a wrapped tool's status (a bare `exit 3` or `exit $?` is a finding at its line), and no shell script at all unless `shell.no_scripts` gives the reason, judging none while `shell.enabled` is false; `scripts/exit_code_table.py --check` (`make check-exit-codes`, from `make check-all`) fails when the exit-code table in the `doc_drift.limits_guide` document is not what the enum and the scripts `make <doc_drift.gate_target>` runs say, in either direction. Neither sees an exit reached through `getattr`, `os.abort`, `os.kill` or an uncaught exception, argparse's own `--help` and usage exits, a status dropped by another callable (`asyncio.run(main())`), a shell `set -e`, `trap`, `exec` or `eval`, or whether a message part is useful |
 
 Missing `owner` is a warning, not a failure. If you change the scheme
-(KINDS / LAYERS / STATUSES / VISIBILITIES) or a check, update **both**
+(the document-kind registry / LAYERS / VISIBILITIES) or a check, update **both**
 this file AND `scripts/check_structure.py`.
 
 `check_structure.py` is the structural gate, but it is not the only
