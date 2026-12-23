@@ -144,13 +144,19 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
     policy = config_loader.resolve(
         config_loader.read(str(root)),
         config_loader.rows(
-            ("status_transitions", "exempt"), ("tests", "child_timeout_seconds")
+            ("status_transitions", "exempt"),
+            ("tests", "child_timeout_seconds"),
+            ("document_kinds", "extra"),
         ),
         config_loader.CONFIG_FILE,
         environ={},
     )
     exempt = policy[("status_transitions", "exempt")]
     timeout = policy[("tests", "child_timeout_seconds")]
+    # A project kind may leave a retired status for one only that kind has.
+    statuses = _STATUSES.union(
+        *(row["statuses"] for row in policy[("document_kinds", "extra")].values())
+    )
     result: dict[str, Any] = {
         "skip": None,
         "findings": [],
@@ -246,7 +252,7 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
         ):
             continue
         governed_history = True
-        if not meta or not meta.get("id") or meta.get("status") not in _STATUSES:
+        if not meta or not meta.get("id") or meta.get("status") not in statuses:
             result["ignored_blobs"] += 1
             continue
         result["past_documents"] += 1
@@ -274,7 +280,7 @@ def status_findings(root: Path, env: Mapping[str, str] | None = None) -> dict[st
             meta = _metadata((Path(root) / path).read_bytes())
         except OSError:  # noqa: DROP001 -- check_A owns a current document nobody can read
             continue
-        if not meta or not _governed(path, meta) or meta.get("status") not in _STATUSES:
+        if not meta or not _governed(path, meta) or meta.get("status") not in statuses:
             continue
         identity = meta.get("id")
         for before, kind, commit in sorted(past.get(identity or "", ())):
@@ -768,3 +774,16 @@ def test_undeclared_status_belongs_to_check_a(toy: Any) -> None:
     write("accepted")
     result = status_findings(root)
     assert result["findings"] == [] and result["ignored_blobs"] == 1
+
+
+def test_a_project_kind_cannot_reopen_a_retired_document(toy: Any) -> None:
+    root, _git, write, commit = toy
+    config = json.loads((root / "config/project.json").read_text(encoding="utf-8"))
+    config["document_kinds"] = {
+        "extra": {"note": {"homes": ["docs"], "statuses": ["deprecated", "open"]}}
+    }
+    (root / "config/project.json").write_text(json.dumps(config), encoding="utf-8")
+    write("deprecated", kind="note")
+    commit()
+    write("open", kind="note")
+    assert "deprecated -> open" in "\n".join(status_findings(root)["findings"])

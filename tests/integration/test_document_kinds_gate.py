@@ -33,6 +33,9 @@ def _findings(root: Path) -> list[str]:
     except config_loader.ConfigError as exc:
         return ["config/project.json:1: " + line for line in exc.lines]
     left_out = changed_cache.left_out_trees(str(root), manifest).dirs
+    # A project may put its own kinds, and the folders it adds to a shipped
+    # kind, outside the usual governed folders.
+    widened = {kind for kind, row in kinds.items() if DOCUMENT_KINDS.get(kind) != row}
     findings: list[str] = []
     count = 0
     for path in corpus_level.walk_markdown(
@@ -40,7 +43,12 @@ def _findings(root: Path) -> list[str]:
     ):
         full = root / path
         display = config_loader.shown(path, bare=True)
-        if not full.resolve().is_relative_to(root.resolve()):
+        try:
+            inside = full.resolve().is_relative_to(root.resolve())
+        except (OSError, RuntimeError):
+            findings.append("%s:1: link that resolves to nothing; repair it" % display)
+            continue
+        if not inside:
             findings.append(
                 "%s:1: document outside the tree; keep its source inside" % display
             )
@@ -55,11 +63,12 @@ def _findings(root: Path) -> list[str]:
         front, _ = corpus_level.split_frontmatter(text)
         top = path.split("/")[0] if "/" in path else ""
         kind = front.get("kind", "") if front else ""
-        if not corpus_level.is_governed(top, full.name, front) and kind not in set(
-            kinds
-        ).difference(DOCUMENT_KINDS):
+        if not corpus_level.is_governed(top, full.name, front) and kind not in widened:
             continue
         count += 1
+        twin = path.endswith(".jinja")
+        if twin and cs._is_templated(kind):
+            continue  # each rendered document is judged where it lands
         row = kinds.get(kind)
         if row is None:
             findings.append(
@@ -84,7 +93,7 @@ def _findings(root: Path) -> list[str]:
                 )
             )
         status = front.get("status", "") if front else ""
-        if status not in row["statuses"]:
+        if status not in row["statuses"] and not (twin and cs._is_templated(status)):
             findings.append(
                 "%s:1: kind %s has invalid status %s; allowed statuses: %s"
                 % (
@@ -381,3 +390,36 @@ def test_a_project_adds_a_folder_to_a_shipped_kind(tmp_path: Path) -> None:
 def test_a_wrong_extra_home_is_a_config_fault(tmp_path: Path, homes: Any) -> None:
     _homes(tmp_path, homes)
     assert "document_kinds.extra_homes" in "\n".join(_findings(tmp_path))
+
+
+def test_an_added_home_outside_the_governed_folders_is_judged(tmp_path: Path) -> None:
+    _homes(tmp_path, {"design": ["notes"]})
+    _doc(tmp_path, "docs/design/one.md", "design", "draft")
+    _doc(tmp_path, "notes/two.md", "design", "draft")
+    assert _findings(tmp_path) == []
+    _doc(tmp_path, "notes/two.md", "design", "accepted")
+    assert "invalid status" in "\n".join(_findings(tmp_path))
+    _doc(tmp_path, "notes/two.md", "design", "draft")
+    _homes(tmp_path, {"design": ["elsewhere"]})
+    assert "allowed folders" in "\n".join(_findings(tmp_path))
+
+
+def test_a_template_expression_is_judged_only_once_rendered(tmp_path: Path) -> None:
+    _project(tmp_path)
+    _doc(tmp_path, "docs/one.md.jinja", "doc", "{{ 'stable' }}")
+    _doc(tmp_path, "docs/two.md.jinja", "{{ kind }}", "stable")
+    assert _findings(tmp_path) == []
+    _doc(tmp_path, "docs/one.md", "doc", "{{ 'stable' }}")
+    assert "invalid status" in "\n".join(_findings(tmp_path))
+    _doc(tmp_path, "docs/one.md", "doc", "stable")
+    _doc(tmp_path, "docs/one.md.jinja", "doc", "accepted")
+    assert "invalid status" in "\n".join(_findings(tmp_path))
+
+
+def test_a_link_that_names_itself_is_a_finding(tmp_path: Path) -> None:
+    _project(tmp_path)
+    _doc(tmp_path, "docs/one.md", "doc", "stable")
+    (tmp_path / "docs/loop.md").symlink_to("loop.md")
+    findings = _findings(tmp_path)
+    assert len(findings) == 1
+    assert "docs/loop.md:1: " in findings[0]
