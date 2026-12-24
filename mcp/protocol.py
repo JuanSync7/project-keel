@@ -2,7 +2,7 @@
 title: MCP protocol core
 layer: backend
 public_api: no
-summary: ToolServer validates flat argument schemas before dispatch; unknown schema keywords refuse registration. A dependency-free Tool/ToolServer model and a JSON-RPC-over-stdio loop for MCP servers. run_stdio_server is a server's entry: it caps the process's address space at config/project.json `transports.serve.memory_cap_mb` and serves under scripts/resource_limits.py shutdown_owner, so SIGTERM or SIGINT while it waits for a request ends the loop at once, one during a request ends it after that response, and the process exits 0; end of stdin ends it too.
+summary: ToolServer validates flat argument schemas before dispatch; unknown schema keywords refuse registration. A dependency-free Tool/ToolServer model and a JSON-RPC-over-stdio loop for MCP servers. run_stdio_server is a server's entry: it caps the process's address space at config/project.json `transports.serve.memory_cap_mb` and serves under scripts/resource_limits.py shutdown_owner, so SIGTERM or SIGINT while it waits for a request ends the loop at once, one during a request ends it after that response, and the process exits 0; end of stdin ends it too. Stdin is read as bytes, at most config/project.json `transports.mcp.max_request_bytes` of one line held: a line past it, one that is not UTF-8 and one that is not JSON are each answered -32700 with a null id, and the loop goes on. A tool result JSON cannot hold is a tool error, never the end of the server.
 """
 
 from __future__ import annotations
@@ -11,12 +11,13 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Callable, Optional, Tuple
+from typing import IO, Any, BinaryIO, Callable, Optional, Tuple
 
 # The repository root, so the stdlib-only limits module imports as
 # `scripts.resource_limits` whichever directory started the server.
-sys.path.insert(1, str(Path(__file__).resolve().parents[1]))
-from scripts import config_loader, resource_limits
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(1, str(_ROOT))
+from scripts import config_loader, resource_limits  # noqa: E402
 
 __all__ = [
     "InvalidSchema",
@@ -28,7 +29,7 @@ __all__ = [
 ]
 
 # MCP speaks JSON-RPC 2.0. We implement the small server side it needs
-# (initialize / tools/list / tools/call) in pure stdlib, so the base install
+# (initialize / ping / tools/list / tools/call) in pure stdlib, so the base install
 # stays dependency-free — the official `mcp` SDK is one optional way to host
 # these same tools, never a requirement (mirrors runtimes' inprocess vs
 # langgraph). The neutral Tool registry below is the part worth testing; the
@@ -45,6 +46,10 @@ _PARSE_ERROR = -32700
 _INVALID_REQUEST = -32600
 _METHOD_NOT_FOUND = -32601
 _INVALID_PARAMS = -32602
+
+_MAX_REQUEST = ("transports", "mcp", "max_request_bytes")
+# The most of an over-long line held at once while the rest of it is dropped.
+_DROP_BYTES = 65536
 
 
 class InvalidSchema(ValueError):
@@ -120,8 +125,11 @@ class ToolServer:
         ``isError: True`` result here and a ``-32602`` on the wire. Unknown tools and
         handler exceptions become ``isError: True`` tool results too. Left out,
         *arguments* are an empty object; None is a JSON null, which is not one.
-        A non-string result is JSON-encoded into the text block and also returned
-        verbatim under ``structuredContent`` for typed clients.
+        A non-string result is JSON-encoded into the text block, a value JSON has
+        no form for as its ``str``, and what that text decodes to is returned
+        under ``structuredContent`` for typed clients, so the response can
+        always be written. A result that cannot be encoded even so (a key that
+        is no string, a NaN, a cycle) is an ``isError`` that says the tool ran.
         """
         tool = None if name is None else self._by_name.get(name)
         if tool is None:
@@ -135,15 +143,21 @@ class ToolServer:
             result = tool.handler(arguments)
         except Exception as exc:  # noqa: BLE001 — surface as a protocol error, not a crash
             return _error_result("%s: %s" % (type(exc).__name__, exc))
-        text = (
-            result
-            if isinstance(result, str)
-            else json.dumps(result, sort_keys=True, default=str)
-        )
-        out = {"content": [{"type": "text", "text": text}], "isError": False}
-        if not isinstance(result, str):
-            out["structuredContent"] = result
-        return out
+        if isinstance(result, str):
+            return {"content": [{"type": "text", "text": result}], "isError": False}
+        try:
+            text = json.dumps(result, sort_keys=True, default=str, allow_nan=False)
+            structured = json.loads(text)
+        except Exception as exc:  # noqa: BLE001 — `default` runs the value's own __str__
+            return _error_result(
+                "%s ran, but its result cannot be written as JSON: %s: %s"
+                % (name, type(exc).__name__, exc)
+            )
+        return {
+            "content": [{"type": "text", "text": text}],
+            "isError": False,
+            "structuredContent": structured,
+        }
 
 
 # The JSON Schema keywords the validator can judge. A schema that uses another
@@ -288,7 +302,7 @@ def handle_message(server: ToolServer, msg: Any) -> Optional[dict[str, Any]]:
     """Map one JSON-RPC request to a response (or ``None`` for a notification).
 
     Notifications (no ``id``) get no reply, per JSON-RPC. ``initialize``,
-    ``tools/list`` and ``tools/call`` are handled; anything else is a
+    ``ping`` (an empty result, as MCP requires), ``tools/list`` and ``tools/call`` are handled; anything else is a
     ``-32601 method not found`` error.
     """
     if not isinstance(msg, dict):
@@ -311,6 +325,8 @@ def handle_message(server: ToolServer, msg: Any) -> Optional[dict[str, Any]]:
                 "serverInfo": {"name": server.name, "version": SERVER_VERSION},
             },
         )
+    if method == "ping":
+        return _ok(msg_id, {})
     if method == "tools/list":
         return _ok(msg_id, {"tools": server.tools_list()})
     if method == "tools/call":
@@ -344,47 +360,84 @@ def _ok(msg_id: Any, result: dict[str, Any]) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
 
+def _max_request_bytes(root: Optional[str] = None) -> int:
+    """transports.mcp.max_request_bytes from *root*'s config/project.json (this
+    checkout when None); config_loader.WrongValue for a value out of its bound."""
+    loaded = config_loader.read(str(_ROOT) if root is None else root)
+    values = config_loader.resolve(
+        loaded, config_loader.rows(_MAX_REQUEST), config_loader.CONFIG_FILE
+    )
+    limit = values[_MAX_REQUEST]
+    assert isinstance(limit, int)  # the KEYS row's type
+    return limit
+
+
+def _read_line(rx: BinaryIO, max_bytes: int) -> Optional[bytes]:
+    """The next line, b"" at the end of the stream, or None for a line of more
+    than *max_bytes* bytes before its newline, read to its end and dropped."""
+    line = rx.readline(max_bytes + 1)
+    if len(line) <= max_bytes or line.endswith(b"\n"):
+        return line
+    while line and not line.endswith(b"\n"):
+        line = rx.readline(_DROP_BYTES)
+    return None
+
+
+def _answer(server: ToolServer, line: Optional[bytes]) -> Optional[dict]:
+    """The response to one line of the wire; None, a line past the limit, is a
+    parse error like any other line that yields no request."""
+    if line is None:
+        return _error(
+            None,
+            _PARSE_ERROR,
+            "parse error: the line is longer than config/project.json %s allows"
+            % ".".join(_MAX_REQUEST),
+        )
+    try:
+        msg = json.loads(line.decode("utf-8"))
+        config_loader.check_json_depth(msg)
+    except (ValueError, RecursionError) as exc:
+        # JSON-RPC 2.0 answers a line it cannot parse with a null id, since
+        # no id could be read; dropping it left the client waiting.
+        return _error(None, _PARSE_ERROR, "parse error: %s" % exc)
+    return handle_message(server, msg)
+
+
 def serve_stdio(
     server: ToolServer,
-    stdin: Optional[IO[str]] = None,
+    stdin: Optional[BinaryIO] = None,
     stdout: Optional[IO[str]] = None,
     owner: Optional[resource_limits.ShutdownOwner] = None,
+    max_bytes: Optional[int] = None,
 ) -> None:
     """Run the server over newline-delimited JSON-RPC on stdin/stdout until
     stdin ends, or, with *owner*, until a stop signal: at once while waiting
-    for a line, after the response while handling one.
+    for a line, after the response while handling one. *stdin* is a binary
+    stream, so a byte that is not UTF-8 is a line to refuse rather than an
+    error of the read; *max_bytes* bounds one line, this checkout's
+    transports.mcp.max_request_bytes when None.
 
     This is how an MCP client (e.g. Claude Code) launches the server as a
     subprocess. It is the thin wire binding — all behaviour lives in
     ``handle_message``/``ToolServer`` above, which tests drive directly.
     """
-    rx = stdin or sys.stdin
+    rx = sys.stdin.buffer if stdin is None else stdin
     tx = stdout or sys.stdout
+    limit = _max_request_bytes() if max_bytes is None else max_bytes
     while True:
         try:
             if owner is None:
-                line = rx.readline()
+                line = _read_line(rx, limit)
             else:
                 with owner.idle():
-                    line = rx.readline()
+                    line = _read_line(rx, limit)
         except resource_limits.ShutdownRequested:  # noqa: DROP001 -- a shutdown request ends the loop, as documented
             return
-        if not line:
+        if line == b"":
             return
-        line = line.strip()
-        if not line:
+        if line is not None and not line.strip():
             continue
-        try:
-            msg = json.loads(line)
-            config_loader.check_json_depth(msg)
-        except (ValueError, RecursionError) as exc:
-            # JSON-RPC 2.0 answers a line it cannot parse with a null id, since
-            # no id could be read; dropping it left the client waiting.
-            response: Optional[dict[str, Any]] = _error(
-                None, _PARSE_ERROR, "parse error: %s" % exc
-            )
-        else:
-            response = handle_message(server, msg)
+        response = _answer(server, line)
         if response is not None:
             tx.write(json.dumps(response) + "\n")
             tx.flush()
@@ -392,8 +445,10 @@ def serve_stdio(
 
 def run_stdio_server(server: ToolServer, root: Optional[str] = None) -> None:
     """A server's entry: cap memory at *root*'s configured size (this checkout
-    when None), say so on stderr, and serve stdio under a shutdown owner."""
+    when None), say so on stderr, and serve stdio under a shutdown owner, one
+    request line held to *root*'s transports.mcp.max_request_bytes."""
     memory_cap, _grace = resource_limits.serve_limits(root)
+    max_bytes = _max_request_bytes(root)
     sys.stderr.write(resource_limits.cap_memory(memory_cap) + "\n")
     with resource_limits.shutdown_owner("MCP server %s" % server.name) as owner:
-        serve_stdio(server, owner=owner)
+        serve_stdio(server, owner=owner, max_bytes=max_bytes)

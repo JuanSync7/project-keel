@@ -2,7 +2,7 @@
 title: Claude Code headless backend
 layer: backend
 public_api: no
-summary: Runs a prompt via the Claude Code CLI in headless mode, text-only by construction: the argv disables every built-in tool (`--tools ""`), ignores user, project and local settings files (`--restricted`), hooks, plugins, skills and CLAUDE.md (`--safe-mode`) and MCP servers (`--strict-mcp-config`), denies any permission prompt (`--permission-prompts none`) and saves no session, and the child's working directory is an empty temporary directory removed after the call, so what the model may do is decided here and never by the settings the CLI finds; the CLI's help documents no flag that caps turns, and with no tool a call is one turn. The credential value the child was handed is replaced by `<hidden>` in its stderr and stdout before either leaves (models/redaction.py). A stderr carrying a house credential shape on any line (scripts/child_env.py carries_credential with the loaded policy, judged line by line) is hidden whole before the error takes its first 500 characters. It runs through scripts/resource_limits.py run_bounded, with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py). The CLI runs in a session of its own for at most `models.timeout_seconds.claude-code-headless` seconds, with at most `models.max_reply_bytes` bytes on each stream (models/limits.py); past either its whole session is sent SIGKILL and the call is ChildTimedOut or ChildOutputTooLarge, both RuntimeError naming the key. An explicitly relative binary is resolved against the caller's directory before changing cwd; a bare name uses PATH. Non-text stdout is refused by type name only. Only a missing or non-executable binary is ModelUnavailable (absent); a path through a file is absent too; other start errors, including an oversized argv, raise public ModelStartError with the error code; a non-zero exit is RuntimeError (broken); a broken allowlist is ChildEnvError, never ModelUnavailable.
+summary: Runs a prompt, given on stdin, via the Claude Code CLI in headless mode, text-only by construction: the argv disables every built-in tool (`--tools ""`), ignores user, project and local settings files (`--restricted`), hooks, plugins, skills and CLAUDE.md (`--safe-mode`) and MCP servers (`--strict-mcp-config`), denies any permission prompt (`--permission-prompts none`) and saves no session, and the child's working directory is an empty temporary directory removed after the call, so what the model may do is decided here and never by the settings the CLI finds; the CLI's help documents no flag that caps turns, and with no tool a call is one turn. The credential value the child was handed is replaced by `<hidden>` in its stderr and stdout before either leaves (models/redaction.py). A stderr carrying a house credential shape on any line (scripts/child_env.py carries_credential with the loaded policy, judged line by line) is hidden whole before the error takes its first 500 characters. It runs through scripts/resource_limits.py run_bounded, with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for this adapter (scripts/child_env.py). The CLI runs in a session of its own for at most `models.timeout_seconds.claude-code-headless` seconds, with at most `models.max_reply_bytes` bytes on each stream (models/limits.py); past either its whole session is sent SIGKILL and the call is ChildTimedOut or ChildOutputTooLarge, both RuntimeError naming the key. An explicitly relative binary is resolved against the caller's directory before changing cwd; a bare name uses PATH. Non-text stdout is refused by type name only. A missing binary, or one this user may not run, is ModelUnavailable (absent); a path through a file is absent too; other start errors raise public ModelStartError with the error code; a non-zero exit is RuntimeError (broken); a broken allowlist is ChildEnvError, never ModelUnavailable.
 """
 
 from __future__ import annotations
@@ -75,7 +75,10 @@ class ClaudeCodeHeadless(ModelBackend):
         binary = (
             str(Path(self.binary).absolute()) if "/" in self.binary else self.binary
         )
-        cmd = [binary, "-p", prompt, "--model", self.model, *_TEXT_ONLY]
+        # The prompt goes on stdin, which `claude -p` reads when no argument
+        # names one: an argument holds at most 128 KiB on Linux, takes no NUL
+        # byte, and is readable by every user of the host.
+        cmd = [binary, "-p", "--model", self.model, *_TEXT_ONLY]
         # A broken allowlist is ChildEnvError, which is no OSError: a config
         # defect a caller must see, never an absent model it may skip.
         # An empty directory of its own: a CLI that finds a project there
@@ -94,6 +97,7 @@ class ClaudeCodeHeadless(ModelBackend):
                     timeout_seconds(self.name),
                     max_reply_bytes(),
                     cwd=empty,
+                    stdin_text=prompt,
                     credentials_for=self.name,
                     timeout_source="config/project.json models.timeout_seconds.%s"
                     % self.name,
@@ -106,15 +110,15 @@ class ClaudeCodeHeadless(ModelBackend):
                     f"claude binary {self.binary!r} is not on PATH -- install Claude "
                     "Code, or select another backend (`models/`, e.g. `fake`)"
                 ) from exc
+            except PermissionError as exc:
+                raise ModelUnavailable(f"cannot start {self.binary!r}: {exc}") from exc
             except OSError as exc:
-                if exc.errno not in (errno.EACCES, errno.ENOEXEC):
-                    raise ModelStartError(
-                        "model process could not start (%s)"
-                        % errno.errorcode.get(exc.errno or 0, type(exc).__name__)
-                    ) from None
-                raise ModelUnavailable(
-                    f"cannot execute {self.binary!r}: {exc}"
-                ) from exc
+                # The binary is there and may be run, so this is a defect to show,
+                # not an absence a caller skips with exit 0.
+                raise ModelStartError(
+                    "cannot run the model process (%s)"
+                    % errno.errorcode.get(exc.errno or 0, type(exc).__name__)
+                ) from None
         if proc.returncode != 0:
             # Present but failing: the run itself is the defect. Not swallowed.
             # The CLI's stderr is text the far side shaped and may echo the

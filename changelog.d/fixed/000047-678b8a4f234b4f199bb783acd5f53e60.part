@@ -1,0 +1,7 @@
+- **The shell gate's tests pass in a project that answered `shell: no`.**
+  `tests/unit/scripts/test_shell_gate.py` and one case of
+  `test_config_text_leaks.py` read `shell.enabled` from the project's own
+  config, so turning the gate off failed 46 tests; each now turns the gate on in
+  the config it plants. The canary's `skeleton` set answers `shell: false`, and
+  `tests/integration/test_canary_wiring.py` fails a yes/no question no set
+  answers both ways.

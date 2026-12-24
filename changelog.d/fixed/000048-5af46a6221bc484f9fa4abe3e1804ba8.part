@@ -1,0 +1,5 @@
+- **An index enforcer run cut short no longer damages the corpus.**
+  `agents/index_enforcer/` rewrote `wiki/corpus.json` in place, so a kill or a
+  full disk left a cut-off file that the resume then failed on. It is written
+  through `scripts/atomic_write.py`, which joins the lowest layer of
+  `import_layers.order`; a project that edited that list adds the file there.

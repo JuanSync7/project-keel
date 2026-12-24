@@ -355,7 +355,9 @@ def _literal_text(node):
     """The text of a string literal or of a subscript holding one, else None."""
     if node.__class__.__name__ == "Index":  # the subscript wrapper before 3.9
         node = node.value
-    text = getattr(node, "value", getattr(node, "s", None))
+    if node.__class__.__name__ == "Str":  # the string literal before 3.8
+        return node.s
+    text = getattr(node, "value", None)
     return text if isinstance(text, str) else None
 
 

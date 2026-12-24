@@ -1059,9 +1059,11 @@ def _memory_config(tmp_path, memory, floor=0, disk=None):
 
 
 def _shm(tmp_path):
-    """A stand-in for a memory-backed directory: one that exists."""
+    """A stand-in for a memory-backed directory: one that exists, closed to
+    other writers whatever umask the suite runs under."""
     shm = tmp_path / "shm"
     shm.mkdir(exist_ok=True)
+    shm.chmod(0o755)
     return shm.resolve()
 
 

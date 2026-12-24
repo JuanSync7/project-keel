@@ -314,6 +314,28 @@ _READERS = (
         ),
     ),
     (
+        "scripts/doctor.py",
+        "settings",
+        (),
+        (
+            14,
+            "",
+            "doctor: no item can be judged: config/project.json does not exist; "
+            "fix config/project.json, then rerun `make doctor`\n",
+        ),
+    ),
+    (
+        "scripts/setup_machine.py",
+        "settings",
+        (),
+        (
+            14,
+            "",
+            "setup: the project settings are refused: config/project.json does not exist; "
+            "fix config/project.json, then rerun `make setup`\n",
+        ),
+    ),
+    (
         "scripts/child_env_copy.py",
         "check",
         ("--check",),

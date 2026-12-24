@@ -2,7 +2,7 @@
 title: Unit — the gRPC transport's server entry
 kind: tests
 layer: backend
-summary: api/grpc/server.py `serve` listens on config/project.json `transports.grpc.port` with `transports.grpc.workers` threads unless the caller names others, refuses a port or worker count outside its bound through scripts/config_loader.py before a server exists, and its entry `main` turns any refused setting, a serve limit included, into exit CONFIG through the exit helper with the key on stderr before anything listens, and is driven here against fake `grpc` and generated-stub modules, so neither grpcio nor a socket is needed.
+summary: api/grpc/server.py `serve` listens on config/project.json `transports.grpc.host` (127.0.0.1 when absent) and `transports.grpc.port` with `transports.grpc.workers` threads unless the caller names others, refuses a host, port or worker count outside its bound through scripts/config_loader.py before a server exists, and its entry `main` turns any refused setting, a serve limit included, into exit CONFIG through the exit helper with the key on stderr before anything listens, and is driven here against fake `grpc` and generated-stub modules, so neither grpcio nor a socket is needed.
 """
 
 import importlib.util
@@ -120,21 +120,49 @@ def test_serve_listens_on_the_configured_port_with_the_configured_workers(
 ):
     grpc_server.serve(root=_project(tmp_path, {"port": 50123, "workers": 3}))
     (server,) = grpc_server.made
-    assert server.ports == ["[::]:50123"]
+    assert server.ports == ["127.0.0.1:50123"]
     assert server.workers == 3
     assert server.events[:2] == ["start", "wait"]
+
+
+@pytest.mark.parametrize(
+    "host, address",
+    [
+        ("0.0.0.0", "0.0.0.0:50123"),
+        ("things.internal", "things.internal:50123"),
+        ("::", "[::]:50123"),
+        ("::1", "[::1]:50123"),
+    ],
+)
+def test_serve_listens_on_the_configured_host(grpc_server, tmp_path, host, address):
+    grpc_server.serve(root=_project(tmp_path, {"host": host, "port": 50123}))
+    (server,) = grpc_server.made
+    assert server.ports == [address]
+
+
+def test_a_host_the_caller_names_wins(grpc_server, tmp_path):
+    root = _project(tmp_path, {"host": "0.0.0.0", "port": 50123})
+    grpc_server.serve(host="::1", root=root)
+    (server,) = grpc_server.made
+    assert server.ports == ["[::1]:50123"]
 
 
 def test_a_port_and_worker_count_the_caller_names_win(grpc_server, tmp_path):
     root = _project(tmp_path, {"port": 50123, "workers": 3})
     grpc_server.serve(port=50999, workers=2, root=root)
     (server,) = grpc_server.made
-    assert (server.ports, server.workers) == (["[::]:50999"], 2)
+    assert (server.ports, server.workers) == (["127.0.0.1:50999"], 2)
 
 
 @pytest.mark.parametrize(
     "block, key",
     [
+        ({"host": ""}, "transports.grpc.host"),
+        ({"host": None}, "transports.grpc.host"),
+        ({"host": "[::1]"}, "transports.grpc.host"),
+        ({"host": "127.0.0.1:50051"}, "transports.grpc.host"),
+        ({"host": "unix:/tmp/s"}, "transports.grpc.host"),
+        ({"host": "a b"}, "transports.grpc.host"),
         ({"port": 0}, "transports.grpc.port"),
         ({"port": 65536}, "transports.grpc.port"),
         ({"port": "50051"}, "transports.grpc.port"),
@@ -142,7 +170,7 @@ def test_a_port_and_worker_count_the_caller_names_win(grpc_server, tmp_path):
         ({"workers": True}, "transports.grpc.workers"),
     ],
 )
-def test_a_port_or_worker_count_out_of_bound_is_refused_before_a_server(
+def test_a_setting_out_of_bound_is_refused_before_a_server(
     grpc_server, tmp_path, block, key
 ):
     with pytest.raises(config_loader.WrongValue, match=key.replace(".", r"\.")):

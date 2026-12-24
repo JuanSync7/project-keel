@@ -53,7 +53,7 @@ PY_ROOTS := $(wildcard $(CODE_ROOTS))
 # the guard.
 override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '$@': make is ignoring recipe errors (-i, --ignore-errors or .IGNORE), so a failing guard could not stop this [write] target; run it without that flag (docs/adr/keel/K-0011-make-target-effect-labels.md)))@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing '$@': a [write] target never runs under CI or a Ralph loop (docs/adr/keel/K-0011-make-target-effect-labels.md)" >&2; exit 1; fi
 
-.PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-fast test-ship test-changed trace eval eval-live unit integration e2e smoke \
+.PHONY: help setup doctor fe-installed new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-fast test-ship test-changed trace eval eval-live unit integration e2e smoke \
         lint lint-py lint-fe fmt fmt-check typecheck typecheck-py typecheck-fe \
         test-fe test-fe-unit test-fe-e2e lint-sh fmt-sh fmt-check-sh test-sh \
         fe-install fe-browsers fe-audit secrets-install secret-scan run run-api run-web site-data site-static demo openapi agent-surface-schema check-docs restamp-docs check-playbook-copies sync-playbook-copies doc-review doc-review-apply
@@ -65,6 +65,16 @@ override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error r
 help: ## [local] List tasks with their effect labels (filter: EFFECT=<word>, AREA=<area>)
 	@grep -HE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
 		$(PY) scripts/make_help.py --effect '$(EFFECT)' --area '$(AREA)' $(MAKEFILE_LIST)
+
+# From a generated and committed project to a clean doctor. The doer checks the
+# floor itself, so an old PY is answered with this target's own command, and it
+# runs the install targets below through make, so [tree,read] is what they reach.
+setup: ## [tree,read] Install what this machine is missing for the gate, then run doctor; a second run changes nothing
+	@$(PY) scripts/setup_machine.py $(FE_APPS)
+
+# No check-python first: an old interpreter is one of the items it reports.
+doctor: ## [local] Say what this machine is missing, one line per item with its fix; installs nothing
+	@$(PY) scripts/doctor.py $(FE_APPS)
 
 check-python: ## [local] Fail early with a clear message if PY is older than pyproject requires
 	$(PY) scripts/check_python_version.py
@@ -364,6 +374,11 @@ for tool in npm node; do command -v "$$tool" >/dev/null 2>&1 || { echo "$@: $$to
 for app in $(FE_APPS); do [ -f "$$app/node_modules/.package-lock.json" ] || { echo "$@: $$app install is missing or incomplete (no node_modules/.package-lock.json), so its $(2); run 'make fe-install', then run it again" >&2; exit 2; }; done;
 endef
 
+# The guard alone, for scripts/doctor.py, which asks it one app at a time through
+# FE_APPS.
+fe-installed: ## [local] Refuse a frontend app whose npm install is missing or incomplete, naming the remedy
+	@$(call REQUIRE_FE_INSTALLS,frontend gate can run,frontend gates cannot run)
+
 # No prerequisites: even make -j must finish every install check before any
 # gate starts. The evidence driver sequences this first goal before the rest.
 preflight: ## [local] Refuse missing local installs before any verify gate runs, naming the remedy
@@ -382,12 +397,15 @@ test-fe-e2e: ## [local] Run each frontend app's browser journey headless against
 # toolchain.node_major; npm under another resolves a different tree, so the
 # check runs before any install, and only when there is an app to install.
 # config/project.json install_sources.npm_registry, when set, is passed as
-# --registry; null passes nothing, so the user's own .npmrc holds.
+# --registry; null passes nothing, so the user's own .npmrc holds. Extra flags
+# go through FE_INSTALL_FLAGS: make setup passes --no-save, without which npm may
+# rewrite the committed lockfile with nothing new to install (npm 10.9.9 dropped
+# every `libc` field from the shipped one).
 fe-install: ## [tree,read] Install frontend deps for all FE apps, after checking the Node major, from install_sources.npm_registry when set
 	@if [ -n "$(strip $(FE_APPS))" ]; then $(PY) scripts/check_toolchain.py node; fi
 	@test -n "$(strip $(FE_APPS))" || exit 0; \
 	registry=$$($(PY) scripts/install_sources.py npm_registry) || exit $$?; \
-	for app in $(FE_APPS); do echo "npm install: $$app"; (cd $$app && npm install $${registry:+--registry "$$registry"}) || exit 1; done
+	for app in $(FE_APPS); do echo "npm install: $$app"; (cd $$app && npm install $(FE_INSTALL_FLAGS) $${registry:+--registry "$$registry"}) || exit 1; done
 # Downloads into the browser runner's per-user cache, outside the tree, so the
 # label is [read]. Extra flags for the runner's install command go through
 # FE_BROWSER_FLAGS (CI passes --with-deps for the system libraries). The same

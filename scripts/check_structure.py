@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 title: check_structure — the deterministic conventions gate
-summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
+summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, leftover merge-conflict markers, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
 
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
@@ -98,7 +98,9 @@ Checks:
      is named in front of it (`docs/guides/python-style.md §3`). Links inside
      fenced or inline code are illustrations and are not checked.
      CHANGELOG.md has one title, configured release and category headings,
-     and no deeper headings; missing or headingless history is an error
+     and no deeper headings; missing or headingless history is an error.
+     No text file a commit could carry holds a line that opens or closes a
+     merge conflict (scripts/jobs/conflict_guard.py's grammar)
   R. Check catalogue parity (ERR): docs/guides/deterministic-checks.md and
      the triggers agree on one membership — every catalogued script exists,
      an error-tier row is reachable from `make check-all`, a report row is
@@ -200,6 +202,7 @@ import argparse
 import ast
 import collections
 import fnmatch
+import gc
 import importlib.machinery
 import importlib.util
 import io
@@ -210,7 +213,8 @@ import re
 import shlex
 import sys
 import tokenize
-from typing import Any, Dict, List, Optional, Pattern, Tuple, cast
+import unicodedata
+from typing import Any, Dict, List, Optional, Pattern, Set, Tuple, cast
 from urllib.parse import unquote
 
 # The allowlist's owner is scripts/child_env.py, beside this file; reading its
@@ -250,6 +254,7 @@ from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's reader
     split_frontmatter,
 )
 from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
+from jobs import conflict_guard  # type: ignore[import-not-found]  # noqa: E402
 
 # Run as a script this module is `__main__`; a project check's `import
 # check_structure` must get THIS module (its live ROOT and helpers), not load a
@@ -432,11 +437,59 @@ def _unlistable(error):
     )
 
 
+# What the run in progress has derived, by function and input, so the checks that
+# ask one question of one input share the answer. Measured on a small generated
+# project: 1769 parses of 403 files, one document's anchors computed 324 times
+# across its links, and 266 git processes for one list of left-out directories.
+# None outside run_checks, which opens it before the first check and drops it
+# after the last: a file changed between two runs, or between two direct calls
+# of a check, is read again.
+_RUN_MEMO: Optional[Dict[Tuple[Any, ...], Any]] = None
+
+
+def _once(derive, *key):
+    """derive(*key), computed once per run for each *key*, and on every call
+    outside a run. The answer is shared, so no caller changes it."""
+    if _RUN_MEMO is None:
+        return derive(*key)
+    slot = (derive,) + key
+    if slot not in _RUN_MEMO:
+        _RUN_MEMO[slot] = derive(*key)
+    return _RUN_MEMO[slot]
+
+
+def _tree_of(text, filename="<unknown>"):
+    """ast.parse of *text*, one tree per run for each text, whatever files hold
+    it. A text that does not parse raises on each call, naming *filename*. No
+    check changes a tree."""
+    if _RUN_MEMO is None:
+        return ast.parse(text, filename=filename)
+    slot = (_tree_of, text)
+    if slot not in _RUN_MEMO:
+        _RUN_MEMO[slot] = ast.parse(text, filename=filename)
+    return _RUN_MEMO[slot]
+
+
+def _nodes(tree):
+    """The nodes of a whole module *tree*, in ast.walk's order, listed once per
+    run: every check that reads Python walks all of them."""
+    if _RUN_MEMO is None:
+        return ast.walk(tree)
+    # The list opens with *tree*, which keeps its id from being reused.
+    slot = (_nodes, id(tree))
+    if slot not in _RUN_MEMO:
+        found = [tree]
+        for node in found:  # grows as it is read, which is ast.walk's queue
+            found.extend(ast.iter_child_nodes(node))
+        _RUN_MEMO[slot] = found
+    return _RUN_MEMO[slot]
+
+
 def walk(root):
     """os.walk of *root* that never enters an IGNORE_DIRS directory nor one of
     the directories the checkout leaves out (changed_cache.left_out_trees: the
     loop cache, and each structure.excluded_trees entry git ignores and does
-    not track). Asked once per walk, never once per directory."""
+    not track). Git is asked once per run, never once per directory."""
     left_out = _left_out_dirs(_checkout_of(root))
     if os.path.realpath(root) in left_out:
         return
@@ -469,7 +522,12 @@ def _checkout_of(root):
 def _left_out_dirs(checkout):
     """The absolute directories of *checkout* every walk leaves outside it, as
     changed_cache.left_out_trees names them; () for a manifest it cannot read
-    (run_checks on that tree reports it)."""
+    (run_checks on that tree reports it). Asked of git once per run."""
+    return _once(_ask_left_out_dirs, checkout)
+
+
+def _ask_left_out_dirs(checkout):
+    """_left_out_dirs' answer, from the manifest and git."""
     if checkout == ROOT:
         manifest = _read_json_config(os.path.join("config", "project.json"))
     else:
@@ -610,7 +668,7 @@ def _parse_python(full):
         # utf-8-sig: a BOM file is valid importable Python (ADR-K-0008 review).
         with open(full, encoding="utf-8-sig") as fh:
             text = fh.read()
-        return text, ast.parse(text, filename=full)
+        return text, _tree_of(text, full)
     except SyntaxError as e:
         failure = e
     except UNREADABLE as e:
@@ -1269,7 +1327,7 @@ def _all_assignment(tree):
     Any other occurrence at any depth refuses the module's export declaration.
     Comments, string contents and attributes on other objects are not names."""
     occurrences = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         names = [node.id] if isinstance(node, ast.Name) else _bound_names(node)
         occurrences.extend(node for name in names if name == "__all__")
     occurrences.sort(key=lambda node: (node.lineno, node.col_offset))
@@ -1417,6 +1475,43 @@ def _private_attribute_finding(full, node, module):
     return None
 
 
+def _absolute_import_origins(tree):
+    """{name: every dotted origin an absolute import gives it} over the whole
+    file, whatever the scope: a superset of what _Module resolves a name to."""
+    out: Dict[str, Set[str]] = {}
+    for node in _nodes(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                head = a.name.split(".")[0]
+                out.setdefault(a.asname or head, set()).add(
+                    a.name if a.asname else head
+                )
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for a in node.names:
+                out.setdefault(a.asname or a.name, set()).add(
+                    node.module + "." + a.name
+                )
+    return out
+
+
+def _may_reach_a_package(node, origins):
+    """False when no import of the file, in any scope, makes the value of the
+    attribute *node* a package under ROOT, so _private_attribute_finding has
+    nothing to find and the file's scopes need not be resolved. Most private
+    attributes are `self._x`."""
+    rest = []
+    value = node.value
+    while isinstance(value, ast.Attribute):
+        rest.append(value.attr)
+        value = value.value
+    if not isinstance(value, ast.Name):
+        return False
+    return any(
+        _absolute_package_dir(".".join([origin] + rest[::-1])) is not None
+        for origin in origins.get(value.id, ())
+    )
+
+
 def check_D():
     for croot in CODE_ROOTS:
         base = os.path.join(ROOT, croot)
@@ -1432,7 +1527,8 @@ def check_D():
                     continue
                 tree = parsed[1]
                 module = None
-                for node in ast.walk(tree):
+                origins = _absolute_import_origins(tree)
+                for node in _nodes(tree):
                     if isinstance(node, ast.ImportFrom):
                         for finding in _private_submodule_findings(full, node):
                             err(finding)
@@ -1452,11 +1548,20 @@ def check_D():
                                     % (rel(full), node.lineno, alias.name)
                                 )
                     elif isinstance(node, ast.Attribute) and _private_name(node.attr):
+                        if not _may_reach_a_package(node, origins):
+                            continue
                         if module is None:
                             module = _Module(tree)
                         finding = _private_attribute_finding(full, node, module)
                         if finding:
                             err(finding)
+
+
+def _may_name_all(text):
+    """False only when no identifier of the source *text* is `__all__`, so the
+    walk that finds every occurrence can be skipped. Python reads an identifier
+    in its NFKC form, so the text is searched in it too."""
+    return "__all__" in unicodedata.normalize("NFKC", text)
 
 
 def _exported_names(tree):
@@ -1468,10 +1573,8 @@ def _exported_names(tree):
         return []
     out = []
     for elt in assignment.value.elts:
-        val = getattr(elt, "s", None)  # 3.6 ast.Str
-        if val is None and isinstance(elt, ast.Constant):
-            val = elt.value  # 3.8+ ast.Constant
-        if isinstance(val, str):
+        val = _literal_str(elt)
+        if val is not None:
             out.append(val)
     return out
 
@@ -1493,7 +1596,9 @@ def check_E():
                 parsed = _parse_python(full)
                 if parsed is None:
                     continue
-                tree = parsed[1]
+                text, tree = parsed
+                if not _may_name_all(text):
+                    continue
                 exported = _exported_names(tree)
                 if not exported:
                     continue
@@ -2518,6 +2623,8 @@ def _practice_ok_lines(text):
     """Line numbers carrying a `# practice-ok` suppression pragma (tokenize, so a
     `#` inside a string literal is never mistaken for a comment)."""
     out = set()
+    if "practice-ok" not in text:
+        return out
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if tok.type == tokenize.COMMENT and _PRACTICE_OK_RE.match(
@@ -2592,7 +2699,7 @@ def _foreign_exception_raises(tree, local_tops, stdlib_mods, pragma):
     on 'foreign import', not on a name suffix (CONVENTIONS §18)."""
     module = _Module(tree)
     out = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.Raise):
             continue
         name = _raised_root_name(node.exc)
@@ -2731,6 +2838,8 @@ def _exact_marker_lines(text, marker):
     a substring — so `# NOTE: not practice: frozen-config` never marks a class).
     The column lets the caller reject a marker indented inside an earlier body."""
     out = {}
+    if marker not in text:
+        return out
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if (
@@ -2806,7 +2915,7 @@ def _bound_names(node):
 def _binding_lines(tree):
     """Every binding's line, by name, in source order across all scopes."""
     out = {}
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         for name in _bound_names(node):
             out.setdefault(name, []).append(node.lineno)
     return {name: sorted(lines) for name, lines in out.items()}
@@ -2820,7 +2929,7 @@ def _binding_map(tree, binding_lines=None):
     if binding_lines is None:
         binding_lines = _binding_lines(tree)
     out = {}
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             top = node.module.split(".")[0]
             for a in node.names:
@@ -2935,7 +3044,7 @@ def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     binding_lines = _binding_lines(tree)
     binding = _binding_map(tree, binding_lines)
     out = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.ClassDef):
             continue
         if not _class_is_marked(node, marker_cols, lines):
@@ -3010,8 +3119,6 @@ _SHAPE_COMMENT_RE = re.compile(
     r"[\(\[]\s*[\w.*]+(?:\s*,\s*(?:[\w.*]+|\.\.\.))+\s*[\)\]]"
 )
 
-_STR_T = getattr(ast, "Str", ())
-
 
 def _shape_comment_lines(text):
     """Line numbers carrying a shape comment (via tokenize, so a shape-looking
@@ -3044,15 +3151,8 @@ def _annotation_base_name(ann, base_types):
     never a suffix/substring match."""
     if isinstance(ann, ast.Name) and ann.id in base_types:
         return ann.id
-    if _STR_T and isinstance(ann, _STR_T):  # 3.6 string annotation: x: "Tensor"
-        v = getattr(ann, "s", None)
-        if isinstance(v, str) and v in base_types:
-            return v
-    if ann.__class__.__name__ == "Constant":  # 3.8+ string annotation
-        v = getattr(ann, "value", None)
-        if isinstance(v, str) and v in base_types:
-            return v
-    return None
+    v = _literal_str(ann)  # a string annotation: x: "Tensor"
+    return v if v is not None and v in base_types else None
 
 
 def _naked_tensor_params(tree, text, base_types):
@@ -4260,7 +4360,7 @@ def _ruff_source_files():
     try:
         paths = [
             path
-            for path in git_tree.candidate_files(ROOT)
+            for path in _once(git_tree.candidate_files, ROOT)
             if path.endswith(".py") or posixpath.basename(path) == "pyproject.toml"
         ]
         return sorted(git_tree.tracked(ROOT, paths))
@@ -4283,6 +4383,15 @@ def _ruff_source_files():
             "check_M: cannot judge tracked Ruff sources: %s -- restore git access" % exc
         )
         return []
+
+
+def _parses(text):
+    """Whether ast.parse accepts *text*, and so whether it tokenizes."""
+    try:
+        _tree_of(text)
+    except (SyntaxError, ValueError):  # noqa: DROP001 -- the answer is the refusal; check_D reports the file
+        return False
+    return True
 
 
 def _ruff_source_findings(practices):
@@ -4322,6 +4431,8 @@ def _ruff_source_findings(practices):
             if fnmatch.fnmatchcase(path, pattern) and _is_name_list(codes)
             for code in codes
         }
+        if not _RUFF_FILE_DIRECTIVE.search(text) and _parses(text):
+            continue
         try:
             for token in tokenize.generate_tokens(io.StringIO(text).readline):
                 if (
@@ -4525,7 +4636,7 @@ def _module_header_findings(files, policy):
     errs = []
     for relpath in sorted(files):
         try:
-            tree = ast.parse(files[relpath], filename=relpath)
+            tree = _tree_of(files[relpath], relpath)
         except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
             continue
         doc = ast.get_docstring(tree)
@@ -5341,12 +5452,17 @@ def _fence_scan(text):
 def _unfenced_lines(text):
     """The document's lines with container-aware fences, HTML blocks of types
     1 to 7 and closed inline comments blanked, numbering kept (_fence_scan)."""
-    return _fence_scan(text)[0]
+    return list(_once(_fence_scan, text)[0])
 
 
 def _prose_lines(text):
     """_unfenced_lines with inline code spans blanked too — what a renderer
     would treat as prose, so a link written inside backticks is not a link."""
+    return list(_once(_read_prose, text))
+
+
+def _read_prose(text):
+    """_prose_lines' answer, from the text."""
     lines = _unfenced_lines(text)
     out = []
     at = 0
@@ -6151,8 +6267,72 @@ def _file_inventory():
     return tree
 
 
+_OUTER_MARKERS = tuple(
+    mark.encode("ascii") for mark in (conflict_guard.OPEN, conflict_guard.CLOSE)
+)
+
+
+def _committable_files():
+    """The root-relative path of every file a commit could carry, or of every
+    file the walks see where git cannot be asked: before `git init`, and under
+    a manifest whose child-environment policy is refused, which is an error of
+    its own. None when git failed, which is reported."""
+    try:
+        return _once(git_tree.candidate_files, ROOT)
+    except (child_env.ChildEnvError, git_tree.NoGitError):
+        return sorted(_file_inventory())
+    except git_tree.GitFailedError as exc:
+        err(
+            "check_Q: cannot list the files to read for merge-conflict markers: "
+            "%s -- restore git access" % exc
+        )
+    return None
+
+
+def _conflict_marker_findings():
+    """One error string for each text file that holds a line opening or closing
+    a merge conflict. The files are git's list, not the walks': an update leaves
+    a hunk in a hidden or excluded directory as readily as in any other. A link
+    is skipped, its target being judged under its own name, and so is a file
+    with a NUL near its start, which is git's own rule for a binary one. A
+    config file the loader refused over its hunk is already one finding, and so
+    is a file an earlier check reported unreadable."""
+    found = []
+    named = {path for path, (conflict, _) in _CONFIG_REFUSALS.items() if conflict}
+    for path in _committable_files() or ():
+        if path in named:
+            continue
+        full = os.path.join(ROOT, path)
+        if os.path.islink(full) or not os.path.isfile(full):
+            continue
+        try:
+            with open(full, "rb") as fh:
+                raw = fh.read()
+        except OSError as exc:
+            if full in _READ_REPORTED:
+                continue
+            _READ_REPORTED.add(full)
+            found.append(
+                "%s: cannot be read for merge-conflict markers (%s) -- restore "
+                "read access" % (config_loader.shown(path, bare=True), exc.strerror)
+            )
+            continue
+        if not any(mark in raw for mark in _OUTER_MARKERS) or b"\0" in raw[:8000]:
+            continue
+        lines = conflict_guard.outer_marker_lines(raw.decode("utf-8", "replace"))
+        if lines:
+            found.append(
+                "%s:%d: holds %d merge-conflict marker line(s), left by an "
+                "unresolved merge or `copier update` -- keep the wanted side, "
+                "delete the markers, and run it again"
+                % (config_loader.shown(path, bare=True), lines[0], len(lines))
+            )
+    return found
+
+
 def check_Q():
-    """ERROR on dead references or a changelog outside its configured heading grammar.
+    """ERROR on dead references, a changelog outside its configured heading grammar,
+    or a leftover merge-conflict marker.
     Walks every citing file, registers its text under every name it has
     (a name that is a link and the file it links to both resolve), reads references
     from each real file once (under its alphabetically first name), and
@@ -6182,6 +6362,8 @@ def check_Q():
     if manifest is _NO_DATA:
         manifest = {}
     for finding in _changelog_heading_findings(files, manifest):
+        err(finding)
+    for finding in _conflict_marker_findings():
         err(finding)
 
 
@@ -7221,7 +7403,7 @@ def _write_sites(tree):
     atomic_calls = _atomic_writer_calls(tree)
     module = _Module(tree)
     sites = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
@@ -7286,7 +7468,7 @@ def _atomic_writer_calls(tree):
     """
     calls = {}
     writers = atomic_write.__all__
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if isinstance(node, ast.Import):
             imports = [
                 (a, a.name, True)
@@ -7424,7 +7606,7 @@ def _effect_declaration_findings(
     errs, warns_ = [], []
     for relpath in sorted(modules):
         try:
-            parsed = ast.parse(modules[relpath], filename=relpath)
+            parsed = _tree_of(modules[relpath], relpath)
         except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
             continue
         doc = ast.get_docstring(parsed)
@@ -9857,7 +10039,7 @@ class _Module(object):
         self.scopes = []
         self.owner = {}  # id(node) -> its innermost _Scope
         self.parents = {}  # id(node) -> the node that holds it
-        for node in ast.walk(tree):
+        for node in _nodes(tree):
             for child in ast.iter_child_nodes(node):
                 self.parents[id(child)] = node
         self.top = self._visit(tree, None)
@@ -9869,8 +10051,7 @@ class _Module(object):
                     scope.declared_nonlocal.update(node.names)
         for scope in self.scopes:
             self._collect(scope)
-        self.tainted = set()  # (id(home scope), name) holding the parent's env
-        self._taint_ready = False
+        self._tainted: Optional[Set[Tuple[int, str]]] = None
 
     def _visit(self, node, parent):
         top = _Scope(node, parent)
@@ -10165,10 +10346,6 @@ class _Module(object):
     def parent_env_in(self, expr):
         """Sorted descriptions of every read of the parent's environment in expr:
         a direct os.environ/os.getenv, or a name bound from one."""
-        if not self._taint_ready:
-            # D and J resolve imports without ever needing environment dataflow.
-            self._taint_ready = True
-            self._taint()
         found = set()
         for sub in ast.walk(expr):
             d = self.dotted(sub)
@@ -10206,7 +10383,17 @@ class _Module(object):
                 return outs
         return [t for t, v in pairs if self.parent_env_in(v)]
 
-    def _taint(self):
+    @property
+    def tainted(self):
+        """{(id(home scope), name)} holding the parent's environment, followed
+        on the first question: only check_X asks, and only about an argument of
+        build_child_env."""
+        if self._tainted is None:
+            self._tainted = set()
+            self._taint(self._tainted)
+        return self._tainted
+
+    def _taint(self, tainted):
         grew = True
         while grew:
             grew = False
@@ -10215,8 +10402,8 @@ class _Module(object):
                     for target in self._fed(node):
                         for sub in _written_names(target):
                             key = self._key(sub)
-                            if key is not None and key not in self.tainted:
-                                self.tainted.add(key)
+                            if key is not None and key not in tainted:
+                                tainted.add(key)
                                 grew = True
 
     # --- a name bound to the helper's result -----------------------------------
@@ -10276,7 +10463,7 @@ class _Module(object):
         where naming subprocess.Popen is a type, not a spawn."""
         out = set()
         roots = []
-        for node in ast.walk(self.tree):
+        for node in _nodes(self.tree):
             if isinstance(node, ast.arg) and node.annotation is not None:
                 roots.append(node.annotation)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -10298,7 +10485,7 @@ class _Module(object):
         """[(lineno, origin)] for every spawn API named without being called."""
         typed = self._type_positions()
         out = []
-        for node in ast.walk(self.tree):
+        for node in _nodes(self.tree):
             if not isinstance(node, (ast.Name, ast.Attribute)):
                 continue
             if not isinstance(node.ctx, ast.Load) or id(node) in typed:
@@ -10355,7 +10542,7 @@ def _spawn_kind(origin):
 
 def _parse_module(source, helper_modules=()):
     try:
-        return _Module(ast.parse(source), helper_modules)
+        return _Module(_tree_of(source), helper_modules)
     except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
@@ -10363,11 +10550,11 @@ def _parse_module(source, helper_modules=()):
 def spawn_sites(source, helper_modules=()):
     """Sorted (lineno, origin) for every call in source that starts a process
     through an API check_X resolves. [] when the source does not parse."""
-    mod = _parse_module(source, helper_modules)
+    mod = _once(_parse_module, source, tuple(helper_modules))
     if mod is None:
         return []
     sites = []
-    for node in ast.walk(mod.tree):
+    for node in _nodes(mod.tree):
         if isinstance(node, ast.Call):
             api = mod.spawn_api(node)
             if api:
@@ -10391,7 +10578,7 @@ def spawn_findings(source, relpath, helper_modules=()):
     *helper_modules* are the extra names the helper may be imported under, those
     of a packaged copy that verified clean. A source that does not parse yields
     [] -- a syntax error is another check's to report."""
-    mod = _parse_module(source, helper_modules)
+    mod = _once(_parse_module, source, tuple(helper_modules))
     if mod is None:
         return []
     return _spawn_module_findings(mod, relpath)
@@ -10410,7 +10597,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                 % (relpath, lineno, origin, _ADR_0012),
             )
         )
-    for node in ast.walk(mod.tree) if calls is None else calls:
+    for node in _nodes(mod.tree) if calls is None else calls:
         if not isinstance(node, ast.Call):
             continue
         where = "%s:%d: " % (relpath, node.lineno)
@@ -10602,10 +10789,8 @@ class _SpawnAliases(object):
                 if (name == "builtins.getattr" or builtin == "getattr") and len(
                     node.args
                 ) == 2:
-                    literal = getattr(
-                        node.args[1], "value", getattr(node.args[1], "s", None)
-                    )
-                    if isinstance(literal, str):
+                    literal = _literal_str(node.args[1])
+                    if literal is not None:
                         attr = ast.Attribute(
                             value=node.args[0], attr=literal, ctx=ast.Load()
                         )
@@ -10621,11 +10806,7 @@ class _SpawnAliases(object):
                     args = node.args or [
                         k.value for k in node.keywords if k.arg == "name"
                     ]
-                    literal = (
-                        getattr(args[0], "value", getattr(args[0], "s", None))
-                        if args
-                        else None
-                    )
+                    literal = _literal_str(args[0]) if args else None
                     direct = literal if isinstance(literal, str) else None
             if direct or dep is None:
                 self.cache[id(node)] = direct
@@ -12358,41 +12539,10 @@ def _project_findings():
     return found
 
 
-def run_checks(root, *, project_checks=True):
-    """Every check in CHECKS against the tree at *root*, as a list of
-    (letter, "error" | "warning", message) in emission order, then, unless
-    *project_checks* is False, the findings of the project's own checks
-    (letter `project:<stem>`). Prints nothing.
-
-    Resets the state a run accumulates (errors, warnings, GOVERNED, the config
-    memo, the reported-unreadable and reported-unparseable sets, the deferred
-    sources and the accepted project-checks directory), so two runs in one
-    process share nothing. A source an older interpreter deferred is printed
-    once, after every check, as one warning (_parse_python says why). The template's
-    findings are complete before the first project module loads, and each
-    module runs against fresh `errors`/`warnings` lists, so a project check that
-    empties them hides nothing and what it reports through err()/warn() is its
-    own finding. scripts/audit_project.py passes
-    False: a project check is the audited project's code.
-
-    A check that raises is one error under its letter that names the exception
-    and says the check did not complete; the findings it made first are kept and
-    the remaining checks run. A ConfigError is not a crash: it is the loader's
-    refusal, and it propagates to main."""
-    global ROOT, errors, warnings, GOVERNED, _CONFIG_READ, _READ_REPORTED
-    global _PROJECT_CHECKS, _PARSE_REPORTED, _PARSE_DEFERRED
-    global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS
-    ROOT = os.path.abspath(root)
-    errors = []
-    warnings = []
-    GOVERNED = []
-    _CONFIG_READ = {}
-    _READ_REPORTED = set()
-    _CONFIG_REFUSALS = {}
-    _PRACTICE_SECTION_FAULTS = {}
-    _PARSE_REPORTED = set()
-    _PARSE_DEFERRED = set()
-    _PROJECT_CHECKS = None
+def _template_findings():
+    """(letter, tier, message) for each finding of each check in CHECKS, in
+    emission order. A check that raises is one error under its letter, and the
+    checks after it run; a ConfigError propagates."""
     found = []
     for letter, check in CHECKS:
         n_err, n_warn = len(errors), len(warnings)
@@ -12411,6 +12561,56 @@ def run_checks(root, *, project_checks=True):
         # but no consumer reads the order across tiers, only within one.
         found.extend((letter, "warning", m) for m in warnings[n_warn:])
         found.extend((letter, "error", m) for m in errors[n_err:])
+    return found
+
+
+def run_checks(root, *, project_checks=True):
+    """Every check in CHECKS against the tree at *root*, as a list of
+    (letter, "error" | "warning", message) in emission order, then, unless
+    *project_checks* is False, the findings of the project's own checks
+    (letter `project:<stem>`). Prints nothing.
+
+    Resets the state a run accumulates (errors, warnings, GOVERNED, the config
+    memo, the reported-unreadable and reported-unparseable sets, the deferred
+    sources and the accepted project-checks directory) and drops what the run
+    derived (_RUN_MEMO), so two runs in one process share nothing. A source an older interpreter deferred is printed
+    once, after every check, as one warning (_parse_python says why). The template's
+    findings are complete before the first project module loads, and each
+    module runs against fresh `errors`/`warnings` lists, so a project check that
+    empties them hides nothing and what it reports through err()/warn() is its
+    own finding. scripts/audit_project.py passes
+    False: a project check is the audited project's code.
+
+    A check that raises is one error under its letter that names the exception
+    and says the check did not complete; the findings it made first are kept and
+    the remaining checks run. A ConfigError is not a crash: it is the loader's
+    refusal, and it propagates to main."""
+    global ROOT, errors, warnings, GOVERNED, _CONFIG_READ, _READ_REPORTED
+    global _PROJECT_CHECKS, _PARSE_REPORTED, _PARSE_DEFERRED
+    global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS, _RUN_MEMO
+    ROOT = os.path.abspath(root)
+    errors = []
+    warnings = []
+    GOVERNED = []
+    _CONFIG_READ = {}
+    _READ_REPORTED = set()
+    _CONFIG_REFUSALS = {}
+    _PRACTICE_SECTION_FAULTS = {}
+    _PARSE_REPORTED = set()
+    _PARSE_DEFERRED = set()
+    _PROJECT_CHECKS = None
+    _RUN_MEMO = {}
+    # The memo holds every syntax tree, about a million objects, and each full
+    # collection visits them all: parsing took 5.4 s with the collector on and
+    # 1.1 s with it off. The trees hold no cycle, so dropping the memo frees them.
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        found = _template_findings()
+    finally:
+        _RUN_MEMO = None
+        if collecting:
+            gc.enable()
     # After every check, so a file several checks deferred is counted once.
     note = _parse_deferral_note()
     if note is not None:

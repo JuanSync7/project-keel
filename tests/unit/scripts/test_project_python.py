@@ -149,6 +149,9 @@ def test_missing_venvs_refuse_with_both_paths_and_remedy(project):
     assert str(tree / ".venv/bin/python") in result.stderr
     assert str(root / ".venv/bin/python") in result.stderr
     assert "build" in result.stderr and ".venv" in result.stderr
+    # A refused commit shows this and nothing else, so it carries the command.
+    assert "python3 -m venv .venv" in result.stderr
+    assert "pip install -e '.[dev]'" in result.stderr
 
 
 @pytest.mark.parametrize("status", [0, 7, 130])

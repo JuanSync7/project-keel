@@ -749,12 +749,11 @@ def _exported_names(tree) -> list:
                 and t.id == "__all__"
                 and isinstance(node.value, (ast.List, ast.Tuple))
             ):
-                for elt in node.value.elts:
-                    val = getattr(elt, "s", None)
-                    if val is None and isinstance(elt, ast.Constant):
-                        val = elt.value
-                    if isinstance(val, str):
-                        out.append(val)
+                out.extend(
+                    elt.value
+                    for elt in node.value.elts
+                    if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                )
     return out
 
 

@@ -552,6 +552,21 @@ def test_is_ignored_tells_an_ignored_path_from_a_listed_one(repo):
     assert git_tree.is_ignored(str(repo), "tracked.txt") is False
 
 
+def test_hook_path_is_where_git_would_run_the_hook_from(repo, tmp_path):
+    """A linked worktree runs the main checkout's hooks, and core.hooksPath
+    moves both; a relative one is read from the work tree."""
+    env = hermetic_git.git_env(tmp_path / "work")
+    linked = tmp_path / "linked"
+    _git(repo, env, "worktree", "add", "-q", str(linked))
+    main = str((repo / ".git/hooks/pre-commit").resolve())
+    assert git_tree.hook_path(str(repo), "pre-commit") == main
+    assert git_tree.hook_path(str(linked), "pre-commit") == main
+    _git(repo, env, "config", "core.hooksPath", "shared")
+    for tree in (repo, linked):
+        moved = str(tree.resolve() / "shared/pre-commit")
+        assert git_tree.hook_path(str(tree), "pre-commit") == moved
+
+
 def test_is_ignored_outside_a_work_tree_raises_NoGitError(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     lone = tmp_path / "lone"

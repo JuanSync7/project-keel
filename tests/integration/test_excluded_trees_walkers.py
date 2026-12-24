@@ -1095,6 +1095,7 @@ _INVENTORY = {
     ),
     "tests/integration/test_gate_scope.py": (
         (
+            ("_third_party_imports", "cs.walk(str(root))"),
             (
                 "test_check_range_selection_respects_copier_exclusions.<lambda>",
                 "root.rglob('*')",
@@ -1103,9 +1104,13 @@ _INVENTORY = {
                 "test_every_shipped_description_of_the_gate_names_the_real_check_range",
                 "cs.walk(str(_ROOT))",
             ),
+            (
+                "test_no_code_root_names_a_folded_ast_node",
+                "cs.walk(str(_ROOT / root))",
+            ),
         ),
         "reader",
-        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); one raw site is cs.walk and one lists a temporary root",
+        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); three raw sites are cs.walk and one lists a temporary root",
     ),
     "tests/integration/test_idempotence.py": (
         (
@@ -1121,6 +1126,10 @@ _INVENTORY = {
     ),
     "tests/integration/test_index_enforcer_durability.py": (
         (
+            (
+                "test_a_commit_cut_short_leaves_the_earlier_corpus_whole",
+                "path.parent.iterdir()",
+            ),
             (
                 "test_real_absent_corpus_report_feeds_a_write_free_dry_run",
                 "config.parent.iterdir()",
@@ -1297,6 +1306,11 @@ _INVENTORY = {
         (("_bytes", "root.rglob('*')"),),
         "reader",
         "_consumer_modules lists the tests directory through source_tree.glob_outside_left_out (planted row _h_consumer_seeds); the raw site snapshots a tree the test built",
+    ),
+    "tests/integration/test_setup_and_doctor.py": (
+        (("_Project.files", "self.base.rglob('*')"),),
+        "not-source",
+        "snapshots a temporary project before and after a second setup run",
     ),
     "tests/integration/test_stamp_conflicts.py": (
         (("_state", "os.walk(str(root))"),),

@@ -2,7 +2,7 @@
 title: Unit — Claude Code headless backend (absent vs broken, and bounded)
 kind: tests
 layer: backend
-summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI; a binary that is not on PATH is ModelUnavailable (absent — a caller may skip), a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The credential value the child was handed is replaced by `<hidden>` in the CLI's stderr and stdout before either leaves the adapter. Each stderr line, and each word of it, is judged for house credential shapes before truncation; any match hides the whole diagnostic. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
+summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI, and gives the prompt on stdin, whole at any size and with a NUL byte, never as an argument; a binary that is not on PATH or not executable is ModelUnavailable (absent — a caller may skip), one that fails to start for another reason or a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The credential value the child was handed is replaced by `<hidden>` in the CLI's stderr and stdout before either leaves the adapter. Each stderr line, and each word of it, is judged for house credential shapes before truncation; any match hides the whole diagnostic. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
 """
 
 import json
@@ -63,9 +63,60 @@ def test_a_clean_run_returns_the_stripped_answer_and_the_command_is_headless(
     monkeypatch, tmp_path
 ):
     _limits(monkeypatch)
-    cli = _cli(tmp_path, "print('  ' + json.dumps(args) + ' ')")
+    cli = _cli(tmp_path, "print('  ' + json.dumps([args, sys.stdin.read()]) + ' ')")
     answer = get_model("claude-code-headless", model="m1", binary=cli).run("q")
-    assert json.loads(answer)[:4] == ["-p", "q", "--model", "m1"]
+    argv, prompt = json.loads(answer)
+    assert argv[:3] == ["-p", "--model", "m1"]
+    assert prompt == "q"
+    assert "q" not in argv  # other users can read a process's arguments
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    ["x" * (1 << 20) + "\u2603", "a\0b", "--tools default"],
+    ids=["past-one-argument-and-a-pipe-buffer", "nul-byte", "looks-like-a-flag"],
+)
+def test_a_prompt_no_argument_can_carry_reaches_the_cli_whole(
+    monkeypatch, tmp_path, prompt
+):
+    """One argument holds at most 128 KiB on Linux and no NUL byte: the first
+    read as an absent CLI, which callers skip with exit 0, the second raised
+    ValueError. The output first shows neither side waits on a full pipe."""
+    _limits(monkeypatch, cap=1 << 23)
+    cli = _cli(
+        tmp_path,
+        "sys.stdout.write(' ' * (1 << 20)); sys.stdout.flush()\n"
+        "print(json.dumps([args, sys.stdin.buffer.read().decode('utf-8')]))",
+    )
+    argv, received = json.loads(
+        get_model("claude-code-headless", binary=cli).run(prompt)
+    )
+    assert received == prompt
+    assert prompt not in argv
+
+
+def test_a_cli_that_may_not_be_run_is_unavailable(monkeypatch, tmp_path):
+    _limits(monkeypatch)
+    cli = tmp_path / "claude-stand-in"
+    cli.write_text("#!/bin/sh\n", encoding="utf-8")
+    cli.chmod(0o644)
+    with pytest.raises(ModelUnavailable, match="cannot start"):
+        get_model("claude-code-headless", binary=str(cli)).run("q")
+
+
+def test_a_cli_that_is_there_and_cannot_start_is_broken_not_absent(
+    monkeypatch, tmp_path
+):
+    """A caller skips an absent CLI and exits 0, so a start that fails for any
+    other reason must not read as one: here a file of no format the kernel
+    runs."""
+    _limits(monkeypatch)
+    cli = tmp_path / "claude-stand-in"
+    cli.write_bytes(b"\x00not a program")
+    cli.chmod(0o755)
+    with pytest.raises(RuntimeError, match="cannot run") as caught:
+        get_model("claude-code-headless", binary=str(cli)).run("q")
+    assert not isinstance(caught.value, ModelUnavailable)
 
 
 def _argv(tmp_path, monkeypatch):
@@ -275,7 +326,7 @@ def test_oversized_stderr_keeps_the_child_failure(
         get_model("claude-code-headless").run("hi")
 
 
-@pytest.mark.parametrize("number", [7, 5, 12, 24])
+@pytest.mark.parametrize("number", [7, 5, 8, 12, 24])
 def test_start_failure_other_than_absence_is_loud(monkeypatch, number):
     import errno
 
@@ -288,17 +339,16 @@ def test_start_failure_other_than_absence_is_loud(monkeypatch, number):
     with pytest.raises(ModelStartError) as caught:
         get_model("claude-code-headless").run("q")
     assert errno.errorcode[number] in str(caught.value)
-    assert number in (errno.E2BIG, errno.EIO, errno.ENOMEM, errno.EMFILE)
+    assert number in (
+        errno.E2BIG,
+        errno.EIO,
+        errno.ENOEXEC,
+        errno.ENOMEM,
+        errno.EMFILE,
+    )
 
 
-def test_oversized_prompt_is_a_start_error(tmp_path):
-    from models import ModelStartError
-
-    with pytest.raises(ModelStartError, match="E2BIG"):
-        get_model("claude-code-headless", binary=sys.executable).run("q" * (1 << 20))
-
-
-@pytest.mark.parametrize("number", [13, 8, 20])
+@pytest.mark.parametrize("number", [13, 20])
 def test_non_executable_binary_is_unavailable(monkeypatch, number):
     def broken(*args, **kwargs):
         raise OSError(number, "cannot execute")

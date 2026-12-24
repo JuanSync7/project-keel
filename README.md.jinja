@@ -9,7 +9,7 @@ tags: [template, scaffold, {{ project_slug }}]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-23
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -57,7 +57,7 @@ the directory taxonomy is **[`CONVENTIONS.md`](CONVENTIONS.md)**; read it first.
 - The project interpreter, at the version `pyproject.toml` `requires-python`
   sets.
 - Node, at the version `.github/workflows/ci.yml` installs, for a frontend app;
-  `make fe-install` installs its packages.
+  `make setup` installs its packages.
 - copier, at the version floor
   [generate-and-upgrade.md](docs/guides/generate-and-upgrade.md) states, to
   generate or update a project.
@@ -68,29 +68,20 @@ the directory taxonomy is **[`CONVENTIONS.md`](CONVENTIONS.md)**; read it first.
 pipx install copier
 copier copy --trust gh:JuanSync7/project-keel my-project
 cd my-project
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"     # the gate's tools and the REST transport's packages{% if 'grpc' in transports %} and the gRPC transport's (grpcio, grpcio-tools, protobuf){% endif %}; make check-venv judges them
 git init && git add -A && git commit -q -m "chore: generate project"   # the hooks, the history scan and the subject gate need a commit
-.venv/bin/pre-commit install          # pre-commit checks (including secrets) and commit-msg subject policy
-make check                            # the structure gate
-{%- if frontend_stack != "none" %}
-make fe-install                       # the frontend app's packages
-make fe-browsers                      # the browser its journey drives, into your user cache
-{%- endif %}
-make secrets-install                  # the pinned secret scanner, fetched once per machine
+make setup                            # everything this machine needs; safe to run again
 make verify                           # every gate: checks, secret scan, lint, types, tests, frontend tests
 ```
 
-`make verify` is red until `make secrets-install` has recorded the scanner
-its history scan runs: `scripts/scan_secrets.py --history` exits 11
-(BACKEND_ABSENT) naming that command, never a skip. Before the first commit it
-exits 13 (NOTHING_JUDGED), because a scan over no commit judges nothing.
-{%- if frontend_stack != "none" %}
-
-`make verify` is red until `make fe-install` has run: its frontend suites
-exit 2 naming the app and that command rather than pass over tests that never
-ran. The journey fails until `make fe-browsers` has downloaded its browser.
-{%- endif %}
+`make setup` creates `.venv`, installs the packages `pyproject.toml` declares for
+the gate, both commit hooks and the pinned secret scanner{% if frontend_stack != "none" %}, and the
+frontend app's packages with the browser its journey drives{% endif %}. It installs only what is missing,
+never overwrites a file or a `.venv`, never commits for you, and ends with
+`make doctor`, which prints one line per item, each problem with the command
+that fixes it. Run `make doctor` alone whenever a machine is in doubt: it
+installs nothing. [The same steps by
+hand](docs/guides/generate-and-upgrade.md#set-up-a-machine-by-hand) are in the
+generate guide.
 
 copier accepts any git URL or local path in place of
 `gh:JuanSync7/project-keel`. With no `--vcs-ref`, copier resolves the **newest
@@ -98,30 +89,22 @@ tag**, so the command above gives you the latest named release. Pin a specific
 one with `--vcs-ref v0.3.0` when you need two projects generated from the same
 keel.
 
-If your system `python3` predates `pyproject.toml` `requires-python`, build the
-venv from an interpreter that meets it — `python3.11 -m venv .venv` in place of
-the Quickstart's `python3 -m venv .venv` — which is what
-`check_python_version.py` is telling you when it refuses. `Makefile` `PY`
-picks `.venv/bin/python` up whenever it exists, so a venv built from the old
-`python3` is refused the same way; `make PY=<interpreter> verify` names any
-other interpreter.
+If your system `python3` predates `pyproject.toml` `requires-python`, `make setup`
+stops and names the floor: run it as `make setup PY=python3.11`, or with any
+newer interpreter. That interpreter builds `.venv`, and `Makefile` `PY` picks
+`.venv/bin/python` up from then on.
 
 ### On a new machine
 
 A clone or a copy of the checkout on another machine carries none of the
-per-machine state the Quickstart built, so redo these steps there before
-`make verify`:
+per-machine state, so run this there before `make verify`:
 
 ```bash
-python3 -m venv --clear .venv         # the interpreter at requires-python; a venv names it by absolute path
-.venv/bin/pip install -e ".[dev]"
-.venv/bin/pre-commit install          # both hook types name the venv's interpreter too
-{%- if frontend_stack != "none" %}
-make fe-install                       # node_modules is git-ignored, so a clone has none
-make fe-browsers                      # the browser is in your user cache, which did not move
-{%- endif %}
-make secrets-install                  # the scanner is in your user cache; its git-ignored record names it
+make setup
 ```
+
+A copied `.venv` names its old machine's interpreter by absolute path. When it
+cannot run here, `make setup` leaves it and names the command that rebuilds it.
 
 ## Top-level layout
 

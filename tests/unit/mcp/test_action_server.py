@@ -2,7 +2,7 @@
 title: Unit — action server argument types
 kind: tests
 layer: backend
-summary: Rejects wrong argument types before any doer call; only boolean true requests a write, and false or an omitted execute stays a dry run. A spy replaces the doer in every case.
+summary: Rejects wrong argument types before any doer call; only boolean true requests a write, and false or an omitted execute stays a dry run. `out` is accepted only as `wiki/INDEX.md`, judged before a dry run answers, and an index reached through a symlink is refused the same way. A spy replaces the doer in every case.
 """
 
 import sys
@@ -85,13 +85,15 @@ def test_false_or_missing_execute_only_previews(action, arguments):
 
 def test_true_execute_requests_the_write_after_the_preview(action):
     server, doer = action
-    result = server.call_tool("rebuild_index", {"out": "index.md", "execute": True})
+    result = server.call_tool(
+        "rebuild_index", {"out": "wiki/INDEX.md", "execute": True}
+    )
 
     assert result["isError"] is False
     assert result["structuredContent"]["executed"] is True
     assert doer.call_args_list == [
-        ((str(_ROOT), ["--out", "-", "--link-base", str(_ROOT)], None), {}),
-        ((str(_ROOT), ["--out", str(_ROOT / "index.md")], None), {}),
+        ((str(_ROOT), ["--out", "-", "--link-base", str(_ROOT / "wiki")], None), {}),
+        ((str(_ROOT), ["--out", "wiki/INDEX.md"], None), {}),
     ]
 
 
@@ -118,7 +120,7 @@ def test_relative_root_is_bound_to_callers_directory(tmp_path, monkeypatch):
         (
             (
                 str(root),
-                ["--out", str(root / "wiki/INDEX.md")],
+                ["--out", "wiki/INDEX.md"],
                 str(tmp_path / "limits"),
             ),
             {},
@@ -126,8 +128,8 @@ def test_relative_root_is_bound_to_callers_directory(tmp_path, monkeypatch):
     ]
 
 
-@pytest.mark.parametrize("out", ["wiki/INDEX.md", "wiki/generated/INDEX.md"])
-def test_preview_and_byte_count_match_executed_index(tmp_path, monkeypatch, out):
+def test_preview_and_byte_count_match_executed_index(tmp_path, monkeypatch):
+    out = "wiki/INDEX.md"
     (tmp_path / "README.md").write_text("---\ntitle: Café\n---\n", encoding="utf-8")
 
     def run_doer(root, args, limits_root):
@@ -147,3 +149,54 @@ def test_preview_and_byte_count_match_executed_index(tmp_path, monkeypatch, out)
     content = (tmp_path / out).read_bytes()
     assert preview["preview"] == content.decode("utf-8")[:200]
     assert preview["bytes"] == executed["structuredContent"]["bytes"] == len(content)
+
+
+@pytest.mark.parametrize("execute", [True, False])
+@pytest.mark.parametrize(
+    "out",
+    [
+        "AGENTS.md",
+        ".git/hooks/pre-commit",
+        "wiki/AGENTS.md",
+        "wiki/generated/INDEX.md",
+        "../wiki/INDEX.md",
+        "/etc/x",
+        "-",
+        "",
+        str(_ROOT / "wiki" / "INDEX.md"),
+    ],
+)
+def test_any_path_but_the_index_is_refused_before_any_doer_call(action, out, execute):
+    """A dry run used to name the path as its target without judging it, and an
+    execute wrote any file of the checkout."""
+    server, doer = action
+    result = server.call_tool("rebuild_index", {"out": out, "execute": execute})
+
+    doer.assert_not_called()
+    assert result["isError"] is True
+    assert "out must be wiki/INDEX.md" in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize("execute", [True, False])
+@pytest.mark.parametrize("linked", ["index", "directory"])
+def test_an_index_reached_through_a_link_is_refused_before_any_doer_call(
+    monkeypatch, tmp_path, linked, execute
+):
+    doer = Mock(return_value=(0, "index preview", ""))
+    monkeypatch.setattr(action_server, "_run_doer", doer)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if linked == "index":
+        (tree / "wiki").mkdir()
+        (tree / "AGENTS.md").write_text("rules\n", encoding="utf-8")
+        (tree / "wiki" / "INDEX.md").symlink_to(tree / "AGENTS.md")
+    else:
+        (tree / "wiki").symlink_to(outside, target_is_directory=True)
+    server = action_server.build_action_server(root=str(tree))
+    result = server.call_tool("rebuild_index", {"execute": execute})
+
+    doer.assert_not_called()
+    assert result["isError"] is True
+    assert "reached through a symlink" in result["content"][0]["text"]

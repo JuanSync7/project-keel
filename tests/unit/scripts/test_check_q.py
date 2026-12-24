@@ -2,12 +2,13 @@
 title: Unit — check_structure check_Q (references and changelog grammar)
 kind: tests
 layer: n/a
-summary: check_Q errors when a document's outbound reference names nothing — a relative Markdown link (file, directory, or `#anchor`) whose target does not exist, or a `§N` section citation that no numbered heading answers. The configured changelog grammar requires one title, release headings and category headings; missing history and deeper headings fail. Rendered template text and generated-project settings pass. Links inside fenced or inline code are syntax illustrations, not references, and are not checked. A path that is a dangling symlink is no inventory entry for checks Q, R and T: it fails as a missing target and is reported once as a dangling symlink however many of them walk it.
+summary: check_Q errors when a document's outbound reference names nothing — a relative Markdown link (file, directory, or `#anchor`) whose target does not exist, or a `§N` section citation that no numbered heading answers. The configured changelog grammar requires one title, release headings and category headings; missing history and deeper headings fail. Rendered template text and generated-project settings pass. Links inside fenced or inline code are syntax illustrations, not references, and are not checked. A path that is a dangling symlink is no inventory entry for checks Q, R and T: it fails as a missing target and is reported once as a dangling symlink however many of them walk it. A line that opens or closes a merge conflict is an error naming its file and line in every text file a commit could carry (a document body, front matter, a source file, an untracked file, a file under a directory the walks skip), a half-resolved hunk included; a setext underline, a marker inside a line, a binary file, an ignored file and a symlink are not.
 """
 
 import copy
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -15,8 +16,11 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
+sys.path.insert(0, str(_ROOT / "tests"))
 
 import check_structure as cs  # noqa: E402
+
+import hermetic_git  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -972,3 +976,87 @@ def test_assembler_refuses_release_outside_configured_pattern(tmp_path):
     (tmp_path / "CHANGELOG.md").write_text("# History\n\n## [Unreleased]\n")
     with pytest.raises(assemble_fragments.FragmentError, match="release_pattern"):
         assemble_fragments.changelog_plan(tmp_path, "1.2.3", "2026-12-22")
+
+
+# Spelled as repetitions, so this file holds no line the rule refuses.
+_OPEN, _SPLIT, _CLOSE = "<" * 7, "=" * 7, ">" * 7
+_HUNK = "%s before updating\nours\n%s\ntheirs\n%s after updating\n" % (
+    _OPEN,
+    _SPLIT,
+    _CLOSE,
+)
+
+
+def _repo(tmp_path, files, *, git=True):
+    for name, content in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content if isinstance(content, bytes) else content.encode())
+    if git:
+        work = tmp_path.parent / (tmp_path.name + "-git")
+        work.mkdir()
+        env = hermetic_git.git_env(work)
+        subprocess.run(["git", "init", "-q"], cwd=tmp_path, env=env, check=True)
+    return tmp_path
+
+
+def _markers(root, monkeypatch):
+    return [m for m in _messages(root, monkeypatch, "Q") if "merge-conflict" in m]
+
+
+@pytest.mark.parametrize(
+    "name, text, line",
+    [
+        ("README.md", "# Title\n\nBody.\n" + _HUNK, 4),
+        ("src/pkg/README.md", "---\ntitle: T\n" + _HUNK + "---\n\n# T\n", 3),
+        ("src/pkg/mod.py", '"""Doc."""\n' + _HUNK, 2),
+        ("notes.txt", _HUNK.replace("\n", "\r\n"), 1),
+        ("Makefile", "all:\n" + _HUNK, 2),
+        # Half resolved: the opener and the separator are gone, or the closer is.
+        ("docs/half.md", "ours\ntheirs\n%s after updating\n" % _CLOSE, 3),
+        ("docs/half2.md", "%s before updating\nours\n" % _OPEN, 1),
+        (".hidden/config.yml", _HUNK, 1),
+        ("latin.txt", b"caf\xe9\n" + _HUNK.encode(), 2),
+    ],
+)
+def test_a_leftover_conflict_marker_names_its_file_and_line(
+    tmp_path, monkeypatch, _tree_state, name, text, line
+):
+    root = _repo(tmp_path / "t", {"clean.md": "# Clean\n", name: text})
+    found = _markers(root, monkeypatch)
+    assert len(found) == 1, found
+    assert found[0].startswith("%s:%d: " % (name, line)), found
+
+
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("setext.md", "Title\n%s\n\nBody\n" % _SPLIT),
+        ("quoted.py", 'M = "%s before\\n%s\\n%s after"\n' % (_OPEN, _SPLIT, _CLOSE)),
+        ("indented.md", "    " + _HUNK.replace("\n", "\n    ")),
+        ("glued.txt", "%sx\n%s\n%sy\n" % (_OPEN, _SPLIT, _CLOSE)),
+        ("longer.txt", "%s<\n%s>\n" % (_OPEN, _CLOSE)),
+        ("image.bin", b"\x89PNG\x00\n" + _HUNK.encode()),
+    ],
+)
+def test_marker_characters_that_are_no_marker_pass(
+    tmp_path, monkeypatch, _tree_state, name, text
+):
+    assert _markers(_repo(tmp_path / "t", {name: text}), monkeypatch) == []
+
+
+def test_a_file_no_commit_carries_is_not_judged(tmp_path, monkeypatch, _tree_state):
+    root = _repo(
+        tmp_path / "t", {".gitignore": "out/\n", "out/log.txt": _HUNK, "real.md": "x\n"}
+    )
+    os.symlink(str(root / "out" / "log.txt"), str(root / "link.txt"))
+    assert _markers(root, monkeypatch) == []
+
+
+def test_conflict_markers_are_judged_before_git_init(
+    tmp_path, monkeypatch, _tree_state
+):
+    root = _repo(tmp_path / "t", {"docs/a.md": _HUNK}, git=False)
+    found = _markers(root, monkeypatch)
+    assert len(found) == 1, found
+    assert found[0].startswith("docs/a.md:1: "), found

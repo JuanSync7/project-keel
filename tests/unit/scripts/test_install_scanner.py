@@ -8,6 +8,7 @@ summary: scripts/install_scanner.py driven against a release archive built in th
 import hashlib
 import io
 import json
+import os
 import shutil
 import stat
 import subprocess
@@ -490,11 +491,18 @@ def test_a_truncated_archive_whose_sha256_is_pinned_is_failure(project, capsys):
     assert "cut.tar.gz" in capsys.readouterr().err
 
 
+_NOT_ROOT = pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root reads and writes whatever the mode says",
+)
+
+
 def _unreadable(path):
     path.chmod(0)
     return path
 
 
+@_NOT_ROOT
 def test_an_unreadable_installed_file_is_usage_naming_it(project, capsys):
     project.publish()
     assert project.run() == ExitCode.OK
@@ -507,6 +515,7 @@ def test_an_unreadable_installed_file_is_usage_naming_it(project, capsys):
         kept.chmod(0o644)
 
 
+@_NOT_ROOT
 def test_a_record_that_cannot_be_written_is_usage_naming_it(project, capsys):
     project.publish()
     folder = (project.root / _RECORD).parent
@@ -519,6 +528,7 @@ def test_a_record_that_cannot_be_written_is_usage_naming_it(project, capsys):
         folder.chmod(0o755)
 
 
+@_NOT_ROOT
 def test_an_install_root_that_cannot_be_written_is_usage_not_the_network(
     project, capsys
 ):

@@ -1,0 +1,5 @@
+- **The `openai-compatible` adapter uses no proxy for an http endpoint.** With
+  `http_proxy` set and `no_proxy` not covering the loopback address,
+  `models/openai_compatible.py` sent the whole request, `Authorization` header
+  included, to the proxy in clear text. An http request now goes straight to
+  its loopback address. An https request still uses `https_proxy`, tunnelled.

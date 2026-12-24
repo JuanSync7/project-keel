@@ -560,10 +560,10 @@ def _repo_with_readme(tmp_path: Path) -> Path:
 
 def test_action_tool_dry_run_writes_nothing(tmp_path):
     root = _repo_with_readme(tmp_path)
-    out = tmp_path / "INDEX.md"
+    out = tmp_path / "wiki" / "INDEX.md"
     server = build_action_server(root=str(root))
 
-    result = server.call_tool("rebuild_index", {"out": str(out)})  # execute omitted
+    result = server.call_tool("rebuild_index", {"out": "wiki/INDEX.md"})
 
     assert result["isError"] is False
     report = result["structuredContent"]
@@ -574,14 +574,27 @@ def test_action_tool_dry_run_writes_nothing(tmp_path):
 
 def test_action_tool_execute_true_writes_the_file(tmp_path):
     root = _repo_with_readme(tmp_path)
-    out = tmp_path / "INDEX.md"
+    out = tmp_path / "wiki" / "INDEX.md"
     server = build_action_server(root=str(root))
 
-    result = server.call_tool("rebuild_index", {"out": str(out), "execute": True})
+    result = server.call_tool(
+        "rebuild_index", {"out": "wiki/INDEX.md", "execute": True}
+    )
 
     assert result["isError"] is False
     assert result["structuredContent"]["executed"] is True
     assert out.exists() and "Sample" in out.read_text()
+
+
+def test_action_tool_leaves_every_other_file_of_the_tree_alone(tmp_path):
+    root = _repo_with_readme(tmp_path)
+    before = (tmp_path / "README.md").read_bytes()
+    server = build_action_server(root=str(root))
+
+    result = server.call_tool("rebuild_index", {"out": "README.md", "execute": True})
+
+    assert result["isError"] is True
+    assert (tmp_path / "README.md").read_bytes() == before
 
 
 def test_action_tool_rejects_out_escaping_the_tree(tmp_path):

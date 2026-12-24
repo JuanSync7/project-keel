@@ -1,0 +1,6 @@
+- **Let the unit suite pass when it runs as root.** Three scanner-install
+  tests and one isolation-guard test took a permission away and expected a
+  refusal, which root never meets, so an agent in a container that runs as
+  root saw four failures in an untouched project. The guard's test now uses a
+  name no file system takes, for every user; the other three say why they are
+  skipped as root.

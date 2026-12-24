@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-23
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -194,7 +194,9 @@ the exit code, always (see the deterministic-checks catalogue:
 scanner record, frontend dependency, journey browser or applicable shell tool
 refuses before the tests start. The message names the missing install and its
 existing install target, or reuses the Python check's pip advice or the shell
-check's tool advice when no target exists. `make preflight` runs no gate and installs nothing. A backend-only
+check's tool advice when no target exists. `make preflight` runs no gate and installs nothing.
+It stops at the first missing install; `make doctor` asks the same checks and
+lists every item, and `make setup` installs what they name. A backend-only
 project needs neither npm nor a journey browser. The browser check reads the
 installed runner's cache path; it does not launch a browser or judge system libraries.
 

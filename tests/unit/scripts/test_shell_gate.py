@@ -138,8 +138,10 @@ def project(tmp_path, monkeypatch):
     )
     proj = _Project(root, tmp_path / "bin", env)
     # Keel's own reason for having no shell file would go stale the moment a
-    # test plants one, so each test starts from the strict null and opts in.
-    proj.shell(no_scripts=None, excluded_paths={})
+    # test plants one, so each test starts from the strict null and opts in. A
+    # project that answered `shell: no` has the gate off, which would leave
+    # every test here judging a gate that ran nothing.
+    proj.shell(enabled=True, no_scripts=None, excluded_paths={})
     (root / ".gitignore").write_text("ignored/\n", encoding="utf-8")
     _git(root, env, "init", "-q")
     _git(root, env, "add", "-A")

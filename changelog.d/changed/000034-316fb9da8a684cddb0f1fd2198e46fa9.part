@@ -1,0 +1,4 @@
+- BREAKING: the gRPC server listens on `transports.grpc.host`, `127.0.0.1` by
+  default, where `api/grpc/server.py` listened on every interface without TLS
+  and had no setting. A project whose gRPC clients are on other machines or in
+  other containers must set the key to `0.0.0.0` or `::`.

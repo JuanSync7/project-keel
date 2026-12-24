@@ -1,0 +1,7 @@
+- **A commit no longer needs the venv activated.** The `aad-schema` and `openapi`
+  pre-commit hooks import pydantic and FastAPI and ran on the host's bare
+  `python3`, so every commit from a shell without the venv was refused. They now
+  start through `scripts/project_python.py`, as the Stop hook does. A checkout
+  with no `.venv` is refused with the command that builds one.
+  `tests/integration/test_gate_scope.py` fails a hook that needs the project's
+  packages and starts on the bare interpreter.

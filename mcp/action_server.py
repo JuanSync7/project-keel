@@ -2,7 +2,7 @@
 title: MCP action server
 layer: backend
 public_api: no
-summary: State-changing MCP tools that delegate to scripts/jobs doers; defaults to dry-run. A doer runs through scripts/resource_limits.py run_tool, held to config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`; past either its session is ended and the tool call is an error naming the key. `main` is the entry: it serves through mcp/protocol.py run_stdio_server and exits 0 once the loop ends, or CONFIG through scripts/exit_codes.py report, naming the key, when a setting it reads, those two included, is refused before it serves. A manifest hunk is USAGE (2); other loader refusals and refused tool schemas are CONFIG (14).
+summary: State-changing MCP tools that delegate to scripts/jobs doers; defaults to dry-run. `rebuild_index` writes one file, `wiki/INDEX.md`: any other `out`, and an index reached through a symlink, is a tool error before the doer runs, on a dry run too. A doer runs through scripts/resource_limits.py run_tool, held to config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`; past either its session is ended and the tool call is an error naming the key. `main` is the entry: it serves through mcp/protocol.py run_stdio_server and exits 0 once the loop ends, or CONFIG through scripts/exit_codes.py report, naming the key, when a setting it reads, those two included, is refused before it serves. A manifest hunk is USAGE (2); other loader refusals and refused tool schemas are CONFIG (14).
 """
 
 from __future__ import annotations
@@ -27,13 +27,17 @@ from scripts.resource_limits import run_tool, tool_limits  # noqa: E402
 __all__ = ["build_action_server", "main"]
 
 _REBUILD_DOER = "scripts/jobs/rebuild_index.py"
+# The one file the tool writes. `out` can come from a model acting on untrusted
+# input, so it is compared with this and never used as a path of its own.
+_INDEX = "wiki/INDEX.md"
 
 _REBUILD_SCHEMA = {
     "type": "object",
     "properties": {
         "out": {
             "type": "string",
-            "description": "output path for the index (relative to repo root)",
+            "description": "wiki/INDEX.md, relative to the repo root; no other"
+            " path is accepted",
         },
         "execute": {
             "type": "boolean",
@@ -57,19 +61,15 @@ def _run_doer(root: str, args: list, limits_root: str | None = None) -> tuple:
     return proc.returncode, proc.stdout, proc.stderr
 
 
-def _safe_out(tree: str, out: str) -> str:
-    """Resolve ``out`` and refuse anything that escapes the indexed ``tree``.
-
-    Defence in depth: MCP tool arguments can originate from an LLM acting on
-    untrusted input, so an absolute path or a ``..`` escape (e.g. ``/etc/x``,
-    ``../../x``) must be rejected before any write — the action tool may only
-    write inside the tree it indexes.
-    """
-    base = os.path.realpath(tree)
-    target = os.path.realpath(out if os.path.isabs(out) else os.path.join(base, out))
-    if target != base and not target.startswith(base + os.sep):
-        raise ValueError("out path %r escapes the indexed tree" % out)
-    return target
+def _check_out(tree: str, out: str) -> None:
+    """ValueError unless *out* is the index path itself and no part of that
+    path below *tree* is a symlink, which would send the write elsewhere. It
+    judges the path at call time; the doer refuses a linked index again."""
+    if out != _INDEX:
+        raise ValueError("invalid arguments: out must be %s, got %r" % (_INDEX, out))
+    entry = os.path.join(os.path.realpath(tree), *_INDEX.split("/"))
+    if os.path.realpath(entry) != entry:
+        raise ValueError("%s is reached through a symlink; refused" % _INDEX)
 
 
 def build_action_server(
@@ -89,12 +89,14 @@ def build_action_server(
     limits = None if limits_root is None else os.path.abspath(limits_root)
 
     def rebuild_index(args: dict) -> dict:
-        out = args.get("out", "wiki/INDEX.md")
+        out = args.get("out", _INDEX)
+        # Judged before the dry-run answer, which names the target it would write.
+        _check_out(tree, out)
         execute = args.get("execute", False)
-        dest = _safe_out(tree, out)
+        link_base = os.path.join(tree, os.path.dirname(_INDEX))
         # Always compute the would-be index (read-only, no write) for a byte count.
         rc, content, err = _run_doer(
-            tree, ["--out", "-", "--link-base", os.path.dirname(dest)], limits
+            tree, ["--out", "-", "--link-base", link_base], limits
         )
         if rc != 0:
             raise RuntimeError("rebuild_index failed: %s" % err.strip())
@@ -106,8 +108,8 @@ def build_action_server(
                 "bytes": n_bytes,
                 "preview": content[:200],
             }
-        # the doer does the write
-        rc, _, err = _run_doer(tree, ["--out", dest], limits)
+        # The doer does the write; the relative path keeps it inside the tree.
+        rc, _, err = _run_doer(tree, ["--out", _INDEX], limits)
         if rc != 0:
             raise RuntimeError("rebuild_index write failed: %s" % err.strip())
         return {"executed": True, "target": out, "bytes": n_bytes}

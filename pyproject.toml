@@ -46,6 +46,11 @@ dev = [
   # and are named here because the check imports them itself.
   "packaging",
   "tomli; python_version < '3.11'",
+  # scripts/jobs/keep_edited_retired.py renders a template's twin with jinja2 to
+  # judge a retired file, and its tests run in every project; named here because
+  # otherwise only the `template` extra's copier brings it, which a generated
+  # project does not install (tests/integration/test_gate_scope.py).
+  "jinja2>=3.1",
   "project_keel[transport]",
 ]
 # The REST transport's runtime packages (api/rest_fastapi). A deployment that

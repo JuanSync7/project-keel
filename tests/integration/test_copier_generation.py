@@ -2373,18 +2373,19 @@ def test_a_rest_only_project_judges_the_grpc_extra_it_carries(tmp_path, generate
     assert outcomes == [(_CHECK_VENV_TESTS, _GRPC_JUDGE_TEST, "PASSED")], outcomes
 
 
-def test_the_readme_dev_comment_names_the_grpc_packages_only_for_grpc(
+def test_the_setup_guide_dev_comment_names_the_grpc_packages_only_for_grpc(
     tmp_path, generate
 ):
-    """The `.[dev]` line of a generated README names the packages `dev` reaches:
-    the gRPC ones appear for a project that answers gRPC and not otherwise."""
+    """The `.[dev]` line of a generated project's setup guide names the packages
+    `dev` reaches: the gRPC ones appear for a project that answers gRPC and not otherwise."""
     line = re.compile(r'^.*pip install -e "\.\[dev\]" +#.*$', re.MULTILINE)
     texts = {}
     for name, answers in (("rest", {}), ("grpc", {"transports": ["grpc"]})):
         dest = tmp_path / name
         generate(dest, project_name="demo_proj", **answers)
-        hit = line.search((dest / "README.md").read_text(encoding="utf-8"))
-        assert hit, "the %s README has no commented .[dev] install line" % name
+        guide = dest / "docs/guides/generate-and-upgrade.md"
+        hit = line.search(guide.read_text(encoding="utf-8"))
+        assert hit, "the %s guide has no commented .[dev] install line" % name
         texts[name] = hit.group(0)
     assert "REST transport's packages" in texts["rest"], texts
     assert "gRPC" not in texts["rest"], texts["rest"]
@@ -3334,8 +3335,8 @@ def test_generated_frontend_carries_its_suites(stack, tmp_path, generate):
     a unit file and a journey, the journey reading every key, the browser runner
     pinned, and `make verify` reaching the suites. Its fresh tree has no
     node_modules, so `make test-fe` refuses with make's exit 2, naming the app
-    and `make fe-install`, and its README Quickstart runs `make fe-install` and
-    `make fe-browsers` before `make verify`. A project without one gets no
+    and `make fe-install`, its README Quickstart runs `make setup` before
+    `make verify`, and that setup is handed the one app. A project without one gets no
     frontend keys, its wiring test skips with a reason rather than passing over
     zero apps, `make test-fe` exits 0 and says nothing, and its Quickstart names
     neither target."""
@@ -3362,7 +3363,8 @@ def test_generated_frontend_carries_its_suites(stack, tmp_path, generate):
         assert "backend-only project" in ran.stdout, ran.stdout
         assert suites.stdout.strip() == "", suites.stdout
         assert "fe-install" not in quickstart and "fe-browsers" not in quickstart
-        _assert_in_order(quickstart, _QUICKSTART_HEAD + _QUICKSTART_TAIL)
+        _assert_in_order(quickstart, _QUICKSTART)
+        assert _setup_command(dest).endswith("scripts/setup_machine.py")
         return
     assert (
         shipped["layers"]["frontend"]["journey"]
@@ -3377,17 +3379,40 @@ def test_generated_frontend_carries_its_suites(stack, tmp_path, generate):
     )
     assert "test-fe-unit: " in suites.stderr and app in suites.stderr, suites.stderr
     assert "make fe-install" in suites.stderr, suites.stderr
+    _assert_in_order(quickstart, _QUICKSTART)
+    assert _setup_command(dest).endswith("scripts/setup_machine.py " + app)
+    # The steps by hand stay findable, in the order setup takes them.
+    guide = (dest / "docs/guides/generate-and-upgrade.md").read_text("utf-8")
     _assert_in_order(
-        quickstart,
-        _QUICKSTART_HEAD + ("make fe-install", "make fe-browsers") + _QUICKSTART_TAIL,
+        guide[guide.index("\n## Set up a machine by hand\n") :],
+        (
+            "-m venv .venv",
+            "pip install -e",
+            "pre-commit install",
+            "make secrets-install",
+            "make fe-install",
+            "make fe-browsers",
+        ),
     )
 
 
-# The project is committed before pre-commit is installed, because the hook and
-# the history scan need a repository and a commit; the scanner is built before
-# the gate, which runs the history scan.
-_QUICKSTART_HEAD = ("git commit", "pre-commit install")
-_QUICKSTART_TAIL = ("make secrets-install", "make verify")
+# The project is committed before setup, because the hooks and the history scan
+# need a repository and a commit, and setup never commits for the user.
+_QUICKSTART = ("git commit", "make setup", "make verify")
+
+
+def _setup_command(project):
+    """The command `make setup` would run in *project*."""
+    planned = subprocess.run(
+        ["make", "--no-print-directory", "-n", "PY=python3", "setup"],
+        cwd=str(project),
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert planned.returncode == 0, planned.stderr
+    return planned.stdout.strip()
 
 
 # What npm 11 writes for a clean audit of a non-empty tree: the script refuses
