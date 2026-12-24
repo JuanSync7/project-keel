@@ -193,6 +193,7 @@ import argparse
 import ast
 import collections
 import fnmatch
+import gc
 import importlib.util
 import io
 import json
@@ -202,7 +203,8 @@ import re
 import shlex
 import sys
 import tokenize
-from typing import Any, Dict, List, Optional, Pattern, Tuple, cast
+import unicodedata
+from typing import Any, Dict, List, Optional, Pattern, Set, Tuple, cast
 from urllib.parse import unquote
 
 # The allowlist's owner is scripts/child_env.py, beside this file; reading its
@@ -455,11 +457,59 @@ def _unlistable(error):
     )
 
 
+# What the run in progress has derived, by function and input, so the checks that
+# ask one question of one input share the answer. Measured on a small generated
+# project: 1769 parses of 403 files, one document's anchors computed 324 times
+# across its links, and 266 git processes for one list of left-out directories.
+# None outside run_checks, which opens it before the first check and drops it
+# after the last: a file changed between two runs, or between two direct calls
+# of a check, is read again.
+_RUN_MEMO: Optional[Dict[Tuple[Any, ...], Any]] = None
+
+
+def _once(derive, *key):
+    """derive(*key), computed once per run for each *key*, and on every call
+    outside a run. The answer is shared, so no caller changes it."""
+    if _RUN_MEMO is None:
+        return derive(*key)
+    slot = (derive,) + key
+    if slot not in _RUN_MEMO:
+        _RUN_MEMO[slot] = derive(*key)
+    return _RUN_MEMO[slot]
+
+
+def _tree_of(text, filename="<unknown>"):
+    """ast.parse of *text*, one tree per run for each text, whatever files hold
+    it. A text that does not parse raises on each call, naming *filename*. No
+    check changes a tree."""
+    if _RUN_MEMO is None:
+        return ast.parse(text, filename=filename)
+    slot = (_tree_of, text)
+    if slot not in _RUN_MEMO:
+        _RUN_MEMO[slot] = ast.parse(text, filename=filename)
+    return _RUN_MEMO[slot]
+
+
+def _nodes(tree):
+    """The nodes of a whole module *tree*, in ast.walk's order, listed once per
+    run: every check that reads Python walks all of them."""
+    if _RUN_MEMO is None:
+        return ast.walk(tree)
+    # The list opens with *tree*, which keeps its id from being reused.
+    slot = (_nodes, id(tree))
+    if slot not in _RUN_MEMO:
+        found = [tree]
+        for node in found:  # grows as it is read, which is ast.walk's queue
+            found.extend(ast.iter_child_nodes(node))
+        _RUN_MEMO[slot] = found
+    return _RUN_MEMO[slot]
+
+
 def walk(root):
     """os.walk of *root* that never enters an IGNORE_DIRS directory nor one of
     the directories the checkout leaves out (changed_cache.left_out_trees: the
     loop cache, and each structure.excluded_trees entry git ignores and does
-    not track). Asked once per walk, never once per directory."""
+    not track). Git is asked once per run, never once per directory."""
     left_out = _left_out_dirs(_checkout_of(root))
     if os.path.realpath(root) in left_out:
         return
@@ -492,7 +542,12 @@ def _checkout_of(root):
 def _left_out_dirs(checkout):
     """The absolute directories of *checkout* every walk leaves outside it, as
     changed_cache.left_out_trees names them; () for a manifest it cannot read
-    (run_checks on that tree reports it)."""
+    (run_checks on that tree reports it). Asked of git once per run."""
+    return _once(_ask_left_out_dirs, checkout)
+
+
+def _ask_left_out_dirs(checkout):
+    """_left_out_dirs' answer, from the manifest and git."""
     if checkout == ROOT:
         manifest = _read_json_config(os.path.join("config", "project.json"))
     else:
@@ -663,7 +718,7 @@ def _parse_python(full):
         # utf-8-sig: a BOM file is valid importable Python (ADR-K-0008 review).
         with open(full, encoding="utf-8-sig") as fh:
             text = fh.read()
-        return text, ast.parse(text, filename=full)
+        return text, _tree_of(text, full)
     except SyntaxError as e:
         failure = e
     except UNREADABLE as e:
@@ -1278,7 +1333,7 @@ def _all_assignment(tree):
     Any other occurrence at any depth refuses the module's export declaration.
     Comments, string contents and attributes on other objects are not names."""
     occurrences = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         names = [node.id] if isinstance(node, ast.Name) else _bound_names(node)
         occurrences.extend(node for name in names if name == "__all__")
     occurrences.sort(key=lambda node: (node.lineno, node.col_offset))
@@ -1426,6 +1481,43 @@ def _private_attribute_finding(full, node, module):
     return None
 
 
+def _absolute_import_origins(tree):
+    """{name: every dotted origin an absolute import gives it} over the whole
+    file, whatever the scope: a superset of what _Module resolves a name to."""
+    out: Dict[str, Set[str]] = {}
+    for node in _nodes(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                head = a.name.split(".")[0]
+                out.setdefault(a.asname or head, set()).add(
+                    a.name if a.asname else head
+                )
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for a in node.names:
+                out.setdefault(a.asname or a.name, set()).add(
+                    node.module + "." + a.name
+                )
+    return out
+
+
+def _may_reach_a_package(node, origins):
+    """False when no import of the file, in any scope, makes the value of the
+    attribute *node* a package under ROOT, so _private_attribute_finding has
+    nothing to find and the file's scopes need not be resolved. Most private
+    attributes are `self._x`."""
+    rest = []
+    value = node.value
+    while isinstance(value, ast.Attribute):
+        rest.append(value.attr)
+        value = value.value
+    if not isinstance(value, ast.Name):
+        return False
+    return any(
+        _absolute_package_dir(".".join([origin] + rest[::-1])) is not None
+        for origin in origins.get(value.id, ())
+    )
+
+
 def check_D():
     for croot in CODE_ROOTS:
         base = os.path.join(ROOT, croot)
@@ -1441,7 +1533,8 @@ def check_D():
                     continue
                 tree = parsed[1]
                 module = None
-                for node in ast.walk(tree):
+                origins = _absolute_import_origins(tree)
+                for node in _nodes(tree):
                     if isinstance(node, ast.ImportFrom):
                         for finding in _private_submodule_findings(full, node):
                             err(finding)
@@ -1461,11 +1554,20 @@ def check_D():
                                     % (rel(full), node.lineno, alias.name)
                                 )
                     elif isinstance(node, ast.Attribute) and _private_name(node.attr):
+                        if not _may_reach_a_package(node, origins):
+                            continue
                         if module is None:
                             module = _Module(tree)
                         finding = _private_attribute_finding(full, node, module)
                         if finding:
                             err(finding)
+
+
+def _may_name_all(text):
+    """False only when no identifier of the source *text* is `__all__`, so the
+    walk that finds every occurrence can be skipped. Python reads an identifier
+    in its NFKC form, so the text is searched in it too."""
+    return "__all__" in unicodedata.normalize("NFKC", text)
 
 
 def _exported_names(tree):
@@ -1500,7 +1602,9 @@ def check_E():
                 parsed = _parse_python(full)
                 if parsed is None:
                     continue
-                tree = parsed[1]
+                text, tree = parsed
+                if not _may_name_all(text):
+                    continue
                 exported = _exported_names(tree)
                 if not exported:
                     continue
@@ -2504,6 +2608,8 @@ def _practice_ok_lines(text):
     """Line numbers carrying a `# practice-ok` suppression pragma (tokenize, so a
     `#` inside a string literal is never mistaken for a comment)."""
     out = set()
+    if "practice-ok" not in text:
+        return out
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if tok.type == tokenize.COMMENT and _PRACTICE_OK_RE.match(
@@ -2561,7 +2667,7 @@ def _import_top_map(tree):
     """bound name -> top-level module segment, for ABSOLUTE imports only
     (relative imports are local, so their bound names are omitted by design)."""
     out = {}
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             top = node.module.split(".")[0]
             for a in node.names:
@@ -2594,7 +2700,7 @@ def _foreign_exception_raises(tree, local_tops, stdlib_mods, pragma):
     on 'foreign import', not on a name suffix (CONVENTIONS §18)."""
     imports = _import_top_map(tree)
     out = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.Raise):
             continue
         name = _raised_root_name(node.exc)
@@ -2728,6 +2834,8 @@ def _exact_marker_lines(text, marker):
     a substring — so `# NOTE: not practice: frozen-config` never marks a class).
     The column lets the caller reject a marker indented inside an earlier body."""
     out = {}
+    if marker not in text:
+        return out
     try:
         for tok in tokenize.generate_tokens(io.StringIO(text).readline):
             if (
@@ -2784,7 +2892,7 @@ def _bound_names(node):
 def _binding_lines(tree):
     """Every binding's line, by name, in source order across all scopes."""
     out = {}
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         for name in _bound_names(node):
             out.setdefault(name, []).append(node.lineno)
     return {name: sorted(lines) for name, lines in out.items()}
@@ -2798,7 +2906,7 @@ def _binding_map(tree, binding_lines=None):
     if binding_lines is None:
         binding_lines = _binding_lines(tree)
     out = {}
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             top = node.module.split(".")[0]
             for a in node.names:
@@ -2909,7 +3017,7 @@ def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     binding_lines = _binding_lines(tree)
     binding = _binding_map(tree, binding_lines)
     out = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.ClassDef):
             continue
         if not _class_is_marked(node, marker_cols, lines):
@@ -4021,6 +4129,7 @@ def _required_settings():
 
 # The two names ruff reads a configuration from besides pyproject.toml.
 _RUFF_CONFIG_FILES = ("ruff.toml", ".ruff.toml")
+_RUFF_NOQA = re.compile(r"#\s*ruff:\s*noqa")
 _RUFF_FILE_NOQA = re.compile(
     r"#\s*ruff:\s*noqa:\s*([A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)\s*"
 )
@@ -4054,6 +4163,15 @@ def _ruff_source_files():
             "check_M: cannot judge tracked Ruff sources: %s -- restore git access" % exc
         )
         return []
+
+
+def _parses(text):
+    """Whether ast.parse accepts *text*, and so whether it tokenizes."""
+    try:
+        _tree_of(text)
+    except (SyntaxError, ValueError):  # noqa: DROP001 -- the answer is the refusal; check_D reports the file
+        return False
+    return True
 
 
 def _ruff_source_findings(practices):
@@ -4093,12 +4211,14 @@ def _ruff_source_findings(practices):
             if fnmatch.fnmatchcase(path, pattern) and _is_name_list(codes)
             for code in codes
         }
+        if not _RUFF_NOQA.search(text) and _parses(text):
+            continue
         try:
             for token in tokenize.generate_tokens(io.StringIO(text).readline):
                 if (
                     token.type == tokenize.COMMENT
                     and not token.line[: token.start[1]].strip()
-                    and re.match(r"^\s*#\s*ruff:\s*noqa", token.string)
+                    and _RUFF_NOQA.match(token.string)
                 ):
                     suppression = _RUFF_FILE_NOQA.fullmatch(token.string)
                     if suppression is not None and all(
@@ -4288,7 +4408,7 @@ def _module_header_findings(files, policy):
     errs = []
     for relpath in sorted(files):
         try:
-            tree = ast.parse(files[relpath], filename=relpath)
+            tree = _tree_of(files[relpath], relpath)
         except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
             continue
         doc = ast.get_docstring(tree)
@@ -5043,12 +5163,17 @@ def _fence_scan(text):
 def _unfenced_lines(text):
     """The document's lines with container-aware fences, HTML blocks of types
     1 to 7 and closed inline comments blanked, numbering kept (_fence_scan)."""
-    return _fence_scan(text)[0]
+    return list(_once(_fence_scan, text)[0])
 
 
 def _prose_lines(text):
     """_unfenced_lines with inline code spans blanked too — what a renderer
     would treat as prose, so a link written inside backticks is not a link."""
+    return list(_once(_read_prose, text))
+
+
+def _read_prose(text):
+    """_prose_lines' answer, from the text."""
     lines = _unfenced_lines(text)
     out = []
     at = 0
@@ -5453,7 +5578,7 @@ def _link_findings(relpath, text, files, tree):
                     )
                     continue
             if fragment and doc.endswith(".md") and doc in files:
-                anchors = _anchors(files[doc])
+                anchors = _once(_anchors, files[doc])
                 if fragment not in anchors:
                     shown = sorted(anchors)
                     listed = ", ".join(shown[:8]) + (", ..." if len(shown) > 8 else "")
@@ -6655,7 +6780,7 @@ def _write_sites(tree):
     """
     atomic_calls = _atomic_writer_calls(tree)
     sites = []
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
@@ -6713,7 +6838,7 @@ def _atomic_writer_calls(tree):
     """
     calls = {}
     writers = atomic_write.__all__
-    for node in ast.walk(tree):
+    for node in _nodes(tree):
         if isinstance(node, ast.Import):
             imports = [
                 (a, a.name, True)
@@ -6851,7 +6976,7 @@ def _effect_declaration_findings(
     errs, warns_ = [], []
     for relpath in sorted(modules):
         try:
-            parsed = ast.parse(modules[relpath], filename=relpath)
+            parsed = _tree_of(modules[relpath], relpath)
         except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
             continue
         doc = ast.get_docstring(parsed)
@@ -8724,7 +8849,7 @@ class _Module(object):
         self.scopes = []
         self.owner = {}  # id(node) -> its innermost _Scope
         self.parents = {}  # id(node) -> the node that holds it
-        for node in ast.walk(tree):
+        for node in _nodes(tree):
             for child in ast.iter_child_nodes(node):
                 self.parents[id(child)] = node
         self.top = self._visit(tree, None)
@@ -8736,8 +8861,7 @@ class _Module(object):
                     scope.declared_nonlocal.update(node.names)
         for scope in self.scopes:
             self._collect(scope)
-        self.tainted = set()  # (id(home scope), name) holding the parent's env
-        self._taint()
+        self._tainted: Optional[Set[Tuple[int, str]]] = None
 
     def _visit(self, node, parent):
         scope = _Scope(node, parent)
@@ -8978,7 +9102,17 @@ class _Module(object):
                 return outs
         return [t for t, v in pairs if self.parent_env_in(v)]
 
-    def _taint(self):
+    @property
+    def tainted(self):
+        """{(id(home scope), name)} holding the parent's environment, followed
+        on the first question: only check_X asks, and only about an argument of
+        build_child_env."""
+        if self._tainted is None:
+            self._tainted = set()
+            self._taint(self._tainted)
+        return self._tainted
+
+    def _taint(self, tainted):
         grew = True
         while grew:
             grew = False
@@ -8987,8 +9121,8 @@ class _Module(object):
                     for target in self._fed(node):
                         for sub in _written_names(target):
                             key = self._key(sub)
-                            if key is not None and key not in self.tainted:
-                                self.tainted.add(key)
+                            if key is not None and key not in tainted:
+                                tainted.add(key)
                                 grew = True
 
     # --- a name bound to the helper's result -----------------------------------
@@ -9048,7 +9182,7 @@ class _Module(object):
         where naming subprocess.Popen is a type, not a spawn."""
         out = set()
         roots = []
-        for node in ast.walk(self.tree):
+        for node in _nodes(self.tree):
             if isinstance(node, ast.arg) and node.annotation is not None:
                 roots.append(node.annotation)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -9070,7 +9204,7 @@ class _Module(object):
         """[(lineno, origin)] for every spawn API named without being called."""
         typed = self._type_positions()
         out = []
-        for node in ast.walk(self.tree):
+        for node in _nodes(self.tree):
             if not isinstance(node, (ast.Name, ast.Attribute)):
                 continue
             if not isinstance(node.ctx, ast.Load) or id(node) in typed:
@@ -9127,7 +9261,7 @@ def _spawn_kind(origin):
 
 def _parse_module(source, helper_modules=()):
     try:
-        return _Module(ast.parse(source), helper_modules)
+        return _Module(_tree_of(source), helper_modules)
     except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
@@ -9135,11 +9269,11 @@ def _parse_module(source, helper_modules=()):
 def spawn_sites(source, helper_modules=()):
     """Sorted (lineno, origin) for every call in source that starts a process
     through an API check_X resolves. [] when the source does not parse."""
-    mod = _parse_module(source, helper_modules)
+    mod = _once(_parse_module, source, tuple(helper_modules))
     if mod is None:
         return []
     sites = []
-    for node in ast.walk(mod.tree):
+    for node in _nodes(mod.tree):
         if isinstance(node, ast.Call):
             api = mod.spawn_api(node)
             if api:
@@ -9163,7 +9297,7 @@ def spawn_findings(source, relpath, helper_modules=()):
     *helper_modules* are the extra names the helper may be imported under, those
     of a packaged copy that verified clean. A source that does not parse yields
     [] -- a syntax error is another check's to report."""
-    mod = _parse_module(source, helper_modules)
+    mod = _once(_parse_module, source, tuple(helper_modules))
     if mod is None:
         return []
     found = []
@@ -9177,7 +9311,7 @@ def spawn_findings(source, relpath, helper_modules=()):
                 % (relpath, lineno, origin, _ADR_0012),
             )
         )
-    for node in ast.walk(mod.tree):
+    for node in _nodes(mod.tree):
         if not isinstance(node, ast.Call):
             continue
         where = "%s:%d: " % (relpath, node.lineno)
@@ -10750,41 +10884,10 @@ def _project_findings():
     return found
 
 
-def run_checks(root, *, project_checks=True):
-    """Every check in CHECKS against the tree at *root*, as a list of
-    (letter, "error" | "warning", message) in emission order, then, unless
-    *project_checks* is False, the findings of the project's own checks
-    (letter `project:<stem>`). Prints nothing.
-
-    Resets the state a run accumulates (errors, warnings, GOVERNED, the config
-    memo, the reported-unreadable and reported-unparseable sets, the deferred
-    sources and the accepted project-checks directory), so two runs in one
-    process share nothing. A source an older interpreter deferred is printed
-    once, after every check, as one warning (_parse_python says why). The template's
-    findings are complete before the first project module loads, and each
-    module runs against fresh `errors`/`warnings` lists, so a project check that
-    empties them hides nothing and what it reports through err()/warn() is its
-    own finding. scripts/audit_project.py passes
-    False: a project check is the audited project's code.
-
-    A check that raises is one error under its letter that names the exception
-    and says the check did not complete; the findings it made first are kept and
-    the remaining checks run. A ConfigError is not a crash: it is the loader's
-    refusal, and it propagates to main."""
-    global ROOT, errors, warnings, GOVERNED, _CONFIG_READ, _READ_REPORTED
-    global _PROJECT_CHECKS, _PARSE_REPORTED, _PARSE_DEFERRED
-    global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS
-    ROOT = os.path.abspath(root)
-    errors = []
-    warnings = []
-    GOVERNED = []
-    _CONFIG_READ = {}
-    _READ_REPORTED = set()
-    _CONFIG_REFUSALS = {}
-    _PRACTICE_SECTION_FAULTS = {}
-    _PARSE_REPORTED = set()
-    _PARSE_DEFERRED = set()
-    _PROJECT_CHECKS = None
+def _template_findings():
+    """(letter, tier, message) for each finding of each check in CHECKS, in
+    emission order. A check that raises is one error under its letter, and the
+    checks after it run; a ConfigError propagates."""
     found = []
     for letter, check in CHECKS:
         n_err, n_warn = len(errors), len(warnings)
@@ -10803,6 +10906,56 @@ def run_checks(root, *, project_checks=True):
         # but no consumer reads the order across tiers, only within one.
         found.extend((letter, "warning", m) for m in warnings[n_warn:])
         found.extend((letter, "error", m) for m in errors[n_err:])
+    return found
+
+
+def run_checks(root, *, project_checks=True):
+    """Every check in CHECKS against the tree at *root*, as a list of
+    (letter, "error" | "warning", message) in emission order, then, unless
+    *project_checks* is False, the findings of the project's own checks
+    (letter `project:<stem>`). Prints nothing.
+
+    Resets the state a run accumulates (errors, warnings, GOVERNED, the config
+    memo, the reported-unreadable and reported-unparseable sets, the deferred
+    sources and the accepted project-checks directory) and drops what the run
+    derived (_RUN_MEMO), so two runs in one process share nothing. A source an older interpreter deferred is printed
+    once, after every check, as one warning (_parse_python says why). The template's
+    findings are complete before the first project module loads, and each
+    module runs against fresh `errors`/`warnings` lists, so a project check that
+    empties them hides nothing and what it reports through err()/warn() is its
+    own finding. scripts/audit_project.py passes
+    False: a project check is the audited project's code.
+
+    A check that raises is one error under its letter that names the exception
+    and says the check did not complete; the findings it made first are kept and
+    the remaining checks run. A ConfigError is not a crash: it is the loader's
+    refusal, and it propagates to main."""
+    global ROOT, errors, warnings, GOVERNED, _CONFIG_READ, _READ_REPORTED
+    global _PROJECT_CHECKS, _PARSE_REPORTED, _PARSE_DEFERRED
+    global _CONFIG_REFUSALS, _PRACTICE_SECTION_FAULTS, _RUN_MEMO
+    ROOT = os.path.abspath(root)
+    errors = []
+    warnings = []
+    GOVERNED = []
+    _CONFIG_READ = {}
+    _READ_REPORTED = set()
+    _CONFIG_REFUSALS = {}
+    _PRACTICE_SECTION_FAULTS = {}
+    _PARSE_REPORTED = set()
+    _PARSE_DEFERRED = set()
+    _PROJECT_CHECKS = None
+    _RUN_MEMO = {}
+    # The memo holds every syntax tree, about a million objects, and each full
+    # collection visits them all: parsing took 5.4 s with the collector on and
+    # 1.1 s with it off. The trees hold no cycle, so dropping the memo frees them.
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        found = _template_findings()
+    finally:
+        _RUN_MEMO = None
+        if collecting:
+            gc.enable()
     # After every check, so a file several checks deferred is counted once.
     note = _parse_deferral_note()
     if note is not None:

@@ -1,0 +1,11 @@
+- **`scripts/check_structure.py` takes about a fifth of the time it took.** Each
+  check parsed every Python file for itself, one document's anchors were computed
+  once per link to it, every walk asked git again for the directories to leave
+  out, and check_D resolved the scopes of any file with a `self._x`. One run now
+  derives each of these once and drops them when it ends, so a file changed
+  between two runs in one process is read again. The findings are the same, byte
+  for byte; a warning Python itself prints about a file it parses is printed once
+  instead of up to six times. The run holds every syntax tree at once, about
+  365 MB on a small generated project against 70 MB before.
+  `tests/unit/scripts/test_check_structure_once.py` holds it by counts, never by
+  a clock.
