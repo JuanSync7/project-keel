@@ -702,6 +702,34 @@ def _bare_url(value: Any) -> Optional[urllib.parse.SplitResult]:
     return parts
 
 
+# The port a browser leaves out of the origin it sends, per scheme.
+_ORIGIN_SCHEMES = {"http": 80, "https": 443}
+
+
+def _is_origin(value: str) -> bool:
+    # The one text a browser sends as an Origin header, since the server
+    # compares the two exactly: a scheme and a lower-case host, and a port only
+    # when it is not the scheme's own. A path, a trailing slash, a capital or
+    # a wildcard inside the host would match no request in silence.
+    parts = _bare_url(value)
+    if parts is None or not parts.hostname or "*" in value:
+        return False
+    if parts.scheme not in _ORIGIN_SCHEMES or parts.path:
+        return False
+    return (
+        value == value.lower()
+        and value.isascii()
+        and not value.endswith(":")
+        and parts.port != _ORIGIN_SCHEMES[parts.scheme]
+    )
+
+
+def _cors_origins(value: Any) -> bool:
+    return value == ["*"] or (
+        len(set(value)) == len(value) and all(_is_origin(v) for v in value)
+    )
+
+
 def _release_url(value: Any) -> bool:
     # https, or file for a directory a host already holds; never a user part,
     # query or fragment, so the URL a mirror is given carries no credential and
@@ -2654,6 +2682,20 @@ KEYS = tuple(
                 accepts=(_port, "a value from 1 to 65535"),
             ),
             _row(
+                ("transports", "rest", "cors_origins"),
+                "list_of_str",
+                [],
+                "the origins whose pages a browser lets read the REST API's GET "
+                "answers; empty: only the API's own origin",
+                accepts=(
+                    _cors_origins,
+                    "distinct origins as a browser sends them, "
+                    "`scheme://host[:port]` with http or https, in lower case, "
+                    "with no path, no trailing slash and no default port; or "
+                    '["*"] alone, every origin',
+                ),
+            ),
+            _row(
                 ("transports", "serve", "memory_cap_mb"),
                 "int_or_null",
                 4096,
@@ -3436,6 +3478,14 @@ def served_visibilities(root: str, stream: Optional[IO[str]] = None) -> FrozenSe
         stream=stream,
     )
     return frozenset(values[path])
+
+
+def cors_origins(root: str) -> Tuple[str, ...]:
+    """The origins in *root*'s config/project.json
+    `transports.rest.cors_origins`, for the REST app and for its server entry,
+    which refuses a bad list before the app is imported. Raises ConfigError."""
+    path = ("transports", "rest", "cors_origins")
+    return tuple(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 
 def is_served(node: Mapping[str, Any], served: Collection[str]) -> bool:

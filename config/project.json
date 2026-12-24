@@ -273,6 +273,10 @@
           }
         ]
       },
+      "/transports/rest/cors_origins": {
+        "reason": "Only the Astro stack has a dev server whose page may call the API across origins; every other project ships an empty list.",
+        "matches_when": [{"answer": "frontend_stack", "is": "astro"}]
+      },
       "/transports/available/grpc": {
         "reason": "The gRPC directory ships only when the transports answer selects grpc.",
         "matches_when": [
@@ -887,7 +891,7 @@
     }
   },
   "transports": {
-    "_comment": "The transports this project serves (CONVENTIONS section 15): enabled lists the ones it runs, available maps each declared transport to its directory (check_H). extras maps an enabled transport to the pyproject.toml extra that installs its packages: scripts/check_venv.py judges that extra installed before make verify runs a goal, and tests/optional_deps.py turns a test's skip over one of its packages into a failure while the transport is enabled. rest.port is the development TCP port make run-api serves and make run-web proxies to unless API_PROXY_TARGET overrides it. grpc holds the gRPC server's own limits, set in every project whether or not it serves gRPC, so the loader's rows resolve with no default line and a project that adds the transport later finds them, read by api/grpc/server.py through scripts/config_loader.py: host is the address it listens on, loopback as shipped because it serves without TLS, port the TCP port, workers how many threads answer calls. mcp holds the MCP servers' own limit, read by mcp/protocol.py: max_request_bytes is how many bytes one request line may hold before it is refused as a parse error and dropped unread. serve holds the limits every server entry point (api/rest_fastapi/serve.py, mcp/protocol.py run_stdio_server, api/grpc/server.py) reads through scripts/resource_limits.py serve_limits: memory_cap_mb is the address space (RLIMIT_AS) the process may hold in mebibytes (MiB), null for no cap; shutdown_grace_seconds is how long a REST or gRPC server lets calls in flight finish after SIGTERM or SIGINT.",
+    "_comment": "The transports this project serves (CONVENTIONS section 15): enabled lists the ones it runs, available maps each declared transport to its directory (check_H). extras maps an enabled transport to the pyproject.toml extra that installs its packages: scripts/check_venv.py judges that extra installed before make verify runs a goal, and tests/optional_deps.py turns a test's skip over one of its packages into a failure while the transport is enabled. rest.port is the development TCP port make run-api serves and make run-web proxies to unless API_PROXY_TARGET overrides it. rest.cors_origins, read by api/rest_fastapi/app.py, lists the origins whose pages a browser lets read the API's GET answers, each as a browser sends it (scheme://host[:port], no trailing slash); empty adds no CORS header, so only the API's own origin reads it, and [\"*\"] is every origin. The Astro stack ships its dev server's two loopback origins, for a page that calls the API directly (PUBLIC_API_BASE) rather than through the dev proxy. grpc holds the gRPC server's own limits, set in every project whether or not it serves gRPC, so the loader's rows resolve with no default line and a project that adds the transport later finds them, read by api/grpc/server.py through scripts/config_loader.py: host is the address it listens on, loopback as shipped because it serves without TLS, port the TCP port, workers how many threads answer calls. mcp holds the MCP servers' own limit, read by mcp/protocol.py: max_request_bytes is how many bytes one request line may hold before it is refused as a parse error and dropped unread. serve holds the limits every server entry point (api/rest_fastapi/serve.py, mcp/protocol.py run_stdio_server, api/grpc/server.py) reads through scripts/resource_limits.py serve_limits: memory_cap_mb is the address space (RLIMIT_AS) the process may hold in mebibytes (MiB), null for no cap; shutdown_grace_seconds is how long a REST or gRPC server lets calls in flight finish after SIGTERM or SIGINT.",
 
     "extras": {"rest": "transport", "grpc": "grpc"},
     "enabled": ["rest", "mcp"],
@@ -899,7 +903,7 @@
     },
     "mcp": {"max_request_bytes": 8388608},
     "grpc": {"host": "127.0.0.1", "port": 50051, "workers": 8},
-    "rest": {"port": 8000},
+    "rest": {"port": 8000, "cors_origins": ["http://localhost:4321", "http://127.0.0.1:4321"]},
     "serve": {"memory_cap_mb": 4096, "shutdown_grace_seconds": 10}
   },
   "e2e": {

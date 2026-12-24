@@ -183,7 +183,11 @@ surprises). The knobs, all via the environment:
 - `ASTRO_ALLOWED_HOSTS` — comma-separated hostnames allowed to reach the dev
   server (or `true` for any); needed to open it by FQDN rather than localhost.
 - `PUBLIC_API_BASE` — set this only to point the browser *directly* at a
-  cross-origin API (bypassing the proxy); leave unset for same-origin.
+  cross-origin API (bypassing the proxy); leave unset for same-origin. The API
+  must list the page's origin in config/project.json
+  `transports.rest.cors_origins`. The `astro` stack ships its dev server's two
+  there, `http://localhost:4321` and `http://127.0.0.1:4321`; add yours when
+  the page is served from another host or port.
 
 ## Deploy it statically (GitHub Pages)
 

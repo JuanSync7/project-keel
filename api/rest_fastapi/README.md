@@ -10,7 +10,7 @@ tags: []
 summary: Thin FastAPI REST transport; auto-generates the OpenAPI contract.
 id: api-rest-fastapi-readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -37,7 +37,9 @@ it; `make check-venv` fails a venv without them, and
 tests/unit/scripts/test_check_venv.py holds the extra and `requirements.txt`
 equal.
 
-- `app.py` — routes; each calls `backend.do_thing` (thin).
+- `app.py` — routes; each calls `backend.do_thing` (thin). A page on another
+  origin may read GET answers only when config/project.json
+  `transports.rest.cors_origins` lists that origin.
 - `schemas.py` — Pydantic HTTP DTOs that MIRROR `src/shared/`.
 - `openapi.json` — checked-in contract snapshot.
 - `export_openapi.py` — regenerates `openapi.json` from the app.

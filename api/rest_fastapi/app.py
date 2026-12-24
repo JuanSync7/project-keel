@@ -2,7 +2,7 @@
 title: REST API (FastAPI)
 layer: backend
 public_api: no
-summary: Thin FastAPI transport over the backend domain; auto OpenAPI.
+summary: Thin FastAPI transport over the backend domain; auto OpenAPI. A browser page on another origin may read GET answers only when config/project.json `transports.rest.cors_origins` lists that origin (scripts/config_loader.py cors_origins); an empty list adds no CORS header.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 _ROOT = Path(__file__).resolve().parents[2]
 _imports = runpy.run_path(str(_ROOT / "scripts" / "import_paths.py"))
 with _imports["project_imports"](str(_ROOT)):
+    from scripts import config_loader
     from scripts.import_paths import load_module
 
     if TYPE_CHECKING:
@@ -36,14 +37,16 @@ with _imports["project_imports"](str(_ROOT)):
 _NAME, _TITLE = project_identity(str(_ROOT))
 app = FastAPI(title="%s API" % _TITLE, version="0.0.0")
 
-# The docs frontend is served from a different origin in dev (Astro on :4321),
-# and the showcase endpoints are read-only/public, so allow cross-origin GETs.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["GET"],
-    allow_headers=["*"],
-)
+# A frontend that proxies /api is on this origin and needs no entry; one that
+# calls the API across origins does. GET only: a listed page reads, never writes.
+_ORIGINS = config_loader.cors_origins(str(_ROOT))
+if _ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_ORIGINS,
+        allow_methods=["GET"],
+        allow_headers=["*"],
+    )
 
 # Mount the read-only showcase API (overview/features/checks/wiki/search) when this
 # project kept the showcase. `copier.yml`'s `showcase` answer prunes the read model

@@ -2,7 +2,7 @@
 title: Unit — the REST transport's serve entry
 kind: tests
 layer: backend
-summary: api/rest_fastapi/serve.py hands uvicorn the app, the host and port it was given and config/project.json `transports.serve.shutdown_grace_seconds`, caps memory at `transports.serve.memory_cap_mb` first, serves inside a shutdown owner, and returns CONFIG for a limit out of its bound before anything serves. uvicorn and the memory cap are fakes here, so no socket opens and the test process keeps its own limits; tests/e2e/test_server_shutdown.py starts the real server.
+summary: api/rest_fastapi/serve.py hands uvicorn the app, the host and port it was given and config/project.json `transports.serve.shutdown_grace_seconds`, caps memory at `transports.serve.memory_cap_mb` first, serves inside a shutdown owner, and returns CONFIG for a limit out of its bound or a refused `transports.rest.cors_origins` before anything serves. uvicorn and the memory cap are fakes here, so no socket opens and the test process keeps its own limits; tests/e2e/test_server_shutdown.py starts the real server.
 """
 
 import importlib.util
@@ -242,3 +242,21 @@ def test_identity_at_depth_limit_is_accepted(serve, tmp_path, monkeypatch, reloa
         serve.main(["--port", "8123"] + (["--reload"] if reload else [])) is ExitCode.OK
     )
     assert len(serve.runs) == 1
+
+
+@pytest.mark.parametrize("reload", [False, True])
+def test_a_refused_origin_list_is_config_before_anything_serves(
+    serve, tmp_path, monkeypatch, capsys, reload
+):
+    """The app reads the list as uvicorn imports it, past this entry's exit
+    helper, so the entry reads it first."""
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps({"name": "x", "transports": {"rest": {"cors_origins": ["x"]}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(serve, "_ROOT", str(tmp_path))
+    argv = ["--port", "8123"] + (["--reload"] if reload else [])
+    assert serve.main(argv) is ExitCode.CONFIG
+    assert serve.runs == [] and serve.caps == []
+    assert "transports.rest.cors_origins" in capsys.readouterr().err

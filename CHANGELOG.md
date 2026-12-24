@@ -1096,6 +1096,14 @@ version rather than a bare commit:
   suite needs longer sets its own number:
   `tests/integration/test_ci_pipeline_gate.py` fails a `ci.yml` job with none,
   never one with another.
+- BREAKING: the REST API lets no other origin read it unless
+  `transports.rest.cors_origins` lists that origin. `api/rest_fastapi/app.py`
+  allowed every origin with no setting. A project on the Astro stack ships its
+  dev server's two, `http://localhost:4321` and `http://127.0.0.1:4321`; any
+  other ships none. A page behind the dev proxy, or served beside the API, is
+  on the API's own origin and needs no entry. **Action required:** a project
+  whose deployed frontend calls the API from another origin lists it, or
+  writes `["*"]` for the old behaviour.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
