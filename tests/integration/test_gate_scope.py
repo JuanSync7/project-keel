@@ -2,7 +2,7 @@
 title: Integration — the gate's scope is the whole corpus, not a hand-written subset
 kind: tests
 layer: n/a
-summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. (9) Every third-party package a code root imports is one an install of `.[dev]` brings, itself or through what it requires, unless tests/optional_deps.py declares it optional or routed by its caller; keel's own runs also install `template`, so they cannot see the gap by failing. Imports nothing optional: this pin must never itself skip.
+summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. No code root names an ast node 3.8 folded into Constant, and the structure gate prints no DeprecationWarning on any Python from 3.12 the host has. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. (9) Every third-party package a code root imports is one an install of `.[dev]` brings, itself or through what it requires, unless tests/optional_deps.py declares it optional or routed by its caller; keel's own runs also install `template`, so they cannot see the gap by failing. Imports nothing optional: this pin must never itself skip.
 """
 
 import ast
@@ -1022,6 +1022,98 @@ def test_precommit_python3_entries_actually_execute_on_an_old_interpreter():
                     f"(not set; to change it, set {name} in {row.file})\n"
                 )
     assert r.stderr == expected, r.stderr
+
+
+# --- the newest interpreters: no hook buries its findings in warnings --------
+
+# The literal nodes 3.8 folded into ast.Constant. Naming one as an attribute of
+# `ast`, and reading the `.s`/`.n` alias it left behind, prints a
+# DeprecationWarning on 3.12 and 3.13, and 3.14 removed both.
+_FOLDED_NODES = frozenset(["Str", "Num", "Bytes", "NameConstant", "Ellipsis"])
+_FOLDED_ALIASES = frozenset(["s", "n"])
+
+
+def _folded_ast_uses(text, filename):
+    """The lines of *text* that name a folded node through `ast` or read its
+    alias with `getattr`. A plain `node.s` behind a class-name test is the
+    sanctioned 3.6 spelling and is judged by the run below, not here."""
+    lines = set()
+    for node in ast.walk(ast.parse(text, filename)):
+        if isinstance(node, ast.Attribute):
+            on_ast = isinstance(node.value, ast.Name) and node.value.id == "ast"
+            if on_ast and node.attr in _FOLDED_NODES:
+                lines.add(node.lineno)
+        elif isinstance(node, ast.ImportFrom) and node.module == "ast":
+            if _FOLDED_NODES & {alias.name for alias in node.names}:
+                lines.add(node.lineno)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in ("getattr", "hasattr")
+            and len(node.args) > 1
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value in _FOLDED_NODES | _FOLDED_ALIASES
+        ):
+            lines.add(node.lineno)
+    return sorted(lines)
+
+
+@pytest.mark.parametrize(
+    "text,lines",
+    [
+        ("import ast\nx = ast.Str\n", [2]),
+        ('import ast\nx = getattr(ast, "Str", ())\n', [2]),
+        ('value = getattr(elt, "s", None)\n', [1]),
+        ('hasattr(ast, "Num")\n', [1]),
+        ("from ast import NameConstant\n", [1]),
+        ('if type(node).__name__ == "Str":\n    x = node.s\n', []),
+        ('x = getattr(node, "value", None)\n', []),
+    ],
+)
+def test_the_folded_ast_scan_judges_code(text, lines):
+    assert _folded_ast_uses(text, "sample.py") == lines
+
+
+def test_no_code_root_names_a_folded_ast_node():
+    paths = [
+        Path(dirpath, name)
+        for root in cs.CODE_ROOTS
+        for dirpath, _dirs, files in cs.walk(str(_ROOT / root))
+        for name in files
+        if name.endswith(".py")
+    ]
+    assert _ROOT / "scripts" / "check_structure.py" in paths, "the scan missed the gate"
+    found = [
+        "%s:%d" % (path.relative_to(_ROOT).as_posix(), line)
+        for path in paths
+        for line in _folded_ast_uses(path.read_text(encoding="utf-8-sig"), str(path))
+    ]
+    assert found == [], (
+        "these name an ast node 3.8 folded into Constant, which warns on 3.12 and "
+        "3.13 and is gone in 3.14; compare `type(node).__name__` instead: %s" % found
+    )
+
+
+def test_the_structure_gate_prints_no_deprecation_warning():
+    """Eleven warnings stood around two findings on 3.13. Run on each release
+    from 3.12 this host has; one with none has only the scan above."""
+    found = [shutil.which("python3.%d" % minor) for minor in range(12, 20)]
+    if sys.version_info >= (3, 12):
+        found.append(sys.executable)
+    newer = [path for path in found if path]
+    if not newer:
+        pytest.skip("no Python 3.12 or later on this host")
+    for python in newer:
+        r = subprocess.run(
+            [python, "-B", "-W", "always::DeprecationWarning"]
+            + ["scripts/check_structure.py"],
+            cwd=str(_ROOT),
+            capture_output=True,
+            text=True,
+            env=child_env.build_child_env(),
+        )
+        assert "check_structure" in r.stdout + r.stderr, r.stdout + r.stderr
+        assert "Warning" not in r.stderr, "%s:\n%s" % (python, r.stderr)
 
 
 # --- the interpreter floor: a target that needs the project interpreter checks it first

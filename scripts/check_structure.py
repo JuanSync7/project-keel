@@ -1477,10 +1477,8 @@ def _exported_names(tree):
         return []
     out = []
     for elt in assignment.value.elts:
-        val = getattr(elt, "s", None)  # 3.6 ast.Str
-        if val is None and isinstance(elt, ast.Constant):
-            val = elt.value  # 3.8+ ast.Constant
-        if isinstance(val, str):
+        val = _literal_str(elt)
+        if val is not None:
             out.append(val)
     return out
 
@@ -2987,8 +2985,6 @@ _SHAPE_COMMENT_RE = re.compile(
     r"[\(\[]\s*[\w.*]+(?:\s*,\s*(?:[\w.*]+|\.\.\.))+\s*[\)\]]"
 )
 
-_STR_T = getattr(ast, "Str", ())
-
 
 def _shape_comment_lines(text):
     """Line numbers carrying a shape comment (via tokenize, so a shape-looking
@@ -3023,15 +3019,8 @@ def _annotation_base_name(ann, base_types):
     never a suffix/substring match."""
     if isinstance(ann, ast.Name) and ann.id in base_types:
         return ann.id
-    if _STR_T and isinstance(ann, _STR_T):  # 3.6 string annotation: x: "Tensor"
-        v = getattr(ann, "s", None)
-        if isinstance(v, str) and v in base_types:
-            return v
-    if ann.__class__.__name__ == "Constant":  # 3.8+ string annotation
-        v = getattr(ann, "value", None)
-        if isinstance(v, str) and v in base_types:
-            return v
-    return None
+    v = _literal_str(ann)  # a string annotation: x: "Tensor"
+    return v if v is not None and v in base_types else None
 
 
 def _naked_tensor_params(tree, text, base_types):

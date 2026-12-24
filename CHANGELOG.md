@@ -1501,6 +1501,12 @@ version rather than a bare commit:
   the config it plants. The canary's `skeleton` set answers `shell: false`, and
   `tests/integration/test_canary_wiring.py` fails a yes/no question no set
   answers both ways.
+- **The structure gate prints no DeprecationWarning on Python 3.12 and 3.13.**
+  `scripts/check_structure.py` and `scripts/jobs/build_corpus.py` touched
+  `ast.Str` and its `.s` alias, so a run buried its findings in warnings and one
+  test failed. `tests/integration/test_gate_scope.py` fails a code root that
+  names a node Python 3.8 folded into `ast.Constant`, and runs the gate on every
+  Python from 3.12 the host has.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
