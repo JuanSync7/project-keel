@@ -564,6 +564,19 @@ def test_preflight_passes_when_every_required_install_exists(project, frontend):
     assert result.stdout == result.stderr == ""
 
 
+def test_browsers_only_judges_the_named_apps_browser_and_nothing_else(project, capsys):
+    """scripts/doctor.py asks for one app at a time, so a missing scanner must
+    not answer for a browser, and a missing browser is still refused."""
+    root, _cfg, record, _bindir, browser = project
+    record.unlink()
+    args = ["--browsers", "src/frontend/one/"]
+    assert preflight.main(args, root=str(root)) == ExitCode.OK
+    assert capsys.readouterr().err == ""
+    browser.unlink()
+    assert preflight.main(args, root=str(root)) == ExitCode.USAGE
+    assert "make fe-browsers" in capsys.readouterr().err
+
+
 def test_verify_checks_installs_first():
     rules = cs.make_target_rules((_ROOT / "Makefile").read_text())
     verify = next(rule for rule in rules if rule.target == "verify")

@@ -355,8 +355,8 @@ for app in $(FE_APPS); do [ -f "$$app/node_modules/.package-lock.json" ] || { ec
 endef
 
 # The guard alone, for scripts/doctor.py, which asks it one app at a time through
-# FE_APPS. Not annotated: `make doctor` is the command a person runs.
-fe-installed:
+# FE_APPS.
+fe-installed: ## [local] Refuse a frontend app whose npm install is missing or incomplete, naming the remedy
 	@$(call REQUIRE_FE_INSTALLS,frontend gate can run,frontend gates cannot run)
 
 # No prerequisites: even make -j must finish every install check before any

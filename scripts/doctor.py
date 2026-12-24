@@ -358,6 +358,17 @@ def main(argv=None):
             "frontend app directories. Installs nothing.\n"
         )
         return ExitCode.OK
+    try:
+        config_loader.read(ROOT)
+    except config_loader.ConfigError as exc:
+        # No child may start without the manifest's allowlist, so every item
+        # would repeat this one line.
+        return report(
+            ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+            "doctor: no item can be judged",
+            "; ".join(exc.lines),
+            "fix config/project.json, then rerun `make doctor`",
+        )
     items = judge(ROOT, apps)
     for item in items:
         sys.stdout.write(_ROW % (item.state, item.name, item.detail))

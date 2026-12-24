@@ -23,6 +23,7 @@ import pytest
 
 import hermetic_git
 import makefile_copy
+import script_copy
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -94,16 +95,26 @@ def _scanner(cfg, base):
     scanner["install_root"] = str(base / "scanners")
 
 
+# What the recipes these cases run start: the two doers, and each check or
+# installer they start as a child.
+_SCRIPTS = (
+    "scripts/doctor.py",
+    "scripts/setup_machine.py",
+    "scripts/check_python_version.py",
+    "scripts/check_toolchain.py",
+    "scripts/check_venv.py",
+    "scripts/install_scanner.py",
+    "scripts/install_sources.py",
+    "scripts/preflight.py",
+)
+
+
 class _Project:
     def __init__(self, base, monkeypatch):
         self.base, self.root = base, base / "home" / "proj"
         self.log = base / "installs.log"
         makefile_copy.copy_makefiles(self.root, _ROOT)
-        shutil.copytree(
-            str(_ROOT / "scripts"),
-            str(self.root / "scripts"),
-            ignore=shutil.ignore_patterns("__pycache__"),
-        )
+        script_copy.copy_with_imports(self.root, _ROOT, _SCRIPTS)
         (self.root / "config").mkdir()
         shutil.copy(str(_ROOT / ".pre-commit-config.yaml"), str(self.root))
         cfg = config_loader.read(str(_ROOT))
