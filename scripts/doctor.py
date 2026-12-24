@@ -27,6 +27,7 @@ import git_tree  # noqa: E402
 import scan_secrets  # noqa: E402
 import shell_gate  # noqa: E402
 from child_env import ChildEnvError, build_child_env  # noqa: E402
+from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 
 __all__ = [
@@ -349,6 +350,7 @@ def judge(root, apps):
     )
 
 
+@child_env_errors
 def main(argv=None):
     """Print every item, then answer: OK, or a refusal naming the problems."""
     apps = sys.argv[1:] if argv is None else argv
