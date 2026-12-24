@@ -1,0 +1,1 @@
+| `FE_INSTALL_FLAGS` | string | empty | flags `npm install` accepts | `make fe-install` | Extra flags for each app's npm install. `make setup` passes `--no-save`, so the committed lockfile is read and never rewritten. | the registry: `install_sources.npm_registry` | always |

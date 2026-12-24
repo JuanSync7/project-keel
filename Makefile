@@ -377,12 +377,15 @@ test-fe-e2e: ## [local] Run each frontend app's browser journey headless against
 # toolchain.node_major; npm under another resolves a different tree, so the
 # check runs before any install, and only when there is an app to install.
 # config/project.json install_sources.npm_registry, when set, is passed as
-# --registry; null passes nothing, so the user's own .npmrc holds.
+# --registry; null passes nothing, so the user's own .npmrc holds. Extra flags
+# go through FE_INSTALL_FLAGS: make setup passes --no-save, without which npm may
+# rewrite the committed lockfile with nothing new to install (npm 10.9.9 dropped
+# every `libc` field from the shipped one).
 fe-install: ## [tree,read] Install frontend deps for all FE apps, after checking the Node major, from install_sources.npm_registry when set
 	@if [ -n "$(strip $(FE_APPS))" ]; then $(PY) scripts/check_toolchain.py node; fi
 	@test -n "$(strip $(FE_APPS))" || exit 0; \
 	registry=$$($(PY) scripts/install_sources.py npm_registry) || exit $$?; \
-	for app in $(FE_APPS); do echo "npm install: $$app"; (cd $$app && npm install $${registry:+--registry "$$registry"}) || exit 1; done
+	for app in $(FE_APPS); do echo "npm install: $$app"; (cd $$app && npm install $(FE_INSTALL_FLAGS) $${registry:+--registry "$$registry"}) || exit 1; done
 # Downloads into the browser runner's per-user cache, outside the tree, so the
 # label is [read]. Extra flags for the runner's install command go through
 # FE_BROWSER_FLAGS (CI passes --with-deps for the system libraries). The same

@@ -131,8 +131,12 @@ def _finish_steps(root, python, apps):
         step(_make("secrets-install", python))
     if apps:
         if _missing(root, apps, doctor.npm_packages, "npm packages"):
-            step(_make("fe-install", python))
-        if _missing(root, apps, doctor.browser, "journey browser"):
+            # Setup never rewrites a committed lockfile.
+            step(_make("fe-install", python) + ["FE_INSTALL_FLAGS=--no-save"])
+        if any(doctor.npm_packages(root, app).state != doctor.OK for app in apps):
+            # The browser runner is one of the packages that did not install.
+            _say("journey browser: skipped, the npm packages are missing")
+        elif _missing(root, apps, doctor.browser, "journey browser"):
             step(_make("fe-browsers", python))
     return failed
 

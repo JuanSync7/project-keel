@@ -257,6 +257,8 @@ def test_setup_reaches_a_clean_doctor_and_a_second_run_changes_nothing(project):
     assert "doctor: no problem" in first.stdout
     assert [line.split()[0] for line in project.installs()] == ["-m", "npm", "npm"]
     assert project.installs()[0] == _PIP + " .[dev]"
+    # Without --no-save npm may rewrite the committed lockfile.
+    assert project.installs()[1] == "npm install --no-save"
     assert "problem" not in _states(project.make("doctor")).values()
 
     before = project.files()
