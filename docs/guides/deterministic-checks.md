@@ -120,6 +120,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   Stamp writers and freshness review refuse malformed `updated` keys and
   byte-order marks by path on stamped files regardless of governance; the
   stamp conflict resolver keeps a mark it finds.
+  `created` and `updated` are calendar dates written bare as `YYYY-MM-DD`,
+  never a placeholder.
   `id` is unique; a path-like
   `canonical` resolves; `deprecated` and `superseded` both require
   `superseded_by` (one rule, two lifecycle vocabularies). A document that

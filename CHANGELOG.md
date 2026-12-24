@@ -1089,6 +1089,12 @@ version rather than a bare commit:
   output so freshness restamping and byte checks converge. See
   [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
   [documentation style](docs/guides/doc-style.md).
+- **`make check` refuses a `created` or `updated` that is not a calendar date
+  written bare as `YYYY-MM-DD`** (check A). `CONVENTIONS.md` said it did; the check
+  read only that the key was there, so `created: banana` and
+  `updated: 9999-99-99` passed. The error names the file, the key and the value.
+  A project whose document holds a placeholder, a quoted date or a trailing
+  comment there turns red until it writes the date.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

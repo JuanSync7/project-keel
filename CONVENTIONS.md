@@ -42,7 +42,7 @@ summary: One-line purpose, <=120 chars.
 # --- corpus core (for the company "one brain": ingest/dedup/age/govern) ---
 id: backend                          # stable, unique; keep it when you move the file
 created: 2026-06-14
-updated: 2026-06-14                  # = touched: never earlier than the last commit's author date (gated)
+updated: 2026-06-14
 visibility: internal                 # public | internal | confidential | restricted
 canonical: true                      # true = authoritative; or a path/id to the source of truth
 ---
@@ -98,7 +98,7 @@ failure mode:
 | Field | Values | Why the brain needs it |
 |-------|--------|------------------------|
 | `id` | stable slug, unique | cite/track a doc across renames & moves (path is not stable) |
-| `created` / `updated` | ISO dates | rank by recency; flag stale content. `updated` means *touched*: never earlier than the author date (`%as`) of the file's last commit, and today's date when the file is modified — gated by `tests/integration/test_doc_freshness.py` (`scripts/jobs/review_docs.py`) |
+| `created` / `updated` | calendar dates, bare `YYYY-MM-DD` (no quotes, no trailing comment) | rank by recency; flag stale content. Check A refuses any other value, a placeholder included. `updated` means *touched*: never earlier than the author date (`%as`) of the file's last commit, and today's date when the file is modified — gated by `tests/integration/test_doc_freshness.py` (`scripts/jobs/review_docs.py`) |
 | `visibility` | `public`/`internal`/`confidential`/`restricted`, least restrictive first | never surface a confidential doc to the wrong audience |
 | `canonical` | `true` or a path/id | dedup: when the same fact lives in N places, point mirrors at the one source of truth |
 

@@ -875,6 +875,14 @@ def check_frontmatter(path, seen_ids, kinds=None):
         err("%s: invalid status '%s'" % (rel(path), fm["status"]))
     if fm.get("visibility") and fm["visibility"] not in VISIBILITIES:
         err("%s: invalid visibility '%s'" % (rel(path), fm["visibility"]))
+    # Corpus: it ranks by these, and serves the text as written, so quotes or a
+    # trailing comment would reach the reader as part of the date.
+    for k in ("created", "updated"):
+        if fm.get(k) and not config_loader.is_iso_date(fm[k]):
+            err(
+                "%s: invalid %s '%s' -- write a calendar date as bare YYYY-MM-DD"
+                % (rel(path), k, fm[k])
+            )
     # Corpus: id must be unique across the corpus.
     fid = fm.get("id")
     if fid:
