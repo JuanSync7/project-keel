@@ -2253,6 +2253,19 @@ KEYS = tuple(
                 "the TCP port the gRPC transport's server listens on",
                 accepts=(_port, "a value from 1 to 65535"),
             ),
+            # 8 MiB, as models.max_reply_bytes: far past a tool call's
+            # arguments, and a small share of transports.serve.memory_cap_mb.
+            _row(
+                ("transports", "mcp", "max_request_bytes"),
+                "int",
+                8388608,
+                "the bytes one request line to an MCP server may hold before it "
+                "is refused as a parse error and dropped unread",
+                accepts=(
+                    _one_to_most_bytes,
+                    "a value >= 1 and <= %s" % _MOST_BYTES_TEXT,
+                ),
+            ),
             _row(
                 ("transports", "serve", "memory_cap_mb"),
                 "int_or_null",

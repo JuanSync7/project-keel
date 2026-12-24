@@ -1494,6 +1494,14 @@ version rather than a bare commit:
   callers skip with exit 0, and a NUL byte raised `ValueError`. The prompt now
   goes on stdin. Only a binary that is missing or not permitted is
   `ModelUnavailable`; any other failure to start is a `RuntimeError`.
+- **No line from a client, and no tool result, ends an MCP server.**
+  `mcp/protocol.py` reads stdin as bytes: a line that is not UTF-8 is answered
+  -32700, where strict decoding ended the server, and so is a line past the new
+  `transports.mcp.max_request_bytes` (8 MiB), which had no bound. A result
+  holding a value JSON has no form for, such as a date, is returned as its
+  text in `structuredContent` too, and one that cannot be encoded at all is a
+  tool error. `ping` gets the empty result MCP requires. Code that passes
+  `serve_stdio` its own `stdin` must pass a binary stream.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
