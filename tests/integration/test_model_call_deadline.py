@@ -10,7 +10,6 @@ import socket
 import sys
 import threading
 import time
-import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -291,10 +290,7 @@ def test_a_tls_handshake_through_a_proxy_waits_only_the_time_the_tunnel_left(
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         # The opener reads the proxy variables when it is built, at import;
         # rebuilt here, it is the opener of a process started with them set.
-        opener = urllib.request.build_opener(
-            mod._NoRedirect, mod._DeadlineHTTPHandler, mod._DeadlineHTTPSHandler
-        )
-        monkeypatch.setattr(mod, "_OPENER", opener)
+        monkeypatch.setattr(mod, "_OPENER", mod._build_opener())
         backend = get_model(
             _ADAPTER, base_url="https://%s/v1" % entry, timeout=_TLS_LIMIT_S
         )

@@ -1783,6 +1783,11 @@ version rather than a bare commit:
   any file in it, and a dry run reported a path it had not judged. Any other
   `out`, and an index reached through a symlink, is now a tool error before the
   doer runs. An MCP client that passed another path must drop `out`.
+- **The `openai-compatible` adapter uses no proxy for an http endpoint.** With
+  `http_proxy` set and `no_proxy` not covering the loopback address,
+  `models/openai_compatible.py` sent the whole request, `Authorization` header
+  included, to the proxy in clear text. An http request now goes straight to
+  its loopback address. An https request still uses `https_proxy`, tunnelled.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

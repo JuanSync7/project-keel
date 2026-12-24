@@ -10,7 +10,7 @@ tags: []
 summary: Model backends the app/agents run on — adapters + registry behind one contract.
 id: models-readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -92,6 +92,10 @@ writes:
   clear text. A name is refused, `localhost` included, since it resolves
   through DNS or a hosts file: write `http://127.0.0.1:8080/v1` for a local
   server. Any other host needs https.
+- **A proxy sees no credential.** An http request goes straight to its
+  loopback address: the adapter uses no proxy for it, whatever `http_proxy`
+  says. An https request uses the environment's `https_proxy`
+  through a CONNECT tunnel, so the proxy sees the host and port only.
 
 Defence in depth, not a sandbox: whoever can edit config/project.json can
 list any host, and the check trusts DNS. The decision and its limits are
