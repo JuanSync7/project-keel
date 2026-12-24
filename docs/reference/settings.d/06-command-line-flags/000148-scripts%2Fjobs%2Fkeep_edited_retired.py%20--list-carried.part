@@ -1,0 +1,1 @@
+| `scripts/jobs/keep_edited_retired.py --list-carried` | switch | — | `true` when given | `scripts/jobs/keep_edited_retired.py` | With `--carry`, writes nothing: names on stderr each file a carry moved to its new name, and whether it holds a conflict. | the carry itself: `--carry` without it | always |

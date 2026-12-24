@@ -2,7 +2,7 @@
 title: Integration — `copier update` carries template improvements downstream
 kind: tests
 layer: n/a
-summary: The upgrade channel ADR-K-0004 chose copier for, exercised end to end against the REAL template — clone keel into a scratch dir, generate a project, commit it, evolve the clone, then `copier update`. Proves new template files arrive, a re-answered `ci_pipeline` retires the keel adapter it declines and delivers the one it chooses, a repeated answer changes nothing, and a CI file the project wrote without keel's marker survives a declining answer byte-identical, and when no answer ever chose it the update names it nowhere, a declined adapter (github or gitlab) is removed when unedited and kept with one stderr line naming `git rm` when edited, and a ci.yml from before the marker line is kept when edited, its line saying it predates the marker, and silently removed when not, while a no-op update leaves the tree clean under every `ci_pipeline` answer; a file the project wrote at a path a retirement migration names (a pages workflow under `frontend_stack: none`, a file under `src/frontend`, its own hardening plan or copier test) survives an update with the same answer byte for byte; template edits land, the project's own edits survive, the `.gitignore` divergence twin holds, `_commit` advances and `_src_path` stays resolvable. A project generated while every rules file was AGENT.md behind a CLAUDE.md link keeps its edits to the root and a nested AGENT.md in the AGENTS.md beside it, has each carried file named on stderr, ends with regular one-line CLAUDE.md files and passes its own structure gate. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip.
+summary: The upgrade channel ADR-K-0004 chose copier for, exercised end to end against the REAL template — clone keel into a scratch dir, generate a project, commit it, evolve the clone, then `copier update`. Proves new template files arrive, a re-answered `ci_pipeline` retires the keel adapter it declines and delivers the one it chooses, a repeated answer changes nothing, and a CI file the project wrote without keel's marker survives a declining answer byte-identical, and when no answer ever chose it the update names it nowhere, a declined adapter (github or gitlab) is removed when unedited and kept with one stderr line naming `git rm` when edited, and a ci.yml from before the marker line is kept when edited, its line saying it predates the marker, and silently removed when not, while a no-op update leaves the tree clean under every `ci_pipeline` answer; a file the project wrote at a path a retirement migration names (a pages workflow under `frontend_stack: none`, a file under `src/frontend`, its own hardening plan or copier test) survives an update with the same answer byte for byte; template edits land, the project's own edits survive, the `.gitignore` divergence twin holds, `_commit` advances and `_src_path` stays resolvable. A project generated while every rules file was AGENT.md behind a CLAUDE.md link keeps its edits to the root and a nested AGENT.md in the AGENTS.md beside it, merged with what the newer template changed there, gets an ordinary conflict where both changed a line, has each carried file named on stderr, again at the end of the update, ends with regular one-line CLAUDE.md files and passes its own structure gate. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip.
 """
 
 import datetime
@@ -1236,6 +1236,19 @@ def test_a_real_update_resolves_a_stamp_only_conflict_and_keeps_a_content_one(
 
 _RULES_EDIT = "\nA rule this project wrote into its own agent-rules file.\n"
 _NESTED_RULES = "docs/AGENT.md"
+# What the newer template changed in the renamed files: a line far from the
+# project's edit, and, in one more file, the line the project changed too.
+_RULES_ADDED = "\nA rule the newer template added.\n"
+_CLASHING_RULES = "ops/AGENT.md"
+_CLASH = "\n%s line at the end, where both sides wrote one.\n"
+
+
+def _after_the_heading(text, added):
+    """*text* with *added* under its first `# ` heading."""
+    head, sep, rest = text.partition("\n# ")
+    title, newline, body = rest.partition("\n")
+    assert sep and newline, text[:200]
+    return head + sep + title + newline + added + body
 
 
 @pytest.fixture(scope="module")
@@ -1287,6 +1300,8 @@ def renamed_rules(tmp_path_factory):
             for name in ("AGENT.md", _NESTED_RULES):
                 old = project / name
                 old.write_text(old.read_text() + _RULES_EDIT)
+            old = project / _CLASHING_RULES
+            old.write_text(old.read_text() + _CLASH % "The project's")
             _git("add", "-A", cwd=project)
             _git("commit", "--quiet", "-m", "my rules", cwd=project)
 
@@ -1296,6 +1311,12 @@ def renamed_rules(tmp_path_factory):
             claude = name[: -len("AGENTS.md")] + "CLAUDE.md"
             _git("rm", "-q", "-f", old_name, claude, cwd=template)
             _git("checkout", new_head, "--", name, claude, cwd=template)
+        for old_name in ("AGENT.md", _NESTED_RULES):
+            new = template / old_name.replace("AGENT.md", "AGENTS.md")
+            new.write_text(_after_the_heading(new.read_text(), _RULES_ADDED))
+        new = template / _CLASHING_RULES.replace("AGENT.md", "AGENTS.md")
+        new.write_text(new.read_text() + _CLASH % "The template's")
+        _git("add", "-A", cwd=template)
         _git("commit", "--quiet", "-m", "the new rules file name", cwd=template)
 
         with doc_stamps.pinned_day(update_epoch):
@@ -1307,19 +1328,49 @@ def renamed_rules(tmp_path_factory):
 
 def test_an_update_carries_an_edited_rules_file_to_its_new_name(renamed_rules):
     """The project's edit to the root and to a nested AGENT.md survives in the
-    AGENTS.md beside it, and no AGENT.md is left anywhere."""
+    AGENTS.md beside it with what the template changed there, stamp included,
+    and no conflict; no AGENT.md is left anywhere."""
     project, _stderr = renamed_rules
     assert list(project.rglob("AGENT.md")) == []
     for name in ("AGENTS.md", _NESTED_RULES.replace("AGENT.md", "AGENTS.md")):
-        assert _RULES_EDIT in (project / name).read_text()
+        text = (project / name).read_text()
+        assert text.endswith(_RULES_EDIT), name
+        assert _RULES_ADDED in text, name
+        assert not conflict_guard.has_conflict(text), name
+
+
+def test_a_line_the_project_and_the_template_both_changed_is_a_conflict_in_the_new_file(
+    renamed_rules,
+):
+    project, _stderr = renamed_rules
+    new = _CLASHING_RULES.replace("AGENT.md", "AGENTS.md")
+    text = (project / new).read_text()
+    assert conflict_guard.has_conflict(text), text[-400:]
+    ours, theirs = (_CLASH.strip() % who for who in ("The project's", "The template's"))
+    assert text.index(ours) < text.index("\n=======\n") < text.index(theirs)
+    assert _conflicted_files(project) == [new]
 
 
 def test_an_update_names_each_carried_rules_file_on_stderr(renamed_rules):
-    """An unedited AGENT.md is renamed without a word; an edited one is named."""
+    """An unedited AGENT.md is renamed without a word; an edited one is named,
+    and named again after the lines of every other migration."""
     _project, stderr = renamed_rules
-    assert stderr.count("carried ") == 2
-    assert "carried AGENT.md to AGENTS.md" in stderr
-    assert "carried %s" % _NESTED_RULES in stderr
+    lines = stderr.splitlines()
+    first = [ln for ln in lines if ln.startswith("carried ")]
+    last = [ln for ln in lines if ln.startswith("this update carried ")]
+    clash = "carried %s to %s" % (
+        _CLASHING_RULES,
+        _CLASHING_RULES.replace("AGENT.md", "AGENTS.md"),
+    )
+    for said in (first, last):
+        assert len(said) == 3, stderr
+        assert any("carried AGENT.md to AGENTS.md" in ln for ln in said)
+        assert any("carried %s" % _NESTED_RULES in ln for ln in said)
+        assert ["conflict in" in ln or "holds a conflict" in ln for ln in said] == [
+            clash in ln for ln in said
+        ], said
+    kept = [i for i, ln in enumerate(lines) if ln.startswith("kept ")]
+    assert lines.index(last[0]) > max(kept + [lines.index(first[-1])])
 
 
 def test_an_update_replaces_every_claude_md_link_with_the_one_line_import(
@@ -1336,8 +1387,23 @@ def test_an_update_replaces_every_claude_md_link_with_the_one_line_import(
 
 
 def test_an_updated_project_still_passes_its_own_structure_gate(renamed_rules):
+    """Its one error is the conflict, until a person resolves that."""
     project, _stderr = renamed_rules
+    new = project / _CLASHING_RULES.replace("AGENT.md", "AGENTS.md")
     rc, out = _structure_rc(project)
+    errors = [ln for ln in out.splitlines() if ln.startswith("ERROR ")]
+    assert rc == 1 and len(errors) == 1, out
+    assert "ops/AGENTS.md" in errors[0] and "merge-conflict marker" in errors[0]
+    conflicted = new.read_text()
+    marks = ("<" * 7, "=" * 7, ">" * 7)
+    kept = [
+        ln for ln in conflicted.splitlines(keepends=True) if not ln.startswith(marks)
+    ]
+    try:
+        new.write_text("".join(kept))
+        rc, out = _structure_rc(project)
+    finally:
+        new.write_text(conflicted)
     assert rc == 0, out
 
 
