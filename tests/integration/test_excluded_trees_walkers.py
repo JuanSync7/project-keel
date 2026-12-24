@@ -993,6 +993,11 @@ _INVENTORY = {
         "reader",
         "_consumer_modules lists the tests directory through source_tree.glob_outside_left_out (planted row _h_consumer_seeds); the raw site snapshots a tree the test built",
     ),
+    "tests/integration/test_setup_and_doctor.py": (
+        1,
+        "not-source",
+        "snapshots a temporary project before and after a second setup run",
+    ),
     "tests/integration/test_stamp_conflicts.py": (
         1,
         "not-source",
