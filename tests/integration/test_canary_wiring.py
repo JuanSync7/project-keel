@@ -2,7 +2,7 @@
 title: Integration — the canary's answer sets, launchers and one real render
 kind: tests
 layer: n/a
-summary: scripts/canary.py is held to the files around it. Each config/project.json `canary.answer_sets` set is an answer copier.yml accepts: every key is one of its questions, every value its type and within its choices (a multiselect a subset), and every copier.yml validator renders empty with the set over copier.yml's defaults; the canary's own copier.yml reader returns every asked question and no computed one; there are at least two sets with at least two distinct frontend stacks, and a set copier refuses (astro without the showcase) fails the same check. The canary is launched by its workflow (a schedule, a manual dispatch, full history for the tags, a `make canary` step), by a CONTRIBUTING.md Release step before the push, and by the farm through a `launcher.long_scripts` entry, never by `make verify`; the workflow's failure upload names only paths under `canary.scratch_root`, no step of it sets `KEEL_CANARY_SCRATCH`, and it warns when it finds no file, each shown failing on a planted copy; and copier.yml excludes the doer, the shared snapshot module and the workflow from generated projects. One set, `skeleton`, is then rendered and updated with the real copier and git and a make that always passes: two pass lines, the update path's answers record the snapshot's HEAD as `_commit`, and both projects are gone afterwards; without copier it skips, naming the extra. The guides are held to the canary: the step table of docs/guides/generate-and-upgrade.md names each step a line can report as failed and no other, found by failing each call into a project in turn until a run passes, its example lines have the fields a line has, and the symptom table of docs/guides/limits-and-troubleshooting.md quotes the words of every `report(...)` message scripts/canary.py holds. Excluded from generated projects with the doer.
+summary: scripts/canary.py is held to the files around it. Each config/project.json `canary.answer_sets` set is an answer copier.yml accepts: every key is one of its questions, every value its type and within its choices (a multiselect a subset), and every copier.yml validator renders empty with the set over copier.yml's defaults; the canary's own copier.yml reader returns every asked question and no computed one; there are at least two sets with at least two distinct frontend stacks, every yes/no question answered both ways, and a set copier refuses (astro without the showcase) fails the same check. The canary is launched by its workflow (a schedule, a manual dispatch, full history for the tags, a `make canary` step), by a CONTRIBUTING.md Release step before the push, and by the farm through a `launcher.long_scripts` entry, never by `make verify`; the workflow's failure upload names only paths under `canary.scratch_root`, no step of it sets `KEEL_CANARY_SCRATCH`, and it warns when it finds no file, each shown failing on a planted copy; and copier.yml excludes the doer, the shared snapshot module and the workflow from generated projects. One set, `skeleton`, is then rendered and updated with the real copier and git and a make that always passes: two pass lines, the update path's answers record the snapshot's HEAD as `_commit`, and both projects are gone afterwards; without copier it skips, naming the extra. The guides are held to the canary: the step table of docs/guides/generate-and-upgrade.md names each step a line can report as failed and no other, found by failing each call into a project in turn until a run passes, its example lines have the fields a line has, and the symptom table of docs/guides/limits-and-troubleshooting.md quotes the words of every `report(...)` message scripts/canary.py holds. Excluded from generated projects with the doer.
 """
 
 import ast
@@ -110,6 +110,16 @@ def test_each_canary_answer_set_is_a_valid_copier_answer():
     default_stack = questions["frontend_stack"]["default"]
     stacks = {answers.get("frontend_stack", default_stack) for answers in sets.values()}
     assert len(stacks) >= 2, "every canary set renders the frontend stack %s" % stacks
+    # A yes/no answer no set turns the other way is a project nothing renders:
+    # `shell: no` was one, and its own suite was red (issue #73).
+    one_sided = {
+        key
+        for key, spec in questions.items()
+        if key in asked
+        and spec.get("type") == "bool"
+        and len({answers.get(key, spec["default"]) for answers in sets.values()}) < 2
+    }
+    assert one_sided == set(), "no canary set flips: %s" % sorted(one_sided)
     # The check can fail: copier.yml's own validator refuses this pair.
     refused = answer_faults(
         "fixture", {"frontend_stack": "astro", "showcase": False}, questions, jinja2

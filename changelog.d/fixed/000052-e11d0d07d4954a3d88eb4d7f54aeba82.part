@@ -1,0 +1,4 @@
+- **The suite passes under a umask of 002**, the login default of several Linux
+  systems. Tests of the memory scratch root made their stand-in directory with
+  the session's umask, so it was open to the group and refused before the case
+  under test: 15 failures in an untouched project.

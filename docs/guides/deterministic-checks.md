@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -39,8 +39,8 @@ make verify       # preflight + check-all + secret-scan + lint + typecheck + tes
 Wire them once and forget:
 
 ```bash
-pip install -e ".[dev]" && pre-commit install   # install pre-commit checks and the commit-msg subject hook
-make secrets-install                           # build the pinned secret scanner, once per machine
+make setup         # the venv, both commit hooks and the pinned secret scanner; a second run changes nothing
+make doctor        # what this machine is missing, one line per item with its fix
 # CI already runs `make check-all` and `make secret-scan` (.github/workflows/ci.yml)
 ```
 
@@ -338,7 +338,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   regex, which Python cannot run), `-F`, a second selecting grep, a variable or
   wildcard include, a pattern variable it cannot expand — is a WARN that says
   *unverified*, never a pass. Silent without a `help` target.
-- **Q. Cross-references and changelog headings** — every relative Markdown link in prose
+- **Q. Cross-references, changelog headings and merge-conflict markers** — every relative Markdown link in prose
   (`[text](path)`, `![alt](path)`, a directory, a `#anchor`) names something
   that exists, and every `§N` citation names a numbered `## N.` heading. The
   citation grammar is closed on purpose: a bare `§N` **always** cites
@@ -382,6 +382,16 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   headings inside fenced code and HTML blocks.
   `scripts/assemble_fragments.py` reads the same release pattern for its
   newest-release replay check.
+  check_Q refuses a line that opens or closes a merge conflict, with its file
+  and line, in every text file a commit could carry: `copier update` exits 0
+  after it leaves one. The files are git's list of tracked and unignored
+  untracked files, so a hidden directory is read; before `git init` they are
+  the files the walks see. The markers are those of
+  `scripts/jobs/conflict_guard.py`: seven characters at the start of a line,
+  alone or before a space and a label. A separator line alone is a setext
+  underline and passes, and so do a marker inside or indented in a line, a
+  symlink and a file with a NUL in its first 8000 bytes. A test or a guide
+  that needs marker text builds it by repetition or indents it.
 - **R. Check catalogue parity** — this file's checks table and the triggers
   that run the checks agree on one membership: every catalogued script exists;
   a row at the `error`/`error*` tier is reachable from `make check-all` (a gate
@@ -1881,8 +1891,8 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 |---------|-------|
 | `commit-subject` | `python3 scripts/commit_subject.py --message-file`, with the message path appended by pre-commit at `commit-msg` |
 | `structure` | `python3 scripts/check_structure.py` |
-| `openapi` | `python3 api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent) |
-| `aad-schema` | `python3 scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent) |
+| `openapi` | `python3 scripts/project_python.py api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent, and how to build `.venv` where there is none) |
+| `aad-schema` | `python3 scripts/project_python.py scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent, and how to build `.venv` where there is none) |
 | `cdmon` | `python3 scripts/cdmon_sync.py --check` (a stated skip until cdmon and its config exist) |
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
@@ -1891,6 +1901,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 Enable once: `pip install -e ".[dev]" && pre-commit install` installs both hook types, then `make secrets-install` records the scanner.
 A checkout with hooks installed before the subject hook re-runs `pre-commit install` once.
 `default_stages: [pre-commit]` keeps the other hooks off the message stage.
+`openapi` and `aad-schema` import the project's own packages, so `scripts/project_python.py` starts them with the checkout's `.venv`, activated or not; every other `python3` hook runs on the host's interpreter with the standard library alone (`tests/integration/test_gate_scope.py`).
 The subject hook exempts a merge when `MERGE_HEAD` is beside the message file.
 It also exempts subjects starting `fixup! `, `squash! ` or `amend! ` so autosquash commits can reach rebase.
 The history gate still judges any autosquash commit that lands unsquashed.

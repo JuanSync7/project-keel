@@ -631,6 +631,14 @@ version rather than a bare commit:
 - A project whose `src/` code starts child processes declares `packaged_child_env.path` in `config/project.json` and runs `make child-env-copy`: keel writes and verifies a copy of the child-environment helper inside the product package, and check_X accepts the import name derived from that path; `make check-child-env-copy` is in `check-all`.
 - `config/project.json` `e2e.apps` declares an HTTP app beyond a transport's own (a second FastAPI app, an MCP server's HTTP mode) as a name, the directory its module is imported from (a link that leads outside the project is refused), its `module:attribute` (its module must be found under that directory: a name that clashes with an already imported module such as `json` is refused), a `factory` flag and a `kind`, the deriver that reads its routes (`fastapi-openapi` is the only one; any other word is refused). `tests/integration/test_e2e_coverage.py` derives its operations from the app's OpenAPI document under that name, as `<name> <METHOD> <path>`, and fails one that no `@pytest.mark.endpoint` scenario names or `e2e.exempt` excuses. A declared app is never skipped: a missing framework, a missing directory or a module that fails to import fails the gate naming the app, the cause and the fix. The key is optional and defaults to no apps, so a project that does not declare one changes nothing.
 - BREAKING for a package whose `__all__` lists a name that no plain top-level statement binds. `scripts/standard_checks.py` judges the `__all__` rule from the syntax tree on any repository root, with `--root DIR` and `--roots DIR...` and no `config/project.json` needed. It exits 13 when it finds nothing to judge and when a folder or `__init__.py` it cannot read is left unjudged, and 1 when a file fails. `check_C` calls the same function, so it no longer finds `__all__` by substring: a comment or a string that holds the word fails it, as do an `__all__` that is computed or not a list or tuple of string literals, and one that lists a name twice. A name passes when an import, def, class or assignment with a value stands directly in the module body and nothing can unbind it; a submodule file or folder beside the `__init__.py` passes too. A name that nothing in the module binds fails as "does not bind". These newly fail as "cannot be judged", each with its line, because the tree cannot show the name bound on every path (fix: bind the name by a plain top-level statement, or remove it from `__all__`): a name bound only inside an `if`, `try`, loop, `with` or `match`, including `if TYPE_CHECKING:` and `except ImportError: x = None`, or by a walrus or a function that says `global`; a name that is the target of a `del` or of `except ... as`; and any name not bound by a plain statement when the module holds a star import or a module-level `__getattr__`, which can only add a name, so a plainly bound name stays bound beside them. An arbitrary namespace edit can remove a name, so when the module holds one every listed name, plainly bound or not, cannot be judged, with the line of the edit and the fix of removing the dynamic namespace edit or keeping the `__init__.py` free of it: any reference to `exec`, `eval`, `globals`, `vars` or `locals` at any depth, in a def or class body too, and a store, delete or method call, a `setattr` or a `delattr` on `sys.modules` or a module taken from it. `__all__` itself is judged only when the name occurs exactly once in the module, at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function or lambda, a comprehension, a parameter or a local of that name, a `global` or `nonlocal` line, an import or def of it) cannot be judged, with its line and the fix of writing it once as one literal, so a local named `__all__` is not told from the module's.
+- **`make check` refuses a leftover merge-conflict marker.** `copier update`
+  exits 0 after it leaves conflicts, and the gate passed a tree that still held
+  them. check_Q now reads every text file a commit could carry, front matter,
+  source and hidden directories included, and names the file and line of a
+  marker, a half-resolved hunk's too. A setext underline, marker text inside or
+  indented in a line, and a binary file pass. The grammar is
+  `scripts/jobs/conflict_guard.py`'s, which gains `outer_marker_lines`.
+- `make setup` and `make doctor`, one command each for what the Quickstart listed as eight. `make doctor` prints one line per thing the machine needs, `ok`, `warning` or `problem` with its fix, through the existing checks. `make setup` creates `.venv`, installs the gate's packages, both commit hooks, the secret scanner and each frontend app's packages and browser, only where a check says one is missing, then runs the doctor. It never commits, never overwrites a `.venv` or another tool's hook, and a second run changes nothing. `make help` opens with the standard targets.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -1052,6 +1060,10 @@ version rather than a bare commit:
   supported Python version. Configuration copies and diagnostic rendering use
   the same limit for values built in code. Keep project JSON at or below this
   limit before updating.
+- BREAKING: the gRPC server listens on `transports.grpc.host`, `127.0.0.1` by
+  default, where `api/grpc/server.py` listened on every interface without TLS
+  and had no setting. A project whose gRPC clients are on other machines or in
+  other containers must set the key to `0.0.0.0` or `::`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1488,6 +1500,76 @@ version rather than a bare commit:
   counts it as failed rather than kept while continuing the prune worklist.
   The summary includes the failure and exit 2 names the command that finishes
   the update after the read problem is repaired.
+- **The `dev` extra brings jinja2, so a fresh project's gate is green.** The
+  README installs `.[dev]` only, and jinja2 came only with the `template` extra's
+  copier, so six tests of `scripts/jobs/keep_edited_retired.py` failed in a
+  project nobody had edited. `tests/integration/test_gate_scope.py` now fails
+  any package a code root imports that an install of `.[dev]` does not bring.
+  After an update, run `.venv/bin/pip install -e ".[dev]"` once more.
+- **A long prompt no longer reads as a missing Claude Code CLI.**
+  `models/claude_code_headless.py` passed the prompt as one argument, so one
+  over 128 KiB failed to start and was reported as `ModelUnavailable`, which
+  callers skip with exit 0, and a NUL byte raised `ValueError`. The prompt now
+  goes on stdin. Only a binary that is missing or not permitted is
+  `ModelUnavailable`; any other failure to start is a `RuntimeError`.
+- **No line from a client, and no tool result, ends an MCP server.**
+  `mcp/protocol.py` reads stdin as bytes: a line that is not UTF-8 is answered
+  -32700, where strict decoding ended the server, and so is a line past the new
+  `transports.mcp.max_request_bytes` (8 MiB), which had no bound. A result
+  holding a value JSON has no form for, such as a date, is returned as its
+  text in `structuredContent` too, and one that cannot be encoded at all is a
+  tool error. `ping` gets the empty result MCP requires. Code that passes
+  `serve_stdio` its own `stdin` must pass a binary stream.
+- **The shell gate's tests pass in a project that answered `shell: no`.**
+  `tests/unit/scripts/test_shell_gate.py` and one case of
+  `test_config_text_leaks.py` read `shell.enabled` from the project's own
+  config, so turning the gate off failed 46 tests; each now turns the gate on in
+  the config it plants. The canary's `skeleton` set answers `shell: false`, and
+  `tests/integration/test_canary_wiring.py` fails a yes/no question no set
+  answers both ways.
+- **An index enforcer run cut short no longer damages the corpus.**
+  `agents/index_enforcer/` rewrote `wiki/corpus.json` in place, so a kill or a
+  full disk left a cut-off file that the resume then failed on. It is written
+  through `scripts/atomic_write.py`, which joins the lowest layer of
+  `import_layers.order`; a project that edited that list adds the file there.
+- **The structure gate prints no DeprecationWarning on Python 3.12 and 3.13.**
+  `scripts/check_structure.py` and `scripts/jobs/build_corpus.py` touched
+  `ast.Str` and its `.s` alias, so a run buried its findings in warnings and one
+  test failed. `tests/integration/test_gate_scope.py` fails a code root that
+  names a node Python 3.8 folded into `ast.Constant`, and runs the gate on every
+  Python from 3.12 the host has.
+- **A commit no longer needs the venv activated.** The `aad-schema` and `openapi`
+  pre-commit hooks import pydantic and FastAPI and ran on the host's bare
+  `python3`, so every commit from a shell without the venv was refused. They now
+  start through `scripts/project_python.py`, as the Stop hook does. A checkout
+  with no `.venv` is refused with the command that builds one.
+  `tests/integration/test_gate_scope.py` fails a hook that needs the project's
+  packages and starts on the bare interpreter.
+- **`scripts/check_structure.py` takes about a fifth of the time it took.** Each
+  check parsed every Python file for itself, one document's anchors were computed
+  once per link to it, every walk asked git again for the directories to leave
+  out, and check_D resolved the scopes of any file with a `self._x`. One run now
+  derives each of these once and drops them when it ends, so a file changed
+  between two runs in one process is read again. The findings are the same, byte
+  for byte; a warning Python itself prints about a file it parses is printed once
+  instead of up to six times. The run holds every syntax tree at once, about
+  365 MB on a small generated project against 70 MB before.
+  `tests/unit/scripts/test_check_structure_once.py` holds it by counts, never by
+  a clock.
+- **Let the unit suite pass when it runs as root.** Three scanner-install
+  tests and one isolation-guard test took a permission away and expected a
+  refusal, which root never meets, so an agent in a container that runs as
+  root saw four failures in an untouched project. The guard's test now uses a
+  name no file system takes, for every user; the other three say why they are
+  skipped as root.
+- **The suite passes under a umask of 002**, the login default of several Linux
+  systems. Tests of the memory scratch root made their stand-in directory with
+  the session's umask, so it was open to the group and refused before the case
+  under test: 15 failures in an untouched project.
+- **The audit's environment test passes with copier 9.19**, which sets GIT_DIR
+  and GIT_WORK_TREE on some of its own git calls. The test plants a decoy in
+  every repository variable and fails on the decoy, where it failed on two of
+  the names whoever had set them.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -1778,6 +1860,16 @@ version rather than a bare commit:
   `finish_update.py`, `template_snapshot.py` and `project_python.py` render
   source values and underlying error text through the existing configuration
   redaction helper, hiding values that contain `@`.
+- **The MCP `rebuild_index` tool writes `wiki/INDEX.md` and nothing else.**
+  `mcp/action_server.py` held `out` to the checkout, so a client could replace
+  any file in it, and a dry run reported a path it had not judged. Any other
+  `out`, and an index reached through a symlink, is now a tool error before the
+  doer runs. An MCP client that passed another path must drop `out`.
+- **The `openai-compatible` adapter uses no proxy for an http endpoint.** With
+  `http_proxy` set and `no_proxy` not covering the loopback address,
+  `models/openai_compatible.py` sent the whole request, `Authorization` header
+  included, to the proxy in clear text. An http request now goes straight to
+  its loopback address. An https request still uses `https_proxy`, tunnelled.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -59,7 +59,11 @@ a task unless you pass `--trust`
 ([ADR-K-0010](../adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md)).
 copier accepts any git URL or local path in place of `gh:JuanSync7/project-keel`.
 
-With a frontend stack, run `make fe-install` and then `make fe-browsers` before
+Commit the project, then run `make setup`: it installs what this machine is
+missing, the steps under "Set up a machine by hand", and ends with
+`make doctor`. The rest of this section says what is red without it.
+
+With a frontend stack, `make fe-install` and then `make fe-browsers` come before
 the first `make verify`. The shared frontend guard requires each app's
 `node_modules/.package-lock.json`, the completion marker npm writes at
 the end of installation. A fresh project or interrupted install lacks
@@ -70,13 +74,44 @@ and `make fe-install`. The browser journey fails until
 `tests/integration/test_copier_generation.py` generates each stack and checks
 both behaviours.
 
-Commit the project, then run `make secrets-install`, before the first
+The first commit and then `make secrets-install` come before the first
 `make verify`. Its history scan judges commits, so before the first one
 `scripts/scan_secrets.py --history` exits 13 (`NOTHING_JUDGED`); with no
 recorded scanner it exits 11 (`BACKEND_ABSENT`) naming `make secrets-install`,
-never a skip. The README Quickstart runs both in that order, and
+never a skip. The README Quickstart commits and then runs `make setup`, and
 `tests/integration/test_copier_generation.py` checks the order under every
 frontend answer.
+
+## Set up a machine by hand
+
+`make setup` does the steps below and skips each one already done
+(`scripts/setup_machine.py`); run them yourself to see one fail alone, or on a
+host where `make setup` cannot reach a source. They come after the project's
+first commit, because the hooks, the history scan and the subject gate need one.
+
+```bash
+python3 -m venv .venv                 # an interpreter that meets requires-python, such as python3.11
+.venv/bin/pip install -e ".[dev]"     # the gate's tools and the REST transport's packages; make check-venv judges them
+.venv/bin/pre-commit install          # pre-commit checks (including secrets) and commit-msg subject policy
+make secrets-install                  # the pinned secret scanner, into your user cache
+make fe-install                       # with a frontend app: its packages
+make fe-browsers                      # with a frontend app: the browser its journey drives, into your user cache
+make doctor                           # what is still missing, one line per item
+```
+
+In a checkout of keel, the install step takes `.[dev,template]`, the extras
+config/project.json `venv.extras` names there. Each step is per machine: a `.venv` and the
+hooks name an interpreter by absolute path, `node_modules` and the scanner's
+record are git-ignored, and the browser and the scanner live in your user cache.
+So a clone needs all of them again, and a copied `.venv` that cannot run is
+rebuilt with `python3 -m venv --clear .venv`. `make setup` never does that for
+you: it stops and names the command.
+
+`make setup` starts pip, npm and the browser download under the allowlisted
+environment ([ADR-K-0012](../adr/keel/K-0012-child-process-environment-allowlist.md)),
+so a `PIP_INDEX_URL` or an `npm_config_*` variable does not reach them. Name a
+mirror in config/project.json `install_sources`, and keep its credential in
+`pip.conf` or `.npmrc`.
 
 ## What arrives and what never does
 

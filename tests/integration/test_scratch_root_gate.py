@@ -248,6 +248,8 @@ def test_a_session_given_no_variable_takes_the_memory_root_when_the_host_has_one
     shm = tmp_path / "shm"
     if host == "holds-memory":
         shm.mkdir()
+        # A umask of 002 would leave it open to the group, which is refused.
+        shm.chmod(0o755)
     disk = tmp_path / "own-disk-root"
     path = project / "config" / "project.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))

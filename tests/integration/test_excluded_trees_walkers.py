@@ -904,9 +904,9 @@ _INVENTORY = {
         "_documents uses cs.walk; _listing snapshots a temporary tree",
     ),
     "tests/integration/test_gate_scope.py": (
-        2,
+        4,
         "reader",
-        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); one raw site is cs.walk and one lists a temporary root",
+        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); three raw sites are cs.walk and one lists a temporary root",
     ),
     "tests/integration/test_idempotence.py": (
         6,
@@ -914,7 +914,7 @@ _INVENTORY = {
         "_modules_proved_here uses cs.walk; the rest list generated outputs",
     ),
     "tests/integration/test_index_enforcer_durability.py": (
-        2,
+        3,
         "not-source",
         "lists a temporary directory",
     ),
@@ -992,6 +992,11 @@ _INVENTORY = {
         1,
         "reader",
         "_consumer_modules lists the tests directory through source_tree.glob_outside_left_out (planted row _h_consumer_seeds); the raw site snapshots a tree the test built",
+    ),
+    "tests/integration/test_setup_and_doctor.py": (
+        1,
+        "not-source",
+        "snapshots a temporary project before and after a second setup run",
     ),
     "tests/integration/test_stamp_conflicts.py": (
         1,

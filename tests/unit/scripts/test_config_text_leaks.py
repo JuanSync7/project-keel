@@ -542,9 +542,17 @@ def test_gate_evidence_hides_an_evidence_dir_in_a_red_record_line(
 _SH = ("shell",)
 
 
+def _shell_on(path, kind):
+    """`_planted` with the shell gate on: a project that answered `shell: no`
+    has it off, and an off gate returns before it reads the planted text."""
+    manifest = _planted(_SH + path, kind)
+    _node(manifest, _SH)["enabled"] = True
+    return manifest
+
+
 @pytest.mark.parametrize("role", ["linter", "formatter", "test_runner"])
 def test_shell_gate_hides_a_tool_name_holding_an_at(monkeypatch, capsys, role):
-    manifest = _planted(_SH + (role,), "V")
+    manifest = _shell_on((role,), "V")
     _plant_reader(monkeypatch, manifest)
     shell_gate.main(["lint"], root=_ROOT)
     _hides(capsys.readouterr().err, "shell.%s is" % role)
@@ -553,12 +561,12 @@ def test_shell_gate_hides_a_tool_name_holding_an_at(monkeypatch, capsys, role):
 def test_shell_gate_hides_a_reason_and_an_excluded_path_holding_an_at(
     monkeypatch, capsys
 ):
-    manifest = _planted(_SH + ("no_scripts",), "V")
+    manifest = _shell_on(("no_scripts",), "V")
     _plant_reader(monkeypatch, manifest)
     monkeypatch.setattr(shell_gate, "classify", lambda _root, _cfg: ([], [], []))
     shell_gate.main(["lint"], root=_ROOT)
     _hides(capsys.readouterr().out, "shell.no_scripts says why")
-    manifest = _planted(_SH + ("excluded_paths",), "A")
+    manifest = _shell_on(("excluded_paths",), "A")
     _plant_reader(monkeypatch, manifest)
     _node(manifest, _SH + ("excluded_paths",))["vendor/run.sh"] = "vendored"
     monkeypatch.setattr(
@@ -804,13 +812,16 @@ def test_isolation_guard_hides_a_memory_root_holding_an_at_in_each_note(
     `@`, and still says why."""
     parent = tmp_path / ("p-" + _AT)
     parent.mkdir()
-    manifest = _planted(isolation_guard.MEMORY_KEY, "V", str(parent / "scratch"))
+    # Closed to other writers whatever the umask, or every case reads "open".
+    parent.chmod(0o755)
+    # A name no file system takes, not a mode-555 parent: root writes that
+    # whatever its mode, and an agent's container often runs as root.
+    leaf = "s" * 300 if case == "unmade" else "scratch"
+    manifest = _planted(isolation_guard.MEMORY_KEY, "V", str(parent / leaf))
     floor_key = isolation_guard.FLOOR_KEY
     _node(manifest, floor_key[:-1])[floor_key[-1]] = 10**12 if case == "floor" else 1
     if case == "open":
         parent.chmod(0o777)
-    elif case == "unmade":
-        parent.chmod(0o555)
     elif case == "unowned":
         mine = parent / ("scratch-%d" % os.getuid())
         mine.mkdir()

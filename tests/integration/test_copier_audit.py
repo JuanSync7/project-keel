@@ -787,6 +787,8 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     which needs a scanner record a fresh clone lacks, the entry for
     `make test-ship`, which repeats renderer tests already in `make test`,
     the entry for `make test-changed`, whose cached selection can repeat the suite,
+    the entries for `make doctor` and `make fe-installed`, which name what a
+    fresh clone has not installed,
     the `secrets` block the committed-secrets gate reads, the `evidence` block that
     `make verify`'s record reads (CONVENTIONS §15), the `e2e` block that
     tests/integration/test_e2e_coverage.py and tests/live_server.py read
@@ -808,7 +810,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     `shell` block scripts/shell_gate.py reads, the limits the config
     loader declares for a model call (`models.max_reply_bytes`,
     `models.timeout_seconds`), a runtime (`runtimes.max_steps`) and a server
-    (`transports.grpc`, `transports.serve`), the `accountability` block
+    (`transports.grpc`, `transports.mcp`, `transports.serve`), the `accountability` block
     whose default owner check_F reads, the `corpus` block whose
     served levels every corpus reader acts on, and the `test_quality` block
     whose roots and exemptions the test-quality gates read, and the
@@ -874,6 +876,8 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "layers.app",
         "make_targets.effect_proof_kept_dirs",
         "make_targets.effect_proof_skip.check-playbook-copies",
+        "make_targets.effect_proof_skip.doctor",
+        "make_targets.effect_proof_skip.fe-installed",
         "make_targets.effect_proof_skip.long-scripts",
         "make_targets.effect_proof_skip.preflight",
         "make_targets.effect_proof_skip.secret-scan",
@@ -911,6 +915,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "traceability",
         "transports.extras",
         "transports.grpc",
+        "transports.mcp",
         "transports.serve",
         "venv",
         "work_naming",
@@ -1014,7 +1019,9 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     `make_targets.effect_proof_skip` entry for its `make secret-scan`, the
     entry for `make test-ship`, which repeats renderer tests already in
     `make test`, the entry for `make test-changed`, whose cached selection can
-    repeat the suite, the `agents` block scripts/apply_refactor.py reads and the
+    repeat the suite, the entries for `make doctor` and `make fe-installed`,
+    which name what a fresh clone has not installed, the `agents` block
+    scripts/apply_refactor.py reads and the
     `rosters` block
     check_S reads since CMP-6.S6, the `expiring_tier` block the config loader
     declares since CMP-6.S4, and one more name in
@@ -1089,6 +1096,8 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "install_sources",
         "launcher",
         "make_targets.effect_proof_skip.check-playbook-copies",
+        "make_targets.effect_proof_skip.doctor",
+        "make_targets.effect_proof_skip.fe-installed",
         "make_targets.effect_proof_skip.long-scripts",
         "make_targets.effect_proof_skip.preflight",
         "make_targets.effect_proof_skip.secret-scan",
@@ -1125,6 +1134,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "traceability.ears_patterns",
         "transports.extras",
         "transports.grpc",
+        "transports.mcp",
         "transports.serve",
         "venv",
     }, manifest
@@ -1148,7 +1158,10 @@ def test_copiers_own_git_sees_no_config_injection_or_repository_variable(
     """The audit runs `copier update` as a child through build_child_env, so
     copier's git (and every other git the audit starts) inherits neither a
     parent's `git -c` configuration nor its repository. A shim first on PATH
-    logs the NAMES each git call sees, never a value, then runs the real git."""
+    logs the NAMES each git call sees, never a value, then runs the real git.
+    Copier points some of its own calls at a repository of its choosing
+    (GIT_DIR and GIT_WORK_TREE, from 9.19), so a repository variable is a leak
+    when it holds the value planted here and not by its name alone."""
     import child_env
 
     project, _env = pre_c2_2
@@ -1157,23 +1170,23 @@ def test_copiers_own_git_sees_no_config_injection_or_repository_variable(
     shim_dir.mkdir()
     log = tmp_path / "git-env-names.log"
     shim = shim_dir / "git"
+    decoy = str(tmp_path / "decoy")
     shim.write_text(
         "#!/bin/sh\n"
         "echo '--call' >> '%s'\n"
-        "awk 'BEGIN { for (k in ENVIRON) print k }' >> '%s'\n"
-        "exec '%s' \"$@\"\n" % (log, log, _REAL_GIT),
+        "awk 'BEGIN { for (k in ENVIRON) print k"
+        ' (index(ENVIRON[k], "%s") ? "=planted" : "") }\' >> \'%s\'\n'
+        "exec '%s' \"$@\"\n" % (log, decoy, log, _REAL_GIT),
         encoding="utf-8",
     )
     shim.chmod(0o755)
-    planted = {
-        "GIT_DIR": str(tmp_path / "decoy.git"),
-        "GIT_INDEX_FILE": str(tmp_path / "decoy.index"),
-    }
+    planted = {name: "%s.%s" % (decoy, name) for name in policy.repo_context}
+    assert {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} <= set(planted), planted
     for name in policy.config_injection:
-        planted[name] = "1" if name.endswith("COUNT") else str(tmp_path / "decoy")
+        planted[name] = "1" if name.endswith("COUNT") else decoy
     for prefix in policy.config_injection_prefixes:
         planted[prefix + "0"] = "core.synthetic"
-    held = set(policy.config_injection) | set(policy.repo_context)
+    held = set(policy.config_injection)
     for name, value in planted.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("PATH", str(shim_dir) + os.pathsep + os.environ["PATH"])
@@ -1188,7 +1201,8 @@ def test_copiers_own_git_sees_no_config_injection_or_repository_variable(
         {
             n
             for n in lines
-            if n in held
+            if n.endswith("=planted")
+            or n in held
             or any(n.startswith(p) for p in policy.config_injection_prefixes)
         }
     )

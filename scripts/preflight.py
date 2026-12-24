@@ -3,7 +3,7 @@
 title: Preflight local gate installs
 kind: script
 layer: n/a
-summary: Checks the selected Python environment, recorded scanner, applicable shell tools and each frontend journey's browser without running gates or installing anything; shared guards own their diagnostics, and any refused install exits 2. Successful checks are silent.
+summary: Checks the selected Python environment, recorded scanner, applicable shell tools and each frontend journey's browser without running gates or installing anything; shared guards own their diagnostics, and any refused install exits 2. Successful checks are silent. With `--browsers` as its first argument it judges only the named apps' journey browsers, the verdict scripts/doctor.py asks for per app.
 effect: read-only
 """
 
@@ -29,6 +29,8 @@ from exit_codes import ExitCode, finish, report  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 _BROWSER = ("layers", "frontend", "journey", "browser_executable")
+# scripts/doctor.py asks for one app's browser verdict apart from the rest.
+_BROWSERS_ONLY = "--browsers"
 _PROBE_TIMEOUT = ("layers", "frontend", "browser_probe", "timeout_seconds")
 _PROBE_STDERR = ("layers", "frontend", "browser_probe", "stderr_max_chars")
 # Node prints loader frames before the cause; prefer Error classes or error: lines.
@@ -169,12 +171,16 @@ def main(argv=None, root=None):
     args = sys.argv[1:] if argv is None else argv
     if args == ["--help"]:
         sys.stdout.write(
-            "Check local verify installs without running gates; arguments are frontend app directories.\n"
+            "Check local verify installs without running gates; arguments are frontend app directories. "
+            "With %s before them, only their journey browsers are checked.\n"
+            % _BROWSERS_ONLY
         )
         return ExitCode.OK
     root = ROOT if root is None else root
     try:
         loaded = config_loader.read(root)
+        if args[:1] == [_BROWSERS_ONLY]:
+            return _browsers(root, args[1:], loaded)
         # Imports needing the project floor happen only after the 3.6-safe guard.
         with contextlib.redirect_stdout(io.StringIO()):
             if check_python_version.main() != ExitCode.OK:

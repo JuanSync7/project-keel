@@ -1,0 +1,4 @@
+- **The audit's environment test passes with copier 9.19**, which sets GIT_DIR
+  and GIT_WORK_TREE on some of its own git calls. The test plants a decoy in
+  every repository variable and fails on the decoy, where it failed on two of
+  the names whoever had set them.
