@@ -1562,6 +1562,10 @@ version rather than a bare commit:
   root saw four failures in an untouched project. The guard's test now uses a
   name no file system takes, for every user; the other three say why they are
   skipped as root.
+- **The suite passes under a umask of 002**, the login default of several Linux
+  systems. Tests of the memory scratch root made their stand-in directory with
+  the session's umask, so it was open to the group and refused before the case
+  under test: 16 failures in an untouched project.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

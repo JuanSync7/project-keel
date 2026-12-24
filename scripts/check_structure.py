@@ -5790,7 +5790,8 @@ def _conflict_marker_findings():
     a hunk in a hidden or excluded directory as readily as in any other. A link
     is skipped, its target being judged under its own name, and so is a file
     with a NUL near its start, which is git's own rule for a binary one. A
-    config file the loader refused over its hunk is already one finding."""
+    config file the loader refused over its hunk is already one finding, and so
+    is a file an earlier check reported unreadable."""
     found = []
     named = {path for path, (conflict, _) in _CONFIG_REFUSALS.items() if conflict}
     for path in _committable_files() or ():
@@ -5803,6 +5804,9 @@ def _conflict_marker_findings():
             with open(full, "rb") as fh:
                 raw = fh.read()
         except OSError as exc:
+            if full in _READ_REPORTED:
+                continue
+            _READ_REPORTED.add(full)
             found.append(
                 "%s: cannot be read for merge-conflict markers (%s) -- restore "
                 "read access" % (config_loader.shown(path, bare=True), exc.strerror)

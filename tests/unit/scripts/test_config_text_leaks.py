@@ -812,6 +812,8 @@ def test_isolation_guard_hides_a_memory_root_holding_an_at_in_each_note(
     `@`, and still says why."""
     parent = tmp_path / ("p-" + _AT)
     parent.mkdir()
+    # Closed to other writers whatever the umask, or every case reads "open".
+    parent.chmod(0o755)
     # A name no file system takes, not a mode-555 parent: root writes that
     # whatever its mode, and an agent's container often runs as root.
     leaf = "s" * 300 if case == "unmade" else "scratch"
