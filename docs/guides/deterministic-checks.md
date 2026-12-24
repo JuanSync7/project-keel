@@ -2082,6 +2082,12 @@ key, `rules`, `when`, `needs`, `allow_failure`, `variables` and `script` among
 them, is compared. A variable compares as GitLab reads it: a number is its
 string, so `GIT_DEPTH: 0` equals `"0"`.
 
+Both adapters bound the job, so a hung step ends it: `timeout-minutes: 180` in
+`ci.yml` and `timeout: 3h` in `.gitlab-ci.yml`. Keel's own suite takes about
+90 minutes there and a generated project's about 15. The number is the
+project's to change; the gate fails a `ci.yml` whose job has none, or one that
+is not a whole number above zero.
+
 The first line of each adapter keel writes is its marker,
 `ci_pipeline.marker` filled with the adapter's name (`# keel-adapter: github`,
 `# keel-adapter: gitlab`). The gate fails an adapter keel ships without it.

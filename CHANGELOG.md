@@ -1089,6 +1089,13 @@ version rather than a bare commit:
   output so freshness restamping and byte checks converge. See
   [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
   [documentation style](docs/guides/doc-style.md).
+- Every CI job keel ships ends when a step hangs. `.github/workflows/ci.yml`
+  sets `timeout-minutes: 180` and `.gitlab-ci.yml` `timeout: 3h`, the Pages
+  workflow 30 minutes to build and 15 to deploy, the scheduled review 30.
+  They ran to the service's own limit, six hours on GitHub. A project whose
+  suite needs longer sets its own number:
+  `tests/integration/test_ci_pipeline_gate.py` fails a `ci.yml` job with none,
+  never one with another.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

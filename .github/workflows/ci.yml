@@ -19,6 +19,10 @@ jobs:
     # A named image, not ubuntu-latest: the machine the gate runs on changes
     # only when this line is edited.
     runs-on: ubuntu-24.04
+    # Ends a hung step before GitHub's own six hours. It is twice the longest
+    # suite keel has measured here (its own, about 90 minutes) and holds a
+    # generated project's (about 15) with room to grow; set your own number.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
         # Full history + tags: copier resolves a template by git ref, and the

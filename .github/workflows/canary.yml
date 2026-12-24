@@ -19,6 +19,9 @@ concurrency:
 jobs:
   canary:
     runs-on: ubuntu-24.04
+    # The most a GitHub-hosted runner gives one job, stated: a step inside the
+    # canary ends sooner, at config/project.json canary.step_timeout_minutes.
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7
         # Full history + tags: the update path renders from the previous release
