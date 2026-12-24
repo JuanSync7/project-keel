@@ -72,6 +72,28 @@ DELIBERATELY_OPTIONAL = {
     "langgraph": "opt-in runtime engine; the default inprocess runtime is stdlib-only",
 }
 
+#: Imports of a package `.[dev]` does not bring, each a (file, module) whose
+#: import runs only for a test that already routed that package's surface
+#: through `importorskip`, with the reason. test_gate_scope.py fails any other
+#: import `.[dev]` does not cover, and an entry whose file no longer imports it.
+ROUTED_BY_CALLER = {
+    ("tests/doc_stamps.py", "plumbum"): (
+        "`pinned_day` pins copier's own environment, so only a test that "
+        "routed copier through extra='template' calls it"
+    ),
+}
+
+#: Modules of the template itself, by name, that `copier.yml` leaves out of a
+#: project (some for one answer only) while a file it ships imports them behind
+#: a test that skips, or an `is_file` check. There the name looks like a package
+#: `.[dev]` forgot. test_gate_scope.py fails an entry whose file is gone.
+TEMPLATE_ONLY_MODULES = {
+    "export_showcase_static": "scripts/jobs/export_showcase_static.py",
+    "test_copier_generator_contract": "tests/integration/test_copier_generator_contract.py",
+    "test_copier_ship_set": "tests/integration/test_copier_ship_set.py",
+    "test_copier_shipping": "tests/integration/test_copier_shipping.py",
+}
+
 
 def served_extras(loaded=None):
     """The surfaces the enabled transports owe: config/project.json

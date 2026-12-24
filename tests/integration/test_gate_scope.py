@@ -2,7 +2,7 @@
 title: Integration — the gate's scope is the whole corpus, not a hand-written subset
 kind: tests
 layer: n/a
-summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. Imports nothing optional: this pin must never itself skip.
+summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. (9) Every third-party package a code root imports is one an install of `.[dev]` brings, itself or through what it requires, unless tests/optional_deps.py declares it optional or routed by its caller; keel's own runs also install `template`, so they cannot see the gap by failing. Imports nothing optional: this pin must never itself skip.
 """
 
 import ast
@@ -13,9 +13,11 @@ import shlex
 import shutil
 import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
 import ci_adapters
 import makefile_copy
@@ -25,6 +27,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import check_venv  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 
@@ -1675,6 +1678,166 @@ def test_the_silent_skip_scan_actually_reaches_the_suite():
         )
     ]
     assert guarded, "no module guards an optional import — has the pattern moved?"
+
+
+# The README tells a generated project to install `.[dev]` and nothing else,
+# while keel's own CI installs `.[dev,template]`. A package only copier brings is
+# therefore present in every run keel makes and absent from the project it ships:
+# jinja2 was, and six shipped tests were red in a project nobody had edited.
+
+
+def _normal(name):
+    """A distribution or module name in the one spelling the two share."""
+    return re.sub(r"[-_.]+", "_", name).lower()
+
+
+def _third_party_imports(root):
+    """`{(file, top-level module)}` for every import, at any depth, of a module
+    that is neither stdlib nor the project's own, under the code roots. A
+    transport's directory is left out: its packages belong to the extra
+    `transports.extras` names, which tests/unit/scripts/test_check_venv.py holds."""
+    key = ("transports", "available")
+    available = config_loader.resolve(
+        config_loader.read(str(root)),
+        config_loader.rows(key),
+        config_loader.CONFIG_FILE,
+    )[key]
+    left_out = tuple("%s/" % path for path in available.values())
+    files, own = [], set()
+    for dirpath, dirnames, filenames in cs.walk(str(root)):
+        own.update(dirnames)
+        for name in filenames:
+            if not name.endswith(".py"):
+                continue
+            own.add(name[: -len(".py")])
+            rel = Path(dirpath, name).relative_to(root).as_posix()
+            if rel.split("/")[0] in cs.CODE_ROOTS and not rel.startswith(left_out):
+                files.append(rel)
+    found = set()
+    for rel in files:
+        for node in ast.walk(source_tree.parse(root, rel)):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [node.module]
+            else:
+                continue
+            heads = {name.split(".")[0] for name in names}
+            found |= {(rel, h) for h in heads - own - sys.stdlib_module_names}
+    return found
+
+
+def _brought_by(project, extras, requires_of, modules_of):
+    """The normalised module names an install of *extras* brings: every
+    requirement of the core dependencies and *extras* whatever its marker, all
+    those require in turn on this interpreter, and the modules each provides."""
+    me = _normal(project["name"])
+    declared = check_venv.declared_extras(project)
+    specs = list(project["dependencies"])
+    for extra in check_venv.reachable(project, extras):
+        specs += declared[extra]
+    todo = [Requirement(spec) for spec in specs]
+    # A distribution can be asked for with extras in one place and without in
+    # another, so each (name, extras) is followed once.
+    seen = set()
+    while todo:
+        req = todo.pop()
+        key = (_normal(req.name), frozenset(req.extras))
+        if key[0] == me or key in seen:
+            continue
+        seen.add(key)
+        todo.extend(
+            sub
+            for sub in map(Requirement, requires_of(req.name))
+            if sub.marker is None
+            or any(sub.marker.evaluate({"extra": e}) for e in ("", *req.extras))
+        )
+    names = {name for name, _extras in seen}
+    return names | {
+        _normal(module)
+        for module, owners in modules_of.items()
+        if names & {_normal(owner) for owner in owners}
+    }
+
+
+def _installed_requires(name):
+    """The requirement strings distribution *name* declares, [] when absent."""
+    try:
+        return metadata.requires(name) or []
+    except metadata.PackageNotFoundError:  # noqa: DROP001 -- a requirement whose marker excludes this interpreter is not installed
+        return []
+
+
+def test_an_install_brings_what_its_requirements_require_and_nothing_else():
+    """`template` is declared but not asked for, so what only it brings is not
+    counted, installed or not; an extra asked of a requirement is."""
+    project = {
+        "name": "demo-proj",
+        "dependencies": [],
+        "optional-dependencies": {
+            "dev": ["runner", "server[fast]", "old-toml; python_version < '3'"]
+            + ["demo-proj[web]"],
+            "web": ["Web.Kit"],
+            "template": ["generator"],
+        },
+    }
+    requires = {
+        "runner": ["yaml-lib", "never; python_version < '3'"],
+        "server": ["speedup; extra == 'fast'", "extra-only; extra == 'slow'"],
+        "generator": ["templating"],
+    }
+    modules = {"yaml": ["Yaml_Lib"], "templating": ["templating"]}
+    brought = _brought_by(
+        project, ["dev"], lambda name: requires.get(name, []), modules
+    )
+    assert brought == {"runner", "yaml_lib", "yaml", "server", "speedup"} | {
+        "old_toml",
+        "web_kit",
+    }
+
+
+def test_dev_brings_every_package_the_code_roots_import():
+    """`pip install -e ".[dev]"` is all the README asks for, so a package any
+    script, agent or test imports is one it brings, is declared optional, is a
+    module of the template a project may not hold, or is reached only by a caller
+    that skips without it."""
+    imports = _third_party_imports(_ROOT)
+    assert ("tests/integration/test_gate_scope.py", "pytest") in imports, (
+        "the import scan missed this module's own import"
+    )
+    brought = _brought_by(
+        check_venv.read_project(str(_ROOT)),
+        sorted({"dev"} | optional_deps.served_extras()),
+        _installed_requires,
+        metadata.packages_distributions(),
+    )
+    unowed = {
+        (rel, module)
+        for rel, module in imports
+        if _normal(module) not in brought
+        and module not in optional_deps.DELIBERATELY_OPTIONAL
+        and module not in optional_deps.TEMPLATE_ONLY_MODULES
+    }
+    routed = set(optional_deps.ROUTED_BY_CALLER)
+    assert not unowed - routed, (
+        "a project installed with `.[dev]` cannot import these: %s. Name the "
+        "package in the `dev` extra of pyproject.toml and pyproject.toml.jinja, "
+        "with the reason, or route the import through optional_deps"
+        % sorted(unowed - routed)
+    )
+    # A generated project holds no template-only file, so there an entry for
+    # one is not stale.
+    template = (_ROOT / "copier.yml").is_file()
+    stale = {
+        entry for entry in routed - unowed if template or (_ROOT / entry[0]).is_file()
+    }
+    assert not stale, "optional_deps.ROUTED_BY_CALLER excuses nothing: %s" % stale
+    gone = {
+        path
+        for path in optional_deps.TEMPLATE_ONLY_MODULES.values()
+        if template and not (_ROOT / path).is_file()
+    }
+    assert not gone, "optional_deps.TEMPLATE_ONLY_MODULES names no file: %s" % gone
 
 
 def test_every_required_surface_is_installed_by_a_ci_step():

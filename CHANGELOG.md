@@ -1488,6 +1488,12 @@ version rather than a bare commit:
   counts it as failed rather than kept while continuing the prune worklist.
   The summary includes the failure and exit 2 names the command that finishes
   the update after the read problem is repaired.
+- **The `dev` extra brings jinja2, so a fresh project's gate is green.** The
+  README installs `.[dev]` only, and jinja2 came only with the `template` extra's
+  copier, so six tests of `scripts/jobs/keep_edited_retired.py` failed in a
+  project nobody had edited. `tests/integration/test_gate_scope.py` now fails
+  any package a code root imports that an install of `.[dev]` does not bring.
+  After an update, run `.venv/bin/pip install -e ".[dev]"` once more.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
