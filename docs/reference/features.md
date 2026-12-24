@@ -9,7 +9,7 @@ owner: TBD
 summary: Every feature keel ships, with what it does and why, how to run it, the settings it reads, where it stops and what it is not for, the guide that explains it, and which projects receive it. The rows of the shapes the tree declares are derived-equal to the tree by tests/integration/test_reference_drift.py.
 id: docs-reference-features
 created: 2026-10-09
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -275,7 +275,7 @@ A provider is a thin adapter behind a registry, so no doer names a vendor.
 
 | Feature | What it does and why | How to run | Settings | Limits / not for | Deep doc | Ships |
 |---------|----------------------|------------|----------|------------------|----------|-------|
-| `model:claude-code-headless` | Runs a prompt through a coding-agent CLI in headless mode, text-only (no tool, settings file, hook or MCP server) and in an empty directory, with the allowlisted environment. | `get_model("claude-code-headless")` | [`models.default`](settings.md#configprojectjson), [`models.credential_env.<adapter>`](settings.md#configprojectjson) | Needs the CLI installed; a missing binary is `ModelUnavailable`. | [agent-runtimes.md](../guides/agent-runtimes.md) | always |
+| `model:claude-code-headless` | Runs a prompt through a coding-agent CLI in headless mode, text-only (no tool, settings file, hook or MCP server) and in an empty directory, with the allowlisted environment. | `get_model("claude-code-headless")` | [`models.default`](settings.md#configprojectjson), [`models.credential_env.<adapter>`](settings.md#configprojectjson) | Needs the CLI installed; a missing binary, or one this user may not run, is `ModelUnavailable`; any other failure to start is a `RuntimeError`. | [agent-runtimes.md](../guides/agent-runtimes.md) | always |
 | `model:fake` | A deterministic, offline model for tests and disconnected development. | `get_model("fake")` | [`models.available`](settings.md#configprojectjson) | Not a real model: its answers are canned. | [agent-runtimes.md](../guides/agent-runtimes.md) | always |
 | `model:openai-compatible` | Talks to any endpoint that speaks the chat-completions API. | `get_model("openai-compatible")` | [`models.available`](settings.md#configprojectjson), [`models.credential_env.<adapter>`](settings.md#configprojectjson), [`models.allowed_hosts.<adapter>`](settings.md#configprojectjson) | Needs a reachable endpoint, its key in the environment and its host listed in `models.allowed_hosts.openai-compatible`, which ships empty, so every host is refused until listed. Refuses a redirect rather than follow it. Defence in depth, not a sandbox. | [agent-runtimes.md](../guides/agent-runtimes.md) | always |
 | `runtime:inprocess` | The default, dependency-free Plan executor, with dry-run, durability, human-in-the-loop, fan-out and streaming. | `get_runtime("inprocess")` | [`runtimes.default`](settings.md#configprojectjson) | One process: a checkpoint survives a restart, not a lost host. | [agent-runtimes.md](../guides/agent-runtimes.md) | always |

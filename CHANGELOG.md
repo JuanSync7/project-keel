@@ -1488,6 +1488,12 @@ version rather than a bare commit:
   counts it as failed rather than kept while continuing the prune worklist.
   The summary includes the failure and exit 2 names the command that finishes
   the update after the read problem is repaired.
+- **A long prompt no longer reads as a missing Claude Code CLI.**
+  `models/claude_code_headless.py` passed the prompt as one argument, so one
+  over 128 KiB failed to start and was reported as `ModelUnavailable`, which
+  callers skip with exit 0, and a NUL byte raised `ValueError`. The prompt now
+  goes on stdin. Only a binary that is missing or not permitted is
+  `ModelUnavailable`; any other failure to start is a `RuntimeError`.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
