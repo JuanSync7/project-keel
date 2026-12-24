@@ -1,6 +1,6 @@
 // title: Showcase API client
 // layer: frontend
-// summary: Typed fetch client for the project_keel backend; the FE↔BE contract.
+// summary: Typed fetch client for the showcase backend; the FE↔BE contract.
 //
 // Types mirror the JSON the FastAPI showcase router returns
 // (api/rest_fastapi/showcase_api.py → backend.showcase value objects). Keeping

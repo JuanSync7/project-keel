@@ -10,7 +10,7 @@ tags: [showcase, demo, frontend, astro, fastapi, wiki, guide]
 summary: How the docs/wiki frontend presents the template as a product and stays in sync with the backend.
 id: docs-guides-showcase-site
 created: 2026-06-19
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -18,7 +18,7 @@ canonical: true
 # The showcase site (product demo)
 
 The repository ships a small **product demo**: a minimalist, modern
-documentation/wiki site that presents project_keel as a product —
+documentation/wiki site that presents this project as a product —
 its features, its deterministic checks, and a browsable index of every
 doc, module, config, and script in the repo. It is deliberately built the
 way the template tells you to build things: **a thin frontend over a thin

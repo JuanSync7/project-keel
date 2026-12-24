@@ -1831,6 +1831,12 @@ version rather than a bare commit:
 - **The README names the Node version by `toolchain.node_major`** in
   `config/project.json`. It named `.github/workflows/ci.yml`, which a project
   that answers `ci_pipeline=gitlab` does not have.
+- **The Astro site shows the project's own name.** Its header, page titles,
+  description and footer said `project_keel` in every generated project. They read
+  `name` from `config/project.json` at build time, through
+  `src/frontend/astro/src/lib/identity.ts`; a missing or empty name fails the
+  build. An update brings this in; where you renamed the site by hand in
+  `Layout.astro` or a page, resolve the conflict by taking keel's side.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

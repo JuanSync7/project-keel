@@ -10,7 +10,7 @@ tags: [showcase, wiki, docs, frontend]
 summary: Type-strict Astro 5 + Tailwind v4 docs/wiki site that renders the template live from the backend.
 id: src-frontend-astro-readme
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -18,7 +18,7 @@ canonical: true
 # Frontend — Astro (showcase site)
 
 A minimalist, modern documentation/wiki site that **showcases
-project_keel as a product** and stays **in sync with the backend**:
+this project as a product** and stays **in sync with the backend**:
 it fetches everything (overview, features, the deterministic-check
 catalogue, the doc/code corpus) live from the REST API, so when the repo
 changes the site reflects it on the next load. See the worked guide:
@@ -68,6 +68,7 @@ proxy).
   and cache successful data. A failed fetch clears that cache and reports the
   error; the next browse or search retries it.
 - `dom.ts` / `components.ts` — small, XSS-safe client-render helpers (no framework).
+- `identity.ts` — the project name, read from `config/project.json` at build time; the header, page titles and footer show it.
 - `links.ts` — prefixes internal paths with the site base, so links work at `/` or `/<repo>/`.
 - `md.ts` — renders a Markdown string to sanitized HTML for the wiki node view.
 - `requests.ts` — gives each pane its own request sequence so a superseded
@@ -77,8 +78,8 @@ proxy).
   `noUncheckedIndexedAccess` / `noImplicitOverride`. Commands:
   `npm run dev | build | preview | lint | typecheck | test:unit | test:e2e |
   test:e2e:browsers`.
-- **Tests:** `test:unit` runs Vitest over `src/**/*.test.ts` (`src/lib/links.test.ts`
-  holds `links.ts` to its base-path rule); `test:e2e` builds the site, serves
+- **Tests:** `test:unit` runs Vitest over `src/**/*.test.ts` (for example
+  `src/lib/links.test.ts` holds `links.ts` to its base-path rule); `test:e2e` builds the site, serves
   it with `astro preview` under its base path and checks the home page in
   headless chromium (`e2e/home.spec.ts`). Both fail on zero tests.
   `test:e2e:browsers` downloads the chromium `test:e2e` drives; run it once

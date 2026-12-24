@@ -4,9 +4,11 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/dm-sans'
 import '@fontsource/dm-mono/400.css'
 import '@fontsource/dm-mono/500.css'
+import { PROJECT_NAME, monogram, nameWords } from '../lib/identity'
 import { withBase } from '../lib/links'
 
 interface Props {
+  // The page's own title; the project's name goes in front of it.
   readonly title: string
   readonly active?: string
   readonly wide?: boolean
@@ -34,8 +36,8 @@ const nav = [
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
-    <meta name="description" content="project_keel — a polyglot-aware, agent-friendly project skeleton that stays honest." />
-    <title>{title}</title>
+    <meta name="description" content={`${PROJECT_NAME} — a polyglot-aware, agent-friendly project skeleton that stays honest.`} />
+    <title>{`${PROJECT_NAME} — ${title}`}</title>
     <!-- Set the theme before first paint (default: dark) to avoid a flash. -->
     <script is:inline>
       (function () {
@@ -50,8 +52,8 @@ const nav = [
     <header class="sticky top-0 z-20 border-b border-line bg-bg/80 backdrop-blur">
       <div class="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
         <a href={withBase('/')} class="flex items-center gap-2.5">
-          <span class="grid h-6 w-6 place-items-center rounded border border-teal/50 font-mono text-[11px] font-medium text-teal">pk</span>
-          <span class="font-mono text-sm font-medium tracking-tight text-ink">project_keel</span>
+          <span class="grid h-6 w-6 place-items-center rounded border border-teal/50 font-mono text-[11px] font-medium text-teal">{monogram(PROJECT_NAME)}</span>
+          <span class="font-mono text-sm font-medium tracking-tight text-ink">{PROJECT_NAME}</span>
           <span class="hidden font-mono text-[10px] uppercase tracking-[0.2em] text-muted xl:inline">field guide</span>
         </a>
         <nav class="ml-auto hidden items-center gap-1 lg:flex">
@@ -102,19 +104,19 @@ const nav = [
           <p class="font-mono text-[11px] uppercase tracking-[0.2em] text-muted">// data</p>
           {isStatic ? (
             <p class="mt-2 text-sm text-ink2">
-              A <strong class="font-medium text-ink">static snapshot</strong> of the project_keel
+              A <strong class="font-medium text-ink">static snapshot</strong> of the {PROJECT_NAME}
               showcase — rebuilt from the repo and redeployed on every push.
             </p>
           ) : (
             <p class="mt-2 text-sm text-ink2">
-              Rendered <strong class="font-medium text-ink">live</strong> from the project_keel
+              Rendered <strong class="font-medium text-ink">live</strong> from the {PROJECT_NAME}
               backend — edit a doc, rebuild the corpus, reload, and it updates.
             </p>
           )}
           <p class="mt-1 font-mono text-xs text-muted">{isStatic ? 'data:' : 'api:'} <span id="api-base">—</span></p>
         </div>
         <div class="font-mono text-[11px] uppercase tracking-[0.2em] text-muted sm:text-right">
-          <p class="text-ink2">project · keel</p>
+          <p class="text-ink2">{nameWords(PROJECT_NAME).join(' · ')}</p>
           <p class="mt-1">rev. 2026 · ed. 02</p>
         </div>
       </div>
