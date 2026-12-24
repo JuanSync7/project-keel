@@ -1488,6 +1488,12 @@ version rather than a bare commit:
   counts it as failed rather than kept while continuing the prune worklist.
   The summary includes the failure and exit 2 names the command that finishes
   the update after the read problem is repaired.
+- **Let the unit suite pass when it runs as root.** Three scanner-install
+  tests and one isolation-guard test took a permission away and expected a
+  refusal, which root never meets, so an agent in a container that runs as
+  root saw four failures in an untouched project. The guard's test now uses a
+  name no file system takes, for every user; the other three say why they are
+  skipped as root.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

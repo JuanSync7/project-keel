@@ -804,13 +804,14 @@ def test_isolation_guard_hides_a_memory_root_holding_an_at_in_each_note(
     `@`, and still says why."""
     parent = tmp_path / ("p-" + _AT)
     parent.mkdir()
-    manifest = _planted(isolation_guard.MEMORY_KEY, "V", str(parent / "scratch"))
+    # A name no file system takes, not a mode-555 parent: root writes that
+    # whatever its mode, and an agent's container often runs as root.
+    leaf = "s" * 300 if case == "unmade" else "scratch"
+    manifest = _planted(isolation_guard.MEMORY_KEY, "V", str(parent / leaf))
     floor_key = isolation_guard.FLOOR_KEY
     _node(manifest, floor_key[:-1])[floor_key[-1]] = 10**12 if case == "floor" else 1
     if case == "open":
         parent.chmod(0o777)
-    elif case == "unmade":
-        parent.chmod(0o555)
     elif case == "unowned":
         mine = parent / ("scratch-%d" % os.getuid())
         mine.mkdir()
