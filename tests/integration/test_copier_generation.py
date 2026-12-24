@@ -3021,6 +3021,28 @@ def test_a_generated_project_ships_the_adapters_its_answer_chose(
     )
 
 
+_README_WORKFLOW = re.compile(r"`((?:\.github/|\.gitlab-ci)[^`]*)`")
+
+
+@pytest.mark.parametrize("answer", ["github", "gitlab", "both"])
+def test_the_generated_readme_names_no_ci_file_the_answer_pruned(
+    answer, tmp_path, generate
+):
+    """The README sends a reader to the Node version by a source every
+    `ci_pipeline` answer ships, and every CI file it names is there."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="demo_proj", ci_pipeline=answer)
+    readme = (dest / "README.md").read_text(encoding="utf-8")
+    named = _README_WORKFLOW.findall(readme)
+    missing = [path for path in named if not (dest / path).exists()]
+    assert missing == [], missing
+
+    line = [ln for ln in readme.splitlines() if ln.startswith("- Node, at the ")]
+    assert len(line) == 1 and "`toolchain.node_major`" in line[0], line
+    manifest = json.loads((dest / "config" / "project.json").read_text())
+    assert isinstance(manifest["toolchain"]["node_major"], int), manifest["toolchain"]
+
+
 # --- generation reaches a fixed point (docs/guides/idempotency.md §6) ------------
 
 
