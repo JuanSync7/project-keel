@@ -39,21 +39,32 @@ def required_min(root):
     return (int(m.group(1)), int(m.group(2)))
 
 
-def main(advice=None):
-    """Judge this interpreter against the floor. *advice* replaces the refusal's
-    next step, for a caller whose own command takes PY."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def fault(root):
+    """What `report` says failed and on which interpreter when this one is below
+    the floor, or None when it meets it."""
     minimum = required_min(root)
     current = sys.version_info[:2]
-    if current < minimum:
+    if current >= minimum:
+        return None
+    return (
+        "check_python_version: this project requires Python >=%d.%d" % minimum,
+        "%s is %d.%d" % (sys.executable, current[0], current[1]),
+    )
+
+
+def main():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    old = fault(root)
+    if old is not None:
         return report(
             ExitCode.FAILED,
-            "check_python_version: this project requires Python >=%d.%d" % minimum,
-            "%s is %d.%d" % (sys.executable, current[0], current[1]),
-            advice
-            or "point PY at a newer interpreter, e.g. `make PY=python3.11 test`, "
+            old[0],
+            old[1],
+            "point PY at a newer interpreter, e.g. `make PY=python3.11 test`, "
             "or create .venv (make picks up .venv/bin/python by itself)",
         )
+    minimum = required_min(root)
+    current = sys.version_info[:2]
     sys.stdout.write(
         "check_python_version: %s (%d.%d) satisfies >=%d.%d\n"
         % (sys.executable, current[0], current[1], minimum[0], minimum[1])

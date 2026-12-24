@@ -9,8 +9,6 @@ rerun: fixed-point
 rerun_proof: test:tests/integration/test_setup_and_doctor.py
 """
 
-import contextlib
-import io
 import os
 import shlex
 import shutil
@@ -154,12 +152,15 @@ def main(argv=None):
         )
         return ExitCode.OK
     root = ROOT
-    floor = "%d.%d" % check_python_version.required_min(root)
-    advice = "run `make setup PY=python%s`, or name any newer interpreter" % floor
-    with contextlib.redirect_stdout(io.StringIO()):
-        old = check_python_version.main(advice=advice) != ExitCode.OK
-    if old:
-        return ExitCode.FAILED
+    old = check_python_version.fault(root)
+    if old is not None:
+        return report(
+            ExitCode.FAILED,
+            old[0],
+            old[1],
+            "run `make setup PY=python%d.%d`, or name any newer interpreter"
+            % check_python_version.required_min(root),
+        )
     try:
         loaded = config_loader.read(root)
         extras = install_sources.wanted_extras(loaded)
