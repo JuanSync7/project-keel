@@ -11,7 +11,12 @@ rerun_proof: test:tests/unit/scripts/test_atomic_write.py
 import os
 import stat
 import uuid
-from typing import Optional, Union
+from typing import TYPE_CHECKING, Optional, Union
+
+if TYPE_CHECKING or __package__:
+    from .module_identity import register_module
+else:
+    from module_identity import register_module
 
 __all__ = ["write_if_changed"]
 
@@ -52,3 +57,6 @@ def write_if_changed(path: str, data: Union[str, bytes]) -> bool:
             os.unlink(scratch)
         raise
     return True
+
+
+register_module(__name__, __file__)

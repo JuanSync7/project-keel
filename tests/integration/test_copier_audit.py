@@ -808,7 +808,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     `shell` block scripts/shell_gate.py reads, the limits the config
     loader declares for a model call (`models.max_reply_bytes`,
     `models.timeout_seconds`), a runtime (`runtimes.max_steps`) and a server
-    (`transports.grpc`, `transports.serve`), the `accountability` block
+    (`transports.grpc`, `transports.mcp`, `transports.serve`), the `accountability` block
     whose default owner check_F reads, the `corpus` block whose
     served levels every corpus reader acts on, and the `test_quality` block
     whose roots and exemptions the test-quality gates read, and the
@@ -911,6 +911,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "traceability",
         "transports.extras",
         "transports.grpc",
+        "transports.mcp",
         "transports.serve",
         "venv",
         "work_naming",
@@ -1125,6 +1126,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "traceability.ears_patterns",
         "transports.extras",
         "transports.grpc",
+        "transports.mcp",
         "transports.serve",
         "venv",
     }, manifest

@@ -7,6 +7,7 @@ summary: A crash mid-fill resumes via the checkpointer; already-filled gaps are 
 
 import importlib
 import json
+import resource
 import sys
 from pathlib import Path
 
@@ -660,6 +661,29 @@ def test_committing_twice_writes_the_same_bytes(tmp_path, counted):
     served = frozenset({"internal"})
     assert brain._commit(state, served) == {"gaps_filled": 0}
     assert path.read_bytes() == first
+
+
+def test_a_commit_cut_short_leaves_the_earlier_corpus_whole(tmp_path, counted):
+    """Reproduced before the fix: the commit opened the corpus for writing, so
+    one that ended part way left a cut-off file the resume could not read. A
+    file size limit, which stops the write as a full disk does, stands in."""
+    path = tmp_path / "wiki" / "corpus.json"
+    before = path.read_bytes()
+    brain = importlib.import_module(_BRAIN)
+    filled = json.loads(before)
+    for node in filled["nodes"][:3]:
+        node.update(summary="GEN", summary_source="generated")
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (100, hard))
+    try:
+        with pytest.raises(OSError):
+            brain._commit(
+                {"root": str(tmp_path), "corpus": filled}, frozenset({"internal"})
+            )
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    assert path.read_bytes() == before
+    assert [entry.name for entry in path.parent.iterdir()] == ["corpus.json"]
 
 
 def test_a_resume_that_finds_no_corpus_at_commit_fails_and_keeps_its_snapshot(

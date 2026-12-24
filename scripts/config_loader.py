@@ -14,6 +14,7 @@ effect: read-only
 import copy
 import datetime
 import importlib.util
+import ipaddress
 import json
 import keyword
 import ntpath
@@ -425,6 +426,18 @@ def _null_or_at_least_one(value: Any) -> bool:
 
 def _port(value: Any) -> bool:
     return bool(1 <= value <= 65535)
+
+
+def _bind_host(value: Any) -> bool:
+    # A colon belongs to an IPv6 address only, so a port, a URL scheme or a
+    # `unix:` target written into the host is refused here by its key.
+    if ":" not in value:
+        return re.match(r"[A-Za-z0-9._-]+\Z", value) is not None
+    try:
+        ipaddress.IPv6Address(value)
+    except ValueError:  # noqa: DROP001 -- the refusal is this check's answer
+        return False
+    return True
 
 
 # The most seconds a seconds key may hold: past it a thread wait on the value
@@ -2248,11 +2261,35 @@ KEYS = tuple(
                 accepts=(_extra_names, "a non-empty list of one-word extra names"),
             ),
             _row(
+                ("transports", "grpc", "host"),
+                "nonempty_str",
+                "127.0.0.1",
+                "the address the gRPC transport's server listens on; it serves "
+                "without TLS, so the default is loopback",
+                accepts=(
+                    _bind_host,
+                    "a host name, an IPv4 address or an IPv6 address without brackets",
+                ),
+            ),
+            _row(
                 ("transports", "grpc", "port"),
                 "int",
                 50051,
                 "the TCP port the gRPC transport's server listens on",
                 accepts=(_port, "a value from 1 to 65535"),
+            ),
+            # 8 MiB, as models.max_reply_bytes: far past a tool call's
+            # arguments, and a small share of transports.serve.memory_cap_mb.
+            _row(
+                ("transports", "mcp", "max_request_bytes"),
+                "int",
+                8388608,
+                "the bytes one request line to an MCP server may hold before it "
+                "is refused as a parse error and dropped unread",
+                accepts=(
+                    _one_to_most_bytes,
+                    "a value >= 1 and <= %s" % _MOST_BYTES_TEXT,
+                ),
             ),
             _row(
                 ("transports", "serve", "memory_cap_mb"),

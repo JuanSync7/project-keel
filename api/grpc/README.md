@@ -10,7 +10,7 @@ tags: []
 summary: Thin gRPC transport (HTTP/2 + protobuf) over the backend domain.
 id: api-grpc-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -25,8 +25,12 @@ Python stubs are generated, not committed.
 ```bash
 pip install -r requirements.txt   # or, in a checkout: pip install -e ".[grpc]"
 make gen          # generate thing_pb2*.py from proto/thing.proto
-python server.py  # serves on :50051
+python server.py  # serves on 127.0.0.1:50051
 ```
+
+The server speaks without TLS, so config/project.json `transports.grpc.host`
+ships as loopback. Set it to `0.0.0.0` or `::` to listen on every interface,
+behind a proxy that ends TLS.
 
 - `proto/thing.proto` — service + messages (mirror `src/shared/`).
 - `server.py` — servicer; `CreateThing` calls `backend.do_thing` (thin).

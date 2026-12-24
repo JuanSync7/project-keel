@@ -1,0 +1,6 @@
+- **A long prompt no longer reads as a missing Claude Code CLI.**
+  `models/claude_code_headless.py` passed the prompt as one argument, so one
+  over 128 KiB failed to start and was reported as `ModelUnavailable`, which
+  callers skip with exit 0, and a NUL byte raised `ValueError`. The prompt now
+  goes on stdin. Only a binary that is missing or not permitted is
+  `ModelUnavailable`; any other failure to start is a `RuntimeError`.

@@ -1060,6 +1060,10 @@ version rather than a bare commit:
   supported Python version. Configuration copies and diagnostic rendering use
   the same limit for values built in code. Keep project JSON at or below this
   limit before updating.
+- BREAKING: the gRPC server listens on `transports.grpc.host`, `127.0.0.1` by
+  default, where `api/grpc/server.py` listened on every interface without TLS
+  and had no setting. A project whose gRPC clients are on other machines or in
+  other containers must set the key to `0.0.0.0` or `::`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1502,6 +1506,20 @@ version rather than a bare commit:
   project nobody had edited. `tests/integration/test_gate_scope.py` now fails
   any package a code root imports that an install of `.[dev]` does not bring.
   After an update, run `.venv/bin/pip install -e ".[dev]"` once more.
+- **A long prompt no longer reads as a missing Claude Code CLI.**
+  `models/claude_code_headless.py` passed the prompt as one argument, so one
+  over 128 KiB failed to start and was reported as `ModelUnavailable`, which
+  callers skip with exit 0, and a NUL byte raised `ValueError`. The prompt now
+  goes on stdin. Only a binary that is missing or not permitted is
+  `ModelUnavailable`; any other failure to start is a `RuntimeError`.
+- **No line from a client, and no tool result, ends an MCP server.**
+  `mcp/protocol.py` reads stdin as bytes: a line that is not UTF-8 is answered
+  -32700, where strict decoding ended the server, and so is a line past the new
+  `transports.mcp.max_request_bytes` (8 MiB), which had no bound. A result
+  holding a value JSON has no form for, such as a date, is returned as its
+  text in `structuredContent` too, and one that cannot be encoded at all is a
+  tool error. `ping` gets the empty result MCP requires. Code that passes
+  `serve_stdio` its own `stdin` must pass a binary stream.
 - **The shell gate's tests pass in a project that answered `shell: no`.**
   `tests/unit/scripts/test_shell_gate.py` and one case of
   `test_config_text_leaks.py` read `shell.enabled` from the project's own
@@ -1509,6 +1527,11 @@ version rather than a bare commit:
   the config it plants. The canary's `skeleton` set answers `shell: false`, and
   `tests/integration/test_canary_wiring.py` fails a yes/no question no set
   answers both ways.
+- **An index enforcer run cut short no longer damages the corpus.**
+  `agents/index_enforcer/` rewrote `wiki/corpus.json` in place, so a kill or a
+  full disk left a cut-off file that the resume then failed on. It is written
+  through `scripts/atomic_write.py`, which joins the lowest layer of
+  `import_layers.order`; a project that edited that list adds the file there.
 - **The structure gate prints no DeprecationWarning on Python 3.12 and 3.13.**
   `scripts/check_structure.py` and `scripts/jobs/build_corpus.py` touched
   `ast.Str` and its `.s` alias, so a run buried its findings in warnings and one
@@ -1829,6 +1852,16 @@ version rather than a bare commit:
   `finish_update.py`, `template_snapshot.py` and `project_python.py` render
   source values and underlying error text through the existing configuration
   redaction helper, hiding values that contain `@`.
+- **The MCP `rebuild_index` tool writes `wiki/INDEX.md` and nothing else.**
+  `mcp/action_server.py` held `out` to the checkout, so a client could replace
+  any file in it, and a dry run reported a path it had not judged. Any other
+  `out`, and an index reached through a symlink, is now a tool error before the
+  doer runs. An MCP client that passed another path must drop `out`.
+- **The `openai-compatible` adapter uses no proxy for an http endpoint.** With
+  `http_proxy` set and `no_proxy` not covering the loopback address,
+  `models/openai_compatible.py` sent the whole request, `Authorization` header
+  included, to the proxy in clear text. An http request now goes straight to
+  its loopback address. An https request still uses `https_proxy`, tunnelled.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
