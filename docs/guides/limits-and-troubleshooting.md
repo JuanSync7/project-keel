@@ -707,7 +707,7 @@ and holds their conflict and duplicate-key paths to this contract.
 
 | Script | Exit |
 |--------|------|
-| `api/rest_fastapi/export_openapi.py` | 0, 1, 13, 14 |
+| `api/rest_fastapi/export_openapi.py` | 0, 1, 2, 13, 14 |
 | `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2, 13, 14 |
 | `scripts/assemble_fragments.py` | 0, 1, 2, 14 |
 | `scripts/cdmon_sync.py` | 0, 2, 11, 14, passes through |
@@ -889,7 +889,7 @@ may add its own. The test does not compare the When column with the code.
 | Script | When |
 |--------|------|
 | `api/grpc/server.py` | 0: the server stops normally. 2: config/project.json holds a merge-conflict hunk. 14: a server setting is refused before it listens |
-| `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable |
+| `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable. 14: config/project.json holds a value the app refuses |
 | `api/rest_fastapi/serve.py` | 0: uvicorn returns after serving. 1: uvicorn is installed but its import fails. 2: the server limits hold a merge-conflict hunk. 11: uvicorn is absent. 14: the limits or project identity are refused before serving |
 | `demo/aad_reference_agent/app.py` | 0: uvicorn returns after serving the reference agent. Argument refusals are argparse's exit 2; this example defines no other exit-helper verdict |
 | `demo/run_demo.py` | 0: the public API example returns and is printed. This example defines no refusal or wrapped-tool status |
