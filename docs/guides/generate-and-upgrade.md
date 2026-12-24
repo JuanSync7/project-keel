@@ -91,7 +91,7 @@ first commit, because the hooks, the history scan and the subject gate need one.
 
 ```bash
 python3 -m venv .venv                 # an interpreter that meets requires-python, such as python3.11
-.venv/bin/pip install -e ".[dev]"     # the gate's tools and each enabled transport's packages; make check-venv judges them
+.venv/bin/pip install -e ".[dev]"     # the gate's tools and the REST transport's packages; make check-venv judges them
 .venv/bin/pre-commit install          # pre-commit checks (including secrets) and commit-msg subject policy
 make secrets-install                  # the pinned secret scanner, into your user cache
 make fe-install                       # with a frontend app: its packages

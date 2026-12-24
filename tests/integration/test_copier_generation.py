@@ -2366,18 +2366,19 @@ def test_a_rest_only_project_judges_the_grpc_extra_it_carries(tmp_path, generate
     assert outcomes == [(_CHECK_VENV_TESTS, _GRPC_JUDGE_TEST, "PASSED")], outcomes
 
 
-def test_the_readme_dev_comment_names_the_grpc_packages_only_for_grpc(
+def test_the_setup_guide_dev_comment_names_the_grpc_packages_only_for_grpc(
     tmp_path, generate
 ):
-    """The `.[dev]` line of a generated README names the packages `dev` reaches:
-    the gRPC ones appear for a project that answers gRPC and not otherwise."""
+    """The `.[dev]` line of a generated project's setup guide names the packages
+    `dev` reaches: the gRPC ones appear for a project that answers gRPC and not otherwise."""
     line = re.compile(r'^.*pip install -e "\.\[dev\]" +#.*$', re.MULTILINE)
     texts = {}
     for name, answers in (("rest", {}), ("grpc", {"transports": ["grpc"]})):
         dest = tmp_path / name
         generate(dest, project_name="demo_proj", **answers)
-        hit = line.search((dest / "README.md").read_text(encoding="utf-8"))
-        assert hit, "the %s README has no commented .[dev] install line" % name
+        guide = dest / "docs/guides/generate-and-upgrade.md"
+        hit = line.search(guide.read_text(encoding="utf-8"))
+        assert hit, "the %s guide has no commented .[dev] install line" % name
         texts[name] = hit.group(0)
     assert "REST transport's packages" in texts["rest"], texts
     assert "gRPC" not in texts["rest"], texts["rest"]
