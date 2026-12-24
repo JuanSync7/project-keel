@@ -1494,6 +1494,13 @@ version rather than a bare commit:
   project nobody had edited. `tests/integration/test_gate_scope.py` now fails
   any package a code root imports that an install of `.[dev]` does not bring.
   After an update, run `.venv/bin/pip install -e ".[dev]"` once more.
+- **The shell gate's tests pass in a project that answered `shell: no`.**
+  `tests/unit/scripts/test_shell_gate.py` and one case of
+  `test_config_text_leaks.py` read `shell.enabled` from the project's own
+  config, so turning the gate off failed 46 tests; each now turns the gate on in
+  the config it plants. The canary's `skeleton` set answers `shell: false`, and
+  `tests/integration/test_canary_wiring.py` fails a yes/no question no set
+  answers both ways.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

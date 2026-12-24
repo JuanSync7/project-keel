@@ -1262,6 +1262,7 @@ KEYS = tuple(
                     "default": {},
                     "skeleton": {
                         "frontend_stack": "none",
+                        "shell": False,
                         "showcase": False,
                         "transports": ["grpc"],
                     },

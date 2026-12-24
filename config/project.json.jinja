@@ -268,7 +268,7 @@
     "_comment": "The release canary, keel's own (scripts/canary.py, make canary): each answer set is rendered fresh and as an update from the last release tag, then fe-install, fe-browsers and make verify run in it (the two frontend targets exit 0 when the project's Makefile FE_APPS names no app). answer_sets maps a set's name to its copier answers over copier.yml's defaults. scratch_root is where the projects render: relative to the checkout and git-ignored, or absolute through KEEL_CANARY_SCRATCH, never under the system temporary directory. step_timeout_minutes kills one step past it; workers is how many projects run at once. A generated project carries the block because its config loader declares the keys; its make canary is a stub.",
     "answer_sets": {
       "default": {},
-      "skeleton": {"frontend_stack": "none", "showcase": false, "transports": ["grpc"]}
+      "skeleton": {"frontend_stack": "none", "shell": false, "showcase": false, "transports": ["grpc"]}
     },
     "scratch_root": ".canary",
     "step_timeout_minutes": 90,

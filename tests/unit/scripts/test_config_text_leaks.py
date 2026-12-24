@@ -542,9 +542,17 @@ def test_gate_evidence_hides_an_evidence_dir_in_a_red_record_line(
 _SH = ("shell",)
 
 
+def _shell_on(path, kind):
+    """`_planted` with the shell gate on: a project that answered `shell: no`
+    has it off, and an off gate returns before it reads the planted text."""
+    manifest = _planted(_SH + path, kind)
+    _node(manifest, _SH)["enabled"] = True
+    return manifest
+
+
 @pytest.mark.parametrize("role", ["linter", "formatter", "test_runner"])
 def test_shell_gate_hides_a_tool_name_holding_an_at(monkeypatch, capsys, role):
-    manifest = _planted(_SH + (role,), "V")
+    manifest = _shell_on((role,), "V")
     _plant_reader(monkeypatch, manifest)
     shell_gate.main(["lint"], root=_ROOT)
     _hides(capsys.readouterr().err, "shell.%s is" % role)
@@ -553,12 +561,12 @@ def test_shell_gate_hides_a_tool_name_holding_an_at(monkeypatch, capsys, role):
 def test_shell_gate_hides_a_reason_and_an_excluded_path_holding_an_at(
     monkeypatch, capsys
 ):
-    manifest = _planted(_SH + ("no_scripts",), "V")
+    manifest = _shell_on(("no_scripts",), "V")
     _plant_reader(monkeypatch, manifest)
     monkeypatch.setattr(shell_gate, "classify", lambda _root, _cfg: ([], [], []))
     shell_gate.main(["lint"], root=_ROOT)
     _hides(capsys.readouterr().out, "shell.no_scripts says why")
-    manifest = _planted(_SH + ("excluded_paths",), "A")
+    manifest = _shell_on(("excluded_paths",), "A")
     _plant_reader(monkeypatch, manifest)
     _node(manifest, _SH + ("excluded_paths",))["vendor/run.sh"] = "vendored"
     monkeypatch.setattr(
