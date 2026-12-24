@@ -1830,6 +1830,12 @@ version rather than a bare commit:
   A failed write that leaves a temporary file behind names it. The new
   `tests/integration/test_atomic_write_gate.py` fails a new hand-written copy in
   the template; it does not judge a generated project's own code.
+- **The refactor gate runs on the gate runner's own make supervisor.**
+  `scripts/apply_refactor.py` held a copy of the supervised runner in
+  `scripts/run_make_target.py`, and the copy had missed a fix: it built make's
+  environment from the `child_env` policy of the checkout the script is in, not
+  of the project `--root` names. The runner takes a `before_exec` hook, through
+  which the refactor journal still records the process group before make starts.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

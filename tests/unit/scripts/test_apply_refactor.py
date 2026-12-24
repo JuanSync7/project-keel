@@ -1282,10 +1282,21 @@ def test_failed_commit_fsync_and_restore_recover_originals(tmp_path, monkeypatch
     assert not journal.exists()
 
 
+def _child_policy(root, *names):
+    """Give the project at *root* the template's child_env block, which a gate
+    child's environment is built from, with *names* added."""
+    config = root / "config" / "project.json"
+    policy = ar.config_loader.read(str(_ROOT))["child_env"]
+    policy["names"] = sorted([*policy["names"], *names])
+    manifest = json.loads(config.read_text(encoding="utf-8"))
+    config.write_text(json.dumps({**manifest, "child_env": policy}), encoding="utf-8")
+
+
 def test_gate_never_starts_when_process_group_save_fails(tmp_path, monkeypatch):
     import time
 
     _spec(tmp_path)
+    _child_policy(tmp_path)
     marker = tmp_path / "gate-started"
     saves = []
 
@@ -1307,6 +1318,51 @@ def test_gate_never_starts_when_process_group_save_fails(tmp_path, monkeypatch):
         )
     assert len(saves) == 1 and saves[0] > 0
     assert not marker.exists(), "gate ran before its process group was durable"
+
+
+def test_the_gate_runs_on_the_one_make_runner(tmp_path, monkeypatch):
+    """The gate held a copy of run_make_target's runner, so a fix to one left
+    the other as it was."""
+    journal: dict = {"state": "applied"}
+    seen = []
+
+    def runner(cmd, cwd, timeout, grace, *, before_exec):
+        before_exec(4242)
+        seen.append((list(cmd), cwd, timeout, grace))
+        return 7, "ran"
+
+    monkeypatch.setattr(ar.run_make_target, "_default_runner", runner)
+    _spec(tmp_path)
+    _journal(tmp_path).parent.mkdir()
+    got = ar._gate_process(
+        ["make", "x"], str(tmp_path), 10, path=_journal(tmp_path), journal=journal
+    )
+    assert got == (7, "ran")
+    grace = ar.run_make_target.gate_limits(ar.config_loader.read(str(tmp_path)), 10)[1]
+    assert seen == [(["make", "x"], str(tmp_path), 10, grace)]
+    assert json.loads(_journal(tmp_path).read_bytes())["gate_pgid"] == 4242
+
+
+def test_the_gate_gets_the_edited_projects_child_environment(tmp_path, monkeypatch):
+    """The copied runner built make's environment from this checkout's
+    child_env policy, whatever project --root named."""
+    _spec(tmp_path)
+    _journal(tmp_path).parent.mkdir()
+    _child_policy(tmp_path, "ONLY_THAT_PROJECT")
+    monkeypatch.setenv("ONLY_THAT_PROJECT", "named there")
+    code, output = ar._gate_process(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            "import os; print(os.environ.get('ONLY_THAT_PROJECT'))",
+        ],
+        str(tmp_path),
+        60,
+        path=_journal(tmp_path),
+        journal={"state": "applied"},
+    )
+    assert (code, output) == (0, "named there\n")
 
 
 def test_replay_removes_orphan_temp(tmp_path, monkeypatch):

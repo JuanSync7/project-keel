@@ -422,84 +422,15 @@ def _gate_process(
     path: Path,
     journal: dict[str, Any],
 ) -> tuple[int, str]:
-    """Run the gate on ChildSession, durably recording its live process group."""
+    """Run the gate on scripts/run_make_target.py's runner, durably recording
+    its process group before make starts, so recovery can identify the gate."""
     _, grace = run_make_target.gate_limits(config_loader.read(cwd or "."), timeout)
-    session = run_make_target.resource_limits.ChildSession(grace)
-    reader: run_make_target.resource_limits.PipeReader | None = None
-    with run_make_target.resource_limits.supervised(session):
-        try:
-            # A stop signal between fork and Popen's return would find no make
-            # to end, so start_child defers it until session.proc is set,
-            # inside this try, so that the KeyboardInterrupt a replayed Ctrl-C
-            # raises reaches the except that ends make.
-            # The pipe prevents exec until recovery can identify the gate.
-            proc = run_make_target.resource_limits.start_child(
-                session,
-                [
-                    "sh",
-                    "-c",
-                    'read -r release && exec "$@" < /dev/null',
-                    "refactor-gate",
-                    *cmd,
-                ],
-                cwd,
-                run_make_target.subprocess.PIPE,
-                run_make_target.subprocess.STDOUT,
-            )
-            journal["gate_pgid"] = proc.pid
-            _save(path, journal)
-            assert proc.stdin is not None  # start_child asks for a pipe
-            proc.stdin.write(b"go\n")
-            proc.stdin.close()
-            assert proc.stdout is not None  # start_child asks for a pipe
-            reader = run_make_target.resource_limits.PipeReader(proc.stdout)
-            try:
-                status = session.wait_exit(run_make_target.time.monotonic() + timeout)
-            except run_make_target.resource_limits.ChildReaped:
-                # Named, never signalled: make's freed id anchors nothing.
-                _alive, leftovers = session.settled()
-                listed = (
-                    run_make_target.resource_limits.session_members(proc.pid)
-                    is not None
-                )
-                output = run_make_target._make_text(reader, grace)
-                raise run_make_target.MakeReaped(
-                    output, leftovers, listed=listed, holders=reader.holders
-                ) from None
-            if status is None:
-                session.end()
-                output = run_make_target._make_text(reader, grace)
-                raise run_make_target.TimedOut(cmd, timeout, output, reader.holders)
-            alive, leftovers = session.settled()
-            if alive:
-                # Listed before they are ended, so the report can name them.
-                ended = session.held()
-                session.end()
-                output = run_make_target._make_text(reader, grace)
-                raise run_make_target.LeftRunning(
-                    status, output, leftovers, reader.holders, ended=ended
-                )
-            output = run_make_target._make_text(reader, grace)
-            if reader.holders is not None:
-                raise run_make_target.OutputHeld(status, output, reader.holders)
-            return status, output
-        except (
-            run_make_target.subprocess.TimeoutExpired,
-            run_make_target.LeftRunning,
-            run_make_target.OutputHeld,
-            run_make_target.MakeReaped,
-        ):
-            raise
-        except BaseException:
-            # Any exception leaves make's session with no owner: end it, then
-            # let the exception carry on to the caller.
-            session.end()
-            raise
-        finally:
-            if session.proc is not None and session.proc.stdin is not None:
-                session.proc.stdin.close()
-            if reader is not None:
-                reader.finish(0)
+
+    def record(group: int) -> None:
+        journal["gate_pgid"] = group
+        _save(path, journal)
+
+    return run_make_target._default_runner(cmd, cwd, timeout, grace, before_exec=record)
 
 
 class JournalConflict(RefactorError):
