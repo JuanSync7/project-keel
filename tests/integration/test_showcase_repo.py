@@ -64,20 +64,18 @@ def test_search_finds_something():
     sc = load_showcase(
         ROOT, served_visibilities=config_loader.served_visibilities(ROOT)
     )
-    if sc.doc_tree():  # only meaningful once the corpus is built
-        hits = sc.search("conventions frontmatter", limit=5)
-        assert hits
+    assert sc.doc_tree(), "the built corpus holds no document"
+    assert sc.search("conventions frontmatter", limit=5)
 
 
 def test_markdown_body_is_real_markdown():
     sc = load_showcase(
         ROOT, served_visibilities=config_loader.served_visibilities(ROOT)
     )
-    if sc.node("conventions") is not None:
-        md = sc.markdown("conventions")
-        assert "## " in md  # real markdown headings
-        assert not md.startswith("---")  # frontmatter stripped
-        assert "frontmatter" in md.lower()
+    md = sc.markdown("conventions")
+    assert "## " in md  # real markdown headings
+    assert not md.startswith("---")  # frontmatter stripped
+    assert "frontmatter" in md.lower()
     # unknown node -> empty, never raises
     assert sc.markdown("definitely-not-a-node") == ""
 
@@ -88,11 +86,10 @@ def test_code_node_markdown_is_not_a_fenced_block():
     sc = load_showcase(
         ROOT, served_visibilities=config_loader.served_visibilities(ROOT)
     )
-    mod = next((g for g in sc.doc_tree()), None)
     # find any module/symbol node id from the corpus via search
     hits = sc.search("showcase repository facade", limit=10)
     code = [h.node for h in hits if h.node.kind in ("module", "symbol")]
-    if code:
-        md = sc.markdown(code[0].node_id)
-        assert not md.lstrip().startswith("```")  # not fenced verbatim
-    assert mod is not None
+    assert code, "the search found no module or symbol to render"
+    md = sc.markdown(code[0].node_id)
+    assert md.strip(), "%s renders no markdown" % code[0].node_id
+    assert not md.lstrip().startswith("```")  # not fenced verbatim
