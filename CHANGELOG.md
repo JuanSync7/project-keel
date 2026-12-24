@@ -1095,6 +1095,9 @@ version rather than a bare commit:
   had a copy of. Both agents behave as they did, and a run saved before this
   change resumes. A reply nested past the depth limit still skips the chunk in
   the first and ends the run in the second.
+- **A document's `summary:` is one sentence, with no length limit.**
+  `CONVENTIONS.md` asked for at most 120 characters; no check held it and about 60
+  shipped documents were longer.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

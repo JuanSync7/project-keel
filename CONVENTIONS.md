@@ -38,7 +38,7 @@ status: stable                       # draft|stable|deprecated|template (ADRs: p
 owner: team-or-person
 public_api: src/backend/__init__.py  # the boundary file, or "none"
 tags: [server, domain]
-summary: One-line purpose, <=120 chars.
+summary: What this file is for, in one sentence.
 # --- corpus core (for the company "one brain": ingest/dedup/age/govern) ---
 id: backend                          # stable, unique; keep it when you move the file
 created: 2026-06-14
