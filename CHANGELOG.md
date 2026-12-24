@@ -662,6 +662,10 @@ version rather than a bare commit:
   out. `langgraph` is a surface of `KEEL_REQUIRED_EXTRAS`, so a project that
   selects the engine can make a missing install fail in its own pipeline.
 - `make test-fast` runs the collected Python suite minus `tests.ship_set` on the configured workers before `make test-ship` in every fix or review round. The selection is derived from the ship set, refuses empty or stale inputs, and passes pytest failures through. Generated projects declare no ship set and use `make test`.
+- **One contract suite judges every runtime engine**
+  (`tests/unit/runtimes/test_runtime_equivalence.py`). Each case states the
+  result it expects and runs on each engine, so the in-process engine is judged
+  with nothing installed, where the whole module skipped without LangGraph.
 - Gate governed document status transitions against every ancestor of their stable id within the project root and outside excluded trees, preserving findings after committed rollbacks and allowing correction without rewriting history; pin git history options, ship reasoned, nonstale exemptions and state skips for unavailable history or no committed governed documents.
 - Bind document kinds to their homes and own status lists through `scripts/document_kinds_data.py`; `tests/integration/test_document_kinds_gate.py` rejects unknown kinds, misplaced documents, invalid lifecycle statuses and empty inventories. Projects add kinds through `document_kinds.extra`, give a shipped kind more folders through `document_kinds.extra_homes`, and cannot rebind kinds keel ships (CMP-7.S2).
 - Heading contracts bind root README and new ADR headings to ordered kind-registry rows, with matching folder README skeletons and a template-only K- ADR cutoff. `tests/integration/test_heading_contract_gate.py` judges findings through the `heading-contract` expiring tier.
