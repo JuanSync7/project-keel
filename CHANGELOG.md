@@ -1565,7 +1565,11 @@ version rather than a bare commit:
 - **The suite passes under a umask of 002**, the login default of several Linux
   systems. Tests of the memory scratch root made their stand-in directory with
   the session's umask, so it was open to the group and refused before the case
-  under test: 16 failures in an untouched project.
+  under test: 15 failures in an untouched project.
+- **The audit's environment test passes with copier 9.19**, which sets GIT_DIR
+  and GIT_WORK_TREE on some of its own git calls. The test plants a decoy in
+  every repository variable and fails on the decoy, where it failed on two of
+  the names whoever had set them.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

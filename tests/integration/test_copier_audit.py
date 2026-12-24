@@ -1158,7 +1158,10 @@ def test_copiers_own_git_sees_no_config_injection_or_repository_variable(
     """The audit runs `copier update` as a child through build_child_env, so
     copier's git (and every other git the audit starts) inherits neither a
     parent's `git -c` configuration nor its repository. A shim first on PATH
-    logs the NAMES each git call sees, never a value, then runs the real git."""
+    logs the NAMES each git call sees, never a value, then runs the real git.
+    Copier points some of its own calls at a repository of its choosing
+    (GIT_DIR and GIT_WORK_TREE, from 9.19), so a repository variable is a leak
+    when it holds the value planted here and not by its name alone."""
     import child_env
 
     project, _env = pre_c2_2
@@ -1167,23 +1170,23 @@ def test_copiers_own_git_sees_no_config_injection_or_repository_variable(
     shim_dir.mkdir()
     log = tmp_path / "git-env-names.log"
     shim = shim_dir / "git"
+    decoy = str(tmp_path / "decoy")
     shim.write_text(
         "#!/bin/sh\n"
         "echo '--call' >> '%s'\n"
-        "awk 'BEGIN { for (k in ENVIRON) print k }' >> '%s'\n"
-        "exec '%s' \"$@\"\n" % (log, log, _REAL_GIT),
+        "awk 'BEGIN { for (k in ENVIRON) print k"
+        ' (index(ENVIRON[k], "%s") ? "=planted" : "") }\' >> \'%s\'\n'
+        "exec '%s' \"$@\"\n" % (log, decoy, log, _REAL_GIT),
         encoding="utf-8",
     )
     shim.chmod(0o755)
-    planted = {
-        "GIT_DIR": str(tmp_path / "decoy.git"),
-        "GIT_INDEX_FILE": str(tmp_path / "decoy.index"),
-    }
+    planted = {name: "%s.%s" % (decoy, name) for name in policy.repo_context}
+    assert {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"} <= set(planted), planted
     for name in policy.config_injection:
-        planted[name] = "1" if name.endswith("COUNT") else str(tmp_path / "decoy")
+        planted[name] = "1" if name.endswith("COUNT") else decoy
     for prefix in policy.config_injection_prefixes:
         planted[prefix + "0"] = "core.synthetic"
-    held = set(policy.config_injection) | set(policy.repo_context)
+    held = set(policy.config_injection)
     for name, value in planted.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("PATH", str(shim_dir) + os.pathsep + os.environ["PATH"])
@@ -1198,7 +1201,8 @@ def test_copiers_own_git_sees_no_config_injection_or_repository_variable(
         {
             n
             for n in lines
-            if n in held
+            if n.endswith("=planted")
+            or n in held
             or any(n.startswith(p) for p in policy.config_injection_prefixes)
         }
     )
