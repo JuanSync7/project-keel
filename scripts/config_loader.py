@@ -1310,7 +1310,7 @@ KEYS = tuple(
                 "nonempty_str_or_null",
                 None,
                 "the claude-code-headless adapter's API key; set it in the "
-                "environment or a git-ignored .env, never a committed file",
+                "environment, never a committed file",
                 secret=True,
                 env="ANTHROPIC_API_KEY",
                 file=None,
@@ -1339,7 +1339,7 @@ KEYS = tuple(
                 "nonempty_str_or_null",
                 None,
                 "the openai-compatible adapter's API key; set it in the "
-                "environment or a git-ignored .env, never a committed file",
+                "environment, never a committed file",
                 secret=True,
                 env="OPENAI_API_KEY",
                 file=None,

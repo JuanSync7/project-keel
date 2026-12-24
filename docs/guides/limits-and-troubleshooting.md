@@ -1257,7 +1257,7 @@ clone and by CI. Work in this order.
    else; the steps below stop it spreading, not the exposure that happened.
 2. **Remove it from the tree.** Delete the value and set the new one where the
    keyed gate expects it: the environment, or a git-ignored file such as
-   `.env`. Leave an empty placeholder (`ANTHROPIC_API_KEY=`) in
+   `.env`, which you load yourself. Leave an empty placeholder (`ANTHROPIC_API_KEY=`) in
    `.env.example`; the empty value is the only one the keyed gate accepts.
 3. **Purge history when it was pushed.** Rewrite every branch and tag that
    holds the commit with a history-rewriting tool, force-push, and ask each

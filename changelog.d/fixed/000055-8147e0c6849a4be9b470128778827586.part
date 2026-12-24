@@ -1,0 +1,6 @@
+- `.env.example` names the variables `scripts/config_loader.py` reads, and
+  `tests/integration/test_config_default_lines_docs.py` holds it to them. It
+  named `LOG_LEVEL`, which nothing read, left out `OPENAI_API_KEY` and three
+  others, and said "Copy to .env" where nothing in the template loads a
+  `.env`; it now says how to load one. A project's file may name its own
+  variables too, and fails only for one the loader reads and it leaves out.
