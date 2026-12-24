@@ -2,7 +2,7 @@
 title: Checkpointer implementations
 layer: backend
 public_api: no
-summary: In-memory and JSON-file Checkpointer backends share completed-effect save fallback: an unsaved result attempts a refusal marker with this run's context; fallback read and save failures preserve the original error. If storage rejects the marker too, the older snapshot remains and permits replay. Unsafe or oversized file keys raise ValueError.
+summary: In-memory and JSON-file Checkpointer backends share completed-effect save fallback: an unsaved result attempts a refusal marker with this run's context; fallback read and save failures preserve the original error. If storage rejects the marker too, the older snapshot remains and permits replay. Unsafe or oversized file keys raise ValueError. FileCheckpointer.hold gives a key to one run at a time through a kernel lock on the empty <key>.lock beside the snapshot: a second run is refused as RunBusy, and the lock goes with the process that held it, so a crashed run blocks nobody.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_runtime_durability.py
@@ -10,15 +10,16 @@ rerun_proof: test:tests/integration/test_runtime_durability.py
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import os
 import string
-from typing import Optional
+from typing import Iterator, Optional
 
 from scripts import atomic_write
 
-from .contracts import MODEL_CALL, WRITES, Checkpointer, ResumeRefused
+from .contracts import MODEL_CALL, WRITES, Checkpointer, ResumeRefused, RunBusy
 
 __all__ = ["MemoryCheckpointer", "FileCheckpointer"]
 
@@ -176,6 +177,17 @@ class MemoryCheckpointer(Checkpointer):
         self._store.pop(key, None)
 
 
+def _open_lock(path: str) -> int:
+    """Open the lock file *path*, made if absent. It holds no data, so its mode
+    is the umask's; one another user made may be read-only to this one, which
+    is enough to lock it on a local filesystem (NFS wants it writable)."""
+    flags = os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW
+    try:
+        return os.open(path, os.O_RDWR | flags, 0o666)
+    except PermissionError:
+        return os.open(path, os.O_RDONLY | flags, 0o666)
+
+
 class FileCheckpointer(Checkpointer):
     """JSON-file checkpointer for cross-process crash recovery.
 
@@ -214,6 +226,29 @@ class FileCheckpointer(Checkpointer):
     def where(self, key):
         """The snapshot file under ``key``, which a user removes to start afresh."""
         return self._path(key)
+
+    @contextlib.contextmanager
+    def hold(self, key) -> Iterator[None]:
+        """Hold ``key`` until the block ends, or raise RunBusy at once while
+        another run does. The lock file stays: removing it would let a run that
+        already opened it and one that makes a new one both hold the key."""
+        import fcntl  # POSIX only, and only a run that holds a key needs it
+
+        where = self._path(key)
+        fd = _open_lock(where[: -len(".json")] + ".lock")
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RunBusy(
+                    "another run is working from this checkpoint",
+                    where,
+                    "wait for that run to end, or stop it, then run again; "
+                    "a run that crashed holds nothing",
+                ) from exc
+            yield
+        finally:
+            os.close(fd)
 
     def save(self, key, snapshot):
         """Atomically write ``snapshot`` as JSON (scripts/atomic_write.py)."""

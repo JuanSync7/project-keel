@@ -2,7 +2,7 @@
 title: Unit — the gated edit loop two agents share
 kind: tests
 layer: n/a
-summary: The doc reviewer and the practice refactorer run one loop, agents/gated_edits.py. Its step names, their order and its state keys are pinned here, because the snapshot of a run in flight holds them; a snapshot written out by hand in that form resumes at its cursor, keeps what already landed and proposes only what is left. A snapshot the agent's own check refuses is kept and no step runs. A reply nested past the depth limit declines the chunk in one agent and ends the run in the other, as each documents.
+summary: The doc reviewer and the practice refactorer run one loop, agents/gated_edits.py. Its step names, their order and its state keys are pinned here, because the snapshot of a run in flight holds them; a snapshot written out by hand in that form resumes at its cursor, keeps what already landed and proposes only what is left. A snapshot the agent's own check refuses is kept and no step runs, and so is one another run is still working from. A reply nested past the depth limit declines the chunk in one agent and ends the run in the other, as each documents.
 @covers agents/gated_edits.py
 """
 
@@ -18,7 +18,13 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
 from agents import gated_edits  # noqa: E402
-from runtimes import READ_ONLY, MemoryCheckpointer, Step  # noqa: E402
+from runtimes import (  # noqa: E402
+    READ_ONLY,
+    FileCheckpointer,
+    MemoryCheckpointer,
+    RunBusy,
+    Step,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -147,8 +153,8 @@ def _resume(store, proposed, check_saved):
     )
 
 
-def _saved_run():
-    store = MemoryCheckpointer()
+def _saved_run(store=None):
+    store = store or MemoryCheckpointer()
     store.save(
         "job",
         {
@@ -190,3 +196,20 @@ def test_a_saved_run_the_agent_refuses_is_kept_and_runs_no_step():
     with pytest.raises(ValueError, match="another request"):
         _resume(store, proposed, refuse)
     assert proposed == [] and store.load("job") == before
+
+
+def test_a_second_run_does_not_resume_the_first_ones_work(tmp_path):
+    """Both once read the snapshot the first had just written, so the second
+    proposed and applied the first one's chunks beside it."""
+    store = _saved_run(FileCheckpointer(str(tmp_path)))
+    proposed, refusals = [], []
+
+    def second_run_starts(_saved, _where):
+        other = FileCheckpointer(str(tmp_path))
+        with pytest.raises(RunBusy) as raised:
+            _resume(other, proposed, lambda saved, where: pytest.fail("read it"))
+        refusals.append(raised.value.parts)
+
+    state = _resume(store, proposed, second_run_starts)
+    assert len(refusals) == 1 and proposed == ["two"]
+    assert state["applied"] == ("old.md", "new.md")

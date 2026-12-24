@@ -10,6 +10,7 @@ rerun_proof: test:tests/integration/test_index_enforcer_durability.py
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -487,7 +488,8 @@ def enforce(
     level now; otherwise ``models.RunNotApproved`` is raised before any step.
     It is also resumed only under the ``root`` it was started for (with those
     flags): under another, ``runtimes.ResumeRefused`` names the field before
-    any step and the snapshot is kept.
+    any step and the snapshot is kept. The run holds its key until it ends, so
+    a second one meanwhile raises ``runtimes.RunBusy`` before any step.
     A nonzero build or link status raises ``ToolReportUnreadable`` before the
     report step.
     """
@@ -511,10 +513,16 @@ def enforce(
     walks: dict[tuple[str, tuple[str, ...]], dict[str, list[str]]] = {}
     refused: set[tuple[str, str]] = set()
     kwargs = {"execute": execute, "identity": identity}
+    meter = ModelMeter(model, max_model_calls or 0, get_model)
     if checkpointer is not None:
         kwargs["checkpointer"] = checkpointer
         kwargs["run_key"] = run_key
-        saved = checkpointer.load(run_key)
+    # Held from before the snapshot is read: a second run that read it while
+    # the first was still filling would make and pay for the same fills.
+    with (
+        contextlib.nullcontext() if checkpointer is None else checkpointer.hold(run_key)
+    ):
+        saved = None if checkpointer is None else checkpointer.load(run_key)
         if saved is not None:  # a prior run crashed -> resume
             refused.update(tuple(pair) for pair in saved["state"].get("declined", ()))
             approve_same_flags(
@@ -542,12 +550,11 @@ def enforce(
                     cap=max_model_calls,
                 )
             kwargs["resume"] = None
-    meter = ModelMeter(model, max_model_calls or 0, get_model)
-    st = (
-        get_runtime(runtime)
-        .run(_plan(meter, served, walks, refused), init, **kwargs)
-        .state
-    )
+        st = (
+            get_runtime(runtime)
+            .run(_plan(meter, served, walks, refused), init, **kwargs)
+            .state
+        )
     return EnforceReport(
         declined=tuple(tuple(pair) for pair in st.get("declined", ())),
         structure_errors=st.get("s_errors", ()),

@@ -10,7 +10,7 @@ tags: []
 summary: Autonomous / LLM agents (the 'brains') — reasoning, policy, prompts.
 id: agents-readme
 created: 2026-06-17
-updated: 2026-12-23
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---

@@ -7,6 +7,7 @@ summary: What agents/doc_reviewer and agents/practice_refactor do the same way, 
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -296,7 +297,9 @@ def run_loop(
 ) -> State:
     """Run *plan* from *init*, or resume the run saved under *run_key*, and
     return its final state. An execute run with no *checkpointer* of the
-    caller's snapshots to <root>/wiki/.runtime.
+    caller's snapshots to <root>/wiki/.runtime. The run holds *run_key* from
+    before it looks for a saved run until it ends, so a second run of the same
+    key raises runtimes.RunBusy at once and a crashed one blocks nobody.
 
     A saved run is first handed to *check_saved* with its state and the
     snapshot's name, which raises to refuse it; an execute run is then held to
@@ -310,8 +313,15 @@ def run_loop(
     if checkpointer is not None:
         kwargs["checkpointer"] = checkpointer
         kwargs["run_key"] = run_key
-        saved = checkpointer.load(run_key)
-        if saved is not None:  # a prior run crashed -> resume
+    # Held from before the snapshot is read: a second run that read it while
+    # the first was still working would propose and apply the same chunks.
+    with (
+        contextlib.nullcontext() if checkpointer is None else checkpointer.hold(run_key)
+    ):
+        saved = None if checkpointer is None else checkpointer.load(run_key)
+        if (
+            checkpointer is not None and saved is not None
+        ):  # a prior run crashed -> resume
             left = saved["state"]
             where = checkpointer.where(run_key)
             check_saved(left, where)
@@ -324,5 +334,5 @@ def run_loop(
                     cap=max_model_calls or 0,
                 )
             kwargs["resume"] = None
-    state: State = get_runtime(runtime).run(plan, init, **kwargs).state
+        state: State = get_runtime(runtime).run(plan, init, **kwargs).state
     return state

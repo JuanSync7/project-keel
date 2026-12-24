@@ -1842,6 +1842,12 @@ version rather than a bare commit:
   environment from the `child_env` policy of the checkout the script is in, not
   of the project `--root` names. The runner takes a `before_exec` hook, through
   which the refactor journal still records the process group before make starts.
+- **A second agent run is refused while the first one works.** Two `--execute`
+  runs of the documentation reviewer, the practice refactorer or the index
+  enforcer on one root shared a snapshot, so the second resumed the first one's
+  work, made the same model calls and wrote beside it. A run holds its key
+  (`Checkpointer.hold`), and another exits 2 naming the snapshot and saying to
+  wait. The lock is the kernel's, so a crashed run never blocks the next.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
