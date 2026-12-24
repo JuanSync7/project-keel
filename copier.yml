@@ -150,6 +150,12 @@ _exclude:
   - "tests/unit/scripts/test_template_snapshot.py"
   - "tests/integration/test_canary_wiring.py"
   - ".github/workflows/canary.yml"
+  # The run of the runtime tests with LangGraph installed is keel's own
+  # check of the adapter it ships; a project selects the engine or not, and one
+  # that does runs them in its own pipeline (docs/guides/agent-runtimes.md).
+  # Never shipped, so no `_migrations` removal.
+  - ".github/workflows/runtimes.yml"
+  - "tests/integration/test_runtimes_workflow.py"
   # Answer-driven pruning: keep only the chosen frontend stack (the two reference
   # apps are self-contained under src/frontend/<stack>/, so pruning one is clean).
   - "{% if frontend_stack != 'react-vite' %}src/frontend/react-vite{% endif %}"

@@ -1,0 +1,6 @@
+- **CI runs the LangGraph engine** (`.github/workflows/runtimes.yml`,
+  template checkout only): the runtime tests on the oldest release the
+  `langgraph` extra allows and on the newest, then the agents' own cases on that
+  engine. They always skipped before, since the base install leaves LangGraph
+  out. `langgraph` is a surface of `KEEL_REQUIRED_EXTRAS`, so a project that
+  selects the engine can make a missing install fail in its own pipeline.

@@ -28,11 +28,13 @@ from runtimes import (  # noqa: E402
     interrupt,
 )
 
+import optional_deps  # noqa: E402
+
 pytestmark = pytest.mark.unit
 
 # The LangGraph engine is an optional extra (pip install -e '.[langgraph]').
 # Without it, the inprocess tests still run; this whole module skips.
-pytest.importorskip("langgraph")
+optional_deps.importorskip("langgraph", extra="langgraph")
 
 ENGINES = ("inprocess", "langgraph")
 

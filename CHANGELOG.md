@@ -655,6 +655,12 @@ version rather than a bare commit:
   `scripts/jobs/conflict_guard.py`'s, which gains `outer_marker_lines`.
 - `make setup` and `make doctor`, one command each for what the Quickstart listed as eight. `make doctor` prints one line per thing the machine needs, `ok`, `warning` or `problem` with its fix, through the existing checks. `make setup` creates `.venv`, installs the gate's packages, both commit hooks, the secret scanner and each frontend app's packages and browser, only where a check says one is missing, then runs the doctor. It never commits, never overwrites a `.venv` or another tool's hook, and a second run changes nothing. `make help` opens with the standard targets.
 - [Agent and playbook contract](docs/design/agent-and-playbook-contract.md) maps agent files, runtime guarantees, tool bindings and locked playbook copies to their enforcing mechanisms and limits.
+- **CI runs the LangGraph engine** (`.github/workflows/runtimes.yml`,
+  template checkout only): the runtime tests on the oldest release the
+  `langgraph` extra allows and on the newest, then the agents' own cases on that
+  engine. They always skipped before, since the base install leaves LangGraph
+  out. `langgraph` is a surface of `KEEL_REQUIRED_EXTRAS`, so a project that
+  selects the engine can make a missing install fail in its own pipeline.
 - `make test-fast` runs the collected Python suite minus `tests.ship_set` on the configured workers before `make test-ship` in every fix or review round. The selection is derived from the ship set, refuses empty or stale inputs, and passes pytest failures through. Generated projects declare no ship set and use `make test`.
 - Gate governed document status transitions against every ancestor of their stable id within the project root and outside excluded trees, preserving findings after committed rollbacks and allowing correction without rewriting history; pin git history options, ship reasoned, nonstale exemptions and state skips for unavailable history or no committed governed documents.
 - Bind document kinds to their homes and own status lists through `scripts/document_kinds_data.py`; `tests/integration/test_document_kinds_gate.py` rejects unknown kinds, misplaced documents, invalid lifecycle statuses and empty inventories. Projects add kinds through `document_kinds.extra`, give a shipped kind more folders through `document_kinds.extra_homes`, and cannot rebind kinds keel ships (CMP-7.S2).
@@ -1089,6 +1095,9 @@ version rather than a bare commit:
   output so freshness restamping and byte checks converge. See
   [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
   [documentation style](docs/guides/doc-style.md).
+- **The `langgraph` extra asks for LangGraph 0.2.54 or newer.** It allowed
+  0.2.0, where a fan-out could not be imported; until 0.2.54 no paused or
+  crashed run could be resumed, because LangGraph refused the graph.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

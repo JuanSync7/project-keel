@@ -21,6 +21,8 @@ from models import CallCapReached, RunNotApproved  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
 
+import optional_deps  # noqa: E402
+
 pytestmark = pytest.mark.integration
 
 # The model + CLI subprocess seams live in the brain module; patch them by
@@ -215,7 +217,7 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
 @pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
 def test_crash_mid_fill_resumes_without_refilling(engine, tmp_path, monkeypatch):
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     _project(tmp_path, _corpus())
 
     calls = {"n": 0}
@@ -734,7 +736,7 @@ def test_unsaved_build_reaches_engine_refusal_through_public_entry(
     from runtimes import ResumeRefused
 
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     _project(tmp_path, _corpus())
     cp = FileCheckpointer(str(tmp_path / "checkpoints"))
     calls = []
