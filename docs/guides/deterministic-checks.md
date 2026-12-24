@@ -1997,6 +1997,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
 | `secret-scan` | `python3 scripts/scan_secrets.py --staged-or-history`, running the recorded scanner over the index the commit would carry, or over every commit when `pre-commit run --all-files` stages nothing; pre-commit skips it when a commit adds or changes no file (section 15), and it is exit 11 until `make secrets-install` has run |
+| `not-checked` | nothing: its line in every commit's output says that types and tests are not checked there, and names `make verify` |
 
 Enable once: `pip install -e ".[dev]" && pre-commit install` installs both hook types, then `make secrets-install` records the scanner.
 A checkout with hooks installed before the subject hook re-runs `pre-commit install` once.

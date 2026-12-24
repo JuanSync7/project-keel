@@ -1,0 +1,3 @@
+- **A commit says what its hooks did not check.** The hooks check no types
+  and run no tests, so a commit they passed could fail `make verify` with no
+  warning. The new `not-checked` hook runs nothing; its line says so.
