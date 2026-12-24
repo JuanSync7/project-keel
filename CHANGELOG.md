@@ -1778,6 +1778,11 @@ version rather than a bare commit:
   `finish_update.py`, `template_snapshot.py` and `project_python.py` render
   source values and underlying error text through the existing configuration
   redaction helper, hiding values that contain `@`.
+- **The MCP `rebuild_index` tool writes `wiki/INDEX.md` and nothing else.**
+  `mcp/action_server.py` held `out` to the checkout, so a client could replace
+  any file in it, and a dry run reported a path it had not judged. Any other
+  `out`, and an index reached through a symlink, is now a tool error before the
+  doer runs. An MCP client that passed another path must drop `out`.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs
