@@ -1506,6 +1506,11 @@ version rather than a bare commit:
   text in `structuredContent` too, and one that cannot be encoded at all is a
   tool error. `ping` gets the empty result MCP requires. Code that passes
   `serve_stdio` its own `stdin` must pass a binary stream.
+- **An index enforcer run cut short no longer damages the corpus.**
+  `agents/index_enforcer/` rewrote `wiki/corpus.json` in place, so a kill or a
+  full disk left a cut-off file that the resume then failed on. It is written
+  through `scripts/atomic_write.py`, which joins the lowest layer of
+  `import_layers.order`; a project that edited that list adds the file there.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
