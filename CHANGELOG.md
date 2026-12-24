@@ -1052,6 +1052,10 @@ version rather than a bare commit:
   supported Python version. Configuration copies and diagnostic rendering use
   the same limit for values built in code. Keep project JSON at or below this
   limit before updating.
+- BREAKING: the gRPC server listens on `transports.grpc.host`, `127.0.0.1` by
+  default, where `api/grpc/server.py` listened on every interface without TLS
+  and had no setting. A project whose gRPC clients are on other machines or in
+  other containers must set the key to `0.0.0.0` or `::`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
