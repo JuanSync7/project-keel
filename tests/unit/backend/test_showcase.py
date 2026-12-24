@@ -1645,3 +1645,47 @@ def test_markdown_frontmatter_closer_is_not_indented(tmp_path, eol):
         served_visibilities=_SERVED,
     )
     assert model.markdown("readme") == body
+
+
+_READ_MODEL_FILES = ["config/project.json", "wiki/corpus.json", "config/practices.json"]
+
+
+@pytest.mark.parametrize("path", _READ_MODEL_FILES)
+@pytest.mark.parametrize(
+    "content", [b"{", b"", b"[]", b"\xff{}"], ids=["cut", "empty", "list", "not utf-8"]
+)
+def test_a_malformed_file_is_refused_naming_it_never_an_empty_showcase(
+    tmp_path, path, content
+):
+    from scripts import config_loader
+
+    from backend.showcase import load_showcase
+
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    target.write_bytes(content)
+    with pytest.raises(config_loader.ConfigUnreadable) as caught:
+        load_showcase(str(tmp_path), served_visibilities={"internal"})
+    (line,) = caught.value.lines
+    assert path in line and "repair" in line, line
+
+
+@pytest.mark.parametrize("path", _READ_MODEL_FILES)
+def test_a_file_that_is_there_and_cannot_be_opened_is_refused(tmp_path, path):
+    """A directory stands for every state that is not an absence; it fails to
+    open for root too, which a mode of 0 does not."""
+    from scripts import config_loader
+
+    from backend.showcase import load_showcase
+
+    (tmp_path / path).mkdir(parents=True)
+    with pytest.raises(config_loader.ConfigUnreadable, match="repair"):
+        load_showcase(str(tmp_path), served_visibilities={"internal"})
+
+
+def test_missing_files_are_an_empty_showcase(tmp_path):
+    from backend.showcase import load_showcase
+
+    sc = load_showcase(str(tmp_path), served_visibilities={"internal"})
+    assert sc.overview().name == tmp_path.name
+    assert sc.overview().stats.docs == 0 and not sc.practice_items()

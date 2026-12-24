@@ -10,7 +10,7 @@ tags: [showcase, demo, frontend, astro, fastapi, wiki, guide]
 summary: How the docs/wiki frontend presents the template as a product and stays in sync with the backend.
 id: docs-guides-showcase-site
 created: 2026-06-19
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -128,7 +128,9 @@ for all its nodes. The router reloads when the SHA-256 of
 `config/project.json`, `config/practices.json` or `wiki/corpus.json` changes
 or one stops reading, so a config narrowed with its modification time set back
 is served narrowed. An unreadable `config/project.json` is refused with 500
-by the served-levels loader; an unreadable practices registry renders as empty.
+by the served-levels loader. A missing `config/practices.json` or
+`wiki/corpus.json` renders as empty; one that is there and cannot be read as a
+JSON object is refused with 500, and each job exits 14, naming the file.
 The router reads the key on
 each reload, and the export and llms jobs on each run, so a project that serves
 only `public` changes the key, not code. A level outside the vocabulary is a
