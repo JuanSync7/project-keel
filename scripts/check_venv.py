@@ -19,13 +19,10 @@ if _SCRIPTS not in sys.path:
 
 import config_loader  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
+from install_sources import python_index, wanted_extras  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 _PYPROJECT = "pyproject.toml"
-_GATE_EXTRAS = ("venv", "extras")
-_ENABLED = ("transports", "enabled")
-_TRANSPORT_EXTRAS = ("transports", "extras")
-_INDEX = ("install_sources", "python_index")
 
 VersionOf = Callable[[str], Optional[str]]
 RequiresOf = Callable[[str], List[str]]
@@ -88,33 +85,11 @@ def read_project(root: str) -> Dict[str, Any]:
     return out
 
 
-def wanted_extras(loaded: Mapping[str, Any]) -> List[str]:
-    """The extras the gate needs: config `venv.extras`, then the extra each
-    enabled transport names, in that order and each once. Raises the loader's
-    ConfigError for a value it refuses."""
-    values = config_loader.resolve(
-        loaded,
-        config_loader.rows(_GATE_EXTRAS, _ENABLED, _TRANSPORT_EXTRAS),
-        config_loader.CONFIG_FILE,
-    )
-    out: List[str] = []
-    by_transport = values[_TRANSPORT_EXTRAS]
-    named = list(values[_GATE_EXTRAS]) + [
-        by_transport[t] for t in values[_ENABLED] if t in by_transport
-    ]
-    for extra in named:
-        if extra not in out:
-            out.append(extra)
-    return out
-
-
 def index_flag(loaded: Mapping[str, Any]) -> str:
     """` --index-url <url>` when config `install_sources.python_index` sets a
     mirror, else "" so pip's own configuration holds. Raises the loader's
     ConfigError for a value it refuses, which never shows a URL user part."""
-    index = config_loader.resolve(
-        loaded, config_loader.rows(_INDEX), config_loader.CONFIG_FILE
-    )[_INDEX]
+    index = python_index(loaded)
     # Quoted: the command is printed for pasting into a shell.
     return "" if index is None else " --index-url %s" % shlex.quote(index)
 

@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -1111,6 +1111,10 @@ for the evidence about the browser runner's settings.
 | `make test-fe-unit`, `make test-fe-e2e` or `make fe-browsers` exits 2 with `<target>: npm is not on PATH` | Node.js is not installed or not on `PATH`, and a frontend app exists | install Node.js, run `make fe-install`, then run the target again |
 | `make preflight`, `make test-fe-unit`, `make test-fe-e2e` or `make fe-browsers` exits 2 with `<target>: node is not on PATH` | Node.js is not installed or not on `PATH`, and a frontend app exists | install Node.js, run `make fe-install`, then run the target again |
 | `make preflight`, `make test-fe-unit`, `make test-fe-e2e` or `make fe-browsers` exits 2 with `<target>: <app> install is missing or incomplete` | the app lacks `node_modules/.package-lock.json`, npm's completion marker, as after an interrupted install | run `make fe-install`, then run the target again |
+| `make setup` stops with `.venv exists, cannot be used and is never overwritten` | the `.venv` was copied from another machine, was built from an interpreter older than `requires-python`, or was cut short | run the `-m venv --clear .venv` command the message names, then `make setup` |
+| `make setup` stops with `the project needs a git repository and a first commit` | the project was generated and never committed; setup never commits for you | run the `git` command the message names, then `make setup` |
+| `make doctor` reports `commit hooks` with `was not written by pre-commit` | another tool wrote that hook file, and `make setup` leaves it alone | run `.venv/bin/pre-commit install`, which keeps it as `<type>.legacy` and runs both |
+| `make doctor` reports `node` after `make setup` | the Node on `PATH` is another major than `toolchain.node_major`; setup installs no Node | install that Node major, then run `make setup` again |
 | `make preflight` exits 2 with `node did not answer within the limit (<seconds> seconds)` or with `node could not be started` and the startup exception | the `node` on `PATH` timed out or could not start | check the `node` on `PATH`, then rerun `make preflight` |
 | `make preflight` exits 2 naming `scripts/preflight.py` `_BROWSER_PATH`, the installed Playwright version (or unreadable metadata), and the first stderr line starting with an error class and colon (optionally a ` [CODE]` before the colon) or `error:` in any case (else the first non-blank line), bounded by `layers.frontend.browser_probe.stderr_max_chars` (default 240), with `...` marking a cut within that bound | the browser probe exited nonzero or returned empty output, for example because Playwright moved its private registry module | update the probe in `scripts/preflight.py` or set `layers.frontend.journey.browser_executable` to an installed executable; this advice applies only to a nonzero probe exit or empty output |
 | `make fe-install` stops with `node major is <found>, and config/project.json toolchain.node_major is <configured>` | the Node on `PATH` is another major than the one every lockfile was resolved under | install that Node major, or change `toolchain.node_major`, run `make fe-install` and commit the regenerated lockfiles |

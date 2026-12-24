@@ -39,7 +39,9 @@ def required_min(root):
     return (int(m.group(1)), int(m.group(2)))
 
 
-def main():
+def main(advice=None):
+    """Judge this interpreter against the floor. *advice* replaces the refusal's
+    next step, for a caller whose own command takes PY."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     minimum = required_min(root)
     current = sys.version_info[:2]
@@ -48,7 +50,8 @@ def main():
             ExitCode.FAILED,
             "check_python_version: this project requires Python >=%d.%d" % minimum,
             "%s is %d.%d" % (sys.executable, current[0], current[1]),
-            "point PY at a newer interpreter, e.g. `make PY=python3.11 test`, "
+            advice
+            or "point PY at a newer interpreter, e.g. `make PY=python3.11 test`, "
             "or create .venv (make picks up .venv/bin/python by itself)",
         )
     sys.stdout.write(

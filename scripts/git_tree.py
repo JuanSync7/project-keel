@@ -570,6 +570,14 @@ def staged_blob(root, rel):
     return None
 
 
+def hook_path(root, hook):
+    """The absolute path git runs *hook* from in *root*'s repository, which
+    `core.hooksPath` or a linked worktree's shared directory may move. The file
+    need not exist. Raises as `is_ignored` does."""
+    out = _git(root, "rev-parse", "--git-path", "hooks/" + hook)
+    return os.path.join(os.path.realpath(root), os.fsdecode(out).rstrip("\n"))
+
+
 def is_ignored(root, rel):
     """True when git ignores the repo-relative path *rel* (which need not exist
     yet), False when it would list it. A tracked path is never ignored. Raises

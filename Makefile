@@ -53,7 +53,7 @@ PY_ROOTS := $(wildcard $(CODE_ROOTS))
 # the guard.
 override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '$@': make is ignoring recipe errors (-i, --ignore-errors or .IGNORE), so a failing guard could not stop this [write] target; run it without that flag (docs/adr/keel/K-0011-make-target-effect-labels.md)))@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing '$@': a [write] target never runs under CI or a Ralph loop (docs/adr/keel/K-0011-make-target-effect-labels.md)" >&2; exit 1; fi
 
-.PHONY: help new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
+.PHONY: help setup doctor fe-installed new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
         lint lint-py lint-fe fmt fmt-check typecheck typecheck-py typecheck-fe \
         test-fe test-fe-unit test-fe-e2e lint-sh fmt-sh fmt-check-sh test-sh \
         fe-install fe-browsers fe-audit secrets-install secret-scan run run-api run-web site-data site-static demo openapi agent-surface-schema check-docs restamp-docs check-playbook-copies sync-playbook-copies doc-review doc-review-apply
@@ -65,6 +65,16 @@ override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error r
 help: ## [local] List tasks with their effect labels (filter: EFFECT=<word>, AREA=<area>)
 	@grep -HE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | \
 		$(PY) scripts/make_help.py --effect '$(EFFECT)' --area '$(AREA)' $(MAKEFILE_LIST)
+
+# From a generated and committed project to a clean doctor. The doer checks the
+# floor itself, so an old PY is answered with this target's own command, and it
+# runs the install targets below through make, so [tree,read] is what they reach.
+setup: ## [tree,read] Install what this machine is missing for the gate, then run doctor; a second run changes nothing
+	@$(PY) scripts/setup_machine.py $(FE_APPS)
+
+# No check-python first: an old interpreter is one of the items it reports.
+doctor: ## [local] Say what this machine is missing, one line per item with its fix; installs nothing
+	@$(PY) scripts/doctor.py $(FE_APPS)
 
 check-python: ## [local] Fail early with a clear message if PY is older than pyproject requires
 	$(PY) scripts/check_python_version.py
@@ -343,6 +353,11 @@ test -n "$(strip $(FE_APPS))" || exit 0; \
 for tool in npm node; do command -v "$$tool" >/dev/null 2>&1 || { echo "$@: $$tool is not on PATH, so no $(1) for $(strip $(FE_APPS)); install Node.js and run 'make fe-install', then run it again" >&2; exit 2; }; done; \
 for app in $(FE_APPS); do [ -f "$$app/node_modules/.package-lock.json" ] || { echo "$@: $$app install is missing or incomplete (no node_modules/.package-lock.json), so its $(2); run 'make fe-install', then run it again" >&2; exit 2; }; done;
 endef
+
+# The guard alone, for scripts/doctor.py, which asks it one app at a time through
+# FE_APPS. Not annotated: `make doctor` is the command a person runs.
+fe-installed:
+	@$(call REQUIRE_FE_INSTALLS,frontend gate can run,frontend gates cannot run)
 
 # No prerequisites: even make -j must finish every install check before any
 # gate starts. The evidence driver sequences this first goal before the rest.
