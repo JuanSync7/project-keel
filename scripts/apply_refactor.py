@@ -524,6 +524,8 @@ def _fsync_dir(path: Path) -> None:
 
 def _publish(path: Path, data: bytes, mode: int) -> None:
     """Durably replace *path* with bytes and mode using a sibling temporary."""
+    # Not scripts/atomic_write.py: _clean finds what a killed run left by this
+    # prefix, which the journal records.
     fd, temp = tempfile.mkstemp(prefix=_TEMP_PREFIX, dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:

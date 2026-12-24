@@ -23,6 +23,7 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+import atomic_write  # noqa: E402
 import config_loader  # noqa: E402
 import git_tree  # noqa: E402
 from child_env import ChildEnvError, build_child_env  # noqa: E402
@@ -130,16 +131,8 @@ def write_if_changed(path, data):
                 return False
     except FileNotFoundError:  # noqa: DROP001 -- no file yet, so nothing to compare: the write below creates it
         pass
-    folder = os.path.dirname(path)
-    os.makedirs(folder, exist_ok=True)
-    handle, scratch = tempfile.mkstemp(dir=folder, prefix=".scanner-")
-    try:
-        with os.fdopen(handle, "wb") as fh:
-            fh.write(data)
-        os.replace(scratch, path)
-    except BaseException:
-        os.unlink(scratch)
-        raise
+    # It names the program every scan runs, so only its user may write it.
+    atomic_write.write_atomic(path, data, mode=0o600)
     return True
 
 

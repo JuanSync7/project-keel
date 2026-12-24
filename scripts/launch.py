@@ -21,11 +21,10 @@ rerun_proof: test:tests/integration/test_idempotence.py
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no
 # walrus, no dataclass, and only bare scripts/ siblings that keep the same rule
-# (child_env, exit_codes, git_tree): the shebang runs this under the host python3, which
+# (atomic_write, child_env, exit_codes, git_tree): the shebang runs this under the host python3, which
 # may be 3.6 (tests/integration/test_gate_scope.py `_old_python_safe`).
 
 import argparse
-import contextlib
 import fcntl
 import fnmatch
 import hashlib
@@ -36,13 +35,13 @@ import re
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from typing import NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import atomic_write  # the one whole-file writer
 import child_env  # the one allowlist a child's environment comes from
 import config_loader  # the one rule for showing configured text
 import git_tree  # the one definition of what git lists
@@ -1173,18 +1172,7 @@ def _loadavg():
 def _write_whole(path, text):
     """Replace *path* with *text* in one step: a reader sees the old file or
     the new one, never a part."""
-    directory = os.path.dirname(path)
-    os.makedirs(directory, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".durations-", suffix=".tmp", dir=directory)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-        os.replace(temporary, path)
-    except BaseException:
-        # A half-written temporary file is no record; it must not outlive the try.
-        with contextlib.suppress(OSError):  # noqa: DROP002 -- the error being handled re-raises below; a failed unlink must not replace it
-            os.unlink(temporary)
-        raise
+    atomic_write.write_atomic(path, text, mode=0o600)
 
 
 def _save(path, key, record, lock_path):
