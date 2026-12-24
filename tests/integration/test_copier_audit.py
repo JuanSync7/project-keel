@@ -787,6 +787,8 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     which needs a scanner record a fresh clone lacks, the entry for
     `make test-ship`, which repeats renderer tests already in `make test`,
     the entry for `make test-changed`, whose cached selection can repeat the suite,
+    the entries for `make doctor` and `make fe-installed`, which name what a
+    fresh clone has not installed,
     the `secrets` block the committed-secrets gate reads, the `evidence` block that
     `make verify`'s record reads (CONVENTIONS §15), the `e2e` block that
     tests/integration/test_e2e_coverage.py and tests/live_server.py read
@@ -874,6 +876,8 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "layers.app",
         "make_targets.effect_proof_kept_dirs",
         "make_targets.effect_proof_skip.check-playbook-copies",
+        "make_targets.effect_proof_skip.doctor",
+        "make_targets.effect_proof_skip.fe-installed",
         "make_targets.effect_proof_skip.long-scripts",
         "make_targets.effect_proof_skip.preflight",
         "make_targets.effect_proof_skip.secret-scan",
@@ -1015,7 +1019,9 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     `make_targets.effect_proof_skip` entry for its `make secret-scan`, the
     entry for `make test-ship`, which repeats renderer tests already in
     `make test`, the entry for `make test-changed`, whose cached selection can
-    repeat the suite, the `agents` block scripts/apply_refactor.py reads and the
+    repeat the suite, the entries for `make doctor` and `make fe-installed`,
+    which name what a fresh clone has not installed, the `agents` block
+    scripts/apply_refactor.py reads and the
     `rosters` block
     check_S reads since CMP-6.S6, the `expiring_tier` block the config loader
     declares since CMP-6.S4, and one more name in
@@ -1090,6 +1096,8 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "install_sources",
         "launcher",
         "make_targets.effect_proof_skip.check-playbook-copies",
+        "make_targets.effect_proof_skip.doctor",
+        "make_targets.effect_proof_skip.fe-installed",
         "make_targets.effect_proof_skip.long-scripts",
         "make_targets.effect_proof_skip.preflight",
         "make_targets.effect_proof_skip.secret-scan",
