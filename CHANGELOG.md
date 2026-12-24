@@ -638,6 +638,7 @@ version rather than a bare commit:
   marker, a half-resolved hunk's too. A setext underline, marker text inside or
   indented in a line, and a binary file pass. The grammar is
   `scripts/jobs/conflict_guard.py`'s, which gains `outer_marker_lines`.
+- `make setup` and `make doctor`, one command each for what the Quickstart listed as eight. `make doctor` prints one line per thing the machine needs, `ok`, `warning` or `problem` with its fix, through the existing checks. `make setup` creates `.venv`, installs the gate's packages, both commit hooks, the secret scanner and each frontend app's packages and browser, only where a check says one is missing, then runs the doctor. It never commits, never overwrites a `.venv` or another tool's hook, and a second run changes nothing. `make help` opens with the standard targets.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

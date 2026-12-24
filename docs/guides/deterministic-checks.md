@@ -39,8 +39,8 @@ make verify       # preflight + check-all + secret-scan + lint + typecheck + tes
 Wire them once and forget:
 
 ```bash
-pip install -e ".[dev]" && pre-commit install   # install pre-commit checks and the commit-msg subject hook
-make secrets-install                           # build the pinned secret scanner, once per machine
+make setup         # the venv, both commit hooks and the pinned secret scanner; a second run changes nothing
+make doctor        # what this machine is missing, one line per item with its fix
 # CI already runs `make check-all` and `make secret-scan` (.github/workflows/ci.yml)
 ```
 
