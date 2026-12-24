@@ -511,6 +511,21 @@ def _seconds_by_adapter(value: Any) -> bool:
     )
 
 
+# What models.options may set: which server and which model. Never a
+# credential's name, which models.credential_env and the adapter decide.
+_MODEL_OPTIONS = frozenset(("base_url", "model"))
+
+
+def _options_by_adapter(value: Any) -> bool:
+    return all(
+        _is_nonempty_str(name)
+        and isinstance(options, dict)
+        and _MODEL_OPTIONS.issuperset(options)
+        and all(_is_nonempty_str(option) for option in options.values())
+        for name, options in value.items()
+    )
+
+
 def _no_parent_part(value: Any) -> bool:
     # Absolute is allowed (a farm job's local disk); `..` never is, so a
     # relative value cannot climb out of the checkout it resolves against.
@@ -2005,6 +2020,19 @@ KEYS = tuple(
                 "the bytes one model reply may hold, an HTTP body or a model "
                 "child's output stream, before the adapter refuses it unread",
                 accepts=(_at_least_one, "a value >= 1"),
+            ),
+            _row(
+                ("models", "options"),
+                "object",
+                {},
+                "the server and model each adapter is built with when its caller "
+                "names none, each adapter name mapped to {base_url, model}; an "
+                "adapter or option absent here keeps the adapter's own default",
+                accepts=(
+                    _options_by_adapter,
+                    "each adapter name mapped to an object holding only "
+                    "`base_url` and `model`, each a non-blank string",
+                ),
             ),
             _row(
                 ("models", "timeout_seconds"),

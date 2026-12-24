@@ -1,0 +1,7 @@
+- A model adapter's server and model are config. `models.options` maps an
+  adapter to the `base_url` and `model` `get_model` builds it with, such as
+  `{"openai-compatible": {"base_url": "https://llm.example/v1", "model": "house-model"}}`,
+  where both were constructor defaults no shipped agent passed. It ships
+  empty, so nothing changes until a project sets it, and a caller's argument
+  still wins. The endpoint's host must be in `models.allowed_hosts` as before,
+  and an entry no adapter would use is refused by name.

@@ -8,7 +8,7 @@ owner: TBD
 summary: How to replay the eval suites, run them live under the call cap, read the report, author a case with its hashes, and promote a live answer into the dataset.
 id: evals-readme-run
 created: 2026-06-17
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -98,7 +98,8 @@ Before the first live run, set four keys:
 1. `evals.live.model`: a name from `models.list_models()` (default `null`, which
    refuses the run).
 2. `evals.live.model_options`: keyword arguments for that adapter, such as
-   `base_url` and `model` for `openai-compatible`. These options choose where
+   `base_url` and `model` for `openai-compatible`; one left out is the
+   project's `models.options`, then the adapter's default. These options choose where
    the adapter's credential is sent, so `openai-compatible` refuses (exit 2,
    before any call) an `api_key_env` that config/project.json
    `models.credential_env.openai-compatible` does not list, and a `base_url`
