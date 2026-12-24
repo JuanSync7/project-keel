@@ -338,7 +338,13 @@ def judge(root, apps):
         )
     else:
         commit = _waits("commit hooks", git.name, "make setup")
-    return [python, venv, held, git, commit, scanner(root), _shell_tools(root)] + (
+    # Which files are shell scripts is read from git's list of them.
+    shell = (
+        _waits("shell tools", git.name, "make doctor")
+        if git.state == PROBLEM
+        else _shell_tools(root)
+    )
+    return [python, venv, held, git, commit, scanner(root), shell] + (
         _frontend(root, apps)
     )
 

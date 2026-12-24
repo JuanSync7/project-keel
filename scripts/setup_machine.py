@@ -10,6 +10,7 @@ rerun_proof: test:tests/integration/test_setup_and_doctor.py
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,10 +36,15 @@ def _say(text):
     sys.stdout.flush()
 
 
+def _typed(argv):
+    """*argv* as a person would paste it into a shell."""
+    return " ".join(shlex.quote(word) for word in argv)
+
+
 def _run(root, argv):
     """The status of *argv* run from *root*, its output shown as it comes: an
     install can take minutes, and a silent one reads as a hang."""
-    _say("running `%s`" % " ".join(argv))
+    _say("running `%s`" % _typed(argv))
     try:
         return subprocess.run(argv, cwd=root, env=build_child_env(root=root)).returncode
     except OSError as exc:
@@ -50,7 +56,7 @@ def _failed_step(argv):
     return report(
         ExitCode.FAILED,
         "setup: a step failed, so the later steps did not run",
-        " ".join(argv),
+        _typed(argv),
         "fix what its output above names, then rerun `make setup`",
     )
 
@@ -116,7 +122,7 @@ def _finish_steps(root, python, apps):
 
     def step(argv):
         if argv is not None and _run(root, argv) != 0:
-            failed.append(" ".join(argv))
+            failed.append(_typed(argv))
 
     step(_hook_step(root, python))
     if doctor.scanner(root).state == doctor.OK:
