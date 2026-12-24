@@ -835,7 +835,8 @@ def _too_new_syntax(path: Path) -> list[str]:
 def _local_imports(path: Path) -> list[Path]:
     """Keel modules `path` imports by sibling name from scripts/ — the `import
     child_env` a script reaches through scripts/ on sys.path. An entry in scripts/
-    resolves against its own directory and scripts/; one elsewhere (api/) reaches
+    resolves against its own directory and scripts/, and `from jobs import x`
+    against the folder scripts/jobs/; one elsewhere (api/) reaches
     no scripts/ module by bare name. An entry that parses at 3.6 but imports one
     that does not still aborts the commit, so that module is part of its surface."""
     scripts = _ROOT / "scripts"
@@ -852,6 +853,7 @@ def _local_imports(path: Path) -> list[Path]:
             names = [a.name for a in node.names]
         elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
             names = [node.module]
+            names += ["%s/%s" % (node.module, a.name) for a in node.names]
         search_dirs = (
             [path.parent]
             if isinstance(node, ast.ImportFrom) and node.level == 1
@@ -1237,15 +1239,18 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
     seen.add(path)
     if not path.is_file() or _too_new_syntax(path):
         return False
-    local = {p.stem: p for p in _local_imports(path)}
+    siblings = _local_imports(path)
+    if not all(_old_python_safe(sibling, seen) for sibling in siblings):
+        return False
+    # `from jobs import x` names the folder, which holds the module followed above.
+    local = {p.stem for p in siblings}
+    local |= {p.parent.name for p in siblings if p.parent != _ROOT / "scripts"}
     for name, relative, optional in _imported_names(path):
         if relative and name not in local:
             return False
-        if name in local:
-            if not _old_python_safe(local[name], seen):
-                return False
-        elif (
-            not optional
+        if (
+            name not in local
+            and not optional
             and name not in sys.stdlib_module_names
             and name != "__future__"
         ):
@@ -1359,6 +1364,25 @@ def test_old_python_safety_follows_relative_siblings(
     entry = scripts / "entry.py"
     entry.write_text("from .dependency import value\n", encoding="utf-8")
     (scripts / "dependency.py").write_text(dependency, encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert _old_python_safe(entry) is expected
+
+
+@pytest.mark.parametrize(
+    "module, expected",
+    [("value = 1\n", True), ("if (value := 1):\n    pass\n", False), (None, False)],
+)
+def test_old_python_safety_follows_a_module_of_a_folder(
+    tmp_path, monkeypatch, module, expected
+):
+    """`from jobs import x` is followed into scripts/jobs/x.py; one no file
+    holds is no keel module."""
+    entry = tmp_path / "scripts" / "entry.py"
+    (tmp_path / "scripts" / "jobs").mkdir(parents=True)
+    entry.write_text("from jobs import dependency\n", encoding="utf-8")
+    if module is not None:
+        path = tmp_path / "scripts" / "jobs" / "dependency.py"
+        path.write_text(module, encoding="utf-8")
     monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
     assert _old_python_safe(entry) is expected
 

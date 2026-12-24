@@ -338,7 +338,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   regex, which Python cannot run), `-F`, a second selecting grep, a variable or
   wildcard include, a pattern variable it cannot expand — is a WARN that says
   *unverified*, never a pass. Silent without a `help` target.
-- **Q. Cross-references and changelog headings** — every relative Markdown link in prose
+- **Q. Cross-references, changelog headings and merge-conflict markers** — every relative Markdown link in prose
   (`[text](path)`, `![alt](path)`, a directory, a `#anchor`) names something
   that exists, and every `§N` citation names a numbered `## N.` heading. The
   citation grammar is closed on purpose: a bare `§N` **always** cites
@@ -382,6 +382,16 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   headings inside fenced code and HTML blocks.
   `scripts/assemble_fragments.py` reads the same release pattern for its
   newest-release replay check.
+  check_Q refuses a line that opens or closes a merge conflict, with its file
+  and line, in every text file a commit could carry: `copier update` exits 0
+  after it leaves one. The files are git's list of tracked and unignored
+  untracked files, so a hidden directory is read; before `git init` they are
+  the files the walks see. The markers are those of
+  `scripts/jobs/conflict_guard.py`: seven characters at the start of a line,
+  alone or before a space and a label. A separator line alone is a setext
+  underline and passes, and so do a marker inside or indented in a line, a
+  symlink and a file with a NUL in its first 8000 bytes. A test or a guide
+  that needs marker text builds it by repetition or indents it.
 - **R. Check catalogue parity** — this file's checks table and the triggers
   that run the checks agree on one membership: every catalogued script exists;
   a row at the `error`/`error*` tier is reachable from `make check-all` (a gate

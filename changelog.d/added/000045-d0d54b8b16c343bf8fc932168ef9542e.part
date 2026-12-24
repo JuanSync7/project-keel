@@ -1,0 +1,7 @@
+- **`make check` refuses a leftover merge-conflict marker.** `copier update`
+  exits 0 after it leaves conflicts, and the gate passed a tree that still held
+  them. check_Q now reads every text file a commit could carry, front matter,
+  source and hidden directories included, and names the file and line of a
+  marker, a half-resolved hunk's too. A setext underline, marker text inside or
+  indented in a line, and a binary file pass. The grammar is
+  `scripts/jobs/conflict_guard.py`'s, which gains `outer_marker_lines`.

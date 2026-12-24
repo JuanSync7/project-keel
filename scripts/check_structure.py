@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 title: check_structure — the deterministic conventions gate
-summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section or numeric Python floor faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
+summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, leftover merge-conflict markers, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section or numeric Python floor faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
 
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
@@ -97,7 +97,9 @@ Checks:
      is named in front of it (`docs/guides/python-style.md §3`). Links inside
      fenced or inline code are illustrations and are not checked.
      CHANGELOG.md has one title, configured release and category headings,
-     and no deeper headings; missing or headingless history is an error
+     and no deeper headings; missing or headingless history is an error.
+     No text file a commit could carry holds a line that opens or closes a
+     merge conflict (scripts/jobs/conflict_guard.py's grammar)
   R. Check catalogue parity (ERR): docs/guides/deterministic-checks.md and
      the triggers agree on one membership — every catalogued script exists,
      an error-tier row is reachable from `make check-all`, a report row is
@@ -242,6 +244,7 @@ from corpus_level import (  # noqa: E402,F401 - re-exported for check_A's reader
     served_chain,
     split_frontmatter,
 )
+from jobs import conflict_guard  # type: ignore[import-not-found]  # noqa: E402
 
 # Run as a script this module is `__main__`; a project check's `import
 # check_structure` must get THIS module (its live ROOT and helpers), not load a
@@ -4140,7 +4143,7 @@ def _ruff_source_files():
     try:
         paths = [
             path
-            for path in git_tree.candidate_files(ROOT)
+            for path in _once(git_tree.candidate_files, ROOT)
             if path.endswith(".py") or posixpath.basename(path) == "pyproject.toml"
         ]
         return sorted(git_tree.tracked(ROOT, paths))
@@ -5759,8 +5762,68 @@ def _file_inventory():
     return tree
 
 
+_OUTER_MARKERS = tuple(
+    mark.encode("ascii") for mark in (conflict_guard.OPEN, conflict_guard.CLOSE)
+)
+
+
+def _committable_files():
+    """The root-relative path of every file a commit could carry, or of every
+    file the walks see where git cannot be asked: before `git init`, and under
+    a manifest whose child-environment policy is refused, which is an error of
+    its own. None when git failed, which is reported."""
+    try:
+        return _once(git_tree.candidate_files, ROOT)
+    except (child_env.ChildEnvError, git_tree.NoGitError):
+        return sorted(_file_inventory())
+    except git_tree.GitFailedError as exc:
+        err(
+            "check_Q: cannot list the files to read for merge-conflict markers: "
+            "%s -- restore git access" % exc
+        )
+    return None
+
+
+def _conflict_marker_findings():
+    """One error string for each text file that holds a line opening or closing
+    a merge conflict. The files are git's list, not the walks': an update leaves
+    a hunk in a hidden or excluded directory as readily as in any other. A link
+    is skipped, its target being judged under its own name, and so is a file
+    with a NUL near its start, which is git's own rule for a binary one. A
+    config file the loader refused over its hunk is already one finding."""
+    found = []
+    named = {path for path, (conflict, _) in _CONFIG_REFUSALS.items() if conflict}
+    for path in _committable_files() or ():
+        if path in named:
+            continue
+        full = os.path.join(ROOT, path)
+        if os.path.islink(full) or not os.path.isfile(full):
+            continue
+        try:
+            with open(full, "rb") as fh:
+                raw = fh.read()
+        except OSError as exc:
+            found.append(
+                "%s: cannot be read for merge-conflict markers (%s) -- restore "
+                "read access" % (config_loader.shown(path, bare=True), exc.strerror)
+            )
+            continue
+        if not any(mark in raw for mark in _OUTER_MARKERS) or b"\0" in raw[:8000]:
+            continue
+        lines = conflict_guard.outer_marker_lines(raw.decode("utf-8", "replace"))
+        if lines:
+            found.append(
+                "%s:%d: holds %d merge-conflict marker line(s), left by an "
+                "unresolved merge or `copier update` -- keep the wanted side, "
+                "delete the markers, and run it again"
+                % (config_loader.shown(path, bare=True), lines[0], len(lines))
+            )
+    return found
+
+
 def check_Q():
-    """ERROR on dead references or a changelog outside its configured heading grammar.
+    """ERROR on dead references, a changelog outside its configured heading grammar,
+    or a leftover merge-conflict marker.
     Walks every citing file, registers its text under every name it has
     (a name that is a link and the file it links to both resolve), reads references
     from each real file once (under its alphabetically first name), and
@@ -5790,6 +5853,8 @@ def check_Q():
     if manifest is _NO_DATA:
         manifest = {}
     for finding in _changelog_heading_findings(files, manifest):
+        err(finding)
+    for finding in _conflict_marker_findings():
         err(finding)
 
 
