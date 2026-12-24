@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-22
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -1881,8 +1881,8 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 |---------|-------|
 | `commit-subject` | `python3 scripts/commit_subject.py --message-file`, with the message path appended by pre-commit at `commit-msg` |
 | `structure` | `python3 scripts/check_structure.py` |
-| `openapi` | `python3 api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent) |
-| `aad-schema` | `python3 scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent) |
+| `openapi` | `python3 scripts/project_python.py api/rest_fastapi/export_openapi.py --check` (fails naming the extra to install if FastAPI is absent, and how to build `.venv` where there is none) |
+| `aad-schema` | `python3 scripts/project_python.py scripts/agent_surface/generate_aad_schema.py --check` (fails naming the extra to install if pydantic is absent, and how to build `.venv` where there is none) |
 | `cdmon` | `python3 scripts/cdmon_sync.py --check` (a stated skip until cdmon and its config exist) |
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
@@ -1891,6 +1891,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 Enable once: `pip install -e ".[dev]" && pre-commit install` installs both hook types, then `make secrets-install` records the scanner.
 A checkout with hooks installed before the subject hook re-runs `pre-commit install` once.
 `default_stages: [pre-commit]` keeps the other hooks off the message stage.
+`openapi` and `aad-schema` import the project's own packages, so `scripts/project_python.py` starts them with the checkout's `.venv`, activated or not; every other `python3` hook runs on the host's interpreter with the standard library alone (`tests/integration/test_gate_scope.py`).
 The subject hook exempts a merge when `MERGE_HEAD` is beside the message file.
 It also exempts subjects starting `fixup! `, `squash! ` or `amend! ` so autosquash commits can reach rebase.
 The history gate still judges any autosquash commit that lands unsquashed.

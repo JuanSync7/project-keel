@@ -1507,6 +1507,13 @@ version rather than a bare commit:
   test failed. `tests/integration/test_gate_scope.py` fails a code root that
   names a node Python 3.8 folded into `ast.Constant`, and runs the gate on every
   Python from 3.12 the host has.
+- **A commit no longer needs the venv activated.** The `aad-schema` and `openapi`
+  pre-commit hooks import pydantic and FastAPI and ran on the host's bare
+  `python3`, so every commit from a shell without the venv was refused. They now
+  start through `scripts/project_python.py`, as the Stop hook does. A checkout
+  with no `.venv` is refused with the command that builds one.
+  `tests/integration/test_gate_scope.py` fails a hook that needs the project's
+  packages and starts on the bare interpreter.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

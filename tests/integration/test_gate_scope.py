@@ -759,6 +759,10 @@ def test_the_browser_cache_location_reaches_every_verify_goal(monkeypatch):
 # --- pre-commit entry points parse under the documented interpreter ---------
 
 
+# Runs a script with the project's venv, or refuses naming how to build one.
+_PROJECT_PYTHON = "scripts/project_python.py"
+
+
 def _precommit_python3_entries():
     """Every `entry: python3 <script>` in .pre-commit-config.yaml, derived from the
     file. Stdlib line-scanning on purpose: pyyaml is only a transitive `template`
@@ -768,7 +772,13 @@ def _precommit_python3_entries():
     # `(\S+)` then STOP: several entries carry arguments (`... --check`), so
     # anchoring the match to end-of-line would silently find only the argument-less
     # one and hand the callers a vacuous green.
-    return re.findall(r"^\s*entry:\s*python3\s+(\S+)", text, re.MULTILINE)
+    out = []
+    for words in re.findall(r"^\s*entry:\s*python3\s+(.+?)\s*$", text, re.MULTILINE):
+        first, *rest = words.split()
+        # A script behind the launcher runs in the venv, but it reads its refusal
+        # of an old interpreter from itself, so it is held to the old syntax too.
+        out += [first] + (rest[:1] if first == _PROJECT_PYTHON else [])
+    return out
 
 
 def _too_new_syntax(path: Path) -> list[str]:
@@ -1128,10 +1138,11 @@ _SHELL_SPLIT = re.compile(r"\|\||&&|;|\|")
 
 def _precommit_python3_commands():
     """Each `entry: python3 <script> [args]` in .pre-commit-config.yaml, whole:
-    the commands a `language: system` hook already runs under the old python3."""
+    the commands a `language: system` hook already runs under the old python3.
+    One run through _PROJECT_PYTHON reads as the command it launches."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text()
     return [
-        " ".join(m.split())
+        " ".join(m.split()).replace("python3 %s " % _PROJECT_PYTHON, "python3 ", 1)
         for m in re.findall(r"^\s*entry:\s*(python3\s+\S.*?)\s*$", text, re.MULTILINE)
     ]
 
@@ -1240,6 +1251,33 @@ def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
         ):
             return False
     return True
+
+
+def _hooks_needing_the_venv(text):
+    """The `entry: python3 <script>` hooks of *text* whose script imports a
+    package neither the standard library nor keel holds, and does not go on
+    without it: a bare `python3` runs them with whatever the host has."""
+    return [
+        script
+        for script in re.findall(r"^\s*entry:\s*python3\s+(\S+)", text, re.MULTILINE)
+        if script != _PROJECT_PYTHON and not _old_python_safe(_ROOT / script)
+    ]
+
+
+def test_a_hook_that_needs_the_venv_does_not_run_on_the_hosts_python():
+    """git runs a hook with the committing shell's PATH, and pre-commit builds
+    no environment for a `language: system` one, so a bare `python3` is the
+    host's. The two contract hooks import the project's packages there and
+    refused every commit made without the venv active."""
+    text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    needing = _hooks_needing_the_venv(text)
+    assert not needing, (
+        "these hooks need the project's packages and run on the host's python3: "
+        "%s -- start each as `python3 %s <script>`"
+        % (", ".join(needing), _PROJECT_PYTHON)
+    )
+    launched = _hooks_needing_the_venv(text.replace(_PROJECT_PYTHON + " ", ""))
+    assert launched, "the launcher runs no hook that needs it, so this judged nothing"
 
 
 @pytest.mark.parametrize(

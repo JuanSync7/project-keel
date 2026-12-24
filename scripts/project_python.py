@@ -21,7 +21,11 @@ from exit_codes import ExitCode, finish, report  # type: ignore[import-not-found
 __all__ = ["main"]
 
 _USAGE = "usage: python3 scripts/project_python.py SCRIPT [ARG ...]"
-_BUILD = "build .venv in the current work tree or main checkout, then run again"
+_BUILD = (
+    "build .venv in the current work tree or main checkout "
+    "(python3 -m venv .venv && .venv/bin/python -m pip install -e '.[dev]'), "
+    "then run again"
+)
 
 
 def _git(*args: str) -> str:
