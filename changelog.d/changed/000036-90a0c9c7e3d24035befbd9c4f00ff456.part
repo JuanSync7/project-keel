@@ -1,0 +1,6 @@
+- **The documentation reviewer and the practice refactorer run one edit loop.**
+  `agents/gated_edits.py` holds the baseline, propose, apply, rollback and
+  resume code that `agents/doc_reviewer/` and `agents/practice_refactor/` each
+  had a copy of. Both agents behave as they did, and a run saved before this
+  change resumes. A reply nested past the depth limit still skips the chunk in
+  the first and ends the run in the second.

@@ -1089,6 +1089,12 @@ version rather than a bare commit:
   output so freshness restamping and byte checks converge. See
   [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
   [documentation style](docs/guides/doc-style.md).
+- **The documentation reviewer and the practice refactorer run one edit loop.**
+  `agents/gated_edits.py` holds the baseline, propose, apply, rollback and
+  resume code that `agents/doc_reviewer/` and `agents/practice_refactor/` each
+  had a copy of. Both agents behave as they did, and a run saved before this
+  change resumes. A reply nested past the depth limit still skips the chunk in
+  the first and ends the run in the second.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
