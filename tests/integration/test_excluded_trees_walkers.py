@@ -1366,12 +1366,13 @@ _INVENTORY = {
     ),
     "tests/source_tree.py": (
         (
+            ("_is_compiled", "os.listdir(directory)"),
             ("_is_project_head", "os.walk(base, onerror=unreadable)"),
             ("glob_outside_left_out", "Path(base).glob(pattern)"),
             ("python_files", "cs.walk(str(root))"),
         ),
         "reader",
-        "python_files is the shared test-side walk, glob_outside_left_out is the shared lister and _is_project_head probes one base",
+        "python_files is the shared test-side walk, glob_outside_left_out is the shared lister, _is_project_head probes one base and _is_compiled looks for one module's built file in the folder an import names",
     ),
 }
 _KINDS = ("reader", "git-tracked", "not-source")

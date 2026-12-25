@@ -24,6 +24,7 @@ import config_loader  # noqa: E402
 
 _PY = ".py"
 _INIT = "__init__.py"
+_COMPILED = (".so", ".pyd")
 # A comment that ends a sentence, so the comment line after it opens a new one.
 _SENTENCE_ENDS = (".", ":", ";", "?", "!")
 _NOQA = "noqa:"
@@ -448,12 +449,16 @@ def star_import(
     root: str, importer: str, node: ast.ImportFrom, search_roots: List[str]
 ) -> Optional[str]:
     """The project file `from <module> import *`, the statement *node* of
-    *importer*, loads; None for a module outside the project. Raises
-    SourceTreeError for a module of the project that loads no file, the
-    importer's sibling included, because the names it binds cannot be read."""
+    *importer*, loads; None for a module outside the project and for a
+    compiled extension, which has no source to read a fixture from. Raises
+    SourceTreeError for any other module of the project that loads no file,
+    the importer's sibling included, because the names it binds cannot be
+    read."""
     found, missing = _targets(node, importer, root, search_roots)
     if found:
         return found[0]
+    if _is_compiled(root, importer, node, search_roots):
+        return None
     head = (node.module or "").split(".")[0]
     beside = os.path.join(str(root), os.path.dirname(importer), head)
     # pytest's rootdir insertion imports a sibling no search root names.
@@ -467,6 +472,25 @@ def star_import(
             % (importer, node.lineno, "." * node.level, node.module or "")
         )
     return None
+
+
+def _is_compiled(root, importer, node, search_roots):
+    """True when the module of `from <module> import`, the statement *node*
+    of *importer*, is a compiled extension: `<name>.so` or `<name>.pyd`,
+    with or without an interpreter tag, whichever interpreter it is built
+    for."""
+    anchored = _from_roots(node, importer, search_roots)
+    if anchored is None or not anchored[1]:
+        return False
+    roots, parts = anchored
+    for search_root in roots:
+        directory = os.path.join(str(root), search_root, *parts[:-1])
+        if os.path.isdir(directory) and any(
+            name.split(".")[0] == parts[-1] and os.path.splitext(name)[1] in _COMPILED
+            for name in os.listdir(directory)
+        ):
+            return True
+    return False
 
 
 def _resolve_from(root, node, roots, module_parts):

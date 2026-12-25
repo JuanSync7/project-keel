@@ -1,0 +1,3 @@
+- **The realness gate stops failing ordinary code.** A `*` import of a module
+  with a computed `__all__` is refused only when a test depends on a fixture it
+  may bind, and one of a compiled extension is passed.

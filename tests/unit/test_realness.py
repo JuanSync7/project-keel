@@ -610,11 +610,116 @@ def test_a_star_import_brings_the_fixtures_it_would_bind(tmp_path, files, tier):
             _SUPPORT: _MOCKED + "__all__ = []\n__all__.append('client')\n",
             _TEST: _STAR + _ASKS,
         },
+        {
+            _SUPPORT: _MOCKED
+            + "if FLAG:\n    __all__ = ['client']\nelse:\n    __all__ = []\n",
+            _TEST: _STAR + _ASKS,
+        },
+        {
+            _SUPPORT: _MOCKED + "__all__ = []\ndel __all__\n",
+            _TEST: _STAR + _ASKS,
+        },
+        {
+            _SUPPORT: _MOCKED + "__all__ = []\n__all__[:] = ['client']\n",
+            _TEST: _STAR + _ASKS,
+        },
+        {
+            _SUPPORT: _MOCKED + "__all__ = []\n__all__, B = ['client'], 1\n",
+            _TEST: _STAR + _ASKS,
+        },
     ],
-    ids=["relative", "no-package", "beside", "computed-all", "appended-all"],
+    ids=[
+        "relative",
+        "no-package",
+        "beside",
+        "computed-all",
+        "appended-all",
+        "branched-all",
+        "deleted-all",
+        "sliced-all",
+        "unpacked-all",
+    ],
 )
 def test_a_star_import_that_cannot_be_read_is_refused(tmp_path, files):
     with pytest.raises(source_tree.SourceTreeError, match="import \\*|__all__"):
+        _scan(tmp_path, files)
+
+
+_COMPUTED = _MOCKED + "__all__ = ['client'] + []\n"
+_SPEEDUPS = "tests/e2e/flow/_speed.cpython-399-x86_64-linux-gnu.so"
+
+
+@pytest.mark.parametrize(
+    "files, tier",
+    [
+        (
+            {_SUPPORT: "A = 1\n__all__ = sorted(['A'])\n", _TEST: _STAR + _ASKS},
+            "unknown",
+        ),
+        ({_SUPPORT: _COMPUTED, _TEST: _STAR + "def test_a():\n    pass\n"}, "unknown"),
+        ({_SUPPORT: _COMPUTED, _TEST: _STAR + _MOCKED + _ASKS}, "mock"),
+        (
+            {
+                _SUPPORT: _COMPUTED,
+                _TEST: "from support import client\n" + _STAR + _ASKS,
+            },
+            "mock",
+        ),
+        (
+            {
+                _SUPPORT: "A = 1\n__all__ = []\n__all__.append('A')\n",
+                _TEST: _STAR + _ASKS,
+            },
+            "unknown",
+        ),
+        (
+            {
+                _SPEEDUPS: "",
+                _TEST: "from ._speed import *\ndef test_a():\n    pass\n",
+            },
+            "unknown",
+        ),
+        ({_SPEEDUPS: "", _TEST: "from ._speed import *\n" + _ASKS}, "unknown"),
+        (
+            {
+                "tests/pkg/__init__.py": "",
+                "tests/pkg/_speed.pyd": "",
+                _TEST: "from pkg._speed import *\n" + _ASKS,
+            },
+            "unknown",
+        ),
+    ],
+    ids=[
+        "no-fixture",
+        "none-requested",
+        "redefined-after",
+        "already-bound",
+        "mutated",
+        "extension-unasked",
+        "extension",
+        "packaged",
+    ],
+)
+def test_an_unread_star_import_no_fixture_depends_on_is_passed(tmp_path, files, tier):
+    (tiered,) = _scan(tmp_path, files)
+    assert tiered.tier == tier
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {_SUPPORT: _COMPUTED, "tests/bridge.py": _STAR}
+        | {_TEST: "from bridge import client\n" + _ASKS},
+        {
+            _SUPPORT: _COMPUTED.replace("fixture\n", "fixture(autouse=True)\n"),
+            _TEST: _STAR + "def test_a():\n    pass\n",
+        },
+        {_SUPPORT: _COMPUTED, _TEST: _MOCKED + _STAR + _ASKS},
+    ],
+    ids=["re-exported", "autouse", "may-replace"],
+)
+def test_a_fixture_an_unread_all_may_bind_is_refused(tmp_path, files):
+    with pytest.raises(source_tree.SourceTreeError, match="__all__ is not a literal"):
         _scan(tmp_path, files)
 
 

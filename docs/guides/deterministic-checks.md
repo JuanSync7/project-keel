@@ -1485,10 +1485,11 @@ handler that swallows inside a helper can pass. It does not follow helpers
 through fixtures or variables, or into modules outside the roots; a test whose
 only assertion is reached that way fails as having no assertion. A bare
 `isinstance` counts as an assertion. The realness gate also reads the syntax
-tree: a class-level `usefixtures`, a `pytest_plugins` module and a fixture
-defined in a class are not read, a library or fixture absent from
-`tests/realness_data.py` contributes nothing, and a test whose tier is
-`unknown` or `in_process` passes without reaching real infrastructure.
+tree: a class-level `usefixtures`, a `pytest_plugins` module, a fixture
+defined in a class and one only a compiled extension binds are not read, a
+library or fixture absent from `tests/realness_data.py` contributes nothing, and
+a test whose tier is `unknown` or `in_process` passes without reaching real
+infrastructure.
 
 **Run.** `pytest tests/integration/test_import_layers_gate.py tests/integration/test_swallowed_error_gate.py tests/integration/test_change_comment_gate.py tests/integration/test_config_reads_gate.py tests/integration/test_assertion_quality_gate.py tests/integration/test_realness_gate.py`
 

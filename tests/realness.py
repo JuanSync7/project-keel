@@ -219,30 +219,39 @@ def _strings(node: Optional[ast.expr]) -> Optional[Set[str]]:
     return values
 
 
-def _exports(tree: ast.Module, path: str) -> Optional[Set[str]]:
-    """The names *tree*'s literal `__all__` lists, None when it has none.
-    Raises source_tree.SourceTreeError for an `__all__` built any other way,
-    because what a `*` import of *path* binds cannot be read."""
+def _exports(tree: ast.Module, path: str) -> Tuple[Optional[Set[str]], Optional[str]]:
+    """`(the names *tree*'s literal __all__ lists, None)`, the names None when
+    it has none; `(None, why)` for an `__all__` built any other way, because
+    what a `*` import of *path* binds cannot be read."""
     listed: Optional[Set[str]] = None
-    for node in source_tree.scope_nodes(tree):
+    plain = set()
+    for node in tree.body:
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            written, value = any(_dotted(t) == _ALL for t in targets), node.value
-        elif isinstance(node, ast.Call):
-            written = (_dotted(node.func) or "").startswith(_ALL + ".")
-            value = None
-        else:
-            continue
-        if not written:
-            continue
-        names = _strings(value)
-        if names is None:
-            raise source_tree.SourceTreeError(
-                "%s:%d: __all__ is not a literal list or tuple of strings"
-                % (path, node.lineno)
+            written = [t for t in targets if _dotted(t) == _ALL]
+            names = _strings(node.value) if written else None
+            if names is not None:
+                plain.update(map(id, written))
+                kept = listed if isinstance(node, ast.AugAssign) else None
+                listed = names | (kept or set())
+    # A branch, a delete, a slice or a method call can each change what a star
+    # import binds, so any other mention makes the list unreadable.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == _ALL and id(node) not in plain:
+            return None, (
+                "%s:%d: __all__ is not a literal list or tuple of strings set at "
+                "the top level" % (path, node.lineno)
             )
-        listed = names | (listed or set() if isinstance(node, ast.AugAssign) else set())
-    return listed
+    return listed, None
+
+
+class _Bound(NamedTuple):
+    """A function a module binds: the module defining it, and why the binding
+    cannot be read, None when it can."""
+
+    owner: "_Module"
+    func: _Function
+    refusal: Optional[str]
 
 
 class _Module:
@@ -366,7 +375,7 @@ class _Tierer:
         self.root = root
         self.search_roots = search_roots
         self.modules: Dict[str, _Module] = {}
-        self.namespaces: Dict[str, Dict[str, Tuple[_Module, _Function]]] = {}
+        self.namespaces: Dict[str, Dict[str, _Bound]] = {}
         self.fixtures: Dict[Tuple[str, str], List[_Signal]] = {}
         self.cyclic: Set[Tuple[str, str]] = set()
 
@@ -382,19 +391,18 @@ class _Tierer:
         beside = directory + "/" if directory else ""
         return [beside, *(root for root in self.search_roots if root != beside)]
 
-    def namespace(self, module: _Module) -> Dict[str, Tuple[_Module, _Function]]:
-        """The functions bound in *module*, by the name it binds each to, with
-        the module defining each: its own, and those it imports by name or by
-        `*`."""
+    def namespace(self, module: _Module) -> Dict[str, _Bound]:
+        """The functions bound in *module*, by the name it binds each to: its
+        own, and those it imports by name or by `*`."""
         if module.path in self.namespaces:
             return self.namespaces[module.path]
         # Registered before it is filled: a cyclic import reads what is bound
         # so far, as Python does.
-        bound: Dict[str, Tuple[_Module, _Function]] = {}
+        bound: Dict[str, _Bound] = {}
         self.namespaces[module.path] = bound
         for node in source_tree.scope_nodes(module.tree):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                bound[node.name] = (module, node)
+                bound[node.name] = _Bound(module, node, None)
             elif isinstance(node, ast.ImportFrom):
                 self.imported(module, node, bound)
         return bound
@@ -403,7 +411,7 @@ class _Tierer:
         self,
         module: _Module,
         node: ast.ImportFrom,
-        bound: Dict[str, Tuple[_Module, _Function]],
+        bound: Dict[str, _Bound],
     ) -> None:
         """Add to *bound* the functions the statement *node* of *module* binds."""
         if any(alias.name == "*" for alias in node.names):
@@ -413,12 +421,17 @@ class _Tierer:
             if target is None:
                 return
             source = self.module(target)
-            listed = _exports(source.tree, target)
-            bound.update(
-                (name, item)
-                for name, item in list(self.namespace(source).items())
-                if (not name.startswith("_") if listed is None else name in listed)
-            )
+            listed, refusal = _exports(source.tree, target)
+            for name, item in list(self.namespace(source).items()):
+                if refusal is None:
+                    if not name.startswith("_") if listed is None else name in listed:
+                        bound[name] = item
+                elif _fixture(item.func) and (
+                    name not in bound or bound[name].func is not item.func
+                ):
+                    # It may be bound or not: refused only if a test depends
+                    # on it, which `_Tierer.fixture` sees.
+                    bound[name] = item._replace(refusal=refusal)
             return
         found = source_tree.bindings(
             self.root,
@@ -433,15 +446,18 @@ class _Tierer:
             if item is not None:
                 bound[name] = item
 
-    def registry(self, module: _Module) -> Dict[str, Tuple[_Module, _Function, bool]]:
+    def registry(
+        self, module: _Module
+    ) -> Dict[str, Tuple[_Module, _Function, bool, Optional[str]]]:
         """*module*'s fixtures by the name pytest registers each under, with
-        the defining module, the function and its autouse flag."""
+        the defining module, the function, its autouse flag and why the binding
+        cannot be read, None when it can."""
         out = {}
         # pytest reads a module's names in sorted order; the last one wins.
-        for attribute, (owner, func) in sorted(self.namespace(module).items()):
+        for attribute, (owner, func, refusal) in sorted(self.namespace(module).items()):
             found = _fixture(func)
             if found:
-                out[found[0] or attribute] = (owner, func, found[1])
+                out[found[0] or attribute] = (owner, func, found[1], refusal)
         return out
 
     def scope(self, path: str) -> List[_Module]:
@@ -487,7 +503,9 @@ class _Tierer:
                 if key in self.cyclic:
                     self.cyclic.update(stack)
                 return done[key]
-            defining_module, func, _autouse = found
+            defining_module, func, _autouse, refusal = found
+            if refusal:
+                raise source_tree.SourceTreeError(refusal)
             inner, dynamic = defining_module.uses(func)
             for dep in _requested(func) + dynamic:
                 inner.extend(
@@ -519,7 +537,7 @@ class _Tierer:
         names = {
             name
             for module in scope
-            for name, (_, _, autouse) in self.registry(module).items()
+            for name, (_, _, autouse, _) in self.registry(module).items()
             if autouse
         }
         out: List[_Signal] = []
