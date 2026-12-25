@@ -1964,6 +1964,10 @@ version rather than a bare commit:
   — Both were declared `application/json`; they answer `text/plain` and
   `text/markdown`. A project with the showcase that commits an `openapi.json`
   runs `make openapi` once after the update.
+- **A document link in the wiki keeps the site's base path in live mode** — With
+  `PUBLIC_BASE_PATH` set and the live API, a link the API resolved to a wiki
+  entry led to the root (`/wiki?id=…`) and answered 404. The renderer adds the
+  base; a static export's links, which already carry it, are unchanged.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
