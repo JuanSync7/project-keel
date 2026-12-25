@@ -1,0 +1,6 @@
+- **The release canary can pass.** Every scheduled run failed at `verify` for
+  two faults of the canary itself. The scratch root is an ignored folder of the
+  checkout, so the stamping task of a fresh render asked the checkout's git
+  which documents to stamp and got none; `scripts/canary.py` now stops git at the
+  run directory. And its commits, `canary: fresh render`, broke the project's own
+  commit-subject rule; they are `chore:` commits now.

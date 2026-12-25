@@ -1,0 +1,5 @@
+- **A red scheduled canary says why.** The workflow's upload found no file: the
+  kept projects sit in the hidden folder `.canary`, and `upload-artifact` skips
+  hidden folders unless told otherwise. It now takes them, and `make canary`
+  prints the last 60 lines of a failed project's log on stderr, so the cause is
+  in the job's own output too.

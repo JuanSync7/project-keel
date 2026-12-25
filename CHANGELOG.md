@@ -2038,6 +2038,11 @@ version rather than a bare commit:
   --json` under a GitLab pipeline schedule, or `ops/scheduled/`. Nineteen cases
   of `tests/integration/test_install_sources_gate.py` that failed in every
   GitLab-only project, because they copied an absent `ci.yml`, now run there.
+- **A red scheduled canary says why.** The workflow's upload found no file: the
+  kept projects sit in the hidden folder `.canary`, and `upload-artifact` skips
+  hidden folders unless told otherwise. It now takes them, and `make canary`
+  prints the last 60 lines of a failed project's log on stderr, so the cause is
+  in the job's own output too.
 - **A test session short of memory says what to remove.** When the memory
   scratch root has less than `tests.memory_scratch_min_free_mb` free, the
   session runs on disk, and nothing removed what earlier failing sessions kept
@@ -2058,6 +2063,12 @@ version rather than a bare commit:
   read links a line at a time, so a link whose text, address or title wrapped
   was checked by check_Q and left no edge. It now reads paragraphs, as check_Q
   does; the next `make site-data` adds the missing edges.
+- **The Quickstart generates a project that has the commands it lists.** The
+  `copier copy` commands in the README and the generate guide rendered the
+  newest release, v0.3.0, which has no `make setup`. They now carry
+  `--vcs-ref HEAD`, and `tests/integration/test_canary_wiring.py` fails them
+  while the newest release lacks a listed make target and the flag is missing,
+  and again once a release has every target and the flag is still there.
 - **`openapi.json` declares the media type of `/llms.txt` and `/llms-full.txt`**
   — Both were declared `application/json`; they answer `text/plain` and
   `text/markdown`. A project with the showcase that commits an `openapi.json`
@@ -2073,6 +2084,12 @@ version rather than a bare commit:
   base; a static export's links, which already carry it, are unchanged.
 - A Python file nested too deeply for the parser is one error that names the file. It stopped each check
   that reads Python, which hid their findings on every other file.
+- **The release canary can pass.** Every scheduled run failed at `verify` for
+  two faults of the canary itself. The scratch root is an ignored folder of the
+  checkout, so the stamping task of a fresh render asked the checkout's git
+  which documents to stamp and got none; `scripts/canary.py` now stops git at the
+  run directory. And its commits, `canary: fresh render`, broke the project's own
+  commit-subject rule; they are `chore:` commits now.
 - `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
 - A generated project that adds its own `effect` or `rerun` word to `config/module_header/module-header.schema.json`, or a `tool_effect` word to `config/tool_spec/tool-spec.schema.json`, no longer fails keel's own tests. They ask a project only that keel's words are still there.
 ### Security
