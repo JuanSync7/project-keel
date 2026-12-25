@@ -1,0 +1,4 @@
+- **`declare_no_app.py` names a smoke test it cannot parse.** A
+  `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
+  traceback; the job now exits 1, names the file and the edit to make by hand,
+  and writes nothing.

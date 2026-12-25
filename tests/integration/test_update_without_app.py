@@ -2,7 +2,7 @@
 title: Integration — declare_no_app settles a project the update gave a composition root it deleted
 kind: tests
 layer: n/a
-summary: scripts/jobs/declare_no_app.py run as copier's `after` migration runs it, in a real git project whose HEAD is the commit before the update. When HEAD's config/project.json had no `layers.app` and the working tree's names a path the project does not have, the job sets it null, declares the smoke test's marker empty and skips the run target, names that on stderr, and a second run changes no byte (the fixed point check_V's rerun_proof names). A project that declared `layers.app` itself, one that still has its composition root and one whose manifest is mid-conflict are left untouched, and a project outside git exits 2.
+summary: scripts/jobs/declare_no_app.py run as copier's `after` migration runs it, in a real git project whose HEAD is the commit before the update. When HEAD's config/project.json had no `layers.app` and the working tree's names a path the project does not have, the job sets it null, declares the smoke test's marker empty and skips the run target, names that on stderr, and a second run changes no byte (the fixed point check_V's rerun_proof names). A project that declared `layers.app` itself, one that still has its composition root and one whose manifest is mid-conflict are left untouched, and a project outside git exits 2. A smoke test the running Python cannot parse is named with the edit to make by hand, never a traceback.
 """
 
 import json
@@ -156,6 +156,31 @@ def test_a_root_the_project_declared_itself_is_left_to_check_h(project):
     before = _read(root)
     r = run()
     assert r.returncode == 0 and r.stderr == "", r.stdout + r.stderr
+    assert _read(root) == before
+
+
+@pytest.mark.parametrize(
+    "smoke",
+    [
+        _SMOKE + "type = = 3\n",
+        _SMOKE + "x = '\0'\n",
+        "<<<<<<< before updating\n" + _SMOKE + "=======\n>>>>>>> after updating\n",
+        b"\xff\n",
+    ],
+    ids=["syntax", "nul", "conflict", "undecodable"],
+)
+def test_a_smoke_test_this_python_cannot_parse_is_named_not_a_traceback(project, smoke):
+    """Its syntax may be newer than the interpreter copier runs under, so the
+    job names the file and the edit to make by hand, and changes nothing."""
+    root, _, run = project
+    raw = smoke if isinstance(smoke, bytes) else smoke.encode("utf-8")
+    (root / "tests" / "smoke" / "test_app_runs.py").write_bytes(raw)
+    before = _read(root)
+    r = run()
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert len(r.stderr.splitlines()) == 1, r.stderr
+    assert "tests/smoke/test_app_runs.py" in r.stderr
+    assert "make_targets.empty_test_selections" in r.stderr and "'run'" in r.stderr
     assert _read(root) == before
 
 

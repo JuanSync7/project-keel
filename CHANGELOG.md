@@ -1914,6 +1914,10 @@ version rather than a bare commit:
   `agents/index_enforcer` raises `SummaryRefused`, names the gap and keeps the
   snapshot, so the next run asks for that gap again. A rebuild drops a
   blank summary an earlier version stored, so its gap is listed again.
+- **`declare_no_app.py` names a smoke test it cannot parse.** A
+  `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
+  traceback; the job now exits 1, names the file and the edit to make by hand,
+  and writes nothing.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
