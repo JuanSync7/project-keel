@@ -1630,12 +1630,16 @@ def test_an_unread_manifest_judges_no_helper_import_and_every_bare_environment(r
         "import os\nimport subprocess\n"
         "from prod.kce import build_child_env\n"
         "from prod.kce.scripts import child_env as ce\n"
+        "from custom_env import build_child_env as other\n"
+        "from config_loader import build_child_env as live\n"
         "def local():\n    return {}\n"
         "subprocess.run(['a'], env=build_child_env())\n"
         "subprocess.run(['b'], env=ce.build_child_env())\n"
         "subprocess.run(['bare'])\n"
         "subprocess.run(['parent'], env=os.environ)\n"
         "subprocess.run(['own'], env=local())\n"
+        "subprocess.run(['other'], env=other())\n"
+        "subprocess.run(['live'], env=live())\n"
     )
     _module(repo, "src/app.py", body)
 
@@ -1645,5 +1649,25 @@ def test_an_unread_manifest_judges_no_helper_import_and_every_bare_environment(r
     spawns = sorted(
         int(e.split(":")[1]) for e in cs.errors if e.startswith("src/app.py:")
     )
-    wanted = sorted(_line_of(body, "['%s']" % n) for n in ("bare", "parent", "own"))
+    wanted = sorted(
+        _line_of(body, "['%s']" % n) for n in ("bare", "parent", "own", "live")
+    )
     assert spawns == wanted, cs.errors
+    unjudged = [e for e in cs.errors if "not judged" in e]
+    assert len(unjudged) == 1 and "3 spawn(s)" in unjudged[0], cs.errors
+
+
+def test_an_unread_manifest_counts_a_spawn_reached_through_an_alias(repo):
+    (repo / "config" / "project.json").write_bytes(b'{"zz": 1, "zz": 2}')
+    body = (
+        "import subprocess\n"
+        "from custom_env import build_child_env as other\n"
+        "run = subprocess.run\n"
+        "run(['x'], env=other())\n"
+    )
+    _module(repo, "src/app.py", body)
+
+    cs.check_X()
+
+    unjudged = [e for e in cs.errors if "not judged" in e]
+    assert len(unjudged) == 1 and "1 spawn(s)" in unjudged[0], cs.errors

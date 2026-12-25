@@ -853,9 +853,6 @@ The job does not evaluate old exclusions: a project-made file identical in
 bytes and mode to what the template would render is removed too, even if an
 old answer excluded it. It can be restored from the template.
 A file with no blob at HEAD is kept because its git mode cannot be judged.
-A link is never followed. It is removed only when the template at `--from`
-holds the same link at that path, HEAD and disk still hold it unchanged, and
-nothing is left at its target; every other link is kept.
 For a top-level directory, `--prune` judges every file before removing anything.
 It removes direct `README.md`, `AGENTS.md` and `CLAUDE.md` labels last, only
 when every other file and child-directory removal succeeded.

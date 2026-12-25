@@ -578,8 +578,7 @@ _migrations:
   # answers) and the project left it as written (`is_edited`: any byte but the
   # frontmatter `updated:` value); a directory loses its owned files one by one,
   # then the empty directories they leave. Every other file is kept and named on
-  # stderr with the reason and `git rm`. A link is never followed; one the
-  # template shipped there goes once its target is gone. That is what
+  # stderr with the reason and `git rm`, and a link is never followed. That is what
   # keeps a project's own file at one of these paths (a pages workflow it wrote
   # under `frontend_stack: none`, a file it added under `src/frontend`).
   # Mirrors the frontend-stack prunes.

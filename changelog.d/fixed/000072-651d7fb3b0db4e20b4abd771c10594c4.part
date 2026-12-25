@@ -1,3 +1,0 @@
-- `copier update` removes a link the template shipped, such as `playbooks/CLAUDE.md`, once its target is
-  gone. It was kept as the project's own, dangling, and `check_structure.py` then failed. A link you made or
-  retargeted is kept.

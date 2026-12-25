@@ -10153,7 +10153,8 @@ class _Module(object):
     def __init__(self, tree, helper_modules=(), *, unread=False):
         self.tree = tree
         # True when config/project.json is refused: the packaged copy it may
-        # declare is unknown, so where a helper import comes from is not judged.
+        # declare is unknown, so a name it could declare is taken for one here and
+        # check_X counts the spawns that rest on that.
         self.unread = unread
         # The names the helper is imported under: the two fixed ones, and a packaged
         # copy's derived names when check_X has verified that copy.
@@ -10444,13 +10445,17 @@ class _Module(object):
 
     def is_helper_call(self, node):
         """True when node is a call of build_child_env imported from the helper;
-        under an unread manifest, from any module an absolute import names."""
+        under an unread manifest, also from any module an absolute import names
+        that a packaged copy could be declared as (no live helper file's name)."""
         if not isinstance(node, ast.Call):
             return False
-        origin = self.dotted(node.func)
-        if self.unread and origin and not origin.startswith("."):
-            return origin.endswith("." + _HELPER)
-        return origin in [m + "." + _HELPER for m in self.helper_modules]
+        origin = self.dotted(node.func) or ""
+        module, _, name = origin.rpartition(".")
+        if name != _HELPER or not module or origin.startswith("."):
+            return False
+        if module in self.helper_modules:
+            return True
+        return self.unread and module not in child_env_copy.LIVE_NAMES
 
     def is_copy_call(self, node):
         """True when node is a call of build_child_env through a packaged copy's
@@ -10710,6 +10715,11 @@ def spawn_findings(source, relpath, helper_modules=()):
     if mod is None:
         return []
     return _spawn_module_findings(mod, relpath)
+
+
+def _finding_line(message, relpath):
+    """The line number a check_X finding for *relpath* names."""
+    return int(message[len(relpath) + 1 :].split(":", 1)[0])
 
 
 def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
@@ -11268,7 +11278,8 @@ def check_X():
     a spawn exists or the block does, including a `credentialed_values` entry
     that no allowlist source copies. Silent when nothing spawns and no block
     exists; an unreadable manifest is reported once, by the reader, and while it is,
-    where an absolute import takes the helper from is not judged. A packaged
+    a spawn whose build_child_env comes from a module the manifest could declare
+    as that copy is not judged; one line says how many there are. A packaged
     copy of the helper that config/project.json `packaged_child_env.path` declares
     is accepted by its derived import name when `child_env_copy.inspect` finds it
     current, and its refusal or fault is an error here; a relative import of it
@@ -11310,6 +11321,7 @@ def check_X():
     findings = []
     widened = []
     spawns = False
+    unjudged = 0
     for path in sorted(modules):
         mod = _parse_module(modules[path], names, unread=unread)
         if mod is not None:
@@ -11324,7 +11336,16 @@ def check_X():
                     if isinstance(n, ast.Call)
                 )
             )
-            findings.extend(_spawn_module_findings(mod, path))
+            direct = _spawn_module_findings(mod, path)
+            findings.extend(direct)
+            if unread:
+                # What a reading that trusts the live names alone would add.
+                trusting = _parse_module(modules[path], names)
+                strict = _spawn_module_findings(trusting, path)
+                strict += _spawn_flow_module(trusting, path)
+                lines = collections.Counter(_finding_line(m, path) for m in strict)
+                lines.subtract(_finding_line(m, path) for m in direct + extra)
+                unjudged += sum(n for n in lines.values() if n > 0)
         if isinstance(manifest, dict):
             for message in _helper_import_findings(
                 modules[path], path, manifest, names
@@ -11363,6 +11384,13 @@ def check_X():
             err(str(exc))
     for m in findings:
         err(m)
+    if unjudged:
+        err(
+            "config/project.json: %d spawn(s) not judged: each takes "
+            "build_child_env from a module that packaged_child_env.path could "
+            "declare, and the manifest is refused, so whether it does is unknown "
+            "-- correct the manifest and run again (%s)" % (unjudged, _ADR_0031)
+        )
 
     if widened or isinstance(manifest, dict) and "expiring_tier" in manifest:
         import expiring_tier
