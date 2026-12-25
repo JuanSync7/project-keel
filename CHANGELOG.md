@@ -1185,10 +1185,10 @@ version rather than a bare commit:
   longer receives `tests/unit/scripts/` or
   `tests/integration/test_check_twins_gate.py`: they prove keel's scripts and
   judge none of your code, and keel's suite runs them as before. A minimal project
-  drops from 669 files to @FILES@ and from 242,772 lines to @LINES@. That is mostly
+  drops from 669 files to 556 and from about 243,000 lines to 177,000. That is mostly
   less text to read, copy and review. It saves little time: these tests are quick,
   and most of a project's `make verify` is spent in keel's integration tests, which
-  a later change takes out. **Your next `copier update` removes each of these tests
+  still ship; moving those out is a later step. **Your next `copier update` removes each of these tests
   you never changed**, keeps and names one you did change, and leaves your own
   tests in that directory alone. A changed one it kept gets no more updates and may
   need its row in `pattern_allowlist.allowed` put back. If you edit a script keel
