@@ -702,3 +702,43 @@ def test_python_env_reads_returns_names_and_sites(tmp_path):
         {"A"},
         [(2, "dynamic-key"), (4, "whole-environment")],
     )
+
+
+def _star(tmp_path, importer, statement, files):
+    for rel in files:
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("", encoding="utf-8")
+    node = ast.parse(statement).body[0]
+    assert isinstance(node, ast.ImportFrom)
+    return st.star_import(str(tmp_path), importer, node, [""])
+
+
+@pytest.mark.parametrize(
+    "statement, files, loaded",
+    [
+        ("from support import *", ["support.py"], "support.py"),
+        ("from .support import *", ["pkg/support.py"], "pkg/support.py"),
+        ("from . import *", ["pkg/__init__.py"], "pkg/__init__.py"),
+        ("from os import *", ["pkg/os.py"], None),
+        ("from elsewhere import *", [], None),
+    ],
+)
+def test_star_import_names_the_file_it_loads(tmp_path, statement, files, loaded):
+    assert _star(tmp_path, "pkg/caller.py", statement, files) == loaded
+
+
+@pytest.mark.parametrize(
+    "statement, files",
+    [
+        ("from .missing import *", []),
+        ("from . import *", []),
+        ("from .... import *", []),
+        ("from support import *", ["pkg/support.py"]),
+        ("from support import *", ["pkg/support/__init__.py"]),
+    ],
+)
+def test_star_import_refuses_a_project_module_it_cannot_load(
+    tmp_path, statement, files
+):
+    with pytest.raises(st.SourceTreeError, match="^pkg/caller.py:1: "):
+        _star(tmp_path, "pkg/caller.py", statement, files)

@@ -2,7 +2,7 @@
 title: Test helper — the one reader of the Python tree the gate tests judge
 kind: tests
 layer: n/a
-summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `glob_outside_left_out` lists the paths under a base that match a glob, less the trees the checkout declares left out, so a test-side listing of tests/, docs/ or a code home never reads the key itself; `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
+summary: The walk, the parse and the token readers every tree-wide gate test shares, so the gates agree on which files are the project's and what an import points at. `glob_outside_left_out` lists the paths under a base that match a glob, less the trees the checkout declares left out, so a test-side listing of tests/, docs/ or a code home never reads the key itself; `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files, `star_import` a `*`; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, splitting codes on commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
 """
 
 import ast
@@ -444,6 +444,31 @@ def bindings(
             if found:
                 out[local] = (found, alias.name)
     return out
+
+
+def star_import(
+    root: str, importer: str, node: ast.ImportFrom, search_roots: List[str]
+) -> Optional[str]:
+    """The project file `from <module> import *`, the statement *node* of
+    *importer*, loads; None for a module outside the project. Raises
+    SourceTreeError for a module of the project that loads no file, the
+    importer's sibling included, because the names it binds cannot be read."""
+    found, missing = _targets(node, importer, root, search_roots)
+    if found:
+        return found[0]
+    head = (node.module or "").split(".")[0]
+    beside = os.path.join(str(root), os.path.dirname(importer), head)
+    # pytest's rootdir insertion imports a sibling no search root names.
+    sibling = head not in sys.stdlib_module_names and (
+        os.path.isfile(beside + _PY) or os.path.isfile(os.path.join(beside, _INIT))
+    )
+    if missing or node.level or sibling:
+        raise SourceTreeError(
+            "%s:%d: `from %s%s import *` names a module of the project that no "
+            "search root resolves; import it by a name one does"
+            % (importer, node.lineno, "." * node.level, node.module or "")
+        )
+    return None
 
 
 def _resolve_package(root, anchor):

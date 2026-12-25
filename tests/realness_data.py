@@ -22,6 +22,7 @@ LIBRARIES: Dict[str, str] = {
     "mongomock": "fake",
     "moto": "fake",
     "pyfakefs": "fake",
+    "pytest.MonkeyPatch": "mock",
     "pytest_mock": "mock",
     "requests_mock": "mock",
     "respx": "mock",
