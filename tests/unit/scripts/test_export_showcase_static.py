@@ -500,10 +500,10 @@ def test_unusable_corpus_preserves_existing_snapshot(tmp_path, capsys, payload):
         corpus.write_bytes(payload)
     out = tmp_path / "site"
     out.mkdir()
-    sentinel = out / "llms.txt"
-    sentinel.write_bytes(b"earlier snapshot")
+    kept_page = out / "llms.txt"
+    kept_page.write_bytes(b"earlier snapshot")
     result = export.main(["--root", str(tmp_path), "--out-dir", "site"])
     assert result in (ExitCode.USAGE, ExitCode.CONFIG)
     assert "corpus" in capsys.readouterr().err
-    assert list(out.iterdir()) == [sentinel]
-    assert sentinel.read_bytes() == b"earlier snapshot"
+    assert list(out.iterdir()) == [kept_page]
+    assert kept_page.read_bytes() == b"earlier snapshot"
