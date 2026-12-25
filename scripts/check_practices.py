@@ -170,15 +170,18 @@ def _dotted_name(func):
 
 
 def _imported_names(tree):
-    """{local name: dotted name} for what the file's absolute imports bind to
-    another name than their own."""
+    """{local name: dotted names} for what the file's absolute imports bind to
+    another name than their own, in any scope."""
     names = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            names.update({a.asname: a.name for a in node.names if a.asname})
+            for alias in node.names:
+                if alias.asname:
+                    names.setdefault(alias.asname, set()).add(alias.name)
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             for alias in node.names:
-                names[alias.asname or alias.name] = node.module + "." + alias.name
+                local = alias.asname or alias.name
+                names.setdefault(local, set()).add(node.module + "." + alias.name)
     return names
 
 
@@ -330,8 +333,8 @@ def find_acquire_no_cm(tree, acquire_names):
         if isinstance(node, ast.Call) and id(node) not in managed:
             full = _dotted_name(node.func) or ""
             first, dot, rest = full.partition(".")
-            origin = imported.get(first, first) + dot + rest
-            spellings = (full, origin, _callee_name(node.func))
+            origins = [o + dot + rest for o in sorted(imported.get(first, ()))]
+            spellings = [full, *origins, _callee_name(node.func)]
             name = next((n for n in spellings if n in acq), None)
             if name:
                 out.append(
@@ -358,7 +361,10 @@ def _registry_fault(practices):
             return "practices[%d] must be an object with a string id" % place
         if p.get("tier") not in _TIERS:
             return "practice %r: tier must be one of %s" % (p["id"], ", ".join(_TIERS))
-        if _THIS_SCRIPT in (p.get("enforced_by") or []) and p["id"] not in _DETECTORS:
+        enforcers = p.get("enforced_by", [])
+        if not isinstance(enforcers, list):
+            return "practice %r: enforced_by must be a list" % p["id"]
+        if _THIS_SCRIPT in enforcers and p["id"] not in _DETECTORS:
             return "practice %r names %s, which has no detector of that id" % (
                 p["id"],
                 _THIS_SCRIPT,

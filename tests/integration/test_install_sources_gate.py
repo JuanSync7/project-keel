@@ -143,7 +143,7 @@ _SET = {
 }
 _NULL = {"python_index": None, "npm_registry": None, "browser_download_host": None}
 # The punctuation that ends one shell command and starts the next.
-_PUNCTUATION = ";()|&`"
+_PUNCTUATION = ";()|&"
 # Words that are syntax only where a command starts, plain arguments after it.
 _KEYWORDS = {"if", "while", "until", "then", "do", "else", "elif", "!", "{", "}"}
 # Programs that run a command given in their own arguments.
@@ -173,19 +173,72 @@ _NPM_INSTALLS = {
 }
 # The Node package managers no install source is wired for.
 _UNWIRED = {"pnpm", "yarn"}
+# A step with none of these in its text installs nothing, so its unreadable
+# shell, such as a backtick in a job summary, is no fault.
+_INSTALLERS = ("pip", "npm", "npx", "playwright", *sorted(_UNWIRED))
+
+
+_WORD_BREAKS = " \t\n;()<>|&"
 
 
 def _tokens(text):
-    lexer = shlex.shlex(text, posix=True, punctuation_chars="();<>|&`")
+    # shlex starts a comment at any "#"; a shell only at one that opens a word.
+    held = "".join(
+        "\0" if c == "#" and i and text[i - 1] not in _WORD_BREAKS else c
+        for i, c in enumerate(text)
+    )
+    lexer = shlex.shlex(held, posix=True, punctuation_chars="();<>|&")
     lexer.whitespace_split = True
-    return list(lexer)
+    return [token.replace("\0", "#") for token in lexer]
+
+
+# What makes the end of a substitution inside quotes depend on shell grammar:
+# an escape, a comment, a case pattern, a here-document, a quote, a parameter
+# expansion.
+_UNREADABLE = ("\\", "#", "case", "<<", "'", '"', "${")
+_REWRITE = (
+    "a quoted substitution, a backtick or a here-document this gate cannot read: "
+    "write a substitution as $(command) and assign it unquoted on its own line, "
+    "as in x=$(command), or split the step or move the command to a script"
+)
+
+
+class _Unreadable(AssertionError):
+    """Shell text whose commands this gate does not read."""
+
+    line = ""
+
+
+def _plain(text):
+    """*text*, the body of a quoted substitution, when nothing in it can move
+    where the substitution ends."""
+    if any(mark in text for mark in _UNREADABLE):
+        raise _Unreadable("%s (%r)" % (_REWRITE, text))
+    return text
+
+
+def _quoted_substitutions(word):
+    """The command text of each substitution inside a quoted *word*. An unquoted
+    one never reaches here: its punctuation splits the word."""
+    start = word.find("$(")
+    while start >= 0:
+        depth, end = 1, start + 2
+        while end < len(word) and depth:
+            depth += {"(": 1, ")": -1}.get(word[end], 0)
+            end += 1
+        if depth:
+            raise _Unreadable("%s (%r)" % (_REWRITE, word))
+        yield _plain(word[start + 2 : end - 1])
+        start = word.find("$(", end)
 
 
 def _commands(run):
     """The word list of each simple command in a step's *run* text, a
     `$(...)` substitution counting as its own command. Lines are lexed one at
     a time, so a comment ends with its line; a line that leaves a quote open
-    takes the next one, and a quote nothing closes is a ValueError."""
+    takes the next one, and a quote nothing closes is a ValueError. A backtick
+    or a here-document is refused wherever it stands: what either hides depends
+    on escapes and on lines this reader does not follow."""
     commands, words, pending = [], [], ""
     # The words before each open substitution or subshell. A substitution's
     # command resumes after it, so "sudo X=$(date) pip install" stays whole.
@@ -202,15 +255,19 @@ def _commands(run):
         except ValueError:
             pending += "\n"
             continue
-        pending = ""
+        source, pending = pending.split("\n")[0], ""
         for token in [*tokens, ";"]:
+            if "`" in token or "<<" in token.replace("<<<", ""):
+                refusal = _Unreadable("%s (%r)" % (_REWRITE, token))
+                refusal.line = source
+                raise refusal
             if token and all(c in _PUNCTUATION for c in token):
                 for char in token:
-                    if char == ")" or (char == "`" and outer and outer[-1][0] == "`"):
+                    if char == ")":
                         words = close()
                         continue
                     # `index=$(python ...)` lexes as `index=$`, `(`.
-                    if char == "`" or (char == "(" and words and words[-1][-1:] == "$"):
+                    if char == "(" and words and words[-1][-1:] == "$":
                         outer.append((char, words))
                     else:
                         commands.append(words)
@@ -219,6 +276,13 @@ def _commands(run):
                     words = []
             elif words or token not in _KEYWORDS:
                 words.append(token)
+                try:
+                    for inner in _quoted_substitutions(token):
+                        commands += _commands(inner)
+                except _Unreadable as refusal:
+                    # The outermost call names the line of the step itself.
+                    refusal.line = source
+                    raise
     if pending:
         _tokens(pending)
     commands += [held for _char, held in outer]
@@ -368,6 +432,15 @@ def _run_step(tmp_path, step, sources, tag):
     return calls
 
 
+def _place(workflows, root, name, line):
+    """ "<file> line <n>" for *line* of a step read from the file *name*."""
+    path = workflows / name if (workflows / name).is_file() else root / name
+    for number, text in enumerate(path.read_text("utf-8").splitlines(), 1):
+        if line.strip() in text:
+            return "%s line %d" % (name, number)
+    return "%s, in a step" % name
+
+
 def _faults(tmp_path, workflows, root=None):
     """-> (installs judged, a message per install step under *workflows*, and
     with *root* in its GitLab adapter, that ignores config/project.json
@@ -375,7 +448,15 @@ def _faults(tmp_path, workflows, root=None):
     judged, faults = 0, []
     want = {"pip": ("--index-url", _INDEX), "npm": ("--registry", _REGISTRY)}
     for name, step in _workflow_steps(workflows, root):
-        kinds = [k for k in map(_install_kind, _commands(step["run"])) if k]
+        try:
+            commands = _commands(step["run"])
+        except _Unreadable as refusal:
+            if not any(name in step["run"] for name in _INSTALLERS):
+                continue
+            place = _place(workflows, root, name, refusal.line)
+            faults.append("%s: `%s`: %s" % (place, refusal.line.strip(), refusal))
+            continue
+        kinds = [k for k in map(_install_kind, commands) if k]
         if not kinds:
             continue
         judged += len(kinds)
@@ -532,7 +613,8 @@ def test_a_wired_pip3_step_put_in_a_copy_of_ci_yml_is_no_fault(tmp_path):
         'bash -c "pip install sample"',
         "xargs pip install sample",
         "uv pip install sample",
-        "echo `pip install sample`",
+        'echo "$(pip install sample)"',
+        'X="$(cd sub && pip install sample)"',
     ],
 )
 def test_nested_installers_are_never_skipped(run):
@@ -564,6 +646,10 @@ def test_nested_installers_are_never_skipped(run):
         ('bash -c "npm test"', []),
         ('echo "do" npm ci', []),
         ('xargs -I{} echo "it\'s done"', []),
+        ("echo a#b; pip install x", ["pip"]),
+        ("echo ${#LIST}; pip install x", ["pip"]),
+        ("echo $((1)) #b; pip install x", []),
+        ('cat <<<"$X"; pip install x', ["pip"]),
     ],
 )
 def test_only_commands_that_install_are_install_kinds(run, kinds):
@@ -573,8 +659,8 @@ def test_only_commands_that_install_are_install_kinds(run, kinds):
 @pytest.mark.parametrize(
     "run",
     [
-        "sudo X=`date` pip install x",
         "sudo X=$(date) pip install x",
+        'sudo X="$(date)" pip install x',
         "sudo X=$(echo $(date)) pip install x",
         "(sudo X=$(date) pip install x)",
     ],
@@ -614,7 +700,6 @@ def test_yaml_workflows_are_judged(tmp_path):
         'bash -c "pip install sample"',
         "xargs pip install sample",
         "uv pip install sample",
-        "echo `pip install sample`",
     ],
 )
 def test_hidden_installers_are_faults(tmp_path, monkeypatch, run):
@@ -648,3 +733,52 @@ def test_a_workflow_install_runs_from_its_declared_directory(tmp_path, monkeypat
     )
     assert calls == []
     assert resolved == [str(tmp_path / "bin-nested" / "npm")]
+
+
+def test_quotes_nested_in_a_quoted_substitution_are_refused():
+    with pytest.raises(AssertionError, match="split the step"):
+        _commands('X="$(cd "$(pwd)" && pip install sample)"')
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        'X="$(case a in a) pip install sample;; esac)"',
+        'X="$(echo a # )\npip install sample)"',
+        'X="$(echo \\) ; pip install sample)"',
+        "X=\"$(echo ')' ; pip install sample)\"",
+        'X="$(cat <<E\n)\nE\npip install sample)"',
+        'echo "`echo \\`pip install sample\\``"',
+        'echo "$(echo `pip install sample`)"',
+        'echo "$(echo ${X:-)}; pip install sample)"',
+        "echo `pip install sample`",
+        'echo "a `pip install sample` b"',
+        'echo "\\` `pip install sample`"',
+        "sudo X=`date` pip install x",
+        "cat <<E\nit's\nE\npip install sample\necho 'x'",
+        "cat <<-E\n\tit's\n\tE\npip install sample\necho 'x'",
+        "npm test `date`",
+    ],
+)
+def test_a_substitution_the_gate_cannot_read_is_a_fault_with_its_line(tmp_path, run):
+    workflow = tmp_path / "probe.yml"
+    step = "".join("          %s\n" % line for line in run.split("\n"))
+    workflow.write_text(
+        "jobs:\n  probe:\n    steps:\n      - run: |\n          echo start\n" + step,
+        encoding="utf-8",
+    )
+    _judged, faults = _faults(tmp_path / "ws", tmp_path)
+    assert len(faults) == 1, faults
+    # Line 6 of the file: the run block's second line.
+    assert faults[0].startswith("probe.yml line 6: "), faults
+    assert run.split("\n")[0] in faults[0], faults
+    assert "assign it unquoted" in faults[0], faults
+
+
+def test_an_unreadable_step_that_names_no_installer_is_no_fault(tmp_path):
+    (tmp_path / "probe.yml").write_text(
+        "jobs:\n  probe:\n    steps:\n"
+        "      - run: echo '\\`make verify\\` passed' >> summary\n",
+        encoding="utf-8",
+    )
+    assert _faults(tmp_path / "ws", tmp_path) == (0, [])

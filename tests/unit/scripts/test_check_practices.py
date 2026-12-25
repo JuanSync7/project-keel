@@ -412,6 +412,7 @@ _DEFERRED = {"id": "dependency-injection", "tier": "advisory", "status": "deferr
         ({"practices": [_DEFERRED, "x"]}, "practices[1]"),
         ({"practices": [{"tier": "advisory", "status": "on"}]}, "string id"),
         ({"practices": [dict(_DEFERRED, tier="advisry")]}, "tier must be one of"),
+        ({"practices": [dict(_DEFERRED, enforced_by=1)]}, "enforced_by must be a list"),
         (
             {
                 "practices": [
@@ -448,6 +449,7 @@ def test_the_shipped_registry_names_only_real_detectors():
         "import tempfile as tf\ntf.NamedTemporaryFile()\n",
         "from torch import cuda\ncuda.stream(x)\n",
         "import torch.cuda as tc\ntc.stream(x)\n",
+        "import tempfile as t\ndef f():\n import os as t\nt.NamedTemporaryFile()\n",
     ],
 )
 def test_a_dotted_token_is_found_through_an_import_alias(source):
