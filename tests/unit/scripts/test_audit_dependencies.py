@@ -36,6 +36,7 @@ _LOW = "GHSA-238p-pmpm-9mq7"
 # shape an open "plain word" rule would show.
 _VALUE = "q7" + "zxwv"
 _WORD_VALUE = "Qz" + "xwv"
+_GUIDE_DOC = "docs/guides/deterministic-checks.md"
 
 
 def _via(advisory, package, severity, title):
@@ -702,6 +703,7 @@ _KEY_OF_WORD = {
 
 @pytest.mark.parametrize("word", sorted(_KEY_OF_WORD))
 def test_each_documented_secret_word_hides_its_value(word):
+    assert sorted(_KEY_OF_WORD) == sorted(audit_dependencies_data.SECRET_WORDS)
     key = _KEY_OF_WORD[word]
     others = [w for w in _KEY_OF_WORD if w != word and w in key.lower()]
     assert word in key.lower() and not others, (key, others)
@@ -919,6 +921,110 @@ def test_a_value_glued_to_a_scheme_npm_does_not_use_is_hidden_in_a_clause():
     assert audit_dependencies._redacted(text) == "token <hidden>"
 
 
+_PART_WORDS = audit_dependencies_data.KEY_PART_WORDS
+
+
+@pytest.mark.parametrize("word", _PART_WORDS)
+@pytest.mark.parametrize("joiner", ["=", ": ", " = ", " is: ", "2=", '": "', "':"])
+def test_an_assigned_key_name_part_hides_its_value(word, joiner):
+    for name in (word, "db_" + word, word.upper() + "-ID", "db" + word.title()):
+        said = "npm error " + name + joiner + _WORD_VALUE
+        assert _WORD_VALUE not in audit_dependencies._redacted(said), said
+
+
+@pytest.mark.parametrize("word", _PART_WORDS)
+@pytest.mark.parametrize("joiner", [" ", ",", "-", " is ", '" '])
+def test_a_key_name_part_with_no_assignment_hides_nothing(word, joiner):
+    said = "npm error " + word + joiner + _WORD_VALUE
+    assert audit_dependencies._redacted(said) == said
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "SESSION-ID",
+        "passPhrase",
+        "DBPwd",
+        "X-Sig",
+        "sessionIdentifier",
+        "sessionIdx",
+    ],
+)
+def test_a_key_name_is_judged_by_its_word_parts(name):
+    assert audit_dependencies._redacted(name + "=" + _WORD_VALUE) == (
+        name + "=<hidden>"
+    )
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["x%sx=" % word for word in _PART_WORDS]
+    + ["DBpwd=", "userpass=", "passed:", "bypass=", "SIGKILL:"],
+)
+def test_a_part_run_into_another_word_hides_nothing(key):
+    said = "npm error " + key + _WORD_VALUE
+    assert audit_dependencies._redacted(said) == said
+
+
+# The costs section 16 declares for a key name part, each as the line reads.
+@pytest.mark.parametrize(
+    "said, shown",
+    [
+        ("otp " + _WORD_VALUE, "otp " + _WORD_VALUE),
+        ("otp.example.com:443 refused", "otp.example.com:<hidden>"),
+        ("at session.js:12 boom", "at session.js:<hidden>"),
+        ("db_pwd_2024_production_primary: " + _WORD_VALUE, "<hidden>: " + _WORD_VALUE),
+        ("db_pwd_2024_production_primary=" + _WORD_VALUE, "<hidden>"),
+        ('db_pwd_2024_production_primary="alpha bravo"', '<hidden>"alpha bravo"'),
+        ("db_pwd_2024_production_primary=alpha!bravo", "<hidden>!bravo"),
+    ],
+)
+def test_a_declared_cost_of_the_key_name_parts_reads_as_stated(said, shown):
+    assert audit_dependencies._redacted(said) == shown
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "passed 3 tests",
+        "PASSED 3 TESTS",
+        "bypass the proxy",
+        "compass heading north",
+        "the signal was SIGKILL during cleanup",
+        "design signature mismatch here",
+        "the session was closed ECONNREFUSED",
+        "otp required, npm error code EOTP",
+        "connect-pg-session depends on cookie",
+        "package session-info 2.0.1 requires node",
+    ],
+)
+def test_an_ordinary_diagnostic_stays_readable(said):
+    assert audit_dependencies._redacted(said) == said
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["session.%s.password: %s", "sig-%s-secret=%s", "pwd_%s token %s"],
+)
+def test_a_key_name_part_hides_no_less_than_a_secret_word(said):
+    for length in range(131):
+        line = said % ("a" * length, _WORD_VALUE)
+        assert _WORD_VALUE not in audit_dependencies._redacted(line), length
+
+
+@pytest.mark.parametrize("word", _PART_WORDS)
+def test_a_key_name_part_ends_no_secret_clause(word):
+    said = "password '%s Zed. %s'" % (word, _WORD_VALUE)
+    assert audit_dependencies._redacted(said) == "password <hidden>"
+
+
+@pytest.mark.parametrize("doc", _docs_here({_GUIDE_DOC: ()}))
+def test_the_docs_list_the_key_name_parts_the_data_module_holds(doc):
+    listed = _listed(doc, "**A key name part** (", ")")
+    assert _PART_WORDS
+    assert sorted(listed.split("`")[1::2]) == sorted(_PART_WORDS), doc
+
+
 # The generative leak test: every word that opens a value, every joiner
 # between it and what follows, and every context a value can sit in, with
 # each stand-in value. A hand-picked row shows only the shape its author
@@ -1018,7 +1124,7 @@ def test_no_grammar_case_shows_its_value_but_a_declared_leak():
 # of the key's name by: each opening phrase, once in its document, and the
 # text that ends the list. `nothing` stands for the empty joiner.
 _JOINER_LISTS = {
-    "docs/guides/deterministic-checks.md": ("A value joined by ", " to a key word"),
+    _GUIDE_DOC: ("A value joined by ", " to a key word"),
     "docs/internals/CHANGELOG.md": ("a value joined by ", " to a key word"),
 }
 # The key words a joined value leaks after: every word of the grammar that
@@ -2087,6 +2193,10 @@ _TIMED_REDACTION = (
         ("token x" + "y" * 49993, 1, False),
         ('Basic realm="x" ', 3125, True),
         ('Basic realm="', 3847, False),
+        # One name of parts run together, each turned down at its edge.
+        ("pass", 12500, True),
+        # One name with a case change to try at every other character.
+        ("aB", 25000, True),
     ],
     ids=[
         "a",
@@ -2120,6 +2230,8 @@ _TIMED_REDACTION = (
         "long-word",
         "realm",
         "realm-open",
+        "part-50k",
+        "edges-50k",
     ],
 )
 def test_a_hostile_line_is_redacted_within_a_second(unit, times, unchanged):

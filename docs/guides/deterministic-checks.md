@@ -1841,6 +1841,32 @@ authenticate`) stays readable.
   token characters there that mixes letters and digits is hidden, and an
   unquoted realm of that shape longer than 256 characters is hidden whole
   (`Basic <hidden><hidden>`).
+- **A key name part** (`jsessionid`, `otp`, `pass`, `passcode`,
+  `passphrase`, `phpsessid`, `pwd`, `sessid`, `session`, `sessionid` or
+  `sig`, in any case) hides only a value assigned to it: after `=` or `:`,
+  with the spaces, the one closing quote and the two linking words a secret
+  word's assignment takes, and never after a bare space or another mark. The
+  value runs as an assigned secret value does, described below. The part must
+  be a whole part of the name, a run of letters, digits, `_`, `.` and `-`.
+  A part begins or ends between two characters that are not both letters, or
+  between two letters where the second is a capital and either the first is
+  lower-case or the letter after the capital is lower-case. So `db_pwd=`,
+  `SESSION-ID:`, `passPhrase=`, `DBPwd=` and `sessionIdentifier=` hide, while
+  `passed:`, `bypass=`, `SIGKILL:` and `DBpwd=` read as written. The data
+  module's `KEY_PART_WORDS` is the list. This rule runs after every other rule
+  here, on what they left, so it hides more and shows nothing they hid. The
+  costs:
+  - A value with no `=` or `:` before it (`otp <value>`) is shown.
+  - A name that runs a part into another word without such a change of case
+    (`userpass=`, `DBpwd=`) shows its value unless it holds a secret word.
+  - A host or file name holding a part before a port or line number
+    (`otp.example.com:443`, `session.js:12`) loses the rest of its line.
+  - A name the last rule below already hid, 20 or more token characters mixing
+    letters and digits, is not seen, so a value after its `:` or spaced `=`
+    is shown (`<hidden>: <value>`). Written as `name=value` with no space,
+    the name and the token characters joined to it are hidden, and a quoted
+    value, or the rest of a value from its first other character, is shown
+    (`<hidden>"<value>"`).
 - **A secret word** (`auth`, `token`, `password`, `passwd`, `secret`, `key`,
   `credential` or `cookie`, in any case, inside a longer key too) hides the
   value after it, by how the value is stated. After `=` or `:`, up to two

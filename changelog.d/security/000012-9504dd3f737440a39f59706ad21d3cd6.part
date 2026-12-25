@@ -1,0 +1,6 @@
+- **The dependency audit's redactor hides more credential keys.** A value
+  assigned by `=` or `:` to a name holding `pass`, `pwd`, `otp`, `session`,
+  `sig` or another part listed in `scripts/audit_dependencies_data.py`
+  `KEY_PART_WORDS` is hidden where that word is a whole part of the name
+  (`db_pwd=`, `SESSION-ID:`, `passPhrase=`), while `passed:`, `bypass=` and
+  a part followed by a bare space read as written.
