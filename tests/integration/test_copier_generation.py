@@ -2686,8 +2686,9 @@ def _utf8_text(path):
         return None
 
 
+@pytest.mark.parametrize("stack", ["react-vite", "astro"])
 def test_no_code_the_generated_project_runs_carries_the_templates_name(
-    tmp_path, generate
+    stack, tmp_path, generate
 ):
     """Scanned as a class, not as the two known lines.
 
@@ -2696,7 +2697,7 @@ def test_no_code_the_generated_project_runs_carries_the_templates_name(
     it came from is honest, a running service that answers to the template's name
     is not."""
     dest = tmp_path / "proj"
-    generate(dest, project_name="Acme Widgets", frontend_stack="react-vite")
+    generate(dest, project_name="Acme Widgets", frontend_stack=stack)
 
     offenders = []
     for root in _CODE_ROOTS_FOR_BRANDING:
@@ -2722,6 +2723,36 @@ def test_no_code_the_generated_project_runs_carries_the_templates_name(
         "a project generated as 'Acme Widgets' still carries the template's own "
         "name in code it runs:\n" + "\n".join(offenders)
     )
+
+
+def _names_keel(line):
+    """Whether *line* holds the template's name however its words are separated,
+    the footer's `project · keel` included."""
+    return "projectkeel" in "".join(c for c in line.lower() if c.isalnum())
+
+
+@pytest.mark.parametrize("stack", ["react-vite", "astro"])
+def test_no_file_of_the_generated_frontend_carries_the_templates_name(
+    stack, tmp_path, generate
+):
+    """The site is the generated project's own, so its header, titles and
+    footer, its README included, never answer to the template's name."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="Acme Widgets", frontend_stack=stack)
+
+    texts = {
+        path.relative_to(dest): _utf8_text(path)
+        for path in sorted((dest / "src" / "frontend").rglob("*"))
+        if path.is_file()
+    }
+    assert any(stack in path.parts for path in texts), sorted(texts)
+    offenders = [
+        "%s:%d: %s" % (path, lineno, line.strip())
+        for path, text in texts.items()
+        for lineno, line in enumerate((text or "").split("\n"), 1)
+        if _names_keel(line)
+    ]
+    assert not offenders, "\n".join(offenders)
 
 
 def test_the_rest_api_is_titled_after_the_project_not_the_template(tmp_path, generate):
@@ -3019,6 +3050,30 @@ def test_a_generated_project_ships_the_adapters_its_answer_chose(
     assert not (dest / ".gitlab-ci.yml.jinja").exists(), (
         "the twin was copied unrendered"
     )
+
+
+@pytest.mark.parametrize("answer", ["github", "gitlab", "both"])
+def test_the_generated_readme_names_no_ci_file_the_answer_pruned(
+    answer, tmp_path, generate
+):
+    """The README sends a reader to the Node version by a source every
+    `ci_pipeline` answer ships, and every CI file it names is there."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="demo_proj", ci_pipeline=answer)
+    readme = (dest / "README.md").read_text(encoding="utf-8")
+    named = [
+        span
+        for line in readme.splitlines()
+        for span in line.split("`")[1::2]
+        if span.startswith((".github/", ".gitlab-ci"))
+    ]
+    missing = [path for path in named if not (dest / path).exists()]
+    assert missing == [], missing
+
+    line = [ln for ln in readme.splitlines() if ln.startswith("- Node, at the ")]
+    assert len(line) == 1 and "`toolchain.node_major`" in line[0], line
+    manifest = json.loads((dest / "config" / "project.json").read_text())
+    assert isinstance(manifest["toolchain"]["node_major"], int), manifest["toolchain"]
 
 
 # --- generation reaches a fixed point (docs/guides/idempotency.md §6) ------------

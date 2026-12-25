@@ -1089,6 +1089,12 @@ version rather than a bare commit:
   output so freshness restamping and byte checks converge. See
   [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
   [documentation style](docs/guides/doc-style.md).
+- **`make check` refuses a `created` or `updated` that is not a calendar date
+  written bare as `YYYY-MM-DD`** (check A). `CONVENTIONS.md` said it did; the check
+  read only that the key was there, so `created: banana` and
+  `updated: 9999-99-99` passed. The error names the file, the key and the value.
+  A project whose document holds a placeholder, a quoted date or a trailing
+  comment there turns red until it writes the date.
 - **The documentation reviewer and the practice refactorer run one edit loop.**
   `agents/gated_edits.py` holds the baseline, propose, apply, rollback and
   resume code that `agents/doc_reviewer/` and `agents/practice_refactor/` each
@@ -1831,6 +1837,9 @@ version rather than a bare commit:
 - **Retired-file summaries count each path once.** `scripts/jobs/keep_edited_retired.py` assigns each judged path one outcome: kept, left deleted or failed. A failed carry counts as failed even when its old copy remains on disk, so the three outcome counts sum to the distinct paths judged. Prune summaries also count a failed label removal or restoration once; multiple diagnostics for one path remain visible. Failure exit codes and disk operations are unchanged.
 - **Child environment checks add bound receivers and parent-to-extra parameter flow.** check_X preserves every direct spawn refusal and adds two expiring-tier rules: once-bound imported module/attribute receivers and literal dynamic imports, and visible parent-environment arguments reaching build_child_env(extra=...) through local undecorated functions. Iterative cached walks bound cycles; unusable tier configuration retains each finding, and an empty flow scan fails. Methods as forwarders, factories, computed names and cross-module values remain limits. Shell-spawn coverage confirms the existing REEXEC_LINE rule.
   **Child environment flow avoids false argument links and recursive attribute keys.** Only real, unrebound parameters link caller values; positional mapping stops at unpacking. Flat receiver keys tolerate deep attribute chains, and default dependency and parent-value walks are reused across callers. The guide preserves direct-rule refusals and states that parameters copied into locals are not followed.
+- **The README names the Node version by `toolchain.node_major`** in
+  `config/project.json`. It named `.github/workflows/ci.yml`, which a project
+  that answers `ci_pipeline=gitlab` does not have.
 - **The last hand-written file replacements use the one atomic writer.**
   `scripts/launch.py`, `scripts/scan_secrets.py`, `scripts/install_scanner.py`
   and the file checkpointer in `runtimes/` each held a copy of what
@@ -1839,6 +1848,12 @@ version rather than a bare commit:
   A failed write that leaves a temporary file behind names it. The new
   `tests/integration/test_atomic_write_gate.py` fails a new hand-written copy in
   the template; it does not judge a generated project's own code.
+- **The Astro site shows the project's own name.** Its header, page titles,
+  description and footer said `project_keel` in every generated project. They read
+  `name` from `config/project.json` at build time, through
+  `src/frontend/astro/src/lib/identity.ts`; a missing or empty name fails the
+  build. An update brings this in; where you renamed the site by hand in
+  `Layout.astro` or a page, resolve the conflict by taking keel's side.
 - **The refactor gate runs on the gate runner's own make supervisor.**
   `scripts/apply_refactor.py` held a copy of the supervised runner in
   `scripts/run_make_target.py`, and the copy had missed a fix: it built make's

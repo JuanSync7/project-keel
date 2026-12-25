@@ -9,7 +9,7 @@ tags: [template, scaffold, project_keel]
 summary: A generic, polyglot-aware, agent-friendly project skeleton that stays honest.
 id: readme
 created: 2026-06-17
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -56,8 +56,8 @@ the directory taxonomy is **[`CONVENTIONS.md`](CONVENTIONS.md)**; read it first.
   (`.pre-commit-config.yaml`).
 - The project interpreter, at the version `pyproject.toml` `requires-python`
   sets.
-- Node, at the version `.github/workflows/ci.yml` installs, for a frontend app;
-  `make setup` installs its packages.
+- Node, at the `toolchain.node_major` in `config/project.json`, for a frontend
+  app; `make setup` installs its packages.
 - copier, at the version floor
   [generate-and-upgrade.md](docs/guides/generate-and-upgrade.md) states, to
   generate or update a project.

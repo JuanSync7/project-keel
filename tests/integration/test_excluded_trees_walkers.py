@@ -939,6 +939,10 @@ _INVENTORY = {
                 "base.rglob('*')",
             ),
             (
+                "test_no_file_of_the_generated_frontend_carries_the_templates_name",
+                "(dest / 'src' / 'frontend').rglob('*')",
+            ),
+            (
                 "test_no_shipped_file_points_at_a_frontend_the_answers_pruned",
                 "root.rglob('*')",
             ),

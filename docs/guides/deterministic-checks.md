@@ -10,7 +10,7 @@ tags: [checks, ci, linter, determinism, pre-commit, hooks, guide]
 summary: Catalogue of every deterministic check that keeps a project-template repo honest — purpose, when to run, and how to wire as a hook.
 id: docs-guides-deterministic-checks
 created: 2026-06-19
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -120,6 +120,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   Stamp writers and freshness review refuse malformed `updated` keys and
   byte-order marks by path on stamped files regardless of governance; the
   stamp conflict resolver keeps a mark it finds.
+  `created` and `updated` are calendar dates written bare as `YYYY-MM-DD`,
+  never a placeholder.
   `id` is unique; a path-like
   `canonical` resolves; `deprecated` and `superseded` both require
   `superseded_by` (one rule, two lifecycle vocabularies). A document that
