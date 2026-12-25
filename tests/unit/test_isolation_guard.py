@@ -1125,7 +1125,15 @@ def test_a_memory_root_below_the_free_space_floor_falls_back_naming_both(tmp_pat
     assert got.path == disk and got.medium == "disk", got
     assert "MiB free" in got.note and str(floor) in got.note, got
     assert _FLOOR_KEY in got.note, got
-    assert not os.path.exists("%s-%d" % (memory, os.getuid()))
+    mine = "%s-%d" % (memory, os.getuid())
+    assert not os.path.exists(mine)
+    # Nothing prunes the memory root while sessions fall back, so the note
+    # names what earlier sessions left there; an absent root has nothing.
+    assert mine not in got.note, got
+    os.mkdir(mine)
+    got = ig.choose_scratch(checkout, {}, _systemp(tmp_path))
+    assert got.path == disk and "%s holds" % mine in got.note, got
+    assert os.path.isdir(mine)
 
 
 @pytest.mark.parametrize("planted", ["open-mode", "symlink", "file"])

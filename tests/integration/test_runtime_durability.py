@@ -38,6 +38,7 @@ from scripts.child_env import build_child_env  # noqa: E402
 
 import optional_deps  # noqa: E402
 import process_state  # noqa: E402
+from child_read import read_child  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -388,7 +389,7 @@ def test_a_killed_holder_blocks_nobody(tmp_path):
     child = None
     store = FileCheckpointer(directory)
     try:
-        child = int(holder.stdout.readline())
+        child = int(read_child(holder.stdout, 60, line=True))
         with pytest.raises(RunBusy), store.hold("job"):
             pytest.fail("a live run holds the key")
         holder.kill()

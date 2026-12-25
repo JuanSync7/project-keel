@@ -1,0 +1,4 @@
+- **A test session short of memory says what to remove.** When the memory
+  scratch root has less than `tests.memory_scratch_min_free_mb` free, the
+  session runs on disk, and nothing removed what earlier failing sessions kept
+  in memory. pytest's `scratch:` line now names that directory when it exists.

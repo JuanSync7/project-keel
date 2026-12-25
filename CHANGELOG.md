@@ -1957,6 +1957,10 @@ version rather than a bare commit:
   in. A root with no `config/project.json` still takes this one's.
 - Check M reads a file-level `noqa` that follows a byte-order mark, as Ruff does, and `make exit-codes`
   reads a script that opens with one.
+- **A test session short of memory says what to remove.** When the memory
+  scratch root has less than `tests.memory_scratch_min_free_mb` free, the
+  session runs on disk, and nothing removed what earlier failing sessions kept
+  in memory. pytest's `scratch:` line now names that directory when it exists.
 - **A large `models.max_reply_bytes` no longer fails the read.** The
   `openai-compatible` adapter asked for the whole cap in one read, so a server
   that sent no length ended the call in a `MemoryError`; it now reads in pieces
