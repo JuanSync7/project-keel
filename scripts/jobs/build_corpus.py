@@ -281,8 +281,11 @@ def _raw_references(text: str, rel: str) -> list:
     code; a citation is read everywhere, as the gate reads it."""
     refs = []
     base = os.path.dirname(rel).replace(os.sep, "/")
-    for line in _prose_lines(text):
-        for m in _MD_LINK.finditer(line):
+    # A link may wrap onto the next line, so links are read on the paragraph,
+    # as check_Q reads them.
+    prose = [(rel, i, line) for i, line in enumerate(_prose_lines(text), 1)]
+    for _rel, _first, paragraph, _starts in markdown_paragraphs(prose):
+        for m in _MD_LINK.finditer(paragraph):
             target = m.group(1) if m.group(1) is not None else m.group(2)
             if _URL_SCHEME.match(target):
                 continue

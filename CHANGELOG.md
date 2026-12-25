@@ -1956,6 +1956,10 @@ version rather than a bare commit:
   `../#gone` passed whatever the anchor was; both are now read in the folder's
   `README.md`, as `docs/README.md#gone` already was, so a project with such a
   dead anchor gets a new error naming the file and line.
+- **The corpus keeps a link that wraps over a line end.** `build_corpus.py`
+  read links a line at a time, so a link whose text, address or title wrapped
+  was checked by check_Q and left no edge. It now reads paragraphs, as check_Q
+  does; the next `make site-data` adds the missing edges.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
