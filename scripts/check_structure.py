@@ -578,7 +578,8 @@ _REFUSED = object()
 # every reader states the SAME closed set: anything outside it is a bug in the
 # gate, and a gate must fail loudly on its own bugs rather than warn and skip.
 UNREADABLE = (OSError, ValueError)  # ValueError covers UnicodeDecodeError
-UNPARSEABLE = UNREADABLE + (SyntaxError,)  # ...plus ast.parse (NUL -> ValueError)
+# ...plus ast.parse: a NUL is a ValueError, the parser's depth limits the last two.
+UNPARSEABLE = UNREADABLE + (SyntaxError, RecursionError, MemoryError)
 
 
 def _read_text(path, report):
@@ -671,7 +672,7 @@ def _parse_python(full):
         return text, _tree_of(text, full)
     except SyntaxError as e:
         failure = e
-    except UNREADABLE as e:
+    except UNPARSEABLE as e:
         failure = e
     _python_parse_failure(full, failure)
     return None
@@ -4398,7 +4399,7 @@ def _parses(text):
     """Whether ast.parse accepts *text*, and so whether it tokenizes."""
     try:
         _tree_of(text)
-    except (SyntaxError, ValueError):  # noqa: DROP001 -- the answer is the refusal; check_D reports the file
+    except UNPARSEABLE:  # noqa: DROP001 -- the answer is the refusal; check_D reports the file
         return False
     return True
 
