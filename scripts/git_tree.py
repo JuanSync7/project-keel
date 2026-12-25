@@ -439,6 +439,11 @@ def read_only_argv(root, *args, filter_drivers=None):
     if filter_drivers is None:
         filter_drivers = configured_filter_drivers(root)
     for name in filter_drivers:
+        if any(char in name for char in ("=", "\n", "\r", "\0")):
+            raise GitConfigError(
+                None,
+                "filter driver name cannot be represented in a git -c override",
+            )
         for key, value in (
             ("clean", ""),
             ("smudge", ""),
@@ -526,6 +531,15 @@ def tree_snapshot(root):
     Raises NoGitError when there is no git or no repository, and
     GitFailedError when git ran and failed for another reason or status omitted
     the branch.oid header."""
+    try:
+        return _tree_snapshot(root)
+    except (OSError, UnicodeError) as exc:
+        raise GitFailedError(
+            None, str(exc), message="cannot read tree snapshot"
+        ) from exc
+
+
+def _tree_snapshot(root):
     top = os.fsdecode(_git(root, "rev-parse", "--show-toplevel"))
     if top.endswith("\n"):  # noqa: FURB188 -- removesuffix needs Python 3.9; this module supports 3.6
         top = top[:-1]

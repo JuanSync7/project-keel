@@ -447,11 +447,30 @@ def main(argv=None):
     if not needs_settling(manifest, before, root):
         return ExitCode.OK
     path = manifest["layers"]["app"]["path"]
-    text = _read(root, MANIFEST)
-    rules = _runner_rules(_read(root, "Makefile"))
+    try:
+        text = _read(root, MANIFEST)
+    except (OSError, UnicodeError) as exc:
+        return report(
+            ExitCode.FAILED,
+            "declare_no_app: the manifest cannot be read",
+            "%s: %s" % (MANIFEST.replace(os.sep, "/"), exc),
+            "repair the file, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
+    try:
+        makefile = _read(root, "Makefile")
+    except (OSError, UnicodeError) as exc:
+        return report(
+            ExitCode.FAILED,
+            "declare_no_app: the Makefile cannot be read as UTF-8",
+            "Makefile: %s" % exc,
+            "save it as UTF-8, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
+    rules = _runner_rules(makefile)
     try:
         markers = module_markers(_read(root, SMOKE_TEST))
-    except (SyntaxError, ValueError, RecursionError) as e:
+    except (SyntaxError, ValueError, RecursionError, MemoryError, OSError) as e:
         # Its syntax may be newer than the interpreter copier runs under.
         return report(
             ExitCode.FAILED,

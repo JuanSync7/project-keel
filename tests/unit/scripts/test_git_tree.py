@@ -1199,3 +1199,33 @@ def test_snapshot_preserves_repository_root_bytes(repo: Path, suffix: bytes) -> 
     (repo / "only-in-sibling").write_text("sibling")
     snapshot = git_tree.tree_snapshot(str(renamed))
     assert git_tree.changed_paths(snapshot) == ["only-in-target"]
+
+
+@pytest.mark.parametrize("name", ["a=b", "a\nb", "a\rb"])
+def test_read_only_filter_names_must_be_representable(name):
+    with pytest.raises(git_tree.GitConfigError):
+        git_tree.read_only_argv("unused", "status", filter_drivers=[name])
+
+
+def test_snapshot_unreadable_content_is_a_git_failure(repo, monkeypatch):
+    (repo / "unreadable.txt").write_bytes(b"data")
+
+    def refuse(*args, **kwargs):
+        raise PermissionError("cannot read snapshot content")
+
+    monkeypatch.setattr(git_tree, "open", refuse, raising=False)
+    with pytest.raises(git_tree.GitFailedError, match="snapshot content"):
+        git_tree.tree_snapshot(str(repo))
+
+
+@pytest.mark.parametrize("name", ["a=b", "a\rb"])
+def test_discovered_filter_names_must_be_representable(repo, name):
+    _git(
+        repo,
+        git_tree.child_env.build_child_env(),
+        "config",
+        "filter.%s.clean" % name,
+        "unused",
+    )
+    with pytest.raises(git_tree.GitConfigError):
+        git_tree.read_only_argv(str(repo), "status")

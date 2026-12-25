@@ -711,3 +711,22 @@ def test_head_manifest_nesting_boundary(monkeypatch, extra):
             dna.head_manifest("unused")
     else:
         assert dna.head_manifest("unused") == json.loads(body)
+
+
+@pytest.mark.parametrize("rel", [dna.MANIFEST, dna.SMOKE_TEST, "Makefile"])
+def test_input_oserror_refuses_before_writing(tmp_path, monkeypatch, capsys, rel):
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    before = manifest.read_bytes()
+    read = dna._read
+
+    def refuse(directory, name):
+        if name == rel:
+            raise PermissionError("input unavailable")
+        return read(directory, name)
+
+    monkeypatch.setattr(dna, "_read", refuse)
+    for _ in range(2):
+        assert dna.main(["--root", str(root)]) == ExitCode.FAILED
+        message = capsys.readouterr().err
+        assert rel in message and "input unavailable" in message
+        assert manifest.read_bytes() == before

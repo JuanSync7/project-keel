@@ -176,6 +176,34 @@ def test_conflicted_imports_follows_submodules_and_relative_imports(tmp_path):
     ]
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import space.leaf",
+        "from space import leaf",
+        "from space.leaf import name",
+        "import space.deeper.leaf",
+    ],
+)
+def test_conflicted_imports_follows_a_directory_with_no_init(tmp_path, statement):
+    root = tmp_path / "proj"
+    entry = _write(root, "entry.py", statement + "\n")
+    rel = "space/deeper/leaf.py" if "deeper" in statement else "space/leaf.py"
+    _write(root, rel, _merge())
+    assert conflict_guard.conflicted_imports(str(entry), str(root)) == [(rel, 2)]
+
+
+@pytest.mark.parametrize("regular", ["space.py", "space/__init__.py"])
+def test_a_regular_module_outranks_an_earlier_directory_with_no_init(tmp_path, regular):
+    root = tmp_path / "proj"
+    entry = _write(root, "entry.py", "import space.leaf\n")
+    _write(root, "one/space/leaf.py", _merge())
+    _write(root, "two/" + regular, _merge())
+    search = [str(root / "one"), str(root / "two")]
+    found = conflict_guard.conflicted_imports(str(entry), str(root), search)
+    assert found == [("two/" + regular, 2)]
+
+
 def test_exit_if_conflicted_message(tmp_path, capsys):
     root = tmp_path / "proj"
     entry = _write(root, "scripts/jobs/job.py", "import dep\n")

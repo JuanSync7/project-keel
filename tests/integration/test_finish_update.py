@@ -27,6 +27,7 @@ optional_deps.importorskip("jinja2", extra="template")
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FINISH = "scripts/jobs/finish_update.py"
+# The job that imports _FINISH to read the steps it would run.
 # Imports are derived; the manifest is runtime data, not a Python import.
 _SHIPPED = (
     _FINISH,
@@ -449,6 +450,34 @@ def test_a_conflicted_file_it_reads_is_refused_with_its_own_rerun(tmp_path, rel)
     assert _state(project) == before
 
 
+@pytest.mark.parametrize("fault", ["conflicted", "missing"])
+def test_an_unusable_supervisor_module_is_refused_in_one_line(tmp_path, fault):
+    template, project, env = _make(tmp_path)
+    sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+    try:
+        import conflict_guard
+    finally:
+        sys.path.pop(0)
+    rel = "scripts/resource_limits.py"
+    if fault == "conflicted":
+        hunk = (conflict_guard.OPEN, conflict_guard.SPLIT, conflict_guard.CLOSE)
+        (project / rel).write_text("%s ours\n%s\n%s theirs\n" % hunk)
+    else:
+        (project / rel).unlink()
+    before = _state(project)
+    r = _finish(project, env, "--template", str(template))
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "Traceback" not in r.stderr, r.stderr
+    assert "resource_limits" in r.stderr, r.stderr
+    line = [s for s in r.stderr.splitlines() if s.startswith("finish_update: ")]
+    assert len(line) == 1, r.stderr
+    if fault == "conflicted":
+        found = conflict_guard.read_refusals(r.stderr)
+        assert found[0][1] == [(rel, 1)], r.stderr
+    assert not (project / "out").exists()
+    assert _state(project) == before
+
+
 def _module():
     spec = importlib.util.spec_from_file_location(
         "finish_update_under_test", str(_ROOT / _FINISH)
@@ -664,10 +693,13 @@ def test_migration_refusals_redact_urls(tmp_path, monkeypatch, capsys, failure):
     job = _module()
     source = "https://user:sample-token@example.invalid/template.git"
 
-    def failed_run(*args, **kwargs):
+    ran = []
+
+    def failed_run(argv, **kwargs):
+        ran.append(argv)
         if failure == "step-oserror":
             raise OSError(source)
-        return subprocess.CompletedProcess(args[0], 1)
+        return subprocess.CompletedProcess(argv, 1, "", "")
 
     def refused_finish(*args, **kwargs):
         if failure == "answers-file":
@@ -684,12 +716,13 @@ def test_migration_refusals_redact_urls(tmp_path, monkeypatch, capsys, failure):
             )
         return job.run_steps("unused", [[source]])
 
-    monkeypatch.setattr(job.subprocess, "run", failed_run)
+    monkeypatch.setattr(job.resource_limits, "run_tool", failed_run)
     monkeypatch.setattr(job, "finish", refused_finish)
     assert job.main([]) == job.exit_codes.ExitCode.USAGE
     stderr = capsys.readouterr().err
     assert "sample-token" not in stderr
     assert "<hidden: it holds an @>" in stderr
+    assert bool(ran) == failure.startswith("step")
 
 
 def test_a_template_flag_accepts_a_different_source_than_heads(tmp_path):

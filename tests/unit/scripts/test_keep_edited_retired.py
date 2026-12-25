@@ -699,7 +699,7 @@ def test_summary_counts_a_failed_carry_once(
     captured = capsys.readouterr()
     assert status == ExitCode.USAGE
     assert (
-        "%d judged, %d kept, 0 left deleted, 1 failed" % (count, count - 1)
+        "%d judged, 0 kept, 0 left deleted, 1 failed, %d carried" % (count, count - 1)
         in captured.out
     )
     assert paths[0] + ": cannot carry it" in captured.err
@@ -1124,3 +1124,35 @@ def test_a_carry_never_spreads_a_stamp_no_calendar_holds():
     impossible = b"---\nupdated: 2026-02-31\n---\n"
     assert ker._one_stamp(real, later) == (later, later)
     assert ker._one_stamp(real, impossible) == (real, impossible)
+
+
+@pytest.mark.parametrize(
+    "error", [OSError("template unavailable"), ValueError("bad tree")]
+)
+def test_judgement_errors_restore_deleted_worklist(tmp_path, monkeypatch, error):
+    monkeypatch.setattr(ker, "deleted_paths", lambda root: ["edited.md"])
+    restored = []
+    monkeypatch.setattr(
+        ker, "_restore_all", lambda root, paths, pairs: restored.extend(paths) or []
+    )
+
+    def refuse(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(ker, "_judge", refuse)
+    expected = "%s: %s; every deleted file was put back" % (
+        type(error).__name__,
+        error,
+    )
+    with pytest.raises(ker.GuardError, match=expected):
+        ker.judge(str(tmp_path), str(tmp_path / "absent"), "base")
+    assert restored == ["edited.md"]
+
+
+def test_unusable_template_git_argv_is_guard_error(tmp_path, monkeypatch):
+    def refuse(*args):
+        raise FileNotFoundError("template directory absent")
+
+    monkeypatch.setattr(ker.review_docs, "git_argv", refuse)
+    with pytest.raises(ker.GuardError, match="template directory absent"):
+        ker._git(str(tmp_path / "absent"), "ls-tree", "HEAD")

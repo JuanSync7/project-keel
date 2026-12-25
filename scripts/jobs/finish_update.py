@@ -27,6 +27,10 @@ _SCRIPTS = os.path.dirname(_JOBS)
 for _dir in (_JOBS, _SCRIPTS):
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
+# Last, for the import of scripts.resource_limits alone: put first, a
+# project's own root logging.py would replace the standard one.
+if os.path.dirname(_SCRIPTS) not in sys.path:
+    sys.path.append(os.path.dirname(_SCRIPTS))
 # Run in a project mid-update; importing the siblings below would otherwise
 # leave __pycache__/*.pyc in it. Only when run as a script.
 if __name__ == "__main__":
@@ -43,7 +47,7 @@ if __name__ == "__main__":
         os.path.dirname(_SCRIPTS),
         "finish_update",
         conflict_guard.rerun_command(__file__, os.path.dirname(_SCRIPTS), sys.argv[1:]),
-        search_path=(_JOBS, _SCRIPTS),
+        search_path=(_JOBS, _SCRIPTS, os.path.dirname(_SCRIPTS)),
     )
 
 import child_env  # noqa: E402
@@ -52,6 +56,12 @@ import exit_codes  # noqa: E402 -- The module, not its names: `finish` here is t
 import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
+
+try:
+    from scripts import resource_limits
+except ImportError as exc:
+    # Only running a step needs it, so importers and --dry-run go on without.
+    resource_limits, _NO_SUPERVISOR = None, str(exc)
 
 # copier's default answers file. A template that names another is refused
 # once its copier.yml is read: the commits below were read from this one.
@@ -420,18 +430,45 @@ def steps(config, ctx):
     return out
 
 
+def _forward(stream, text):
+    """Write *text*, escaping each character *stream*'s encoding cannot hold."""
+    encoding = stream.encoding or "utf-8"
+    stream.write(text.encode(encoding, "backslashreplace").decode(encoding))
+
+
 def run_steps(root, commands):
-    """Run each command from *root*; FinishError on the first that fails."""
+    """Run supervised commands under agents.tool_timeout_seconds and its output cap.
+
+    FinishError on the first failure. A command that returns has its captured
+    output forwarded before its status is judged; one ended at either limit
+    leaves only the refusal, which carries no output.
+    """
+    if resource_limits is None:
+        raise FinishError(
+            "scripts/resource_limits.py cannot be imported, so no step ran: %s"
+            % _NO_SUPERVISOR
+        )
     for i, command in enumerate(commands, 1):
         argv = command if isinstance(command, list) else [SHELL, "-c", command]
         try:
-            code = subprocess.run(
-                argv, cwd=root, env=child_env.build_child_env()
-            ).returncode
-        except (OSError, child_env.ChildEnvError) as e:
+            result = resource_limits.run_tool(argv, cwd=root)
+            _forward(sys.stdout, result.stdout)
+            _forward(sys.stderr, result.stderr)
+            code = result.returncode
+        except (
+            OSError,
+            child_env.ChildEnvError,
+            RuntimeError,
+            config_loader.ConfigError,
+        ) as e:
+            lost = ""
+            if isinstance(e, resource_limits.ChildTimedOut):
+                lost = "; its output was not kept"
+            elif isinstance(e, resource_limits.ChildOutputTooLarge):
+                lost = "; its output and exit status were not kept"
             raise FinishError(
-                "step %d of %d: %s"
-                % (i, len(commands), config_loader.shown(str(e), bare=True))
+                "step %d of %d: %s%s"
+                % (i, len(commands), config_loader.shown(str(e), bare=True), lost)
             ) from e
         if code != 0:
             raise FinishError(

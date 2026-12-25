@@ -16,6 +16,7 @@ import argparse
 import datetime
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -458,7 +459,13 @@ def run(root):
             continue
         out, reason = resolve_stamp_conflict(data, project, template, base)
         if out is None:
-            left.append((rel, reason))
+            if reason == NO_HUNK:
+                failed.append(
+                    "%s: no conflict hunk but the index still lists it unmerged; "
+                    "review the file, then run git add -- %s" % (rel, shlex.quote(rel))
+                )
+            else:
+                left.append((rel, reason))
             continue
         try:
             atomic_write.write_atomic(
@@ -482,7 +489,12 @@ def run(root):
         except JobError as e:
             failed.append(
                 "%s; the markers are gone from %s but the index still lists "
-                "them unmerged" % (e, ", ".join(resolved))
+                "them unmerged; review the files, then run git add -- %s"
+                % (
+                    e,
+                    ", ".join(resolved),
+                    " ".join(shlex.quote(rel) for rel in resolved),
+                )
             )
             resolved = []
     return resolved, left, failed

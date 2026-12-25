@@ -122,7 +122,7 @@ def _git(root, *args):
     try:
         argv = review_docs.git_argv(root, "--literal-pathspecs", *args)
         env = child_env.build_child_env()
-    except (review_docs.GitConfigError, child_env.ChildEnvError) as e:
+    except (review_docs.GitConfigError, child_env.ChildEnvError, OSError) as e:
         raise GuardError("git %s: %s" % (args[0], e)) from e
     try:
         proc = subprocess.run(
@@ -647,16 +647,19 @@ def judge(
             (answer_key, answer_all),
             carry_pairs or {},
         )
-    except GuardError as e:
+    except Exception as e:  # every judgement failure must restore the deleted worklist before it propagates
         missing = [
             p
             for p in paths
             if not os.path.lexists(os.path.join(project, *p.split("/")))
         ]
         failed = _restore_all(project, missing, carry_pairs or {})
+        cause = str(e)
+        if not isinstance(e, GuardError):
+            cause = "%s: %s" % (type(e).__name__, cause)
         raise GuardError(
             "%s; every deleted file was put back%s"
-            % (e, "" if not failed else " except: " + "; ".join(failed))
+            % (cause, "" if not failed else " except: " + "; ".join(failed))
         ) from e
 
 
@@ -1476,12 +1479,13 @@ def main(argv=None):
     if not args.quiet:
         sys.stdout.write(
             "keep_edited_retired: %d judged, %d kept, %d left deleted, "
-            "%d failed\n"
+            "%d failed, %d carried\n"
             % (
                 len(outcomes),
-                sum(v[0] == "kept" for v in outcomes.values()),
+                sum(v[0] == "kept" and rel not in moved for rel, v in outcomes.items()),
                 sum(v[0] == "gone" for v in outcomes.values()),
                 sum(v[0] == "failed" for v in outcomes.values()),
+                len(moved),
             )
         )
         if prunes:

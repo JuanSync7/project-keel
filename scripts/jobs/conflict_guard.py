@@ -158,27 +158,23 @@ def _under(path, root):
 
 
 def _resolve(dotted, search_path):
-    """The files that importing *dotted* executes, outermost package first:
-    `<dir>/<part>/__init__.py` for each package and `<dir>/<last>.py` (or its
-    package) for the module, from the first search directory that has the
-    first part. [] when no directory has it (the standard library)."""
-    parts = dotted.split(".")
+    """The files that importing *dotted* executes, outermost package first.
+    As the import system does, the first directory holding a package or a
+    module of the first part wins; a directory with no `__init__.py` executes
+    no file, and is searched for the rest only when no directory holds either.
+    [] when nothing is found (the standard library)."""
+    head, _, rest = dotted.partition(".")
+    portions = []
     for base in search_path:
-        files = []
-        here = base
-        for i, part in enumerate(parts):
-            package = os.path.join(here, part, "__init__.py")
-            module = os.path.join(here, part + ".py")
-            if os.path.isfile(package):
-                files.append(package)
-                here = os.path.join(here, part)
-            elif os.path.isfile(module) and i == len(parts) - 1:
-                files.append(module)
-            else:
-                break
-        if files:
-            return files
-    return []
+        here = os.path.join(base, head)
+        package = os.path.join(here, "__init__.py")
+        if os.path.isfile(package):
+            return [package] + (_resolve(rest, [here]) if rest else [])
+        if os.path.isfile(here + ".py"):
+            return [here + ".py"]
+        if os.path.isdir(here):
+            portions.append(here)
+    return _resolve(rest, portions) if rest and portions else []
 
 
 def _imports(tree, path):
