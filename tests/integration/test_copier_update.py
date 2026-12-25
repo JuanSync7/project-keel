@@ -16,6 +16,7 @@ import pytest
 
 import ci_adapters
 import doc_stamps
+import exit_line
 import hermetic_git
 import optional_deps
 import script_copy
@@ -1224,7 +1225,8 @@ def test_a_real_update_resolves_a_stamp_only_conflict_and_keeps_a_content_one(
         text=True,
     )
     assert again.returncode == 0, again.stderr
-    assert again.stderr == "left docs/b.md: more than one hunk\n", again.stderr
+    left = exit_line.read(again.stderr).before
+    assert left == "left docs/b.md: more than one hunk\n", again.stderr
     after = (
         (project / "docs/a.md").read_text(),
         (project / "docs/b.md").read_text(),

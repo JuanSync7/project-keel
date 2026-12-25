@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+import exit_line
 import hermetic_git
 
 pytestmark = pytest.mark.integration
@@ -294,7 +295,7 @@ def test_a_retired_adapter_left_as_keel_rendered_it_is_removed(tmp_path):
         assert r.returncode == 0, r.stdout + r.stderr
         assert not (project / "ci.yml").exists()
         assert not (project / "lab.yml").exists()
-        assert r.stderr == "", r.stderr
+        assert exit_line.read(r.stderr).before == "", r.stderr
 
 
 @pytest.mark.parametrize("name, rel", [("hub", "ci.yml"), ("lab", "lab.yml")])
@@ -312,7 +313,7 @@ def test_an_edited_retired_adapter_is_kept_and_named_with_what_to_do(
         r = _retire(project, env, template, "%s:%s" % (name, rel))
         assert r.returncode == 0, r.stdout + r.stderr
         assert (project / rel).read_bytes() == before
-        assert r.stderr == (
+        assert exit_line.read(r.stderr).before == (
             "kept %s: it carries the line `# keel-adapter: %s`, so keel wrote it, "
             "and the project edited it; ci_pipeline no longer chooses %s, so CI "
             "runs this file's %s steps beside the job of the adapter it chooses "
@@ -331,7 +332,7 @@ def test_an_edited_adapter_copier_deleted_is_put_back_and_no_longer_chosen(
     r = _retire(project, env, template, "hub:ci.yml")
     assert r.returncode == 0, r.stdout + r.stderr
     assert (project / "ci.yml").read_text() == _CI + _EDIT
-    assert r.stderr == (
+    assert exit_line.read(r.stderr).before == (
         "kept ci.yml: it carries the line `# keel-adapter: hub`, so keel wrote it, "
         "and the project edited it; ci_pipeline no longer chooses hub, so CI runs "
         "this file's hub steps beside the job of the adapter it chooses now until "
@@ -371,7 +372,7 @@ def test_a_retired_adapter_that_is_not_a_regular_file_is_kept_with_what_to_do(
     r = _retire(project, env, template, "hub:ci.yml")
     assert r.returncode == 0, r.stdout + r.stderr
     assert os.readlink(str(project / "ci.yml")) == "lab.yml"
-    assert r.stderr == (
+    assert exit_line.read(r.stderr).before == (
         "kept ci.yml: it is not a regular file, so it is not keel's; ci_pipeline "
         "no longer chooses hub, so CI runs this file's hub steps beside the job "
         "of the adapter it chooses now until you remove it (`git rm ci.yml`)\n"
@@ -390,7 +391,7 @@ def test_an_adapter_the_old_answer_did_not_choose_is_not_judged(tmp_path, lab):
         r = _retire(project, env, template, "lab:lab.yml")
         assert r.returncode == 0, r.stdout + r.stderr
         assert (project / "lab.yml").read_text() == lab
-        assert r.stderr == "", r.stderr
+        assert exit_line.read(r.stderr).before == "", r.stderr
 
 
 def test_an_adapter_kept_under_an_unknown_old_answer_says_only_what_is_known(
@@ -528,7 +529,7 @@ def test_a_line_both_changed_is_a_conflict_in_the_new_file_and_a_rerun_keeps_it(
     assert again.returncode == 0 and _state(project) == first, again.stderr
     listed = _list_carried(project, env, template)
     assert listed.returncode == 0 and listed.stdout == "", listed.stderr
-    assert listed.stderr == (
+    assert exit_line.read(listed.stderr).before == (
         "this update carried a/AGENT.md to a/AGENTS.md: it holds a conflict; "
         "resolve it before you commit\n"
     )
@@ -1007,7 +1008,7 @@ def test_a_pruned_directory_nothing_of_the_project_is_in_goes_away_whole(tmp_pat
     for _ in range(2):  # the second run is a fixed point
         r = _prune(project, env, template, "d")
         assert r.returncode == 0, r.stdout + r.stderr
-        assert r.stderr == "", r.stderr
+        assert exit_line.read(r.stderr).before == "", r.stderr
         assert not (project / "d").exists()
     assert (project / ".answers.yml").is_file()
 
@@ -1109,7 +1110,7 @@ def test_a_pruned_file_as_the_template_rendered_it_is_removed(tmp_path):
     r = _prune(project, env, template, "pages.yml", "never/there.txt")
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (project / "pages.yml").exists()
-    assert r.stderr == "", r.stderr
+    assert exit_line.read(r.stderr).before == "", r.stderr
 
 
 @pytest.mark.parametrize("action", ["prune", "deleted", "retire"])
@@ -1204,7 +1205,7 @@ def test_a_project_made_identical_excluded_file_is_removed_as_documented(tmp_pat
     r = _prune(project, env, template, "pages.yml")
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (project / "pages.yml").exists()
-    assert r.stderr == ""
+    assert exit_line.read(r.stderr).before == ""
     guide = (_ROOT / "docs/guides/generate-and-upgrade.md").read_text()
     assert "project-made file" in guide
     assert "old exclusions" in guide
@@ -1267,5 +1268,5 @@ def test_a_prune_run_after_a_carry_does_not_put_the_carried_file_back(tmp_path):
     first = _state(project)
     r = _prune(project, env, template, "never/there.txt")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert r.stderr == "", r.stderr
+    assert exit_line.read(r.stderr).before == "", r.stderr
     assert _state(project) == first

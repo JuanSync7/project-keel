@@ -29,6 +29,7 @@ import git_tree  # noqa: E402
 import launch  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
+import exit_line  # noqa: E402
 import hermetic_git  # noqa: E402
 import script_copy  # noqa: E402
 
@@ -115,7 +116,7 @@ def _long(repo, env):
 
 
 def _line(run):
-    lines = run.stderr.splitlines()
+    lines = exit_line.read(run.stderr).before.splitlines()
     assert len(lines) == 1, run.stderr
     return lines[0]
 
@@ -360,7 +361,7 @@ def test_a_full_farm_with_an_idle_host_runs_here_limited_and_a_busy_host_stops_w
     _write_manifest(repo, _edited(idle))
     run = _launch(repo, _on_path(env, bin_dir), command=command)
     assert run.returncode == 4, run
-    lines = run.stderr.splitlines()
+    lines = exit_line.read(run.stderr).before.splitlines()
     assert len(lines) == 2 and all(ln.startswith("launch: ") for ln in lines), lines
     assert lines[0].startswith("launch: submit to farm %s: " % name), lines
     assert lines[1].startswith(

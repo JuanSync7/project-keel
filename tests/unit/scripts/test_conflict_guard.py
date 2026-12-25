@@ -17,6 +17,9 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import conflict_guard  # noqa: E402
 
+sys.path.insert(0, str(_ROOT / "tests"))
+import exit_line  # noqa: E402
+
 pytestmark = pytest.mark.unit
 
 # Spelled as repetitions so this file holds no marker text: the leftover-marker
@@ -185,7 +188,7 @@ def test_exit_if_conflicted_message(tmp_path, capsys):
         )
     assert stop.value.code == 2
     err = capsys.readouterr().err
-    assert err.startswith("job: ")
+    assert exit_line.read(err).meaning.startswith("job: ")
     assert "scripts/dep.py (line 3)" in err
     assert "`make job`" in err
     assert "Traceback" not in err
@@ -258,7 +261,7 @@ def test_every_after_migration_job_refuses_a_conflicted_import(
         universal_newlines=True,
     )
     assert proc.returncode == 2, proc.stdout + proc.stderr
-    assert proc.stderr.startswith(job + ": "), proc.stderr
+    assert exit_line.read(proc.stderr).meaning.startswith(job + ": "), proc.stderr
     assert "scripts/jobs/review_docs.py (line" in proc.stderr
     assert rerun in proc.stderr
     assert "Traceback" not in proc.stderr and "SyntaxError" not in proc.stderr
@@ -410,7 +413,7 @@ def test_a_declaration_the_guard_cannot_read_fails_closed(
         conflict_guard.exit_if_conflicted(str(entry), str(root), "job", "make job")
     assert stop.value.code == 2
     err = capsys.readouterr().err
-    assert err.startswith("job: ") and "job.py" in err
+    assert exit_line.read(err).meaning.startswith("job: ") and "job.py" in err
     assert "Traceback" not in err
 
 

@@ -10,7 +10,7 @@ tags: [practices, style, readability, robustness, docstrings, comments, agents, 
 summary: The canonical statement of how Python is written in this project — readability and loud failure modes outrank speed; the machine-readable module header; comment and docstring discipline; and how a code agent works here. The provable floor is gated (check_O/E, ruff, mypy); this guide is the judgment above it.
 id: docs-guides-python-style
 created: 2026-08-18
-updated: 2026-12-23
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -174,7 +174,9 @@ Every rule here exists because one of those was found and measured:
   A script ends on the line `finish(main())`, and `main` returns a member of
   `ExitCode` from `scripts/exit_codes.py`, the closed list of codes. A
   failure is `return report(ExitCode.<MEMBER>, what, on, next_step)`: what
-  failed, on which input, and what to do next, written as one stderr line.
+  failed, on which input, and what to do next. `finish` puts it on the last
+  stderr line, `<prog>: exit <code> <NAME>: <meaning>`, which every ending
+  prints, success included.
   `regenerate with make site-data` beats `stale`. A script that wraps a tool
   returns `passthrough(<the tool's status>)` where it reads that status;
   `passthrough` over `main`'s result, a literal, a member or a function of the

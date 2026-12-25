@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import exit_line
 import makefile_copy
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -561,7 +562,7 @@ def test_preflight_passes_when_every_required_install_exists(project, frontend):
     }
     assert after == before
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout == result.stderr == ""
+    assert result.stdout == exit_line.read(result.stderr).before == ""
 
 
 def test_browsers_only_judges_the_named_apps_browser_and_nothing_else(project, capsys):

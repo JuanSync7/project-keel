@@ -2,7 +2,7 @@
 title: Integration — each exit code of the gate's two red-fact scripts, reached through the command line
 kind: tests
 layer: n/a
-summary: scripts/gate_evidence.py and scripts/run_evals.py each run as a real child process, started by their command line in a scratch git repository with the allowlisted environment from scripts/child_env.py and never the parent's. Each script is driven to three ends: success, one usage refusal, and the member that names its own red fact (ExitCode.RED_RECORD: every goal passed and the record says fail; ExitCode.BACKEND_ABSENT: the live backend's port has nothing listening). A case asserts the exit status, read from the enum by member name, and for a failure the last stderr line split back into the three parts scripts/exit_codes.py `report` writes: what failed, the input it names, and the next step. The driver is called directly, not through make, because make flattens a failed recipe's status to 2. The two red facts end on different numbers, neither script can return the other's member (scripts/exit_code_table.py `read_script`), and a scratch copy of either script with the two members swapped is reported by the same judge, which is the proof this file can fail. No case reaches a live backend or spends on a model: the absent backend is absent. It does not judge the wording of a record or a report (tests/integration/test_gate_evidence_record.py, tests/integration/test_evals_live_stub.py).
+summary: scripts/gate_evidence.py and scripts/run_evals.py each run as a real child process, started by their command line in a scratch git repository with the allowlisted environment from scripts/child_env.py and never the parent's. Each script is driven to three ends: success, one usage refusal, and the member that names its own red fact (ExitCode.RED_RECORD: every goal passed and the record says fail; ExitCode.BACKEND_ABSENT: the live backend's port has nothing listening). A case asserts the exit status, read from the enum by member name, and that the last stderr line is `<prog>: exit <code> <NAME>: <meaning>` naming the script and that status (tests/exit_line.py), and for a failure that meaning split back into the three parts scripts/exit_codes.py `report` takes: what failed, the input it names, and the next step. The driver is called directly, not through make, because make flattens a failed recipe's status to 2. The two red facts end on different numbers, neither script can return the other's member (scripts/exit_code_table.py `read_script`), and a scratch copy of either script with the two members swapped is reported by the same judge, which is the proof this file can fail. No case reaches a live backend or spends on a model: the absent backend is absent. It does not judge the wording of a record or a report (tests/integration/test_gate_evidence_record.py, tests/integration/test_evals_live_stub.py).
 @covers scripts/gate_evidence.py
 @covers scripts/run_evals.py
 """
@@ -25,6 +25,7 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import exit_codes  # noqa: E402
 
+import exit_line  # noqa: E402
 import hermetic_git  # noqa: E402
 import root_config_cli  # noqa: E402
 from live_server import free_port, load_server_config  # noqa: E402
@@ -47,7 +48,7 @@ _GATE_USAGE_STEP = "call it as `gate_evidence.py --gate <token> -- <make> <goal>
 # One end a script is driven to. *member* is the ExitCode member's name; *what*
 # and *next_step* are the first and last part of the stderr line, and *names*
 # the fragments its middle part must hold (all three empty for a success,
-# which reports nothing).
+# whose line carries the member's own meaning).
 Case = collections.namedtuple("Case", "script prepare member what names next_step")
 Scenario = collections.namedtuple("Scenario", "repo argv extra")
 Run = collections.namedtuple("Run", "case scenario proc")
@@ -224,12 +225,10 @@ def _name_of(status):
 
 
 def _message_parts(case, stderr):
-    """The (what, on, next_step) the last stderr line splits back into, by the
-    helper's own line format; None when the line is not the expected one."""
-    lines = stderr.splitlines()
-    if not lines:
-        return None
-    last = lines[-1]
+    """The (what, on, next_step) the last stderr line's meaning splits back
+    into, by the helper's own line format; None when the line is not the
+    expected one."""
+    last = exit_line.read(stderr).meaning
     head, tail = case.what + ": ", "; " + case.next_step
     if not (last.startswith(head) and last.endswith(tail)):
         return None
@@ -241,7 +240,8 @@ def _message_parts(case, stderr):
 
 def judge(run):
     """What is wrong with *run* as a list of findings; empty when the child
-    exited with the case's member and reported it in three parts."""
+    exited with the case's member, named it on its last stderr line and gave a
+    failure in three parts there."""
     case, proc = run.case, run.proc
     wanted = exit_codes.ExitCode[case.member]
     where = "%s (%s)" % (case.script, case.member)
@@ -251,7 +251,16 @@ def judge(run):
             "%s: exited %s (%s), expected %d (%s)"
             % (where, proc.returncode, _name_of(proc.returncode), wanted, wanted.name)
         )
+    try:
+        ending = exit_line.read(proc.stderr)
+    except AssertionError as exc:  # noqa: DROP001 -- returned as the finding
+        return findings + ["%s: %s" % (where, exc)]
+    if (ending.prog, ending.code) != (case.script, proc.returncode):
+        findings.append("%s: the last line names %s %d" % (where, *ending[1:3]))
     if wanted is exit_codes.ExitCode.OK:
+        assert not case.what, where
+        if ending.meaning != wanted.meaning:
+            findings.append("%s: the last line says %r" % (where, ending.meaning))
         return findings
     parts = _message_parts(case, proc.stderr)
     if parts is None:

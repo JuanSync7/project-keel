@@ -23,6 +23,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import git_tree  # noqa: E402
 from evals import DOERS, SCORERS, load_config, load_suites  # noqa: E402
 
+import exit_line  # noqa: E402
 import hermetic_git  # noqa: E402
 import script_copy  # noqa: E402
 import source_tree  # noqa: E402
@@ -453,7 +454,7 @@ def test_a_git_that_ran_and_failed_is_refused_and_names_its_status(
     break_it(repo)
     out = _run_apart(repo, env, mode)
     assert out.returncode == 2, out.stderr
-    line = out.stderr.strip().splitlines()[-1]
+    line = exit_line.read(out.stderr).meaning
     assert line.startswith("run_evals: git "), line
     assert "evals.report_dir" in line and "git exited 128" in line, line
     assert "Traceback" not in out.stderr, out.stderr

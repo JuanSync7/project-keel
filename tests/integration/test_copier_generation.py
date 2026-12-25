@@ -21,6 +21,7 @@ import pytest
 
 import ci_adapters
 import doc_stamps
+import exit_line
 import hermetic_git
 import optional_deps
 from requirement_fixture import unnamed_requirement
@@ -2512,7 +2513,7 @@ def test_a_default_project_launches_here_limited_and_records_the_run(
 
     ran = launch("--dry-run", "--", "make", "verify")
     assert ran.returncode == 0, ran.stderr
-    assert ran.stderr == (
+    assert exit_line.read(ran.stderr).before == (
         "launch: run here limited (nice %d): host shared (no own-hosts file); "
         'script "make verify" long-listed (listed in launcher.long_scripts); '
         "farm none (no farm configured)\n" % launcher["limited"]["niceness"]
@@ -2529,7 +2530,7 @@ def test_a_default_project_launches_here_limited_and_records_the_run(
     for opening in expected:
         ran = launch("--", "python3", "-c", "pass")
         assert ran.returncode == 0, ran.stderr
-        lines = ran.stderr.splitlines()
+        lines = exit_line.read(ran.stderr).before.splitlines()
         assert len(lines) == 1 and lines[0].startswith(opening), ran.stderr
         records = json.loads(durations.read_text("utf-8"))
         assert sorted(records) == ["python3 -c pass"], records

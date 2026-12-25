@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import exit_line
 import hermetic_git
 import optional_deps
 import script_copy
@@ -213,7 +214,7 @@ def test_a_template_flag_replaces_an_unresolvable_src_path(tmp_path):
     before = _state(project)
     r = _finish(project, env)
     assert r.returncode == 2, r.stdout + r.stderr
-    assert r.stderr.startswith("finish_update: "), r.stderr
+    assert exit_line.read(r.stderr).meaning.startswith("finish_update: "), r.stderr
     assert "cannot be found; pass --template" in r.stderr, r.stderr
     assert "Traceback" not in r.stderr
     assert _state(project) == before
@@ -396,7 +397,7 @@ def test_what_it_cannot_replay_as_copier_does_is_refused_before_any_step(
     before = _state(project)
     r = _finish(project, env)
     assert r.returncode == 2, r.stdout + r.stderr
-    assert r.stderr.startswith("finish_update: "), r.stderr
+    assert exit_line.read(r.stderr).meaning.startswith("finish_update: "), r.stderr
     assert named in r.stderr, r.stderr
     assert len(r.stderr.strip().splitlines()) == 1, r.stderr
     assert _state(project) == before
@@ -412,7 +413,7 @@ def test_a_failing_step_stops_the_run_and_is_named(tmp_path):
     r = _finish(project, env)
     assert r.returncode == 2, r.stdout + r.stderr
     assert "step says no" in r.stderr
-    last = r.stderr.splitlines()[-1]
+    last = exit_line.read(r.stderr).meaning
     assert last.startswith("finish_update: the update was not finished: "), last
     assert "step 2 of 3 exited 3: " in last, last
     assert last.endswith("; fix what it names, then run this command again"), last
@@ -551,7 +552,7 @@ def test_a_work_tree_src_path_that_differs_from_heads_is_refused_and_runs_nothin
     before = _state(project)
     r = _finish(project, env)
     assert r.returncode == 2, r.stdout + r.stderr
-    assert r.stderr.startswith("finish_update: "), r.stderr
+    assert exit_line.read(r.stderr).meaning.startswith("finish_update: "), r.stderr
     assert str(tmp_path / "template") in r.stderr, r.stderr
     assert str(other) in r.stderr, r.stderr
     assert "--template" in r.stderr, r.stderr

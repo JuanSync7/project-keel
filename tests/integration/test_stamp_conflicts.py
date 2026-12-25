@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+import exit_line
 import hermetic_git
 
 pytestmark = pytest.mark.integration
@@ -184,7 +185,7 @@ def test_a_stamp_conflict_keeps_clean_body_changes_byte_for_byte(
     tree = _state(project)
     index = (project / ".git" / "index").read_bytes()
     again = _job(project, env)
-    assert (again.returncode, again.stderr) == (0, "")
+    assert (again.returncode, exit_line.read(again.stderr).before) == (0, "")
     assert _state(project) == tree
     assert (project / ".git" / "index").read_bytes() == index
 
@@ -392,7 +393,7 @@ def test_a_repository_with_nothing_unmerged_is_a_silent_no_op(tmp_path):
     index = project / ".git" / "index"
     index_before = (index.read_bytes(), index.stat().st_mtime_ns)
     r = _job(project, env)
-    assert (r.returncode, r.stdout, r.stderr) == (0, "", "")
+    assert (r.returncode, r.stdout, exit_line.read(r.stderr).before) == (0, "", "")
     assert (index.read_bytes(), index.stat().st_mtime_ns) == index_before
 
 
@@ -407,7 +408,9 @@ def test_a_git_failure_exits_2(tmp_path):
     tree = _state(nowhere)
     r = _job(nowhere, env, "--root", str(nowhere))
     assert r.returncode == 2, r.stdout + r.stderr
-    assert r.stderr.startswith("resolve_stamp_conflicts: "), r.stderr
+    assert exit_line.read(r.stderr).meaning.startswith("resolve_stamp_conflicts: "), (
+        r.stderr
+    )
     assert _state(nowhere) == tree
 
 
@@ -474,7 +477,7 @@ def test_schema_insertion_over_an_edited_first_key_matches_the_project_plus_sche
     index = project / ".git" / "index"
     before = (index.read_bytes(), index.stat().st_mtime_ns)
     again = _job(project, env)
-    assert (again.returncode, again.stderr) == (0, "")
+    assert (again.returncode, exit_line.read(again.stderr).before) == (0, "")
     assert _state(project) == tree
     assert (index.read_bytes(), index.stat().st_mtime_ns) == before
 

@@ -1147,6 +1147,16 @@ version rather than a bare commit:
 - **A document's `summary:` is one sentence, with no length limit.**
   `CONVENTIONS.md` asked for at most 120 characters; no check held it and about 60
   shipped documents were longer.
+- **Every script says how it ended, success included (#42).** The last stderr line
+  of a process that ends through `scripts/exit_codes.py` or `scripts/exit_codes.sh`
+  is `<prog>: exit <code> <NAME>: <meaning>`; on a failure the meaning is the
+  `<what>: <on>; <next>` text that `report` or `exit_fail` was given. An argparse
+  exit and an uncaught exception end on it too. stdout is unchanged. In an
+  existing project a caller that takes an empty stderr for a success, or matches a
+  failure at the start of the line, must change, and a shell script's own `EXIT`
+  trap must start with `exit_line "$?"` or `tests/integration/test_exit_gate.py`
+  fails it.
+
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

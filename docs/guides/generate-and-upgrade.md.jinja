@@ -438,9 +438,15 @@ script is moved:
 7. Run `make exit-codes` when `make verify` runs the script, so the generated
    table gains its row.
 
-The last stderr line of a failure is now `<what failed>: <on which input>;
-<what to do next>`, so a caller of yours that matched the old text of a keel
-script must match the new. To exit with a code the list does not hold, add a
+The last stderr line of every keel script is now `<prog>: exit <code> <NAME>:
+<meaning>`, on a success too. On a failure the meaning is `<what failed>: <on
+which input>; <what to do next>`. So a caller of yours that matched the old text
+of a keel script at the start of that line, or that took an empty stderr for a
+success, must match the new line or read the exit status. stdout is unchanged. A
+shell script of yours that sources `scripts/exit_codes.sh` and sets its own
+`EXIT` trap is a finding of `tests/integration/test_exit_gate.py` until the
+trap's action starts with `exit_line "$?"`, because the helper prints the line
+from that trap. To exit with a code the list does not hold, add a
 member to `ExitCode` in `scripts/exit_codes.py` and run `make exit-codes`. A
 later update that changes the same lines conflicts in that file, and
 `limits-and-troubleshooting.md` has the row for what you then see.
