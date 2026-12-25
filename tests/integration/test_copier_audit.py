@@ -557,6 +557,48 @@ def _resolved_gates(upd, conflicted, env):
         yield _gate(upd)
 
 
+def test_real_update_oracle_chooses_hunks_independently(tmp_path, monkeypatch):
+    """The parity oracle covers two hunks in one file and one in another."""
+
+    def hunk(left, right):
+        return (
+            b"<<<<<<< project\n"
+            + left
+            + b"||||||| base\nbase\n=======\n"
+            + right
+            + b">>>>>>> template\n"
+        )
+
+    merged = {
+        "one.txt": hunk(b"a\n", b"b\n") + hunk(b"c\n", b"d\n"),
+        "two.txt": hunk(b"e\n", b"f\n"),
+    }
+    current = []
+
+    def git(argv, **kwargs):
+        if argv[1] == "show":
+            if argv[2].startswith(":2:"):
+                current.append(argv[2].split(":", 2)[2])
+            return subprocess.CompletedProcess(argv, 0, b"stage\n", b"")
+        assert argv[1] == "merge-file"
+        return subprocess.CompletedProcess(argv, 1, merged[current[-1]], b"")
+
+    monkeypatch.setattr(subprocess, "run", git)
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_gate",
+        lambda root: tuple((root / path).read_bytes() for path in merged),
+    )
+    judged = list(_resolved_gates(tmp_path, list(merged), {}))
+    assert len(judged) == 8
+    assert set(judged) == {
+        (first + second, third)
+        for first in (b"a\n", b"b\n")
+        for second in (b"c\n", b"d\n")
+        for third in (b"e\n", b"f\n")
+    }
+
+
 def _real_update(dest, work, day, env):
     """What a real `copier update` leaves: an independent clone of *dest*
     updated in-process against `clone_including_worktree(_ROOT)` (not the

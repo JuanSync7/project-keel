@@ -1844,49 +1844,6 @@ def test_identical_resolution_trees_are_judged_once(tmp_path, template, monkeypa
     assert len(runs) == 1
 
 
-def test_real_update_oracle_chooses_hunks_independently(tmp_path, monkeypatch):
-    """The parity oracle covers two hunks in one file and one in another."""
-    import test_copier_audit as oracle
-
-    def hunk(left, right):
-        return (
-            b"<<<<<<< project\n"
-            + left
-            + b"||||||| base\nbase\n=======\n"
-            + right
-            + b">>>>>>> template\n"
-        )
-
-    merged = {
-        "one.txt": hunk(b"a\n", b"b\n") + hunk(b"c\n", b"d\n"),
-        "two.txt": hunk(b"e\n", b"f\n"),
-    }
-    current = []
-
-    def git(argv, **kwargs):
-        if argv[1] == "show":
-            if argv[2].startswith(":2:"):
-                current.append(argv[2].split(":", 2)[2])
-            return subprocess.CompletedProcess(argv, 0, b"stage\n", b"")
-        assert argv[1] == "merge-file"
-        return subprocess.CompletedProcess(argv, 1, merged[current[-1]], b"")
-
-    monkeypatch.setattr(oracle.subprocess, "run", git)
-    monkeypatch.setattr(
-        oracle,
-        "_gate",
-        lambda root: tuple((root / path).read_bytes() for path in merged),
-    )
-    judged = list(oracle._resolved_gates(tmp_path, list(merged), {}))
-    assert len(judged) == 8
-    assert set(judged) == {
-        (first + second, third)
-        for first in (b"a\n", b"b\n")
-        for second in (b"c\n", b"d\n")
-        for third in (b"e\n", b"f\n")
-    }
-
-
 @pytest.mark.parametrize("value", [0, -1, True, 1.5, "4", None])
 def test_resolution_tree_cap_requires_a_positive_integer(
     tmp_path, template, monkeypatch, value
