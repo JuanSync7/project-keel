@@ -4926,15 +4926,10 @@ def check_O():
         return
     for e_ in _module_header_findings(files, policy):
         err(e_)
-    judged = {
-        path: text
-        for path, text in files.items()
-        if path.replace(os.sep, "/").split("/")[0] != "tests"
-    }
     # A project's code is its own, so an update must not fail it for a long
     # summary; copier.yml marks the template, whose modules are ours.
     in_template = os.path.exists(os.path.join(ROOT, "copier.yml"))
-    for text in _long_summary_findings(judged, policy):
+    for text in _long_summary_findings(files, policy):
         (err if in_template else warn)(text)
     texts = {}
     for relpath in sorted(shell):

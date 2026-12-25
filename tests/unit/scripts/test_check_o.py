@@ -376,10 +376,10 @@ def test_a_long_summary_only_warns_in_a_generated_project(gate):
     assert [w.split(":", 1)[0] for w in cs.warnings] == ["src/long.py"], cs.warnings
 
 
-def test_the_limit_waits_for_the_modules_under_tests(gate, monkeypatch):
+def test_the_limit_holds_the_modules_under_tests_too(gate, monkeypatch):
     monkeypatch.setattr(cs, "CODE_ROOTS", ["src", "tests"])
     (gate / "copier.yml").write_text("", encoding="utf-8")
     (gate / "tests").mkdir()
     (gate / "tests" / "long.py").write_text(_with_summary(301), encoding="utf-8")
     cs.check_O()
-    assert cs.errors == [] and cs.warnings == []
+    assert [e.split(":", 1)[0] for e in cs.errors] == ["tests/long.py"], cs.errors
