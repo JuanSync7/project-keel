@@ -3,7 +3,7 @@
 title: Apply a gated refactor (refactor doer)
 kind: script
 layer: n/a
-summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A spec whose edits a file already holds is refused before any write, and so are an empty `find` and one whose matches overlap. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false for early usage refusals (this invocation applied nothing) or after the startup journal check proves no edit remains; a lock or journal conflict, incomplete recovery or restoration and RollbackError omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
+summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A spec whose edits a file already holds, or whose second run would turn the file into a third text, is refused before any write, and so are an empty `find` and one whose matches overlap. CRLF in a spec is matched as LF. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false for early usage refusals (this invocation applied nothing) or after the startup journal check proves no edit remains; a lock or journal conflict, incomplete recovery or restoration and RollbackError omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
 With --json, every command-line parsing and early usage refusal emits an
 error, recovered paths and applied false before the journal check.
 Spec text values must be strings; content and find/replace are exclusive,
@@ -265,6 +265,21 @@ def _count(text: str, find: str) -> int:
     return found
 
 
+def _lf(text: str) -> str:
+    """*text* with each CRLF as LF, which is how a target is matched."""
+    return text.replace("\r\n", "\n")
+
+
+def _repeated(text: str, edits: Sequence[tuple[str, str]]) -> str | None:
+    """What *edits* make of *text*, or None when one of them refuses it."""
+    try:
+        for find, replace in edits:
+            text = apply_one(text, find, replace)
+    except RefactorError:  # noqa: DROP001 -- a refused second run changes nothing
+        return None
+    return text
+
+
 def _already_applied(text: str, new: str, edits: Sequence[tuple[str, str]]) -> bool:
     """True when *text* is what *edits*, in order, already made of an earlier
     text, and *new*, what they make of it now, only repeats them.
@@ -376,7 +391,7 @@ def _apply_edit(text: str, edit: Mapping[str, object], index: int) -> str:
     find, replace = edit.get("find"), edit.get("replace")
     if isinstance(find, str) and isinstance(replace, str):
         try:
-            return apply_one(text, find, replace.replace("\r\n", "\n"))
+            return apply_one(text, _lf(find), _lf(replace))
         except RefactorError as exc:
             raise RefactorError("edit %d: %s: %s" % (index, edit["file"], exc)) from exc
     raise RefactorError("edit %d needs 'find'+'replace' or 'content'" % index)
@@ -495,7 +510,7 @@ def plan_edits(
         if "content" in e:  # full-file replacement
             pairs[path] = None
         elif done is not None:
-            done.append((str(e["find"]), str(e["replace"]).replace("\r\n", "\n")))
+            done.append((_lf(str(e["find"])), _lf(str(e["replace"]))))
     for path in order:
         edits_here = pairs[path]
         if edits_here and _already_applied(originals[path], working[path], edits_here):
@@ -504,6 +519,18 @@ def plan_edits(
                 "repeat them; to repeat one on purpose, give a longer 'find'"
                 % os.path.relpath(path, root)
             )
+        if edits_here:
+            repeated = _repeated(working[path], edits_here)
+            # A third text: the next run would be accepted and move on from
+            # this one. A swap goes back to the original and is let through.
+            if repeated not in (None, working[path], originals[path]) and not (
+                _already_applied(working[path], str(repeated), edits_here)
+            ):
+                raise RefactorError(
+                    "%s: applying this spec again would change it again; join "
+                    "the edits into one, or give a longer 'find'"
+                    % os.path.relpath(path, root)
+                )
         # A CR left over here, such as CR CR LF, would be written as a new CRLF.
         if "\r" in working[path]:
             raise RefactorError(

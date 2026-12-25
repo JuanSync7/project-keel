@@ -1964,6 +1964,30 @@ def test_a_first_apply_is_never_taken_for_a_second(tmp_path, before, pairs, afte
     assert new == after
 
 
+@pytest.mark.parametrize(
+    "before, pairs",
+    [("aab\n", [("ab", "ba")]), ("aabb\n", [("ab", "")])],
+    ids=["same-length", "shrinking"],
+)
+def test_a_spec_that_would_change_the_tree_again_is_refused(tmp_path, before, pairs):
+    """The second run would be accepted and write a third text."""
+    _policy_tree(tmp_path)
+    target = _plant(tmp_path, "src/m.py", before)
+    with pytest.raises(ar.RefactorError, match="would change it again"):
+        ar.plan_edits(_edits(*pairs), str(tmp_path))
+    assert target.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_a_crlf_spec_matches_and_keeps_the_file_newlines(tmp_path, newline):
+    _policy_tree(tmp_path)
+    target = _plant(tmp_path, "src/m.py")
+    target.write_bytes(newline.join([b"a", b"b", b""]))
+    spec = _edits(("a\r\nb", "c\r\nb"))
+    ar.apply_and_gate(spec, str(tmp_path), gate="none")
+    assert target.read_bytes() == newline.join([b"c", b"b", b""])
+
+
 @pytest.mark.parametrize("key", ["content", "find", "replace"])
 @pytest.mark.parametrize("value", [None, 1, True, ["a"], {"a": "b"}])
 def test_edit_text_values_must_be_strings(tmp_path, key, value):

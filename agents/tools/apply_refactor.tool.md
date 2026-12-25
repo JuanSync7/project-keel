@@ -27,7 +27,9 @@ tool_effect: writes
 The refactor loop's **hands + safety net**. Given a JSON edit spec on stdin it
 validates each edit before writing (each `find` must match its file exactly once,
 counting matches that overlap, and an empty `find` is refused). A spec whose
-edits a file already holds is refused, so applying it twice leaves one edit.
+edits a file already holds is refused, so applying it twice leaves one edit. So is
+a spec whose second run would turn a file into a third text; a swap, which a
+second run only turns back, is applied. CRLF in a spec is matched as LF.
 It recovers pending originals under an exclusive nonblocking lock before reading
 stdin or a spec file, then plans and applies that proposal in the same run.
 The required `refactor.journal_path` names an ignored, untracked journal
