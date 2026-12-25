@@ -2,7 +2,7 @@
 title: Integration — whole-value regex checks consume the entire input
 kind: tests
 layer: n/a
-summary: Scans check_structure.code_roots except tests/ for match calls on literal regexes with whole-value end anchors, directly or through a scoped compiled pattern or class attribute, including byte patterns and MULTILINE flags. Synthetic modules prove the gate reports the unsafe forms and accepts fullmatch, prefix matches, escaped dollars and search/finditer scans. Dynamic patterns and cross-module bindings are outside this syntactic gate.
+summary: Scans check_structure.CODE_ROOTS except tests/ for match calls on literal regexes with whole-value end anchors, directly or through a scoped compiled pattern or class attribute, including byte patterns and MULTILINE flags. Synthetic modules prove the gate reports the unsafe forms and accepts fullmatch, prefix matches, escaped dollars and search/finditer scans. Dynamic patterns and cross-module bindings are outside this syntactic gate.
 """
 
 import ast
@@ -210,7 +210,7 @@ def _match_lines(tree):
 
 def match_findings(root):
     """File:line findings for unsafe match calls in the owned source roots."""
-    roots = tuple(name + "/" for name in cs.code_roots(str(root)) if name != "tests")
+    roots = tuple(name + "/" for name in cs.CODE_ROOTS if name != "tests")
     files = [path for path in st.python_files(root) if path.startswith(roots)]
     if not files:
         raise st.SourceTreeError("no Python source to judge -- zero items")
