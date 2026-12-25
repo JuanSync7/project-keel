@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from atomic_write import write_if_changed  # noqa: E402
 from corpus_level import shape_fault  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 
 DEFAULT_MAX_LINKS = 8
@@ -96,6 +96,7 @@ def main(argv=None) -> int:
     )
     ap.add_argument(
         "--corpus",
+        type=path_argument,
         default=DEFAULT_CORPUS,
         help="corpus path (default: wiki/corpus.json)",
     )

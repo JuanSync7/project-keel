@@ -486,6 +486,11 @@ def _at_least_one_second(value: Any) -> bool:
     return bool(1 <= value <= _MOST_SECONDS)
 
 
+def _at_least_one_minute(value: Any) -> bool:
+    # A key in minutes is a wait in seconds once read, so it takes the same bound.
+    return bool(1 <= value <= _MOST_SECONDS / 60)
+
+
 # The most bytes a byte cap may hold: the longest a Python bytes object, and
 # so a kept stream, can be. scripts/resource_limits.py run_bounded refuses a
 # cap past it too; a refusal here names the key before a child starts.
@@ -1532,7 +1537,10 @@ KEYS = tuple(
                 "int",
                 90,
                 "the minutes one canary step may run before it is killed and failed",
-                accepts=(_at_least_one, "a value >= 1"),
+                accepts=(
+                    _at_least_one_minute,
+                    "1 <= value <= " + _MOST_SECONDS_TEXT + " / 60",
+                ),
             ),
             _row(
                 ("canary", "workers"),
@@ -2138,7 +2146,7 @@ KEYS = tuple(
                 60,
                 "how long `make secrets-install` waits on the release server "
                 "before it gives up",
-                accepts=(_at_least_one, "a whole number, 1 or more"),
+                accepts=(_at_least_one_second, "1 <= value <= " + _MOST_SECONDS_TEXT),
             ),
             _row(
                 ("secrets", "scanner", "install_root"),
@@ -3499,7 +3507,12 @@ def changelog_headings(
 def checkout_name(root: str, relpath: str = "") -> str:
     """Name a checkout and an optional relative file without its host path.
     Keep the folder name so a local operator can identify the checkout."""
+    # An empty root is the current directory; a whitespace one is no folder at all.
+    # A blank folder name is quoted: report() refuses a blank message part.
+    root = os.fspath(root)
     folder = os.path.basename(os.path.abspath(root)) or "<root>"
+    if not folder.strip():
+        folder = repr(folder)
     return os.path.join(folder, relpath) if relpath else folder
 
 

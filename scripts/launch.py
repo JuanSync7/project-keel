@@ -19,7 +19,7 @@ Malformed individual entries are dropped with a count on stderr.
 Farm submission elapsed time includes allocation wait, so it measures nothing:
 the earlier measured entry stays whole, else the record carries no seconds. A
 local fallback or a command inside a job measures only its own run. Production farm outcomes go through after_farm.
-An explicitly empty --root is a usage refusal; only absence selects the default.
+An explicitly blank --root is a usage refusal; only absence selects the default.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -1534,7 +1534,7 @@ def main(argv=None, runner=None, clock=None, nicer=None, loadavg=None):
         return _refuse("argparse refused the arguments above", usage)
     if not command:
         return _refuse("no command after `--`", usage)
-    if args.root == "":
+    if args.root is not None and not args.root.strip():
         return _refuse(
             "--root is empty", "pass an existing checkout directory, or omit --root"
         )

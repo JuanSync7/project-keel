@@ -54,7 +54,7 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
 from atomic_write import write_atomic  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
 # git tree modes this job can put back. Any other mode (a submodule, 160000)
@@ -1297,7 +1297,9 @@ def main(argv=None):
         description="Put back each file a copier update deleted that the "
         "project had edited. Run from the project root."
     )
-    parser.add_argument("--template", required=True, help="the template checkout")
+    parser.add_argument(
+        "--template", type=path_argument, required=True, help="the template checkout"
+    )
     parser.add_argument(
         "--from",
         dest="ref",
@@ -1320,6 +1322,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--answers",
+        type=path_argument,
         default=None,
         help="the answers file a `.jinja` twin renders with, read from HEAD",
     )

@@ -24,7 +24,7 @@ from typing import Optional, Sequence
 import child_env
 import config_loader
 from child_env_entry import child_env_errors
-from exit_codes import ExitCode, finish, passthrough, report
+from exit_codes import ExitCode, finish, passthrough, path_argument, report
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CONFIG = os.path.join("config", "cdmon", "cdmon.yaml")
@@ -43,7 +43,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument(
         "--check", action="store_true", help="alias for `lint` (used by pre-commit)"
     )
-    ap.add_argument("--config", default=DEFAULT_CONFIG)
+    ap.add_argument("--config", type=path_argument, default=DEFAULT_CONFIG)
     args = ap.parse_args(argv)
 
     config = os.path.join(ROOT, args.config)

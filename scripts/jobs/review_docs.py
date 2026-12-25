@@ -77,7 +77,7 @@ def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today
     stands in for datetime.date.today. With no mapping, SOURCE_DATE_EPOCH
     comes from the process and `run_date.today` reads its declared variable
     through the config loader."""
-    if root == "":
+    if root is not None and not os.fspath(root).strip():
         raise DateSourceError("the root directory is empty")
     checkout = ROOT if root is None else root
     if argv_today is not None:

@@ -45,7 +45,7 @@ import config_loader  # the one reader of config/project.json
 import git_tree  # the one definition of what git tracks
 import run_make_target  # the read-only gate runner; tests patch it here
 from child_env_entry import child_env_errors
-from exit_codes import ExitCode, finish, report
+from exit_codes import ExitCode, finish, path_argument, report
 
 # gate_runner(gate, cwd, timeout) -> (ok, combined_output); a timeout of None
 # leaves the limit to config/project.json make_targets.gate_timeout_seconds.
@@ -1143,6 +1143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     ap.add_argument(
         "--spec",
+        type=path_argument,
         default="-",
         help="path to the JSON edit spec, or '-' for stdin (default)",
     )

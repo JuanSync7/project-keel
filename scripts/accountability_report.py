@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import config_loader
 from corpus_vocabulary import OWNER_SOURCES
-from exit_codes import ExitCode, finish, report
+from exit_codes import ExitCode, finish, path_argument, report
 
 if TYPE_CHECKING or __package__:
     from .module_identity import register_module
@@ -119,6 +119,7 @@ def main(argv=None) -> int:
     )
     ap.add_argument(
         "--corpus",
+        type=path_argument,
         default=DEFAULT_CORPUS,
         help="corpus path (default: wiki/corpus.json)",
     )

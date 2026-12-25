@@ -94,7 +94,7 @@ def test_the_enum_is_closed_unique_and_every_member_says_what_it_means_and_what_
         ExitCode(4)
     assert sorted(exit_codes.__all__) == sorted(
         ["BlankMessagePart", "ExitCode", "PassedThrough", "fail", "finish"]
-        + ["passthrough", "report"]
+        + ["passthrough", "path_argument", "report"]
     )
 
 

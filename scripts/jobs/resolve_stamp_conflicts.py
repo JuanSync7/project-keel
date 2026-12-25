@@ -58,7 +58,7 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 import review_docs  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
 
 # The closed vocabulary of outcomes. RESOLVED is the only one that writes.
@@ -507,7 +507,10 @@ def main(argv=None):
         "conflict is left as copier wrote it and named."
     )
     parser.add_argument(
-        "--root", default=None, help="the project (default: the current directory)"
+        "--root",
+        type=path_argument,
+        default=None,
+        help="the project (default: the current directory)",
     )
     parser.add_argument(
         "--quiet", action="store_true", help="no resolved count; left paths still named"

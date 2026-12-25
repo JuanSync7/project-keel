@@ -42,6 +42,15 @@ def fault(root):
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        declared_min(root, strict=True)
+    except (OSError, UnicodeError) as exc:
+        return report(
+            ExitCode.USAGE,
+            "check_python_version: cannot read the declared Python floor",
+            "pyproject.toml (%s)" % type(exc).__name__,
+            "make it a readable UTF-8 file, then rerun",
+        )
     old = fault(root)
     if old is not None:
         return report(

@@ -508,6 +508,7 @@ def main(argv=None):
     parser.add_argument(
         "--template",
         metavar="PATH",
+        type=exit_codes.path_argument,
         default=None,
         help="a clone of the template (default: the _src_path HEAD's answers record); the only way to take a different source",
     )

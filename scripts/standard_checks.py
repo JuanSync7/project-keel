@@ -814,12 +814,14 @@ def main(argv: Optional[Sequence[str]] = None):
     )
     ap.add_argument(
         "--root",
+        type=_helper.path_argument,
         default=".",
         help="the repository to judge (default: the working directory)",
     )
     ap.add_argument(
         "--roots",
         nargs="+",
+        type=_helper.path_argument,
         default=["."],
         help="the code roots under --root (default: the repository root itself)",
     )

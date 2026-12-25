@@ -23,7 +23,7 @@ import audit_dependencies_data  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import run_date  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 _BLOCK = ("dependency_audit",)
@@ -427,12 +427,14 @@ def _parse(argv):
     parser.add_argument(
         "apps",
         nargs="*",
+        type=path_argument,
         metavar="APP_DIR",
         help="a frontend app directory, relative to the checkout; its name is "
         "the key under dependency_audit.accepted",
     )
     parser.add_argument(
         "--report",
+        type=path_argument,
         action="append",
         default=[],
         metavar="NAME=FILE",

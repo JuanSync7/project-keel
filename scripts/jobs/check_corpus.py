@@ -25,7 +25,7 @@ from build_corpus import build_corpus, config_fault  # noqa: E402
 from check_structure import VISIBILITY_ORDER  # noqa: E402
 from corpus_level import ChainWalkRefused, shape_fault  # noqa: E402
 from corpus_vocabulary import OWNER_SOURCES  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from link_corpus import DEFAULT_MAX_LINKS, link_corpus  # noqa: E402
 
 # Allowed enum values for the corpus contract (CONVENTIONS section 11/12).
@@ -280,6 +280,7 @@ def main(argv=None) -> int:
     ap.add_argument("--root", default=ROOT, help="tree to index (default: repo root)")
     ap.add_argument(
         "--corpus",
+        type=path_argument,
         default=None,
         help="validate this existing corpus file instead of a fresh "
         "build; also warns if it is stale vs a fresh build",

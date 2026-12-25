@@ -31,7 +31,7 @@ with project_imports(str(ROOT)):
     import corpus_level
     import optional_import
     from atomic_write import write_if_changed
-    from exit_codes import ExitCode, finish, report
+    from exit_codes import ExitCode, finish, path_argument, report
     from git_tree import PathEscape, confined_entry
 
 # The showcase domain is product-specific: a project that left it out (or has no
@@ -77,9 +77,15 @@ def main(argv=None) -> int:
         "frontend can run with no backend (static hosting, e.g. GitHub "
         "Pages). Run after build_corpus + link_corpus."
     )
-    ap.add_argument("--root", default=ROOT, help="repo root (default: this repo)")
+    ap.add_argument(
+        "--root",
+        type=path_argument,
+        default=ROOT,
+        help="repo root (default: this repo)",
+    )
     ap.add_argument(
         "--out-dir",
+        type=path_argument,
         default=None,
         help="output dir = the frontend's static assets (default: the "
         "public/ dir of the frontend declared in "

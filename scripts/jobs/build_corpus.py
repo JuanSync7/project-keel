@@ -63,7 +63,7 @@ from corpus_level import (  # noqa: E402
     sorted_tree,
     split_frontmatter,
 )
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
 
 # A backticked span that is a repository path, not a phrase: slashes or a code
@@ -866,9 +866,15 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Build wiki/corpus.json from the repo (deterministic)."
     )
-    ap.add_argument("--root", default=ROOT, help="tree to index (default: repo root)")
+    ap.add_argument(
+        "--root",
+        type=path_argument,
+        default=ROOT,
+        help="tree to index (default: repo root)",
+    )
     ap.add_argument(
         "--out",
+        type=path_argument,
         default=os.path.join("wiki", "corpus.json"),
         help="output path (default: wiki/corpus.json)",
     )

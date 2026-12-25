@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_structure  # the one owner of the label vocabulary
-from exit_codes import ExitCode, finish, report
+from exit_codes import ExitCode, finish, path_argument, report
 
 _GREP_LINE = re.compile(r"^([^:]+):([A-Za-z0-9_.-]+):.*?##\s(.*)$")
 _ROW = "  %-22s %-12s %s"
@@ -136,7 +136,10 @@ def main(argv=None):
     )
     ap.add_argument("--area", default="", help="keep one `##@` area")
     ap.add_argument(
-        "makefiles", nargs="*", help="$(MAKEFILE_LIST), for the area headers"
+        "makefiles",
+        type=path_argument,
+        nargs="*",
+        help="$(MAKEFILE_LIST), for the area headers",
     )
     args = ap.parse_args(argv)
     try:

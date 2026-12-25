@@ -229,8 +229,8 @@ def checkout(
     `<checkout>/CORPUS_PATH`, so
     *corpus* gives the checkout and *root* gives the corpus; with neither,
     *default* is the checkout. Raises NotACheckout for both given, since two
-    choices could pair one checkout's corpus with another's files, for an
-    empty root, for a corpus that is not at some directory's CORPUS_PATH,
+    choices could pair one checkout's corpus with another's files, for a
+    blank root, for a corpus that is not at some directory's CORPUS_PATH,
     and for a corpus named that does not exist. *name* formats a checkout
     and relative path in refusals only; it never changes the read paths."""
     if root is not None and corpus is not None:
@@ -249,13 +249,14 @@ def checkout(
             ),
             "pass the checkout as the root, or its %s as the corpus" % CORPUS_PATH,
         )
-    if root == "":
+    root = None if root is None else os.fspath(root)
+    if root is not None and not root.strip():
         # abspath("") is the caller's directory and `"" or default` the
         # default: either would read a checkout the caller did not name.
         raise NotACheckout(
             "the root named is empty",
-            "root ''",
-            "pass the checkout's path, or leave the root out for %s"
+            "root %r" % root,
+            "pass the checkout's path, or leave the root (--root) out for %s"
             % name(default, ""),
         )
     if corpus is None:

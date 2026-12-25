@@ -61,7 +61,7 @@ if __name__ == "__main__":
 import config_loader
 import corpus_level
 from atomic_write import write_if_changed
-from exit_codes import ExitCode, finish, report
+from exit_codes import ExitCode, finish, path_argument, report
 
 _KEY = ("reference_fragments",)
 _PREFIX = re.compile(r"\d{6}-")
@@ -493,7 +493,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
     )
     parser.add_argument(
         "--root",
-        type=Path,
+        type=path_argument,
         default=Path(__file__).resolve().parents[1],
         help="Project root (default: this script's checkout).",
     )
@@ -510,6 +510,7 @@ def main(argv: list[str] | None = None) -> ExitCode:
     )
     try:
         args = parser.parse_args(argv)
+        args.root = Path(args.root)
         if not args.root.is_dir():
             return report(
                 ExitCode.USAGE,

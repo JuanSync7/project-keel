@@ -97,6 +97,7 @@ def main(argv=None):
     )
     ap.add_argument(
         "--corpus",
+        type=exit_codes.path_argument,
         default=None,
         help="the corpus, read only at its checkout's %s, which is the "
         "checkout refactored; not with --root" % corpus_level.CORPUS_PATH,

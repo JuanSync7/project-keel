@@ -56,7 +56,7 @@ import atomic_write  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import review_docs  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 
 MANIFEST = os.path.join("config", "project.json")
@@ -397,7 +397,9 @@ def main(argv=None):
             "target a project with no composition root needs."
         )
     )
-    parser.add_argument("--root", default=".", help="the project (default: .)")
+    parser.add_argument(
+        "--root", type=path_argument, default=".", help="the project (default: .)"
+    )
     parser.add_argument(
         conflict_guard.FINISH_FLAG,
         dest="finish_with",

@@ -184,6 +184,13 @@ def main(argv=None, root=None):
     try:
         apps = args[1:] if args[:1] == [_BROWSERS_ONLY] else args
         for app in apps:
+            if not app.strip():
+                return report(
+                    ExitCode.USAGE,
+                    "preflight: an app argument is blank",
+                    config_loader.shown(app),
+                    "pass a frontend app directory inside the project root",
+                )
             try:
                 folder = git_tree.confined_path(root, app)
             except git_tree.PathEscape as exc:

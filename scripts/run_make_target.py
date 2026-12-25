@@ -935,7 +935,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "pass a whole number of seconds in that range, or leave it out to use "
             "config/project.json make_targets.gate_timeout_seconds",
         )
-    if args.dir == "":
+    if args.dir is not None and not args.dir.strip():
         return report(
             ExitCode.USAGE,
             "run_make_target: the checkout directory is empty",

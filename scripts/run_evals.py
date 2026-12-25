@@ -198,7 +198,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--mode", choices=("replay", "live"), default="replay")
     parser.add_argument(
-        "--root", default=None, help="project root (default: this file's repo)"
+        "--root",
+        type=exit_codes.path_argument,
+        default=None,
+        help="project root (default: this file's repo)",
     )
     args = parser.parse_args(argv)
     if args.root == "":

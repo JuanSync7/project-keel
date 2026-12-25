@@ -22,7 +22,7 @@ import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
+from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 from module_identity import register_module  # noqa: E402
 
@@ -70,9 +70,15 @@ def main(argv: list[str] | None = None) -> int:
         description="Regenerate a Markdown document index from the project tree."
     )
     ap.add_argument("--root", default=ROOT, help="tree to index (default: repo root)")
-    ap.add_argument("--out", default="-", help="output file, or '-' for stdout")
+    ap.add_argument(
+        "--out",
+        type=path_argument,
+        default="-",
+        help="output file, or '-' for stdout",
+    )
     ap.add_argument(
         "--link-base",
+        type=path_argument,
         default=None,
         help="folder links are relative to (default: output folder, or root for stdout)",
     )

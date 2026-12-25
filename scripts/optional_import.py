@@ -33,14 +33,16 @@ def _interpreter():
     return sys.version_info[0], sys.version_info[1]
 
 
-def required_min(root):
+def required_min(root, *, strict=False):
     """Return the declared (major, minor) floor from pyproject.toml, or None.
 
     Uses the highest >=, >, ~= or == bound, ignoring upper bounds and exclusions.
     Reads the leading major/minor regardless of a version's suffix.
     Patch versions and strictness are outside this major/minor guard.
     Metadata is UTF-8 regardless of the host locale.
-    Missing or unreadable metadata and absent lower bounds return None.
+    Missing or unreadable metadata and absent lower bounds return None; with
+    *strict*, only missing metadata does, and an unreadable file raises its
+    OSError or UnicodeError.
     Unreadable integer parts return None, including the interpreter's digit limit.
     Only the version guard applies its own minimum to this result.
     Without tomllib or tomli, scans literal assignment lines instead; check_M
@@ -49,8 +51,12 @@ def required_min(root):
     try:
         with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as fh:
             text = fh.read()
-    except (OSError, UnicodeError):  # noqa: DROP001 -- unreadable metadata declares no usable floor; callers keep syntax failures as errors
+    except FileNotFoundError:  # noqa: DROP001 -- no metadata declares no floor
         return None
+    except (OSError, UnicodeError):
+        if strict:
+            raise
+        return None  # unreadable metadata declares no usable floor
     reader = None
     try:
         import tomllib

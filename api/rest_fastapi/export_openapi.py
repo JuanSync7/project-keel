@@ -26,7 +26,7 @@ with _imports["project_imports"](_CODE_ROOT):
     import config_loader
     import optional_import
     from atomic_write import write_if_changed
-    from exit_codes import ExitCode, finish, report
+    from exit_codes import ExitCode, finish, path_argument, report
 
 # These are the only two environment gaps the check recognises: one of these
 # third-party modules is absent (the import system proves it), or the host
@@ -73,7 +73,10 @@ def main(argv=None) -> int:
         description="Export the FastAPI OpenAPI schema to openapi.json"
     )
     ap.add_argument(
-        "--out", default=_OUT, help="output path (default: openapi.json next to app.py)"
+        "--out",
+        type=path_argument,
+        default=_OUT,
+        help="output path (default: openapi.json next to app.py)",
     )
     ap.add_argument(
         "--check",

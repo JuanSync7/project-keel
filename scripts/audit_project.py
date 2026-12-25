@@ -2377,7 +2377,10 @@ def _main(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument(
-        "dest", metavar="DEST", help="the keel project to audit (read only)"
+        "dest",
+        metavar="DEST",
+        type=exit_codes.path_argument,
+        help="the keel project to audit (read only)",
     )
     ap.add_argument(
         "--json", action="store_true", help="canonical JSON (sort_keys) on stdout"
