@@ -1957,6 +1957,10 @@ version rather than a bare commit:
   in. A root with no `config/project.json` still takes this one's.
 - Check M reads a file-level `noqa` that follows a byte-order mark, as Ruff does, and `make exit-codes`
   reads a script that opens with one.
+- **The help check says when it reads a `grep` only in part.** `check_P` passed a
+  `help` recipe whose `grep` had a flag after its pattern (`grep -E 'p' -v`), or
+  piped into a later `grep` with a long flag or an unquoted pattern, though such a
+  recipe can hide annotated targets. It now warns that parity is unverified.
 - **A test session short of memory says what to remove.** When the memory
   scratch root has less than `tests.memory_scratch_min_free_mb` free, the
   session runs on disk, and nothing removed what earlier failing sessions kept
@@ -1970,6 +1974,9 @@ version rather than a bare commit:
 - **An impossible `updated:` date is refused.** `2026-02-31` and a date in
   non-ASCII digits passed `make doc-review` as fresh stamps, and
   `make restamp-docs` compared with them; both now name the document.
+- **The shell gate steps over `env --argv0`.** A script that opens with
+  `#!/usr/bin/env -S -a name bash` was read as a script of `name` and skipped;
+  it is now judged as the shell script it is.
 - **The LangGraph engine runs every plan the in-process engine runs.** An edge
   to or from a step that does not exist, two steps with one name and a plan
   that starts at `END` stopped it before the first step. It now runs the first

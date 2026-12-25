@@ -5046,6 +5046,25 @@ def _help_parity_findings(makefiles):
                 "model -- use only -h, -H, -E, -P and -i, plus -v on exclusion greps"
             )
             return errs, warns
+    # grep reads an option after its pattern as well, and a grep whose options
+    # or pattern _GREP_CALL cannot read is missing from the list.
+    calls = [
+        words[1:]
+        for words in _recipe_commands(recipe)[0]
+        if os.path.basename(words[0]) in ("grep", "egrep", "fgrep")
+    ]
+    trailing = False
+    for args in calls:
+        while args and args[0].startswith("-"):
+            args = args[1:]
+        trailing |= any(a.startswith("-") and a != "--" for a in args[1:])
+    if trailing or len(calls) != len(greps):
+        warns.append(
+            unverified + "the help recipe runs grep in a form this check reads only "
+            "in part -- give each grep its flags first, as short options, then one "
+            "quoted pattern"
+        )
+        return errs, warns
     if cmd != "egrep" and "E" not in flags and "P" not in flags:
         warns.append(
             unverified + "the help recipe's grep uses basic-regex semantics (no -E), "

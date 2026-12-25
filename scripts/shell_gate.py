@@ -90,8 +90,8 @@ INSTALL_ADVICE = {
 }
 _WHERE = "config/project.json shell"
 # `env` options that take the next word as their argument, so that word is not
-# the interpreter (GNU coreutils env: --unset, --chdir; BSD env: -P).
-_ENV_ARG_OPTIONS = frozenset(("-u", "--unset", "-C", "--chdir", "-P"))
+# the interpreter (GNU coreutils env: --unset, --chdir, --argv0; BSD env: -P).
+_ENV_ARG_OPTIONS = frozenset(("-u", "--unset", "-C", "--chdir", "-a", "--argv0", "-P"))
 # A shebang line longer than this is no interpreter line the kernel would run.
 _SHEBANG_MAX = 256
 _NAMED_MAX = 5
