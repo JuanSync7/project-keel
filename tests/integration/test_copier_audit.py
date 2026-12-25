@@ -904,7 +904,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     trees, and the `reference_fragments` block whose empty set list
     scripts/assemble_fragments.py reads, carried so a generated project's
     config loader stays silent.
-    The `agent_surface`, `defence_record`, `document_kinds`,
+    The `agent_surface`, `defence_record`, `document_frontmatter`, `document_kinds`,
     `pattern_allowlist` and `status_transitions` blocks the document, agent and
     pattern gates read, and the `transports.rest` port and origins, arrive as well.
     `make_targets.pattern_rule_exempt` arrives as an empty mapping because
@@ -942,6 +942,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "status_transitions",
         "pattern_allowlist",
         "document_kinds",
+        "document_frontmatter",
         "defence_record",
         "agent_surface",
         "adr",
@@ -1144,7 +1145,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     `traceability.statuses`, `traceability.ears_modal` and
     `traceability.ears_patterns`, the requirement field vocabularies the
     trace command reads, and the `e2e.apps` key of the `e2e` block, `{}` for
-    no declared app, arrive too. The `agent_surface`, `defence_record`, `document_kinds`,
+    no declared app, arrive too. The `agent_surface`, `defence_record`, `document_frontmatter`, `document_kinds`,
     `pattern_allowlist` and `status_transitions` blocks the document, agent and
     pattern gates read, and the `transports.rest` port and origins, arrive as well,
     with `adr.template_contract_from` and `evals.spend_basis` inside blocks the old
@@ -1185,6 +1186,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "status_transitions",
         "pattern_allowlist",
         "document_kinds",
+        "document_frontmatter",
         "defence_record",
         "agent_surface",
         "agents",

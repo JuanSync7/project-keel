@@ -190,6 +190,7 @@ def test_this_tree_lists_every_format_once_and_every_owner_file_reads():
     assert len(owners) >= 6, owners
     assert owners["module-header"] == "module_header.schema", owners
     assert "module-header" not in reasons, reasons
+    assert owners["document-frontmatter"] == "document_frontmatter.schema", owners
     assert fo.check(root) == []
 
 

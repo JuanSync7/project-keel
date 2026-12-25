@@ -1043,11 +1043,17 @@
   "agent_surface": {
     "schema": "config/agent_surface/aad-v1.0.schema.json"
   },
+  "document_frontmatter": {
+    "_comment": "The one file that defines the frontmatter of a governed document: its keys, which are required, the known schema stamps and the form, layer and visibility words. check_A keeps its own copy in code, which tests/unit/scripts/test_document_frontmatter_owner.py holds equal to this file. schema is a repo-relative path to a JSON Schema.",
+
+    "schema": "config/document_frontmatter/document-frontmatter.schema.json"
+  },
   "format_owners": {
     "_comment": "Issue 39 asks for each format's definition to live in one file. This block lists the closed set of formats scripts/format_owners.py FORMATS names, each in exactly one of two maps: owners maps a format to the dotted config key here that holds its owner file's path, and reasons maps a format with no owner file yet to why and where its definition lives now. tests/integration/test_format_owners_gate.py judges it: a format in both maps or neither, an id outside the list, a key that holds no repo-relative path, a file config_loader cannot read, and two formats sharing a file are each red. A new format is added to FORMATS and to one map together.",
 
     "owners": {
       "agent-surface": "agent_surface.schema",
+      "document-frontmatter": "document_frontmatter.schema",
       "eval-case": "evals.case_schema",
       "eval-report": "evals.report_schema",
       "gate-record": "evidence.schema",
@@ -1055,9 +1061,7 @@
       "tool-spec": "tool_spec.schema",
       "traceability-matrix": "traceability.matrix_schema"
     },
-    "reasons": {
-      "document-frontmatter": "the keys are held by scripts/check_structure.py check_A and the document-model rows of CONVENTIONS section 6, with no schema file yet"
-    }
+    "reasons": {}
   },
   "module_header": {
     "_comment": "The one file that owns a module header's own format: the keys a module docstring or a shell file's opening comment block may carry, and the effect and rerun words. scripts/check_structure.py check_O and check_V read it through scripts/config_loader.py; a missing, unreadable or malformed file is an error naming this key, never a fall back to a built-in list. schema is a repo-relative path to a JSON Schema.",

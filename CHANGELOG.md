@@ -674,6 +674,8 @@ version rather than a bare commit:
 - Gate governed document status transitions against every ancestor of their stable id within the project root and outside excluded trees, preserving findings after committed rollbacks and allowing correction without rewriting history; pin git history options, ship reasoned, nonstale exemptions and state skips for unavailable history or no committed governed documents.
 - Bind document kinds to their homes and own status lists through `scripts/document_kinds_data.py`; `tests/integration/test_document_kinds_gate.py` rejects unknown kinds, misplaced documents, invalid lifecycle statuses and empty inventories. Projects add kinds through `document_kinds.extra`, give a shipped kind more folders through `document_kinds.extra_homes`, and cannot rebind kinds keel ships (CMP-7.S2).
 - Heading contracts bind root README and new ADR headings to ordered kind-registry rows, with matching folder README skeletons and a template-only K- ADR cutoff. `tests/integration/test_heading_contract_gate.py` judges findings through the `heading-contract` expiring tier.
+- The module header and the tool spec name their format version once, in their owner files: `x-format-version` is `keel-module/1` in `config/module_header/module-header.schema.json` and `keel-tool-spec/1` in `config/tool_spec/tool-spec.schema.json`. No module and no tool spec gains a line. `check_O`, `check_V` and `check_F` refuse a version they do not know, naming the file and `copier update`, and read an owner file that names none as version 1, so a project's own copy keeps working.
+- The frontmatter of a governed document has one definition file, `config/document_frontmatter/document-frontmatter.schema.json`, named by the new key `config/project.json` `document_frontmatter.schema`: the required keys, the known `schema:` stamps and the `form`, `layer` and `visibility` words. `check_A` judges as before and keeps its own copy; `tests/unit/scripts/test_document_frontmatter_owner.py` fails when the two differ, so a project that changed those words in `scripts/check_structure.py` makes the same change in the file. All eight formats of `format_owners` now have an owner file.
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's
@@ -2028,6 +2030,7 @@ version rather than a bare commit:
   base; a static export's links, which already carry it, are unchanged.
 - A Python file nested too deeply for the parser is one error that names the file. It stopped each check
   that reads Python, which hid their findings on every other file.
+- `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
