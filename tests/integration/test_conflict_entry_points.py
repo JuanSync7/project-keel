@@ -176,7 +176,8 @@ def _assert_refusal(tmp_path, payload, expected):
         # One copy serves every entry point until a run or its preparation
         # writes in it: a copy per entry point was most of this test's time.
         if clean is None or _state(root) != clean:
-            shutil.rmtree(root, ignore_errors=True)
+            if root.exists():
+                shutil.rmtree(root)
             _copy(root, files, payload)
             clean = _state(root)
         _prepare(root, rel)

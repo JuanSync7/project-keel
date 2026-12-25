@@ -185,7 +185,7 @@ def _reads(root, rel):
         return set(_named(root, own, text))
     try:
         tree = ast.parse(text)
-    except SyntaxError:
+    except SyntaxError:  # noqa: DROP001 -- the file digest still differs from the record, so a target that reaches it runs and reports the error
         return set()
     found, prose = set(), set()
     for node in ast.walk(tree):
@@ -365,7 +365,9 @@ def changed_targets(root, makefiles, own_checks=None, exported=()):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap = argparse.ArgumentParser(
+        description="Record what keel shipped behind each make target."
+    )
     ap.add_argument("--template", required=True, help="the template checkout")
     args = ap.parse_args(argv)
     try:

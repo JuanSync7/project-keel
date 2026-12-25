@@ -162,6 +162,7 @@ through index links as well as the descriptive rosters.
 - [ADR-K-0031: a packaged copy of the child-environment helper, written and verified by keel, is how src/ code reaches the allowlist](adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md)
 - [ADR-K-0032: playbooks reach keel through the public agent-kit repository only, and keel's own vault reader is retired](adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md)
 - [ADR-K-0033: the tests of keel's own scripts stay in the template](adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)
+- [ADR-K-0034: a project proves only the make targets it changed](adr/keel/K-0034-a-project-proves-only-the-targets-it-changed.md)
 - [Template ADRs](adr/keel/README.md)
 
 ## Template maintainer records
