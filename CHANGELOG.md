@@ -1232,6 +1232,16 @@ version rather than a bare commit:
   comment conflicts once. From v0.3.0 a setting on the line straight after a
   comment can conflict too, as it did before this change. The upgrade guide says how to
   resolve each (issue #87).
+- **A project's effect proof runs only the make targets it changed.**
+  `tests/integration/test_make_target_effects.py` ran every `[local]` target in every
+  project, targets keel had already run. It now runs a target you added, one whose rule
+  or whose programs you changed, and nine whose effect a config file decides.
+  `config/shipped-targets.json` holds what keel shipped, and copier writes it when it
+  generates or updates a project: **commit the new file after your next
+  `copier update`**. With no usable record every target runs, so removing it is how to
+  prove them all. `docs/guides/deterministic-checks.md` lists what is and is not seen.
+  In a minimal project the test took 138 s and now takes 14 s
+  (issue #74, ADR-K-0034).
 - **Three gates that ship to every project do less repeated work.**
   `tests/integration/test_config_reads_gate.py` parses a module many files import once,
   `tests/integration/test_conflict_entry_points.py` copies the tree again only after an

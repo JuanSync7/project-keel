@@ -3544,8 +3544,9 @@ def test_each_task_and_migration_has_its_own_row_in_the_order_copier_runs_it(
     body = _table_line_numbers(lines, _CHECKLIST_TABLE)
     if fault == "drop-task-row":
         hits = [i for i in body if lines[i].startswith("| task:")]
-        assert len(hits) == 1, hits
         target = "restamp_docs.py"
+        hits = [i for i in hits if target in lines[i]]
+        assert len(hits) == 1, hits
         del lines[hits[0]]
     elif fault == "drop-last-migration-row":
         target = "restamp_docs.py"

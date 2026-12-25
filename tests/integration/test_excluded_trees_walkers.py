@@ -953,6 +953,20 @@ _INVENTORY = {
         "not-source",
         "walks a generated project",
     ),
+    "tests/integration/test_copier_minimal_project.py": (
+        (
+            (
+                "test_every_target_holds_in_a_project_and_loads_only_what_the_record_covers.watched",
+                "project.rglob('__pycache__')",
+            ),
+            (
+                "test_every_target_holds_in_a_project_and_loads_only_what_the_record_covers.watched",
+                "project.rglob('__pycache__/*.pyc')",
+            ),
+        ),
+        "not-source",
+        "removes and reads the bytecode a make target left in the scratch project the test generated",
+    ),
     "tests/integration/test_copier_unshipped_tests.py": (
         (("_project", "(project / _DIR).glob('test_*.py')"),),
         "not-source",

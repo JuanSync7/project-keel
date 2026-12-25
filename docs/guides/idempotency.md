@@ -242,10 +242,12 @@ named after the property:
 - **Generation.** `copier copy --trust` with the same answers and the same
   `SOURCE_DATE_EPOCH` into two destinations produces byte-identical trees, and
   re-running it over an existing generated project reports every file
-  `identical` and writes nothing. The epoch matters because generation runs one
-  task, `scripts/jobs/restamp_docs.py`, which stamps every arriving document
+  `identical` and writes nothing. The epoch matters because a generation
+  task, `scripts/jobs/restamp_docs.py`, stamps every arriving document
   with the day it arrives
-  (`docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md`). A second copy finds
+  (`docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md`). The other task,
+  `scripts/jobs/record_shipped_targets.py`, writes a record that depends on the
+  template alone. A second copy finds
   every stamp already on that day, so it writes nothing.
 - **Update.** `copier update --trust` against the template revision a project is
   already on leaves the working tree clean, on the same day or a later one. The

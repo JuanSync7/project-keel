@@ -613,6 +613,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   first target the sweep checks that `scripts/child_env.py` hands make that
   `HOME` and each kept value, and raises if it does not. `run` and `smoke` are in that sweep, and only the targets
   `make_targets.effect_proof_skip` names, each with its reason, are not. See [`docs/adr/keel/K-0011-make-target-effect-labels.md`](../adr/keel/K-0011-make-target-effect-labels.md) and, for the exemption and the converse, [`docs/adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md`](../adr/keel/K-0015-write-shape-exemptions-and-guarded-recipe-converse.md).
+  A generated project runs only the targets that differ from what keel shipped;
+  see [Which targets a project proves again](#which-targets-a-project-proves-again).
 - **X. Child processes get an allowlisted environment** — every `subprocess`
   (`run`, `Popen`, `call`, `subprocess.check_call`, `subprocess.check_output`) or `asyncio`
   (`create_subprocess_exec`, `create_subprocess_shell`) spawn passes `env=`
@@ -2267,6 +2269,53 @@ record.
 
 `docs/adr/keel/K-0017-gate-evidence-record.md` records why the record is built
 this way.
+
+## Which targets a project proves again
+
+keel runs every `[local]` target on every version, in its own tree and in a minimal
+generated project (`tests/integration/test_copier_minimal_project.py`). In a
+generated project, `tests/integration/test_make_target_effects.py` runs only the
+targets that differ from what keel shipped, and prints why it ran each one (pytest
+`-s`). `config/shipped-targets.json` is the record it compares with:
+`scripts/jobs/record_shipped_targets.py` writes it when copier generates or updates
+the project. A project commits it and never edits it.
+
+A target runs when one of these holds:
+
+- The project added it.
+- Its rule changed: the help line, a prerequisite, a variable set for that target, or
+  a recipe line.
+- A line keel shipped outside every rule changed or is gone. Every target then runs.
+- The project added a line outside every rule. Every target then runs, unless the line
+  is a comment, `.PHONY`, an `include`, or a variable that make expands only on use and
+  that no shipped line and no environment variable names. An included makefile is
+  judged like the Makefile.
+- The project added a `GNUmakefile` or a `makefile`, which make reads in place of
+  `Makefile`. Every target then runs.
+- A program it reaches is not as keel shipped it, or keel shipped no such program. A
+  program is reached when the recipe names it, or when a program already reached
+  imports it or names its path or dotted module as a whole string.
+- It runs another target that must run.
+- It reaches `scripts/check_structure.py`, and `structure.project_checks` names checks
+  of the project's own.
+- A config file decides what it writes or runs: `demo`, `eval`, `fmt-check`, `lint-py`,
+  `run`, `site-data`, `site-static`, `trace` and `typecheck-py` always run.
+- The record is absent, or this version cannot read it. Every target then runs, so
+  removing the file is how to prove every target once.
+
+What it does not see:
+
+- a program reached only through a path built at run time, or named in a config file;
+- a shipped program that was removed while everything that names it stayed the same;
+- a data file, a setting, or a new version of an installed tool that changes what a
+  target writes;
+- what the project's own tests write under `make unit`, `make e2e` and `make smoke`.
+  `make test` runs those tests too, and `tests/isolation_guard.py` fails one that
+  writes outside its scratch directory, except from a process it starts.
+
+`scripts/run_make_target.py` still fails any gate run that changed the tree, so a
+missed target is caught when an agent or a loop first runs it. The decision is
+[`docs/adr/keel/K-0034-a-project-proves-only-the-targets-it-changed.md`](../adr/keel/K-0034-a-project-proves-only-the-targets-it-changed.md).
 
 ## Adding a new deterministic check
 

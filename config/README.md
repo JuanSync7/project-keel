@@ -27,6 +27,10 @@ example TOMLs ships: they are a pattern for the one your `app/` layer writes,
 and nothing in the template reads them. The checker reads the manifests
 (CONVENTIONS §15).
 
+A generated project also holds `shipped-targets.json`, what keel shipped behind each
+make target. Copier writes it on every generation and update; commit it and never edit
+it (`docs/guides/deterministic-checks.md`, "Which targets a project proves again").
+
 `practices.json` is the vendor-neutral registry of the coding practices Keel
 promotes (gate/advisory/doc, universal/domain) — read by path, never imported.
 See `docs/guides/coding-practices.md`.
