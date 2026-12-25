@@ -1960,6 +1960,10 @@ version rather than a bare commit:
   --json` under a GitLab pipeline schedule, or `ops/scheduled/`. Nineteen cases
   of `tests/integration/test_install_sources_gate.py` that failed in every
   GitLab-only project, because they copied an absent `ci.yml`, now run there.
+- **`openapi.json` declares the media type of `/llms.txt` and `/llms-full.txt`**
+  — Both were declared `application/json`; they answer `text/plain` and
+  `text/markdown`. A project with the showcase that commits an `openapi.json`
+  runs `make openapi` once after the update.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
