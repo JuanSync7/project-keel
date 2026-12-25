@@ -512,6 +512,21 @@ def _seconds_by_adapter(value: Any) -> bool:
     )
 
 
+# What models.options may set: which server and which model. Never a
+# credential's name, which models.credential_env and the adapter decide.
+_MODEL_OPTIONS = frozenset(("base_url", "model"))
+
+
+def _options_by_adapter(value: Any) -> bool:
+    return all(
+        _is_nonempty_str(name)
+        and isinstance(options, dict)
+        and _MODEL_OPTIONS.issuperset(options)
+        and all(_is_nonempty_str(option) for option in options.values())
+        for name, options in value.items()
+    )
+
+
 def _no_parent_part(value: Any) -> bool:
     # Absolute is allowed (a farm job's local disk); `..` never is, so a
     # relative value cannot climb out of the checkout it resolves against.
@@ -702,6 +717,34 @@ def _bare_url(value: Any) -> Optional[urllib.parse.SplitResult]:
     except ValueError:  # noqa: DROP001 -- None for a value that is not a bare URL, as documented
         return None
     return parts
+
+
+# The port a browser leaves out of the origin it sends, per scheme.
+_ORIGIN_SCHEMES = {"http": 80, "https": 443}
+
+
+def _is_origin(value: str) -> bool:
+    # The one text a browser sends as an Origin header, since the server
+    # compares the two exactly: a scheme and a lower-case host, and a port only
+    # when it is not the scheme's own. A path, a trailing slash, a capital or
+    # a wildcard inside the host would match no request in silence.
+    parts = _bare_url(value)
+    if parts is None or not parts.hostname or "*" in value:
+        return False
+    if parts.scheme not in _ORIGIN_SCHEMES or parts.path:
+        return False
+    return (
+        value == value.lower()
+        and value.isascii()
+        and not value.endswith(":")
+        and parts.port != _ORIGIN_SCHEMES[parts.scheme]
+    )
+
+
+def _cors_origins(value: Any) -> bool:
+    return value == ["*"] or (
+        len(set(value)) == len(value) and all(_is_origin(v) for v in value)
+    )
 
 
 def _release_url(value: Any) -> bool:
@@ -1312,7 +1355,7 @@ KEYS = tuple(
                 "nonempty_str_or_null",
                 None,
                 "the claude-code-headless adapter's API key; set it in the "
-                "environment or a git-ignored .env, never a committed file",
+                "environment, never a committed file",
                 secret=True,
                 env="ANTHROPIC_API_KEY",
                 file=None,
@@ -1341,7 +1384,7 @@ KEYS = tuple(
                 "nonempty_str_or_null",
                 None,
                 "the openai-compatible adapter's API key; set it in the "
-                "environment or a git-ignored .env, never a committed file",
+                "environment, never a committed file",
                 secret=True,
                 env="OPENAI_API_KEY",
                 file=None,
@@ -1979,6 +2022,19 @@ KEYS = tuple(
                 "the bytes one model reply may hold, an HTTP body or a model "
                 "child's output stream, before the adapter refuses it unread",
                 accepts=(_at_least_one, "a value >= 1"),
+            ),
+            _row(
+                ("models", "options"),
+                "object",
+                {},
+                "the server and model each adapter is built with when its caller "
+                "names none, each adapter name mapped to {base_url, model}; an "
+                "adapter or option absent here keeps the adapter's own default",
+                accepts=(
+                    _options_by_adapter,
+                    "each adapter name mapped to an object holding only "
+                    "`base_url` and `model`, each a non-blank string",
+                ),
             ),
             _row(
                 ("models", "timeout_seconds"),
@@ -2654,6 +2710,20 @@ KEYS = tuple(
                 8000,
                 "the TCP port make run-api serves and make run-web proxies to by default",
                 accepts=(_port, "a value from 1 to 65535"),
+            ),
+            _row(
+                ("transports", "rest", "cors_origins"),
+                "list_of_str",
+                [],
+                "the origins whose pages a browser lets read the REST API's GET "
+                "answers; empty: only the API's own origin",
+                accepts=(
+                    _cors_origins,
+                    "distinct origins as a browser sends them, "
+                    "`scheme://host[:port]` with http or https, in lower case, "
+                    "with no path, no trailing slash and no default port; or "
+                    '["*"] alone, every origin',
+                ),
             ),
             _row(
                 ("transports", "serve", "memory_cap_mb"),
@@ -3438,6 +3508,14 @@ def served_visibilities(root: str, stream: Optional[IO[str]] = None) -> FrozenSe
         stream=stream,
     )
     return frozenset(values[path])
+
+
+def cors_origins(root: str) -> Tuple[str, ...]:
+    """The origins in *root*'s config/project.json
+    `transports.rest.cors_origins`, for the REST app and for its server entry,
+    which refuses a bad list before the app is imported. Raises ConfigError."""
+    path = ("transports", "rest", "cors_origins")
+    return tuple(resolve(read(root), rows(path), CONFIG_FILE)[path])
 
 
 def is_served(node: Mapping[str, Any], served: Collection[str]) -> bool:

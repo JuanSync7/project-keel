@@ -19,6 +19,10 @@ jobs:
     # A named image, not ubuntu-latest: the machine the gate runs on changes
     # only when this line is edited.
     runs-on: ubuntu-24.04
+    # Ends a hung step before GitHub's own six hours. The longest
+    # good run of keel's own suite took 246 minutes when several ran at once; a
+    # generated project's takes about 15, so set your own number.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
         # Full history + tags: copier resolves a template by git ref, and the

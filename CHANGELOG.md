@@ -655,6 +655,13 @@ version rather than a bare commit:
   `scripts/jobs/conflict_guard.py`'s, which gains `outer_marker_lines`.
 - `make setup` and `make doctor`, one command each for what the Quickstart listed as eight. `make doctor` prints one line per thing the machine needs, `ok`, `warning` or `problem` with its fix, through the existing checks. `make setup` creates `.venv`, installs the gate's packages, both commit hooks, the secret scanner and each frontend app's packages and browser, only where a check says one is missing, then runs the doctor. It never commits, never overwrites a `.venv` or another tool's hook, and a second run changes nothing. `make help` opens with the standard targets.
 - [Agent and playbook contract](docs/design/agent-and-playbook-contract.md) maps agent files, runtime guarantees, tool bindings and locked playbook copies to their enforcing mechanisms and limits.
+- A model adapter's server and model are config. `models.options` maps an
+  adapter to the `base_url` and `model` `get_model` builds it with, such as
+  `{"openai-compatible": {"base_url": "https://llm.example/v1", "model": "house-model"}}`,
+  where both were constructor defaults no shipped agent passed. It ships
+  empty, so nothing changes until a project sets it, and a caller's argument
+  still wins. The endpoint's host must be in `models.allowed_hosts` as before,
+  and an entry no adapter would use is refused by name.
 - `make test-fast` runs the collected Python suite minus `tests.ship_set` on the configured workers before `make test-ship` in every fix or review round. The selection is derived from the ship set, refuses empty or stale inputs, and passes pytest failures through. Generated projects declare no ship set and use `make test`.
 - Gate governed document status transitions against every ancestor of their stable id within the project root and outside excluded trees, preserving findings after committed rollbacks and allowing correction without rewriting history; pin git history options, ship reasoned, nonstale exemptions and state skips for unavailable history or no committed governed documents.
 - Bind document kinds to their homes and own status lists through `scripts/document_kinds_data.py`; `tests/integration/test_document_kinds_gate.py` rejects unknown kinds, misplaced documents, invalid lifecycle statuses and empty inventories. Projects add kinds through `document_kinds.extra`, give a shipped kind more folders through `document_kinds.extra_homes`, and cannot rebind kinds keel ships (CMP-7.S2).
@@ -1089,12 +1096,27 @@ version rather than a bare commit:
   output so freshness restamping and byte checks converge. See
   [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
   [documentation style](docs/guides/doc-style.md).
+- Every CI job keel ships ends when a step hangs. `.github/workflows/ci.yml`
+  sets `timeout-minutes: 300` and `.gitlab-ci.yml` `timeout: 5h`, the Pages
+  workflow 30 minutes to build and 15 to deploy, the scheduled review 30.
+  They ran to the service's own limit, six hours on GitHub. A project whose
+  suite needs longer sets its own number:
+  `tests/integration/test_ci_pipeline_gate.py` fails a `ci.yml` job with none,
+  never one with another.
 - **`make check` refuses a `created` or `updated` that is not a calendar date
   written bare as `YYYY-MM-DD`** (check A). `CONVENTIONS.md` said it did; the check
   read only that the key was there, so `created: banana` and
   `updated: 9999-99-99` passed. The error names the file, the key and the value.
   A project whose document holds a placeholder, a quoted date or a trailing
   comment there turns red until it writes the date.
+- BREAKING: the REST API lets no other origin read it unless
+  `transports.rest.cors_origins` lists that origin. `api/rest_fastapi/app.py`
+  allowed every origin with no setting. A project on the Astro stack ships its
+  dev server's two, `http://localhost:4321` and `http://127.0.0.1:4321`; any
+  other ships none. A page behind the dev proxy, or served beside the API, is
+  on the API's own origin and needs no entry. **Action required:** a project
+  whose deployed frontend calls the API from another origin lists it, or
+  writes `["*"]` for the old behaviour.
 - **The documentation reviewer and the practice refactorer run one edit loop.**
   `agents/gated_edits.py` holds the baseline, propose, apply, rollback and
   resume code that `agents/doc_reviewer/` and `agents/practice_refactor/` each
@@ -1806,6 +1828,12 @@ version rather than a bare commit:
 - Structure gates recognize make/gmake paths without treating printed arguments as calls, derive setext anchors from complete paragraphs, share one declared pyproject.toml floor reader across parse checks, optional-import checks and the interpreter guard, and read child-helper search-root defaults through the config loader. Regression tables cover block boundaries, floor-reader parity and default announcements. Missing or unreadable floors retain syntax errors; only the guard applies its 3.10 minimum. Oversized integer conversions return no readable floor. Setext scanning distinguishes complete reference definitions from prose, including wrapped definitions, and tracks tables with matching header and delimiter cell counts until a blank line or new block, including rows without pipes. Noninitial ordered markers stay in setext paragraphs. Manifest-reader coverage proves the interpreter guard reads no manifest.
 - The gate runner explains why processes may remain running without `os.waitid` or `/proc`, and names the interpreter-floor reader when refusing an older Python, including its fallback floor.
 - Freshness checks HEAD and repository identity before listing documents, refuses a corrupt nested repository instead of judging its parent, and shares its read-only git runner and filter overrides through `scripts/git_tree.py`. Requirement coverage comes from `make trace` and `.evidence/traceability/matrix.json`; the freshness gate refuses the retired hand register. Read-only git preserves global ignores and filesystem path bytes; its compatibility wrapper keeps the missing-git OSError contract. A restored hand register uses the expiring tier for recorded project findings.
+- `.env.example` names the variables `scripts/config_loader.py` reads, and
+  `tests/integration/test_config_default_lines_docs.py` holds it to them. It
+  named `LOG_LEVEL`, which nothing read, left out `OPENAI_API_KEY` and three
+  others, and said "Copy to .env" where nothing in the template loads a
+  `.env`; it now says how to load one. A project's file may name its own
+  variables too, and fails only for one the loader reads and it leaves out.
 - **Run-date environment reads** — `scripts/run_date.py` reads the declared process variable through `scripts/config_loader.py` when no mapping is supplied, using the caller's checkout root. Empty supplied dates are refused on both paths through the loader's opt-in `keep_empty=True`; existing loader callers retain their empty-as-unset behaviour. Loader refusals direct the remedy to the diagnostic for the key at fault, and `for_run` refuses a missing policy with `RunDateConfigError`. Stale manifest-difference pointers for the removed auditor and canary generic entries are deleted. The gate driver, the dependency audit and the canary report that remedy as their next step, the driver with the config exit code. Explicit mappings keep precedence and each answer reads the clock at most once. Eight process-environment handoffs are removed; the generic config-read waiver ceiling falls from 13 files to 6.
 - **The adoption guide says that test file names are unique across `tests/`.** Two
   test files with one base name in different directories stop the whole suite at

@@ -4146,6 +4146,11 @@ def test_the_generated_readme_names_no_keel_only_command_and_the_chosen_dev_serv
     is_astro = stack == "astro"
     assert ("Astro" in readme) is is_astro, readme
     assert (":4321" in readme) is is_astro, readme
+    # Its PUBLIC_API_BASE flow calls the API from that dev server's origin.
+    config = json.loads((dest / "config" / "project.json").read_text("utf-8"))
+    origins = config["transports"]["rest"]["cors_origins"]
+    assert ("http://localhost:4321" in origins) is is_astro, origins
+    assert bool(origins) is is_astro, origins
     if stack == "none":
         assert not run_web, run_web
     else:

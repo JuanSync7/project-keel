@@ -2,7 +2,7 @@
 title: Test helper — read each CI adapter's steps and judge it against config/project.json ci_pipeline
 kind: tests
 layer: n/a
-summary: config/project.json `ci_pipeline` states the CI pipeline once, as an ordered list of shell steps; each adapter file (`ci_pipeline.adapters`, github's .github/workflows/ci.yml and gitlab's .gitlab-ci.yml) runs them. adapter_steps reads the neutral steps an adapter file runs, stdlib line-scanning so a test that imports nothing optional can use it: in a GitHub workflow they are the `run` steps after the last `uses:` setup step, with their `env` map and whether `continue-on-error` lets the job carry on; in a GitLab file they are the `test` job's `script` lines, a leading upper-case NAME=value being the step's env and `allow_failure` making every step soft. judged names the adapter files that are keel's, and shipped adds, in the template, an adapter present only as its `.jinja` twin, so a test about what CI runs reads every adapter keel ships. gitlab_line is the one way a step is written as a GitLab script line. parity_faults names every way the adapters under a root differ from the config: no step configured, no adapter present, a chosen adapter missing, a missing marker line, and steps that differ in content or order. The GitLab judge guards whether keel's `test` job runs and exactly what it runs, never where it runs or what else the project runs. It compares with keel's file the `test` job, the top-level keys GitLab applies to every job (`after_script`, `before_script`, `cache`, `default`, `image`, `include`, `services`, `variables`, `workflow`), and any other top-level key the `test` job reads through a YAML anchor or merge, `extends` or `!reference`; every other top-level key, `stages` or a job or hidden job only the project's own jobs read, is the project's own and is not compared. In the `test` job, `interruptible`, `retry`, `stage`, `tags` and `timeout` may be set, `image` may take the long form `{name: ...}` naming the same image, and every other key, `rules`, `when`, `needs`, `allow_failure`, `variables` and `script` among them, is compared. A variable compares as GitLab reads it: a number is its string, so `GIT_DEPTH: 0` equals `"0"`. The file is read with pyyaml's safe loader, the reader copier uses, so a quoted (`"when"`) or explicit (`? when`) key reads as the key itself, a key one mapping sets twice is a fault naming both lines, since YAML would keep the last in silence, and a `!reference` reads as a value no setting of keel's equals; then a compared key that gitlab_document (the shipped file, built from config: `ci_pipeline.gitlab_image` filled from `toolchain`, the steps, and `GIT_DEPTH` "0") lacks, sets otherwise, or sets and the file lacks is a fault naming its key path, and the `script`, one string or a list GitLab flattens, must run exactly the steps, judged line by line: a NAME=value prefix ends at a space or a tab, so it reaches only the command on its own line, and a line holding only NAME=value words is a fault naming its step. A comment, a blank line, key order, quoting, and flow or block style are edits YAML does not read, so none is a fault. Without pyyaml a GitLab file is a fault, never a pass. adapter_steps keeps its stdlib scanner for the gitlab twin keel ships, because tests/integration/test_gate_scope.py and tests/integration/test_copier_generator_contract.py read it and must never skip; tests/integration/test_ci_pipeline_gate.py holds that twin, read by yaml, equal to gitlab_document. The GitHub judge reads YAML with `on` as a string and compares every mapping key, list item and scalar type with github_document: exactly `name`, `on` ([push, pull_request]), `permissions` (contents: read), `concurrency` (workflow/ref group, cancellation true) and `jobs`, exactly the `test` job and its `runs-on` (a member of configured `toolchain.runner_images`) and `steps`, the fixed checkout/toolchain/setup steps, and the configured run steps with their shipped name and env keys. Extra or missing keys, triggers, jobs, steps and env entries, changed values, duplicate keys and unreadable YAML are faults naming the file and key path; equivalent YAML has no fault. The comparison reuses the GitLab loader and recursive key-difference mechanism, and reads no template-only file. Which adapters are judged follows the `ci_pipeline` answer in .copier-answers.yml: every chosen one, and an unchosen one only when it carries keel's marker line, so a file the project wrote itself, which `copier update` also keeps, is not held to keel's steps; the answers are read by the same YAML loader, the one copier reads them with, so a quoted, spaced or explicit `ci_pipeline` key reads as itself; the template has no answers file and judges every adapter present, and an answers file YAML cannot read, one that records no valid answer (shown by its line as written), and one that sets a key twice (named by both lines) is a fault. An adapter file YAML cannot read, a control character included, is a fault naming the file, and a step shell words cannot split is a fault naming the step, so the judge fails closed and never raises on a file. workflow_faults reads every present workflow, refuses workflow-level writes and unpinned external step or reusable workflow references, a job with no stated permissions and pages: write without a deploy-pages step, and requires at least one workflow in the template. Platform actions may use major tags, local references are allowed, and external commits carry trailing version comments and docker images a digest. It reads files and writes nothing.
+summary: config/project.json `ci_pipeline` states the CI pipeline once, as an ordered list of shell steps; each adapter file (`ci_pipeline.adapters`, github's .github/workflows/ci.yml and gitlab's .gitlab-ci.yml) runs them. adapter_steps reads the neutral steps an adapter file runs, stdlib line-scanning so a test that imports nothing optional can use it: in a GitHub workflow they are the `run` steps after the last `uses:` setup step, with their `env` map and whether `continue-on-error` lets the job carry on; in a GitLab file they are the `test` job's `script` lines, a leading upper-case NAME=value being the step's env and `allow_failure` making every step soft. judged names the adapter files that are keel's, and shipped adds, in the template, an adapter present only as its `.jinja` twin, so a test about what CI runs reads every adapter keel ships. gitlab_line is the one way a step is written as a GitLab script line. parity_faults names every way the adapters under a root differ from the config: no step configured, no adapter present, a chosen adapter missing, a missing marker line, and steps that differ in content or order. The GitLab judge guards whether keel's `test` job runs and exactly what it runs, never where it runs or what else the project runs. It compares with keel's file the `test` job, the top-level keys GitLab applies to every job (`after_script`, `before_script`, `cache`, `default`, `image`, `include`, `services`, `variables`, `workflow`), and any other top-level key the `test` job reads through a YAML anchor or merge, `extends` or `!reference`; every other top-level key, `stages` or a job or hidden job only the project's own jobs read, is the project's own and is not compared. In the `test` job, `interruptible`, `retry`, `stage`, `tags` and `timeout` may be set, `image` may take the long form `{name: ...}` naming the same image, and every other key, `rules`, `when`, `needs`, `allow_failure`, `variables` and `script` among them, is compared. A variable compares as GitLab reads it: a number is its string, so `GIT_DEPTH: 0` equals `"0"`. The file is read with pyyaml's safe loader, the reader copier uses, so a quoted (`"when"`) or explicit (`? when`) key reads as the key itself, a key one mapping sets twice is a fault naming both lines, since YAML would keep the last in silence, and a `!reference` reads as a value no setting of keel's equals; then a compared key that gitlab_document (the shipped file, built from config: `ci_pipeline.gitlab_image` filled from `toolchain`, the steps, the timeout, and `GIT_DEPTH` "0") lacks, sets otherwise, or sets and the file lacks is a fault naming its key path, and the `script`, one string or a list GitLab flattens, must run exactly the steps, judged line by line: a NAME=value prefix ends at a space or a tab, so it reaches only the command on its own line, and a line holding only NAME=value words is a fault naming its step. A comment, a blank line, key order, quoting, and flow or block style are edits YAML does not read, so none is a fault. Without pyyaml a GitLab file is a fault, never a pass. adapter_steps keeps its stdlib scanner for the gitlab twin keel ships, because tests/integration/test_gate_scope.py and tests/integration/test_copier_generator_contract.py read it and must never skip; tests/integration/test_ci_pipeline_gate.py holds that twin, read by yaml, equal to gitlab_document. The GitHub judge reads YAML with `on` as a string and compares every mapping key, list item and scalar type with github_document: exactly `name`, `on` ([push, pull_request]), `permissions` (contents: read), `concurrency` (workflow/ref group, cancellation true) and `jobs`, exactly the `test` job and its `runs-on` (a member of configured `toolchain.runner_images`), `timeout-minutes` (any whole number above zero, POSITIVE_MINUTES) and `steps`, the fixed checkout/toolchain/setup steps, and the configured run steps with their shipped name and env keys. Extra or missing keys, triggers, jobs, steps and env entries, changed values, duplicate keys and unreadable YAML are faults naming the file and key path; equivalent YAML has no fault. The comparison reuses the GitLab loader and recursive key-difference mechanism, and reads no template-only file. Which adapters are judged follows the `ci_pipeline` answer in .copier-answers.yml: every chosen one, and an unchosen one only when it carries keel's marker line, so a file the project wrote itself, which `copier update` also keeps, is not held to keel's steps; the answers are read by the same YAML loader, the one copier reads them with, so a quoted, spaced or explicit `ci_pipeline` key reads as itself; the template has no answers file and judges every adapter present, and an answers file YAML cannot read, one that records no valid answer (shown by its line as written), and one that sets a key twice (named by both lines) is a fault. An adapter file YAML cannot read, a control character included, is a fault naming the file, and a step shell words cannot split is a fault naming the step, so the judge fails closed and never raises on a file. workflow_faults reads every present workflow, refuses workflow-level writes and unpinned external step or reusable workflow references, a job with no stated permissions and pages: write without a deploy-pages step, and requires at least one workflow in the template. Platform actions may use major tags, local references are allowed, and external commits carry trailing version comments and docker images a digest. It reads files and writes nothing.
 """
 
 import json
@@ -300,6 +300,8 @@ GITLAB_GLOBAL_KEYS = frozenset(
 GITLAB_PLACEMENT_KEYS = frozenset(
     {"interruptible", "retry", "stage", "tags", "timeout"}
 )
+# As long as ci.yml's `timeout-minutes`.
+GITLAB_TIMEOUT = "5h"
 
 
 class _Reference(tuple):
@@ -420,7 +422,8 @@ def _load(path, *, github=False):
 def gitlab_document(root: Path) -> dict[str, Any]:
     """The .gitlab-ci.yml keel ships under *root*, as YAML reads it: the
     `test` job's image is `ci_pipeline.gitlab_image` filled from `toolchain`,
-    its script the configured steps, and `GIT_DEPTH` is "0" for the same
+    its script the configured steps, its timeout GITLAB_TIMEOUT (which a
+    project may change or drop, GITLAB_PLACEMENT_KEYS), and `GIT_DEPTH` is "0" for the same
     reason ci.yml checks out with fetch-depth: 0."""
     toolchain_keys = tuple(
         k.path for k in config_loader.KEYS if k.path[0] == "toolchain"
@@ -434,14 +437,15 @@ def gitlab_document(root: Path) -> dict[str, Any]:
             "image": _fill_template(
                 "ci_pipeline.gitlab_image", block["gitlab_image"], toolchain
             ),
+            "timeout": GITLAB_TIMEOUT,
             "script": [gitlab_line(step) for step in block["steps"]],
         },
     }
 
 
 def github_document(root):
-    """The expected GitHub document, with a set of allowed runs-on strings
-    and the configured pipeline steps with their exact env maps."""
+    """The expected GitHub document, with a set of allowed runs-on strings,
+    POSITIVE_MINUTES for the job's timeout and the configured pipeline steps with their exact env maps."""
     got = _config(root, (("ci_pipeline",), ("toolchain", "runner_images")))
     steps = list(GITHUB_CONSTANTS["setup_steps"])
     for configured in got[("ci_pipeline",)]["steps"]:
@@ -460,7 +464,13 @@ def github_document(root):
             "group": "${{ github.workflow }}-${{ github.ref }}",
             "cancel-in-progress": True,
         },
-        "jobs": {"test": {"runs-on": images, "steps": steps}},
+        "jobs": {
+            "test": {
+                "runs-on": images,
+                "timeout-minutes": POSITIVE_MINUTES,
+                "steps": steps,
+            }
+        },
     }
 
 
@@ -593,12 +603,33 @@ def _workflow_uses(
 _ABSENT = object()
 
 
+class _PositiveMinutes:
+    """The value of a job's `timeout-minutes`: any whole number above zero.
+    How long a suite may take depends on the project, so the judge holds that
+    the job is bounded and not which number bounds it."""
+
+    def admits(self, value):
+        # A bool is an int to isinstance, and `true` minutes is a typo.
+        return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+    def __repr__(self):
+        return "a whole number of minutes above zero"
+
+
+POSITIVE_MINUTES = _PositiveMinutes()
+
+
 def _differences(got, want, path=()):
     """(key path, got, want) for each key *got* sets that *want* lacks or sets
     otherwise, then each key *want* sets that *got* lacks, descending only
     where both are mappings or lists, so a key or step keel does not ship
     is named whole; scalar types must agree too. A frozenset expectation
-    accepts only a string member (the configured runner images)."""
+    accepts only a string member (the configured runner images), and
+    POSITIVE_MINUTES any value it admits."""
+    if want is POSITIVE_MINUTES:
+        if not want.admits(got):
+            yield ".".join(path), got, want
+        return
     if isinstance(want, frozenset):
         if not isinstance(got, str) or got not in want:
             yield ".".join(path), got, want
@@ -777,7 +808,11 @@ def _gitlab_faults(root, path, want):
         job = dict(job)
         script = job.pop("script")
         doc = dict(doc, test=job)
-    shipped_doc["test"] = {k: v for k, v in shipped_job.items() if k != "script"}
+    shipped_doc["test"] = {
+        k: v
+        for k, v in shipped_job.items()
+        if k != "script" and k not in GITLAB_PLACEMENT_KEYS
+    }
     faults = []
     for key, got, keel in _differences(doc, shipped_doc):
         if got is _ABSENT:

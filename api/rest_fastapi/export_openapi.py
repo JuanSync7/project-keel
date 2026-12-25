@@ -2,7 +2,7 @@
 title: Export OpenAPI schema
 kind: script
 layer: backend
-summary: Emit api/rest_fastapi/openapi.json from the live FastAPI app through atomic_write; failed publication preserves the earlier contract and identical output leaves the file untouched.
+summary: Emit api/rest_fastapi/openapi.json from the live FastAPI app through atomic_write; failed publication preserves the earlier contract and identical output leaves the file untouched. The app reads config/project.json when it is imported, so a value the loader refuses there is CONFIG naming the file, never a broken app.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-openapi
@@ -23,6 +23,7 @@ _OUT = os.path.join(_HERE, "openapi.json")
 _CODE_ROOT = os.path.dirname(os.path.dirname(_HERE))
 _imports = runpy.run_path(os.path.join(_CODE_ROOT, "scripts", "import_paths.py"))
 with _imports["project_imports"](_CODE_ROOT):
+    import config_loader
     import optional_import
     from atomic_write import write_if_changed
     from exit_codes import ExitCode, finish, report
@@ -72,6 +73,13 @@ def main(argv=None) -> int:
 
     try:
         text = json.dumps(_spec(), indent=2, sort_keys=True) + "\n"
+    except config_loader.ConfigError as exc:
+        return report(
+            ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+            "OpenAPI cannot be generated: a setting the app reads is refused",
+            "; ".join(exc.lines),
+            "correct config/project.json; do not edit openapi.json",
+        )
     except Exception as exc:  # noqa: BLE001 — judged below, never swallowed
         gap = optional_import.environment_gap(exc, _OPTIONAL_MODULES, _ROOT)
         if gap is None:

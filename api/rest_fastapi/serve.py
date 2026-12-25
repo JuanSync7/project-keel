@@ -2,7 +2,7 @@
 title: Serve the REST API
 kind: script
 layer: backend
-summary: The REST transport's entry, run by `make run-api`. It caps its address space at config/project.json `transports.serve.memory_cap_mb` (scripts/resource_limits.py cap_memory) and serves the app under uvicorn, which drains the connections in flight for `transports.serve.shutdown_grace_seconds` on the first SIGTERM or SIGINT; scripts/resource_limits.py shutdown_owner, installed around it, takes the signal uvicorn raises again once it has stopped, so a stop exits 0 with `REST server: stopping on <signal>` on stderr rather than dying by the signal. Under --reload uvicorn's reload supervisor owns the signals instead and the owner line is not written. A manifest hunk is USAGE (2); other loader refusals and IdentityUnreadable are CONFIG (14), checked before the server or reload supervisor starts.
+summary: The REST transport's entry, run by `make run-api`. It caps its address space at config/project.json `transports.serve.memory_cap_mb` (scripts/resource_limits.py cap_memory) and serves the app under uvicorn, which drains the connections in flight for `transports.serve.shutdown_grace_seconds` on the first SIGTERM or SIGINT; scripts/resource_limits.py shutdown_owner, installed around it, takes the signal uvicorn raises again once it has stopped, so a stop exits 0 with `REST server: stopping on <signal>` on stderr rather than dying by the signal. Under --reload uvicorn's reload supervisor owns the signals instead and the owner line is not written. A manifest hunk is USAGE (2); other loader refusals, a refused `transports.rest.cors_origins` included, and IdentityUnreadable are CONFIG (14), checked before the server or reload supervisor starts.
 """
 
 import argparse
@@ -56,6 +56,15 @@ def main(argv=None):
             "the REST server's identity is refused",
             str(exc),
             "repair config/project.json, then run again",
+        )
+    try:
+        config_loader.cors_origins(_ROOT)
+    except config_loader.ConfigError as exc:
+        return report(
+            ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+            "the REST server's cross-origin list is refused",
+            "; ".join(exc.lines),
+            "list origins in config/project.json transports.rest.cors_origins",
         )
     try:
         import uvicorn

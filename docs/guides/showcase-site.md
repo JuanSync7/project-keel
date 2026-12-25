@@ -128,7 +128,9 @@ for all its nodes. The router reloads when the SHA-256 of
 `config/project.json`, `config/practices.json` or `wiki/corpus.json` changes
 or one stops reading, so a config narrowed with its modification time set back
 is served narrowed. An unreadable `config/project.json` is refused with 500
-by the served-levels loader; an unreadable practices registry renders as empty.
+by the served-levels loader. A missing `config/practices.json` or
+`wiki/corpus.json` renders as empty; one that is there and cannot be read as a
+JSON object is refused with 500, and each job exits 14, naming the file.
 The router reads the key on
 each reload, and the export and llms jobs on each run, so a project that serves
 only `public` changes the key, not code. A level outside the vocabulary is a
@@ -181,7 +183,11 @@ surprises). The knobs, all via the environment:
 - `ASTRO_ALLOWED_HOSTS` — comma-separated hostnames allowed to reach the dev
   server (or `true` for any); needed to open it by FQDN rather than localhost.
 - `PUBLIC_API_BASE` — set this only to point the browser *directly* at a
-  cross-origin API (bypassing the proxy); leave unset for same-origin.
+  cross-origin API (bypassing the proxy); leave unset for same-origin. The API
+  must list the page's origin in config/project.json
+  `transports.rest.cors_origins`. The `astro` stack ships its dev server's two
+  there, `http://localhost:4321` and `http://127.0.0.1:4321`; add yours when
+  the page is served from another host or port.
 
 ## Deploy it statically (GitHub Pages)
 

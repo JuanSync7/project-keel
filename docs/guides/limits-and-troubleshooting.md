@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -707,7 +707,7 @@ and holds their conflict and duplicate-key paths to this contract.
 
 | Script | Exit |
 |--------|------|
-| `api/rest_fastapi/export_openapi.py` | 0, 1, 13, 14 |
+| `api/rest_fastapi/export_openapi.py` | 0, 1, 2, 13, 14 |
 | `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2, 13, 14 |
 | `scripts/assemble_fragments.py` | 0, 1, 2, 14 |
 | `scripts/cdmon_sync.py` | 0, 2, 11, 14, passes through |
@@ -889,7 +889,7 @@ may add its own. The test does not compare the When column with the code.
 | Script | When |
 |--------|------|
 | `api/grpc/server.py` | 0: the server stops normally. 2: config/project.json holds a merge-conflict hunk. 14: a server setting is refused before it listens |
-| `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable |
+| `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable. 14: config/project.json holds a value the app refuses |
 | `api/rest_fastapi/serve.py` | 0: uvicorn returns after serving. 1: uvicorn is installed but its import fails. 2: the server limits hold a merge-conflict hunk. 11: uvicorn is absent. 14: the limits or project identity are refused before serving |
 | `demo/aad_reference_agent/app.py` | 0: uvicorn returns after serving the reference agent. Argument refusals are argparse's exit 2; this example defines no other exit-helper verdict |
 | `demo/run_demo.py` | 0: the public API example returns and is printed. This example defines no refusal or wrapped-tool status |
@@ -1257,7 +1257,7 @@ clone and by CI. Work in this order.
    else; the steps below stop it spreading, not the exposure that happened.
 2. **Remove it from the tree.** Delete the value and set the new one where the
    keyed gate expects it: the environment, or a git-ignored file such as
-   `.env`. Leave an empty placeholder (`ANTHROPIC_API_KEY=`) in
+   `.env`, which you load yourself. Leave an empty placeholder (`ANTHROPIC_API_KEY=`) in
    `.env.example`; the empty value is the only one the keyed gate accepts.
 3. **Purge history when it was pushed.** Rewrite every branch and tag that
    holds the commit with a history-rewriting tool, force-push, and ask each
@@ -1429,6 +1429,7 @@ for the evidence about the browser runner's settings.
 | `make eval-live` refuses naming `models.credential_env` | `evals.live.model_options.api_key_env` names a variable the adapter is not declared to use, and the adapter would send that variable's value to `base_url` | name a variable listed in config/project.json `models.credential_env.openai-compatible` (`OPENAI_API_KEY`), or add the name there |
 | `make eval-live` refuses, or `get_model("openai-compatible", ...)` raises `ValueError`, naming `models.allowed_hosts.openai-compatible` | the host and port of `base_url` match no entry in that list, which ships empty; the adapter sends its credential there, so it refuses before any request and before the credential is read | add the entry the message names (`host`, or `host:port` for a port other than the scheme's default) to config/project.json `models.allowed_hosts.openai-compatible`, as `models/README.md` describes |
 | `make eval-live` refuses, or `get_model("openai-compatible", ...)` raises `ValueError`, saying `base_url` uses `http` to a host that is not a loopback address | the adapter would send its credential in clear text over a network; http is admitted only to a loopback address literal, 127.0.0.0/8 or `[::1]`, and a name such as `localhost` is refused because it resolves through DNS or a hosts file | use https, or for a server on this machine write its address, `http://127.0.0.1:<port>` or `http://[::1]:<port>`, and list that `host:port` in `models.allowed_hosts.openai-compatible` |
+| an agent or `make eval-live` stops with exit 14 naming `models.options` | an entry names an adapter `models/registry.py` does not register, or an option that adapter does not take; only `base_url` and `model` may be set, and `claude-code-headless` takes `model` only | correct the entry the message names in config/project.json `models.options`, as `models/README.md` shows |
 | a live case fails with `answered with a redirect (HTTP 301)` (or another 3xx) | the endpoint at `base_url` redirects, and following it would send the Authorization header to a host the list never named | point `base_url` at the URL the endpoint serves from, and list that host if it differs |
 | `make eval-live` refuses naming `evals.live.model` or `evals.live.max_calls` | the shipped model is `null` and the shipped cap is `0`, so no live run is approved | set both, and `evals.live.model_options`, as `evals/README_run.md` says; the cap must be at least the number of cases |
 | `make doc-review-apply`, or an agent CLI with `--execute`, refuses with exit 2 saying `over the approved cap` | config/project.json `agents.max_model_calls` is below the run's bound (`--max-chunks`, `--max-nodes`, or one call for triage); it ships as `0`, which approves no run | set `agents.max_model_calls` to the bound or more, or lower the flag the message names; a model call costs money, so the cap is an owner's decision |

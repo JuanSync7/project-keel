@@ -852,7 +852,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     `make_targets.gate_timeout_seconds` and `gate_stop_grace_seconds`, the
     `shell` block scripts/shell_gate.py reads, the limits the config
     loader declares for a model call (`models.max_reply_bytes`,
-    `models.timeout_seconds`), a runtime (`runtimes.max_steps`) and a server
+    `models.options`, `models.timeout_seconds`), a runtime (`runtimes.max_steps`) and a server
     (`transports.grpc`, `transports.mcp`, `transports.serve`), the `accountability` block
     whose default owner check_F reads, the `corpus` block whose
     served levels every corpus reader acts on, and the `test_quality` block
@@ -864,7 +864,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     config loader stays silent.
     The `agent_surface`, `defence_record`, `document_kinds`,
     `pattern_allowlist` and `status_transitions` blocks the document, agent and
-    pattern gates read, and the `transports.rest` port, arrive as well.
+    pattern gates read, and the `transports.rest` port and origins, arrive as well.
     `make_targets.pattern_rule_exempt` arrives as an empty mapping because
     the old manifest predates the pattern-rule declaration.
     `structure.project_checks` does not: the template never ships it, because a
@@ -950,6 +950,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "models.allowed_hosts",
         "models.credential_env.openai-compatible",
         "models.max_reply_bytes",
+        "models.options",
         "models.timeout_seconds",
         "module_header",
         "packaged_child_env",
@@ -1105,7 +1106,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     trace command reads, and the `e2e.apps` key of the `e2e` block, `{}` for
     no declared app, arrive too. The `agent_surface`, `defence_record`, `document_kinds`,
     `pattern_allowlist` and `status_transitions` blocks the document, agent and
-    pattern gates read, and the `transports.rest` port, arrive as well,
+    pattern gates read, and the `transports.rest` port and origins, arrive as well,
     with `adr.template_contract_from` and `evals.spend_basis` inside blocks the old
     project has. The audit reports exactly those keys and the
     newer `make_targets.pattern_rule_exempt` declaration as arrivals and the
@@ -1183,6 +1184,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "make_targets.pattern_rule_exempt",
         "models.allowed_hosts",
         "models.max_reply_bytes",
+        "models.options",
         "models.timeout_seconds",
         "module_header",
         "packaged_child_env",
