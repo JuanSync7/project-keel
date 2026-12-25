@@ -10,7 +10,7 @@ tags: [copier, generate, update, migrations, adoption, guide]
 summary: How a project is generated from keel, what arrives and what never does, what `make new` refuses, how to adopt keel into an existing repository, and how `copier update` pulls template changes — with one checklist row per task and migration an update runs, how to finish an update a migration stopped, and how keel's release canary proves a fresh project and an updated one pass their own `make verify`.
 id: docs-guides-generate-and-upgrade
 created: 2026-10-09
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -204,6 +204,8 @@ exactly the files this judgment says arrive.
 | `tests/unit/scripts/test_template_snapshot.py` | never | its test |
 | `tests/integration/test_canary_wiring.py` | never | a test of the template itself |
 | `.github/workflows/canary.yml` | never | runs `make canary`, which a project answers with a stub |
+| `.github/workflows/runtimes.yml` | never | keel's own check of the optional engine it ships |
+| `tests/integration/test_runtimes_workflow.py` | never | a test of that workflow |
 | `src/frontend/react-vite` | only when `frontend_stack` is `react-vite` | the stack you did not choose |
 | `src/frontend/astro` | only when `frontend_stack` is `astro` | the stack you did not choose |
 | `src/frontend` | not when `frontend_stack` is `none` | no frontend |

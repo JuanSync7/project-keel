@@ -13,11 +13,13 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
+import optional_deps  # noqa: E402
+
 pytestmark = pytest.mark.integration
 
 # The LangGraph engine is an optional extra; without it there is nothing to
 # compare against, so skip (the inprocess path is covered by the agents' own use).
-pytest.importorskip("langgraph")
+optional_deps.importorskip("langgraph", extra="langgraph")
 
 from agents.index_enforcer import enforce  # noqa: E402
 from agents.wiki_navigator import answer  # noqa: E402

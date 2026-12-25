@@ -1,0 +1,4 @@
+- **One contract suite judges every runtime engine**
+  (`tests/unit/runtimes/test_runtime_equivalence.py`). Each case states the
+  result it expects and runs on each engine, so the in-process engine is judged
+  with nothing installed, where the whole module skipped without LangGraph.

@@ -47,7 +47,7 @@ jobs:
       # `dev` names the `transport` extra, so the same line installs FastAPI,
       # uvicorn and pydantic for the REST and AAD tests; the dependency-free base
       # install stays as it is. (The langgraph engine stays optional — its
-      # conformance test importorskips.)
+      # cases of the runtime contract suite skip here.)
       # config/project.json install_sources.python_index, when set, is pip's
       # --index-url; null passes nothing, so the runner's own pip config holds.
       - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}

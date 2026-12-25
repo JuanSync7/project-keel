@@ -1,0 +1,56 @@
+name: runtimes
+# The runtime tests with the optional LangGraph engine installed, on
+# the oldest release the `langgraph` extra allows and on the newest one. ci.yml
+# keeps the base install, without LangGraph, so its run of the same tests judges
+# the in-process engine only. Beside ci.yml, not in its pipeline: it adds under
+# a minute of runner time and nothing to the gate's own. Keel-only (copier.yml
+# `_exclude`): docs/guides/agent-runtimes.md says how a project that selects
+# the engine runs them.
+# tests/integration/test_runtimes_workflow.py holds this file to pyproject.toml.
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+# A newer run makes this workflow's run on the same ref stale.
+# Keep different refs independent so one branch cannot cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  langgraph:
+    runs-on: ubuntu-24.04
+    env:
+      # A missing engine fails the run here instead of skipping its cases
+      # (tests/optional_deps.py).
+      KEEL_REQUIRED_EXTRAS: "langgraph"
+    steps:
+      - uses: actions/checkout@v7
+      # The versions come from config/project.json `toolchain`, one home each,
+      # printed by the checker into this step's outputs; the runner's own python3
+      # runs it, because it is stdlib-only and 3.6-safe.
+      - id: toolchain
+        run: python3 scripts/check_toolchain.py versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "${{ steps.toolchain.outputs.python }}"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # config/project.json install_sources.python_index, when set, is pip's
+      # --index-url; null passes nothing, so the runner's own pip config holds.
+      - name: install the oldest LangGraph the extra allows
+        run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[langgraph]" "langgraph==0.2.54" pytest ${index:+--index-url "$index"}
+      - run: python -m pytest -p no:cacheprovider tests/unit/runtimes
+      - name: install the newest LangGraph
+        run: index=$(python scripts/install_sources.py python_index) && pip install --upgrade langgraph ${index:+--index-url "$index"}
+      - run: python -m pytest -p no:cacheprovider tests/unit/runtimes
+      # The agents' own cases on the engine: the same result as in process, and
+      # a crashed run resumed. Once, on the newest release: they read the tree.
+      - run: >-
+          python -m pytest -p no:cacheprovider -k "langgraph or engines"
+          tests/integration/test_agent_runtime_equivalence.py
+          tests/integration/test_index_enforcer_durability.py
+          tests/integration/test_runtime_durability.py
+          tests/integration/test_doc_reviewer.py
+          tests/integration/test_practice_refactor.py

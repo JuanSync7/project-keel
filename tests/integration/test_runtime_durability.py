@@ -38,6 +38,8 @@ from scripts.child_env import build_child_env  # noqa: E402
 
 import process_state  # noqa: E402
 
+import optional_deps  # noqa: E402
+
 pytestmark = pytest.mark.integration
 
 _REQUEST = {"root": ".", "plan": "d"}  # the request a resume must repeat
@@ -49,7 +51,7 @@ def test_unsaved_write_marker_blocks_load_or_start_replay(
     tmp_path: Path, engine: str, *, paused: bool
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
     calls: list[str] = []
     routes: list[str] = []
@@ -112,7 +114,7 @@ def test_unsaved_read_only_result_keeps_previous_file_snapshot(
     tmp_path: Path, engine: str
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
     calls: list[str] = []
 
@@ -150,7 +152,7 @@ def test_file_resume_keeps_approval_then_saves_write_on_routing_failure(
     tmp_path: Path, engine: str
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
     calls: list[str] = []
     routes: list[bool] = []

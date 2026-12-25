@@ -35,13 +35,15 @@ from runtimes import (
     interrupt,
 )
 
+import optional_deps
+
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(params=["inprocess", "langgraph"])
 def engine(request: pytest.FixtureRequest) -> Runtime:
     if request.param == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     return get_runtime(str(request.param))
 
 

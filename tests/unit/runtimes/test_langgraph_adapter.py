@@ -30,6 +30,8 @@ from runtimes import (  # noqa: E402
 )
 from runtimes.langgraph_adapter import _concat  # noqa: E402
 
+import optional_deps  # noqa: E402
+
 pytestmark = pytest.mark.unit
 
 # No `importorskip("langgraph")` on purpose: the adapter imports LangGraph
@@ -45,7 +47,7 @@ _PAYLOAD = {"q": "approve?", "gaps": ["g1"]}
 def test_recursion_limit_leaves_the_plan_cap_in_control(
     monkeypatch: pytest.MonkeyPatch, *, fan_out: bool, cap: int, over: bool
 ) -> None:
-    pytest.importorskip("langgraph")
+    optional_deps.importorskip("langgraph", extra="langgraph")
     graph_api = importlib.import_module("langgraph.graph")
     compile_graph = graph_api.StateGraph.compile
     limits: list[int] = []
@@ -100,7 +102,7 @@ def test_the_recursion_limit_grows_with_a_large_plan_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A fan-out visit costs three library steps, so the limit covers all three."""
-    pytest.importorskip("langgraph")
+    optional_deps.importorskip("langgraph", extra="langgraph")
     graph_api = importlib.import_module("langgraph.graph")
     limits: list[int] = []
 
@@ -120,7 +122,7 @@ def test_the_recursion_limit_grows_with_a_large_plan_cap(
 
 def test_a_small_plan_cap_does_not_limit_a_graph_a_step_runs() -> None:
     """A step may drive its own graph; the plan cap counts plan steps only."""
-    pytest.importorskip("langgraph")
+    optional_deps.importorskip("langgraph", extra="langgraph")
     graph_api = importlib.import_module("langgraph.graph")
     visits = 40
 

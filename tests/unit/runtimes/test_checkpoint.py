@@ -25,6 +25,8 @@ from runtimes import (
     interrupt,
 )
 
+import optional_deps
+
 pytestmark = pytest.mark.unit
 
 
@@ -34,7 +36,7 @@ def test_fresh_run_overwrites_corrupt_leftover_before_pause(
     tmp_path: Path, engine: str, *, fan_out: bool
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     cp = cast(Checkpointer, FileCheckpointer(str(tmp_path)))
     Path(cp.where("run")).write_text("{", encoding="utf-8")
     calls: list[str] = []
@@ -78,7 +80,7 @@ def test_context_load_failure_keeps_original_error_and_attempts_marker(
     engine: str, *, routing: bool, marker_fails: bool
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     store = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
     save_error = OSError("save failed")
     load_error = OSError("context load failed")
@@ -171,7 +173,7 @@ def test_unsaveable_result_keeps_previous_context_and_refuses_replay(
     routing: bool,
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     store = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
     calls: list[int] = []
     broken = True
@@ -282,7 +284,7 @@ def test_unsaveable_initial_context_falls_back_to_empty_marker(
     engine: str,
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     cp = FileCheckpointer(str(tmp_path))
     plan = Plan(
         "bad-initial",
