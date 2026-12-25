@@ -7,7 +7,7 @@ layer: n/a
 status: template
 owner: TBD
 tags: [keel, plans, records]
-summary: Maintainer plans and run records in the cabinet Copier excludes from generated projects.
+summary: Maintainer plans and run records, which Copier leaves out of generated projects, and the changelog, the one file here a generated project receives.
 id: docs-internals-readme
 created: 2026-11-07
 updated: 2026-12-25

@@ -1618,7 +1618,7 @@ def _judged_after_update(
                 _config_changes(rel, bases.get(rel) or {}, ours, predicted)
             )
         groups["retired"].extend(
-            _retired(dest, base_sha, tree, pred.root, pred.carried)
+            _retired(dest, base_sha, tree, pred.root, pred.carried, answers)
         )
         if pred.refused is None:
             return []
@@ -1657,11 +1657,19 @@ def _dest_bytes(dest, rel):
         return fh.read()
 
 
-def _retired(dest, base_sha, tree, after_root, moved=()):
+def _twin_render(base_sha, rel, answers):
+    """The bytes the template at *base_sha* rendered at *rel* from its twin, by
+    the guard's own reading (scripts/jobs/keep_edited_retired.py), or None."""
+    twin = _blob(base_sha, rel + check_structure._TWIN_SUFFIX)
+    return keep_edited_retired.twin_render(TEMPLATE, base_sha, twin, answers)
+
+
+def _retired(dest, base_sha, tree, after_root, moved=(), answers=None):
     """A finding per DEST file the predicted update takes away that the
     project edited: an `info` for one it carried to a new name (*moved*), and
     any other judged by the guard migration's own rule
-    (keep_edited_retired.is_edited) against the template's blob at `_commit`.
+    (keep_edited_retired.is_edited) against the template's blob at `_commit`,
+    or its twin rendered with *answers*; one that will not render is a warning.
     The prediction runs the same update, guard included, so a file still
     deleted after it is one the real update deletes: a later `rm` migration
     removed it, or copier ran no migration."""
@@ -1673,7 +1681,12 @@ def _retired(dest, base_sha, tree, after_root, moved=()):
         ours = _dest_bytes(dest, rel)
         if ours is None:
             continue
-        if tree.get(rel + check_structure._TWIN_SUFFIX) == "blob":
+        twinned = tree.get(rel + check_structure._TWIN_SUFFIX) == "blob"
+        if twinned:
+            base = _twin_render(base_sha, rel, answers)
+        else:
+            base = _blob(base_sha, rel) if tree.get(rel) == "blob" else None
+        if twinned and base is None:
             found.append(
                 {
                     "tier": "warning",
@@ -1683,9 +1696,7 @@ def _retired(dest, base_sha, tree, after_root, moved=()):
                     % (rel, rel, check_structure._TWIN_SUFFIX),
                 }
             )
-        elif tree.get(rel) == "blob" and keep_edited_retired.is_edited(
-            ours, _blob(base_sha, rel)
-        ):
+        elif base is not None and keep_edited_retired.is_edited(ours, base):
             found.append(
                 {
                     "tier": "error",

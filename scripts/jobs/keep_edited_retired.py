@@ -1018,6 +1018,12 @@ def _render(data, answers):
         return None
 
 
+def twin_render(src, rev, data, answers):
+    """*data*, a `.jinja` blob of the template at *rev* of *src*, rendered with
+    the recorded *answers* and the ones the template computes, or None."""
+    return _render(data, _computed(src, rev, answers))
+
+
 def _keel_render(src, template, rel, answers):
     """(the bytes keel rendered at *rel* at the base, why not): the template's
     blob, or its `.jinja` twin rendered with the project's answers; None with
