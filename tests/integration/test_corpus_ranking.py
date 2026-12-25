@@ -43,10 +43,9 @@ def _miss(question, *files, why):
 _QUESTIONS = [
     # Written to choose the ranking by.
     ("where is a child process environment allowlisted", ("scripts/child_env.py",)),
-    _miss(
+    (
         "which module reads the settings in config/project.json",
-        "scripts/config_loader.py",
-        why="the word `settings` is not in its title or summary",
+        ("scripts/config_loader.py",),
     ),
     (
         "how do I update a generated project to a newer template",
@@ -73,7 +72,8 @@ _QUESTIONS = [
     _miss(
         "how is a file written atomically",
         "scripts/atomic_write.py",
-        why="it shares only `file`; `atomically` and `atomic` stem apart",
+        why="`written` and `writes` stem apart, so it only ties with modules "
+        "that share `file` and `written`",
     ),
     (
         "how are the frontend's npm dependencies audited",
@@ -84,28 +84,20 @@ _QUESTIONS = [
         ("models/openai_compatible.py",),
     ),
     # Held back while the ranking was chosen.
-    _miss(
+    (
         "how does a requirement trace to its tests",
-        "scripts/traceability.py",
-        "scripts/trace_requirements.py",
-        "docs/specs/README.md",
-        why="fifth once summaries are short: `tests` lets the tests of it in",
+        (
+            "scripts/traceability.py",
+            "scripts/trace_requirements.py",
+            "docs/specs/README.md",
+        ),
     ),
     ("how is a long script launched on a compute farm", ("scripts/launch.py",)),
-    _miss(
-        "how is the secret scanner installed",
-        "scripts/install_scanner.py",
-        why="fifth while its summary is long",
-    ),
-    _miss(
-        "how do I set up a new machine",
-        "scripts/setup_machine.py",
-        why="it says `setup` and `setup_machine`, each one word",
-    ),
-    _miss(
+    ("how is the secret scanner installed", ("scripts/install_scanner.py",)),
+    ("how do I set up a new machine", ("scripts/setup_machine.py",)),
+    (
         "what happens to an edited file the template retired",
-        "scripts/jobs/keep_edited_retired.py",
-        why="fourth while its summary is long",
+        ("scripts/jobs/keep_edited_retired.py",),
     ),
     ("which style should a shell script follow", (_GUIDES + "shell-style.md",)),
     (
@@ -120,10 +112,9 @@ _QUESTIONS = [
         "how do I declare the control flow of an agent",
         (_GUIDES + "agent-runtimes.md",),
     ),
-    _miss(
+    (
         "which script judges a repository not made from keel",
-        "scripts/standard_checks.py",
-        why="fourth while its summary is long",
+        ("scripts/standard_checks.py",),
     ),
 ]
 

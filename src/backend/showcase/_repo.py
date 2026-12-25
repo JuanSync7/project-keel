@@ -2,7 +2,11 @@
 title: Showcase repository facade
 layer: backend
 public_api: yes
-summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond 100 containers and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value, as does a corpus with nodes and no usable `leave_out` record of the trees its build left out, which the live walk needs to rank a node by the build's chain; a node file is read once and its body is those bytes. An unlistable visibility-chain directory raises ConfigUnreadable at load, naming the directory before exports write; an already-loaded model caches a refused walk for its lifetime and serves no file; a present unreadable or malformed JSON object, or a field refused by corpus_level.shape_fault, raises ConfigUnreadable before exports write.
+summary: Loads this repository's facts and corpus into the Showcase object the API serves. Data it cannot use raises ConfigUnreadable naming the file and the repair, before any export is written.
+
+A file's body is served from the bytes that were judged, read once. A folder on the
+visibility chain that cannot be listed stops the load; in an already loaded model it
+is remembered, and no file is served.
 """
 
 from __future__ import annotations

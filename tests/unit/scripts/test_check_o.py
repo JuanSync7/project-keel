@@ -341,3 +341,54 @@ def test_check_o_holds_a_shell_symlink_at_its_target_only(gate):
     (gate / "src" / "dangling.sh").symlink_to("absent.sh")
     cs.check_O()
     assert cs.errors == []
+
+
+# --- the summary length limit --------------------------------------------------
+
+
+def _with_summary(length):
+    """A compliant module whose summary holds *length* characters."""
+    return '"""\ntitle: A thing\nsummary: %s\n"""\nX = 1\n' % ("s" * length)
+
+
+def test_a_summary_at_the_limit_passes():
+    files = {"src/a.py": _with_summary(cs.SUMMARY_MAX)}
+    assert cs._long_summary_findings(files, _POLICY) == []
+
+
+def test_a_summary_over_the_limit_names_the_file_and_both_numbers():
+    files = {"src/a.py": _with_summary(cs.SUMMARY_MAX + 1), "src/b.py": _OK}
+    found = cs._long_summary_findings(files, _POLICY)
+    assert len(found) == 1, found
+    assert found[0].startswith("src/a.py: ")
+    assert "301" in found[0] and "300" in found[0], found
+
+
+def test_the_limit_leaves_a_module_with_no_header_to_the_header_rule():
+    files = {"src/a.py": "X = 1\n", "src/b.py": "def broken(:\n"}
+    assert cs._long_summary_findings(files, _POLICY) == []
+
+
+def test_a_long_summary_is_an_error_in_the_template(gate):
+    (gate / "copier.yml").write_text("", encoding="utf-8")
+    (gate / "src" / "long.py").write_text(_with_summary(301), encoding="utf-8")
+    cs.check_O()
+    assert [e.split(":", 1)[0] for e in cs.errors] == ["src/long.py"], cs.errors
+    assert cs.warnings == []
+
+
+def test_a_long_summary_only_warns_in_a_generated_project(gate):
+    """A project's code is its own, so an update never fails it for this."""
+    (gate / "src" / "long.py").write_text(_with_summary(301), encoding="utf-8")
+    cs.check_O()
+    assert cs.errors == []
+    assert [w.split(":", 1)[0] for w in cs.warnings] == ["src/long.py"], cs.warnings
+
+
+def test_the_limit_holds_the_modules_under_tests_too(gate, monkeypatch):
+    monkeypatch.setattr(cs, "CODE_ROOTS", ["src", "tests"])
+    (gate / "copier.yml").write_text("", encoding="utf-8")
+    (gate / "tests").mkdir()
+    (gate / "tests" / "long.py").write_text(_with_summary(301), encoding="utf-8")
+    cs.check_O()
+    assert [e.split(":", 1)[0] for e in cs.errors] == ["tests/long.py"], cs.errors

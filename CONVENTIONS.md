@@ -285,7 +285,9 @@ __all__ = ["do_thing", "Thing"]
 `title:` and `summary:` are **required and gated** (`check_O`, ADR-K-0008): they
 are what the corpus — and therefore every agent — reads. A module without them
 either vanishes from the index or is filed under its filename with an
-accidental first line as its summary, labeled as if someone wrote it.
+accidental first line as its summary, labeled as if someone wrote it. A module's
+`summary:` is at most 300 characters: an error in the template, a warning in a
+generated project.
 
 The keys a header may carry (`title`, `summary`, `layer`, `public_api`, `owner`,
 `visibility`, `effect`, `rerun`, `rerun_proof`) and the `effect` and `rerun` words

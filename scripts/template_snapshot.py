@@ -2,16 +2,26 @@
 title: template_snapshot — the template's working tree, committed in a scratch clone
 kind: script
 layer: n/a
-summary: The one way a keel doer renders from the checkout as it stands, uncommitted edits and untracked files included, without copier's own handling of a dirty local template, which runs a plain `git status` in the checkout and rewrites its index. `snapshot_working_tree(template, scratch, extra)` clones *template* into `<scratch>/template` (`git clone --no-hardlinks`), copies each modified and untracked path over the clone, and commits them there with `git add -A` and one commit; it returns the clone's path and a not-checked list naming what it left out: an untracked symlink (a local convenience, such as the link keel's own root carries to a sibling tree) and nothing else. A path under *skip*, root-relative, is never copied: the canary passes its scratch root, which a snapshot that copied it would copy into itself. The template is only read: the clone, scripts/jobs/review_docs.py `modified_paths` (`git --no-optional-locks status`) and `ls-files`. `scratch_env(scratch, today)` is what every child of such a run gets on top of the allowlist: a git config of its own (no user or system config, no hooks, no excludes file, no fsmonitor, no background gc), commit dates and SOURCE_DATE_EPOCH pinned to *today* at midnight UTC, so two snapshots of one tree on one day commit the same sha, and copier's settings, cache and temporary files inside *scratch*. Every child runs with `child_env.build_child_env(extra=...)`. A child that fails raises SnapshotError naming the step and the tail of its output; nothing here ends the process. Imported by scripts/audit_project.py and scripts/canary.py; keel-only, excluded from generated projects with both.
+summary: Copies the template checkout as it stands, uncommitted edits included, into a scratch clone and commits it there, so `make canary` and `make audit-project` can generate from it without touching the checkout.
+effect: writes
+rerun: fixed-point
+rerun_proof: test:tests/unit/scripts/test_template_snapshot.py
+
+copier's own handling of a dirty local template runs a plain `git status` in the
+checkout, which rewrites its index; this reads it with `--no-optional-locks`. An
+untracked symlink is left out and named, and nothing else is. A path in *skip* is
+never copied: the canary passes its scratch root, which would otherwise be copied
+into itself.
+
+`scratch_env` gives every child a git config of its own and pins the dates to one
+day, so two snapshots of one tree on one day commit the same sha. Keel-only.
+
 Scratch outputs and copied destinations are confined to their scratch and snapshot roots before writes; a copied destination is the entry itself and not what a link there reaches, so a path HEAD tracks as a link that the working tree holds as a file replaces the link and leaves the link's old target alone. Checks judge paths at call time; a link swapped before the write is not caught.
 A directory replaced by a file or tracked symlink is removed in the scratch
 clone before copying, so the snapshot keeps the working tree's entry shape.
 A tracked child under any absent, file or symlink ancestor is deleted at every
 depth, whether staged or unstaged. Every destination is
 rechecked before mutation; a symlinked parent, inside or outside, is refused.
-effect: writes
-rerun: fixed-point
-rerun_proof: test:tests/unit/scripts/test_template_snapshot.py
 """
 
 from __future__ import annotations

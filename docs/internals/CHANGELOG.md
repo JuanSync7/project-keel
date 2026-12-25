@@ -1258,6 +1258,12 @@ version rather than a bare commit:
   entry point wrote in its copy, and `tests/integration/test_empty_selection.py` finds
   the scripts its scratch projects need once and starts two pytest runs once instead of
   once per case. Each still judges what it judged (issue #74).
+- **A module's `summary:` is one or two plain sentences, at most 300 characters.** Every
+  Python module outside `tests/` was rewritten to that. The other facts moved into
+  paragraphs below the header, where `scripts/query_corpus.py` still finds them. `check_O`
+  refuses a longer summary in the template. **On update**, `make check` in a generated
+  project warns for each of its own modules over the limit and never fails for it. A
+  project that edited the docstring of a shipped module may get a conflict there.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

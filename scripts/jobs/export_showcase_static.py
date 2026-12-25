@@ -3,10 +3,15 @@
 title: Export showcase static job
 kind: script
 layer: n/a
-summary: Deterministic: snapshot the showcase API + agent front door to static files so the frontend runs with no backend (static hosting, e.g. GitHub Pages). Before any mutation, confined_entry checks every output: configured outputs must resolve inside --root (CONFIG on refusal), as must relative --out-dir paths (USAGE on refusal); an explicit absolute --out-dir authorizes its own output root. Internal parent links and missing targets remain usable; a link as an output itself is refused with the same exit. Each output is published through scripts/atomic_write.py, so a failed write leaves the earlier file whole. A link swapped after a check is not caught.
+summary: Writes the showcase API's answers to static files, so the frontend runs with no backend, for example on GitHub Pages.
 effect: writes
 rerun: fixed-point
 rerun_proof: template-test:tests/integration/test_idempotence_keel.py
+
+Every output path is checked before the first write. A configured one outside the
+project is CONFIG and a relative `--out-dir` outside it is USAGE; an absolute
+`--out-dir` authorizes its own folder. A link as an output is refused. A failed
+write leaves the earlier file whole.
 """
 
 from __future__ import annotations

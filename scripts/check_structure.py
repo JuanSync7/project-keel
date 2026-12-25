@@ -1,7 +1,16 @@
 #!/usr/bin/env python3
 """
 title: check_structure — the deterministic conventions gate
-summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, leftover merge-conflict markers, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
+summary: `make check`: verifies that the repository follows CONVENTIONS.md. Each lettered check below covers one rule, from document frontmatter and package boundaries to module headers and make-target labels. An error fails the build, a warning does not.
+
+After checks A to Z it runs the project's own: each top-level module in the
+directory config/project.json `structure.project_checks` names, whose `check(root)`
+findings are reported as `project:<stem>`. A failure in such a module is an error
+naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md).
+
+A manifest or practices file the loader refuses ends the run at once: exit 2 for a
+conflict hunk and 14 otherwise. An absent manifest stays a finding. No finding shows
+configured text that holds an `@`.
 
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
@@ -90,7 +99,9 @@ Checks:
      and labels the result 'authored'; an undocumented module is silently
      DROPPED from the corpus entirely (ADR-K-0008). Every shell file under
      the same roots (scripts/shell_gate.py `kind`, minus shell.excluded_paths)
-     opens with a comment block carrying the same two lines (CONVENTIONS §1)
+     opens with a comment block carrying the same two lines (CONVENTIONS §1).
+     A module summary over SUMMARY_MAX characters is an error in the template
+     and a WARN in a generated project, whose code is its own
   P. Makefile help parity (ERR): every `## `-annotated target is one the
      `help` recipe's own grep pattern lists. The pattern is read out of the
      recipe, not restated here, so the check cannot agree with a wrong one;
@@ -4751,6 +4762,33 @@ def _module_header_findings(files, policy):
     return errs
 
 
+# One or two plain sentences: the text a corpus search returns and an agent reads
+# to choose a file.
+SUMMARY_MAX = 300
+
+
+def _long_summary_findings(files, policy):
+    """files: {relpath: source text} -> one string per module whose `summary:`,
+    read with *policy*, is over SUMMARY_MAX characters. Pure; the walk and the
+    tier are check_O's. A module with no header or no parse is not reported
+    here: _module_header_findings and check_D do that."""
+    found = []
+    for relpath in sorted(files):
+        try:
+            doc = ast.get_docstring(_tree_of(files[relpath], relpath))
+        except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
+            continue
+        length = len(_module_meta(doc or "", policy).get("summary") or "")
+        if length > SUMMARY_MAX:
+            found.append(
+                "%s: module summary is %d characters, over the limit of %d -- say "
+                "in one or two sentences what the module does and who needs it, and "
+                "move the other facts into paragraphs below the header (see "
+                "docs/guides/python-style.md)" % (relpath, length, SUMMARY_MAX)
+            )
+    return found
+
+
 def _shell_header(text):
     """The header of a shell file: the comment block that opens it, after a
     `#!` first line when there is one, each line with its leading `#`
@@ -4852,7 +4890,8 @@ def check_O():
     and labels the result 'authored', and a module with no docstring at all is
     silently dropped from the corpus — an agent's map of the project is then
     confidently incomplete, at exit 0. A shell file is held to the same two
-    lines in its opening comment block (_shell_header). The keys its parser
+    lines in its opening comment block (_shell_header). A module summary over
+    SUMMARY_MAX is an error in the template and a WARN in a project. The keys its parser
     reads come from the module header owner file, `module_header.schema`, read
     once and only when the walk meets a module; an unusable one is a single
     error and nothing is judged."""
@@ -4887,6 +4926,11 @@ def check_O():
         return
     for e_ in _module_header_findings(files, policy):
         err(e_)
+    # A project's code is its own, so an update must not fail it for a long
+    # summary; copier.yml marks the template, whose modules are ours.
+    in_template = os.path.exists(os.path.join(ROOT, "copier.yml"))
+    for text in _long_summary_findings(files, policy):
+        (err if in_template else warn)(text)
     texts = {}
     for relpath in sorted(shell):
         text = _read_text(os.path.join(ROOT, relpath), err)
