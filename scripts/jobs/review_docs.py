@@ -1080,7 +1080,7 @@ def _main(argv=None):
         for p, n, ph in openers or ():
             print(
                 "OPENER %s:%d: opens a thought with %r; a change report belongs "
-                "in CHANGELOG.md, a present claim stays (advisory)"
+                "in the changelog, a present claim stays (advisory)"
                 % (printable(p), n, ph)
             )
         print(

@@ -11,6 +11,6 @@
   The `store_copy` fixture hands a test its own copy of a listed store.
   `tests/integration/test_isolation_gate.py` runs the guard over planted cases
   in a scratch project;
-  [ADR-K-0024](docs/adr/keel/K-0024-what-a-test-may-reach.md), proposed,
+  [ADR-K-0024](../adr/keel/K-0024-what-a-test-may-reach.md), proposed,
   records the decision. Defence-in-depth, not a sandbox: a child process is
   not audited.

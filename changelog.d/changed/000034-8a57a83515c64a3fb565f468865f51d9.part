@@ -1,5 +1,5 @@
 - Require directory label links in both documentation indexes, public-package
   imports in tests, and generated-document stamps retained from the working-tree
   output so freshness restamping and byte checks converge. See
-  [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
-  [documentation style](docs/guides/doc-style.md).
+  [agent rules](../../AGENTS.md), [Python style](../guides/python-style.md) and
+  [documentation style](../guides/doc-style.md).

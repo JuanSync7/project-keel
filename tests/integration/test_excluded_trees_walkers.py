@@ -92,7 +92,10 @@ def toy(tmp_path, monkeypatch):
     root = tmp_path / "toy"
     for name in ("src", "tests", "docs", "config"):
         _label(root, name)
-    (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n")
+    (root / "docs/internals").mkdir()
+    (root / "docs/internals/CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Unreleased]\n"
+    )
     (root / ".gitignore").write_text("src/vendor/\ndocs/site/\n")
     (root / "src/kept.py").write_text(_HEADER)
     (root / "src/__init__.py").write_text(_HEADER)

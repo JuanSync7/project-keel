@@ -18,5 +18,5 @@
   neither sees and each bypass tried;
   docs/guides/limits-and-troubleshooting.md "A credential was committed" says
   to rotate the credential first;
-  [ADR-K-0025](docs/adr/keel/K-0025-committed-secrets-keyed-gate-and-scanner.md),
+  [ADR-K-0025](../adr/keel/K-0025-committed-secrets-keyed-gate-and-scanner.md),
   proposed, records the decision.

@@ -1401,7 +1401,8 @@ def test_template_revision_refuses_git_failure(template, monkeypatch, operation)
 
 
 @pytest.mark.parametrize(
-    "rel", ["scripts/README.md", "scripts/README.md.jinja", "CHANGELOG.md"]
+    "rel",
+    ["scripts/README.md", "scripts/README.md.jinja", "docs/internals/CHANGELOG.md"],
 )
 def test_head_commit_documentation_names_every_none_case(rel):
     text = (_ROOT / rel).read_text(encoding="utf-8")

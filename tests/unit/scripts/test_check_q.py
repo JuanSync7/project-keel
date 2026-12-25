@@ -635,6 +635,15 @@ def test_a_link_after_a_wrapped_code_span_is_still_checked():
 # --- changelog heading grammar ------------------------------------------------
 
 
+_CHANGELOG = "docs/internals/CHANGELOG.md"
+
+
+def _changelog_at(root, rel=_CHANGELOG):
+    """The path *rel* under *root*, its directory made."""
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    return root / rel
+
+
 def _changelog_check(tmp_path, monkeypatch, text, change=None):
     manifest = copy.deepcopy(cs.config_loader.read(str(_ROOT)))
     if change:
@@ -642,7 +651,7 @@ def _changelog_check(tmp_path, monkeypatch, text, change=None):
     (tmp_path / "config").mkdir()
     (tmp_path / "config/project.json").write_text(json.dumps(manifest))
     if text is not None:
-        (tmp_path / "CHANGELOG.md").write_text(text)
+        _changelog_at(tmp_path).write_text(text)
     monkeypatch.setattr(cs, "ROOT", str(tmp_path))
     monkeypatch.setattr(cs, "_CONFIG_READ", {})
     monkeypatch.setattr(cs, "errors", [])
@@ -710,9 +719,9 @@ def test_changelog_valid_controls(tmp_path, monkeypatch, text):
 
 
 def test_changelog_rendered_template_passes(tmp_path, monkeypatch):
-    source = _ROOT / "CHANGELOG.md.jinja"
+    source = _ROOT / (_CHANGELOG + ".jinja")
     if not source.exists():
-        source = _ROOT / "CHANGELOG.md"
+        source = _ROOT / _CHANGELOG
     rendered = source.read_text().replace("{{ project_title }}", "Example")
     assert _changelog_check(tmp_path, monkeypatch, rendered) == []
 
@@ -723,6 +732,74 @@ def test_changelog_judges_setext_depth_and_duplicate_title(
 ):
     errors = _changelog_check(tmp_path, monkeypatch, "# History\n\n" + heading)
     assert len(errors) == 1 and "CHANGELOG.md:3:" in errors[0], errors
+
+
+_ONE = "# History\n\nAll notable changes.\n\n## [Unreleased]\n"
+
+
+@pytest.mark.parametrize("name", ["CHANGELOG.md", "changelog.md"])
+def test_a_changelog_at_the_root_is_refused_beside_the_real_one(
+    tmp_path, monkeypatch, name
+):
+    (tmp_path / name).write_text(_ONE)
+    errors = _changelog_check(tmp_path, monkeypatch, _ONE)
+    assert len(errors) == 1, errors
+    assert errors[0].startswith(name + ":1: changelog at the repository root")
+    assert "merge it into " + _CHANGELOG in errors[0]
+
+
+def test_a_changelog_only_at_the_root_is_one_error_that_says_where_it_goes(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "CHANGELOG.md").write_text(_ONE)
+    errors = _changelog_check(tmp_path, monkeypatch, None)
+    assert len(errors) == 1 and "git mv it to " + _CHANGELOG in errors[0], errors
+
+
+def test_the_configured_path_moves_the_changelog_but_never_to_the_root(
+    tmp_path, monkeypatch
+):
+    def change(path):
+        return lambda manifest: manifest["changelog"].update(path=path)
+
+    _changelog_at(tmp_path, "docs/HISTORY.md").write_text("# History\n\n### Nope\n")
+    errors = _changelog_check(tmp_path, monkeypatch, None, change("docs/HISTORY.md"))
+    assert len(errors) == 1 and "docs/HISTORY.md:3:" in errors[0], errors
+    (tmp_path / "config/project.json").unlink()
+    (tmp_path / "config").rmdir()
+    (tmp_path / "CHANGELOG.md").write_text(_ONE)
+    errors = _changelog_check(tmp_path, monkeypatch, None, change("CHANGELOG.md"))
+    assert len(errors) == 1 and "changelog.path" in errors[0], errors
+
+
+@pytest.mark.parametrize(
+    "text, line",
+    [
+        ("# History\n\n- An entry.\n\nAll notable changes.\n", 3),
+        ("- An entry.\n\n# History\n\nAll notable changes.\n", 1),
+        ("---\nid: x\n---\n\n# History\n\n* An entry.\n", 7),
+        ("History\n=======\n\n<!-- note -->\n1. An entry.\n", 5),
+    ],
+)
+def test_an_entry_above_the_changelog_preamble_is_refused(
+    tmp_path, monkeypatch, text, line
+):
+    errors = _changelog_check(tmp_path, monkeypatch, text + "\n## [Unreleased]\n")
+    assert len(errors) == 1, errors
+    assert "%s:%d: changelog entry above the preamble" % (_CHANGELOG, line) in errors[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# History\n\nThe categories are:\n\n- Added\n- Fixed\n\n## [Unreleased]\n",
+        "# History\n\n## [Unreleased]\n\n- An entry.\n",
+    ],
+)
+def test_a_list_inside_the_preamble_or_under_a_release_passes(
+    tmp_path, monkeypatch, text
+):
+    assert _changelog_check(tmp_path, monkeypatch, text) == []
 
 
 def test_changelog_vocabulary_and_release_shape_come_from_config(tmp_path, monkeypatch):
@@ -793,7 +870,7 @@ def test_changelog_fragment_folders_belong_to_heading_vocabulary(tmp_path):
     manifest["changelog_fragments"]["unsectioned"] = "general"
     for name in ["general", *manifest["changelog_fragments"]["categories"]]:
         (tmp_path / "changelog.d" / name).mkdir(parents=True)
-    (tmp_path / "CHANGELOG.md").write_text("# History\n\n## [Unreleased]\n")
+    _changelog_at(tmp_path).write_text("# History\n\n## [Unreleased]\n")
     (tmp_path / "config").mkdir()
     (tmp_path / "config/project.json").write_text(json.dumps(manifest))
     with pytest.raises(
@@ -818,7 +895,7 @@ def test_assembler_reads_configured_release_pattern_for_replay(tmp_path):
     folder = tmp_path / "changelog.d/fixed"
     folder.mkdir()
     (folder / ("000001-" + "a" * 32 + ".part")).write_text("- published\n")
-    (tmp_path / "CHANGELOG.md").write_text(
+    _changelog_at(tmp_path).write_text(
         "# History\n\n## [Unreleased]\n\n## Version 42\n\n- published\n"
     )
     with pytest.raises(
@@ -943,7 +1020,7 @@ def test_assembler_uses_configured_changelog_headings(tmp_path, monkeypatch, rel
     folder = tmp_path / "changelog.d/api"
     folder.mkdir()
     (folder / ("000001-" + "b" * 32 + ".part")).write_text("- public interface\n")
-    (tmp_path / "CHANGELOG.md").write_text("# History\n\n## [Pending]\n")
+    _changelog_at(tmp_path).write_text("# History\n\n## [Pending]\n")
     writes, _ = assemble_fragments.changelog_plan(
         tmp_path, "1.2.3" if release else None, "2026-12-22" if release else None
     )
@@ -973,7 +1050,7 @@ def test_assembler_refuses_release_outside_configured_pattern(tmp_path):
     folder = tmp_path / "changelog.d/fixed"
     folder.mkdir()
     (folder / ("000001-" + "c" * 32 + ".part")).write_text("- repair\n")
-    (tmp_path / "CHANGELOG.md").write_text("# History\n\n## [Unreleased]\n")
+    _changelog_at(tmp_path).write_text("# History\n\n## [Unreleased]\n")
     with pytest.raises(assemble_fragments.FragmentError, match="release_pattern"):
         assemble_fragments.changelog_plan(tmp_path, "1.2.3", "2026-12-22")
 

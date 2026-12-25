@@ -12,4 +12,4 @@
   with the new `--allow` flag, and the gate is the caller's `--gate`, never
   the spec's. It does not reach an interactive agent's direct edit, which
   needs hooks or permission rules
-  ([ADR-K-0026](docs/adr/keel/K-0026-agent-edits-cannot-reach-the-judge.md)).
+  ([ADR-K-0026](../adr/keel/K-0026-agent-edits-cannot-reach-the-judge.md)).

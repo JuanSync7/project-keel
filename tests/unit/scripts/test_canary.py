@@ -121,12 +121,13 @@ class FakeTool(object):
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
-    """A template root holding CHANGELOG.md, with the system temporary
+    """A template root holding a changelog, with the system temporary
     directory moved off pytest's tmp_path so a scratch root there is legal,
     and the snapshot faked: a directory, no clone."""
     repo = tmp_path / "template"
     (repo / "config").mkdir(parents=True)
-    (repo / "CHANGELOG.md").write_text(_CHANGELOG, encoding="utf-8")
+    (repo / "docs/internals").mkdir(parents=True)
+    (repo / "docs/internals/CHANGELOG.md").write_text(_CHANGELOG, encoding="utf-8")
     monkeypatch.setattr(canary, "ROOT", str(repo))
     monkeypatch.delenv("KEEL_CANARY_SCRATCH", raising=False)
     systemp = tmp_path / "systemp"
@@ -337,7 +338,7 @@ def test_no_qualifying_tag_refuses_with_usage_before_any_render(root, capsys):
     err = capsys.readouterr().err
     assert rc == ExitCode.USAGE
     assert "no previous release to update from" in err
-    assert "CHANGELOG.md" in err and "git tag --list" in err
+    assert "docs/internals/CHANGELOG.md" in err and "git tag --list" in err
     assert copier.calls == []
 
     copier = FakeTool()

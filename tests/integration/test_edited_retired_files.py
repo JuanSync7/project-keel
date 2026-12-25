@@ -604,7 +604,16 @@ def test_without_carry_an_edited_rules_file_stays_at_its_old_name(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "value", ["AGENT.md", "AGENT.md:AGENT.md", ":AGENTS.md", "a/AGENT.md:AGENTS.md"]
+    "value",
+    [
+        "AGENT.md",
+        "AGENT.md:AGENT.md",
+        ":AGENTS.md",
+        "a/AGENT.md:AGENTS.md",
+        "a/AGENT.md:/a/AGENTS.md",
+        "a/AGENT.md:b/../AGENTS.md",
+        "a//AGENT.md:b/AGENTS.md",
+    ],
 )
 def test_a_malformed_carry_exits_2_and_changes_nothing(tmp_path, value):
     template, project, env = _rename_setup(tmp_path)
@@ -615,6 +624,87 @@ def test_a_malformed_carry_exits_2_and_changes_nothing(tmp_path, value):
     assert r.returncode == 2, r.stdout + r.stderr
     assert "--carry" in r.stderr, r.stderr
     assert _state(project) == before
+
+
+def test_a_pair_of_paths_carries_the_file_at_exactly_the_old_path(tmp_path):
+    template, project, env = _rename_setup(tmp_path)
+    (template / "kept/log").mkdir(parents=True)
+    _git(template, env, "mv", "a/AGENTS.md", "kept/log/RULES.md")
+    _git(template, env, "commit", "-qm", "v3")
+    os.unlink(str(project / "a/AGENTS.md"))
+    _write(project, {"kept/log/RULES.md": _RULES_V2})
+
+    r = _carry(project, env, template, "a/AGENT.md:kept/log/RULES.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "kept/log/RULES.md").read_text() == _RULES_V2 + "Ours.\n"
+    assert not (project / "a/AGENT.md").exists()
+    assert "carried a/AGENT.md to kept/log/RULES.md" in r.stderr, r.stderr
+    assert "relative links now start from kept/log/" in r.stderr, r.stderr
+    first = _state(project)
+    again = _carry(project, env, template, "a/AGENT.md:kept/log/RULES.md", quiet=True)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert _state(project) == first, "a second run changed the tree"
+
+
+@pytest.mark.parametrize("edited", [True, False])
+def test_a_twin_that_names_a_computed_answer_is_judged(tmp_path, edited):
+    """copier records no `when: false` answer, so the job computes it: without
+    it an unedited file came back and an edited one was never carried."""
+    twin = "# {{ title }}\n\nHistory.\n"
+    template, project, env = _rename_setup(tmp_path, v1="x\n", v2="y\n")
+    questions = (
+        "name:\n  type: str\n"
+        "title:\n  type: str\n  when: false\n  default: '{{ name | title }}'\n"
+    )
+    _git(template, env, "checkout", "-q", "v1")
+    _write(template, {"LOG.md.jinja": twin, "copier.yml": questions})
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", "v3")
+    _git(template, env, "tag", "v3")
+    (template / "kept").mkdir()
+    _git(template, env, "mv", "LOG.md.jinja", "kept/LOG.md.jinja")
+    _git(template, env, "commit", "-qm", "v4")
+    ours = "# My App\n\nHistory.\n" + ("- Mine.\n" if edited else "")
+    _git(project, env, "checkout", "-q", "--", ".")
+    _write(project, {"LOG.md": ours, ".answers.yml": "name: my app\n"})
+    _git(project, env, "add", "-A")
+    _git(project, env, "commit", "-qm", "generated at v3")
+    os.unlink(str(project / "LOG.md"))
+    _write(project, {"kept/LOG.md": "# My App\n\nHistory.\n"})
+
+    argv = ["--template", str(template), "--from", "v3", "--answers", ".answers.yml"]
+    r = _guard(project, env, *argv, "--carry", "LOG.md:kept/LOG.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (project / "LOG.md").exists(), r.stderr
+    assert (project / "kept/LOG.md").read_text() == ours
+    assert ("carried LOG.md to kept/LOG.md" in r.stderr) is edited, r.stderr
+
+
+def test_a_pair_of_paths_leaves_a_file_of_the_same_name_elsewhere(tmp_path):
+    template, project, env = _rename_setup(tmp_path)
+
+    r = _carry(project, env, template, "AGENT.md:a/AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "a/AGENT.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V2
+    assert "kept a/AGENT.md" in r.stderr, r.stderr
+
+
+def test_a_pair_of_paths_never_writes_through_a_link_in_the_new_directory(tmp_path):
+    template, project, env = _rename_setup(tmp_path)
+    (project / "real").mkdir()
+    (project / "real/AGENTS.md").write_text(_RULES_V2, encoding="utf-8")
+    os.symlink("real", str(project / "door"))
+
+    r = _carry(project, env, template, "a/AGENT.md:door/AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "real/AGENTS.md").read_text() == _RULES_V2
+    assert (project / "a/AGENT.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert "the directory of door/AGENTS.md is reached through a link" in r.stderr
 
 
 def _commit_old(project, env, rel, text, mode=0o644, link=None):

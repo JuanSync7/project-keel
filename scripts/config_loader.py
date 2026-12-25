@@ -1195,6 +1195,12 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("changelog", "path"),
+                "repo_path",
+                "docs/internals/CHANGELOG.md",
+                "the project's one changelog; check_Q refuses one at the root",
+            ),
+            _row(
                 ("changelog", "headings", "categories"),
                 "list_of_str",
                 NONE,

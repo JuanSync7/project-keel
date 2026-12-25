@@ -1,10 +1,5 @@
 # Changelog
 
-- **Failed refactor restores are named (KEEL-ROLLBACK-1).** The doer raises
-  `RollbackError` naming every unrestored file after trying the remaining files;
-  the CLI reports `ExitCode.FAILURE` and a recovery step. The tool card and
-  related docs state per-file restoration and its crash limits.
-
 All notable changes. Format: Keep a Changelog.
 
 Generated projects record the template ref they came from in
@@ -524,7 +519,7 @@ version rather than a bare commit:
   with the new `--allow` flag, and the gate is the caller's `--gate`, never
   the spec's. It does not reach an interactive agent's direct edit, which
   needs hooks or permission rules
-  ([ADR-K-0026](docs/adr/keel/K-0026-agent-edits-cannot-reach-the-judge.md)).
+  ([ADR-K-0026](../adr/keel/K-0026-agent-edits-cannot-reach-the-judge.md)).
 - **Each toolchain version has one home, and the tree is held to it.**
   config/project.json `toolchain` names the Node major (`node_major`), the
   Python CI installs (`python`) and the runner images a workflow may use
@@ -550,7 +545,7 @@ version rather than a bare commit:
   weekly. A generated project's `make canary` names the template checkout and
   exits 2. docs/guides/generate-and-upgrade.md says how to read a canary
   line and rerun a kept project, and
-  [ADR-K-0023](docs/adr/keel/K-0023-canary-gates-a-release-not-a-commit.md),
+  [ADR-K-0023](../adr/keel/K-0023-canary-gates-a-release-not-a-commit.md),
   proposed, records that a red canary blocks a release push and nothing else.
 - **A configured value missing or wrong has its own exit code, 14.**
   `ExitCode.CONFIG` is the refusal of `scripts/config_loader.py`, the one
@@ -587,7 +582,7 @@ version rather than a bare commit:
   The `store_copy` fixture hands a test its own copy of a listed store.
   `tests/integration/test_isolation_gate.py` runs the guard over planted cases
   in a scratch project;
-  [ADR-K-0024](docs/adr/keel/K-0024-what-a-test-may-reach.md), proposed,
+  [ADR-K-0024](../adr/keel/K-0024-what-a-test-may-reach.md), proposed,
   records the decision. Defence-in-depth, not a sandbox: a child process is
   not audited.
 - **The docs state the guard, and a test holds them to it.**
@@ -624,7 +619,7 @@ version rather than a bare commit:
   neither sees and each bypass tried;
   docs/guides/limits-and-troubleshooting.md "A credential was committed" says
   to rotate the credential first;
-  [ADR-K-0025](docs/adr/keel/K-0025-committed-secrets-keyed-gate-and-scanner.md),
+  [ADR-K-0025](../adr/keel/K-0025-committed-secrets-keyed-gate-and-scanner.md),
   proposed, records the decision.
 - **A tool card's flags are its script's flags, and the edit policy's docs
   are held to the doer.** `tests/integration/test_tool_card_drift.py` fails a
@@ -643,7 +638,7 @@ version rather than a bare commit:
 - A project whose `src/` code starts child processes declares `packaged_child_env.path` in `config/project.json` and runs `make child-env-copy`: keel writes and verifies a copy of the child-environment helper inside the product package, and check_X accepts the import name derived from that path; `make check-child-env-copy` is in `check-all`.
 - `config/project.json` `e2e.apps` declares an HTTP app beyond a transport's own (a second FastAPI app, an MCP server's HTTP mode) as a name, the directory its module is imported from (a link that leads outside the project is refused), its `module:attribute` (its module must be found under that directory: a name that clashes with an already imported module such as `json` is refused), a `factory` flag and a `kind`, the deriver that reads its routes (`fastapi-openapi` is the only one; any other word is refused). `tests/integration/test_e2e_coverage.py` derives its operations from the app's OpenAPI document under that name, as `<name> <METHOD> <path>`, and fails one that no `@pytest.mark.endpoint` scenario names or `e2e.exempt` excuses. A declared app is never skipped: a missing framework, a missing directory or a module that fails to import fails the gate naming the app, the cause and the fix. The key is optional and defaults to no apps, so a project that does not declare one changes nothing.
 - BREAKING for a package whose `__all__` lists a name that no plain top-level statement binds. `scripts/standard_checks.py` judges the `__all__` rule from the syntax tree on any repository root, with `--root DIR` and `--roots DIR...` and no `config/project.json` needed. It exits 13 when it finds nothing to judge and when a folder or `__init__.py` it cannot read is left unjudged, and 1 when a file fails. `check_C` calls the same function, so it no longer finds `__all__` by substring: a comment or a string that holds the word fails it, as do an `__all__` that is computed or not a list or tuple of string literals, and one that lists a name twice. A name passes when an import, def, class or assignment with a value stands directly in the module body and nothing can unbind it; a submodule file or folder beside the `__init__.py` passes too. A name that nothing in the module binds fails as "does not bind". These newly fail as "cannot be judged", each with its line, because the tree cannot show the name bound on every path (fix: bind the name by a plain top-level statement, or remove it from `__all__`): a name bound only inside an `if`, `try`, loop, `with` or `match`, including `if TYPE_CHECKING:` and `except ImportError: x = None`, or by a walrus or a function that says `global`; a name that is the target of a `del` or of `except ... as`; and any name not bound by a plain statement when the module holds a star import or a module-level `__getattr__`, which can only add a name, so a plainly bound name stays bound beside them. An arbitrary namespace edit can remove a name, so when the module holds one every listed name, plainly bound or not, cannot be judged, with the line of the edit and the fix of removing the dynamic namespace edit or keeping the `__init__.py` free of it: any reference to `exec`, `eval`, `globals`, `vars` or `locals` at any depth, in a def or class body too, and a store, delete or method call, a `setattr` or a `delattr` on `sys.modules` or a module taken from it. `__all__` itself is judged only when the name occurs exactly once in the module, at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function or lambda, a comprehension, a parameter or a local of that name, a `global` or `nonlocal` line, an import or def of it) cannot be judged, with its line and the fix of writing it once as one literal, so a local named `__all__` is not told from the module's.
-- **Recorded optional surfaces** — `optional_surfaces` keeps container labels by default and lets a project decline them through Copier; matching exclusions, document conditions and keep-edited retirement preserve that answer across updates. Retirement judges top-level directories before removing files, removes labels last only after other removals succeed, and restores missing HEAD labels with their saved bytes and mode whenever any project file, edited label, link or unreadable file stays. Existing files and links are never overwritten, labels HEAD lacks are not invented, and failed restorations are reported. Nested paths retain per-file pruning and reruns preserve the tree. Copier validates the available choices. The showcase directs projects to record their selection through Copier. Wiki and evals remain required pending changes to their corpus and configuration contracts. See [Generate and upgrade](docs/guides/generate-and-upgrade.md#optional-surfaces).
+- **Recorded optional surfaces** — `optional_surfaces` keeps container labels by default and lets a project decline them through Copier; matching exclusions, document conditions and keep-edited retirement preserve that answer across updates. Retirement judges top-level directories before removing files, removes labels last only after other removals succeed, and restores missing HEAD labels with their saved bytes and mode whenever any project file, edited label, link or unreadable file stays. Existing files and links are never overwritten, labels HEAD lacks are not invented, and failed restorations are reported. Nested paths retain per-file pruning and reruns preserve the tree. Copier validates the available choices. The showcase directs projects to record their selection through Copier. Wiki and evals remain required pending changes to their corpus and configuration contracts. See [Generate and upgrade](../guides/generate-and-upgrade.md#optional-surfaces).
 - **`make check` refuses a leftover merge-conflict marker.** `copier update`
   exits 0 after it leaves conflicts, and the gate passed a tree that still held
   them. check_Q now reads every text file a commit could carry, front matter,
@@ -652,7 +647,7 @@ version rather than a bare commit:
   indented in a line, and a binary file pass. The grammar is
   `scripts/jobs/conflict_guard.py`'s, which gains `outer_marker_lines`.
 - `make setup` and `make doctor`, one command each for what the Quickstart listed as eight. `make doctor` prints one line per thing the machine needs, `ok`, `warning` or `problem` with its fix, through the existing checks. `make setup` creates `.venv`, installs the gate's packages, both commit hooks, the secret scanner and each frontend app's packages and browser, only where a check says one is missing, then runs the doctor. It never commits, never overwrites a `.venv` or another tool's hook, and a second run changes nothing. `make help` opens with the standard targets.
-- [Agent and playbook contract](docs/design/agent-and-playbook-contract.md) maps agent files, runtime guarantees, and tool bindings to their enforcing mechanisms and limits.
+- [Agent and playbook contract](../design/agent-and-playbook-contract.md) maps agent files, runtime guarantees, and tool bindings to their enforcing mechanisms and limits.
 - **CI runs the LangGraph engine** (`.github/workflows/runtimes.yml`,
   template checkout only): the runtime tests on the oldest release the
   `langgraph` extra allows and on the newest, then the agents' own cases on that
@@ -1102,8 +1097,8 @@ version rather than a bare commit:
 - Require directory label links in both documentation indexes, public-package
   imports in tests, and generated-document stamps retained from the working-tree
   output so freshness restamping and byte checks converge. See
-  [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
-  [documentation style](docs/guides/doc-style.md).
+  [agent rules](../../AGENTS.md), [Python style](../guides/python-style.md) and
+  [documentation style](../guides/doc-style.md).
 - Every CI job keel ships ends when a step hangs. `.github/workflows/ci.yml`
   sets `timeout-minutes: 300` and `.gitlab-ci.yml` `timeout: 5h`, the Pages
   workflow 30 minutes to build and 15 to deploy, the scheduled review 30.
@@ -1158,6 +1153,15 @@ version rather than a bare commit:
   stderr. Then run `git rm -r playbooks`, or keep the directory by adding
   `playbooks` to `structure.extra_toplevel`; no gate skips a copy now, so the
   exit-code and import-layer gates judge it like your own code.
+- **The changelog lives at `docs/internals/CHANGELOG.md`** in keel and in every
+  generated project (R-DOC-17). `config/project.json` `changelog.path` names it
+  for check_Q, `scripts/assemble_fragments.py` and `scripts/canary.py`.
+  `copier update` moves an edited root changelog with its text unchanged and
+  names both paths; a project that already holds its own file there keeps both
+  and is told to merge them. check_Q now also refuses a `CHANGELOG.md` at the
+  repository root and an entry above the preamble. See
+  [Generate and upgrade](../guides/generate-and-upgrade.md#your-changelog-moves-to-docsinternals).
+
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1804,6 +1808,11 @@ version rather than a bare commit:
 - Served documentation rewrites relative Markdown links to visible corpus documents as wiki URLs, preserving fragments and block-scoped code spans. Inline code, HTML comments, autolinks and raw tags follow first-opener precedence; links stay within blocks and unmatched closing labels take linear scanning work; a destination nested past 32 parentheses is not a link, as in cmark-gfm. Reference definitions require a block start and a valid destination with only an optional title; nested links preserve literal outer text. Both llms exports apply the requested base URL. OpenAPI publication is atomic and leaves identical output untouched; the llms.txt response declares UTF-8 plain text.
 - Stamp-conflict resolution binds reconstructed sides to Git’s merge outputs from stages 2/1/3, preserving clean changes from either side in merge, diff3 and zdiff3, accepts complete ASCII calendar-date lines or one leading schema insertion over the base, and preserves UTF-8 byte-order marks. One line reader refuses separators other than LF/CRLF, including bare CR. A missing stage 1 or a post-merge edit refuses resolution. Other conflicts keep their file bytes and index stages; repeat runs change nothing.
 - **Finite configuration numbers** — the shared config loader refuses non-finite constants and exponent overflow throughout objects and arrays in every JSON file it reads, naming the file, the first key path and its value and counting the rest, and rejects non-finite numeric row values. Regression tests cover both config files, other JSON files, unbounded numeric rows and large finite integers. The model reply byte cap remains a positive integer; its settings entry states the memory bound.
+- **Failed refactor restores are named (KEEL-ROLLBACK-1).** The doer raises
+  `RollbackError` naming every unrestored file after trying the remaining files;
+  the CLI reports `ExitCode.FAILURE` and a recovery step. The tool card and
+  related docs state per-file restoration and its crash limits.
+
 - Each eval report records the model adapter's declared spend basis (`billed`, `notional` or `unknown`, from config/project.json `evals.spend_basis`) beside the number of calls, and no spend or token amount, because none is measured. The report format is version 2.
   An eval run that refuses its report folder says that a report already there comes from an earlier run.
 - Runtime resumes preserve gated approvals unless `execute=True`, save completed
@@ -2243,7 +2252,7 @@ version rather than a bare commit:
   cap of one runs exactly one step.
 - **BREAKING:** `secrets.scanner.history_log_opts` accepts only the closed
   read-only Git filter and revision set documented in
-  [deterministic checks](docs/guides/deterministic-checks.md#15-committed-secrets-the-keyed-gate-and-the-scanner--testsintegrationtest_committed_secrets_gatepy-scriptsscan_secretspy).
+  [deterministic checks](../guides/deterministic-checks.md#15-committed-secrets-the-keyed-gate-and-the-scanner--testsintegrationtest_committed_secrets_gatepy-scriptsscan_secretspy).
   Unknown options, including `--output=...`, return `CONFIG` (14) before
   any child runs; projects using other options must replace them with
   supported filters or revisions. The default `["--all"]` is supported.
@@ -3527,7 +3536,7 @@ anticipation, in `d0a25c4`, and the tag was never cut.
 
 The tag names this commit rather than the August one deliberately, and the
 reasoning is durable enough to have its own record —
-[ADR-K-0009](docs/adr/keel/K-0009-release-identity-and-the-tag-ordering-rule.md). Briefly:
+[ADR-K-0009](../adr/keel/K-0009-release-identity-and-the-tag-ordering-rule.md). Briefly:
 a project generated from `main` records that commit, `git describe` renders it
 `0.1.0.postN.devM`, PEP 440 orders that **above** `0.1.0`, and copier refuses to
 update downwards — so a tag placed behind live descendants converts a working
