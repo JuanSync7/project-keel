@@ -991,13 +991,19 @@ _INVENTORY = {
             ("python_names", "cs.walk(str(root))"),
             ("shipped_docs", "cs.walk(str(root))"),
             ("shipping_toplevel_dirs", "root.iterdir()"),
+        ),
+        "reader",
+        "four cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level only where git is missing, where the reader declares nothing (a git-tracked listing, planted row test_a_git_tracked_listing_never_lists_a_declared_tree); derived_waivers globs the files of scripts/check_*.py and opens each as a file",
+    ),
+    "tests/integration/test_doc_drift_proof.py": (
+        (
             (
                 "test_directory_exclusion_catches_existing_and_nonexistent_descendants",
                 "exclusion_tree.rglob('*')",
             ),
         ),
-        "reader",
-        "four cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level only where git is missing, where the reader declares nothing (a git-tracked listing, planted row test_a_git_tracked_listing_never_lists_a_declared_tree); derived_waivers globs the files of scripts/check_*.py and opens each as a file; the last is a fixture tree",
+        "not-source",
+        "lists a fixture tree the test built",
     ),
     "tests/integration/test_doc_index.py": (
         (("source_paths", "root.rglob('*')"),),
@@ -1018,16 +1024,22 @@ _INVENTORY = {
         (
             ("_mcp_servers", "Path(mcp_dir).glob('*.py')"),
             ("_py_files", "Path(directory).rglob('*.py')"),
+            ("derive_proto", "Path(proto_dir).rglob('*.proto')"),
+        ),
+        "reader",
+        "_py_files and derive_proto filter through source_tree.outside_left_out; _mcp_servers globs the *.py files of one named directory and opens them as files",
+    ),
+    "tests/integration/test_e2e_coverage_proof.py": (
+        (
             ("_rpc_names", "Path(proto_dir).rglob('*.proto')"),
             ("_shadow_root", "real.iterdir()"),
-            ("derive_proto", "Path(proto_dir).rglob('*.proto')"),
             (
                 "test_an_unreadable_file_below_a_skipped_directory_is_explained",
                 "skipped.glob('*.py')",
             ),
         ),
         "reader",
-        "_py_files, derive_proto and _rpc_names filter through source_tree.outside_left_out; _mcp_servers globs the *.py files of one named directory and opens them as files; _shadow_root lists the real top level to symlink it into a temporary root; one listing is a test fixture",
+        "_rpc_names filters through source_tree.outside_left_out; _shadow_root lists the real top level to symlink it into a temporary root; one listing is a test fixture",
     ),
     "tests/integration/test_edited_retired_files.py": (
         (("_state", "os.walk(str(root))"),),
@@ -1098,10 +1110,6 @@ _INVENTORY = {
         (
             ("_third_party_imports", "cs.walk(str(root))"),
             (
-                "test_check_range_selection_respects_copier_exclusions.<lambda>",
-                "root.rglob('*')",
-            ),
-            (
                 "test_every_shipped_description_of_the_gate_names_the_real_check_range",
                 "cs.walk(str(_ROOT))",
             ),
@@ -1111,7 +1119,17 @@ _INVENTORY = {
             ),
         ),
         "reader",
-        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); three raw sites are cs.walk and one lists a temporary root",
+        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); the raw sites are cs.walk",
+    ),
+    "tests/integration/test_gate_scope_proof.py": (
+        (
+            (
+                "test_check_range_selection_respects_copier_exclusions.<lambda>",
+                "root.rglob('*')",
+            ),
+        ),
+        "not-source",
+        "lists a temporary root",
     ),
     "tests/integration/test_idempotence.py": (
         (

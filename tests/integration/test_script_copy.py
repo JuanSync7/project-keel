@@ -429,12 +429,12 @@ _COPY_EXEMPTIONS = {
         "src",
     ): "Every candidate file is preserved to measure refusals across all entry points.",
     (
-        "integration/test_exit_gate.py",
+        "integration/test_exit_gate_proof.py",
         "_tree",
         "str(_ROOT / et.HELPER)",
     ): "The exit helper has no project imports and is isolated in minimal protocol fixtures.",
     (
-        "integration/test_exit_gate.py",
+        "integration/test_exit_gate_proof.py",
         "_sh_tree",
         "str(_ROOT / et.HELPER)",
     ): "The exit helper has no project imports and is isolated in minimal protocol fixtures.",
@@ -489,22 +489,22 @@ _COPY_EXEMPTIONS = {
         "str(project)",
     ): "The complete generated project is preserved for conflict and read tracing.",
     (
-        "integration/test_e2e_coverage.py",
+        "integration/test_e2e_coverage_proof.py",
         "_shadow_root",
         "str(real)",
     ): "Endpoint discovery copies the whole transport directory to plant a routing fault; an entry import closure cannot preserve that directory.",
     (
-        "integration/test_e2e_coverage.py",
+        "integration/test_e2e_coverage_proof.py",
         "_shadow_root",
         "entry",
     ): "The shadow root links whole repository entries around a fault-injected directory; copying an import closure would replace the link layout under test.",
     (
-        "integration/test_e2e_coverage.py",
+        "integration/test_e2e_coverage_proof.py",
         "_copy_scenarios",
         "str(_ROOT / e2e['scenario_dir'])",
     ): "Marker discovery needs the whole configured scenario directory as source data, including tests outside any entry import closure.",
     (
-        "integration/test_e2e_coverage.py",
+        "integration/test_e2e_coverage_proof.py",
         "test_a_route_form_the_gate_cannot_derive_is_red",
         "str(_ROOT / rest)",
     ): "Route syntax inspection needs the whole configured transport directory with planted faults, not an entry import closure.",
