@@ -30,8 +30,9 @@ _SERVER = _ROOT / "api" / "grpc" / "server.py"
 class _FakeServer:
     """What grpc.server returns, recording what the transport asked of it."""
 
-    def __init__(self, executor):
+    def __init__(self, executor, maximum_concurrent_rpcs):
         self.workers = executor._max_workers
+        self.maximum_concurrent_rpcs = maximum_concurrent_rpcs
         self.ports = []
         self.events = []
         self.signal_while_waiting = False
@@ -72,8 +73,8 @@ def grpc_server(monkeypatch):
     fake servers it built."""
     made = []
 
-    def server(executor):
-        made.append(_FakeServer(executor))
+    def server(executor, maximum_concurrent_rpcs=None):
+        made.append(_FakeServer(executor, maximum_concurrent_rpcs))
         return made[-1]
 
     fake_grpc = types.ModuleType("grpc")
@@ -123,6 +124,65 @@ def test_serve_listens_on_the_configured_port_with_the_configured_workers(
     assert server.ports == ["127.0.0.1:50123"]
     assert server.workers == 3
     assert server.events[:2] == ["start", "wait"]
+
+
+@pytest.mark.parametrize(
+    "block, expected",
+    [
+        ({"workers": 3}, 32),
+        ({"workers": 40}, 40),
+        ({"workers": 2, "maximum_concurrent_rpcs": 2}, 2),
+        ({"workers": 3, "maximum_concurrent_rpcs": 7}, 7),
+    ],
+)
+def test_serve_bounds_admitted_rpcs(grpc_server, tmp_path, block, expected):
+    grpc_server.serve(root=_project(tmp_path, block))
+    (server,) = grpc_server.made
+    assert server.maximum_concurrent_rpcs == expected
+
+
+def test_an_unset_limit_rises_to_the_workers_the_caller_names(grpc_server, tmp_path):
+    grpc_server.serve(root=_project(tmp_path, {}), workers=40)
+    (server,) = grpc_server.made
+    assert (server.workers, server.maximum_concurrent_rpcs) == (40, 40)
+
+
+@pytest.mark.parametrize("configured_workers, workers", [(4, None), (2, 5)])
+def test_limit_below_effective_workers_is_refused(
+    grpc_server, tmp_path, configured_workers, workers
+):
+    root = _project(
+        tmp_path, {"workers": configured_workers, "maximum_concurrent_rpcs": 3}
+    )
+    with pytest.raises(config_loader.WrongValue, match="maximum_concurrent_rpcs"):
+        grpc_server.serve(root=root, workers=workers)
+    assert grpc_server.made == [] and grpc_server.caps == []
+
+
+@pytest.mark.parametrize("limit", [0, -1, True, "8", None])
+def test_invalid_admission_limit_uses_config_refusal(
+    grpc_server, tmp_path, capsys, limit
+):
+    root = _project(tmp_path, {"maximum_concurrent_rpcs": limit})
+    assert grpc_server.main(root=root) is ExitCode.CONFIG
+    assert grpc_server.made == [] and grpc_server.caps == []
+    assert "transports.grpc.maximum_concurrent_rpcs" in capsys.readouterr().err
+
+
+def test_an_explicit_limit_below_the_workers_is_refused(grpc_server, tmp_path):
+    root = _project(tmp_path, {"workers": 40, "maximum_concurrent_rpcs": 16})
+    with pytest.raises(config_loader.WrongValue, match="maximum_concurrent_rpcs"):
+        grpc_server.serve(root=root)
+    assert grpc_server.made == []
+
+
+def test_main_reports_admission_limit_below_workers(grpc_server, tmp_path, capsys):
+    root = _project(tmp_path, {"workers": 4, "maximum_concurrent_rpcs": 3})
+    assert grpc_server.main(root=root) is ExitCode.CONFIG
+    assert grpc_server.made == [] and grpc_server.caps == []
+    error = capsys.readouterr().err
+    assert "transports.grpc.maximum_concurrent_rpcs" in error
+    assert "transports.grpc.workers" in error
 
 
 @pytest.mark.parametrize(
@@ -201,8 +261,8 @@ def test_sigterm_while_serving_stops_the_server_with_the_configured_grace(
     before = signal.getsignal(signal.SIGTERM)
     real_server = grpc_server.grpc.server
 
-    def server(executor):
-        made = real_server(executor)
+    def server(executor, **kwargs):
+        made = real_server(executor, **kwargs)
         made.signal_while_waiting = True
         return made
 

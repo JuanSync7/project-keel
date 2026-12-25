@@ -2796,6 +2796,13 @@ KEYS = tuple(
                 "how many threads the gRPC transport's server answers calls on",
                 accepts=(_at_least_one, "a value >= 1"),
             ),
+            _row(
+                ("transports", "grpc", "maximum_concurrent_rpcs"),
+                "int",
+                32,
+                "maximum simultaneous RPCs the gRPC server admits",
+                accepts=(_at_least_one, "a value >= 1"),
+            ),
         ),
         key=lambda k: k.path,
     )
