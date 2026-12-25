@@ -1964,6 +1964,14 @@ version rather than a bare commit:
   `help` recipe whose `grep` had a flag after its pattern (`grep -E 'p' -v`), or
   piped into a later `grep` with a long flag or an unquoted pattern, though such a
   recipe can hide annotated targets. It now warns that parity is unverified.
+- **A GitLab-only project ships no GitHub workflow** — With `ci_pipeline: gitlab`
+  the template left `scheduled.yml` and `pages.yml` under `.github/workflows/`,
+  where GitLab never runs them. Generation leaves both out, and an update
+  removes each one the project left as rendered and keeps and names an edited
+  one. The nightly documentation review is `python3 scripts/jobs/review_docs.py
+  --json` under a GitLab pipeline schedule, or `ops/scheduled/`. Nineteen cases
+  of `tests/integration/test_install_sources_gate.py` that failed in every
+  GitLab-only project, because they copied an absent `ci.yml`, now run there.
 - **A test session short of memory says what to remove.** When the memory
   scratch root has less than `tests.memory_scratch_min_free_mb` free, the
   session runs on disk, and nothing removed what earlier failing sessions kept
@@ -1984,11 +1992,19 @@ version rather than a bare commit:
   read links a line at a time, so a link whose text, address or title wrapped
   was checked by check_Q and left no edge. It now reads paragraphs, as check_Q
   does; the next `make site-data` adds the missing edges.
+- **`openapi.json` declares the media type of `/llms.txt` and `/llms-full.txt`**
+  — Both were declared `application/json`; they answer `text/plain` and
+  `text/markdown`. A project with the showcase that commits an `openapi.json`
+  runs `make openapi` once after the update.
 - **The LangGraph engine runs every plan the in-process engine runs.** An edge
   to or from a step that does not exist, two steps with one name and a plan
   that starts at `END` stopped it before the first step. It now runs the first
   step of a name, ignores an edge no run follows, and raises `KeyError` only in
   the run that takes an edge to no step.
+- **A document link in the wiki keeps the site's base path in live mode** — With
+  `PUBLIC_BASE_PATH` set and the live API, a link the API resolved to a wiki
+  entry led to the root (`/wiki?id=…`) and answered 404. The renderer adds the
+  base; a static export's links, which already carry it, are unchanged.
 - A Python file nested too deeply for the parser is one error that names the file. It stopped each check
   that reads Python, which hid their findings on every other file.
 ### Security

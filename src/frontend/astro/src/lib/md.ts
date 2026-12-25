@@ -9,8 +9,16 @@
 
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
+import { withBase } from './links'
 
 marked.setOptions({ gfm: true, breaks: false })
+// The live API does not know the site's base path, so a document link it
+// resolved to a wiki entry names the root; a static export's carries the base.
+marked.use({
+  walkTokens(token) {
+    if (token.type === 'link' && token.href.startsWith('/wiki?id=')) token.href = withBase(token.href)
+  },
+})
 
 export function renderMarkdown(md: string): string {
   if (!md) return ''

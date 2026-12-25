@@ -11,7 +11,8 @@ import os
 import runpy
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import PlainTextResponse
 
 _REPO = str(Path(__file__).resolve().parents[2])
 _imports = runpy.run_path(str(Path(_REPO) / "scripts" / "import_paths.py"))
@@ -20,7 +21,11 @@ with _imports["project_imports"](_REPO):
 
     from backend.showcase import load_showcase, to_jsonable
 
-_MD = "text/markdown; charset=utf-8"
+
+class _Markdown(PlainTextResponse):
+    """Markdown text; its media type is what openapi.json declares."""
+
+    media_type = "text/markdown"
 
 
 def build_showcase_router(root: str) -> APIRouter:
@@ -120,13 +125,13 @@ def build_showcase_router(root: str) -> APIRouter:
         return to_jsonable(list(current().search(q, limit)))
 
     # -- agent front door (llms.txt convention), served at the site root -----
-    @router.get("/llms.txt")
+    @router.get("/llms.txt", response_class=PlainTextResponse)
     def llms_txt():
-        return Response(current().llms_index(), media_type="text/plain; charset=utf-8")
+        return PlainTextResponse(current().llms_index())
 
-    @router.get("/llms-full.txt")
+    @router.get("/llms-full.txt", response_class=_Markdown)
     def llms_full_txt():
-        return Response(current().llms_full(), media_type=_MD)
+        return _Markdown(current().llms_full())
 
     return router
 

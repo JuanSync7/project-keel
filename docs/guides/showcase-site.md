@@ -217,7 +217,8 @@ JSON, and the frontend reads those files instead of a live backend.
   the root.
 - **Trigger** — `.github/workflows/pages.yml` builds the corpus, exports the
   snapshot, runs `npm run build` in static mode, and deploys. It's a thin
-  vendor adapter (the doers are the `scripts/jobs/` jobs + Astro).
+  vendor adapter (the doers are the `scripts/jobs/` jobs + Astro). A project
+  whose `ci_pipeline` is `gitlab` does not get it: GitLab never runs it.
 
 The workflow grants `contents: read` by default.
 The build job adds `pages: read` for `configure-pages` to read the existing

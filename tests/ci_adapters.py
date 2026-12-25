@@ -127,6 +127,12 @@ def chosen(root):
     )
 
 
+def ships_no_github_workflow(root: Path) -> bool:
+    """Whether keel renders no workflow file for *root*: GitLab never runs one,
+    so a project that chose GitLab alone may have none to judge."""
+    return chosen(root)[0] == ["gitlab"]
+
+
 def _fill_template(key: str, template: str, fields: Mapping[str, object]) -> str:
     """Fill only bare allowed fields, or refuse with a repair and no template text."""
     repair = (

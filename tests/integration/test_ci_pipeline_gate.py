@@ -238,14 +238,9 @@ def test_gitlab_cases_run_in_a_gitlab_only_project(tmp_path, request):
     module = Path(__file__).resolve()
     relative = Path("tests/integration") / module.name
     # The copied module derives _ROOT from its location. Docs are inputs to
-    # its wording check. Scheduled review still ships in GitLab-only projects;
-    # optional Pages and template-only canary workflows need not be present.
+    # its wording check. A GitLab-only project ships no GitHub workflow.
     for source, target in (
         (module, relative),
-        (
-            _ROOT / ".github/workflows/scheduled.yml",
-            Path(".github/workflows/scheduled.yml"),
-        ),
         (_ROOT / "docs/reference/features.md", Path("docs/reference/features.md")),
         (
             _ROOT / "docs/guides/deterministic-checks.md",

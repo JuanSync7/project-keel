@@ -168,7 +168,10 @@ _exclude:
   # to main. Same class as the meta-tests: a shipped-verbatim file that only makes
   # sense for one answer. Pinned by tests/integration/test_copier_generation.py, which
   # scans every shipped Makefile/workflow/script for a pruned frontend path.
-  - "{% if frontend_stack != 'astro' %}.github/workflows/pages.yml{% endif %}"
+  # GitLab never runs a file under .github/, so a GitLab-only project gets
+  # neither this workflow nor the nightly documentation review.
+  - "{% if frontend_stack != 'astro' or ci_pipeline == 'gitlab' %}.github/workflows/pages.yml{% endif %}"
+  - "{% if ci_pipeline == 'gitlab' %}.github/workflows/scheduled.yml{% endif %}"
   # CI pipeline adapters: keep the one file per ci_pipeline answer, both for
   # `both`. Each runs config/project.json ci_pipeline.steps, which
   # tests/integration/test_ci_pipeline_gate.py holds it to, and
@@ -468,7 +471,8 @@ shell:
 
 # Which CI service runs the pipeline config/project.json ci_pipeline.steps
 # states: each choice but `both` is a key of ci_pipeline.adapters, the file
-# that service reads. Prunes the adapter not chosen, and its `_migrations`
+# that service reads. `gitlab` also prunes the two workflows only GitHub runs,
+# pages.yml and scheduled.yml. Prunes the adapter not chosen, and its `_migrations`
 # mirror (keep_edited_retired's `--retire`) retires it on update only when the
 # project left it as keel rendered it.
 ci_pipeline:
@@ -576,9 +580,11 @@ _migrations:
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/frontend", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and frontend_stack == 'none' }}"
   # ...and the workflow that BUILDS the astro stack, whose build job would `npm ci`
-  # in the directory the entry above just pruned.
+  # in the directory the entry above just pruned, and which GitLab never runs.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", ".github/workflows/pages.yml", "--finish-with", "{{ _copier_python }}"]
-    when: "{{ _stage == 'after' and frontend_stack != 'astro' }}"
+    when: "{{ _stage == 'after' and (frontend_stack != 'astro' or ci_pipeline == 'gitlab') }}"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", ".github/workflows/scheduled.yml", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' and ci_pipeline == 'gitlab' }}"
   # Mirrors the transport prunes.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/grpc", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'grpc' not in transports }}"
