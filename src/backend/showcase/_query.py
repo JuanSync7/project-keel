@@ -11,9 +11,8 @@ import re
 from collections.abc import Callable, Collection
 from typing import Any
 
-from scripts import config_loader
-
 from ._models import DocGroup, NodeDetail, NodeRef, SearchHit
+from .contracts import ConfigRules
 
 # A corpus is {"schema_version": int, "nodes": [<node>, ...]}; a node is a flat
 # dict of string-keyed fields (heterogeneous values), so Any is honest here.
@@ -39,7 +38,9 @@ def _index(corpus: _Corpus) -> dict[str, _Node]:
     return {n["node_id"]: n for n in corpus.get("nodes", [])}
 
 
-def keep(corpus: _Corpus, is_kept: Callable[[_Node], bool]) -> _Corpus:
+def keep(
+    corpus: _Corpus, is_kept: Callable[[_Node], bool], config: ConfigRules
+) -> _Corpus:
     """Return *corpus* holding only the nodes *is_kept* accepts, each with its
     links, children and parent cut to the kept ids, so no kept node names a
     dropped one and every query over the result is blind to the rest. The one
@@ -48,7 +49,7 @@ def keep(corpus: _Corpus, is_kept: Callable[[_Node], bool]) -> _Corpus:
     scripts/config_loader.py's, the one copy every corpus reader shares."""
     kept = [n for n in corpus.get("nodes", []) if is_kept(n)]
     shown = {n.get("node_id") for n in kept}
-    return {**corpus, "nodes": [config_loader.cut_hidden(n, shown) for n in kept]}
+    return {**corpus, "nodes": [config.cut_hidden(n, shown) for n in kept]}
 
 
 def around(corpus: _Corpus, node_id: str) -> _Corpus:
@@ -74,7 +75,9 @@ def around(corpus: _Corpus, node_id: str) -> _Corpus:
     return {**corpus, "nodes": nodes}
 
 
-def served(corpus: _Corpus, visibilities: Collection[str]) -> _Corpus:
+def served(
+    corpus: _Corpus, visibilities: Collection[str], config: ConfigRules
+) -> _Corpus:
     """Return *corpus* holding only the nodes whose `visibility` is one of
     *visibilities*, so every query over the result is blind to the rest.
 
@@ -83,7 +86,7 @@ def served(corpus: _Corpus, visibilities: Collection[str]) -> _Corpus:
     so it is dropped too: absent, never redacted. The decision is
     scripts/config_loader.py's, the one copy every corpus reader shares.
     """
-    return keep(corpus, lambda n: config_loader.is_served(n, visibilities))
+    return keep(corpus, lambda n: config.is_served(n, visibilities), config)
 
 
 def count_kinds(corpus: _Corpus) -> dict[str, int]:

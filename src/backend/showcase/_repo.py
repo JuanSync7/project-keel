@@ -19,8 +19,6 @@ from dataclasses import replace
 from typing import Any
 from urllib.parse import unquote
 
-from scripts import config_loader, corpus_level
-
 from backend.shared import display_title
 from backend.util import JsonTooDeep, check_json_depth
 
@@ -42,6 +40,7 @@ from ._models import (
     Step,
     Transport,
 )
+from .contracts import ConfigRules, LevelRules
 
 # config/practices.json `practices[].row` for an entry that omits it
 # (docs/reference/settings.md). A KEYS row in scripts/config_loader.py walks
@@ -56,8 +55,11 @@ class _Reading:
     path, so a file shared by many nodes (a README.md on every chain, a module
     and its symbols) is read once."""
 
-    def __init__(self, root: str, leave_out: tuple[str, ...]) -> None:
+    def __init__(
+        self, root: str, leave_out: tuple[str, ...], levels: LevelRules
+    ) -> None:
         self._root = root
+        self._levels = levels
         self._leave_out = leave_out
         self._walked: dict[str, list[str]] | None = None
         self.states: dict[str, tuple[str, str]] = {}
@@ -71,12 +73,12 @@ class _Reading:
         file by, so a README.md that reaches a file only through a link is on
         its chain and one in a tree the build left out is not."""
         if self._walked is None:
-            self._walked = corpus_level.chain_walk(self._root, self._leave_out)
+            self._walked = self._levels.chain_walk(self._root, self._leave_out)
         return self._walked
 
     def state(self, name: str) -> tuple[str, str]:
         if name not in self.states:
-            self.states[name] = corpus_level.content_state(name)
+            self.states[name] = self._levels.content_state(name)
         return self.states[name]
 
 
@@ -91,6 +93,9 @@ class Showcase:
     ``served_visibilities`` is config/project.json
     ``corpus.served_visibilities`` as the caller resolved it: the corpus is
     cut to those levels once, here, so no accessor can name a node at another.
+    ``config`` and ``levels`` are the project's own rules, passed in because
+    src/ imports nothing from scripts/: the modules scripts/config_loader.py
+    and scripts/corpus_level.py (``contracts.ConfigRules``, ``LevelRules``).
     With a ``root``, every accessor also asks the level the node's file
     states on disk now (``config_loader.is_served_now``) over the README.md
     chain the corpus build ranks it by, links included, so a file
@@ -117,12 +122,15 @@ class Showcase:
         present_scripts: frozenset[str] = frozenset(),
         root: str = "",
         served_visibilities: Collection[str],
+        config: ConfigRules | None = None,
+        levels: LevelRules | None = None,
     ) -> None:
+        self._config, self._rules = config, levels = _passed(config, levels)
         self._name = name
         self._project = project or {}
-        config_loader.resolve(
+        config.resolve(
             self._project,
-            config_loader.rows(
+            config.rows(
                 ("name",),
                 ("layers",),
                 ("transports",),
@@ -131,10 +139,12 @@ class Showcase:
                 ("layers", "frontend", "stack"),
                 ("layers", "frontend", "root"),
             ),
-            config_loader.CONFIG_FILE,
+            config.CONFIG_FILE,
         )
-        self._leave_out = _recorded_leave_out(root, corpus or {})
-        self._corpus = _query.served(corpus or {"nodes": []}, served_visibilities)
+        self._leave_out = _recorded_leave_out(root, corpus or {}, config, levels)
+        self._corpus = _query.served(
+            corpus or {"nodes": []}, served_visibilities, config
+        )
         self._practices = practices or {}
         self._present = present_scripts
         self._root = root
@@ -154,7 +164,7 @@ class Showcase:
             ],
         ] = {}
         self._tls = threading.local()
-        self._walk_refusal: corpus_level.ChainWalkRefused | None = None
+        self._walk_refusal: Exception | None = None
         self._walk_refusal_lock = threading.Lock()
 
     @contextmanager
@@ -167,7 +177,7 @@ class Showcase:
         if getattr(self._tls, "reading", None) is not None:
             yield
             return
-        self._tls.reading = _Reading(self._root, self._leave_out)
+        self._tls.reading = _Reading(self._root, self._leave_out, self._rules)
         try:
             yield
         finally:
@@ -181,7 +191,7 @@ class Showcase:
             return True
         with self.reading():
             now, _ = self._judge(n.get("path"), self._tls.reading)
-        return config_loader.is_served_now(n, self._served, now)
+        return self._config.is_served_now(n, self._served, now)
 
     def _judge(
         self, path: str | None, reading: _Reading
@@ -222,7 +232,7 @@ class Showcase:
             return reading.found[path]
         try:
             walked = reading.walked()
-        except corpus_level.ChainWalkRefused as exc:
+        except self._rules.ChainWalkRefused as exc:
             # Retrying for every node repeats an expensive walk without making
             # its incomplete chain usable. Only a fresh model may try again.
             with self._walk_refusal_lock:
@@ -234,27 +244,27 @@ class Showcase:
                     )
             reading.found[path] = (None, None)
             return reading.found[path]
-        names = [full, *corpus_level.served_chain(full, self._root, walked)]
-        key = ((full, corpus_level.content_state_of(data)),) + tuple(
+        names = [full, *self._rules.served_chain(full, self._root, walked)]
+        key = ((full, self._rules.content_state_of(data)),) + tuple(
             (name, reading.state(name)) for name in names[1:]
         )
         keepable = all(
-            state[0] in (corpus_level.CONTENT_READ, corpus_level.CONTENT_ABSENT)
+            state[0] in (self._rules.CONTENT_READ, self._rules.CONTENT_ABSENT)
             for _, state in key[1:]
         )
         kept = self._levels.get(path)
         if keepable and kept is not None and kept[0] == key:
             now = kept[1]
         else:
-            now = corpus_level.stated_in(self._root, path, data, walked)
+            now = self._rules.stated_in(self._root, path, data, walked)
             if keepable and key[1:] == tuple(
-                (name, corpus_level.content_state(name)) for name in names[1:]
+                (name, self._rules.content_state(name)) for name in names[1:]
             ):
                 self._levels[path] = (key, now)
         text = None
         if now is not None:
             try:
-                text = corpus_level.decode_text(data)
+                text = self._rules.decode_text(data)
             except ValueError:  # noqa: DROP001 -- bytes that are not UTF-8 state no level, so now is None above
                 text = None
         reading.found[path] = (now, text)
@@ -265,7 +275,7 @@ class Showcase:
         that returns a node's title, path, summary, link or count reads, so
         none can name a node the file's level on disk now hides."""
         with self.reading():
-            return _query.keep(self._corpus, self._served_now)
+            return _query.keep(self._corpus, self._served_now, self._config)
 
     # -- curated narrative ---------------------------------------------------
     def features(self) -> tuple[Feature, ...]:
@@ -341,12 +351,12 @@ class Showcase:
         )
 
     def _layers(self) -> tuple[Layer, ...]:
-        config_loader.resolve(
+        self._config.resolve(
             self._project,
-            config_loader.rows(
+            self._config.rows(
                 ("layers", "frontend", "stack"), ("layers", "frontend", "root")
             ),
-            config_loader.CONFIG_FILE,
+            self._config.CONFIG_FILE,
         )
         out = []
         for name, spec in self._project.get("layers", {}).items():
@@ -405,7 +415,7 @@ class Showcase:
             # bool is an int subclass, and int() would read "2" or truncate 1.5.
             if type(row) is not int:
                 # The value can be a credential pasted into the registry.
-                raise config_loader.ConfigUnreadable(
+                raise self._config.ConfigUnreadable(
                     "config/practices.json",
                     [
                         "config/practices.json: invalid practice row; repair it with an integer"
@@ -463,7 +473,9 @@ class Showcase:
             # Only the node and the nodes it names are judged: the export asks
             # for every node in turn, and a cut of the whole corpus per node
             # is quadratic.
-            near = _query.keep(_query.around(self._corpus, node_id), self._served_now)
+            near = _query.keep(
+                _query.around(self._corpus, node_id), self._served_now, self._config
+            )
             return _query.node_detail(near, node_id)
 
     def search(self, query: str, limit: int = 10) -> tuple[SearchHit, ...]:
@@ -497,11 +509,11 @@ class Showcase:
             return str(n.get("text_excerpt", ""))
         with self.reading():
             now, text = self._judge(n.get("path"), self._tls.reading)
-            if text is None or not config_loader.is_served_now(n, self._served, now):
+            if text is None or not self._config.is_served_now(n, self._served, now):
                 return ""
             kind = n.get("kind")
             if kind in ("doc", "section"):
-                body = _content.strip_frontmatter(text)
+                body = _content.strip_frontmatter(text, self._rules.opens_frontmatter)
                 if kind == "section":
                     body = _content.section_slice(body, n.get("lineno"))
 
@@ -562,7 +574,23 @@ class Showcase:
             return _llms.render_full(self.overview(), docs)
 
 
-def _recorded_leave_out(root: str, corpus: dict[str, Any]) -> tuple[str, ...]:
+def _passed(
+    config: ConfigRules | None, levels: LevelRules | None
+) -> tuple[ConfigRules, LevelRules]:
+    """Both rules, or TypeError saying what to pass: a call written before the
+    showcase stopped importing scripts/ gives neither."""
+    if config is None or levels is None:
+        raise TypeError(
+            "backend.showcase imports nothing from scripts/: pass "
+            "config=config_loader and levels=corpus_level, both from "
+            "`from scripts import config_loader, corpus_level`"
+        )
+    return config, levels
+
+
+def _recorded_leave_out(
+    root: str, corpus: dict[str, Any], config: ConfigRules, levels: LevelRules
+) -> tuple[str, ...]:
     """The real paths of the directories the corpus build's walk left out, from
     the corpus's own record of them: the live walk makes the build's walk from
     it, so a node is ranked by the chain the build ranked it by. A reader below
@@ -573,9 +601,9 @@ def _recorded_leave_out(root: str, corpus: dict[str, Any]) -> tuple[str, ...]:
     if not root or not corpus.get("nodes"):
         return ()
     try:
-        return corpus_level.leave_out_from_record(root, corpus.get("leave_out"))
+        return levels.leave_out_from_record(root, corpus.get("leave_out"))
     except ValueError as exc:
-        raise config_loader.ConfigUnreadable(
+        raise config.ConfigUnreadable(
             "wiki/corpus.json",
             [
                 "wiki/corpus.json: its `leave_out` record is missing or unusable "
@@ -585,7 +613,7 @@ def _recorded_leave_out(root: str, corpus: dict[str, Any]) -> tuple[str, ...]:
         ) from exc
 
 
-def _read_json(path: str) -> dict[str, Any]:
+def _read_json(path: str, config: ConfigRules) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -594,18 +622,18 @@ def _read_json(path: str) -> dict[str, Any]:
             raise ValueError("expected a JSON object")
         return data
     except (RecursionError, JsonTooDeep) as exc:
-        raise config_loader.ConfigUnreadable(
+        raise config.ConfigUnreadable(
             path,
             ["%s is nested too deeply; repair the file or rebuild the corpus" % path],
         ) from exc
     except FileNotFoundError as exc:
         if not os.path.lexists(path):
             return {}  # An absent generated view is allowed; a broken link is not.
-        raise config_loader.ConfigUnreadable(
+        raise config.ConfigUnreadable(
             path, ["%s cannot be read; repair the file or rebuild the corpus" % path]
         ) from exc
     except (OSError, ValueError) as exc:
-        raise config_loader.ConfigUnreadable(
+        raise config.ConfigUnreadable(
             path,
             [
                 "%s cannot be read as a JSON object; repair the file or rebuild the corpus"
@@ -614,12 +642,20 @@ def _read_json(path: str) -> dict[str, Any]:
         ) from exc
 
 
-def load_showcase(root: str, *, served_visibilities: Collection[str]) -> Showcase:
+def load_showcase(
+    root: str,
+    *,
+    served_visibilities: Collection[str],
+    config: ConfigRules | None = None,
+    levels: LevelRules | None = None,
+) -> Showcase:
     """Read config/project.json + wiki/corpus.json + config/practices.json into a Showcase.
 
     ``served_visibilities`` comes from the caller, which reads
     ``corpus.served_visibilities`` through scripts/config_loader.py: the domain
     takes the allowlist as a value and never picks a default for it.
+    ``config`` and ``levels`` are the modules scripts/config_loader.py and
+    scripts/corpus_level.py; a call without them raises TypeError naming both.
 
     The corpus is a generated view; if it is missing, the Showcase is still
     usable (empty corpus) so the overview/features/checks pages render and the
@@ -635,25 +671,26 @@ def load_showcase(root: str, *, served_visibilities: Collection[str]) -> Showcas
     A file nested beyond 100 JSON containers raises ConfigUnreadable,
     naming the file and how to repair or rebuild it.
     """
-    project = _read_json(os.path.join(root, "config", "project.json"))
-    corpus = _read_json(os.path.join(root, "wiki", "corpus.json"))
-    fault = corpus_level.shape_fault(corpus)
+    config, levels = _passed(config, levels)
+    project = _read_json(os.path.join(root, "config", "project.json"), config)
+    corpus = _read_json(os.path.join(root, "wiki", "corpus.json"), config)
+    fault = levels.shape_fault(corpus)
     if os.path.lexists(os.path.join(root, "wiki", "corpus.json")) and fault:
-        raise config_loader.ConfigUnreadable(
+        raise config.ConfigUnreadable(
             "wiki/corpus.json",
             ["wiki/corpus.json: %s; rebuild the corpus" % fault],
         )
     try:
-        corpus_level.chain_walk(root, _recorded_leave_out(root, corpus))
-    except corpus_level.ChainWalkRefused as exc:
-        raise config_loader.ConfigUnreadable(
+        levels.chain_walk(root, _recorded_leave_out(root, corpus, config, levels))
+    except levels.ChainWalkRefused as exc:
+        raise config.ConfigUnreadable(
             exc.directory,
             [
                 "visibility chain cannot be walked: %s; restore directory listing access"
                 % exc.directory
             ],
         ) from exc
-    practices = _read_json(os.path.join(root, "config", "practices.json"))
+    practices = _read_json(os.path.join(root, "config", "practices.json"), config)
     present = frozenset(
         c.script for c in _data.CHECKS if os.path.isfile(os.path.join(root, c.script))
     )
@@ -668,6 +705,8 @@ def load_showcase(root: str, *, served_visibilities: Collection[str]) -> Showcas
         present_scripts=present,
         root=root,
         served_visibilities=served_visibilities,
+        config=config,
+        levels=levels,
     )
 
 

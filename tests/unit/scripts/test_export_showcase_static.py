@@ -21,12 +21,15 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import build_corpus as bc  # noqa: E402
 import build_llms_txt as llms  # noqa: E402
+import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
 import export_showcase_static as export  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
 _CODEWORD = "CODEWORD-ZEBRA"
+_RULES = {"config": config_loader, "levels": corpus_level}
 
 
 @pytest.mark.parametrize("job", [export, llms], ids=["static", "llms"])
@@ -174,7 +177,9 @@ def test_export_routes_relative_document_links_and_keeps_unserved_targets(
     assert "[peer](/project/wiki?id=peer#part)" in markdown
     assert "[secret](secret/README.md)" in markdown
     assert "`[code](peer.md)`" in markdown
-    sc = load_showcase(str(tmp_path), served_visibilities={"public", "internal"})
+    sc = load_showcase(
+        str(tmp_path), served_visibilities={"public", "internal"}, **_RULES
+    )
     assert markdown == sc.markdown("open", base_url="/project")
     assert "[peer](/project/wiki?id=peer#part)" in (
         tmp_path / "site/llms-full.txt"

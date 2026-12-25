@@ -1158,6 +1158,15 @@ version rather than a bare commit:
   stderr. Then run `git rm -r playbooks`, or keep the directory by adding
   `playbooks` to `structure.extra_toplevel`; no gate skips a copy now, so the
   exit-code and import-layer gates judge it like your own code.
+- **`import backend.showcase` works with only `src/` on the path.** The showcase
+  imported `scripts/config_loader.py` and `scripts/corpus_level.py`, which no
+  installed project has. Its callers now pass them in, and nothing keel ships under
+  `src/` imports from `scripts/`. `make run-api`, `make site-data` and
+  `make site-static` behave as before, refusals and exit codes included. **If your
+  own code calls `load_showcase(...)` or `Showcase(...)`**, the old call raises a
+  `TypeError` that says what to add: `config=config_loader, levels=corpus_level`,
+  both from `from scripts import config_loader, corpus_level`. Your own code under
+  `src/` may still import a shared script; no gate changed for it (issue #84).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

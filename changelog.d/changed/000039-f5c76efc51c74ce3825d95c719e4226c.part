@@ -1,0 +1,9 @@
+- **`import backend.showcase` works with only `src/` on the path.** The showcase
+  imported `scripts/config_loader.py` and `scripts/corpus_level.py`, which no
+  installed project has. Its callers now pass them in, and nothing keel ships under
+  `src/` imports from `scripts/`. `make run-api`, `make site-data` and
+  `make site-static` behave as before, refusals and exit codes included. **If your
+  own code calls `load_showcase(...)` or `Showcase(...)`**, the old call raises a
+  `TypeError` that says what to add: `config=config_loader, levels=corpus_level`,
+  both from `from scripts import config_loader, corpus_level`. Your own code under
+  `src/` may still import a shared script; no gate changed for it (issue #84).

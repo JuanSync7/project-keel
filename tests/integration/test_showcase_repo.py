@@ -9,7 +9,7 @@ import os
 import sys
 
 import pytest
-from scripts import config_loader
+from scripts import config_loader, corpus_level
 
 from backend.showcase import load_showcase
 
@@ -19,12 +19,13 @@ from backend.showcase import load_showcase
 # project (9 of them) while its README said to run `make verify`.
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("real_corpus")]
 
+_RULES = {"config": config_loader, "levels": corpus_level}
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def test_load_showcase_reads_real_repo():
     sc = load_showcase(
-        ROOT, served_visibilities=config_loader.served_visibilities(ROOT)
+        ROOT, served_visibilities=config_loader.served_visibilities(ROOT), **_RULES
     )
     ov = sc.overview()
     assert ov.name  # from config/project.json
@@ -39,7 +40,7 @@ def test_load_showcase_reads_real_repo():
 
 def test_known_doc_node_resolves():
     sc = load_showcase(
-        ROOT, served_visibilities=config_loader.served_visibilities(ROOT)
+        ROOT, served_visibilities=config_loader.served_visibilities(ROOT), **_RULES
     )
     # The conventions doc is a stable corpus node id.
     detail = sc.node("conventions")
@@ -62,7 +63,7 @@ def test_a_missing_known_doc_node_fails_the_repo_check(monkeypatch):
 
 def test_search_finds_something():
     sc = load_showcase(
-        ROOT, served_visibilities=config_loader.served_visibilities(ROOT)
+        ROOT, served_visibilities=config_loader.served_visibilities(ROOT), **_RULES
     )
     assert sc.doc_tree(), "the built corpus holds no document"
     assert sc.search("conventions frontmatter", limit=5)
@@ -70,7 +71,7 @@ def test_search_finds_something():
 
 def test_markdown_body_is_real_markdown():
     sc = load_showcase(
-        ROOT, served_visibilities=config_loader.served_visibilities(ROOT)
+        ROOT, served_visibilities=config_loader.served_visibilities(ROOT), **_RULES
     )
     md = sc.markdown("conventions")
     assert "## " in md  # real markdown headings
@@ -84,7 +85,7 @@ def test_code_node_markdown_is_not_a_fenced_block():
     """Module/symbol docstrings render AS markdown (so `backtick` terms become
     code), not wrapped in a verbatim ``` fence that would show backticks."""
     sc = load_showcase(
-        ROOT, served_visibilities=config_loader.served_visibilities(ROOT)
+        ROOT, served_visibilities=config_loader.served_visibilities(ROOT), **_RULES
     )
     # find any module/symbol node id from the corpus via search
     hits = sc.search("showcase repository facade", limit=10)
