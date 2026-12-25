@@ -1112,6 +1112,70 @@ def test_a_pruned_file_as_the_template_rendered_it_is_removed(tmp_path):
     assert r.stderr == "", r.stderr
 
 
+def _unshipped(project, env, template, ref):
+    return _guard(
+        project,
+        env,
+        *["--template", str(template), "--from", ref, "--answers", ".answers.yml"],
+        *["--unshipped", "--prune", "d"],
+    )
+
+
+def _excluding(template, env, tag, *entries):
+    """Commit a copier.yml that excludes *entries* and tag it."""
+    body = "_exclude:\n" + "".join('  - "%s"\n' % e for e in entries)
+    _write(template, {"copier.yml": body})
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", tag)
+    _git(template, env, "tag", tag)
+
+
+def test_an_unshipped_directory_keeps_the_projects_files_and_names_only_an_edited_one(
+    tmp_path,
+):
+    """The template stopped shipping `d`, and the place stays the project's: its
+    own file there gets no line that says to remove it."""
+    files = dict(_RENDERED, **{"d/edited.txt": "ours\n", "d/sub/mine.txt": "ours\n"})
+    template, project, env = _prune_setup(tmp_path, files)
+    _excluding(template, env, "v2", "other")
+    r = _unshipped(project, env, template, "v2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    left = {
+        rel: body
+        for rel, (_mode, body) in _state(project).items()
+        if rel.startswith("d/") and body is not None
+    }
+    assert left == {"d/edited.txt": b"ours\n", "d/sub/mine.txt": b"ours\n"}, left
+    (line,) = r.stderr.strip().splitlines()
+    assert line.startswith("kept d/edited.txt: you changed it"), line
+    assert "git rm d/edited.txt" in line and "generate-and-upgrade.md" in line, line
+
+
+def test_a_file_copied_back_after_it_stopped_shipping_is_never_removed(tmp_path):
+    """From a version whose copier.yml already excludes `d`, a file equal to the
+    template's is one the project copied back for itself."""
+    template, project, env = _prune_setup(tmp_path, _RENDERED)
+    _excluding(template, env, "v2", "other", "d")
+    before = _state(project)
+    r = _unshipped(project, env, template, "v2")
+    assert (r.returncode, r.stderr) == (0, ""), r.stdout + r.stderr
+    assert _state(project) == before
+
+
+@pytest.mark.parametrize("body", [None, "- a list\n", "_exclude: [\n"])
+def test_an_unshipped_prune_with_no_readable_copier_yml_removes_nothing(tmp_path, body):
+    template, project, env = _prune_setup(tmp_path, _RENDERED)
+    if body is not None:
+        _write(template, {"copier.yml": body})
+        _git(template, env, "add", "-A")
+        _git(template, env, "commit", "-qm", "unusable")
+    before = _state(project)
+    r = _unshipped(project, env, template, "HEAD")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "copier.yml" in r.stderr, r.stderr
+    assert _state(project) == before
+
+
 @pytest.mark.parametrize("action", ["prune", "deleted", "retire"])
 @pytest.mark.parametrize("template_mode, head_mode", [(0o644, 0o755), (0o755, 0o644)])
 @pytest.mark.parametrize("rel", ["d/a.txt", "d/c.txt"])
