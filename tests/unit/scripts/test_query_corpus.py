@@ -2,7 +2,11 @@
 title: Unit — query_corpus retrieval (stems and excerpts)
 kind: tests
 layer: n/a
-summary: Exercises query_corpus scoring with stems and body excerpts. Visibility rules remove hidden nodes and references to them. Retrieval reads the corpus checkout's current files. Reclassified documents disappear from answers without rebuilding the corpus. Invalid corpus shapes and selectors are refused with USAGE. Diagnostic assertions reject the absolute session scratch root. Diagnostic paths identify the checkout folder and relative file.
+summary: Tests the search over the project's index: how results are ranked, and that a hidden document never shows up, either as a result or as a link from one.
+
+Levels are read from the current files, so a document made confidential disappears
+without a rebuild. A malformed index or selector is USAGE. A message names the checkout
+folder and the relative file, never a full host path.
 """
 
 import json

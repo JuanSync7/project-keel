@@ -2,7 +2,15 @@
 title: Unit — child_env (the environment a child process inherits)
 kind: tests
 layer: n/a
-summary: build_child_env starts from an empty dict and copies only what config/project.json allows — `child_env.names`, a name under a `child_env.prefixes` entry, the `make_targets` unattended and gate variables, and, for a named model adapter, that adapter's `models.credential_env` — then adds the caller's `extra` last. A planted secret such as AWS_SECRET_ACCESS_KEY or GITHUB_TOKEN never reaches the result unless declared, a declared name the parent lacks stays absent rather than empty, and a missing, unreadable or malformed manifest is a ChildEnvError, never a fall-back to the parent's environment; a manifest an update left holding a merge-conflict hunk is named as that conflict, with its line and the step that finishes the update, not as a JSON parse error. A `child_env.repo_context_names` variable reaches the result only when the call passes `repo_context=True`, and child_env_policy refuses an allowlist source that admits one, naming the source and the fix. A copied value carrying user information (a user part in a URL authority, a scheme-relative `//user@host` and a space in the password included; a whole value `user[:password]@host:port`; or, in a `*_proxy` variable, any user part urllib's proxy parser reads, `#`, `?` or `/` in the password and a scheme-less `token@proxy` included) is a ChildEnvError naming every such variable and never the value, whatever allowlist source copied it, unless `child_env.credentialed_values` names it, the called adapter declares it, or `extra` replaces it; child_env_policy refuses a credentialed_values entry that is malformed or that no allowlist source copies. A glibc locale list such as `LANGUAGE=sr_RS:sr@latin`, `name@domain`, and a non-proxy URL with an `@` after its host are copied verbatim. child_env_policy states the same rule without touching disk. A refusal of configured text holding an `@`, in any block child_env judges or at a child's start, hides it and shows its harmless neighbours as JSON; so does the credential refusal for a variable name a `child_env.prefixes` entry admits from the environment. A configured name, prefix, label, scheme, host or port ending in a newline is refused. Pattern syntax, recursion and overflow faults yield one key-and-label refusal without pattern text; valid patterns retain matching behavior.
+summary: Tests the list of environment variables a child process may inherit. A secret reaches a child only when config/project.json declares it, a broken config never falls back to the parent's environment, and no message shows a credential.
+
+A copied value that carries user information, such as a proxy address with a password,
+is refused by variable name unless `child_env.credentialed_values` names it. A locale
+list such as `LANGUAGE=sr_RS:sr@latin` is copied as it is.
+
+The variables that point git at a repository reach a child only with
+`repo_context=True`. ChildEnvError is no RuntimeError, so a caller that skips on
+ModelUnavailable cannot swallow it.
 """
 
 import base64

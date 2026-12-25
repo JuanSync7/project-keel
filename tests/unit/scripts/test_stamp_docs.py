@@ -2,7 +2,11 @@
 title: Unit — stamp_docs (the writer of the frontmatter format stamp)
 kind: tests
 layer: n/a
-summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-doc/1` as the first frontmatter key, in the document's own line ending, changes no other byte, leaves a document that already carries it, or an older version the gate knows, alone, refuses one that carries another value (reported, never overwritten), and writes nothing into a text with no frontmatter, one whose block never closes or one that starts with a BOM (the gate reports the mark; a property test holds the job's stamping to the gate's reader over openers, line endings, a BOM and unterminated shapes). A run stamps the documents check_A governs, selected by scripts/corpus_level.py `is_governed` (the parity test sets the run beside check_A's own judged set on one tree), and a governed document's `.md.jinja` twin with it; leaves an ungoverned Markdown file byte for byte; stamps a link and its target once and keeps the link a link; skips a document that holds a conflict hunk; exits 1 and names the file when a stamp holds another value while the rest are still stamped; a second run changes no byte; `--check` lists and writes nothing; a link that leaves the root exits 2 before any write; and a root with no governed document fails.
+summary: Tests the job that writes the `schema:` format line into each document's header. It changes no other byte, never replaces a different value, and is safe to run twice.
+
+It stamps exactly the documents check_A judges, with their `.md.jinja` twins. A document
+in a merge conflict is left for the merge. Another value exits 1 and the rest are still
+stamped; a link that leaves the project exits 2 before any write.
 """
 
 import os

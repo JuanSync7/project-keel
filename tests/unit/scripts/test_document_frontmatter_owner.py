@@ -2,7 +2,12 @@
 title: Unit — the document frontmatter's one owner file, held equal to the gate
 kind: tests
 layer: n/a
-summary: config/document_frontmatter/document-frontmatter.schema.json, which `document_frontmatter.schema` names, is the one definition of the frontmatter every governed document carries. check_A does not read it: a gate must judge a document in a tree whose config is broken, and ADR-K-0028 keeps the known versions in code, so this test holds the two equal: the required keys, the known `schema:` stamps, and the `form`, `layer` and `visibility` words. Kinds and their statuses stay in scripts/document_kinds_data.py, which a project extends through `document_kinds.extra`, and the file names that registry and lists none of them. Each failure names the file to edit.
+summary: Holds the schema file for document headers equal to the lists check_A uses: the required keys, the known `schema:` stamps, and the words for form, layer and visibility. Each failure names the file to edit.
+
+check_A does not read the file, because a gate must judge documents even when the config
+is broken (ADR K-0028). Kinds and their statuses stay in scripts/document_kinds_data.py,
+which a project extends through `document_kinds.extra`; the schema file only points
+there.
 """
 
 import sys

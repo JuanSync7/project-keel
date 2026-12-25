@@ -2,7 +2,12 @@
 title: Unit — the module header's one owner file, read by check_O and check_V
 kind: tests
 layer: n/a
-summary: config/module_header/module-header.schema.json, which `module_header.schema` names, owns exactly three things of a module header: the nine keys the parser reads, the effect words and the rerun words. Each is shown to be read from the file and from nowhere else, on a temporary tree. Its `x-format-version` is the one place the header format's version is written: an unknown one is refused, and a file that names none is read as version 1. A key the file adds is read by the parser, an effect word it loses turns a header that used it into a check_V error, and a rerun word it loses does the same. A file that is missing, a directory, not JSON, an array or null at the top level, a `properties` that is not an object, an enum that is not a list or holds a non-string, or that omits a key a check reads, is one error naming `module_header.schema` and the file, however many modules the tree holds, from check_O and from check_V alike, and no built-in list stands in. The literals the checks once held are gone, no pure function carries a default policy, and scripts/corpus_level.py, which does not import the config loader and so does not read the file, keeps a key list held to a subset of the file's.
+summary: Proves that config/module_header/module-header.schema.json is the only place that says which keys and words a Python file's header may use. Changing that file must change what check_O and check_V accept.
+
+A missing or malformed file is one error naming the key and the file, however many
+modules there are, and no built-in list stands in. scripts/corpus_level.py does not
+import the config loader, so it keeps its own list of keys, held here to a subset of the
+file's.
 """
 
 import copy

@@ -2,8 +2,12 @@
 title: Unit — install_sources (the configured mirror for each install source)
 kind: tests
 layer: n/a
-summary: scripts/install_sources.py driven with an injected config object, so no case reads config/project.json. For each source config/project.json `install_sources` names (`python_index`, `npm_registry`, `browser_download_host`) a configured https URL is printed alone on one line, from config and never a literal, and null prints nothing, so a caller passes no flag and the tool's own setting holds. An http URL, no host, a port that is no number from 1 to 65535, whitespace, a control character, a backslash, an `@`, a `?` or a `#` (each even empty after it), and a URL urllib cannot split are each CONFIG naming the key, never a traceback; an `@` in any spelling of a user part (one slash, three, a backslash) is never printed, the refusal showing `<hidden: it holds an @>`, while a `%40` is no `@` and prints. A source outside the closed list is USAGE. Keel's own config sets every source, so resolving them writes nothing to stderr.
+summary: Tests the command that prints the configured mirror for an install source: the Python index, the npm registry or the browser download host. null prints nothing, so the tool keeps its own setting. The config is injected; one case reads keel's own.
 @covers scripts/install_sources.py
+
+Only an https URL with a host is accepted. A bad port, whitespace, a control character,
+a backslash, an `@`, a `?` or a `#` is CONFIG and names the key. A user part is never
+shown, in any spelling; `%40` is no `@` and prints. An unknown source is USAGE.
 """
 
 import sys

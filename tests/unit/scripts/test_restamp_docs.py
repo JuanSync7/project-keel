@@ -2,7 +2,14 @@
 title: Unit — restamp_docs (the writer that keeps `updated:` true)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/restamp_docs.py, pinned: only the ten date bytes of the `updated:` value change, CRLF and a trailing comment survive; a BOM is refused, a stamp is never moved backwards, a non-date stamp is a loud error that leaves the file alone while the other documents are still restamped, the date comes from --today then SOURCE_DATE_EPOCH (UTC) then the local clock, `--check` writes nothing, and the no-git walk skips exactly check_structure's IGNORE_DIRS. Measured before it existed: a project generated from keel and committed the same day had 112 of 112 governed documents stale.
+summary: Tests the writer that keeps a document's `updated:` date true. It changes only the ten characters of the date, never moves a date backwards, and `--check` writes nothing.
+
+The day comes from `--today`, then SOURCE_DATE_EPOCH, then the clock. A stamp that is no
+date is an error that leaves its file alone while the others are still stamped. A
+byte-order mark is refused.
+
+Before this job existed, a project generated and committed on one day had 112 of 112
+documents out of date.
 """
 
 import datetime

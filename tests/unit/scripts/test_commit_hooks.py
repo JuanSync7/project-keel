@@ -2,8 +2,12 @@
 title: Unit — commit_hooks (every declared hook type is installed)
 kind: tests
 layer: n/a
-summary: scripts/commit_hooks.py over scratch repositories. The declared types are read from a flow list, a block list, a bare word and an absent key, and a value it cannot read is refused naming the key; no config file declares none. A hook file passes only when pre-commit wrote it for that type, it is executable and its interpreter exists: an absent file, one another tool wrote, one for another type, one that is not executable and one whose interpreter is gone each fail naming the hook, and only another tool's file is `foreign` and gets the advice that keeps it. The file is looked for where `core.hooksPath` puts it.
+summary: Tests the check that every git hook the project declares is really installed and can run. A hook that is missing, not executable, of another type or tied to a deleted interpreter fails by name.
 @covers scripts/commit_hooks.py
+
+Only a file another tool wrote counts as foreign, and its advice keeps that file. The
+hook is looked for where `core.hooksPath` points. A declaration the check cannot read is
+refused, and no config file means that no hook is declared.
 """
 
 import subprocess

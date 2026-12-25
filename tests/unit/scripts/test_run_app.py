@@ -2,7 +2,11 @@
 title: Unit — scripts/run_app.py runs the composition root config declares
 kind: tests
 layer: n/a
-summary: run_app reads config/project.json `layers.app` and runs that module as `__main__`, so `make run` follows the manifest instead of a module name written into the Makefile. A project declaring another module runs that module, the module's own exit code comes back unchanged, and arguments after the script reach it. `--help` (or `-h`) describes the runner and runs nothing, as scripts/AGENTS.md asks of every script; an argument after `--` reaches the module verbatim, `--help` included. An absent key and a null one each exit 2 with a message naming why, so a project without a composition root fails loudly rather than running nothing.
+summary: Tests the script behind `make run`, which starts the app that config/project.json `layers.app` declares, passes on its arguments and returns its exit code unchanged.
+
+`--help` describes the script and runs nothing; an argument after `--` reaches the app
+as written, `--help` included. A missing or null `layers.app` exits 2 and says why, so a
+project without an app fails loudly instead of running nothing.
 """
 
 import json

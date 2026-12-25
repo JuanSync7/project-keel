@@ -2,7 +2,18 @@
 title: Unit — scan_secrets (the secret scanner's adapter, driven through a stub scanner)
 kind: tests
 layer: n/a
-summary: scripts/scan_secrets.py driven against a stub scanner, a small Python program named as config/project.json `secrets.scanner.name` gives and recorded through `write_record`, as the installer records it, which records its argv, environment and the config it was handed, writes the report a plan file tells it to and exits the plan's status. `write_record` records the scanner's absolute path, the configured rev and the program's sha256 in `secrets.scanner.record_file`, and a second write leaves the same bytes and the same modification time, which is the module's fixed point; `record_is_ignored` is false for a record file git would track. Every scan runs only the recorded program: a program named like the scanner first on PATH is never run, and an absent record, one naming another program or rev, a recorded path that is gone, and a program whose digest changed are each BACKEND_ABSENT naming `make secrets-install` before anything runs, in the staged scan and the history scan alike. A finding prints as `file:line rule commit` and the value the stub reports never appears on stdout or stderr. The scanner is handed fixed flags (redaction, the inline allow comments ignored, an empty ignore directory, a config that only extends the default rules, the configured finding status, a JSON report) and the allowlisted environment, so GITLEAKS_CONFIG and the repository context never reach it in the history scan, while the staged scan passes GIT_INDEX_FILE. A staged scan with nothing staged, a deletion alone included, judges nothing (NOTHING_JUDGED), and it reads the staged list from the index GIT_INDEX_FILE names, the one `git commit -a` fills. A scanner that exits 0 with findings, the finding status with none, any other status, or a report that is not a JSON list is BACKEND_ABSENT, never a pass and never FAILED, which is a finding's alone; a git that ran and failed is USAGE. History options that reach no commit judge nothing (NOTHING_JUDGED). The hook's mode, `--staged-or-history`, scans the staged diff when something is staged and every commit when nothing is, and judges nothing with neither. A `secrets.scanner.name` the module has no adapter for is CONFIG in every mode before anything runs. The asserted name, record path, finding status, rev and log options are read from config/project.json through scripts/config_loader.py, never typed here. An exclusion removes exactly its file and rule; one the history scan does not use is a config fault. The scanner's own config or ignore file in the tree stops the scan before the scanner runs. A repository with no commit, or no repository, judges nothing (NOTHING_JUDGED), and a refused config value is CONFIG before the scanner runs.
+summary: Tests the command that runs the secret scanner, with a small stub program in its place. A finding must never print the secret itself, only the program that was installed and recorded may run, and any doubt about the scan must never read as a pass.
+
+FAILED is kept for a real finding. A scanner that contradicts itself, is not recorded or
+has changed since is BACKEND_ABSENT. A git that failed is USAGE. A refused setting, or
+an exclusion the history scan does not use, is CONFIG. Nothing staged or no commit is
+NOTHING_JUDGED.
+
+The staged scan reads the index that GIT_INDEX_FILE names, because `git commit -a` fills
+that one. The history scan gets neither it nor GITLEAKS_CONFIG. A scanner config or
+ignore file in the tree stops the scan, since it could switch rules off.
+
+Expected names, paths and statuses are read from config/project.json, never typed here.
 """
 
 import hashlib
