@@ -321,11 +321,16 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `tokenize` comment tokens and `^\s*#\s*ruff:\s*noqa` on comment-only lines;
   strings and comments after code do not count.
   Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
-  the twelve components `--strict` expands to, `warn_unreachable` — or of
-  `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module.
-  The bound is deliberate and worth knowing: keys outside that set
-  (`ignore_missing_imports`, `disable_error_code`, `follow_imports`) scope
-  imports or diagnostics rather than strictness, and check_M does not read them.
+  the components `--strict` expands to, `warn_unreachable` — or of
+  `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module,
+  and the same relaxation in `[tool.mypy]` itself is refused. mypy's inverted
+  names (`allow_untyped_defs`, `implicit_reexport`) are read as the flag they
+  invert. While `strict` is declared, the settings that weaken it from outside
+  `--strict` count too: a skipped or silent `follow_imports`, a non-empty
+  `disable_error_code` and the rest of `_MYPY_STRICT_RELAXATIONS` in
+  `scripts/check_structure.py`. The bound is deliberate and worth knowing:
+  check_M accepts `ignore_missing_imports`, which both shipped `pyproject.toml`
+  files use for runtime-only imports.
 - **N. Template twin parity** — keel is a copier template, and every `*.jinja`
   twin must be declared in `config/project.json` `template.twins` with its kind:
   `parity` (reproduces keel's own file except where templated), `divergence`

@@ -1,0 +1,2 @@
+- Check M reads a file-level `noqa` that follows a byte-order mark, as Ruff does, and `make exit-codes`
+  reads a script that opens with one.

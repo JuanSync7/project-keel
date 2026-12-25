@@ -193,6 +193,13 @@ def test_read_members_refuses_an_enum_it_cannot_tabulate(tmp_path, helper, said)
     assert caught.value.on and caught.value.next_step
 
 
+def test_read_members_reads_a_helper_with_a_byte_order_mark(tmp_path):
+    root = _project(tmp_path)
+    helper = root / et.HELPER
+    helper.write_text("\ufeff" + helper.read_text(encoding="utf-8"), encoding="utf-8")
+    assert [m.name for m in et.read_members(str(root))] == ["OK", "USAGE", "LATE"]
+
+
 def test_read_members_refuses_a_missing_helper(tmp_path):
     root = _project(tmp_path)
     os.remove(str(root / et.HELPER))

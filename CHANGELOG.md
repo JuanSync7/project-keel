@@ -1955,10 +1955,14 @@ version rather than a bare commit:
 - **An agent runs under the step cap of the checkout it works on.** Given another
   root, the agents took `runtimes.max_steps` from the checkout their code sits
   in. A root with no `config/project.json` still takes this one's.
+- Check M reads a file-level `noqa` that follows a byte-order mark, as Ruff does, and `make exit-codes`
+  reads a script that opens with one.
 - **A large `models.max_reply_bytes` no longer fails the read.** The
   `openai-compatible` adapter asked for the whole cap in one read, so a server
   that sent no length ended the call in a `MemoryError`; it now reads in pieces
   of 64 KiB. A cap past `sys.maxsize` is refused when the config is read.
+- Check K refuses `@frozen(**options)` as proof of a frozen config, because the options can hold
+  `frozen=False`.
 - **An impossible `updated:` date is refused.** `2026-02-31` and a date in
   non-ASCII digits passed `make doc-review` as fresh stamps, and
   `make restamp-docs` compared with them; both now name the document.
@@ -1967,6 +1971,8 @@ version rather than a bare commit:
   that starts at `END` stopped it before the first step. It now runs the first
   step of a name, ignores an edge no run follows, and raises `KeyError` only in
   the run that takes an edge to no step.
+- A Python file nested too deeply for the parser is one error that names the file. It stopped each check
+  that reads Python, which hid their findings on every other file.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
