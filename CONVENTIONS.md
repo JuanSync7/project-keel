@@ -290,7 +290,10 @@ The keys a header may carry (`title`, `summary`, `layer`, `public_api`, `owner`,
 are defined in one file, `config/module_header/module-header.schema.json`, which
 `config/project.json` `module_header.schema` names and `check_O` and `check_V`
 read through the config loader. A missing or malformed file is an error naming
-that key. `scripts/corpus_level.py` does not import the config loader, so it does not read
+that key. The file's `x-format-version` (`keel-module/1`) names the version of
+the header format for every header: a module carries no line for it. The two
+checks refuse a version they do not know, and read a file that names none as
+version 1. `scripts/corpus_level.py` does not import the config loader, so it does not read
 the file: it keeps the six keys it reads, held to a subset of the file's by a
 test.
 
@@ -765,7 +768,8 @@ tool's logic stays in the script (cross-ref §7/§9). Frontmatter:
 (the exact argv, which runs that script as the program, as the first argument
 of a python interpreter, or as its `-m` module), `tool_effect` (a word of the enum in
 `config/tool_spec/tool-spec.schema.json`, the only owner of the vocabulary and
-of the keys a spec adds; `check_F` reads it through `tool_spec.schema`),
+of the keys a spec adds; `check_F` reads it through `tool_spec.schema`, and the
+file's `x-format-version`, `keel-tool-spec/1`, names the version for every spec),
 and a real `owner`. Body sections, gated in this order (`check_F`): Command,
 Purpose, When to use, Args, Output, Side effects (begins with the
 `tool_effect` word in upper case), Used by. `## When to

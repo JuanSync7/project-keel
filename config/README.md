@@ -56,8 +56,9 @@ is written by hand.
 the `tool_effect` vocabulary. `scripts/check_structure.py` check_F finds it
 through `project.json` `tool_spec.schema` and holds every spec to it; the
 file's `tool_effect` enum is the only owner of the vocabulary, and a missing
-or malformed file is an error naming that key. It is written by hand and
-carries no version stamp.
+or malformed file is an error naming that key. It is written by hand. Its
+`x-format-version`, `keel-tool-spec/1`, is the version every tool spec follows;
+a spec's own `schema:` line names the document frontmatter's version.
 
 `module_header/module-header.schema.json` is the shape of a module header, the
 `key: value` lines of a Python docstring or of a shell file's opening comment
@@ -65,7 +66,9 @@ block: the nine keys the parser reads, the `effect` words and the `rerun` words.
 `scripts/check_structure.py` check_O and check_V find it through `project.json`
 `module_header.schema`; its `properties` names, its `effect` enum and its `rerun`
 enum are the only owners of those three things, and a missing or malformed file
-is an error naming that key. It is written by hand and carries no version stamp.
+is an error naming that key. It is written by hand. Its `x-format-version`,
+`keel-module/1`, is the version every module header follows; no module carries a
+line for it.
 
 `project.json` `format_owners` lists the eight formats whose definition must
 live in one file (`scripts/format_owners.py` `FORMATS`): each is under `owners`,

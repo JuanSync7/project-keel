@@ -2,7 +2,7 @@
 title: Unit — the module header's one owner file, read by check_O and check_V
 kind: tests
 layer: n/a
-summary: config/module_header/module-header.schema.json, which `module_header.schema` names, owns exactly three things of a module header: the nine keys the parser reads, the effect words and the rerun words. Each is shown to be read from the file and from nowhere else, on a temporary tree. A key the file adds is read by the parser, an effect word it loses turns a header that used it into a check_V error, and a rerun word it loses does the same. A file that is missing, a directory, not JSON, an array or null at the top level, a `properties` that is not an object, an enum that is not a list or holds a non-string, or that omits a key a check reads, is one error naming `module_header.schema` and the file, however many modules the tree holds, from check_O and from check_V alike, and no built-in list stands in. The literals the checks once held are gone, no pure function carries a default policy, and scripts/corpus_level.py, which does not import the config loader and so does not read the file, keeps a key list held to a subset of the file's.
+summary: config/module_header/module-header.schema.json, which `module_header.schema` names, owns exactly three things of a module header: the nine keys the parser reads, the effect words and the rerun words. Each is shown to be read from the file and from nowhere else, on a temporary tree. Its `x-format-version` is the one place the header format's version is written: an unknown one is refused, and a file that names none is read as version 1. A key the file adds is read by the parser, an effect word it loses turns a header that used it into a check_V error, and a rerun word it loses does the same. A file that is missing, a directory, not JSON, an array or null at the top level, a `properties` that is not an object, an enum that is not a list or holds a non-string, or that omits a key a check reads, is one error naming `module_header.schema` and the file, however many modules the tree holds, from check_O and from check_V alike, and no built-in list stands in. The literals the checks once held are gone, no pure function carries a default policy, and scripts/corpus_level.py, which does not import the config loader and so does not read the file, keeps a key list held to a subset of the file's.
 """
 
 import copy
@@ -139,6 +139,37 @@ def test_the_shipped_file_says_it_is_the_only_owner_of_each_vocabulary():
     props = _real_schema()["properties"]
     assert "only owner" in props["effect"]["description"]
     assert "only owner" in props["rerun"]["description"]
+
+
+def test_the_shipped_file_names_its_format_version():
+    """The one place a header's version is written: no module carries a line for it."""
+    assert _real_schema()["x-format-version"] == "keel-module/1"
+
+
+@pytest.mark.parametrize(
+    "stated, read",
+    [
+        ("keel-module/1", True),
+        (_DEFAULT, True),  # a file from before the version was written is version 1
+        ("keel-module/2", False),
+        ("keel-tool-spec/1", False),
+        ("1", False),
+        (1, False),
+        (None, False),
+    ],
+)
+def test_a_format_version_the_check_does_not_read_is_refused(tree, stated, read):
+    schema = _schema()
+    schema.pop("x-format-version", None)
+    if stated is not _DEFAULT:
+        schema["x-format-version"] = stated
+    root = tree(schema=schema)
+    manifest = config_loader.read(str(root), "config/project.json")
+    policy, errs = cs._module_header_policy(manifest)
+    assert (policy is not None, len(errs)) == (read, 0 if read else 1), errs
+    if not read:
+        assert _KEY in errs[0] and _REL in errs[0], errs
+        assert "keel-module/1" in errs[0] and "copier update" in errs[0], errs
 
 
 def test_the_corpus_reader_reads_a_subset_of_the_files_keys():

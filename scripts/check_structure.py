@@ -1714,6 +1714,25 @@ def _tool_spec_body_findings(relpath, text, tool_effect):
 
 _TOOL_SPEC_KEY = ("tool_spec", "schema")
 _TOOL_SPEC = ".".join(_TOOL_SPEC_KEY)
+_TOOL_SPEC_VERSIONS = ("keel-tool-spec/1",)
+# Where an owner file names the version of the format it defines, as one family/n
+# value (ADR-K-0028). The files written to the format carry no line of their own.
+_OWNER_VERSION_KEY = "x-format-version"
+
+
+def _owner_version_problem(schema, known):
+    """What is wrong with the format version an owner file states, as a phrase, or
+    "" for one of *known*. A file that states none was written before the version
+    was, so it is the oldest known version."""
+    stated = schema.get(_OWNER_VERSION_KEY, known[0])
+    if stated in known:
+        return ""
+    return (
+        "names format version %s in `%s`, which this check does not read "
+        "(known: %s); take the file and scripts/check_structure.py from one keel "
+        "version with `copier update`, or restore the line"
+        % (_shown(stated), _OWNER_VERSION_KEY, ", ".join(known))
+    )
 
 
 def _owner_file(manifest, key, noun):
@@ -1774,6 +1793,9 @@ def _tool_spec_policy(manifest):
     schema, schema_rel, errs = _owner_file(manifest, _TOOL_SPEC_KEY, "tool spec")
     if schema is None:
         return None, errs
+    problem = _owner_version_problem(schema, _TOOL_SPEC_VERSIONS)
+    if problem:
+        return None, ["%s: %s %s" % (_TOOL_SPEC, _shown(schema_rel), problem)]
     problem = _tool_spec_schema_problem(schema)
     if problem:
         return None, [
@@ -4535,6 +4557,7 @@ def check_M():
 
 _MODULE_HEADER_KEY = ("module_header", "schema")
 _MODULE_HEADER = ".".join(_MODULE_HEADER_KEY)
+_MODULE_HEADER_VERSIONS = ("keel-module/1",)
 # The header keys the checks read by name; the owner file must describe each, or
 # a check would judge a key its own parser never extracts.
 _HEADER_KEYS_READ = ("title", "summary", "effect", "rerun", "rerun_proof")
@@ -4580,6 +4603,9 @@ def _module_header_policy(manifest):
     )
     if schema is None:
         return None, errs
+    problem = _owner_version_problem(schema, _MODULE_HEADER_VERSIONS)
+    if problem:
+        return None, ["%s: %s %s" % (_MODULE_HEADER, _shown(schema_rel), problem)]
     problem = _header_schema_problem(schema)
     if problem:
         return None, [
