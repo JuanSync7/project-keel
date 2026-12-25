@@ -10,7 +10,7 @@ tags: [agent, documentation, review, rosters, freshness]
 summary: Reviews the documentation against docs/guides/doc-style.md — the deterministic findings first, then one judged edit per chunk, each gated on make check-docs with journalled restoration attempted on red.
 id: agents-doc-reviewer
 created: 2026-09-02
-updated: 2026-12-22
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -126,7 +126,8 @@ reach the model.
 Its thin CLI is `scripts/doc_review.py` (`make doc-review`); its event trigger is
 `scripts/hooks/on_stop_doc_review.py`, fired by `.claude/settings.json`; its
 vendor-specific skill is `.claude/skills/doc-review/`. The nightly schedule
-(`.github/workflows/scheduled.yml`, `ops/scheduled/crontab.example`) runs the
+(`ops/scheduled/crontab.example`, and `.github/workflows/scheduled.yml`
+where GitHub runs the CI) runs the
 deterministic doer, not this agent: a schedule has no one to read a judgment.
 
 The apply doer recovers before applying the next spec and logs recovered paths.

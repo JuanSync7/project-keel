@@ -1952,6 +1952,14 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- **A GitLab-only project ships no GitHub workflow** — With `ci_pipeline: gitlab`
+  the template left `scheduled.yml` and `pages.yml` under `.github/workflows/`,
+  where GitLab never runs them. Generation leaves both out, and an update
+  removes each one the project left as rendered and keeps and names an edited
+  one. The nightly documentation review is `python3 scripts/jobs/review_docs.py
+  --json` under a GitLab pipeline schedule, or `ops/scheduled/`. Nineteen cases
+  of `tests/integration/test_install_sources_gate.py` that failed in every
+  GitLab-only project, because they copied an absent `ci.yml`, now run there.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

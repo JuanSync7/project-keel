@@ -2130,7 +2130,8 @@ adapter on a GitLab runner.
 ### Scheduled (time trigger)
 
 The nightly job is the deterministic documentation review: the cadence lives
-in `ops/scheduled/` (cron/systemd) and `.github/workflows/scheduled.yml` (CI),
+in `ops/scheduled/` (cron/systemd) and `.github/workflows/scheduled.yml`
+(GitHub; a project that chose GitLab alone does not get it),
 each calling `scripts/jobs/review_docs.py --json` and keeping the report — the
 *doer* in `scripts/jobs/`, the *schedule* in `ops/` (CONVENTIONS §7). A
 schedule runs the doer, never the doc-review agent: a nightly judgment has no

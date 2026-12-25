@@ -206,7 +206,8 @@ exactly the files this judgment says arrive.
 | `src/frontend/react-vite` | only when `frontend_stack` is `react-vite` | the stack you did not choose |
 | `src/frontend/astro` | only when `frontend_stack` is `astro` | the stack you did not choose |
 | `src/frontend` | not when `frontend_stack` is `none` | no frontend |
-| `.github/workflows/pages.yml` | only when `frontend_stack` is `astro` | publishes the Astro site |
+| `.github/workflows/pages.yml` | only when `frontend_stack` is `astro` and `ci_pipeline` is not `gitlab` | publishes the Astro site to GitHub Pages |
+| `.github/workflows/scheduled.yml` | not when `ci_pipeline` is `gitlab` | GitHub's nightly documentation review |
 | `.github/workflows/ci.yml` | not when `ci_pipeline` is `gitlab` | the GitHub CI adapter |
 | `.gitlab-ci.yml` | not when `ci_pipeline` is `github` | the GitLab CI adapter |
 | `api/grpc` | only when `transports` has `grpc` | an optional transport |
@@ -841,7 +842,8 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend/react-vite` | `frontend_stack` is not `react-vite` | removes the stack's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend/react-vite` |
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend/astro` | `frontend_stack` is not `astro` | removes the stack's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend/astro` |
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend` | `frontend_stack` is `none` | removes the frontend's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend` |
-| `scripts/jobs/keep_edited_retired.py --prune .github/workflows/pages.yml` | `frontend_stack` is not `astro` | removes the site workflow when its bytes and HEAD git mode match the template render, else keeps and names it when readable; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- .github/workflows/pages.yml` |
+| `scripts/jobs/keep_edited_retired.py --prune .github/workflows/pages.yml` | `frontend_stack` is not `astro`, or `ci_pipeline` is `gitlab` | removes the site workflow when its bytes and HEAD git mode match the template render, else keeps and names it when readable; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- .github/workflows/pages.yml` |
+| `scripts/jobs/keep_edited_retired.py --prune .github/workflows/scheduled.yml` | `ci_pipeline` is `gitlab` | removes the nightly review workflow when its bytes and HEAD git mode match the template render, else keeps and names it when readable; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- .github/workflows/scheduled.yml` |
 | `scripts/jobs/keep_edited_retired.py --prune api/grpc` | `transports` lacks `grpc` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- api/grpc` |
 | `scripts/jobs/keep_edited_retired.py --prune tests/unit/api/test_grpc_server.py` | `transports` lacks `grpc` | removes the transport's test when its bytes and HEAD git mode match the template render, else keeps and names it when readable; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- tests/unit/api/test_grpc_server.py` |
 | `scripts/jobs/keep_edited_retired.py --prune api/edge_nginx` | `transports` lacks `edge_nginx` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- api/edge_nginx` |

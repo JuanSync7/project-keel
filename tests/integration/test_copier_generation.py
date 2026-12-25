@@ -3032,6 +3032,12 @@ def test_the_ci_retirement_names_the_configured_adapters_and_marker():
 
 
 _JINJA_TAG_ANY = re.compile(r"\{%.*?%\}")
+_SHIPPED_WORKFLOWS = ("ci.yml", "pages.yml", "scheduled.yml")
+_WORKFLOW_GATES = (
+    "tests/integration/test_install_sources_gate.py",
+    "tests/integration/test_pip_cache_gate.py",
+    "tests/integration/test_toolchain_gate.py",
+)
 
 
 @pytest.mark.parametrize("answer", ["github", "gitlab", "both"])
@@ -3050,6 +3056,27 @@ def test_a_generated_project_ships_the_adapters_its_answer_chose(
     assert not (dest / ".gitlab-ci.yml.jinja").exists(), (
         "the twin was copied unrendered"
     )
+
+
+@pytest.mark.parametrize("answer", ["github", "gitlab", "both"])
+def test_a_project_ships_github_workflows_only_when_github_runs_them(
+    answer, tmp_path, generate
+):
+    """GitLab reads nothing under .github/, so a GitLab-only project ships no
+    workflow at all, and the gates that judge workflows pass there with
+    nothing skipped."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="demo_proj", frontend_stack="astro", ci_pipeline=answer)
+    shipped = {rel for rel in _tree_bytes(dest) if rel.startswith(".github/")}
+    if answer != "gitlab":
+        assert shipped == {".github/workflows/" + n for n in _SHIPPED_WORKFLOWS}
+        return
+    assert shipped == set()
+    ran = _project_tests(dest, _WORKFLOW_GATES)
+    assert ran.returncode == 0, ran.stdout[-4000:] + ran.stderr[-2000:]
+    outcomes = _TEST_OUTCOME.findall(ran.stdout)
+    assert {f for f, _t, _o in outcomes} == set(_WORKFLOW_GATES), outcomes
+    assert {o for _f, _t, o in outcomes} == {"PASSED"}, outcomes
 
 
 @pytest.mark.parametrize("answer", ["github", "gitlab", "both"])

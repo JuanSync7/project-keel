@@ -2,7 +2,7 @@
 title: Integration — the settings reference and the feature catalogue list what the code holds
 kind: tests
 layer: n/a
-summary: The reference-drift gate. config/project.json `doc_drift.settings_reference` names the settings reference; each of its keyed sections holds one table with the columns Key, Type, Default, Valid values, Read by, What changing it does, Not for and Ships, and each row is derived-equal to the code; a key listed twice is a finding. The JSON sections are exactly the files check_structure's JSON_CONFIGS reads, each heading naming its file, and every key path of that file (`_comment` dropped at any depth, `[]` for a list-of-object element, `<name>` for one segment of an open-keyed map) matches exactly one row; in the template each literal-path JSON row's Default states the value the file holds, or its twin renders under copier's default answers; the rendered project.json twin is judged under every answer set copier.yml's validators allow, rendered with StrictUndefined; the copier question rows equal copier.yml's questions and name what each prunes; the make variable rows equal what the makefiles assign and reference; the environment variable rows cover every literal read in code, recipes, workflows and the manifest, and every variable a scripts/config_loader.py `KEYS` row names; the command-line flag rows equal every `add_argument` in the code roots, with each literal default stated verbatim; the `models.default` and `runtimes.default` rows state the registry constant that decides. Every expected set is derived, never typed here; a missing or malformed `doc_drift` key fails, a section over zero items fails, and only the copier.yml-derived tests skip, with a stated reason, in a generated project. `doc_drift.features_reference` names the feature catalogue; every `## ` section table with the columns Feature, What it does and why, How to run, Settings, Limits / not for, Deep doc and Ships is keyed by its Feature cell's first code span, and the keys of the derived shapes equal what the tree declares: each check letter, each `## `-annotated make target with its effect label, each script `make check-all` reaches or the catalogue of deterministic checks lists, each copier job (a script beside conflict_guard's finish command that runs its guard), each gate test (a `test_*_gate.py` file directly in tests/integration), each shared script module (a scripts module that a module outside tests/ imports, read from the import graph tests/source_tree.py `import_edges` resolves through config/project.json `import_layers.search_roots`), each agent directory, each MCP server with a `__main__` guard, each registry model and runtime, each workflow and each agent skill. In a generated project the rows need only cover the derived set, and a derived-shaped row the project lacks must say in Ships which answer brings it. Every row states its limits, every Ships cell is `always`, `keel maintainers only`, `when <question>[=<value>]`, `when <question>!=<value>` or `when <question> is [not] <value>`, naming a question copier.yml asks and a value it offers, every Settings cell links to a heading of the settings reference, and in the template each derived row's Ships matches copier.yml's excludes under the answers it names and under those it leaves out, and no link lands on an excluded path. The CONVENTIONS section 2 scripts note names `derived_features`, this file and the catalogue's `Shared script modules` section, and states no count, in words or as the derived size, so the note cannot drift from the set. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the document had before. Not a writer: it reads the tree and writes nothing.
+summary: The reference-drift gate. config/project.json `doc_drift.settings_reference` names the settings reference; each of its keyed sections holds one table with the columns Key, Type, Default, Valid values, Read by, What changing it does, Not for and Ships, and each row is derived-equal to the code; a key listed twice is a finding. The JSON sections are exactly the files check_structure's JSON_CONFIGS reads, each heading naming its file, and every key path of that file (`_comment` dropped at any depth, `[]` for a list-of-object element, `<name>` for one segment of an open-keyed map) matches exactly one row; in the template each literal-path JSON row's Default states the value the file holds, or its twin renders under copier's default answers; the rendered project.json twin is judged under every answer set copier.yml's validators allow, rendered with StrictUndefined; the copier question rows equal copier.yml's questions and name what each prunes; the make variable rows equal what the makefiles assign and reference; the environment variable rows cover every literal read in code, recipes, workflows and the manifest, and every variable a scripts/config_loader.py `KEYS` row names; the command-line flag rows equal every `add_argument` in the code roots, with each literal default stated verbatim; the `models.default` and `runtimes.default` rows state the registry constant that decides. Every expected set is derived, never typed here; a missing or malformed `doc_drift` key fails, a section over zero items fails, and only the copier.yml-derived tests skip, with a stated reason, in a generated project. `doc_drift.features_reference` names the feature catalogue; every `## ` section table with the columns Feature, What it does and why, How to run, Settings, Limits / not for, Deep doc and Ships is keyed by its Feature cell's first code span, and the keys of the derived shapes equal what the tree declares: each check letter, each `## `-annotated make target with its effect label, each script `make check-all` reaches or the catalogue of deterministic checks lists, each copier job (a script beside conflict_guard's finish command that runs its guard), each gate test (a `test_*_gate.py` file directly in tests/integration), each shared script module (a scripts module that a module outside tests/ imports, read from the import graph tests/source_tree.py `import_edges` resolves through config/project.json `import_layers.search_roots`), each agent directory, each MCP server with a `__main__` guard, each registry model and runtime, each workflow and each agent skill. In a generated project the rows need only cover the derived set, and a derived-shaped row the project lacks must say in Ships which answer brings it. Every row states its limits, every Ships cell is `always`, `keel maintainers only`, `when <question>[=<value>]`, `when <question>!=<value>` or `when <question> is [not] <value>`, two of them joined by ` and ` when both must hold, naming a question copier.yml asks and a value it offers, every Settings cell links to a heading of the settings reference, and in the template each derived row's Ships matches copier.yml's excludes under the answers it names and under those it leaves out, and no link lands on an excluded path. The CONVENTIONS section 2 scripts note names `derived_features`, this file and the catalogue's `Shared script modules` section, and states no count, in words or as the derived size, so the note cannot drift from the set. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the document had before. Not a writer: it reads the tree and writes nothing.
 """
 
 import ast
@@ -343,20 +343,19 @@ def ships_for_paths(paths, exclude_conditions, questions):
     """What a setting read in *paths* ships as: "always" when any reader
     ships unconditionally, "when" plus the questions whose answers prune the
     rest when every reader is answer-driven, else "keel maintainers only"
-    (every reader is excluded outright). -> (kind, sorted questions)."""
-    kinds, named = set(), set()
+    (every reader is excluded outright). A reader pruned by another reader's
+    questions and more besides adds none: where it ships, so does the other.
+    -> (kind, sorted questions)."""
+    kinds, asked = set(), []
     for path in paths:
         covering = [c for e, c in exclude_conditions.items() if _covers(e, path)]
         if any(c == "" for c in covering):
             kinds.add(_MAINTAINERS)
         elif covering:
             kinds.add(_WHEN)
-            for condition in covering:
-                named.update(
-                    q
-                    for q in questions
-                    if re.search(r"\b%s\b" % re.escape(q), condition)
-                )
+            asked.append(
+                {q for q in questions for condition in covering if _names(q, condition)}
+            )
         else:
             kinds.add(_ALWAYS)
     if not kinds:
@@ -364,7 +363,9 @@ def ships_for_paths(paths, exclude_conditions, questions):
     if _ALWAYS in kinds:
         return _ALWAYS, []
     if _WHEN in kinds:
-        return _WHEN, sorted(named)
+        return _WHEN, sorted(
+            {q for names in asked for q in names if not any(o < names for o in asked)}
+        )
     return _MAINTAINERS, []
 
 
@@ -526,7 +527,8 @@ def excluded(path, exclude_conditions, answers):
 
 # A `when` Ships cell, its code spans dropped: `when <question>`, `when
 # <question>=<value>`, `when <question>!=<value>`, `when <question> is
-# <value>` or `when <question> is not <value>`.
+# <value>` or `when <question> is not <value>`; ` and ` joins clauses on two
+# questions that must both hold.
 _SHIPS_CLAUSE = re.compile(
     r"^when ([a-z_]+)(?:(?:\s*(=|!=)\s*|\s+is\s+(not\s+)?)([\w-]+))?$"
 )
@@ -534,7 +536,7 @@ _SHIPS_CLAUSE = re.compile(
 # for is one the reader accepts.
 _SHIPS_FORMS = (
     "when <question>[=<value>], when <question>!=<value> or "
-    "when <question> is [not] <value>"
+    "when <question> is [not] <value>, two joined by ` and `"
 )
 _TRUE, _FALSE = "true", "false"
 
@@ -543,7 +545,22 @@ def ships_claim(cell, questions):
     """(question, [answers it ships under], [answers it does not]) that a
     `when` Ships cell claims, each answer one question's; or a string saying
     why the cell names no answer copier.yml offers. A bare `when <question>`
-    claims a yes/no question's yes, or a multiselect's every choice."""
+    claims a yes/no question's yes, or a multiselect's every choice. Clauses
+    joined by ` and ` ship under every one's answers together and not under
+    the answers any one of them excludes; the first one's question is named."""
+    first, joined, rest = cell.partition(" and ")
+    if joined:
+        one, two = ships_claim(first, questions), ships_claim(_WHEN + rest, questions)
+        for claim in (one, two):
+            if isinstance(claim, str):
+                return claim
+        if one[0] in two[1][0]:
+            return "names `%s` twice" % one[0]
+        return (
+            one[0],
+            [{**a, **b} for a in one[1] for b in two[1]],
+            [{**a, **two[1][0]} for a in one[2]] + [{**one[1][0], **b} for b in two[2]],
+        )
     m = _SHIPS_CLAUSE.match(cell.replace("`", "").strip().lower())
     if m is None:
         return "is not one of %s" % _SHIPS_FORMS
@@ -1402,15 +1419,16 @@ def limits_findings(doc, rows):
 def ships_grammar_findings(doc, rows, questions):
     """Each Ships cell is `always`, `keel maintainers only` or a `when` clause
     `ships_claim` reads (`when <question>[=<value>]`, `!=<value>`, or `is
-    [not] <value>`); where copier.yml is readable (*questions* not None) the
+    [not] <value>`, two joined by ` and `); where copier.yml is readable (*questions* not None) the
     question is one it asks and the value one it offers."""
     findings = []
     for row in rows:
         cell = _ships(row)
         if cell in (_ALWAYS, _MAINTAINERS):
             continue
-        m = _SHIPS_CLAUSE.match(cell.replace("`", "").strip())
-        if m is None:
+        clauses = cell.replace("`", "").strip().split(" and ")
+        clauses[1:] = [_WHEN + clause for clause in clauses[1:]]
+        if not all(_SHIPS_CLAUSE.match(clause) for clause in clauses):
             findings.append(
                 "%s: row `%s` says Ships %r; write always, %s, %s"
                 % (doc, row["key"], row["Ships"], _MAINTAINERS, _SHIPS_FORMS)
@@ -2492,6 +2510,7 @@ def test_feature_ships_match_copier_excludes(features, derived, inventory):
         for r in rows
         if r["key"] in readers
         and _ships(r).startswith(_WHEN)
+        and " and " not in _ships(r)
         and _SHIPS_CLAUSE.match(_ships(r)).group(4)
     )
     name, _yes, other = ships_claim(victim["Ships"], questions)
@@ -2507,6 +2526,15 @@ def test_feature_ships_match_copier_excludes(features, derived, inventory):
         doc, victim["section"], wrong, readers, conditions, questions
     )
     assert len(found) == 1, found
+    # Twin: a row pruned by two questions names both, each with its answer.
+    both = next(r for r in rows if r["key"] in readers and " and " in _ships(r))
+    first, _joined, second = _ships(both).partition(" and ")
+    for claim in (first, _WHEN + second, _ships(both).replace("!=", "=")):
+        wrong = [dict(r, Ships=claim) if r is both else r for r in rows]
+        found = ships_findings(
+            doc, both["section"], wrong, readers, conditions, questions
+        )
+        assert len(found) == 1, (claim, found)
     pruned = sorted(e for e in conditions if (_ROOT / e).is_file())[0]
     planted = text + "\n[pruned](%s)\n" % posixpath.relpath(
         pruned, posixpath.dirname(doc)

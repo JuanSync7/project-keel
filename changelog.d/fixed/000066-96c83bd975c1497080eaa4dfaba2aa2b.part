@@ -1,0 +1,8 @@
+- **A GitLab-only project ships no GitHub workflow** — With `ci_pipeline: gitlab`
+  the template left `scheduled.yml` and `pages.yml` under `.github/workflows/`,
+  where GitLab never runs them. Generation leaves both out, and an update
+  removes each one the project left as rendered and keeps and names an edited
+  one. The nightly documentation review is `python3 scripts/jobs/review_docs.py
+  --json` under a GitLab pipeline schedule, or `ops/scheduled/`. Nineteen cases
+  of `tests/integration/test_install_sources_gate.py` that failed in every
+  GitLab-only project, because they copied an absent `ci.yml`, now run there.
