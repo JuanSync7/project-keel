@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from agents.tree_runtime import runtime_for
-from models import approve_resume
+from models import approve_resume, using_root
 from runtimes import (
     END,
     MODEL_CALL,
@@ -334,7 +334,9 @@ def run_loop(
                     cap=max_model_calls or 0,
                 )
             kwargs["resume"] = None
-        state: State = (
-            runtime_for(runtime, init["root"]).run(plan, init, **kwargs).state
-        )
+        # Every model the plan asks takes its limits from the run's checkout.
+        with using_root(init["root"]):
+            state: State = (
+                runtime_for(runtime, init["root"]).run(plan, init, **kwargs).state
+            )
     return state

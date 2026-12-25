@@ -24,6 +24,7 @@ from models import (
     approve_resume,
     approve_same_flags,
     get_model,
+    using_root,
 )
 from runtimes import (
     END,
@@ -569,11 +570,12 @@ def enforce(
                     cap=max_model_calls,
                 )
             kwargs["resume"] = None
-        st = (
-            runtime_for(runtime, root)
-            .run(_plan(meter, served, walks, refused), init, **kwargs)
-            .state
-        )
+        with using_root(root):
+            st = (
+                runtime_for(runtime, root)
+                .run(_plan(meter, served, walks, refused), init, **kwargs)
+                .state
+            )
     return EnforceReport(
         declined=tuple(tuple(pair) for pair in st.get("declined", ())),
         structure_errors=st.get("s_errors", ()),
