@@ -2,7 +2,11 @@
 title: Integration — the document-status history gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_status_transition_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each lifecycle move, rename, merge, shallow or absent history and exemption, on throwaway repositories. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate on document status catches each forbidden change in git history, such as a retired document made current again, also through a rename or a merge. It runs on throwaway repositories.
+
+Missing or shallow history and the exemptions are covered too. The gate itself,
+test_status_transition_gate.py, ships to projects; its proof stays in the template (ADR
+K-0033).
 """
 
 import json

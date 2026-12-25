@@ -2,7 +2,15 @@
 title: Integration — an update retires the vault playbook reader and deletes no copy a project pinned
 kind: tests
 layer: n/a
-summary: A real `copier update` from a template that shipped `playbooks/`, the `playbook_copies` config block and its reader to this one, which ships none of them (ADR K-0032). The older template is this working tree with those put back, so the test names no commit. A project that pinned nothing updates with exit 0, no conflict and no `playbooks/`, and passes its own structure gate. A project that pinned and synced a copy gets an ordinary conflict in config/project.json, because it edited the block the template deletes, and a refusal that names the finish command; once the block is dropped and the update finished, each copy and the lock hold the bytes the project committed, the directory's labels are back, each kept file is named on stderr with `git rm`, and the structure gate asks for one thing, a declaration of the directory. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: Proves with a real `copier update` that dropping the playbook feature deletes no playbook copy a project had pinned (ADR K-0032). A project that pinned nothing loses the folder and the config block without a conflict.
+
+A project that pinned a copy gets an ordinary conflict in config/project.json, because
+it edited the block the template deletes, and a refusal that names the command to finish
+with. Afterwards each copy and the lock hold the committed bytes, and each kept file is
+named with `git rm`. The structure gate then asks for one thing: that the folder be
+declared.
+
+The older template is this tree with the feature put back, so the test names no commit.
 """
 
 import json

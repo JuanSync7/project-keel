@@ -2,8 +2,12 @@
 title: Integration — the gate's evidence record, written by a real gate run
 kind: tests
 layer: n/a
-summary: A scratch git repository carrying the evidence writer, its siblings, keel's own config/project.json, schema and `test` recipe, and every script named by that copied recipe with its transitive imports, with a conftest that declares `--keel-full-gate` as keel's does, runs a real reduced gate through scripts/gate_evidence.py with real make, pytest and git. Two runs on the same tree exit 0 and write byte-identical records naming HEAD, a clean tree and pytest's own counts, with no absolute path, host or user in them, and leave what git lists unchanged (the writer's rerun_proof). A planted failing test keeps make's real exit code and leaves a red record naming the dirty tree; under `make -i` the exit is 0, as -i asks, and the record is still red (tests-failed). `make -n` runs nothing and writes nothing. The record validates against config/evidence/gate-record.schema.json and each fault twin (missing field, wrong type, extra field, unknown version) is rejected. keel and its template both ignore config/project.json `evidence.dir`; a generated project, which has no template twin, judges its own tree only. docs/guides/deterministic-checks.md's section on the record names the schema's fields and reasons and the verify recipe's goals, read back and held equal to those owners. tests/integration/test_makefile_docs_gate.py holds every other document's list of verify's goals.
+summary: Runs a small real gate and checks the record it leaves: the commit, the test counts and whether it passed. A failing test must always give a red record, even under `make -i`, and two runs on the same tree must write the same bytes.
 @covers scripts/gate_evidence.py
+
+The record holds no absolute path, host or user, and must match its schema. `make -n`
+writes nothing. docs/guides/deterministic-checks.md is held to the schema's fields and
+to the goals `make verify` runs. This file is the writer's rerun proof.
 """
 
 import datetime

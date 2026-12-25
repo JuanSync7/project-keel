@@ -2,9 +2,18 @@
 title: Integration — the launcher and the search script, as real processes in a scratch repository
 kind: tests
 layer: n/a
-summary: A scratch git repository holding scripts/launch.py, scripts/long_scripts.py, the siblings they import, keel's config/project.json and keel's .gitignore runs the launcher as a real process, with a fake farm program on PATH where a farm is configured. With the shipped config and no own-hosts file a dry run prints exactly one line, `run here limited` at the configured niceness, writes nothing and runs nothing, and a real run prints the same one line, runs the command and records it as a shared-host run. An own-hosts pattern makes the host own, a recorded success within the threshold makes the script short, an argv adapter chosen in a copy of the config submits unless a variable its inside_env names is set, and a local-only script stays here. A farm that never allocates falls back to a limited run, under nice, when the host is spare, and stops with exit 12, running nothing and recording no-capacity, when it is busy or its load is unknown; a farm that refuses ends with exit 2. Neither a busy farm nor the entry the file holds while a command runs, what a killed launch leaves, replaces a measured run over the threshold, so the search script still proposes it. A farm job receives exactly the allowlisted environment plus the adapter's rendered variables, never a planted secret, and a credential reaches it only when launcher.credentials names it for that launch key; otherwise the launch is refused before anything runs. The durations file is git-ignored, whole canonical JSON with one entry per key, and records a failure with its status; interruptions return 130 and record interrupted with whole seconds unless the prior measurement is over the threshold and longer. Isolated SIGINT, SIGTERM, SIGKILL and timeout runs preserve a longer prior long record and keep it visible to the search script. Both farm-status keys refuse every ExitCode member through CONFIG before running or writing. A state path reached through a symlink, a state path git would list and a git that runs and fails are refused with exit 2 before anything runs. The search script is read-only and ends on each verdict: no recorded runs is exit 13 (ExitCode.NOTHING_JUDGED), a short record exit 0, an unlisted long record exit 1 with a `propose:` line, and a linked durations file exit 2. Not a writer: it writes only under pytest's tmp_path. In-process main refuses oversized load integers with CONFIG before running a command or writing a duration record, without a traceback.
+summary: Runs the launcher and the long-script search as real commands in a scratch repository, with a fake farm. It covers where a command runs (here, here with limits, or on the farm), what is recorded, and what happens when the farm is busy or refuses.
 @covers scripts/launch.py
 @covers scripts/long_scripts.py
+
+With the shipped config and no list of own hosts, a command runs here at lower priority
+as on a shared host. A farm with no capacity falls back to that when the host has room,
+and stops with exit 12 when it is busy or its load is unknown. A farm that refuses is
+exit 2.
+
+A failed, interrupted or refused run never replaces a recorded run that was over the
+threshold, so the search still proposes that script for the farm. A farm job receives a
+credential only when `launcher.credentials` names it for that command.
 """
 
 import functools

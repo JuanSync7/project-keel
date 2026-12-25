@@ -1,6 +1,10 @@
 """
 title: Unit — shared Markdown fence boundaries
-summary: The shared scanner preserves line numbers, rejects backticks in a backtick opener's info string, and closes only on the same character, at least as long, with whitespace alone after it and at most three spaces past the container's content column. Containers follow CommonMark paragraph interruption; HTML blocks of types 1 to 7 hide every line they hold, complete inline comments are blanked within one paragraph, and fenced comments stay code.
+summary: Tests how the shared Markdown scanner finds code blocks, HTML blocks and comments, so that no check reads an example as real text. Line numbers must stay the same.
+
+It follows CommonMark. A code block ends only with the same character, at least as many
+of them, nothing but spaces after it and at most three spaces of indent. HTML blocks of
+all seven types hide their lines, and a comment inside a code block stays code.
 """
 
 import sys

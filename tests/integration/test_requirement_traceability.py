@@ -2,7 +2,14 @@
 title: Integration — requirement traceability (every requirement is named by a test or is a documented gap)
 kind: tests
 layer: n/a
-summary: tests/integration/test_requirement_trace_gate.py judges this tree; this module proves the reader and the command it rests on. Each planted fault in a scratch copy of the project adds exactly its findings: a requirement no test names, numbered criteria named only by the bare id, one criterion of three unnamed, a marker naming an undefined id or an unlisted prefix, a marker on a helper, on a test a later definition replaces or in a class pytest refuses, marked files below a directory pytest skips, a stale id through an imported `mark`, an unreadable marker, a gap for an undefined, covered or malformed id, an empty specs root, and a stale no-requirements reason. scripts/trace_requirements.py run as a command writes one schema-valid matrix and nothing else, a second run changes no byte, and its exit code is 0, 1 or 2 by the kind of red; a run that stops leaves a red matrix; a matrix path the filesystem will not write is exit 2 with one line and no temporary file, and `--help` describes the command by its header title. A child `pytest --collect-only` says which collected tests carry which id, and that equals what the reader found after each fault of collection, including exception and match captures, bare annotations, comprehension targets and walruses; the comparison is shown to fail on a marker through an alias, a conftest `collect_ignore`, which source cannot show; same-file inherited constructors are refused. A matrix path, specs root or spec file reached through a symlink is refused before anything outside the project is read or written, with and without git; an absolute, `..` or un-ignored matrix path and a broken repository are refused.
+summary: Tests the command and the reader behind `make trace`, which lists each requirement with the tests that name it. Every way a requirement or marker can be wrong is planted in a scratch copy and must give exactly its finding.
+
+test_requirement_trace_gate.py judges the real tree. Here pytest itself is asked which
+collected tests carry which id, and the reader must agree. The comparison is shown to
+fail on what source cannot show, such as an alias or a conftest `collect_ignore`.
+
+The exit code is 0, 1 or 2 by the kind of red. A run that stops leaves a red matrix, and
+a path through a symlink is refused before anything outside the project is touched.
 """
 
 import ast

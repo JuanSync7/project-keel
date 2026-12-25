@@ -2,7 +2,15 @@
 title: Integration — the writers that claim a fixed point reach one
 kind: tests
 layer: n/a
-summary: Runs every doer whose header claims `rerun: fixed-point` with this file as its `rerun_proof:` a SECOND time and asserts the second run changed nothing — the behavioural half of check_V, which can only prove that the claim was made. The worklist is derived from the headers themselves, so a new writer that names this file as its proof and adds no case here fails: a proof that silently covers nothing is the exact defect the declaration was introduced to prevent. check_V finds no undeclared writer in the tree, and docs/guides/idempotency.md names each word of the closed vocabularies. The file ships with one of keel's writers as the pattern to copy, for a project's own writers; the cases of keel's other writers are in tests/integration/test_idempotence_keel.py, which stays in the template (ADR K-0033).
+summary: Proves that a script which claims to be safe to run twice really is: it runs each one a second time and fails if anything changed. Add your own writer's case here, following the shipped example.
+
+The list comes from the scripts' own headers. A writer that says `rerun: fixed-point`
+and names this file as its `rerun_proof:` but has no case here fails: the declaration
+exists to prevent a proof that silently covers nothing. check_V can only prove that the
+claim was made.
+
+The cases of keel's other writers are in test_idempotence_keel.py, which stays in the
+template (ADR K-0033).
 """
 
 from __future__ import annotations

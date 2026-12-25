@@ -2,7 +2,13 @@
 title: Unit — standard_checks judges __all__ from the syntax tree on any repository
 kind: tests
 layer: n/a
-summary: The R-CODE-12 rule, proven on planted trees under tmp_path in both shapes, a keel-shaped tree (src/<pkg>/ with AGENTS.md and config/project.json beside it) and a tree with no keel file at all. Each fault the old substring read let through, __all__ only in a comment or in a string, a computed list, a name that is not bound and a name listed twice, fails the runner with its own line, and a clean package passes; on the keel-shaped tree check_structure check_C reports the same line, because it calls the same function. A run over no Python file and a run over Python with no __init__.py each exit 13 with their own message, and a root that is missing or leaves the repository exits 2.
+summary: Tests the check that a package's `__all__` really lists what it exports, on any repository, not only one made from keel. It reads the code's syntax tree, so an `__all__` in a comment or a string does not count.
+
+A computed list, a name that is not defined and a name listed twice each fail with their
+line. check_C reports the same line, because it calls the same function.
+
+A run that finds no Python file, or no `__init__.py`, exits 13. A root that is missing
+or outside the repository exits 2.
 """
 
 import os

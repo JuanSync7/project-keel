@@ -2,7 +2,10 @@
 title: Integration — the ship set covers every project-rendering test module
 kind: tests
 layer: n/a
-summary: Derives renderer modules from Copier APIs and child processes across test helpers, imports and fixtures, and fails a missing, stale or empty tests.ship_set. Computes function reference and fixture-request names once per derivation across propagation passes. Exercises the real test-ship recipe with a scratch selection and an unselected failing module, without rendering a project.
+summary: Checks that `tests.ship_set` lists every test module that renders a project, so `make test-ship` runs them all. The modules are found by following copier calls, child processes, imports and fixtures through tests/.
+
+A missing, stale or empty list fails. The real `test-ship` recipe is run with a small
+selection beside a failing module it must not run; no project is rendered.
 """
 
 import ast

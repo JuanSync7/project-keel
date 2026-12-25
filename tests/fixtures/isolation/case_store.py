@@ -2,7 +2,11 @@
 title: Fixture — a listed store is reached only through a per-test copy
 kind: tests
 layer: n/a
-summary: Not collected here (the name is not test_*). tests/integration/test_isolation_gate.py copies it into a scratch project whose config/project.json `tests.isolation.stores` lists OUTSIDE/live.db. The store_copy fixture hands a test its own copy, which it may change; opening the live store directly fails, after a copy and after a copy that failed too, and asking for a store the list does not name fails naming the key.
+summary: Example tests for the isolation guard: a shared store listed in the config may be used only through a copy of its own for each test. Opening the live store fails, even after a copy was made or failed.
+
+pytest does not collect this file here. tests/integration/test_isolation_gate.py copies
+it into a scratch project whose `tests.isolation.stores` lists OUTSIDE/live.db. Asking
+for a store that is not listed fails and names the key.
 """
 
 import sqlite3

@@ -2,7 +2,11 @@
 title: Fixture — the closest tier marker decides what a test may reach
 kind: tests
 layer: n/a
-summary: Not collected here (the name is not test_*). tests/integration/test_isolation_gate.py copies it into a scratch project as a unit test file. The module is marked unit; a loopback connect passes in the function marked integration and fails in the one left to the module's marker, and a reach under xfail fails rather than counting as the expected failure.
+summary: Example tests for the isolation guard: the marker closest to a test decides what it may reach. The same local connection passes in a test marked integration and fails in one left to the module's unit marker.
+
+A forbidden reach under xfail fails, rather than counting as the expected failure.
+pytest does not collect this file here; tests/integration/test_isolation_gate.py copies
+it into a scratch project.
 """
 
 import socket

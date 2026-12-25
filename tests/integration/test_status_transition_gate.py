@@ -2,7 +2,13 @@
 title: Integration — document statuses respect every ancestor of their id
 kind: tests
 layer: n/a
-summary: Refuses reopening retired documents and undoing accepted ADRs, following ids across moves within the project root and outside declared excluded trees. History is read in one log with pinned options and one deduplicated cat-file batch, bounded by tests.child_timeout_seconds. Unreadable historical blobs and missing ids are counted, not judged; check_A owns unreadable current documents. Reasoned status_transitions.exempt entries excuse only ids with findings. Ships to generated projects; no git, no repository, no commit, shallow history and no committed governed documents are stated skips. The cases that plant each fault are in tests/integration/test_status_transition_gate_proof.py, which stays in the template.
+summary: Reads the git history and fails a document whose status went backwards: a retired document reopened, or an accepted decision undone. A document is followed by its id, so moving the file does not hide the change.
+
+`status_transitions.exempt` excuses an id with a reason, and only while it has a
+finding. Old versions that cannot be read, or have no id, are counted but not judged;
+check_A owns unreadable current documents. No git, no commit, a shallow history or no
+governed document is a stated skip. The cases that plant each fault are in
+test_status_transition_gate_proof.py, which stays in the template.
 
 Plan: reproduce review findings in temporary repositories, pin history scope
 and format, align exclusions and empty-history handling, then verify both runtimes.

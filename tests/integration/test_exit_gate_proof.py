@@ -2,7 +2,10 @@
 title: Integration — a process ends only through the exit helper catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_exit_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each exit form, dropped status, message, table row, shared module and shell ending the two gates refuse, and the forms they accept. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the two gates on how a script ends catch each planted fault, in Python and in shell: an exit that goes round the helper, a dropped status, a blank message or a wrong table row. The allowed forms must pass.
+
+The gate itself, test_exit_gate.py, ships to projects; its proof stays in the template
+(ADR K-0033).
 """
 
 import ast

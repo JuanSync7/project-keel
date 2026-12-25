@@ -2,7 +2,15 @@
 title: Test helper — the one reader of the Python tree the gate tests judge
 kind: tests
 layer: n/a
-summary: The walk, the parse and the token readers every tree-wide gate test shares, so no two gates own a different idea of which files are the project's or of what an import points at. `glob_outside_left_out` lists the paths under a base that match a glob, less the trees the checkout declares left out, so a test-side listing of tests/, docs/ or a code home never reads the key itself; `python_files` lists every `*.py` that scripts/check_structure.py `walk` reaches (its IGNORE_DIRS keep vendored and installed code out); `parse` reads one into a syntax tree and raises SourceTreeError naming the file it cannot; `import_edges` resolves every `import` and `from ... import` to the project file it loads, through an ordered list of search roots, skipping a name the standard library owns; `unresolved_imports` lists each import of the project (an absolute name whose first segment a search root holds as a module, regular package or directory containing project Python files, or any relative name) that loads no file, so a caller can fail loudly instead of reading it as external; `scope_nodes` walks one lexical scope without entering nested definitions, `shadowed_calls` names the calls in it through a name a comprehension binds, and `bindings` resolves that scope's imported names and dotted modules to project files; `comment_starts` lists the comments that open a thought, read through tokenize so a `#` inside a string is never one; `noqa_reasons` reads each `# noqa: CODE <sep> reason` suppression, taking the codes separated by commas or spaces as ruff does. It cannot see an import made through importlib, `__import__` or a `sys.path` entry no search root names: such a name does not resolve and is treated as external.
+summary: Reads the project's Python files for the gate tests: which files belong to the project, what each import loads, and what each comment or environment read says. Every tree-wide gate uses it, so no two gates disagree about what they judge.
+
+The file list is check_structure's own walk, so vendored and installed code stays out. A
+file that cannot be parsed raises SourceTreeError naming it. unresolved_imports lets a
+caller fail loudly on a project import that loads no file, instead of taking it for an
+installed package.
+
+It cannot see an import made through importlib, `__import__` or a `sys.path` entry that
+no search root names. Such a name counts as external.
 """
 
 import ast

@@ -2,7 +2,24 @@
 title: Integration — the settings reference and the feature catalogue list what the code holds
 kind: tests
 layer: n/a
-summary: The reference-drift gate. config/project.json `doc_drift.settings_reference` names the settings reference; each of its keyed sections holds one table with the columns Key, Type, Default, Valid values, Read by, What changing it does, Not for and Ships, and each row is derived-equal to the code; a key listed twice is a finding. The JSON sections are exactly the files check_structure's JSON_CONFIGS reads, each heading naming its file, and every key path of that file (`_comment` dropped at any depth, `[]` for a list-of-object element, `<name>` for one segment of an open-keyed map) matches exactly one row; in the template each literal-path JSON row's Default states the value the file holds, or its twin renders under copier's default answers; the rendered project.json twin is judged under every answer set copier.yml's validators allow, rendered with StrictUndefined; the copier question rows equal copier.yml's questions and name what each prunes; the make variable rows equal what the makefiles assign and reference; the environment variable rows cover every literal read in code, recipes, workflows and the manifest, and every variable a scripts/config_loader.py `KEYS` row names; the command-line flag rows equal every `add_argument` in the code roots, with each literal default stated verbatim; the `models.default` and `runtimes.default` rows state the registry constant that decides. Every expected set is derived, never typed here; a missing or malformed `doc_drift` key fails, a section over zero items fails, and only the copier.yml-derived tests skip, with a stated reason, in a generated project. `doc_drift.features_reference` names the feature catalogue; every `## ` section table with the columns Feature, What it does and why, How to run, Settings, Limits / not for, Deep doc and Ships is keyed by its Feature cell's first code span, and the keys of the derived shapes equal what the tree declares: each check letter, each `## `-annotated make target with its effect label, each script `make check-all` reaches or the catalogue of deterministic checks lists, each copier job (a script beside conflict_guard's finish command that runs its guard), each gate test (a `test_*_gate.py` file directly in tests/integration), each shared script module (a scripts module that a module outside tests/ imports, read from the import graph tests/source_tree.py `import_edges` resolves through config/project.json `import_layers.search_roots`), each agent directory, each MCP server with a `__main__` guard, each registry model and runtime, each workflow and each agent skill. In a generated project the rows need only cover the derived set, and a derived-shaped row the project lacks must say in Ships which answer brings it. Every row states its limits, every Ships cell is `always`, `keel maintainers only`, `when <question>[=<value>]`, `when <question>!=<value>` or `when <question> is [not] <value>`, two of them joined by ` and ` when both must hold, naming a question copier.yml asks and a value it offers, every Settings cell links to a heading of the settings reference, and in the template each derived row's Ships matches copier.yml's excludes under the answers it names and under those it leaves out, and no link lands on an excluded path. The CONVENTIONS section 2 scripts note names `derived_features`, this file and the catalogue's `Shared script modules` section, and states no count, in words or as the derived size, so the note cannot drift from the set. A test that judges a table also plants one fault in it and asserts exactly one more finding. Not a writer: it reads the tree and writes nothing. The cases that plant each fault are in tests/integration/test_reference_drift_proof.py, which stays in the template.
+summary: Holds the settings reference and the feature catalogue to the code: every config key, copier question, make variable, environment variable, command-line flag and shipped feature has exactly one true row. A project that adds a setting or a script learns here that its row is missing.
+
+config/project.json `doc_drift` names both documents. Every expected set is derived from
+the code, never typed here, and a section that judges zero items fails. A test that
+judges a table also plants one fault in it and expects exactly one more finding.
+
+In a generated project the feature rows need only cover what the project has. A row for
+a feature it lacks must say in its Ships cell which answer brings it. Tests that read
+copier.yml skip there, with a stated reason.
+
+In the template, each Default cell is also compared with the value the file holds, or
+with its twin rendered under copier's default answers. The rendered project.json is
+judged under every answer set copier.yml allows, and each Ships cell against
+copier.yml's excludes.
+
+The CONVENTIONS section 2 note on scripts cites `derived_features` and states no count,
+so it cannot drift from the set. The cases that plant each fault are in
+test_reference_drift_proof.py, which stays in the template.
 """
 
 import ast

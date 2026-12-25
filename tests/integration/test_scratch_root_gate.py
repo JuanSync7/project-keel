@@ -2,7 +2,14 @@
 title: Integration — test scratch lives under the configured root, never the system temporary directory
 kind: tests
 layer: n/a
-summary: Checks that session basetemp, tempfile and hermetic git scratch use the selected session root. TMPDIR and KEEL_TEST_SCRATCH name this test-running process's child root. Nested serial and xdist sessions place basetemp under that child root. A passing nested session removes its test directory. A failing nested session keeps its named directory and evidence. Unsafe roots stop pytest before tests run. A root containing the checkout leaves checkout writes refused. Memory scratch is preferred when usable. A session that finds the memory root short of tests.memory_scratch_min_free_mb runs on disk. Failing sessions on the memory root leave at most tmp_path_retention_count directories there. The scratch header explains a fallback to disk.
+summary: Checks that every temporary file of a test run lands under the configured scratch folder, never in the system's temporary directory. A passing run cleans up after itself; a failing one keeps its folder as evidence.
+
+An unsafe folder stops pytest before any test. A folder that contains the checkout does
+not make the checkout writable.
+
+Scratch in memory is preferred. When less than `tests.memory_scratch_min_free_mb` is
+free, the run uses the disk and its header says why. Failing runs leave at most
+`tmp_path_retention_count` folders in memory.
 """
 
 import glob

@@ -2,7 +2,10 @@
 title: Integration — the swallowed-error gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_swallowed_error_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each handler, call and suppression that drops an error, and the ones that act or explain. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate against swallowed errors finds each handler, call or suppression that drops an error in silence, and accepts those that act on it or give a reason.
+
+The gate itself, test_swallowed_error_gate.py, ships to projects; its proof stays in the
+template (ADR K-0033).
 """
 
 import sys

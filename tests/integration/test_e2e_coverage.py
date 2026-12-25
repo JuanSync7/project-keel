@@ -2,7 +2,23 @@
 title: Integration — every endpoint an enabled transport serves is named by an e2e scenario or exempt with a reason
 kind: tests
 layer: n/a
-summary: The CONVENTIONS section 17 end-to-end gate. It derives each enabled transport's endpoints from the code, never from a list - the REST app's OpenAPI paths (written by the transport's exporter as a child), the OpenAPI paths of each HTTP app config/project.json `e2e.apps` declares (asked in a child, ids led by the app's name), each MCP server's tools (asked over its real stdio), each gRPC service's rpcs (read from its .proto files) - and fails when one is neither named by a scenario under config/project.json `e2e.scenario_dir` with `@pytest.mark.<e2e.marker>("<id>")` nor exempt in `e2e.exempt` with a reason. It fails closed: a route the app serves that its OpenAPI document cannot list, or that it leaves out although the walk saw it served, and an operation it lists that no route serves (an allowlist over a child's walk of the routes the app loads, plus a syntax pass that points at the line), a marker it cannot read, in a file `python_files` excludes, that applies to no test the reader can prove pytest collects (unresolved inherited methods and imported/assigned test-like names included), or whose tests all have source-visible unconditional skips or first applicable false-run xfail marks (read by scripts/pytest_markers.py `nonrunning_tests`, with the same limits as requirement tracing), an unknown source kind, a stale marker, a stale, redundant or reasonless exemption, and a deriver that finds nothing are each red. Unreadable files below directories pytest skips warn with their path and reason instead of stopping the scan; readable markers there name no endpoint and remain findings. Two MCP servers that answer under one name fail. The REST half skips, naming the `transport` extra, without FastAPI; the MCP and proto halves still judge; an app `e2e.apps` declares never skips, because declaring it says it exists: a missing framework, directory or import is red, naming the app, the cause and the fix. The cases that plant each fault are in tests/integration/test_e2e_coverage_proof.py, which stays in the template.
+summary: Fails when an endpoint that the project serves (REST, MCP, gRPC or a declared app) is not named by an end-to-end test, or excused with a reason in config/project.json `e2e.exempt`. It is the gate behind CONVENTIONS section 17.
+
+The endpoints come from the code, never from a list: the app's OpenAPI paths, each MCP
+server's tools asked over stdio, and the rpcs in each .proto file. A test names one with
+`@pytest.mark.<e2e.marker>("<id>")`.
+
+It fails closed. These are red: a route the OpenAPI document leaves out, a marker it
+cannot read, a marker on no test pytest is proven to collect, a marker whose tests are
+all skipped, a stale or reasonless exemption, two MCP servers under one name, and a
+source that yields nothing.
+
+An unreadable file in a directory pytest skips only warns. A readable marker there names
+no endpoint and is still a finding.
+
+Without FastAPI the REST half skips and names the `transport` extra. An app under
+`e2e.apps` never skips, because declaring it says it exists. The cases that plant each
+fault are in test_e2e_coverage_proof.py, which stays in the template.
 """
 
 import ast

@@ -2,7 +2,11 @@
 title: Unit — the corpus's authored reference edges
 kind: tests
 layer: n/a
-summary: build_corpus turns every relative Markdown link, `§N` citation and backticked repository path in a document into an edge (`kind` link / citation / mention, `source` deterministic) from the section that wrote it to the node it names — the knowledge graph's AUTHORED edges, computed with the very grammar check_Q gates so the two can never disagree about what a reference is. link_corpus recomputes only its own keyword edges and keeps these. Before this, the corpus had 2,790 edges and not one of them was something an author wrote: CONVENTIONS.md, cited 132 times, was an island.
+summary: Tests how the search index turns the links, section citations and file paths in documents into connections between its entries. It reads them with the same grammar as check_Q, so the two agree on what a reference is.
+
+link_corpus recomputes only its own keyword links and keeps these. Before this, not one
+of the index's 2,790 connections was something an author wrote, and CONVENTIONS.md,
+cited 132 times, was connected to nothing.
 """
 
 import sys

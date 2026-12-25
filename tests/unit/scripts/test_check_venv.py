@@ -2,8 +2,13 @@
 title: Unit — check_venv (the venv holds what pyproject.toml declares)
 kind: tests
 layer: n/a
-summary: scripts/check_venv.py driven with a scratch pyproject.toml, an injected config object and an injected view of the installed distributions, so no case reads this checkout's config or venv. Every requirement of the core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is judged, an extra that names its own project is followed, an extra a requirement asks of another distribution judges that extra's own requirements, and a requirement whose marker excludes this interpreter is not judged; an absent distribution, a version outside the specifier or an unparsable version is FAILED naming the package, the interpreter and the exact pip command, whose extras are the fewest that reach every judged one; an extra the config names and pyproject.toml lacks is CONFIG, an unreadable pyproject.toml is USAGE, and nothing to judge is NOTHING_JUDGED. The pip command carries `--index-url <url>` when config/project.json `install_sources.python_index` sets one and no flag when it is null, quoted as one shell word, and an index holding an `@` in any spelling of a user part is CONFIG that never shows it; the hint for a missing TOML reader carries the same flag. Each transport directory's requirements.txt and the extra `transports.extras` names for it are held equal, and an enabled gRPC transport judges grpcio, grpcio-tools and protobuf.
+summary: Tests the check that the project's Python environment holds the packages pyproject.toml asks for, with the exact pip command to run when it does not. The config and the installed packages are injected, so this machine's own environment does not matter.
 @covers scripts/check_venv.py
+
+A missing or wrong version is FAILED, an extra pyproject.toml lacks is CONFIG, an
+unreadable pyproject.toml is USAGE and nothing to judge is NOTHING_JUDGED. The command
+names the fewest extras that are enough and the configured package index. An index with
+a user part is refused and never shown.
 """
 
 import sys

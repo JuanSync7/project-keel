@@ -2,7 +2,10 @@
 title: Integration — the end-to-end coverage gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_e2e_coverage.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): a route with no scenario, a stale or reasonless exemption, a marker no collected test carries and a server the derivers cannot read; each plants one fault and asserts exactly one more finding. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the end-to-end coverage gate catches each planted fault: a route no scenario drives, a stale exemption or one without a reason, a marker on no collected test, and a server the gate cannot read.
+
+Each case plants one fault and expects exactly one more finding. The gate itself,
+test_e2e_coverage.py, ships to projects; its proof stays in the template (ADR K-0033).
 """
 
 import json

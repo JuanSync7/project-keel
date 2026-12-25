@@ -2,7 +2,10 @@
 title: Integration — the committed-secrets gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_committed_secrets_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): a value in a JSON or dotenv file, on disk, in the index, behind a link or a byte order mark, and a secret row with a default. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate against committed secrets finds a value planted in a JSON or dotenv file, on disk, in git's index, behind a link or after a byte-order mark. It also catches a secret setting that has a default.
+
+The gate itself, test_committed_secrets_gate.py, ships to projects; its proof stays in
+the template (ADR K-0033).
 """
 
 import copy

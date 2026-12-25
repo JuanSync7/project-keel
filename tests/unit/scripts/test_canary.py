@@ -2,7 +2,16 @@
 title: Unit — canary (each answer set rendered fresh and as an update, then its own make verify)
 kind: tests
 layer: n/a
-summary: scripts/canary.py driven through its injected runner, so no test spawns copier, git or make, and through a fake snapshot, so none clones a tree. A template root in pytest's tmp_path holds the config and CHANGELOG.md each case needs. The previous release is the newest dated CHANGELOG heading whose tag exists and is a strict ancestor of HEAD (the tag HEAD itself carries is skipped, so the release step updates from the release before), and with none the update path is refused with USAGE before anything renders, while `--path fresh` judges normally. Each answer set and path prints one line naming the last step reached, the verdict, the log and the elapsed seconds; a red step names that step, a conflict the update leaves fails the `update` step and nothing after it runs, every set runs after a red one, and the run exits FAILED naming each kept project. A passing project is removed through the injected remove, a failing one, or one whose step raised, is kept. Zero answer sets, or a `--set` filter leaving none, judge nothing (NOTHING_JUDGED); an unknown `--set` name is USAGE. The pool never runs more pairs at once than canary.workers, 1 when the key is unset. A scratch root under the system temporary directory, or inside the template and tracked or not ignored by git, is a config fault (CONFIG) naming canary.scratch_root, and the same root once git ignores it is accepted. A set key copier.yml does not ask is a config fault naming `<set>.<key>` before any render, and the update step hands copier the set's answers file again. A second run with the same arguments prints the same verdicts and leaves the same scratch tree, its own run directory replaced, which is the module's fixed point. A refusal hides an answer-set name, an answer key, a scratch root, or git's error text holding an `@` and still shows its harmless neighbour, and an answer-set name ending in a newline is refused. Excluded from generated projects with the doer.
+summary: Tests the canary, which generates a project for each answer set, fresh and as an update, and runs that project's own checks. copier, git, make and the snapshot are replaced, so nothing is really rendered.
+
+The update starts from the newest released version before HEAD. A tag on HEAD itself is
+skipped, so a release is tested against the one before it. With no such tag the update
+path is USAGE.
+
+A passing project is deleted and a failing one is kept and named. Every set runs even
+after a red one. Zero sets is NOTHING_JUDGED. The scratch root may not be under the
+system temporary directory, nor in the template unless git ignores it. A second run
+gives the same verdicts.
 """
 
 import json

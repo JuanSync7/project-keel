@@ -2,7 +2,10 @@
 title: Integration — the Makefile's pytest recipes keep slow tests, take durations from config and leave no cache
 kind: tests
 layer: n/a
-summary: Uses makefile_judge to prove the real Makefile keeps slow tests and durations through verify's test hop. The duration count comes from a positive integer loader key; the slow marker is registered in both pytest twins. Every pytest recipe but the failure-only loop's disables pytest's cache, and every recipe that sets PYTHONPATH quotes it. A project's own recipes are judged as keel's are.
+summary: Checks the pytest recipes in the Makefile: slow tests still run under `make verify`, the number of slowest tests shown comes from config, and no recipe leaves a pytest cache behind except the one that reruns failures.
+
+A recipe that sets PYTHONPATH must quote it. A project's own recipes are judged as
+keel's are.
 """
 
 from __future__ import annotations

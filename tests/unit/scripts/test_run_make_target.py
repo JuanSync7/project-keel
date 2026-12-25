@@ -2,7 +2,28 @@
 title: Unit — run_make_target (the read-only gate runner)
 kind: tests
 layer: n/a
-summary: run_target runs a make target only when its effect label, closed over its prerequisites, falls inside config/project.json `make_targets.gate_effects`; it refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable, a variable outside `make_targets.gate_vars` (make's control variables, the guard and the unattended variables among them), a value that is not one path-like word, a tree without git and a project without the policy, all without calling the runner. It passes the gate-runner variable last, so the Makefile's WRITE_GUARD refuses whatever the caller supplied, and fails a green run that changed the tree, naming the paths. A `make_targets.gate_vars` value found in the runner's own environment is forwarded on make's command line under the same one-word rule, an explicit one wins, and a bad one is refused before make runs. make and git get the allowlisted environment from scripts/child_env.py, never the runner's own. An allowlist that cannot be built, or that would copy a gate variable carrying a credential, is a refusal before anything runs and before any message could quote the value; a gate value, explicit or forwarded, that carries a credential is refused by name even when opted in, and no refusal quotes a value; and a ChildEnvError during the run or a tree that cannot be re-read afterwards is red, never a traceback. The runner and the snapshot are injected for those cases, so no make or git process runs in them. The default runner's own cases put a fake `make` (a short Python script) first on PATH that starts a grandchild, and prove that a timeout, a KeyboardInterrupt and a SIGTERM to the runner end the whole group, that an ignored SIGTERM is followed by SIGKILL after the grace, that a SIGTERM handler gets that grace, and that a process left behind after make exits is ended, named by pid and command, and turns a green make red while a failing make keeps its own status; each polls with a bound and kills only the pids it started. Further cases prove that the stop and the leak count reach every process in make's session, a process that left make's group for one of its own (GNU `timeout`) included; that output a process outside the session still holds makes the run red, naming it, without signalling it; that no signal goes to an id once make is reaped (an os.killpg recorder, in a child interpreter where a SIGTERM is sent at the moment under test) and that make stays unreaped while its leftovers are signalled; that a Ctrl-C or SIGTERM landing inside Popen still ends make, with the Ctrl-C child explicitly installing Python's interrupt handler so an inherited ignored SIGINT cannot swallow the injection; that a background job ending just after make is not a leak; that under an ignored SIGCHLD a stop just after make exits signals only held ids, a green make keeps its status, a leftover is ended, and the caller's SIGCHLD is put back, while off the main thread the run is refused before make starts; that a make another waiter reaped is red at once, a stop after that reap sends nothing, and its leftovers are named as not ended (settled first), or said to be unlisted and possibly still running without /proc; that output held by holders the runner cannot list is still an unlisted escape; that a SIGTERM after a timed-out make is reaped sends nothing; and that a runner killed with SIGKILL leaves none of make's tree running, through the watcher scripts/resource_limits.py starts beside make. The time limit and grace come from config/project.json `make_targets` through scripts/config_loader.py, the loader's default when the key is absent, a bad value or one past its row's upper bound is CONFIG or a refusal naming the key, `--timeout` overrides the configured limit within the same bound, and the configured grace outlasts `e2e.server.stop_timeout_s`. A policy refusal it passes on keeps configured text holding an `@` hidden. A `PY` is also judged as an interpreter: the real probe runs in the last cases, and a program that is not a Python (`/usr/bin/true`, a name nothing answers to, a script that never answers), a Python below the `requires-python` floor and a script that reports an executable other than itself are each refused before make with ExitCode.CONFIG from the command line and no value quoted, while a link to a real Python is accepted and a gate variable other than `PY` is not probed; every other case replaces the probe, since its PY names no file.
+summary: Tests the command that runs a make target for an agent. It must refuse any target whose effect label is outside `make_targets.gate_effects`, any unlisted variable and any value carrying a credential, and it must leave no process behind when the target ends, times out or is interrupted.
+
+make, git and the tree snapshot are injected for the policy cases, so nothing really
+runs there. The cases about processes put a fake `make` first on PATH that starts a
+grandchild; each waits with a limit and kills only the pids it started.
+
+What the process cases hold:
+
+- Every process in make's session is ended and counted, even one that moved to its own
+  group, as GNU `timeout` does.
+- No signal goes to a process id once make has been reaped, because the id may belong to
+  something else by then.
+- A process outside the session that still holds the output makes the run red. It is
+  named but not signalled.
+- A background job that ends just after make is no leak.
+
+Some cases run in a child interpreter, where a signal is sent at the exact moment under
+test. The Ctrl-C child installs Python's interrupt handler itself, so an inherited
+ignored SIGINT cannot hide the fault.
+
+`PY` names a program, so it is checked by running it. The last cases use the real probe;
+every other case replaces it, because its PY names no file.
 """
 
 import base64

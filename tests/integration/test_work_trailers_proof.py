@@ -2,7 +2,10 @@
 title: Integration — the work-trailer and commit-subject gates catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_work_trailers.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each trailer, subject, boundary and policy fault, on throwaway repositories, and the command line the commit hook runs. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gates on commit subjects and `Slice:` trailers catch each planted fault, on throwaway repositories, and that the commit hook's own command line works.
+
+The gate itself, test_work_trailers.py, ships to projects; its proof stays in the
+template (ADR K-0033).
 """
 
 import json

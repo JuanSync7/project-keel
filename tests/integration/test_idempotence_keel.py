@@ -2,7 +2,11 @@
 title: Integration — keel's own writers reach the fixed point their headers claim
 kind: tests
 layer: n/a
-summary: The cases of tests/integration/test_idempotence.py for the writers keel ships. Each runs a doer a second time and asserts the second run changed nothing; the worklist is each header whose `rerun_proof:` names this file as a `template-test:`, so a writer with no case here fails. Also proves apply_refactor's recovery from SIGKILL at every transaction cut and that the corpus build depends on neither its output path nor the string-hash seed. Template only: a project's suite proves the project's writers.
+summary: Proves that each of keel's own scripts that write files is safe to run twice: the second run changes nothing. Every script whose header names this file as its proof must have a case here.
+
+It also proves that apply_refactor recovers from being killed at any step, and that the
+search index does not depend on its output path or on the hash seed. Template only: a
+project's suite proves the project's writers, in tests/integration/test_idempotence.py.
 """
 
 from __future__ import annotations

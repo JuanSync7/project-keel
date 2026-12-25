@@ -2,7 +2,10 @@
 title: Integration — document kinds bind homes and lifecycle vocabularies
 kind: tests
 layer: n/a
-summary: The document-kind-home gate judges every governed Markdown document against one registry. Projects may add kinds with homes and statuses but may not rebind shipped kinds. An empty inventory fails. The cases that plant each fault are in tests/integration/test_document_kinds_gate_proof.py, which stays in the template.
+summary: Fails a document that sits in the wrong folder for its kind or uses a status its kind does not allow. A project may add kinds but may not redefine the shipped ones.
+
+An empty inventory fails. The cases that plant each fault are in
+test_document_kinds_gate_proof.py, which stays in the template.
 """
 
 import sys

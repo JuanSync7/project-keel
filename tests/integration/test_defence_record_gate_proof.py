@@ -2,7 +2,10 @@
 title: Integration — the defence-record gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_defence_record_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each broken record, delimiter, verdict and exemption, and the records that pass. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate on defence records in design documents catches each planted fault: a broken record or table, a verdict word it does not allow and a stale exemption. Correct records must pass.
+
+The gate itself, test_defence_record_gate.py, ships to projects; its proof stays in the
+template (ADR K-0033).
 """
 
 import datetime

@@ -2,7 +2,10 @@
 title: E2E — showcase visitor journey
 kind: tests
 layer: n/a
-summary: A visitor walks the whole showcase surface over a real socket - every page payload, every curated link into the live corpus, the owner source each node payload names, a search, and the llms.txt files - against the REST server running as its own process; and a confidential node in a scratch corpus built by the real build_corpus and link_corpus, which an internal doc links to, absent from every route of a real server over it and from every file of the static export: no served page, node detail, search or llms file names its id or its title.
+summary: Follows a visitor through the showcase on a real server: every page, every link into the documents, a search and the llms.txt files. A confidential document must appear on no route and in no file of the static export.
+
+The confidential case uses a scratch corpus built by the real build_corpus and
+link_corpus, in which an internal document links to the hidden one.
 """
 
 import json

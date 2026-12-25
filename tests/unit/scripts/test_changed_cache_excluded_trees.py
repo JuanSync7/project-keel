@@ -2,7 +2,11 @@
 title: Unit — structure.excluded_trees, the one answer to which trees a walk leaves out
 kind: tests
 layer: n/a
-summary: changed_cache.left_out_trees returns the confined absolute directories every walker leaves out (the cache and each accepted structure.excluded_trees entry) and, apart, the refusals. Every refusal is proved by name on a real repository: a bad shape, a blank or non-string reason, a tracked file under the path or the path itself, a tree git does not ignore, a symlink out of the checkout, and a checkout outside any work tree. The declared cache gets the same judgement (a tracked directory, an unignored one, the checkout itself or a link to it are refused, naming tests.cache_dir), except that confirmed repository absence refuses nothing and gives the cache no exemption beyond check_structure.IGNORE_DIRS and corpus_level.WALK_SKIP_DIRS. Both walkers list a file in a custom cache outside those fixed name skips. Missing git refuses the cache inside or outside a repository, and check_H names tests.cache_dir. An absent but ignored path is accepted, a refused entry leaves nothing out, and an empty mapping reads no git at all.
+summary: Tests the one function that says which folders every scan leaves out: the test cache and the entries of `structure.excluded_trees`. An entry is refused if git tracks anything in it or does not ignore it, so real files cannot be hidden from the checks.
+
+A refused entry leaves nothing out. An ignored folder that does not exist yet is
+accepted. Outside a repository the cache gets no exemption beyond the fixed folder
+names, and a missing git program refuses it. An empty setting runs no git at all.
 """
 
 import json

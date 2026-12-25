@@ -2,10 +2,15 @@
 title: Integration — `make setup` reaches a clean `make doctor`, and a second run changes nothing
 kind: tests
 layer: n/a
-summary: Drives the real `make setup` and `make doctor` recipes on a scratch project with one frontend app and no network: a stub `venv` module makes a .venv whose interpreter records each `-m pip` call and otherwise runs this Python, stub `npm` and `node` stand in for the frontend tools, and the scanner archive is a local file whose sha256 the scratch config pins. A bare machine gets every problem named with its command and no file written; setup then installs each item once and the doctor is clean; a second setup leaves every byte of the tree, ignored files and hooks included, and installs nothing. Setup stops, having written nothing, without a repository or a commit, under an interpreter below the floor and over a .venv it cannot use; it leaves another tool's hook and a parent directory's repository alone; a failed .venv leaves none behind, a failed package install ends the run, and a failed browser download is named while the other steps still run. The extras and the index come from config, a refused config value is exit 14, and setup's effect label covers every target it runs.
+summary: Tests `make setup` and `make doctor` as a new user would run them: the doctor names every problem with the command that fixes it, setup fixes them, and a second setup changes nothing. Stub tools stand in, so no network is used.
 @covers scripts/doctor.py
 @covers scripts/setup_machine.py
 @covers Makefile
+
+Setup never overwrites a .venv it cannot use or another tool's git hook, and it writes
+nothing without a commit or on a Python that is too old. A failed browser download is
+named and the other steps still run; a failed package install ends the run. A refused
+setting is exit 14.
 """
 
 import hashlib

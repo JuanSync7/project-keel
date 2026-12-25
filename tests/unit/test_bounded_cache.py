@@ -2,7 +2,10 @@
 title: Unit — a cache holds at most the configured number of entries
 kind: tests
 layer: n/a
-summary: tests/bounded_cache.py over a project config written to a temporary root. `max_entries` reads config/project.json `tests.cache_max_entries`, takes the default when the key is absent, and refuses 0, a negative and a non-integer value naming the key; `bounded` caches a call by its arguments and, past the maximum, drops the least recently used entry, so that call runs again.
+summary: Tests the test suite's cache, which keeps at most `tests.cache_max_entries` results and drops the least recently used one.
+
+A missing setting takes the default. Zero, a negative or a non-integer value is refused
+by key.
 """
 
 import json

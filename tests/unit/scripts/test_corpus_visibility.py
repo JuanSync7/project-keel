@@ -2,7 +2,14 @@
 title: Unit — the corpus's visibility fails closed along each node's README chain
 kind: tests
 layer: n/a
-summary: build_corpus gives each doc, section, module and symbol the most restrictive visibility stated on its chain — its own frontmatter or docstring and every README.md from its directory up to the root — in scripts/check_structure.py VISIBILITY_ORDER, so a child README that states none, or states a looser level, can never hide a confidential parent; with nothing stated anywhere a node is `internal`, and a value outside the vocabulary outranks every member so check_corpus refuses each node under it. A file reached by several paths, one link, several links or a chain of links, takes the strictest chain of every path the walk reaches it by and of its target inside the root, whichever directory name sorts first, and a README.md that cannot be read, a dangling or looping link or a link to a directory included, passes on a marker that outranks every level, so live readers block every node below it; a listed undecodable or unconfined source instead refuses the build before publication.
+summary: Tests that every entry of the search index gets the strictest visibility stated by itself or by any README above it, so a README with a looser level, or none, can never expose a confidential parent.
+
+With nothing stated anywhere an entry is `internal`. A value outside the vocabulary
+outranks every level, so check_corpus refuses the entries under it. A file reached by
+several paths or links takes the strictest chain of them all, its target's included.
+
+A README that cannot be read blocks every entry below it. A listed source that cannot be
+decoded, or that leaves the root, refuses the build before anything is published.
 """
 
 import itertools

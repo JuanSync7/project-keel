@@ -2,7 +2,11 @@
 title: Integration — the shell-style guide's sample script passes every gate the guide names
 kind: tests
 layer: n/a
-summary: docs/guides/shell-style.md §1 shows one script and says it passes every gate. This test lifts that fenced `sh` block and holds it to each gate as scripts/pad_report.sh in a fresh tree: the `title:` and `summary:` check_O reads, the `effect:` check_V demands of shell, the re-exec line check_X demands first (scripts/check_structure.py `reexec_findings`), the endings tests/integration/test_exit_gate.py `shell_findings` judges, no config file named in its code (tests/integration/test_config_reads_gate.py `shell_reads`), and the linter and the formatter's check config/project.json `shell` names, run through scripts/shell_gate.py `main` under the repository's .editorconfig, which the formatter reads. A guide with no `sh` block, or with two, is a failure. A tool on neither the interpreter's directory nor PATH skips that one case and says which tool, because keel declares neither tool as a dependency; the unreadable-file case skips as root, whom a file mode does not stop; every other case runs on any host.
+summary: Lifts the sample script out of docs/guides/shell-style.md section 1 and runs every gate the guide names on it: header, effect, re-exec line, exit helper, no config file named, linter and formatter. The guide says its sample passes, and this test holds it to that.
+
+A guide with no `sh` block, or with two, fails. A tool that is not installed skips its
+one case by name, because keel declares neither tool as a dependency. The
+unreadable-file case skips as root, whom a file mode does not stop.
 """
 
 import io

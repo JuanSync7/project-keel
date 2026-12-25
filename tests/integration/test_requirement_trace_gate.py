@@ -2,7 +2,12 @@
 title: Integration — every requirement is named by a test, and pytest agrees which
 kind: tests
 layer: n/a
-summary: Judges this tree, a project's own specs and tests included, with scripts/traceability.py under the running session's collection rule. Every requirement a `kind: spec` document under config/project.json `traceability.specs_root` defines is covered or a `traceability.gaps` row, with no finding, and zero requirements passes only under a `traceability.no_requirements` reason. A child `pytest --collect-only` says which collected tests carry which id, and that equals what the reader found, so a marker the source reader cannot see (an alias, a conftest `collect_ignore`), which `make trace` cannot report, fails here. The marker is registered in the parsed pytest ini and the command is reachable from `make verify`. The planted faults of the reader and the command are test_requirement_traceability.py's, which stays in the template. Not a writer: the child writes one file under pytest's tmp_path.
+summary: Fails a requirement that no test names and config/project.json `traceability.gaps` does not excuse. It also asks pytest which tests carry which requirement id, and fails when that differs from what the source reader found.
+
+The second check sees markers the reader cannot, such as an alias or a conftest
+`collect_ignore`, which `make trace` cannot report. Zero requirements passes only with a
+`traceability.no_requirements` reason. The planted faults are in
+test_requirement_traceability.py, which stays in the template.
 """
 
 import ast

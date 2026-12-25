@@ -2,7 +2,11 @@
 title: Unit — config_get (a shell script reads a configured value through the loader)
 kind: tests
 layer: n/a
-summary: scripts/config_get.py KEY prints the value scripts/config_loader.py `resolve` gives the KEYS row whose dotted path is KEY — a string as written, any other value as canonical JSON, one line on stdout — with the loader's own lines (a default announced, a wrong value refused) on stderr. Its file comes from the row, so a variable-only row reads the environment alone and a variable set beside the file wins, as the loader's precedence says. A secret row and a key no row declares are USAGE, and nothing reaches stdout; an absent or unreadable file and a wrong value are CONFIG, never a guess.
+summary: Tests the command that prints one configured value for a shell script, by the same rules Python code gets: a variable wins over the file, and a default is announced on stderr.
+
+A string is printed as written, anything else as JSON, on one line. A secret or an
+unknown key is USAGE; a missing file or a wrong value is CONFIG. In each of these cases
+nothing reaches stdout.
 """
 
 import io

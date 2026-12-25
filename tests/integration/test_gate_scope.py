@@ -2,7 +2,31 @@
 title: Integration — the gate's scope is the whole corpus, not a hand-written subset
 kind: tests
 layer: n/a
-summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. No code root names an ast node 3.8 folded into Constant, and the structure gate prints no DeprecationWarning on any Python from 3.12 the host has. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. (9) Every third-party package a code root imports is one an install of `.[dev]` brings, itself or through what it requires, unless tests/optional_deps.py declares it optional or routed by its caller; keel's own runs also install `template`, so they cannot see the gap by failing. Imports nothing optional: this pin must never itself skip. (9) Discovered argparse scripts under scripts/, api/ and mcp/ expose no module header key in --help; zero scripts fails. Interpreter-floor reports follow the Makefile include closure and refuse an unreadable or unresolved include. The cases that plant each fault are in tests/integration/test_gate_scope_proof.py, which stays in the template.
+summary: Proves that `make verify`, the commit hooks and CI check the whole tree, not a hand-written part of it. It reads the real Makefile, pyproject.toml, .pre-commit-config.yaml and CI files, and needs no optional package, so it never skips.
+
+What it holds, and why:
+
+- Lint, format and type checks cover every entry of check_structure's `CODE_ROOTS`. A
+  root mypy does not check needs a reasoned row in config/practices.json
+  `rulesets.mypy.ratchet`.
+- Without npm the static frontend gates skip, but the frontend suites exit 2, because a
+  suite that could not run tested nothing. Every app is checked for node_modules before
+  any suite runs.
+- No CI step carries on past a failure. CI installs a tool before the step that uses it.
+- Commit hooks that call bare `python3` run on whatever Python the host has. They, and
+  the modules they import, must parse on the old interpreter the project documents.
+- ruff, mypy and pre-commit are pinned exactly, and the commit hook runs the same ruff.
+  Otherwise one tree gets different verdicts in different places.
+- Every frontend app has a unit runner and a browser journey that `make verify` reaches
+  and `make test` does not. Neither accepts zero tests or a focused test.
+- A test may skip on a missing package only when tests/optional_deps.py declares it
+  optional.
+- Every package the code imports comes with `.[dev]`. Keel's own runs also install
+  `template`, so they would not notice the gap by failing.
+- No script's --help prints a module header key.
+
+The cases that plant each fault are in test_gate_scope_proof.py, which stays in the
+template.
 """
 
 import ast

@@ -2,7 +2,11 @@
 title: Integration — design and spec documents answer for the features they serve
 kind: tests
 layer: n/a
-summary: DT-1 to DT-6 read documents through check_structure's Markdown readers and requirement ids through traceability.read_specs. Findings use the expiring tier. Structure cannot judge a question's quality or the truth of an answer; make doc-review holds DT-7. The cases that plant each fault are in tests/integration/test_defence_record_gate_proof.py, which stays in the template.
+summary: Fails a design or spec document whose defence record is missing or malformed (rules DT-1 to DT-6). The record asks a question about each feature and names the heading that answers it. In a project the findings go through the expiring tier.
+
+The gate reads structure only. Whether a question is good or an answer true is for `make
+doc-review` (DT-7). The cases that plant each fault are in
+test_defence_record_gate_proof.py, which stays in the template.
 """
 
 import sys

@@ -2,7 +2,22 @@
 title: Integration — no file a commit could carry holds a value under a secret name
 kind: tests
 layer: n/a
-summary: keel's own rule against a committed credential, with no outside tool. The secret names are derived from scripts/config_loader.py KEYS: each row with secret=True gives its variable name, and its config path in the file it names when it has one. The candidate files are what a commit could carry: scripts/git_tree.py candidate_files (tracked, staged, and untracked but not ignored), and, with no repository, every file scripts/check_structure.py walk reaches, ignored ones included, which is stricter. A file is judged by its basename against config/project.json secrets.json_files (JSON) and secrets.dotenv_files (`KEY=VALUE` lines), and in a repository both its work-tree copy and its index copy are judged, so a value staged and then blanked on disk is still seen. A JSON object member, at any depth, whose key is a secret variable name, or whose path is a secret row's path in that row's file, is red unless its value is "" or null; a list that holds the name is not a value. A dotenv line that assigns a secret name anything but the empty value is red: blank lines and `#` comments are skipped, `export ` is accepted, whitespace around `=` is allowed and one pair of matching outer quotes is stripped, so `${OTHER}` and `changeme` are values. A JSON file that does not parse is red. A secret row with a default other than null is red, every name models.credential_env lists must have a secret KEYS row, and no secret row's variable may be in child_env.names, which every child inherits. Judging zero secret names or zero files is a failure. Each finding is `<file>:<line>: <key> — <rule>`, never the value. It cannot see a value under a name no secret row declares, a file type it does not parse (YAML, TOML, source code), a basename outside both patterns, a value already in history, or an encoded value: those are the secret scanner's or nobody's, as docs/guides/deterministic-checks.md says. The commit hook in .pre-commit-config.yaml runs that scanner as a local command, and no hook repository builds one. The cases that plant each fault are in tests/integration/test_committed_secrets_gate_proof.py, which stays in the template.
+summary: Fails when a file that a commit could carry gives a value to a name that scripts/config_loader.py marks as secret. It is keel's own rule against a committed credential and needs no outside tool.
+
+The files are what git would commit: tracked, staged, and untracked but not ignored.
+Both the copy on disk and the staged copy are judged, so a value staged and then blanked
+on disk is still seen. With no repository every file is judged, ignored ones included,
+which is stricter.
+
+`secrets.json_files` and `secrets.dotenv_files` in config/project.json choose files by
+name. In a dotenv file anything but an empty value is red, `${OTHER}` and `changeme`
+included. A finding never prints the value. Judging zero names or zero files fails.
+
+It cannot see a value under a name no secret row declares, a file type it does not parse
+(YAML, TOML, source code), an encoded value, or one already in history.
+docs/guides/deterministic-checks.md says which of those the secret scanner covers. The
+cases that plant each fault are in test_committed_secrets_gate_proof.py, which stays in
+the template.
 """
 
 import fnmatch

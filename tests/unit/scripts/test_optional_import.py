@@ -2,7 +2,14 @@
 title: Unit — optional_import tells an absent optional module from the project's own failure
 kind: tests
 layer: n/a
-summary: A module is absent only when the import system says so (no spec for its top-level name, a blocked top-level sys.modules entry, or no file or directory for a dotted component in any search location below real packages), never from the exception's text or from its name alone: a module that exists, a module shadowing its package and a package whose __init__ raises the absent name are the project's own failure. environment_gap adds a SyntaxError under an interpreter older than the declared floor, read from pyproject.toml; no readable floor keeps a syntax error a failure. enabled_extra names the extra an enabled transport owes. failure_site names the file and line the exception came from.
+summary: Tests how a missing optional package is told apart from the project's own broken code, so that a check skips only when a package really is not installed.
+
+A module is absent only when the import system finds no file for it, never because of an
+error's text. A project module with the same name, or a package that raises that very
+name, is a failure.
+
+A syntax error is excused only when the interpreter is older than the floor in
+pyproject.toml; with no readable floor it stays a failure.
 """
 
 import builtins

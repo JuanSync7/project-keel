@@ -2,7 +2,10 @@
 title: Unit — check_structure check_T (practice mechanisms resolve)
 kind: tests
 layer: n/a
-summary: check_T errors when a config/practices.json entry's `enforced_by` names a mechanism that does not exist — a check id absent from scripts/checks_data.py, a script, test or guide path (or numbered section) not in the tree, a make target the Makefile lacks — or is not in the closed grammar at all. The registry's `mechanism` prose had no consumer; a practice could claim any enforcer. This is the check-catalogue lesson (check_R) applied to the practices registry.
+summary: Tests check_T, which fails a coding practice that claims to be enforced by something that does not exist: an unknown check, a missing script, test or guide section, or a make target the Makefile lacks.
+
+A reference must follow the closed grammar for `enforced_by` in config/practices.json.
+Before the check nothing read that claim, so a practice could name any enforcer.
 """
 
 import sys

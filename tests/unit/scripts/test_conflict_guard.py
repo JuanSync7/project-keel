@@ -2,7 +2,12 @@
 title: Unit — conflict_guard (a job never runs over a conflicted file it reads)
 kind: tests
 layer: n/a
-summary: scripts/jobs/conflict_guard.py pinned. The grammar: a hunk is an opening marker line, then a separator line, then a closing marker line, labels allowed on the outer two and a diff3 base section between; a lone separator (a Markdown setext underline), marker characters inside a line, and an opening marker with no close are not conflicts. `conflicted_imports` follows `import` and `from ... import` (packages, submodules and relative imports included) from an entry file through every module it resolves under the root, terminates on a cycle, ignores what resolves outside the root or nowhere (the standard library), and returns each conflicted file with the line of each hunk. `exit_if_conflicted` is silent over a clean closure and otherwise names the job, the files and lines and the command to rerun on stderr and exits 2, with no traceback. Beyond the imports, each module in that closure may declare the fixed project files it reads in a module-level `PROJECT_READS` tuple of root-relative POSIX literals: the guard collects those by AST, never by import, names a conflicted one with its hunk line, skips an absent one, and refuses a declaration it cannot read (a name, an absolute or `..` path, a backslash) as a GuardConfigError naming the module and line. Under an update the rerun is the finish command, `<python> scripts/jobs/finish_update.py`, shell-quoted.
+summary: Tests the guard that stops an update job when a file it reads, or a module it imports, holds an unresolved merge conflict. The message names the file, the line and the command to run next.
+
+A conflict needs an opening, a separator and a closing marker line, so a Markdown
+underline is none. Modules list the files they read in `PROJECT_READS`, read from the
+source and never by import. A declaration the guard cannot read is a GuardConfigError,
+never ignored.
 """
 
 import shutil

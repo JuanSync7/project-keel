@@ -2,7 +2,12 @@
 title: Unit — record_shipped_targets (what keel shipped behind each make target)
 kind: tests
 layer: n/a
-summary: scripts/jobs/record_shipped_targets.py pinned over scratch trees. `statements` cuts a makefile into rules with their recipes and lines outside a rule; `_Programs.reached` follows a recipe to every program it names or a program imports or names, and not to one a docstring or a message mentions; `changed_targets` gives each target its reason to run, follows a target to the ones it calls, and gives every target one when the record or a line outside a rule cannot be trusted; `main` writes the record, and a template it cannot read exits 1 and writes nothing.
+summary: Tests the record of what keel shipped behind each make target. With it a project re-proves only the targets it has changed.
+
+A target counts as changed when its recipe, a program it runs or imports, or a target it
+calls has changed. A program named only in a docstring or a message does not count. When
+the record, or a line outside any rule, cannot be trusted, every target runs. A template
+that cannot be read exits 1 and writes nothing.
 """
 
 import json

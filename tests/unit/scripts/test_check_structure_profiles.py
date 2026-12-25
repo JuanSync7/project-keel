@@ -2,7 +2,10 @@
 title: Unit — check_structure check_H (practices.profiles validation)
 kind: tests
 layer: n/a
-summary: check_H's profiles validation errs on a non-boolean enable-flag (provable), only WARNs on an enabled flag that names no defined profile (inert — activates nothing), and suppresses even that WARN whenever the registry's defined-profile set cannot be authoritatively determined — so a registry typo never breaks a consuming repo's build.
+summary: Tests how check_H judges the switches in `practices.profiles`: a value that is not true or false is an error, and an enabled profile that does not exist is only a warning, since it does nothing.
+
+When the list of defined profiles cannot be read, even that warning is left out, so a
+mistake in the registry never breaks a project's build.
 """
 
 import sys

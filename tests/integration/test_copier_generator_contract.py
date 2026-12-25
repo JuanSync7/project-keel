@@ -2,7 +2,14 @@
 title: Integration — the generator's own entry points stay wired up
 kind: tests
 layer: n/a
-summary: Pins on the ways keel's generator rots silently, read off the real `make -n new` recipe and the real CI workflow. (1) `make new` must hand copier a RESOLVABLE template path — copier records the CLI argument verbatim as `_src_path`, so a literal `.` resolves to the generated project itself and `copier update` dies there on an unhandled traceback. (2) It must refuse a dirty template, whose `_commit` would exist only in copier's throwaway clone. (3) CI must install the optional `template` extra AND declare it required, or every copier test importorskips and the template's own generation/update gates never run. (4) A test module that imports copier routes the import through `optional_deps`; one that only names copier in a string imports nothing that could skip. (5) A planted red collection case runs only inside a private user namespace: it skips where the host has no `unshare` or refuses that namespace, and fails on any other failure of the isolation probe. Imports nothing optional on purpose — this pin must never itself skip, or the fix it guards is circular.
+summary: Guards the ways a new project is generated: `make new` must give copier a real template path and refuse uncommitted changes, and CI must install copier so its tests never skip. This file needs no optional package, so it never skips itself.
+
+Copier records the path exactly as given. A plain `.` would point at the generated
+project itself, and `copier update` would crash there. A dirty template would record a
+commit that exists only in copier's temporary clone.
+
+The case that plants a red collection runs only in a private user namespace. It skips
+where the host cannot make one, and fails on any other fault.
 """
 
 import ast

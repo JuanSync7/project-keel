@@ -2,7 +2,11 @@
 title: Integration — the docs state the isolation guard as the code holds it
 kind: tests
 layer: n/a
-summary: The documents a reader meets the isolation guard in are held to the guard. The rules and the README of the guard's own directory, and the guide the feature catalogue's guard row links as its deep doc, each name as a code span the guard module, every config key it reads (every path passed to config_loader.rows, reading named constants from the imported guard and resolving tuple concatenation; an unreadable or undeclared key path fails with its expression and location, and unrelated tuples are not required), each axis it judges, and each conftest fixture that calls into it. The symptom table of config/project.json `doc_drift.limits_guide` shows, as code spans, the guard's failure line and its unused-exemption line, each rendered from the guard with `<field>` placeholders, and quotes the words of each scratch-root refusal the guard raises. Every expected item is derived from the guard, the loader, the conftest or the catalogue, never typed here; a derived set of zero items fails, and each rule has a fault-injection twin that removes one item and asserts exactly one finding. Not a writer: it reads the tree.
+summary: Holds the documents that explain the test-isolation guard to its code: every setting, axis and fixture must be named, and the troubleshooting guide must show the guard's real failure messages.
+
+Every expected item is derived from the guard, the loader or the conftest, never typed
+here, and an empty list fails. A setting path the reader cannot follow fails with its
+place in the code.
 """
 
 import ast

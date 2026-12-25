@@ -2,7 +2,11 @@
 title: Unit — scripts hide configured text that holds an @
 kind: tests
 layer: n/a
-summary: No message a script under scripts/, models/ or tests/isolation_guard.py, or the evals config, builds from configured text shows that text when it holds an `@`, at any depth: a value, a list member, a nested member, a key name, a path segment or a piece of a joined value, and an exception's own text that embeds it. Each row plants a sentinel in one position (keel's own config served in memory, or a variable set for the test; the tree untouched), runs the one reader that turns it into a message, and asserts the reader still refuses, the sentinel never shows and the line says it is hidden, and a refusal raised keeps it out of its formatted traceback too, chained causes included; the rows run over script families and mutation kinds. Beside them, a joined line still shows its harmless members and a value of the wrong type still reads as that type, and a launch refusal of a value holding no `@` prints it as `repr` did, a control character escaped. In a generated project a row that plants into a block keel's own config has and the project's lacks is skipped naming the block.
+summary: Proves that no script shows a configured value containing an `@` in its messages, because such a value may be an address with a password in it. The value is hidden, and the harmless parts beside it stay readable.
+
+Each row plants a marked value in one setting, runs the reader and checks the message
+and the full traceback. The tree is not touched. In a generated project, a row whose
+block the project lacks is skipped by name.
 """
 
 import json

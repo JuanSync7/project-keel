@@ -2,7 +2,11 @@
 title: Unit — tests/selection_guard.py decides a run that ran zero tests
 kind: tests
 layer: n/a
-summary: The verdict table the suite's end-of-session guard applies. Zero tests ran is exit 5 unless the selection is one bare marker config/project.json `make_targets.empty_test_selections` declares, which is exit 0 with its reason; a declared marker whose tests ran is exit 1 (the declaration is stale); any other run is left alone. A compound `-m` expression, the whole suite and a run narrowed by a path or `-k` are never exempt, and the message names what was selected. A make_targets block the policy rejects raises instead of reading as no declarations.
+summary: Tests the rule for a test run in which no test ran: it fails with exit 5, unless the selected marker is declared empty in `make_targets.empty_test_selections` with a reason.
+
+A declared marker whose tests did run exits 1, because the declaration is out of date. A
+compound `-m` expression, the whole suite, and a run narrowed by a path or `-k` are
+never excused. A malformed setting raises rather than counting as no declaration.
 """
 
 import json

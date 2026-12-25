@@ -2,7 +2,12 @@
 title: Test helper — discover scripts whose parsed checkout reaches the config loader
 kind: tests
 layer: n/a
-summary: Follows AST imports, function calls and plain bindings from scripts' --root arguments to config_loader.read. A name that may hold the parsed root is judged only when assigned once, assigned the parsed root and then a fallback inside `if name is None:` or `if not name:`, or built as `parsed or fallback`; any other second assignment is refused with both lines. A loader root it cannot resolve fails with file and line: an expression it does not model, an expanded call to a helper, a reader helper called from a class, lambda or nested def when no other path reads the root, and a binding by augmented assignment, loop, with or walrus. A reader helper called from a class, lambda or nested def is refused even when another path reads the root, unless config tests.root_config.excused names its scope with a non-blank reason and exact positive integer sites count; a stale or miscounted excuse fails. Calls on call results, calls through lambda bindings and calls to functions returning a lambda or nested def are refused without requiring a known reader behind them. Coverage comparisons refuse missing, stale and empty cases.
+summary: Finds every script that takes `--root` and then reads its settings from that checkout, by following the code from the argument to the config loader. Tests use the list to prove that each such script handles a broken config.
+
+A path it cannot follow fails with file and line rather than being skipped.
+`tests.root_config.excused` in config/project.json excuses a scope with a reason and an
+exact count, and a stale excuse fails. A name that holds the root may be assigned a
+second time only as a fallback for an absent value.
 """
 
 import ast

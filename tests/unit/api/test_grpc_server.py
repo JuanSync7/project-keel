@@ -2,7 +2,7 @@
 title: Unit — the gRPC transport's server entry
 kind: tests
 layer: backend
-summary: api/grpc/server.py `serve` listens on config/project.json `transports.grpc.host` (127.0.0.1 when absent) and `transports.grpc.port` with `transports.grpc.workers` threads unless the caller names others, refuses a host, port or worker count outside its bound through scripts/config_loader.py before a server exists, and its entry `main` turns any refused setting, a serve limit included, into exit CONFIG through the exit helper with the key on stderr before anything listens, and is driven here against fake `grpc` and generated-stub modules, so neither grpcio nor a socket is needed.
+summary: Tests the start-up of the gRPC server with fake grpc modules, so neither the grpcio package nor a socket is needed. Host, port, workers and limits come from config/project.json, and a refused one ends as CONFIG before anything listens.
 """
 
 import importlib.util

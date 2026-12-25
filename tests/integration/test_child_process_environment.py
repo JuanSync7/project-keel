@@ -2,7 +2,12 @@
 title: Integration — a child process sees only the allowlisted environment
 kind: tests
 layer: n/a
-summary: Driven through real make, git and a fake model CLI. A target the gate runner starts prints an environment holding none of the credentials planted in the parent, yet holding PATH and the gate-runner variable. The interpreter choice (`PY`, a `make_targets.gate_vars` name) and the write guard (`RALPH`, a `make_targets.unattended_vars` name) both survive a hop through a Python process that builds its child's environment with scripts/child_env.py. The claude-code-headless adapter hands its CLI the credential names config/project.json `models.credential_env` declares for it and no other planted credential. A proxy URL carrying a password refuses the gate run by name, and the password appears nowhere in its result.
+summary: Proves with real make, git and a fake model CLI that a child process sees only the allowed environment variables: planted secrets never arrive, while PATH and the variables make needs do.
+
+The interpreter choice (`PY`) and the unattended marker (`RALPH`) survive a Python
+process in between. The headless model adapter hands its CLI only the credentials that
+`models.credential_env` declares for it. A proxy address with a password refuses the run
+by name and never shows the password.
 """
 
 import json

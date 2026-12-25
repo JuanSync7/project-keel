@@ -2,9 +2,14 @@
 title: Integration — each exit code of the gate's two red-fact scripts, reached through the command line
 kind: tests
 layer: n/a
-summary: scripts/gate_evidence.py and scripts/run_evals.py each run as a real child process, started by their command line in a scratch git repository with the allowlisted environment from scripts/child_env.py and never the parent's. Each script is driven to three ends: success, one usage refusal, and the member that names its own red fact (ExitCode.RED_RECORD: every goal passed and the record says fail; ExitCode.BACKEND_ABSENT: the live backend's port has nothing listening). A case asserts the exit status, read from the enum by member name, and that the last stderr line is `<prog>: exit <code> <NAME>: <meaning>` naming the script and that status (tests/exit_line.py), and for a failure that meaning split back into the three parts scripts/exit_codes.py `report` takes: what failed, the input it names, and the next step. The driver is called directly, not through make, because make flattens a failed recipe's status to 2. The two red facts end on different numbers, neither script can return the other's member (scripts/exit_code_table.py `read_script`), and a scratch copy of either script with the two members swapped is reported by the same judge, which is the proof this file can fail. No case reaches a live backend or spends on a model: the absent backend is absent. It does not judge the wording of a record or a report (tests/integration/test_gate_evidence_record.py, tests/integration/test_evals_live_stub.py).
+summary: Runs the gate evidence writer and the eval runner as real commands and checks how each ends: success, wrong usage, and the one failure code of its own. The last line of output must say what failed, on what, and what to do next.
 @covers scripts/gate_evidence.py
 @covers scripts/run_evals.py
+
+RED_RECORD means that every step passed but the record says fail; BACKEND_ABSENT means
+the live model's port has nothing listening. The scripts run directly, because make
+turns every failure into 2. A copy with the two codes swapped must be caught, which
+proves that this file can fail. No case reaches a paid model.
 """
 
 import collections

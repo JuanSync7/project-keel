@@ -2,7 +2,11 @@
 title: Unit — check_structure check_C (package boundary and __all__)
 kind: tests
 layer: n/a
-summary: check_C requires a package boundary and one direct top-level __all__ assignment. Outside src/ the same rule only warns, and an absent or empty __init__.py is lawful. The whole-module AST rejects any other occurrence with a cannot-judge diagnostic and its line, including nested uses and annotation-only declarations. Comments and string contents are not occurrences. Interpreter deferrals name check_C and remain warnings.
+summary: Tests check_C, which requires every package under src/ to have an `__init__.py` with exactly one plain `__all__` list. Outside src/ the same rule only warns, and an empty or missing file is allowed.
+
+Any other use of the name `__all__` in the code is an error that says the check cannot
+judge it, with the line. Comments and strings do not count. When the interpreter is too
+old to parse the file, it stays a warning that names check_C.
 """
 
 import sys

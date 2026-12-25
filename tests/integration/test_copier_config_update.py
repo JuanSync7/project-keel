@@ -2,7 +2,11 @@
 title: Integration — a project that edited its manifest's last value updates into a template that adds a block
 kind: tests
 layer: n/a
-summary: A real `copier update` of the REAL template, measured on config/project.json. An older template is a clone with the `tool_spec` block cut out, a project is generated from it, the project edits the last scalar of whichever block is last in its rendered manifest, and the template then gets the block back. The update must exit 0, leave nothing unmerged and no conflict marker, keep the project's value and carry the block. A block appended after the last one rewrites that block's closing line, which the project's own edit touches too, so the position of a new block is what this test holds; it names no commit and no key. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: Proves with a real `copier update` that the template can add a block to config/project.json without a conflict, even in a project that edited the last value of the file. The project's value must stay and the block must arrive.
+
+A block appended at the very end rewrites the closing line of the one before it, which
+the project's edit touches too. So this test holds where a new block may go. The older
+template is a clone with the `tool_spec` block cut out; no commit or key is named.
 """
 
 import json

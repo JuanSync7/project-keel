@@ -2,7 +2,11 @@
 title: Integration — each transport's requirements.txt lists the packages of its extra
 kind: tests
 layer: n/a
-summary: A transport directory config/project.json `transports.available` names may hold a requirements.txt, which serves an install outside the project, while the extra `transports.extras` names serves the gate. This holds the two equal, and fails a transport whose file has no extra, because scripts/check_venv.py would never judge it. It reads the project's own files, so it ships; the tests of check_venv.py itself stay in the template. Zero files judged fails.
+summary: Holds each transport's requirements.txt equal to the extra in pyproject.toml that installs the same packages. One serves an install outside the project and the other serves the gate.
+
+A transport whose file has no extra fails, because scripts/check_venv.py would never
+judge it. Zero files judged fails. The tests of check_venv.py itself stay in the
+template.
 """
 
 import sys

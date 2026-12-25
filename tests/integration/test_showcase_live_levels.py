@@ -2,7 +2,15 @@
 title: Integration — the showcase asks the live tree on every read
 kind: tests
 layer: backend
-summary: Over a scratch project whose guide the corpus says is public, every route of the showcase router stops naming the guide and its section, however what the file or a README.md on its chain states changes after the corpus build and after the router answered once. The case table crosses each surface (overview counts, tree, search by title and by body, the node, its section, a served node's refs, features, principles, llms.txt, llms-full.txt, and each static export file that carries corpus facts) with each change: the level rewritten in the file, in its own directory's README.md, in an ancestor's, in the README.md of a directory a link reaches the file from (also as a dangling link, and as an equal-length rewrite), the file deleted, unreadable or replaced by a directory, a README.md replaced by a directory, by bytes that are not UTF-8 or by a dangling link, a README.md added as a dangling link where none was, and an equal-length rewrite whose modification time is set back. Another row plants an alias of the guide in a declared excluded tree, under a README.md the build never walked, with a served-levels list that has a gap, and no route may serve what the build hides; the corpus must record the tree its build left out or be refused, the view's chain of every node of this repo equals the build's, a body is the bytes judged and a query with no term walks nothing. A filesystem whose timestamps do not tick is simulated by an os.stat that freezes the file's times, so a level kept by file metadata would serve the old answer.
+summary: Proves that the showcase stops showing a document as soon as its file, or a README above it, no longer says it is public, without a rebuild or a restart. Every page, search and export is checked against every way a level can change.
+
+The changes include a deleted or unreadable file, a README added, replaced or reached
+through a link, and a rewrite of equal length with its modification time set back. One
+case freezes the file's times, as a coarse filesystem would, so a level cached by file
+metadata would serve the old answer.
+
+The corpus must record which trees its build left out, or it is refused, because the
+view may not serve what the build hid.
 """
 
 import json

@@ -2,7 +2,15 @@
 title: Unit — child_env_copy writes and verifies the packaged copy of the child-environment helper
 kind: tests
 layer: n/a
-summary: The packaged copy, proven on planted projects under tmp_path. A copy the writer wrote from the repository's own helpers runs with only its package on the path and no bare or scripts module loaded (a default call, an adapter's credentials, repo_context and a refusal), the live files and the copy keep their own identity in either load order and read equal policies, a copy missing or holding an unparseable frozen file refuses every child, the writer is a fixed point and --check names the file for each way a copy goes stale or edited, each refused declaration is refused with its reason, a link anywhere the copy reads or writes is a fault the writer refuses before it writes (a linked config folder, declared directory, ancestor, folder or file, and a root reached through a link that still works), the copy passes the repository's ruff and mypy configuration as a file under src/, and the template's pyproject carries the package-data line the frozen file needs to ship.
+summary: Tests the command that copies the child-environment helper into a package under src/ and checks the copy. The copy must work with only its package on the path, and `--check` must name the file for each way it goes stale or is edited.
+
+A copy whose frozen file is missing or unreadable refuses every child. The live helper
+and the copy stay apart in either load order. A link anywhere the copy reads or writes
+is refused before the first write, while a root reached through a link still works.
+
+The copy must pass the project's ruff and mypy settings, and the template's
+pyproject.toml must carry the package-data line without which the frozen file would not
+ship.
 """
 
 import importlib

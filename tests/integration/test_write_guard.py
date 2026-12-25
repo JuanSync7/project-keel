@@ -2,7 +2,11 @@
 title: Integration — a [write] target refuses to run unattended
 kind: tests
 layer: n/a
-summary: Keel's Makefile defines `WRITE_GUARD`, the make-level refusal a [write] target opens its recipe with. Driven through real `make`, a demo [write] target that includes keel's Makefile runs when no unattended variable is set and refuses, writing nothing, when any variable config/project.json `make_targets.unattended_vars` names is set in the environment or on the command line. The guard also holds when make ignores recipe errors: under `-i`, `--ignore-errors`, `MAKEFLAGS=i` or a bare `.IGNORE:` it stops make with an error before the write, for an unattended and an attended run alike, while `-k`, `-j2`, `--no-print-directory` and a command-line variable whose value is `i` leave an attended write to run. scripts/run_make_target.py refuses the same target by its label before make runs, refuses `-i` and `--ignore-errors` as arguments, and refuses `-f`, the argument that would point make at another makefile. The guard also holds when the environment overrides the Makefile (`make -e`, `--environment-overrides`, MAKEFLAGS=e) with a WRITE_GUARD of its own, because the Makefile defines it with `override`, and an attended write still runs under `-e`. The attended cases drop make's inherited MAKEFLAGS, and are re-run through the gate runner, so the suite stays green when a gate run is what started it.
+summary: Proves with real make that a target which writes outside the project refuses to run unattended, in CI or under an agent, even when make is told to ignore errors or to let the environment override the Makefile.
+
+An attended run still works, except when make ignores errors: then the guard stops it as
+well. The attended cases drop make's inherited flags, so the suite stays green when a
+gate run started it.
 """
 
 import json

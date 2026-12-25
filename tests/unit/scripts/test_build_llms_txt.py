@@ -2,7 +2,11 @@
 title: Unit — llms.txt and llms-full.txt hold only the levels the project serves
 kind: tests
 layer: n/a
-summary: scripts/jobs/build_llms_txt.py writes the agent front door into wiki/; a node outside config/project.json corpus.served_visibilities is absent from both files, the configured list rather than a literal decides which nodes those are, a refused level exits CONFIG with nothing written, and the job run as its own process from outside the repository writes both files rather than skipping.
+summary: Tests the job that writes llms.txt and llms-full.txt, the entry pages for AI agents. A document whose level is not in `corpus.served_visibilities` must appear in neither file.
+
+The configured list decides, not a literal. A refused level exits CONFIG and writes
+nothing. Run as its own process from outside the repository, the job must write both
+files rather than skip.
 """
 
 import importlib

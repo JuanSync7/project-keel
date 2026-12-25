@@ -2,7 +2,18 @@
 title: Integration — every Slice: trailer names a slice the plan declares
 kind: tests
 layer: n/a
-summary: The git half of the work-naming rule (CONVENTIONS §20) as a gate. A commit's trailer block carries at most one `Slice:` trailer, and its value is one of this repository's own slice ids that a plan doc in the tree declares, never a prefixed cross-repository id; an optional `Backlog:` trailer matches config/project.json `work_naming.backlog_id`; the keys are spelled as configured; and a `Slice:` or `Backlog:` line outside the trailer block is a finding, because git does not read it as a trailer. Commits reachable from `work_naming.adoption_boundary` are not judged, and a boundary that does not resolve to an ancestor of HEAD fails closed. Not a check_* letter on purpose (ADR-K-0009): check_structure.py does not shell to git. Absent is not broken for the trailer gate: no git, no repository, no commit, or no trailer in the judged range is a stated skip that names the count. The independent subject gate imports scripts/commit_subject.py, judges every non-merge subject after commit_subject.adoption_boundary even without trailers, counts merges separately, and refuses a zero-commit range. The installed shipped commit-msg hook refuses bad subjects, accepts git merge and autosquash messages, and keeps history strict. The cases that plant each fault are in tests/integration/test_work_trailers_proof.py, which stays in the template.
+summary: Checks the git history: every `Slice:` line in a commit names a slice that a plan declares, and every commit subject follows the project's format. It is the git half of CONVENTIONS section 20.
+
+A commit carries at most one `Slice:` trailer, and never an id from another repository.
+A `Slice:` or `Backlog:` line outside the trailer block is a finding, because git does
+not read it as a trailer. Commits up to `work_naming.adoption_boundary` are not judged,
+and a boundary that is no ancestor of HEAD fails.
+
+With no git, no commit or no trailer in range, the trailer check skips and says what it
+counted. The subject check judges every non-merge commit after its own boundary and
+refuses an empty range. It is no check_* letter because check_structure.py never calls
+git (ADR K-0009). The cases that plant each fault are in test_work_trailers_proof.py,
+which stays in the template.
 """
 
 import json

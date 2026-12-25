@@ -2,7 +2,11 @@
 title: Integration — declare_no_app settles a project the update gave a composition root it deleted
 kind: tests
 layer: n/a
-summary: scripts/jobs/declare_no_app.py run as copier's `after` migration runs it, in a real git project whose HEAD is the commit before the update. When HEAD's config/project.json had no `layers.app` and the working tree's names a path the project does not have, the job sets it null, declares the smoke test's marker empty and skips the run target, names that on stderr, and a second run changes no byte (the fixed point check_V's rerun_proof names). A project that declared `layers.app` itself, one that still has its composition root and one whose manifest is mid-conflict are left untouched, and a project outside git exits 2. A smoke test the running Python cannot parse is named with the edit to make by hand, never a traceback.
+summary: Runs the job for projects without an app as an update runs it, in a real git project: it sets the new `layers.app` to null, says so on stderr, and changes nothing on a second run. This file is the job's rerun proof.
+
+A project that declared `layers.app` itself, still has its app or has a conflicted
+config is left alone. Outside git the job exits 2. A smoke test this Python cannot parse
+is named with the edit to make by hand.
 """
 
 import json

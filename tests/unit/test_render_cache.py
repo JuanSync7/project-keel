@@ -2,7 +2,11 @@
 title: Unit — the render cache makes one render per answer set and hands each test its own copy
 kind: tests
 layer: n/a
-summary: tests/render_cache.py with a stand-in renderer. The same answers on the same day render once and the same answers in another key order are the same set, while other answers, or the same answers on another day, render again; each copy is the render's bytes, symlinks kept as links and every mode restored, and is the caller's to change without reaching the render or a sibling copy; the shared render refuses a write, a new file and a removal, tried in a child process that gives up root's right to ignore file modes, so the case also proves it when the suite runs as root; a renderer that raises leaves nothing cached and is asked again, one that writes nothing is refused naming the answers, a copy over an existing directory is refused before anything is rendered, and `close` removes every render.
+summary: Tests the cache that renders a project once per set of answers and hands each test its own copy, with a stand-in for copier. The order of the answers does not matter; other answers or another day render again.
+
+A test may change its copy without reaching the shared render or another copy. That the
+shared render refuses writes is tried in a child process that gives up root's rights, so
+the case holds when the suite runs as root.
 """
 
 import datetime

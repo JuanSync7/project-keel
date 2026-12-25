@@ -2,7 +2,15 @@
 title: Integration — every template file ships to a generated project or is left out of it with a reason
 kind: tests
 layer: n/a
-summary: The template-shipping gate. Every file copier can see in keel's checkout (tracked, or untracked and not ignored) either renders into a generated project — at its own path, or through its `.jinja` twin — or is left out by a copier.yml `_exclude` entry, judged with copier's own path matcher under each answer set test_reference_drift's answer_sets enumerates (free-text questions at their defaults; a multiselect with no choice, each choice alone and every choice); each `_exclude` entry has a row in the upgrade guide's exclusion table whose Why cell is not blank, each row of that table names an `_exclude` entry (a row that names none gives a reason for a path that in fact arrives, or for one another entry leaves out), and each entry other than copier's own re-listed defaults leaves out at least one file under some answer set or is spelled by a `.gitignore` line (a leading or trailing `/` aside; a glob that only covers it does not count), so a stale or misspelled entry fails. Each entry judged alone leaves out exactly what copier's matcher over all of them does, so no entry is credited with a file that ships. No Python file that ships under tests/, scripts/ or src/ imports at import time a project module that does not ship under the same answer set. Only copier itself may be absent: once it imports, a private module it no longer has is a collection error, not a skip. tests/integration/test_copier_generation.py holds the model to a real copier render. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the tree had before. Not a writer: it reads the tree and writes nothing.
+summary: Fails a template file that neither reaches a generated project nor is left out by a copier.yml `_exclude` entry with a written reason. A shipped Python file may not import a module that is left out under the same answers.
+
+Each entry is judged with copier's own matcher under each set of answers, and needs a
+row in the upgrade guide's exclusion table. A stale or misspelled entry fails. Free-text
+answers stay at their defaults.
+
+Only copier itself may be absent. If it is there but no longer has the private module
+used here, that is a collection error, not a skip. test_copier_generation.py holds this
+model to a real render.
 """
 
 import ast
