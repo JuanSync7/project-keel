@@ -586,9 +586,10 @@ change to a template check upstream as an issue or a pull request.
   ([ADR-K-0018](../adr/keel/K-0018-model-endpoint-host-allowlist.md)).
   `scripts/run_evals.py` refuses a report path that resolves
   through a symlink, and it checks once, before it writes: a symlink planted
-  during the run is not seen. Where git is not installed, or no repository
-  holds the project, it does not check the ignore rule, because there is no
-  tree to dirty. A git command that ran and failed is refused with exit 2.
+  during the run is not seen. Where no repository holds the project, it
+  does not check the ignore rule, because there is no tree to dirty. Inside a
+  repository, a git that is not installed and a git command that ran and
+  failed are each refused with exit 2.
   `tests/unit/models/test_openai_compatible.py`,
   `tests/integration/test_evals_gate.py` and
   `tests/integration/test_evals_live_stub.py` hold the refusals.

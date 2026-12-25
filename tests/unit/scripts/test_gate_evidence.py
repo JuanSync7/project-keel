@@ -625,7 +625,12 @@ def test_every_project_check_stem_is_a_checks_key_the_schema_admits(
         assert not pattern.search(wrong), wrong
 
 
-def test_outside_git_provenance_is_null_and_the_goals_decide(tmp_path, monkeypatch):
+@pytest.mark.parametrize("no_git", [False, True])
+def test_outside_git_provenance_is_null_and_the_goals_decide(
+    tmp_path, monkeypatch, *, no_git
+):
+    if no_git:
+        monkeypatch.setenv("PATH", str(tmp_path / "no-git"))
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
     monkeypatch.delenv("MAKEFLAGS", raising=False)
     proj = tmp_path / "lone"
@@ -914,6 +919,29 @@ def test_a_dry_run_through_a_symlink_writes_and_removes_nothing(
 
 
 # --- git ran and failed ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("guard", ["ignore", "snapshot"])
+def test_missing_git_inside_a_repository_refuses_before_any_write(
+    repo, tmp_path, monkeypatch, capsys, guard
+):
+    evidence = repo / ".evidence"
+    (evidence / "junit").mkdir(parents=True)
+    (evidence / "verify.json").write_text('{"result":"pass"}\n', encoding="utf-8")
+    (evidence / "junit/test.xml").write_text(_PASSING, encoding="utf-8")
+    before = _snapshot(repo)
+    monkeypatch.setenv("PATH", str(tmp_path / "no-git"))
+    if guard == "snapshot":
+        monkeypatch.setattr(ge, "_unignored", lambda *_args: [])
+    runner = _Runner()
+
+    code = ge.main(["--gate", "verify", "--", "make", "test"], runner)
+
+    assert code is ge.ExitCode.USAGE
+    line = _refusal(capsys)
+    assert "git is not installed" in line and "evidence.dir" in line
+    assert runner.calls == []
+    assert _snapshot(repo) == before
 
 
 def test_a_git_that_fails_before_the_goals_is_refused_naming_its_status(

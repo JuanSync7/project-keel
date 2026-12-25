@@ -2184,12 +2184,12 @@ record path that git would list. So `make verify` keeps its `[local]` label:
 and each goal's junit report to `scripts/git_tree.py`
 `through_symlink`, and refuses with exit 2 a path that resolves through a
 symlink. The config check and the ignore rule both judge the path as text,
-and a symlink leads where neither looked. Where git is not installed, or no
-repository holds the project, nothing can be dirtied and the writer skips the
-ignore check. A git command that ran and failed is not that case: the writer
-refuses with exit 2 and quotes git's status and stderr.
-`scripts/git_tree.py` tells the two apart: `NoGitError` for the first,
-`GitFailedError` for the second.
+and a symlink leads where neither looked. Where no repository
+holds the project, nothing can be dirtied and the writer skips the ignore
+check. Inside a repository the writer refuses with exit 2 when git is not
+installed, and when a git command ran and failed, whose status and stderr it
+quotes. `scripts/git_tree.py` `inside_a_repository` decides which case holds
+without running git.
 
 **One date per run.** The writer reads the clock once, before the first goal,
 and hands that date to every goal in `KEEL_GATE_RUN_DATE`, the variable
