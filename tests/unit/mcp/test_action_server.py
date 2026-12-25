@@ -234,3 +234,39 @@ def test_an_index_reached_through_a_link_is_refused_before_any_doer_call(
     doer.assert_not_called()
     assert result["isError"] is True
     assert "reached through a symlink" in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize("execute", [False, True], ids=["preview", "write"])
+def test_a_relayed_doer_error_holds_no_host_path(tmp_path, monkeypatch, execute):
+    """The checkout roots and the home folder are replaced in what a client is
+    told; every other character of the doer's message stays."""
+    home = tmp_path / "home"
+    tree = home / "work" / "proj"
+    tree.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    relayed = (
+        "rebuild_index: cannot read: [Errno 13] '{tree}/docs/a.md' in {tree}; "
+        "see {root}/scripts/x.py, {home}/.cache and {tree}-old/b or /x{home}."
+    ).format(tree=tree, root=_ROOT, home=home)
+    failed = (1, "", relayed)
+    replies = [(0, "preview", ""), failed] if execute else [failed]
+    monkeypatch.setattr(action_server, "_run_doer", Mock(side_effect=replies))
+    server = action_server.build_action_server(root=str(tree), limits_root=str(_ROOT))
+
+    response = handle_message(
+        server,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "rebuild_index", "arguments": {"execute": execute}},
+        },
+    )
+
+    text = response["result"]["content"][0]["text"]
+    assert (
+        "rebuild_index: cannot read: [Errno 13] 'proj/docs/a.md' in proj; see "
+        "{name}/scripts/x.py, ~/.cache and ~/work/proj-old/b or /x{home}.".format(
+            name=_ROOT.name, home=home
+        )
+    ) in text

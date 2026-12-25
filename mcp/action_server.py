@@ -61,6 +61,38 @@ def _run_doer(root: str, args: list, limits_root: str | None = None) -> tuple:
     return proc.returncode, proc.stdout, proc.stderr
 
 
+def _in_name(char: str) -> bool:
+    """True when *char* can continue a file name."""
+    return char.isalnum() or char in ("-", "_")
+
+
+def _no_host_path(message: str, *roots: str) -> str:
+    """*message* with each of *roots* written as config_loader.checkout_name and
+    the home folder as ``~``, under the given and the resolved spelling. Only a
+    whole path is replaced, never part of a longer name, and every other
+    character stays."""
+    found = [(os.path.expanduser("~"), "~")]
+    found += [(root, config_loader.checkout_name(root)) for root in roots]
+    names = {}
+    for path, name in found:
+        for spelled in (path, os.path.realpath(path)):
+            # The filesystem root names no host folder and begins every path.
+            if os.path.dirname(spelled) != spelled:
+                names[spelled] = name
+    # Longest first: a checkout below the home folder is named as the checkout.
+    for path in sorted(names, key=len, reverse=True):
+        parts = message.split(path)
+        message = parts[0]
+        for left, right in (parts[i : i + 2] for i in range(len(parts) - 1)):
+            longer = (
+                _in_name(left[-1:])
+                or _in_name(right[:1])
+                or (right[:1] == "." and _in_name(right[1:2]))
+            )
+            message += (path if longer else names[path]) + right
+    return message
+
+
 def _check_out(tree: str, out: str) -> None:
     """ValueError unless *out* is the index path itself and no part of that
     path below *tree* is a symlink, which would send the write elsewhere. It
@@ -109,7 +141,10 @@ def build_action_server(
             tree, ["--out", "-", "--link-base", link_base], limits
         )
         if rc != 0:
-            raise RuntimeError("rebuild_index failed: %s" % err.strip())
+            raise RuntimeError(
+                "rebuild_index failed: %s"
+                % _no_host_path(err.strip(), tree, str(_ROOT))
+            )
         n_bytes = len(content.encode("utf-8"))
         if not execute:
             return {
@@ -121,7 +156,10 @@ def build_action_server(
         # The doer does the write; the relative path keeps it inside the tree.
         rc, _, err = _run_doer(tree, ["--out", _INDEX], limits)
         if rc != 0:
-            raise RuntimeError("rebuild_index write failed: %s" % err.strip())
+            raise RuntimeError(
+                "rebuild_index write failed: %s"
+                % _no_host_path(err.strip(), tree, str(_ROOT))
+            )
         return {"executed": True, "target": out, "bytes": n_bytes}
 
     return ToolServer(
