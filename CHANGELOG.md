@@ -1956,6 +1956,9 @@ version rather than a bare commit:
   `help` recipe whose `grep` had a flag after its pattern (`grep -E 'p' -v`), or
   piped into a later `grep` with a long flag or an unquoted pattern, though such a
   recipe can hide annotated targets. It now warns that parity is unverified.
+- **The shell gate steps over `env --argv0`.** A script that opens with
+  `#!/usr/bin/env -S -a name bash` was read as a script of `name` and skipped;
+  it is now judged as the shell script it is.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

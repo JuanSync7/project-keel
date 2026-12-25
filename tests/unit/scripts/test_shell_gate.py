@@ -680,7 +680,7 @@ def test_env_end_of_options_returns_basename(tmp_path):
     assert shell_gate.shebang_interpreter(str(script)) == "sh"
 
 
-@pytest.mark.parametrize("option", ["-u SHELL", "-uSHELL", "-C Src", "-CSrc"])
+@pytest.mark.parametrize("option", ["-u SHELL", "-uSHELL", "-C Src", "-CSrc", "-a Sh"])
 @pytest.mark.parametrize("splitter", ["-S ", "-S", "-iS ", "--split-string="])
 @pytest.mark.parametrize("split_first", [False, True])
 def test_env_option_values_do_not_supply_split_option(
