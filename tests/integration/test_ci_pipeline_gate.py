@@ -1190,3 +1190,29 @@ def test_an_env_prefix_ends_only_at_a_space_or_a_tab(tmp_path, space, faults):
         '    - "%s"\n' % _ENV_STEP.replace(" make", space + "make"),
     )
     assert len(ci_adapters.parity_faults(root)) == faults
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"a: 2026-13-45\n",
+        b"a: " + b"9" * 5000 + b"\n",
+        b"a: !!bool maybe\n",
+        b"a: !!timestamp abc\n",
+        b"a: \xff\n",
+    ],
+    ids=["date", "huge-int", "bool-tag", "timestamp-tag", "not-utf-8"],
+)
+def test_a_file_the_loader_cannot_load_is_a_fault_never_an_exception(
+    tmp_path: Path, content: bytes
+) -> None:
+    optional_deps.importorskip("yaml", "dev")
+    if content.startswith(b"a: 999") and not hasattr(sys, "set_int_max_str_digits"):
+        pytest.skip("this interpreter converts an integer of any length")
+    path = tmp_path / "ci.yml"
+    path.write_bytes(content)
+
+    doc, top, node, fault = ci_adapters._load(path)
+
+    assert (doc, top, node) == (None, {}, None)
+    assert fault is not None and fault.startswith("ci.yml: ")

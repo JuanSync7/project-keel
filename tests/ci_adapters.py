@@ -378,7 +378,8 @@ def _load(path, *, github=False):
     The fault names a key set twice with both lines as written, any other YAML
     error, and a missing pyyaml: the dev extra installs it (pre-commit needs
     it) and the template extra too (copier needs it), and without it nothing
-    may be judged a pass."""
+    may be judged a pass. A file that cannot be read, decoded or constructed
+    is a fault too: it never raises on a file."""
     try:
         import yaml
     except ImportError:
@@ -391,9 +392,9 @@ def _load(path, *, github=False):
                 % path.name
             ),
         )
-    text = path.read_text("utf-8-sig")
     loader = None
     try:
+        text = path.read_text("utf-8-sig")
         # The reader refuses a control character as it is built, so it is
         # built where a YAML error becomes a fault.
         loader = _unique_key_loader(yaml, github=github)(text)
@@ -414,6 +415,9 @@ def _load(path, *, github=False):
         )
     except (yaml.YAMLError, RecursionError) as e:
         return None, {}, None, "%s: %s" % (path.name, " ".join(str(e).split()))
+    except Exception as e:  # noqa: BLE001 -- PyYAML's constructors raise ValueError, KeyError and AttributeError besides YAMLError, and each is the fault returned
+        reason = "%s: %s" % (type(e).__name__, " ".join(str(e).split()))
+        return None, {}, None, "%s: cannot be loaded (%s)" % (path.name, reason)
     finally:
         if loader is not None:
             loader.dispose()
