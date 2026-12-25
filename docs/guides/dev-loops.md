@@ -10,7 +10,7 @@ tags: [tdd, bounded-convergence, ralph-loop, testing, e2e, workflow, agents, gui
 summary: The default working loops any human or LLM follows in this repo — test-first, bounded convergence, and end-to-end coverage — all gated by `make verify`.
 id: docs-guides-dev-loops
 created: 2026-06-22
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -140,7 +140,10 @@ passed over. It refuses, before any test runs, a root that is relative or sits
 under the system temporary directory or inside the checkout. A root that holds the checkout is accepted,
 and the checkout stays outside it. A passed test's directory is removed and a
 failed one's is kept, named after the test (`pyproject.toml`
-`tmp_path_retention_policy`). The session autouse fixture `child_scratch`
+`tmp_path_retention_policy`), for the last `tmp_path_retention_count` failing
+sessions, in memory as on disk; when the memory root is short of space and
+earlier sessions left scratch there, the `scratch:` line names the directory to
+remove. The session autouse fixture `child_scratch`
 points `TMPDIR` and `KEEL_TEST_SCRATCH` at a child directory of that root for
 each test-running process, so nested pytest sessions on sibling workers never
 share one `pytest-of-<user>`, and restores both variables at teardown. A test

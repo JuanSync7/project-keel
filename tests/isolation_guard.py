@@ -453,15 +453,23 @@ def choose_scratch(
         return Scratch(disk, "disk", "this platform has no user id to fence %s" % name)
     usage = os.statvfs(parent)
     free = usage.f_bavail * usage.f_frsize // _MB
-    if free < floor:
-        return Scratch(
-            disk,
-            "disk",
-            "%s has %d MiB free, under config/project.json %s %d"
-            % (_shown(parent), free, ".".join(FLOOR_KEY), floor),
-        )
     uid = getuid()
     mine = "%s-%d" % (base, uid)
+    if free < floor:
+        note = "%s has %d MiB free, under config/project.json %s %d" % (
+            _shown(parent),
+            free,
+            ".".join(FLOOR_KEY),
+            floor,
+        )
+        # Only a session that runs under a root prunes what is kept there, so
+        # while sessions fall back nothing else frees it.
+        if os.path.isdir(mine):
+            note += "; %s holds earlier sessions' scratch, remove it when no " % (
+                _shown(mine)
+            )
+            note += "session is running"
+        return Scratch(disk, "disk", note)
     try:
         os.mkdir(mine, 0o700)
         # The umask can narrow the mode mkdir gives; the directory is new

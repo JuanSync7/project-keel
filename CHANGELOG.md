@@ -1952,6 +1952,10 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- **A test session short of memory says what to remove.** When the memory
+  scratch root has less than `tests.memory_scratch_min_free_mb` free, the
+  session runs on disk, and nothing removed what earlier failing sessions kept
+  in memory. pytest's `scratch:` line now names that directory when it exists.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
