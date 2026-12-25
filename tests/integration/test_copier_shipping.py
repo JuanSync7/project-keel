@@ -412,7 +412,9 @@ def test_a_template_test_that_ships_is_a_finding(shipped, files, rules, answers)
 
 
 def test_a_practice_that_names_a_template_test_is_read():
-    text = json.dumps({"practices": [{"enforced_by": ["check:A", "template-test:t.py"]}]})
+    text = json.dumps(
+        {"practices": [{"enforced_by": ["check:A", "template-test:t.py"]}]}
+    )
     assert _template_tests({"p.json": text}) == {"t.py": {"p.json"}}
 
 
