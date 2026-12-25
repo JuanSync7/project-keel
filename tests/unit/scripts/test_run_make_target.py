@@ -26,6 +26,19 @@ import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+def test_empty_checkout_is_refused_before_reading_the_default(monkeypatch, capsys):
+    def unexpected(*args):
+        pytest.fail("an empty checkout selected the default checkout")
+
+    monkeypatch.setattr(rmt, "_policy", unexpected)
+    result = rmt.run_target("check", cwd="")
+    assert not result["ok"] and "empty" in result["refused"]
+    monkeypatch.setattr(rmt.config_loader, "read", unexpected)
+    assert rmt.main(["check", "--dir", ""]) == rmt.ExitCode.USAGE
+    assert "empty" in capsys.readouterr().err
+
+
 _POLICY = {
     "unattended_vars": ["CI", "RALPH"],
     "gate_runner_var": "RALPH",

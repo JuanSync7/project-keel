@@ -34,6 +34,14 @@ pytestmark = pytest.mark.unit
 TODAY = "2026-09-02"
 
 
+@pytest.mark.parametrize(
+    "today, environ", [(None, {}), (TODAY, {}), (None, {"SOURCE_DATE_EPOCH": "0"})]
+)
+def test_empty_root_cannot_select_the_default_date_policy(today, environ):
+    with pytest.raises(review_docs.DateSourceError, match="root"):
+        review_docs.resolve_today(today, environ=environ, root="")
+
+
 @pytest.mark.parametrize("name", ["repo-\udcff", "répertoire", "repo\rname"])
 def test_collect_accepts_filesystem_repository_names(repo, name):
     renamed = repo.with_name(name)

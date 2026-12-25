@@ -256,6 +256,14 @@ def main(argv=None):
         "that finishes the update under this interpreter",
     )
     args = ap.parse_args(argv)
+    if args.root == "":
+        return report(
+            ExitCode.USAGE,
+            "stamp_docs: refused",
+            "--root is empty",
+            "name the project's directory, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
     root = os.path.abspath(args.root)
     if not os.path.isdir(root):
         return report(
@@ -285,6 +293,20 @@ def main(argv=None):
             str(exc),
             "a governed document links outside the root; point it inside or "
             "remove it, then %s"
+            % conflict_guard.next_run(args.finish_with, "run the job again"),
+        )
+    except OSError as exc:
+        return report(
+            ExitCode.USAGE,
+            "stamp_docs: refused",
+            "%s cannot be listed or read: %s"
+            % (
+                config_loader.checkout_name(
+                    root, os.path.relpath(exc.filename or root, root)
+                ),
+                exc.strerror or exc,
+            ),
+            "make it readable, then %s"
             % conflict_guard.next_run(args.finish_with, "run the job again"),
         )
     for note in notes:

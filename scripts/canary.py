@@ -104,7 +104,7 @@ def asked_questions(root):
     try:
         with open(path, encoding="utf-8") as fh:
             data = yaml.safe_load(fh)
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise CanaryError("%s: %s" % (path, exc)) from exc
     if not isinstance(data, dict):
         raise CanaryError("%s: the top level is not a mapping" % path)
@@ -522,7 +522,7 @@ def main(argv=None, runner=None):
         asked = asked_questions(ROOT)
     except CanaryError as exc:
         return report(
-            ExitCode.FAILED,
+            ExitCode.USAGE,
             "the template's copier.yml could not be read",
             str(exc),
             "install the template extra (pip install -e '.[template]') or fix "
@@ -575,15 +575,22 @@ def main(argv=None, runner=None):
         else "config/project.json canary.scratch_root"
     )
     try:
+        changelog = _read_changelog(settings["path"]) if "update" in paths else None
+    except (OSError, UnicodeError) as exc:
+        return report(
+            ExitCode.USAGE,
+            "CHANGELOG.md cannot be read",
+            config_loader.shown(str(exc), bare=True),
+            "restore a readable CHANGELOG.md, then rerun",
+        )
+    try:
         fault = _scratch_fault(scratch, query.git)
         tag = (
-            previous_tag(_read_changelog(settings["path"]), query.git, ROOT)
-            if "update" in paths
-            else None
+            previous_tag(changelog, query.git, ROOT) if changelog is not None else None
         )
     except (CanaryError, OSError) as exc:
         return report(
-            ExitCode.FAILED,
+            ExitCode.USAGE,
             "git could not answer about the template checkout",
             "%s: %s" % (ROOT, config_loader.shown(str(exc), bare=True)),
             "run the canary from a keel git checkout",
@@ -700,7 +707,7 @@ def _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today):
         )
     except SnapshotError as exc:
         return report(
-            ExitCode.FAILED,
+            ExitCode.USAGE,
             "the template checkout could not be snapshotted",
             str(exc),
             "fix the checkout's git state, then rerun",

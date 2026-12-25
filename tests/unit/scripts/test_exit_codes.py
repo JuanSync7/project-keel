@@ -40,6 +40,26 @@ pytestmark = pytest.mark.unit
 
 _HELPER = _ROOT / "scripts" / "exit_codes.py"
 _PARTS = ("what", "on", "next_step")
+
+
+@pytest.mark.parametrize("part", _PARTS)
+@pytest.mark.parametrize(
+    "separator", ["\n", "\r", "\r\n", "\v", "\f", "\x85", "\u2028", "\u2029"]
+)
+def test_multiline_parts_still_write_one_failure_line(part, separator):
+    parts = dict.fromkeys(_PARTS, "detail")
+    parts[part] = "first" + separator + "second"
+    stream = io.StringIO()
+    assert report(ExitCode.USAGE, **parts, stream=stream) is ExitCode.USAGE
+    assert stream.getvalue().splitlines() == [
+        "first second: detail; detail"
+        if part == "what"
+        else "detail: first second; detail"
+        if part == "on"
+        else "detail: detail; first second"
+    ]
+
+
 # Statuses another program already gives a meaning, as inclusive (first, last)
 # bands; a member a script chooses for a fact of its own stays outside them, so
 # a caller that reads the number alone cannot take one for the other.

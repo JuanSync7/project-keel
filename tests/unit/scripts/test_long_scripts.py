@@ -21,6 +21,15 @@ import long_scripts  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+def test_empty_root_is_refused_before_reading_the_default(monkeypatch, capsys):
+    def unexpected(*args):
+        pytest.fail("an empty root selected the default checkout")
+
+    monkeypatch.setattr(long_scripts.config_loader, "read", unexpected)
+    assert long_scripts.main(["--root", ""]) == long_scripts.ExitCode.USAGE
+    assert "root" in capsys.readouterr().err
+
+
 def _cfg():
     manifest = json.loads(
         (_ROOT / "config" / "project.json").read_text(encoding="utf-8")

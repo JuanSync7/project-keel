@@ -37,6 +37,10 @@ class DeclarationUnusable(Exception):
     that names the project asks for an extra the project does not declare."""
 
 
+class MetadataUnusable(Exception):
+    """An installed distribution declares a requirement that cannot be parsed."""
+
+
 def _installed_version(name: str) -> Optional[str]:
     """The installed version of distribution *name*, or None when absent."""
     try:
@@ -220,8 +224,9 @@ def unmet(
 ) -> Tuple[int, List[str]]:
     """(requirements judged, a sentence for each unmet one) for the core
     dependencies and *extras*. An extra a requirement asks of another
-    distribution, `uvicorn[standard]`, judges the requirements that extra adds."""
-    from packaging.requirements import Requirement
+    distribution, `uvicorn[standard]`, judges the requirements that extra adds.
+    Invalid installed requirements raise MetadataUnusable, never DeclarationUnusable."""
+    from packaging.requirements import InvalidRequirement, Requirement
 
     expanded, _reached = _expand(project, extras)
     found = [(req, label) for req, label in expanded if _applies(req, "")]
@@ -239,7 +244,13 @@ def unmet(
                 continue
             visited.add(pair)
             for spec in requires_of(req.name):
-                sub = Requirement(spec)
+                try:
+                    sub = Requirement(spec)
+                except InvalidRequirement as exc:
+                    raise MetadataUnusable(
+                        "installed metadata for %s has an invalid requirement: %s"
+                        % (req.name, exc)
+                    ) from exc
                 # Only what the extra adds belongs to this project's claim;
                 # pip resolves unconditional transitive dependencies.
                 if not _applies(sub, extra) or _applies(sub, ""):
@@ -330,6 +341,13 @@ def main(
             os.path.join(root, _PYPROJECT),
             "correct the requirement under [project.optional-dependencies] or "
             "[project] dependencies, then rerun",
+        )
+    except MetadataUnusable as exc:
+        return report(
+            ExitCode.USAGE,
+            "check_venv: installed dependency metadata cannot be judged",
+            str(exc),
+            "reinstall the named distribution, then rerun",
         )
     where = "%s against %s dependencies and extras %s" % (
         python,

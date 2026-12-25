@@ -5,6 +5,7 @@ layer: n/a
 summary: scripts/canary.py driven through its injected runner, so no test spawns copier, git or make, and through a fake snapshot, so none clones a tree. A template root in pytest's tmp_path holds the config and CHANGELOG.md each case needs. The previous release is the newest dated CHANGELOG heading whose tag exists and is a strict ancestor of HEAD (the tag HEAD itself carries is skipped, so the release step updates from the release before), and with none the update path is refused with USAGE before anything renders, while `--path fresh` judges normally. Each answer set and path prints one line naming the last step reached, the verdict, the log and the elapsed seconds; a red step names that step, a conflict the update leaves fails the `update` step and nothing after it runs, every set runs after a red one, and the run exits FAILED naming each kept project. A passing project is removed through the injected remove, a failing one, or one whose step raised, is kept. Zero answer sets, or a `--set` filter leaving none, judge nothing (NOTHING_JUDGED); an unknown `--set` name is USAGE. The pool never runs more pairs at once than canary.workers, 1 when the key is unset. A scratch root under the system temporary directory, or inside the template and tracked or not ignored by git, is a config fault (CONFIG) naming canary.scratch_root, and the same root once git ignores it is accepted. A set key copier.yml does not ask is a config fault naming `<set>.<key>` before any render, and the update step hands copier the set's answers file again. A second run with the same arguments prints the same verdicts and leaves the same scratch tree, its own run directory replaced, which is the module's fixed point. A refusal hides an answer-set name, an answer key, a scratch root, or git's error text holding an `@` and still shows its harmless neighbour, and an answer-set name ending in a newline is refused. Excluded from generated projects with the doer.
 """
 
+import datetime
 import json
 import os
 import sys
@@ -21,6 +22,8 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import canary  # noqa: E402
 import run_date  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
+
+import optional_deps  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -119,6 +122,9 @@ class FakeTool(object):
                 self.running -= 1
 
 
+_ASKED_QUESTIONS = canary.asked_questions
+
+
 @pytest.fixture
 def root(tmp_path, monkeypatch):
     """A template root holding a changelog, with the system temporary
@@ -188,6 +194,48 @@ def _runner(git=None, copier=None, make=None, removed=None):
 
 def _lines(out):
     return [line for line in out.splitlines() if line.strip()]
+
+
+@pytest.mark.parametrize("stage", ["questions", "git", "changelog", "snapshot"])
+def test_unreadable_canary_inputs_are_refusals(root, monkeypatch, capsys, stage):
+    _config(root)
+
+    def broken(*args, **kwargs):
+        if stage == "snapshot":
+            raise canary.SnapshotError("snapshot unavailable")
+        if stage == "changelog":
+            raise PermissionError("changelog unreadable")
+        raise canary.CanaryError("input unavailable")
+
+    def no_removal(*args, **kwargs):
+        pytest.fail("a refusal must not remove any path")
+
+    monkeypatch.setattr(canary.shutil, "rmtree", no_removal)
+    if stage == "snapshot":
+        monkeypatch.setattr(canary, "snapshot_working_tree", broken)
+        result = canary._run(
+            {"answer_sets": _TWO_SETS, "step_timeout_minutes": 1},
+            ["alpha"],
+            ("update",),
+            "v0.3.0",
+            _runner(),
+            str(root / ".canary"),
+            str(root / "new-run"),
+            {},
+            datetime.date(2026, 12, 25),
+        )
+    else:
+        member = {
+            "questions": "asked_questions",
+            "git": "_scratch_fault",
+            "changelog": "_read_changelog",
+        }[stage]
+        monkeypatch.setattr(canary, member, broken)
+        result = canary.main(["--path", "update"], runner=_runner())
+    assert result is ExitCode.USAGE
+    error = capsys.readouterr().err
+    if stage == "changelog":
+        assert "CHANGELOG.md" in error and "git could not answer" not in error
 
 
 def test_each_projects_make_uses_its_own_installed_interpreter(tmp_path, monkeypatch):
@@ -696,7 +744,7 @@ def test_git_error_text_naming_the_scratch_root_is_hidden(root, capsys, monkeypa
 
     monkeypatch.setattr(canary, "_scratch_fault", failing)
     _config(root, scratch_root="docs/" + _AT)
-    assert canary.main([], runner=_runner()) == ExitCode.FAILED
+    assert canary.main([], runner=_runner()) == ExitCode.USAGE
     err = capsys.readouterr().err
     assert "SENTINEL" not in err and _HIDDEN in err and "git could not answer" in err
 
@@ -910,3 +958,16 @@ def test_a_refused_run_date_reports_the_remedy_for_its_own_cause(
     assert str(fault) in said
     assert ("edit that key" in said) is config
     assert ("evidence.run_date.env" in said) is not config
+
+
+@pytest.mark.parametrize("name", ["CHANGELOG.md", "copier.yml"])
+def test_an_input_that_is_not_utf8_is_refused_by_name(root, monkeypatch, capsys, name):
+    _config(root)
+    if name == "copier.yml":
+        optional_deps.importorskip("yaml", "template")
+        monkeypatch.setattr(canary, "asked_questions", _ASKED_QUESTIONS)
+    (root / name).write_bytes(b"\xff\xfe not text\n")
+
+    assert canary.main(["--path", "update"], runner=_runner()) is ExitCode.USAGE
+
+    assert name in capsys.readouterr().err

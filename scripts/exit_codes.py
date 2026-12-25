@@ -155,6 +155,9 @@ def _failure_text(code, what, on, next_step):
     if code is ExitCode.OK:
         raise ValueError("report is for a failure; return ExitCode.OK itself")
     _require_parts(what, on, next_step)
+    what, on, next_step = (
+        " ".join(part.splitlines()) for part in (what, on, next_step)
+    )
     return _LINE % (what, on, next_step)
 
 

@@ -156,14 +156,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--root", default=None, help="project root (default: this file's repo)"
     )
     args = parser.parse_args(argv)
-    root = os.path.abspath(args.root or _REPO)
-    if not os.path.isdir(root):
+    checkout = _REPO if args.root is None else args.root
+    if not checkout or not os.path.isdir(checkout):
         return report(
             ExitCode.USAGE,
             "trace_requirements: the root is not an existing directory",
-            config_loader.checkout_name(root),
+            config_loader.checkout_name(checkout),
             "pass --root a checkout directory that exists, then rerun",
         )
+    root = os.path.abspath(checkout)
     try:
         try:
             policy = _load_policy(root)

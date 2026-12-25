@@ -274,12 +274,17 @@ def worklist(root, today, skipped=None):
     except config_loader.ConfigError as exc:
         raise RestampError("the manifest cannot be used: %s" % exc) from exc
     if not _inside_work_tree(root):
-        rows = [
-            (rel, today)
-            for rel in sorted(
-                set(corpus_level.walk_markdown(root, (".md",), leave_out))
+        try:
+            listed = corpus_level.walk_markdown(root, (".md",), leave_out)
+        except OSError as exc:
+            name = config_loader.checkout_name(
+                root, os.path.relpath(exc.filename or root, root)
             )
-        ]
+            raise RestampError(
+                "%s cannot be listed, so make it readable: %s"
+                % (name, exc.strerror or exc)
+            ) from exc
+        rows = [(rel, today) for rel in sorted(set(listed))]
         return _drop_conflicted(root, rows, skipped)
     paths = set(
         _split(_git(root, "ls-files", "-o", "--exclude-standard", "-z", "--", "*.md"))
@@ -514,6 +519,10 @@ def main(argv=None):
         "that finishes the update under this interpreter",
     )
     args = ap.parse_args(argv)
+    if args.root == "":
+        return _refused(
+            "--root is empty", "name the project's directory", args.finish_with
+        )
     try:
         today = resolve_today(args.today, None)
     except RestampError as exc:

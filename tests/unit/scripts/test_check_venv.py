@@ -19,6 +19,14 @@ from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+def test_invalid_installed_requirement_is_an_unjudged_metadata_fault(tmp_path, capsys):
+    assert _run(tmp_path, requires={"uvicorn": ["bar>=1 ;; (("]}) is ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert "uvicorn" in err and "metadata" in err and "reinstall" in err
+    assert "correct the requirement under" not in err
+
+
 _PY = "/opt/venv/bin/python"
 
 _PYPROJECT = """\

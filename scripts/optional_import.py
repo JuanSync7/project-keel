@@ -39,6 +39,7 @@ def required_min(root):
     Uses the highest >=, >, ~= or == bound, ignoring upper bounds and exclusions.
     Reads the leading major/minor regardless of a version's suffix.
     Patch versions and strictness are outside this major/minor guard.
+    Metadata is UTF-8 regardless of the host locale.
     Missing or unreadable metadata and absent lower bounds return None.
     Unreadable integer parts return None, including the interpreter's digit limit.
     Only the version guard applies its own minimum to this result.
@@ -46,7 +47,7 @@ def required_min(root):
     requires a TOML reader to judge policy.
     """
     try:
-        with open(os.path.join(root, "pyproject.toml")) as fh:
+        with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as fh:
             text = fh.read()
     except (OSError, UnicodeError):  # noqa: DROP001 -- unreadable metadata declares no usable floor; callers keep syntax failures as errors
         return None

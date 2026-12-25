@@ -588,7 +588,9 @@ def run_target(
     """
     if not is_safe_target(target):
         raise ValueError("unsafe make target: %r" % target)
-    root = os.path.abspath(cwd or os.getcwd())
+    if cwd == "":
+        return _refusal(target, "the checkout directory is empty")
+    root = os.path.abspath(os.getcwd() if cwd is None else cwd)
     extra = list(extra or [])
     for arg in extra:
         if not _VARIABLE_ARG.fullmatch(arg):
@@ -924,7 +926,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             "pass a whole number of seconds in that range, or leave it out to use "
             "config/project.json make_targets.gate_timeout_seconds",
         )
-    root = os.path.abspath(args.dir or os.getcwd())
+    if args.dir == "":
+        return report(
+            ExitCode.USAGE,
+            "run_make_target: the checkout directory is empty",
+            "--dir",
+            "pass --dir an existing checkout directory, or omit it to use cwd",
+        )
+    root = os.path.abspath(os.getcwd() if args.dir is None else args.dir)
     timeout: int | None = args.timeout
     grace: int | None = None
     try:

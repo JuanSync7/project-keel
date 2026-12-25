@@ -77,6 +77,9 @@ def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today
     stands in for datetime.date.today. With no mapping, SOURCE_DATE_EPOCH
     comes from the process and `run_date.today` reads its declared variable
     through the config loader."""
+    if root == "":
+        raise DateSourceError("the root directory is empty")
+    checkout = ROOT if root is None else root
     if argv_today is not None:
         if not config_loader.is_iso_date(argv_today):
             raise DateSourceError(
@@ -102,9 +105,7 @@ def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today
             ) from exc
         return moment.date()
     try:
-        return run_date.today(
-            environ, run_date.load(root or ROOT), clock, root=root or ROOT
-        )
+        return run_date.today(environ, run_date.load(checkout), clock, root=checkout)
     except run_date.RunDateConfigError as exc:
         raise DateSourceError(str(exc), exc.remedy) from exc
     except run_date.RunDateError as exc:
@@ -224,12 +225,16 @@ def updated_span(text):
 
 def _frontmatter_updated(path):
     """The frontmatter `updated:` value of a Markdown file, or None when it is
-    not stamped (see `updated_span`), or an UpdatedFault when the block is
-    malformed."""
+    deleted or not stamped (see `updated_span`), or an UpdatedFault when the
+    block is malformed or the file cannot be opened."""
     try:
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
-    except (OSError, ValueError):  # noqa: DROP001 -- None when there is no readable stamp, as documented
+    except (FileNotFoundError, NotADirectoryError):  # noqa: DROP001 -- a deleted document carries no stamp, as documented
+        return None
+    except OSError as exc:
+        return UpdatedFault("the file cannot be read: %s" % (exc.strerror or exc))
+    except ValueError:  # noqa: DROP001 -- text that is not UTF-8 has no readable stamp, as documented
         return None
     fault = updated_fault(text)
     if fault:

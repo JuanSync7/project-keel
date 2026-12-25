@@ -348,12 +348,19 @@ def walk_markdown(
     that walked one would rewrite what the gate never judges. A directory is
     matched by its real path, not its name, so another folder of the same name
     is still walked. The caller asks once; this module imports nothing of the
-    project. The CLAUDE.md import file (is_import_stub) is never listed."""
+    project. The CLAUDE.md import file (is_import_stub) is never listed.
+    An unlistable directory raises OSError naming it; partial walks are refused.
+    An absent directory, the root included, lists nothing."""
     left_out = _checked_leave_out(leave_out)
     if os.path.realpath(root) in left_out:
         return []
     found = []
-    for dirpath, dirnames, filenames in os.walk(root):
+
+    def unreadable(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=unreadable):
         dirnames[:] = sorted(
             d
             for d in dirnames
