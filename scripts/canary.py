@@ -579,9 +579,10 @@ def main(argv=None, runner=None):
     except (OSError, UnicodeError) as exc:
         return report(
             ExitCode.USAGE,
-            "CHANGELOG.md cannot be read",
-            config_loader.shown(str(exc), bare=True),
-            "restore a readable CHANGELOG.md, then rerun",
+            "the changelog cannot be read",
+            "%s: %s" % (settings["path"], config_loader.shown(str(exc), bare=True)),
+            "restore a readable file there (config/project.json changelog.path), "
+            "then rerun",
         )
     try:
         fault = _scratch_fault(scratch, query.git)

@@ -235,7 +235,10 @@ def test_unreadable_canary_inputs_are_refusals(root, monkeypatch, capsys, stage)
     assert result is ExitCode.USAGE
     error = capsys.readouterr().err
     if stage == "changelog":
-        assert "CHANGELOG.md" in error and "git could not answer" not in error
+        assert (
+            "docs/internals/CHANGELOG.md" in error
+            and "git could not answer" not in error
+        )
 
 
 def test_each_projects_make_uses_its_own_installed_interpreter(tmp_path, monkeypatch):
@@ -960,7 +963,7 @@ def test_a_refused_run_date_reports_the_remedy_for_its_own_cause(
     assert ("evidence.run_date.env" in said) is not config
 
 
-@pytest.mark.parametrize("name", ["CHANGELOG.md", "copier.yml"])
+@pytest.mark.parametrize("name", ["docs/internals/CHANGELOG.md", "copier.yml"])
 def test_an_input_that_is_not_utf8_is_refused_by_name(root, monkeypatch, capsys, name):
     _config(root)
     if name == "copier.yml":
