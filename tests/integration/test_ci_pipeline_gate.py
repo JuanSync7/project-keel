@@ -524,6 +524,8 @@ def test_every_job_of_every_github_workflow_keel_ships_has_a_timeout(tmp_path):
 
 
 def _github_mappings(value, path=()):
+    if not path:
+        assert isinstance(value, dict) and value, "expected a nonempty workflow mapping"
     if isinstance(value, dict):
         yield path, value
         for key, child in value.items():
@@ -531,6 +533,12 @@ def _github_mappings(value, path=()):
     elif isinstance(value, list):
         for index, child in enumerate(value):
             yield from _github_mappings(child, path + (index,))
+
+
+@pytest.mark.parametrize("document", [None, {}, [], "not a mapping"])
+def test_github_mapping_inventory_refuses_an_empty_subject(document):
+    with pytest.raises(AssertionError, match="workflow mapping"):
+        list(_github_mappings(document))
 
 
 @pytest.mark.parametrize("change", ["added", "removed"])
@@ -543,7 +551,9 @@ def test_every_github_mapping_has_a_closed_key_set(tmp_path, change):
     # key to keep the independent mutation writer faithful to GitHub's YAML.
     text = path.read_text().replace("on:", "'on':", 1)
     document = yaml.safe_load(text)
-    for parents, mapping in _github_mappings(document):
+    mappings = list(_github_mappings(document))
+    mutations = 0
+    for parents, mapping in mappings:
         keys = ["foreign-key"] if change == "added" else list(mapping)
         for key in keys:
             mutated = yaml.safe_load(text)
@@ -555,11 +565,13 @@ def test_every_github_mapping_has_a_closed_key_set(tmp_path, change):
             else:
                 del target[key]
             path.write_text("# keel-adapter: github\n" + yaml.safe_dump(mutated))
+            mutations += 1
             faults = ci_adapters.parity_faults(root)
             key_path = ".".join(map(str, parents + (key,)))
             assert any(
                 "ci.yml" in fault and "`%s`" % key_path in fault for fault in faults
             ), (change, key_path, faults)
+    assert mutations >= len(mappings), "the mapping checks judged too few mutations"
 
 
 @pytest.mark.parametrize(

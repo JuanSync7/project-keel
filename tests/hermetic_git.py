@@ -2,7 +2,7 @@
 title: Test helper — a git environment that ignores the developer's machine
 kind: tests
 layer: n/a
-summary: One canonical hermetic git config for every test that shells out to git or lets copier do it. Neutralises global + system config AND `core.excludesFile`, whose default value git reads from $XDG_CONFIG_HOME/git/ignore with no config entry at all — so GIT_CONFIG_GLOBAL/SYSTEM alone do not reach it and a single `*.yml` line on someone's laptop fails a correct tree. The hermetic environment is also free of the parent's repository context: `repo_context_names` reads config/project.json `child_env.repo_context_names` through scripts/child_env.py, and `git_env` drops every one, so a test started from a git hook never runs git against the repository being committed. Nor does it carry a parent's injected git configuration: `config_injection` reads `child_env.config_injection_names` and `config_injection_prefixes` the same way, and `drop_config_injection` (called by `git_env` and by tests/conftest.py at import) removes every member. Inside a gate run, whose date arrives in the variable config/project.json `evidence.run_date.env` names, `git_env_vars` also dates every commit by that run through scripts/run_date.py `git_dates`, so a tree the suite commits after midnight is not dated a day past the `updated:` stamps the run wrote, which the freshness judge would call committed stale.
+summary: One canonical hermetic git config for every test that shells out to git or lets copier do it. Neutralises global + system config AND `core.excludesFile`, whose default value git reads from $XDG_CONFIG_HOME/git/ignore with no config entry at all — so GIT_CONFIG_GLOBAL/SYSTEM alone do not reach it and a single `*.yml` line on someone's laptop fails a correct tree. The hermetic environment is also free of the parent's repository context: `repo_context_names` reads config/project.json `child_env.repo_context_names` through scripts/child_env.py, and `git_env` drops every one, so a test started from a git hook never runs git against the repository being committed. Nor does it carry a parent's injected git configuration: `config_injection` reads `child_env.config_injection_names` and `config_injection_prefixes` the same way, and `drop_config_injection` (called by tests/conftest.py at import) removes every member. Inside a gate run, whose date arrives in the variable config/project.json `evidence.run_date.env` names, `git_env_vars` also dates every commit by that run through scripts/run_date.py `git_dates`, so a tree the suite commits after midnight is not dated a day past the `updated:` stamps the run wrote, which the freshness judge would call committed stale.
 """
 
 import os
@@ -26,9 +26,9 @@ HERMETIC_GITCONFIG = (
     "[init]\n\tdefaultBranch = main\n"
     "[commit]\n\tgpgsign = false\n"
     "[tag]\n\tgpgSign = false\n"
-    "[core]\n\texcludesFile = %s\n\tfsmonitor = false\n"
+    "[core]\n\texcludesFile = %s\n\tattributesFile = %s\n\tfsmonitor = false\n"
     "[gc]\n\tauto = 0\n"
-) % os.devnull
+) % (os.devnull, os.devnull)
 
 
 def git_env_vars(work_dir):
@@ -121,12 +121,11 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def git_env(work_dir):
-    """The current environment minus the parent's repository context, plus
-    `git_env_vars`, and minus any configuration a parent injected through
-    GIT_CONFIG_* — ready for subprocess `env=`."""
-    dropped = set(repo_context_names(_REPO_ROOT))
-    env = {k: v for k, v in os.environ.items() if k not in dropped}
-    drop_config_injection(env, _REPO_ROOT)
+    """The allowlisted child environment plus hermetic Git settings."""
+    _scripts_on_path(_REPO_ROOT)
+    from child_env import build_child_env
+
+    env = build_child_env()
     env.update(git_env_vars(work_dir))
     return env
 

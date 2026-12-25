@@ -5,7 +5,9 @@ summary: Small fixture Makefiles exercise guarded parsing, recipe expansion, mak
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,16 +16,97 @@ import makefile_judge as judge
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("name", ["BASH_ENV", "ENV"])
+@pytest.mark.parametrize("operator", ["=", "?=", ":=", "+="])
+def test_assignment_startup_inputs_are_refused(name: str, operator: str) -> None:
+    with pytest.raises(AssertionError, match=name):
+        judge.guard_makefile(f"{name} {operator} startup\n", "fixture.mk")
+
+
+@pytest.mark.parametrize("extra", ["|| true", "; true", "| tail -5", "&"])
+def test_full_pytest_cannot_swallow_status(extra: str) -> None:
+    with pytest.raises(AssertionError, match="pytest"):
+        judge.assert_full_pytests(f"pytest --keel-full-gate --durations 5 {extra}")
+
+
+@pytest.mark.parametrize("extra", ["|| true", "; true", "| tail -5", "&"])
+def test_shell_string_cannot_swallow_pytest_status(extra: str) -> None:
+    with pytest.raises(AssertionError, match="pytest"):
+        judge.assert_full_pytests(
+            f"sh -c 'pytest --keel-full-gate --durations 5' {extra}"
+        )
+
+
+def test_full_pytest_requires_the_selection_guard() -> None:
+    with pytest.raises(AssertionError, match="--keel-full-gate"):
+        judge.assert_full_pytests("pytest --durations 5")
+
+
+def test_full_pytest_accepts_a_trailing_output_newline() -> None:
+    assert judge.assert_full_pytests("pytest --keel-full-gate --durations 5\n") == 1
+
+
+def test_full_pytest_accepts_the_live_duration_binding() -> None:
+    command = (
+        f"durations=$({sys.executable} scripts/config_get.py tests.durations) && "
+        f"PYTHONPATH=src:. {sys.executable} -m pytest --keel-full-gate "
+        '--durations "$durations"\n'
+    )
+    assert judge.assert_full_pytests(command) == 1
+
+
+def test_framed_expansion_keeps_all_recipe_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "test:\n\techo first\n\techo second\n", encoding="utf-8"
+    )
+    rule = judge.read_rules(tmp_path)["test"]
+
+    def run(*args, **kwargs):
+        assert (
+            "$(info __keel_slowtest_probe_0:$(__keel_slowtest_probe_0):__keel_slowtest_probe_end)"
+            in kwargs["input"]
+        )
+        return SimpleNamespace(
+            returncode=0,
+            stderr="",
+            stdout="__keel_slowtest_probe_0:echo first:__keel_slowtest_probe_end\n"
+            "__keel_slowtest_probe_1:echo second:__keel_slowtest_probe_end\n",
+        )
+
+    monkeypatch.setattr(judge.subprocess, "run", run)
+    assert judge._expanded_recipes(tmp_path, rule, ()) == ["echo first", "echo second"]
+
+
+def test_multiline_expansion_is_refused_without_running_make(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Makefile").write_text("test:\n\t$(RUN)\n", encoding="utf-8")
+    rule = judge.read_rules(tmp_path)["test"]
+    monkeypatch.setattr(
+        judge.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=0,
+            stderr="",
+            stdout="__keel_slowtest_probe_0:echo first\npytest -k narrowed\n",
+        ),
+    )
+    with pytest.raises(AssertionError, match="Ambiguous make expansion output"):
+        judge._expanded_recipes(tmp_path, rule, ())
+
+
 @pytest.mark.parametrize(
     "makefile",
     [
         'FLAGS = -m "not slow"\n'
         "HOP = test EXTRA='$(FLAGS)'\n"
         "verify:\n\t$(PY) gate.py -- $(MAKE) $(HOP) test\n"
-        "test:\n\t$(PY) -m pytest --durations 10 $(EXTRA)\n",
+        "test:\n\t$(PY) -m pytest --keel-full-gate --durations 10 $(EXTRA)\n",
         "verify:\n\t$(PY) gate.py -- $(MAKE) fast test\n"
-        'fast:\n\t$(PY) -m pytest --durations 10 -m "not slow"\n'
-        "test:\n\t$(PY) -m pytest --durations 10\n",
+        'fast:\n\t$(PY) -m pytest --keel-full-gate --durations 10 -m "not slow"\n'
+        "test:\n\t$(PY) -m pytest --keel-full-gate --durations 10\n",
         "verify:\n\t$(PY) gate.py -- $(MAKE) test\ntest:\n\t@echo no tests\n",
     ],
     ids=["variable-hop", "different-target", "zero-pytest"],
@@ -56,7 +139,7 @@ def test_verify_checks_every_pytest_and_its_durations(
         "NEXT = middle\n"
         "verify:\n\t$(MAKE) $(NEXT)\n"
         "middle:\n\t$(PY) gate.py -- $(MAKE) test\n"
-        "test:\n\t$(PY) -m pytest --durations 10\n"
+        "test:\n\t$(PY) -m pytest --keel-full-gate --durations 10\n"
         f"\t$(PY) -m pytest {args}\n",
         encoding="utf-8",
     )
@@ -68,9 +151,9 @@ def test_verify_follows_later_hops_and_distinct_variable_values(tmp_path: Path) 
     (tmp_path / "Makefile").write_text(
         "HOP = middle EXTRA='--durations=7'\n"
         "verify:\n\t$(MAKE) $(HOP)\n"
-        "middle:\n\t$(PY) -m pytest --durations 10\n"
+        "middle:\n\t$(PY) -m pytest --keel-full-gate --durations 10\n"
         "\t$(MAKE) test\n"
-        "test:\n\t$(PY) -m pytest $(EXTRA)\n",
+        "test:\n\t$(PY) -m pytest --keel-full-gate $(EXTRA)\n",
         encoding="utf-8",
     )
     judge.assert_verify_keeps_slow(tmp_path)
@@ -80,7 +163,7 @@ def test_verify_follows_later_hops_and_distinct_variable_values(tmp_path: Path) 
         judge.assert_verify_keeps_slow(tmp_path)
 
 
-_FULL_CHAIN = "verify:\n\t$(MAKE) test\ntest:\n\t$(PY) -m pytest --durations 10\n"
+_FULL_CHAIN = "verify:\n\t$(MAKE) test\ntest:\n\t$(PY) -m pytest --keel-full-gate --durations 10\n"
 
 
 @pytest.mark.parametrize(
@@ -95,7 +178,9 @@ _FULL_CHAIN = "verify:\n\t$(MAKE) test\ntest:\n\t$(PY) -m pytest --durations 10\
         "flock f -c",
     ],
 )
-@pytest.mark.parametrize("body", ["pytest --durations 10 -k quick", "export $$n=x"])
+@pytest.mark.parametrize(
+    "body", ["pytest --keel-full-gate --durations 10 -k quick", "export $$n=x"]
+)
 def test_string_runners_judge_each_executed_command(
     tmp_path: Path, runner: str, body: str
 ) -> None:
@@ -135,8 +220,8 @@ def test_shell_startup_inputs_are_refused(
     "shape",
     [
         '$(PY) -c \'import os,pytest; os.environ["PYTEST_"+"ADDOPTS"]="-k quick"; pytest.main()\'',
-        "perl -e 'system(\"pytest --durations 10 -k quick\")'",
-        "ruby -e 'system(\"pytest --durations 10 -k quick\")'",
+        "perl -e 'system(\"pytest --keel-full-gate --durations 10 -k quick\")'",
+        "ruby -e 'system(\"pytest --keel-full-gate --durations 10 -k quick\")'",
     ],
     ids=["python-environment", "perl-system", "ruby-system-extra-shape"],
 )
@@ -202,13 +287,7 @@ def test_unwalked_arguments_naming_pytest_are_refused(
     [
         "$(PY) -c 'print(1)'",
         "unlisted 'notpytest pytest_helper pytest2'",
-        "sh -c 'pytest --durations 10'",
-        "runuser -c 'pytest --durations 10' bob",
-        "flock f -c 'pytest --durations 10'",
-        "nice sh -c 'pytest --durations 10'",
-        r"find . -exec sh -c 'pytest --durations 10' \;",
-        "printf '%s' 'pytest --durations 10' | sh",
-        "printf '%s' 'pytest --durations 10' | nice sh",
+        "sh -c 'pytest --keel-full-gate --durations 10'",
     ],
 )
 def test_judged_strings_and_unrelated_words_are_accepted(
@@ -216,6 +295,25 @@ def test_judged_strings_and_unrelated_words_are_accepted(
 ) -> None:
     (tmp_path / "Makefile").write_text(_FULL_CHAIN + f"\t{shape}\n", encoding="utf-8")
     judge.assert_verify_keeps_slow(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "runuser -c 'pytest --keel-full-gate --durations 10' bob",
+        "flock f -c 'pytest --keel-full-gate --durations 10'",
+        "nice sh -c 'pytest --keel-full-gate --durations 10'",
+        r"find . -exec sh -c 'pytest --keel-full-gate --durations 10' \;",
+        "printf '%s' 'pytest --keel-full-gate --durations 10' | sh",
+        "printf '%s' 'pytest --keel-full-gate --durations 10' | nice sh",
+    ],
+)
+def test_a_runner_around_pytest_other_than_a_plain_shell_is_refused(
+    tmp_path: Path, shape: str
+) -> None:
+    (tmp_path / "Makefile").write_text(_FULL_CHAIN + f"\t{shape}\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="pytest.*Fix:"):
+        judge.assert_verify_keeps_slow(tmp_path)
 
 
 @pytest.mark.parametrize("body", ["echo $$HOME", "export FOO=1; true"])
@@ -310,11 +408,14 @@ def test_help_prose_refuses_a_doubled_dollar_pytest_reference(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("command", "expected"),
     [
-        ("printf '%s\\n' 'pytest --durations 10' | dash", ["printf", "dash", "pytest"]),
-        ("sh <<'END'\npytest --durations 10\nEND\n", ["sh", "pytest"]),
+        (
+            "printf '%s\\n' 'pytest --keel-full-gate --durations 10' | dash",
+            ["printf", "dash", "pytest"],
+        ),
+        ("sh <<'END'\npytest --keel-full-gate --durations 10\nEND\n", ["sh", "pytest"]),
         ("value=$(env OTHER=value true)", ["env", "true"]),
         ('echo "$(env OTHER=value true)"', ["env", "true", "echo"]),
-        ("sh <<< 'pytest --durations 10' -s", ["sh", "pytest"]),
+        ("sh <<< 'pytest --keel-full-gate --durations 10' -s", ["sh", "pytest"]),
         ("2>/dev/null time -p env OTHER=value true", ["time", "env", "true"]),
     ],
     ids=[
@@ -386,9 +487,9 @@ def test_command_runner_inputs_cannot_choose_environment_names(
 @pytest.mark.parametrize(
     "command",
     [
-        "pytest --durations 10; echo pytest",
-        "pytest --durations 10; python -B -m pytest -k quick",
-        "pytest --durations 10 > report",
+        "pytest --keel-full-gate --durations 10; echo pytest",
+        "pytest --keel-full-gate --durations 10; python -B -m pytest -k quick",
+        "pytest --keel-full-gate --durations 10 > report",
     ],
     ids=["data-mention", "interpreter-options", "redirected-pytest"],
 )
@@ -432,16 +533,28 @@ def test_make_guard_keeps_earlier_conservative_refusals(command: str) -> None:
 @pytest.mark.parametrize(
     ("prefix", "recipe"),
     [
-        ("", "export {name}=literal\n\t$(PY) -m pytest --durations 10"),
-        ("", "export {name}=literal; $(PY) -m pytest --durations 10"),
-        ("", "export {name}=literal && $(PY) -m pytest --durations 10"),
-        ("", "env {name}=literal $(PY) -m pytest --durations 10"),
-        ("export {name}=literal\n", "$(PY) -m pytest --durations 10"),
-        ("export {name}\n", "$(PY) -m pytest --durations 10"),
-        ("{name} = literal\nexport\n", "$(PY) -m pytest --durations 10"),
-        ("test: {name} = literal\n", "$(PY) -m pytest --durations 10"),
-        ("", "{name}=literal\n\t$(PY) -m pytest --durations 10"),
-        ("", "declare -x {name}=literal; $(PY) -m pytest --durations 10"),
+        (
+            "",
+            "export {name}=literal\n\t$(PY) -m pytest --keel-full-gate --durations 10",
+        ),
+        ("", "export {name}=literal; $(PY) -m pytest --keel-full-gate --durations 10"),
+        (
+            "",
+            "export {name}=literal && $(PY) -m pytest --keel-full-gate --durations 10",
+        ),
+        ("", "env {name}=literal $(PY) -m pytest --keel-full-gate --durations 10"),
+        ("export {name}=literal\n", "$(PY) -m pytest --keel-full-gate --durations 10"),
+        ("export {name}\n", "$(PY) -m pytest --keel-full-gate --durations 10"),
+        (
+            "{name} = literal\nexport\n",
+            "$(PY) -m pytest --keel-full-gate --durations 10",
+        ),
+        ("test: {name} = literal\n", "$(PY) -m pytest --keel-full-gate --durations 10"),
+        ("", "{name}=literal\n\t$(PY) -m pytest --keel-full-gate --durations 10"),
+        (
+            "",
+            "declare -x {name}=literal; $(PY) -m pytest --keel-full-gate --durations 10",
+        ),
     ],
     ids=[
         "earlier-export",
@@ -488,7 +601,7 @@ def test_shell_computed_export_names_are_refused(
     path.write_text(
         "verify:\n\t$(MAKE) test\ntest:\n"
         f"\tname=PYTEST_PLUGINS; {operation} {name}=literal\n"
-        "\t$(PY) -m pytest --durations 10\n",
+        "\t$(PY) -m pytest --keel-full-gate --durations 10\n",
         encoding="utf-8",
     )
     with pytest.raises(
@@ -505,7 +618,7 @@ def test_quoted_pytest_input_names_are_refused(tmp_path: Path, operation: str) -
     path = tmp_path / "Makefile"
     path.write_text(
         "verify:\n\t$(MAKE) test\ntest:\n"
-        f"\t{operation} PYTEST_'PLUGINS'=literal; $(PY) -m pytest --durations 10\n",
+        f"\t{operation} PYTEST_'PLUGINS'=literal; $(PY) -m pytest --keel-full-gate --durations 10\n",
         encoding="utf-8",
     )
     with pytest.raises(
@@ -574,7 +687,7 @@ def test_indirect_shell_environment_is_refused(tmp_path: Path, shape: str) -> No
 )
 def test_indirect_shell_environment_is_accepted(tmp_path: Path, shape: str) -> None:
     (tmp_path / "Makefile").write_text(
-        _FULL_CHAIN.replace("\t$(PY)", f"\tn=PYTEST_PLUGINS; {shape}; $(PY)"),
+        _FULL_CHAIN.replace("\t$(PY)", f"\tn=PYTEST_PLUGINS; {shape}\n\t$(PY)"),
         encoding="utf-8",
     )
     judge.assert_verify_keeps_slow(tmp_path)
@@ -735,7 +848,7 @@ def test_pytest_grammar_refuses_unknown_arguments_with_a_fix(
     tmp_path: Path, args: str
 ) -> None:
     (tmp_path / "Makefile").write_text(
-        _FULL_CHAIN + f"\t$(PY) -m pytest --durations 10 {args}\n",
+        _FULL_CHAIN + f"\t$(PY) -m pytest --keel-full-gate --durations 10 {args}\n",
         encoding="utf-8",
     )
     with pytest.raises(AssertionError, match="pytest|expansion") as failure:
@@ -761,7 +874,7 @@ def test_unfiltered_pytest_cannot_hide_a_dropped_test_hop(
 ) -> None:
     (tmp_path / "Makefile").write_text(
         f"verify:\n\t$(MAKE) other{test_hop}\n"
-        "other:\n\t$(PY) -m pytest --durations 10\n"
+        "other:\n\t$(PY) -m pytest --keel-full-gate --durations 10\n"
         "test:\n\t@echo no tests\n",
         encoding="utf-8",
     )
@@ -783,8 +896,8 @@ def test_file_prerequisite_is_refused_with_a_fix(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "recipe",
     [
-        "\tCOUNT=10; $(PY) -m pytest --durations 10\n",
-        "\t@echo make\n\t$(PY) -m pytest --durations 10\n",
+        "\tCOUNT=10; $(PY) -m pytest --keel-full-gate --durations 10\n",
+        "\t@echo make\n\t$(PY) -m pytest --keel-full-gate --durations 10\n",
     ],
     ids=["first-recipe-assignment", "echo-make"],
 )
@@ -836,9 +949,9 @@ def test_guard_refuses_the_parse_side_effect_class(tmp_path: Path, prefix: str) 
 @pytest.mark.parametrize(
     "recipe",
     [
-        "\t$(PY) -m pytest --durations $$durations\n",
-        "\t$$FLAGS $(PY) -m pytest --durations 10\n",
-        "\t@echo pytest --durations 10\n",
+        "\t$(PY) -m pytest --keel-full-gate --durations $$durations\n",
+        "\t$$FLAGS $(PY) -m pytest --keel-full-gate --durations 10\n",
+        "\t@echo pytest --keel-full-gate --durations 10\n",
     ],
     ids=["unbound-duration", "prefix-expansion", "echo-pytest"],
 )
@@ -854,7 +967,7 @@ def test_checked_macro_and_shared_test_prerequisite_are_accepted(
     tmp_path: Path,
 ) -> None:
     (tmp_path / "Makefile").write_text(
-        "define FULL_PYTEST\n$(PY) -m pytest --durations $(1)\nendef\n"
+        "define FULL_PYTEST\n$(PY) -m pytest --keel-full-gate --durations $(1)\nendef\n"
         "verify:\n\t$(MAKE) other test\n"
         "other: suite\ntest: suite\nsuite:\n\t$(call FULL_PYTEST,7)\n",
         encoding="utf-8",
@@ -879,15 +992,15 @@ def test_guard_refuses_special_expansion_contexts(tmp_path: Path, prefix: str) -
 @pytest.mark.parametrize(
     "recipe",
     [
-        "\t$(ENV) $(PY) -m pytest --durations 10\n",
-        "\t$(PY) -m pytest --durations 10\n\texport PYTEST_$(A)='-m \"not slow\"'\n",
+        "\t$(COMMAND_ENV) $(PY) -m pytest --keel-full-gate --durations 10\n",
+        "\t$(PY) -m pytest --keel-full-gate --durations 10\n\texport PYTEST_$(A)='-m \"not slow\"'\n",
     ],
     ids=["computed-prefix", "computed-export-line"],
 )
 def test_expanded_recipe_refuses_computed_addopts(tmp_path: Path, recipe: str) -> None:
     (tmp_path / "Makefile").write_text(
         "A = ADDOPTS\n"
-        "ENV = PYTEST_$(A)='-m \"not slow\"'\n"
+        "COMMAND_ENV = PYTEST_$(A)='-m \"not slow\"'\n"
         "verify:\n\t$(MAKE) test\ntest:\n" + recipe,
         encoding="utf-8",
     )
@@ -901,19 +1014,24 @@ def test_expanded_recipe_refuses_computed_addopts(tmp_path: Path, recipe: str) -
 
 @pytest.mark.parametrize("name", ["PYTEST_PLUGINS", "PYTHONHOME", "OTHER"])
 def test_pytest_environment_refuses_unlisted_assignments(name: str) -> None:
-    command = f"{name}=literal pytest --durations 10"
+    command = f"{name}=literal pytest --keel-full-gate --durations 10"
     with pytest.raises(AssertionError, match="pytest.*Fix:") as failure:
         judge.assert_full_pytests(command)
     assert command in str(failure.value)
 
 
 def test_pytest_environment_accepts_pythonpath() -> None:
-    assert judge.assert_full_pytests("PYTHONPATH=src:. pytest --durations 10") == 1
+    assert (
+        judge.assert_full_pytests(
+            "PYTHONPATH=src:. pytest --keel-full-gate --durations 10"
+        )
+        == 1
+    )
 
 
 @pytest.mark.parametrize("option", ["-n=3", "-n=auto", "-p=no:cacheprovider"])
 def test_short_pytest_options_refuse_equals(option: str) -> None:
-    command = f"pytest --durations 10 {option}"
+    command = f"pytest --keel-full-gate --durations 10 {option}"
     with pytest.raises(AssertionError, match="pytest.*Fix:") as failure:
         judge.assert_full_pytests(command)
     assert option in str(failure.value)
@@ -922,7 +1040,7 @@ def test_short_pytest_options_refuse_equals(option: str) -> None:
 @pytest.mark.parametrize(
     "args",
     [
-        "--durations=10 --junitxml=report.xml -n 3 -p no:cacheprovider --dist=worksteal",
+        "--keel-full-gate --durations=10 --junitxml=report.xml -n 3 -p no:cacheprovider --dist=worksteal",
         "--durations 7 --junitxml report.xml -n auto --keel-full-gate --dist worksteal",
     ],
 )
@@ -1007,18 +1125,30 @@ def test_missing_makefile_names_the_input(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("command", "cause", "source"),
     [
-        ("python -m pytest --durations 10", "pytest interpreter", "python"),
-        ("echo pytest --durations 10", "pytest invocation prefix", "echo"),
-        ("pytest --unknown", "pytest argument", "--unknown"),
-        ("pytest --durations 0", "pytest option value", "--durations=0"),
         (
-            "pytest --durations 10 --durations 7",
+            "python -m pytest --keel-full-gate --durations 10",
+            "pytest interpreter",
+            "python",
+        ),
+        (
+            "echo pytest --keel-full-gate --durations 10",
+            "pytest invocation prefix",
+            "echo",
+        ),
+        ("pytest --unknown", "pytest argument", "--unknown"),
+        (
+            "pytest --keel-full-gate --durations 0",
+            "pytest option value",
+            "--durations=0",
+        ),
+        (
+            "pytest --keel-full-gate --durations 10 --durations 7",
             "Repeated pytest option",
             "--durations",
         ),
         ("pytest -n 2", "pytest loses --durations", "-n"),
         (
-            "pytest --durations 10 --keel-full-gate=yes",
+            "pytest --keel-full-gate --durations 10 --keel-full-gate=yes",
             "pytest option value",
             "--keel-full-gate=yes",
         ),
@@ -1058,3 +1188,105 @@ def test_leaf_refusal_kinds_name_the_input(
         judge.dry_run("test", root=tmp_path)
     assert any(source in str(failure.value) for source in ("test", "+echo inert"))
     assert "Fix:" in str(failure.value)
+
+
+_FULL = "pytest --keel-full-gate --durations 10"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"\techo before || true\n\t{_FULL}\n\techo after\n",
+        f"\techo a | cat\n\techo b &\n\t{_FULL}\n\techo c; true\n",
+        f"\ttrap 'exit 0' EXIT; true\n\t{_FULL}\n\texit 0\n\t-echo ignored\n",
+        # The shapes of the repository's own test recipe.
+        "\t$(PY) tests/selection_guard.py\n"
+        '\t@durations="$$($(PY) scripts/config_get.py tests.durations)" && \\\n'
+        '\tPYTHONPATH="src:." $(PY) -m pytest -p no:cacheprovider '
+        "--keel-full-gate -n auto --dist worksteal "
+        '--durations "$$durations" $(if $(JUNIT_XML),--junitxml=$(JUNIT_XML))\n',
+    ],
+    ids=["or-before", "pipe-and-background-before", "trap-elsewhere", "live-recipe"],
+)
+def test_pytest_status_is_judged_per_recipe_line(tmp_path: Path, body: str) -> None:
+    (tmp_path / "Makefile").write_text(
+        "verify:\n\t$(MAKE) test\ntest:\n" + body, encoding="utf-8"
+    )
+    judge.assert_verify_keeps_slow(tmp_path)
+
+
+def test_newline_inside_a_shell_string_counts_against_pytest() -> None:
+    with pytest.raises(AssertionError, match="pytest status"):
+        judge.assert_full_pytests(f"sh -c '{_FULL}\ntrue'\necho after\n")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"-{_FULL}",
+        f"-@{_FULL}",
+        f"@-{_FULL}",
+        f"@ - {_FULL}",
+        f"$(IGNORE){_FULL}",
+        f"-sh -c '{_FULL}'",
+    ],
+)
+@pytest.mark.parametrize("extra", ["", "\t$(MAKE) other\n"], ids=["leaf", "with-hop"])
+def test_ignored_status_prefix_on_pytest_is_refused(
+    tmp_path: Path, line: str, extra: str
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        f"IGNORE = -\nverify:\n\t$(MAKE) test\ntest:\n\t{line}\n{extra}other:\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="ignores the recipe line's status"):
+        judge.assert_verify_keeps_slow(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "prefix", ["-$(MAKE)", "@-$(MAKE)", "$(IGNORE)$(MAKE)", "-make"]
+)
+def test_ignored_status_prefix_on_a_make_hop_is_refused(
+    tmp_path: Path, prefix: str
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        f"IGNORE = -\nverify:\n\t{prefix} test\ntest:\n\t{_FULL}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(AssertionError, match="ignores the recipe line's status"):
+        judge.assert_verify_keeps_slow(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("line", "cause"),
+    [
+        (f"x=$$({_FULL}); true", "command substitution"),
+        (f"x=$$({_FULL})", "command substitution"),
+        (f": $$({_FULL})", "prefix/string"),
+        (f'x="$$({_FULL})"; true', "command substitution"),
+        (f"x=`{_FULL}`; true", "command substitution"),
+        (f"x=$$(sh -c '{_FULL}'); true", "command substitution"),
+        (f"exit 0; {_FULL}", "Another command on pytest"),
+        (f"exec true; {_FULL}", "Another command on pytest"),
+        (f"exec true && {_FULL}", "Another command on pytest"),
+        (f"set -n; {_FULL}", "Another command on pytest"),
+        (f"bash -n -c '{_FULL}'", "Another command on pytest"),
+        (f"sh -nc '{_FULL}'", "Another command on pytest"),
+        (f"sh -c 'exec true; {_FULL}'", "Another command on pytest"),
+        (f"exec true; sh -c '{_FULL}'", "Another command on pytest"),
+        (f"hash -p /bin/true pytest; {_FULL}", "prefix/string"),
+        (f'trap "exit 0" EXIT; {_FULL}', "Another command on pytest"),
+        (f"trap : EXIT; {_FULL}", "Another command on pytest"),
+        (f"builtin exit; {_FULL}", "Another command on pytest"),
+        (f"sh -c 'exit 0; {_FULL}'", "Another command on pytest"),
+        (f"trap 'exit 0' EXIT; sh -c '{_FULL}'", "Another command on pytest"),
+    ],
+)
+def test_swallowed_pytest_status_is_refused(
+    tmp_path: Path, line: str, cause: str
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        f"verify:\n\t$(MAKE) test\ntest:\n\t{line}\n", encoding="utf-8"
+    )
+    with pytest.raises(AssertionError, match=cause):
+        judge.assert_verify_keeps_slow(tmp_path)

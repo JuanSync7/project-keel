@@ -14,6 +14,25 @@ import ci_adapters
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.mark.parametrize(
+    "job",
+    ["extends: 5", "extends: true", "extends: [[a]]", "script: !reference [[a]]"],
+)
+def test_malformed_gitlab_dependencies_are_named_faults(tmp_path, job):
+    path = tmp_path / ".gitlab-ci.yml"
+    path.write_text("test:\n  " + job + "\n", encoding="utf-8")
+    faults = ci_adapters._gitlab_faults(_ROOT, path, [])
+    assert faults and all(path.name in fault for fault in faults)
+
+
+def test_deep_yaml_is_a_named_fault(tmp_path):
+    path = tmp_path / ".gitlab-ci.yml"
+    path.write_text("[" * 3000 + "0" + "]" * 3000, encoding="utf-8")
+    _, _, _, fault = ci_adapters._load(path)
+    assert fault and path.name in fault
+
+
 _ROOT = Path(__file__).resolve().parents[2]
 _KEYS = ["marker", "gitlab_image"]
 _REFUSED = [
