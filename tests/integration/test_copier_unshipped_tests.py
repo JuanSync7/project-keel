@@ -2,7 +2,7 @@
 title: Integration — an update takes the tests of keel's own tools out of a project and nothing of the project's
 kind: tests
 layer: n/a
-summary: Real `copier update` runs from a template that shipped the tests of keel's own tools to this one, which does not (ADR K-0033). The older template is this working tree with the `_exclude` entries this step added below tests/, and the manifest rows of those files, put back, so the test names no commit. A project that changed nothing loses every such test, helper and fixture with exit 0, no conflict and no word on stderr, keeps each test that judges project files, and passes its own structure gate, which resolves each `template-test:` on the recorded `_commit`. A project with a changed keel test under tests/unit/scripts/ and one under tests/integration/, and tests of its own in each place the entries reach, keeps them all byte for byte; only the changed ones are named, with what to do, and those run. A test it then copies back with the upgrade guide's command, spelled with the recorded `_commit`, survives the next update unnamed. Copier's own matcher and the job's agree on every tracked file below tests/. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: Real `copier update` runs from a template that shipped the tests of keel's own tools to this one, which does not (ADR K-0033). The older template is this working tree with the `_exclude` entries this step added below tests/, and the manifest rows of those files, put back, so the test names no commit. A project that changed nothing loses every such test, helper and fixture with exit 0, no conflict and no word on stderr, keeps each test that judges project files, loses the case that moved from a gate to its `test_*_proof.py`, and passes its own structure gate, which resolves each `template-test:` on the recorded `_commit`. A project with a changed keel test under tests/unit/scripts/ and one under tests/integration/, and tests of its own in each place the entries reach, keeps them all byte for byte; only the changed ones are named, with what to do, and those run. A test it then copies back with the upgrade guide's command, spelled with the recorded `_commit`, survives the next update unnamed. Copier's own matcher and the job's agree on every tracked file below tests/, and each `test_*_proof.py` stays behind beside a gate that ships. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
 """
 
 import importlib
@@ -52,7 +52,11 @@ _OWN = {
     _INTEGRATION + "/test_our_recipe.py": _OWN_TEXT % "integration",
 }
 # Listed among the step's entries and new with them, so no older version ships it.
-_NEVER_SHIPPED = {"tests/integration/test_idempotence_keel.py"}
+_PROOFS = _INTEGRATION + "/test_*_proof.py"
+_NEVER_SHIPPED = {"tests/integration/test_idempotence_keel.py", _PROOFS}
+# A gate that ships, and a case its older version held and its proof holds here.
+_SPLIT_GATE = _INTEGRATION + "/test_document_kinds_gate.py"
+_MOVED_CASE = "\n\ndef test_a_case_that_moved():\n    assert True\n"
 _FIRST, _LAST = '  - "tests/unit/scripts"\n', '  - "tests/root_config_cli.py"\n'
 _MANIFEST_TWIN = "config/project.json.jinja"
 _ROW = '{%- if false %}\n      "tests/'
@@ -111,6 +115,8 @@ def _older(template):
     assert text.count(_ROW) > 5
     text = text.replace(_ROW, _ROW.replace("false", "true"))
     twin.write_text(text, encoding="utf-8")
+    gate = template / _SPLIT_GATE
+    gate.write_text(gate.read_text(encoding="utf-8") + _MOVED_CASE, encoding="utf-8")
 
 
 def _project(tmp_path, changes):
@@ -169,6 +175,19 @@ def test_copiers_matcher_and_the_jobs_leave_out_the_same_tests(tmp_path):
         assert any(job._left_out(f, [entry]) for f in files), entry
 
 
+def test_each_proof_stays_beside_a_gate_that_ships(tmp_path):
+    """The name alone keeps a proof back, so a proof whose gate is gone, renamed or
+    left behind too would leave projects without the test that judges their files."""
+    _entries_, files, gone = _gone(tmp_path)
+    tail = "_proof.py"
+    proofs = [f for f in files if f.endswith(tail) and job._left_out(f, [_PROOFS])]
+    assert len(proofs) >= 15, proofs
+    for proof in proofs:
+        gate = proof[: -len(tail)] + ".py"
+        assert proof in gone, proof
+        assert gate in files and gate not in gone, "%s proves no shipped gate" % proof
+
+
 def test_an_untouched_project_loses_the_tests_without_a_word(tmp_path):
     _template, project, env, result = _project(tmp_path, {})
 
@@ -178,6 +197,8 @@ def test_an_untouched_project_loses_the_tests_without_a_word(tmp_path):
     assert not (project / "tests/fixtures/isolation").exists()
     for stays in ("test_exit_gate.py", "test_idempotence.py", "test_slow_test_loop.py"):
         assert (project / _INTEGRATION / stays).is_file(), stays
+    gate = (project / _SPLIT_GATE).read_text(encoding="utf-8")
+    assert gate == (_ROOT / _SPLIT_GATE).read_text(encoding="utf-8")
     text = (project / "config/project.json").read_text(encoding="utf-8")
     assert _CHANGED not in text  # its allowlist row
     assert _INTEGRATION + '/test_isolation_gate.py": {' not in text

@@ -1232,6 +1232,12 @@ version rather than a bare commit:
   comment conflicts once. From v0.3.0 a setting on the line straight after a
   comment can conflict too, as it did before this change. The upgrade guide says how to
   resolve each (issue #87).
+- **A project's gates arrive without the cases that prove them.** Fifteen gate
+  tests are split: `test_<name>.py` judges the project's files and ships, and
+  `test_<name>_proof.py` plants the faults and stays in the template. A minimal
+  project loses about 11,300 lines and no gate. **On update**, a project that changed
+  none of the moved cases merges cleanly. A changed one, or a test added at the end
+  of such a file, is one conflict whose new side is empty (issue #74, ADR K-0033).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

@@ -417,6 +417,15 @@ and names one you did change. No later update reaches that file, so remove it
 with `git rm`, or own it. A kept test may import a helper or a test that left
 with the others, such as `tests/root_config_cli.py`; copy that as shown below.
 
+A gate that judges your files arrives without the cases that prove it.
+`test_<name>.py` holds the tests over your tree, and keel's
+`test_<name>_proof.py` plants each fault that test must catch. The update that
+splits a gate takes those cases out of your copy when you changed none of them.
+A change you made to a test that stayed merges. A change to a case that left, or a
+test you added at the end of the file, is one conflict: your side holds the old
+cases, and the `after updating` side is empty. Delete keel's cases and the
+markers, and move a test of your own to a file with its own name.
+
 The places are yours: put the tests of your own scripts and helpers there.
 `make test` runs them, and no update touches or names them. A case you added to
 `tests/integration/test_idempotence.py` stays where it is, because that file
