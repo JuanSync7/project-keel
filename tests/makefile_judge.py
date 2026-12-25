@@ -206,6 +206,12 @@ def guard_makefile(text: str, source: str | Path) -> None:
                 where,
                 "use ordinary data macros without changing make execution",
             )
+            _require(
+                definition[1] not in _PYTEST_INPUT_VARIABLES + _SHELL_STARTUP_VARIABLES,
+                f"Unjudged pytest environment {definition[1]}",
+                where,
+                "use a macro name that pytest and the shell do not read",
+            )
             in_define = True
             continue
         if line == "endef":
@@ -213,6 +219,14 @@ def guard_makefile(text: str, source: str | Path) -> None:
             in_define = False
             continue
         if in_define:
+            # Make also closes a macro on an indented or commented endef, and
+            # what follows it would go unjudged here.
+            _require(
+                line.startswith("\t") or line.split("#", 1)[0].split()[:1] != ["endef"],
+                "Unjudged endef spelling",
+                where,
+                "write endef alone at the start of its line",
+            )
             continue
         if line.startswith("\t"):
             _require(

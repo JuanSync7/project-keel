@@ -23,6 +23,12 @@ def test_assignment_startup_inputs_are_refused(name: str, operator: str) -> None
         judge.guard_makefile(f"{name} {operator} startup\n", "fixture.mk")
 
 
+@pytest.mark.parametrize("name", ["BASH_ENV", "ENV", "PYTEST_ADDOPTS"])
+def test_macro_startup_and_pytest_inputs_are_refused(name: str) -> None:
+    with pytest.raises(AssertionError, match=name):
+        judge.guard_makefile(f"define {name}\nstartup\nendef\n", "fixture.mk")
+
+
 @pytest.mark.parametrize("extra", ["|| true", "; true", "| tail -5", "&"])
 def test_full_pytest_cannot_swallow_status(extra: str) -> None:
     with pytest.raises(AssertionError, match="pytest"):
@@ -1053,6 +1059,11 @@ def test_long_value_options_accept_equals_and_separate_values(args: str) -> None
     [
         ("define OUTER\ndefine INNER\nendef\nendef\n", "Nested make definition"),
         ("endef\n", "Unmatched endef"),
+        ("define A\nx\n  endef\nSHELL := /bin/true\nendef\n", "endef spelling"),
+        ("define A\nx\nendef # c\nSHELL := /bin/true\nendef\n", "endef spelling"),
+        ("define A\nx\nendef#c\nSHELL := /bin/true\nendef\n", "endef spelling"),
+        ("define A\nx\nendef \nSHELL := /bin/true\nendef\n", "endef spelling"),
+        ("define A\nx\nendef x\nSHELL := /bin/true\nendef\n", "endef spelling"),
         ("define OPEN\nliteral\n", "Unclosed make definition"),
         ("define SHELL\n/bin/sh\nendef\n", "make control macro"),
         ("SHELL = /bin/sh\n", "make control variable"),

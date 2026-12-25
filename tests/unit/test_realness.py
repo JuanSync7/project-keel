@@ -383,6 +383,9 @@ def test_base_class_decorators_and_nested_helper_imports_demote_tests(tmp_path, 
         "import pytest\n@pytest.fixture\ndef client(request):\n    return request.getfixturevalue('mocker')\ndef test_a(client):\n    pass\n",
         "import pytest\ndef test_a():\n    pytest.MonkeyPatch()\n",
         "from pytest import MonkeyPatch as MP\ndef test_a():\n    MP()\n",
+        "import pytest\nON = True\n@pytest.fixture(autouse=ON)\ndef stub(mocker):\n    pass\ndef test_a():\n    pass\n",
+        "import pytest\n@pytest.fixture(autouse=not False)\ndef stub(mocker):\n    pass\ndef test_a():\n    pass\n",
+        "import pytest\nOPTIONS = {'autouse': True}\n@pytest.fixture(**OPTIONS)\ndef stub(mocker):\n    pass\ndef test_a():\n    pass\n",
     ],
     ids=[
         "helper",
@@ -395,6 +398,9 @@ def test_base_class_decorators_and_nested_helper_imports_demote_tests(tmp_path, 
         "fixture-getfixturevalue",
         "MonkeyPatch",
         "MonkeyPatch-alias",
+        "computed-autouse-name",
+        "computed-autouse-expression",
+        "unpacked-fixture-options",
     ],
 )
 def test_additional_mock_forms_demote_the_test(tmp_path, source):
@@ -457,6 +463,8 @@ def test_a_stack_hit_continues_to_an_outer_fixture(tmp_path):
         "from unittest import mock\ndef helper():\n    mock.patch('pkg.value')\ndef test_a():\n    def helper():\n        pass\n    helper()\n",
         "from unittest import mock\ndef helper():\n    mock.patch('pkg.value')\ndef test_a(*helper):\n    helper()\n",
         "def test_a(request, name):\n    request.getfixturevalue(name)\n",
+        "import pytest\n@pytest.fixture(autouse=False)\ndef stub(mocker):\n    pass\ndef test_a():\n    pass\n",
+        "import pytest\nOPTIONS = {}\n@pytest.fixture(**OPTIONS, autouse=False)\ndef stub(mocker):\n    pass\ndef test_a():\n    pass\n",
     ],
 )
 def test_unrequested_helpers_and_dynamic_fixture_names_stay_unknown(tmp_path, source):

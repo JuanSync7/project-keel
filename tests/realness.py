@@ -144,21 +144,23 @@ def _import_paths(tree: ast.Module | _Function) -> Dict[str, str]:
 
 def _fixture(func: _Function) -> Optional[Tuple[Optional[str], bool]]:
     """`(its name= argument, autouse)` when *func* is a pytest fixture, else
-    None. Without name=, it is requested by the name a module binds it to."""
+    None. An `autouse` that is computed, or may arrive through `**`, counts as
+    true. Without name=, it is requested by the name a module binds it to."""
     for decorator in func.decorator_list:
         call = decorator if isinstance(decorator, ast.Call) else None
         chain = _dotted(call.func if call else decorator)
         if chain is None or chain.rsplit(".", 1)[-1] != _FIXTURE:
             continue
         name: Optional[str] = None
-        autouse = False
-        for keyword in call.keywords if call else []:
-            if not isinstance(keyword.value, ast.Constant):
-                continue
-            if keyword.arg == "name" and isinstance(keyword.value.value, str):
-                name = keyword.value.value
-            elif keyword.arg == "autouse":
-                autouse = bool(keyword.value.value)
+        keywords = call.keywords if call else []
+        # Static reading cannot rule these out, and missing one hides a mock.
+        autouse = any(keyword.arg is None for keyword in keywords)
+        for keyword in keywords:
+            value = keyword.value
+            if keyword.arg == "autouse":
+                autouse = not isinstance(value, ast.Constant) or bool(value.value)
+            elif keyword.arg == "name" and isinstance(value, ast.Constant):
+                name = value.value if isinstance(value.value, str) else name
         return name, autouse
     return None
 
