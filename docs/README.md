@@ -160,6 +160,7 @@ through index links as well as the descriptive rosters.
 - [ADR-K-0030: a declared git-ignored tree is left out of every walk, by one reader, and only while git ignores it](adr/keel/K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md)
 - [ADR-K-0031: a packaged copy of the child-environment helper, written and verified by keel, is how src/ code reaches the allowlist](adr/keel/K-0031-a-packaged-copy-of-the-child-environment-helper.md)
 - [ADR-K-0032: playbooks reach keel through the public agent-kit repository only, and keel's own vault reader is retired](adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md)
+- [ADR-K-0033: the tests of keel's own scripts stay in the template](adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)
 - [Template ADRs](adr/keel/README.md)
 
 ## Template maintainer records

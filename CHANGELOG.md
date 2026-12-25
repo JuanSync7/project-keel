@@ -1181,6 +1181,27 @@ version rather than a bare commit:
   `TypeError` that says what to add: `config=config_loader, levels=corpus_level`,
   both from `from scripts import config_loader, corpus_level`. Your own code under
   `src/` may still import a shared script; no gate changed for it (issue #84).
+- **The tests of keel's own scripts stay in the template.** A generated project no
+  longer receives `tests/unit/scripts/` or
+  `tests/integration/test_check_twins_gate.py`: they prove keel's scripts and
+  judge none of your code, and keel's suite runs them as before. A minimal project
+  drops from 669 files to @FILES@ and from 242,772 lines to @LINES@. That is mostly
+  less text to read, copy and review. It saves little time: these tests are quick,
+  and most of a project's `make verify` is spent in keel's integration tests, which
+  a later change takes out. **Your next `copier update` removes each of these tests
+  you never changed**, keeps and names one you did change, and leaves your own
+  tests in that directory alone. A changed one it kept gets no more updates and may
+  need its row in `pattern_allowlist.allowed` put back. If you edit a script keel
+  ships, `docs/guides/generate-and-upgrade.md` shows how to copy that script's test
+  from the version you run. A `rerun_proof:` or `enforced_by` may name a test that
+  stayed behind as `template-test:<path>`, which a project resolves on the
+  `_commit` in `.copier-answers.yml`; one of yours that names a removed test with
+  `test:` fails `make check`, which names it. The check that each transport's
+  `requirements.txt` equals its extra still runs in a project, from
+  `tests/integration/test_transport_requirements_gate.py`, and so does the spend cap
+  check, from `tests/integration/test_agent_spend_cap_gate.py`: **if you added a row
+  to `tests/unit/scripts/test_agent_spend_cap.py`, add it to that file** (issue #74,
+  ADR-K-0033).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

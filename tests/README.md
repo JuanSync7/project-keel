@@ -10,7 +10,7 @@ tags: []
 summary: Unit tests mirror src/. Integration, e2e and smoke tests go by scenario. Nested sessions inherit a scratch directory for each test-running process.
 id: tests-readme
 created: 2026-06-17
-updated: 2026-12-23
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -29,6 +29,12 @@ Unit tests mirror src/; integration/e2e/smoke go by scenario.
 `fixtures/` holds shared data; `conftest.py` holds shared pytest
 fixtures. Markers (`unit`/`integration`/`e2e`/`smoke`) are declared
 in `pyproject.toml` — select with `pytest -m`.
+
+`tests/unit/scripts/` holds the unit tests of `scripts/`, and `make test` runs
+them. keel's own stay in the template, so a generated project starts without
+the directory and puts the tests of its own scripts there. A document that names
+a file under it names keel's test; docs/guides/generate-and-upgrade.md,
+"Tests of keel's own scripts", shows how to copy one.
 
 ## What a test may reach
 

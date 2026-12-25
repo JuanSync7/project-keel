@@ -101,7 +101,8 @@
       "K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md",
       "K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md",
       "K-0031-a-packaged-copy-of-the-child-environment-helper.md",
-      "K-0032-playbooks-come-from-agent-kit-not-the-vault.md"
+      "K-0032-playbooks-come-from-agent-kit-not-the-vault.md",
+      "K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md"
     ]
   },
   "refactor": {
@@ -880,8 +881,8 @@
       "scripts/make_help.py": {"reason": "matches annotated make-help lines from grep output, a line format rather than executable make syntax", "sites": 1},
 {%- if false %}
       "tests/unit/scripts/test_audit_project.py": {"reason": "matches check definitions, audit tags and backticked diagnostic tokens in source and reports without a structured report parser", "sites": 6},
-{%- endif %}
       "tests/unit/scripts/test_check_structure_root.py": {"reason": "matches check definitions, literal config-reader calls and summary diagnostics in text without executing the gate", "sites": 6},
+{%- endif %}
       "tests/integration/test_isolation_docs.py": {"reason": "matches Markdown links, prose clause boundaries and xdist flags and claims in documentation without rendering it", "sites": 6},
       "tests/integration/test_edit_policy_docs.py": {"reason": "matches Markdown links and prose clause boundaries in edit-policy documentation without rendering it", "sites": 3},
       "scripts/jobs/build_corpus.py": {"reason": "matches path, list, owner, heading, acronym, word and sentence tokens in prose without a document-wide parser", "sites": 10},
@@ -890,7 +891,9 @@
 {%- if false %}
       "tests/integration/test_copier_test_recipe.py": {"reason": "matches generated pytest recipe lines and worker flags without executing make", "sites": 4},
 {%- endif %}
+{%- if false %}
       "tests/unit/scripts/test_audit_dependencies.py": {"reason": "matches backticked diagnostic tokens and splits credential fixture spellings for assertions on unstructured reports", "sites": 4},
+{%- endif %}
       "tests/integration/test_release_identity.py": {"reason": "matches release-version headings in changelog source without rendering Markdown", "sites": 2},
 {%- if false %}
       "tests/integration/test_copier_generation.py": {"reason": "matches source, documentation and diagnostic fragments for generation assertions without executing their embedded languages", "sites": 38},
@@ -915,10 +918,10 @@
 {%- if not ((not showcase)) %}
       "tests/unit/backend/test_showcase.py": {"reason": "matches setting-key row prefixes in Markdown catalogue source without rendering it", "sites": 3},
 {%- endif %}
-{%- if not ((not showcase)) %}
+{%- if false %}
       "tests/unit/scripts/test_build_llms_txt.py": {"reason": "matches traceback file-and-line locations in unstructured import-failure stderr", "sites": 1},
 {%- endif %}
-{%- if not ((not showcase)) %}
+{%- if false %}
       "tests/unit/scripts/test_export_showcase_static.py": {"reason": "matches traceback file-and-line locations in unstructured import-failure stderr", "sites": 1},
 {%- endif %}
 {%- if false %}
@@ -945,21 +948,27 @@
       "scripts/check_practices.py": {"reason": "matches practice-ok directive text inside tokenized source comments, a project-specific grammar", "sites": 1},
       "scripts/preflight.py": {"reason": "matches error prefixes in unstructured Node probe diagnostics", "sites": 1},
       "scripts/check_generic.py": {"reason": "matches registry identifiers and generic-ok source comments, project-specific token grammars", "sites": 2},
+{%- if false %}
       "tests/unit/scripts/test_exit_code_table.py": {"reason": "matches Bash-only token spellings in shell helper text without requiring a Bash parser", "sites": 1},
+{%- endif %}
       "scripts/jobs/declare_no_app.py": {"reason": "matches manifest blocks, make directives and variable tokens while preserving source layout during removal", "sites": 7},
       "tests/integration/test_install_sources_gate.py": {"reason": "matches python and pip executable-name spellings in shell tokens already split by shlex", "sites": 2},
 {%- if false %}
       "tests/integration/test_copier_job_conflict_refusal.py": {"reason": "matches private temporary filename components in conflict-refusal fixtures, a project-specific naming grammar", "sites": 1},
 {%- endif %}
+{%- if false %}
       "tests/unit/scripts/test_check_x.py": {"reason": "matches subprocess call spellings in source fixtures to check allowlisted environments without executing them", "sites": 1},
+{%- endif %}
       "scripts/run_make_target.py": {"reason": "matches make targets, variable assignments and safe interpreter-path spellings, lexical constraints rather than document syntax", "sites": 3},
       "scripts/check_toolchain.py": {"reason": "matches the full Node version reply, including suffix spelling, a probe-specific text format", "sites": 1},
 {%- if false %}
       "tests/integration/test_copier_config_update.py": {"reason": "matches JSON scalar source lines in update fixtures to preserve their layout rather than reserialize them", "sites": 1},
 {%- endif %}
       "scripts/audit_dependencies.py": {"reason": "matches URL, auth, token, clause and error spans in arbitrary npm diagnostics, which have no uniform structured grammar", "sites": 44},
+{%- if false %}
       "tests/unit/scripts/test_check_structure_leak.py": {"reason": "matches campaign slice prefixes in source fixtures to insert a diagnostic-redaction sentinel without parsing the document", "sites": 1},
       "tests/unit/scripts/test_check_w.py": {"reason": "matches encoded makefile suffixes and exemption diagnostics in fixture text without parsing make", "sites": 2},
+{%- endif %}
 {%- if not ((not showcase)) %}
       "tests/e2e/test_showcase_journey.py": {"reason": "matches search-word tokens in corpus prose using the endpoint's lexical grammar", "sites": 1},
 {%- endif %}
@@ -972,29 +981,39 @@
 {%- if false %}
       "tests/integration/test_copier_finish_update.py": {"reason": "matches task lines, ANSI escapes and scratch-path suffixes in unstructured updater logs", "sites": 3},
 {%- endif %}
+{%- if false %}
       "tests/unit/scripts/test_gate_evidence.py": {"reason": "matches goal names with the configured JSON Schema regex itself, testing the declared engine contract", "sites": 1},
       "tests/unit/scripts/test_check_structure_readers.py": {"reason": "matches make rule, recursive command and continuation tokens with an independent source scanner instead of executing make", "sites": 4},
       "tests/unit/scripts/test_check_y.py": {"reason": "matches numbered ADR filename grammar and exercises regex failures, requiring the regex engine itself", "sites": 6},
       "tests/unit/scripts/test_check_z.py": {"reason": "matches plan-kind and table-row source tokens and exercises configured regex failures without rendering plans", "sites": 10},
       "tests/unit/scripts/test_config_loader.py": {"reason": "exercises regex flag, Pattern type and compile-failure contracts, requiring the regex engine itself", "sites": 5},
+{%- endif %}
       "scripts/query_corpus.py": {"reason": "matches search-word tokens in corpus prose, which has no structured parser", "sites": 1},
+{%- if false %}
       "tests/unit/scripts/test_bounded_match.py": {"reason": "matches fixture strings with the standard regex engine as the bounded matcher's independent oracle", "sites": 2},
+{%- endif %}
       "scripts/jobs/resolve_stamp_conflicts.py": {"reason": "matches date and schema-line spellings in conflict hunks while preserving their source layout", "sites": 2},
       "scripts/launch.py": {"reason": "matches placeholder, environment, adapter and control-character tokens in launcher strings, lexical constraints rather than documents", "sites": 5},
 {%- if false %}
       "scripts/canary.py": {"reason": "matches answer filename segments and dated release headings in source text without rendering Markdown", "sites": 2},
 {%- endif %}
       "tests/selection_guard.py": {"reason": "matches marker identifiers and pytest option spellings, lexical constraints beyond argument splitting", "sites": 2},
+{%- if false %}
       "tests/integration/test_check_twins_gate.py": {"reason": "matches check function and fault identifier spellings in AST names, lexical constraints beyond Python parsing", "sites": 2},
+{%- endif %}
       "scripts/child_env.py": {"reason": "matches environment, adapter, URL and credential token spellings before passing constrained values to children", "sites": 14},
       "evals/_dataset.py": {"reason": "matches case slugs and digest spellings, lexical constraints beyond dataset decoding", "sites": 2},
       "scripts/gate_evidence.py": {"reason": "matches gate identifier and make goal spellings, lexical constraints before constructing evidence paths", "sites": 2},
+{%- if false %}
       "tests/unit/scripts/test_run_date.py": {"reason": "matches numeric timezone-offset spelling in Git timestamp metadata, a token constraint beyond date parsing", "sites": 1},
       "tests/unit/scripts/test_atomic_write.py": {"reason": "matches private atomic temporary filename components, a project-specific naming grammar", "sites": 1},
+{%- endif %}
       "scripts/traceability.py": {"reason": "matches requirement prefixes, heading closers and setext underlines in a source-preserving requirement reader", "sites": 4},
       "tests/live_server.py": {"reason": "matches module:attribute application names before dynamic import, a token grammar beyond argument parsing", "sites": 1},
-      "tests/integration/test_aad_conformance.py": {"reason": "matches served agent slug spelling, a lexical constraint beyond JSON decoding", "sites": 1},
-      "tests/unit/scripts/test_traceability.py": {"reason": "matches setext underline lines in heading fixtures to exclude them from paragraph assertions without rendering Markdown", "sites": 1}
+{%- if false %}
+      "tests/unit/scripts/test_traceability.py": {"reason": "matches setext underline lines in heading fixtures to exclude them from paragraph assertions without rendering Markdown", "sites": 1},
+{%- endif %}
+      "tests/integration/test_aad_conformance.py": {"reason": "matches served agent slug spelling, a lexical constraint beyond JSON decoding", "sites": 1}
     }
   },
   "defence_record": {

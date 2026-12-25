@@ -339,6 +339,73 @@ def _replace_row(text, path, new_row):
 # --- the gate -------------------------------------------------------------
 
 
+_TEMPLATE_TEST = re.compile(
+    r"^(?:rerun_proof: |\s*\"enforced_by\": \")template-test:([\w./-]+)", re.MULTILINE
+)
+
+
+def _template_tests(sources):
+    """{test path: the files that name it} over *sources* ({path: text}): each
+    script header's `rerun_proof:` and each practice's `enforced_by`."""
+    named: dict[str, set[str]] = {}
+    for path, text in sources.items():
+        for test in _TEMPLATE_TEST.findall(text):
+            named.setdefault(test, set()).add(path)
+    return named
+
+
+def _shipping_template_tests(named, files, rules, answers):
+    """Each `template-test:` path of *named* that arrives under some answer set.
+    A project that holds the file must be judged on it, so its owner writes
+    `test:`."""
+    memo: dict = {}
+    findings = set()
+    for answer in answers:
+        gone = set().union(*left_out_by(files, rules, answer, memo).values())
+        findings |= {
+            "%s: `template-test:%s` names a test a project receives; write `test:%s`"
+            % (owner, test, test)
+            for test, owners in named.items()
+            for owner in owners
+            if test not in gone
+        }
+    return sorted(findings)
+
+
+@pytest.fixture(scope="module")
+def template_tests(files):
+    sources = {
+        path: (_ROOT / path).read_text(encoding="utf-8")
+        for path in files
+        if path == "config/practices.json"
+        or (path.startswith("scripts/") and path.endswith(".py"))
+    }
+    found = _template_tests(sources)
+    assert found, "no script header or practice names a template-test -- zero items"
+    return found
+
+
+def test_a_template_test_is_one_no_project_receives(
+    template_tests, files, rules, answers
+):
+    findings = _shipping_template_tests(template_tests, files, rules, answers)
+    assert not findings, "\n".join(findings)
+
+
+@pytest.mark.parametrize(
+    "shipped",
+    [
+        "tests/integration/test_edited_retired_files.py",  # under every answer
+        "tests/unit/backend/test_showcase.py",  # under some
+    ],
+)
+def test_a_template_test_that_ships_is_a_finding(shipped, files, rules, answers):
+    text = '"""\ntitle: x\nrerun_proof: template-test:%s\n"""\n' % shipped
+    named = _template_tests({"scripts/x.py": text})
+    (finding,) = _shipping_template_tests(named, files, rules, answers)
+    assert finding.startswith("scripts/x.py: `template-test:%s`" % shipped), finding
+
+
 def _tests_files(root):
     """Every file under the checkout *root* tests/, as sorted posix paths
     relative to it."""

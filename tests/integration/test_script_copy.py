@@ -1371,9 +1371,16 @@ def _repository_scan():
 # test_copier_shipping holds both directions to unconditional Copier exclusions.
 _TEMPLATE_ONLY_COPY_PATTERNS = (
     "tests/integration/test_copier_*.py",
-    "tests/unit/scripts/test_audit_project.py",
+    "tests/unit/scripts/test_*.py",
     "tests/integration/test_changelog_fragments.py",
 )
+
+
+def _left_out(path, excludes):
+    """Whether an `_exclude` entry names *path* or a directory above it."""
+    parts = path.split("/")
+    above = ["/".join(parts[:n]) for n in range(1, len(parts) + 1)]
+    return any(fnmatch.fnmatchcase(rel, entry) for rel in above for entry in excludes)
 
 
 def _assert_template_only_copy_allowance(patterns, files, excludes, exempted_modules):
@@ -1391,16 +1398,12 @@ def _assert_template_only_copy_allowance(patterns, files, excludes, exempted_mod
         }
         assert matches, "template-only copy pattern %s matches no files" % pattern
         for path in sorted(matches):
-            assert any(fnmatch.fnmatchcase(path, entry) for entry in excludes), (
+            assert _left_out(path, excludes), (
                 "template-only copy allowance %s is not pruned by unconditional _exclude"
                 % path
             )
         covered.update(matches)
-    pruned = {
-        path
-        for path in exempted_modules
-        if any(fnmatch.fnmatchcase(path, entry) for entry in excludes)
-    }
+    pruned = {path for path in exempted_modules if _left_out(path, excludes)}
     assert pruned, "unconditional _exclude prunes no exempted modules"
     for path in sorted(pruned):
         assert path in covered, (

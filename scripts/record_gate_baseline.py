@@ -6,7 +6,7 @@ summary: `make gate-baseline`, run in a generated project once after `copier upd
 The baseline is published through scripts/atomic_write.py `write_if_changed`, so a kill or a full disk mid-write leaves the earlier file whole and a rerun can repair or shrink it. The configured baseline is confined to the project root; the config loader refuses an absolute value. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/unit/scripts/test_record_gate_baseline.py
+rerun_proof: template-test:tests/unit/scripts/test_record_gate_baseline.py
 """
 
 import argparse

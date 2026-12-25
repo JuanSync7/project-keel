@@ -683,7 +683,7 @@
       "subject": "docs",
       "enforced_by": [
         "check:CHECK-Y",
-        "test:tests/unit/scripts/test_check_y.py"
+        "template-test:tests/unit/scripts/test_check_y.py"
       ]
     }
 ,
@@ -698,7 +698,7 @@
       "subject": "docs",
       "enforced_by": [
         "check:CHECK-Z",
-        "test:tests/unit/scripts/test_check_z.py",
+        "template-test:tests/unit/scripts/test_check_z.py",
         "test:tests/integration/test_work_trailers.py"
       ]
     }

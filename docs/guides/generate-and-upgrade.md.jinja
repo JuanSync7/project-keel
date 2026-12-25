@@ -193,12 +193,11 @@ exactly the files this judgment says arrive.
 | `tests/fixtures/changelog-migration` | never | keel's changelog before and after its conversion to entry files, read only by a test of the template itself |
 | `tests/integration/test_changelog_fragments.py` | never | renders the template and requires its unreleased entry sources |
 | `tests/integration/test_reference_fragments.py` | never | renders the template and reads its fragment folders; `make check-fragments` still runs the assembler in a project |
+| `tests/unit/scripts` | never | the tests of keel's own scripts, which keel's suite ran at the `_commit` you record; the place is yours for tests of your own scripts, and "Tests of keel's own scripts" below shows how to copy one |
+| `tests/integration/test_check_twins_gate.py` | never | runs the test each structure check names, which stays in the template |
 | `scripts/audit_project.py` | never | runs from a template checkout only |
-| `tests/unit/scripts/test_audit_project.py` | never | its test |
 | `scripts/canary.py` | never | renders the template checkout, so it runs from one only |
 | `scripts/template_snapshot.py` | never | serves only the audit and the canary |
-| `tests/unit/scripts/test_canary.py` | never | its test |
-| `tests/unit/scripts/test_template_snapshot.py` | never | its test |
 | `tests/integration/test_canary_wiring.py` | never | a test of the template itself |
 | `.github/workflows/canary.yml` | never | runs `make canary`, which a project answers with a stub |
 | `.github/workflows/runtimes.yml` | never | keel's own check of the optional engine it ships |
@@ -223,8 +222,6 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_showcase_repo.py` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_api.py` | only with `showcase` | the showcase demo |
 | `tests/integration/test_showcase_live_levels.py` | only with `showcase` | the showcase demo |
-| `tests/unit/scripts/test_export_showcase_static.py` | only with `showcase` | the showcase demo |
-| `tests/unit/scripts/test_build_llms_txt.py` | only with `showcase` | the showcase demo |
 | `tests/e2e/test_showcase_journey.py` | only with `showcase` | the showcase demo |
 | `docs/guides/showcase-site.md` | only with `showcase` | the showcase demo |
 
@@ -393,6 +390,35 @@ From a template checkout, `make audit-project DEST=<your project>` previews an
 update: it runs a real `copier update` on a scratch copy of the project, judges
 the result, never writes the project, and names each edited file the update
 would delete. Inside a project, `make audit-project` prints that command.
+
+### Tests of keel's own scripts
+
+`tests/unit/scripts/` holds keel's tests of the scripts it ships, and they stay
+in the template
+([ADR-K-0033](../adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)).
+keel's suite runs them on every version, so a project that left the scripts
+alone learns nothing from a second run. The update that crosses this change
+removes each one you never changed. It keeps and names one you did change. No
+later update reaches that file, so remove it with `git rm`, or own it.
+
+The directory is yours: put the tests of your own scripts there. `make test`
+runs them, and no update touches or names them.
+
+If you edit a script keel ships and want its test, copy the test from the
+version you run. `<template>` is a git clone of `_src_path`, and `<commit>` is
+`_commit`, both in `.copier-answers.yml`:
+
+```bash
+git -C <template> show <commit>:tests/unit/scripts/test_atomic_write.py > tests/unit/scripts/test_atomic_write.py
+```
+
+- `_commit` may read `v0.3.0-12-gabc1234`; git takes that form as it stands.
+- Create `tests/unit/scripts/` first if the project has none.
+- A test that imports `re` needs its row in `config/project.json`
+  `pattern_allowlist.allowed`. Copy the row from `config/project.json` at the
+  same commit. A changed test the update kept needs its row put back the same way.
+- The copy is yours. After an update that changes the script, copy the test
+  again or change it.
 
 ### Your own scripts end through the exit helper
 
@@ -819,6 +845,10 @@ sibling; a twin that cannot render keeps the file.
 The job does not evaluate old exclusions: a project-made file identical in
 bytes and mode to what the template would render is removed too, even if an
 old answer excluded it. It can be restored from the template.
+With `--unshipped`, for a path the template keeps to itself, the job reads
+copier.yml at `--from` first. A path it already excludes is passed over, so a
+file you copied back stays. A file the template never held is yours and is not
+named.
 A file with no blob at HEAD is kept because its git mode cannot be judged.
 For a top-level directory, `--prune` judges every file before removing anything.
 It removes direct `README.md`, `AGENTS.md` and `CLAUDE.md` labels last, only
@@ -849,10 +879,11 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune api/edge_nginx` | `transports` lacks `edge_nginx` | removes the transport's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- api/edge_nginx` |
 | `scripts/jobs/keep_edited_retired.py --prune containers` | `optional_surfaces` lacks `containers` | removes template-owned files matching the old render in bytes and HEAD git mode, discounting `updated:`, and keeps and names edited or project-authored files plus direct labels when any file stays, restoring missing HEAD labels without overwriting existing paths; labels are removed last, after all other removals succeed; read or restoration errors fail with exit 2 | 0, 2, 14 | `git checkout -- containers` for removed files; review files it keeps |
 | `scripts/jobs/keep_edited_retired.py --prune src/backend/showcase` | `showcase` is off | removes the read model's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/backend/showcase` |
-| `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_content_scan.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/integration/test_showcase_live_levels.py` `tests/unit/scripts/test_export_showcase_static.py` `tests/unit/scripts/test_build_llms_txt.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` |
+| `scripts/jobs/keep_edited_retired.py --prune api/rest_fastapi/showcase_api.py` `scripts/jobs/export_showcase_static.py` `scripts/jobs/build_llms_txt.py` `tests/unit/backend/test_showcase.py` `tests/integration/test_showcase_content_scan.py` `tests/integration/test_showcase_repo.py` `tests/integration/test_showcase_api.py` `tests/integration/test_showcase_live_levels.py` `tests/e2e/test_showcase_journey.py` `docs/guides/showcase-site.md` | `showcase` is off | removes each showcase file matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- <path>` |
 | `scripts/jobs/keep_edited_retired.py --prune wiki/llms.txt` `wiki/llms-full.txt` | `showcase` is off | keeps and names each file: the template never held them, a project builds them | 0, 2, 14 | `git rm <path>` for each file it names |
 | `scripts/jobs/keep_edited_retired.py --prune tests/integration/test_copier_generation.py` `tests/integration/test_copier_generator_contract.py` `tests/integration/test_copier_update.py` | every update | removes each of the template's tests that a project generated before they were excluded still has, unless the project changed it, and names a file it keeps | 0, 2, 14 | `git rm <path>` for a file it names |
 | `scripts/jobs/keep_edited_retired.py --prune playbooks` | every update | the template no longer ships `playbooks/`: keeps and names each playbook copy and lock a project synced there, and keeps the directory's labels beside them; a project with no copy has nothing left | 0, 2, 14 | `git rm -r playbooks`, or add `playbooks` to config/project.json `structure.extra_toplevel` to keep the directory |
+| `scripts/jobs/keep_edited_retired.py --unshipped --prune tests/unit/scripts` `tests/integration/test_check_twins_gate.py` | every update; it acts once, on the update from a version that still shipped them | removes each test of keel's own scripts that matches the template render in bytes and HEAD git mode, keeps and names one you changed, and leaves your own tests there alone, unnamed; a test you copy back later is never removed | 0, 2, 14 | `git checkout -- <path>` for a removed file; for one it names, "Tests of keel's own scripts" |
 | `scripts/jobs/declare_no_app.py` | every update | when the update introduces `layers.app` for a composition root the project removed, sets it to `null` and declares the smoke marker and run target that need it | 0, 1, 2, 14 | on 1, make the edits its message names by hand; on 2 over a conflicted file, resolve each file it names, then run the command it prints, which finishes the update; on 2 otherwise, git could not read the pre-update manifest; on 14, repair config/project.json and rerun |
 | `scripts/jobs/keep_edited_retired.py --carry AGENT.md:AGENTS.md --list-carried` | every update | writes nothing; names on stderr each file the first row carried to its new name, and whether that file holds a conflict, so the names stand beside the conflicts the next rows list | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (a `schema:` value check_A does not know, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |

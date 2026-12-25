@@ -129,6 +129,60 @@
       "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_audit_project.py": {
         "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
       },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_check_structure_root.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_audit_dependencies.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_build_llms_txt.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_export_showcase_static.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_exit_code_table.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_check_x.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_check_structure_leak.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_check_w.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_gate_evidence.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_check_structure_readers.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_check_y.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_check_z.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_config_loader.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_bounded_match.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1integration~1test_check_twins_gate.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_run_date.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_atomic_write.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_traceability.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
       "/pattern_allowlist/allowed/tests~1integration~1test_copier_test_recipe.py": {
         "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
       },
@@ -148,24 +202,6 @@
         "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
       },
       "/pattern_allowlist/allowed/tests~1unit~1backend~1test_showcase.py": {
-        "reason": "The showcase file and its regular-expression allowance ship only when showcase is selected.",
-        "matches_when": [
-          {
-            "answer": "showcase",
-            "is": true
-          }
-        ]
-      },
-      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_build_llms_txt.py": {
-        "reason": "The showcase file and its regular-expression allowance ship only when showcase is selected.",
-        "matches_when": [
-          {
-            "answer": "showcase",
-            "is": true
-          }
-        ]
-      },
-      "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_export_showcase_static.py": {
         "reason": "The showcase file and its regular-expression allowance ship only when showcase is selected.",
         "matches_when": [
           {
@@ -480,7 +516,8 @@
       "K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md",
       "K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md",
       "K-0031-a-packaged-copy-of-the-child-environment-helper.md",
-      "K-0032-playbooks-come-from-agent-kit-not-the-vault.md"
+      "K-0032-playbooks-come-from-agent-kit-not-the-vault.md",
+      "K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md"
     ]
   },
   "refactor": {
@@ -1015,6 +1052,7 @@
       "tests/integration/test_copier_project_checks.py",
       "tests/integration/test_copier_retired_playbooks.py",
       "tests/integration/test_copier_toolchain_answer.py",
+      "tests/integration/test_copier_unshipped_tests.py",
       "tests/integration/test_copier_update.py",
       "tests/integration/test_reference_fragments.py",
       "tests/unit/scripts/test_audit_project.py"
@@ -1339,8 +1377,8 @@
       "tests/unit/scripts/test_atomic_write.py": {"reason": "matches private atomic temporary filename components, a project-specific naming grammar", "sites": 1},
       "scripts/traceability.py": {"reason": "matches requirement prefixes, heading closers and setext underlines in a source-preserving requirement reader", "sites": 4},
       "tests/live_server.py": {"reason": "matches module:attribute application names before dynamic import, a token grammar beyond argument parsing", "sites": 1},
-      "tests/integration/test_aad_conformance.py": {"reason": "matches served agent slug spelling, a lexical constraint beyond JSON decoding", "sites": 1},
-      "tests/unit/scripts/test_traceability.py": {"reason": "matches setext underline lines in heading fixtures to exclude them from paragraph assertions without rendering Markdown", "sites": 1}
+      "tests/unit/scripts/test_traceability.py": {"reason": "matches setext underline lines in heading fixtures to exclude them from paragraph assertions without rendering Markdown", "sites": 1},
+      "tests/integration/test_aad_conformance.py": {"reason": "matches served agent slug spelling, a lexical constraint beyond JSON decoding", "sites": 1}
     }
   },
   "defence_record": {

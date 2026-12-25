@@ -965,6 +965,14 @@ _INVENTORY = {
         "not-source",
         "walks a generated project",
     ),
+    "tests/integration/test_copier_unshipped_tests.py": (
+        (
+            ("_left", "project.glob(_DIR + '/*.py')"),
+            ("_project", "(project / _DIR).glob('test_*.py')"),
+        ),
+        "not-source",
+        "lists one directory of a generated project",
+    ),
     "tests/integration/test_copier_update.py": (
         (
             ("_conflicted_files", "project.rglob('*')"),

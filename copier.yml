@@ -131,6 +131,14 @@ _exclude:
   # shipped, so no `_migrations` removal.
   - "tests/integration/test_changelog_fragments.py"
   - "tests/integration/test_reference_fragments.py"
+  # The tests of keel's own scripts. A project runs the scripts and does not
+  # prove them again: keel's suite did, at the `_commit` the project records, and
+  # a script header or a practice that names one says `template-test:` (check_T,
+  # check_V). The place stays the project's, for tests of its own scripts. The
+  # twins gate runs the test each check names, so it stays with them. Mirrored in
+  # `_migrations`. Decision: docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md.
+  - "tests/unit/scripts"
+  - "tests/integration/test_check_twins_gate.py"
   # The downstream audit is keel-only: it imports THIS checkout's check_structure
   # API (run_checks, CHECKS, JSON_CONFIGS), so a copy shipped into a project would
   # pair an older doer with a newer template's gates. A generated project keeps the
@@ -138,7 +146,6 @@ _exclude:
   # Decision: docs/internals/campaigns/cmp-1.md, CMP-1.S5. Never shipped, so no
   # `_migrations` removal. Its integration test is pruned by the glob above.
   - "scripts/audit_project.py"
-  - "tests/unit/scripts/test_audit_project.py"
   # The release canary is keel-only for the same reason: it renders THIS checkout
   # and its answer sets name copier.yml questions, which a generated project does
   # not have. Its snapshot module serves only the canary and the audit, and its
@@ -146,8 +153,6 @@ _exclude:
   # shipped, so no `_migrations` removal.
   - "scripts/canary.py"
   - "scripts/template_snapshot.py"
-  - "tests/unit/scripts/test_canary.py"
-  - "tests/unit/scripts/test_template_snapshot.py"
   - "tests/integration/test_canary_wiring.py"
   - ".github/workflows/canary.yml"
   # The run of the runtime tests with LangGraph installed is keel's own
@@ -220,8 +225,6 @@ _exclude:
   - "{% if not showcase %}tests/integration/test_showcase_repo.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_api.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_live_levels.py{% endif %}"
-  - "{% if not showcase %}tests/unit/scripts/test_export_showcase_static.py{% endif %}"
-  - "{% if not showcase %}tests/unit/scripts/test_build_llms_txt.py{% endif %}"
   # The e2e journey walks the /api/* surface the prune above deletes, so shipping
   # it to a project that declined the showcase is two hard failures on that
   # project's first CI run. It was missed here because the decline test asserted
@@ -600,7 +603,7 @@ _migrations:
   # Mirrors the showcase prunes.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/backend/showcase", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
-  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_content_scan.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/unit/scripts/test_export_showcase_static.py", "--prune", "tests/unit/scripts/test_build_llms_txt.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_content_scan.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
   # The generated views the showcase renders. The template holds none of them (a
   # project builds them with `make site-data`), so the job keeps each and names it
@@ -627,6 +630,12 @@ _migrations:
   # synced a copy still has it and its lock, which no template held. The job keeps
   # and names each, and puts the directory's labels back beside them.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "playbooks", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' }}"
+  # The tests of keel's own scripts stopped shipping. `--unshipped` runs this once
+  # per project, on the update that crosses that version: a test the project left
+  # as keel wrote it goes, an edited one stays and is named, the project's own
+  # tests stay unnamed, and a test it copies back later is never judged.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--unshipped", "--prune", "tests/unit/scripts", "--prune", "tests/integration/test_check_twins_gate.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
   # Not answer-driven: `layers.app` arrived in config/project.json with a value
   # (src/app) that a project which deleted src/app, as the template's README then

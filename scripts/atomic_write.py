@@ -5,7 +5,7 @@ layer: n/a
 summary: Publishes UTF-8 text or bytes through exclusive sibling temporary files, keeping an existing target's mode or applying the creation umask to 0666 for a new target unless a caller supplies a mode. A known mode starts private at 0600 and is applied through the descriptor after flushing all bytes. Fsyncs before os.replace; a publication OSError raises TemporaryLeft naming a leftover with that error as cause when cleanup fails too. Other exceptions propagate unchanged. lock_folder holds a folder's exclusive lock for a writer, or says that the file system has none, as NFS does for a folder. write_if_changed leaves identical readable contents untouched; a comparison denied by permissions still publishes with the existing mode. Stdlib-only and Python 3.6-safe for Copier jobs.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/unit/scripts/test_atomic_write.py
+rerun_proof: template-test:tests/unit/scripts/test_atomic_write.py
 """
 
 import errno
