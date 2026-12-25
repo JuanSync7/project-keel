@@ -60,11 +60,6 @@ def _run_symlinked_entry(serve, tmp_path, monkeypatch, capsys, reload):
     linked_api = entry_root / "api" / "rest_fastapi"
     linked_api.symlink_to(real_api, target_is_directory=True)
     monkeypatch.setattr(sys, "path", sys.path.copy())
-    # Import the scratch copy, then restore any worker's cached schemas module.
-    name = "_keel_rest_schemas"
-    monkeypatch.setitem(sys.modules, name, sys.modules.get(name))
-    monkeypatch.delitem(sys.modules, name)
-
     # Import the actual app through the link: its reader rejects the real root.
     with pytest.raises(IdentityUnreadable, match="must be an object"):
         runpy.run_path(str(linked_api / "app.py"))

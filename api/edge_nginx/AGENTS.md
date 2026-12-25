@@ -22,3 +22,6 @@ These rules are **local and authoritative** for this directory. They inherit fro
 - Edge config only — TLS, redirects, proxy. No application logic.
 - Never commit real certificates or private keys; reference paths only.
 - Keep the upstream host/port in sync with how the app transport is run.
+  `tests/unit/api/test_edge_nginx.py` fails a forwarded port that differs from
+  `config/project.json` `transports.rest.port` (`grpc_pass`: `transports.grpc.port`);
+  the host is checked by review alone.

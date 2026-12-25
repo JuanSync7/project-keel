@@ -1,0 +1,3 @@
+- A failed load of the REST app leaves its private modules in `sys.modules` as it
+  found them, and a test fails an nginx edge that forwards to a port other than
+  the one `config/project.json` configures.

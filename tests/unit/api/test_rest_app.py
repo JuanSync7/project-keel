@@ -1,13 +1,14 @@
 """
-title: Unit — the REST app's cross-origin rule
+title: Unit — the REST app: cross-origin rule and failed loads
 kind: tests
 layer: backend
-summary: api/rest_fastapi/app.py answers a browser on another origin only when config/project.json `transports.rest.cors_origins` lists that origin, GET only; with an empty or absent list no answer names an origin, so a page elsewhere cannot read the API. The app is copied beside a scratch config and driven in process, so the project's own list decides nothing here. In the template, the shipped list admits the Astro dev server, whose `PUBLIC_API_BASE` flow calls the API across origins, and admits no other host.
+summary: api/rest_fastapi/app.py answers a browser on another origin only when config/project.json `transports.rest.cors_origins` lists that origin, GET only; with an empty or absent list no answer names an origin, so a page elsewhere cannot read the API. The app is copied beside a scratch config and driven in process, so the project's own list decides nothing here. In the template, the shipped list admits the Astro dev server, whose `PUBLIC_API_BASE` flow calls the API across origins, and admits no other host. A load that fails after the app registered its private schemas and showcase modules in sys.modules leaves each name as it found it.
 """
 
 import json
 import runpy
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,8 @@ _COPIED = [
 ]
 _DEV = "http://localhost:4321"
 _ALLOW = "access-control-allow-origin"
+_REST = _ROOT / "api" / "rest_fastapi"
+_PRIVATE = ("_keel_rest_schemas", "_keel_rest_showcase")
 
 
 @pytest.fixture
@@ -116,3 +119,57 @@ def test_the_shipped_list_admits_the_docs_dev_server_and_no_other_host():
     if not (_ROOT / "copier.yml").is_file():
         pytest.skip("a generated project: the list is the project's own")
     assert config_loader.cors_origins(str(_ROOT)) == (_DEV, "http://127.0.0.1:4321")
+
+
+def _broken_copy(root, manifest, showcase):
+    """A checkout under *root* whose app.py loads its schemas and then raises."""
+    rest = root / "api" / "rest_fastapi"
+    rest.mkdir(parents=True)
+    for name in ("app.py", "schemas.py"):
+        (rest / name).write_bytes((_REST / name).read_bytes())
+    if showcase is not None:
+        (rest / "showcase_api.py").write_text(showcase, encoding="utf-8")
+    copy_with_imports(root, _ROOT, ["scripts/import_paths.py"])
+    (root / "config").mkdir()
+    (root / "config/project.json").write_text(manifest, encoding="utf-8")
+    return rest / "app.py"
+
+
+@pytest.mark.parametrize(
+    ("manifest", "showcase", "message"),
+    [
+        pytest.param("[]", None, "must be an object", id="identity"),
+        pytest.param(
+            '{"name": "broken"}',
+            "raise RuntimeError('showcase fault')\n",
+            "showcase fault",
+            id="showcase",
+        ),
+        pytest.param(
+            '{"name": "broken"}',
+            "def build_showcase_router(root):\n    raise RuntimeError('router fault')\n",
+            "router fault",
+            id="router",
+        ),
+    ],
+)
+@pytest.mark.parametrize("state", ["absent", "cached", "negative"])
+def test_a_failed_load_leaves_the_private_modules_as_it_found_them(
+    tmp_path, monkeypatch, manifest, showcase, message, state
+):
+    app = _broken_copy(tmp_path, manifest, showcase)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    for name in _PRIVATE:
+        # setitem first, so the worker's own entry comes back after the test.
+        # A None entry is Python's record of an import that must fail.
+        module = types.ModuleType(name) if state == "cached" else None
+        monkeypatch.setitem(sys.modules, name, module)
+        if state == "absent":
+            del sys.modules[name]
+    before = {name: sys.modules[name] for name in _PRIVATE if name in sys.modules}
+
+    with pytest.raises(Exception, match=message):
+        runpy.run_path(str(app))
+
+    after = {name: sys.modules[name] for name in _PRIVATE if name in sys.modules}
+    assert after == before
