@@ -45,7 +45,7 @@ pytestmark = [
 # What a minimal project holds, rounded up. Lower a number when a change takes
 # files away; never raise one to make room.
 _MAX_FILES = 500
-_MAX_LINES = 151000
+_MAX_LINES = 141000
 _ANSWERS = ("frontend_stack=none", "showcase=false", "shell=false")
 _FLAGS = ("--trust", "--defaults", "--vcs-ref", "HEAD", "--quiet")
 _TASK = "scripts/jobs/record_shipped_targets.py"

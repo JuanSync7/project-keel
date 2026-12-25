@@ -24,7 +24,7 @@ the project's own code, which a test tier runs. A target whose effect a config f
 decides is in ALWAYS and is never compared.
 """
 
-# 3.6-safe and stdlib-only on purpose, like restamp_docs.py: copier runs this
+# Stdlib-only on purpose, like restamp_docs.py: copier runs this
 # under its own interpreter in a project that may have no virtualenv yet.
 import argparse
 import ast
@@ -141,7 +141,7 @@ def statements(text):
 
 def _words(text):
     kept = "".join(c if c.isalnum() or c in "_./-" else " " for c in text)
-    return [w[2:] if w.startswith("./") else w for w in kept.split()]
+    return [w.removeprefix("./") for w in kept.split()]
 
 
 def _places(root, own, stem, suffixes):
