@@ -11,6 +11,7 @@ Outside a repository every function raises NoGitError. Its subclass NoRepository
 tells a missing repository from a missing git program.
 """
 
+import ast
 import os
 import subprocess
 import sys
@@ -153,12 +154,12 @@ def _repository_contract_rows(root):
     _repository_contract_rows(_ROOT),
 )
 def test_git_tree_documents_one_complete_repository_failure_contract(path, prefix):
-    descriptions = [
-        line
-        for line in (_ROOT / path).read_text(encoding="utf-8").splitlines()
-        if line.startswith(prefix)
-    ]
+    text = (_ROOT / path).read_text(encoding="utf-8")
+    descriptions = [line for line in text.splitlines() if line.startswith(prefix)]
     assert len(descriptions) == 1, (path, descriptions)
+    if path.endswith(".py"):
+        # A summary is at most 300 characters, so the contract is in the whole header.
+        descriptions = [" ".join((ast.get_docstring(ast.parse(text)) or "").split())]
     for name in (
         "NoGitError",
         "NoRepositoryError",

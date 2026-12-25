@@ -10,6 +10,20 @@ answer. A caller that reads NoGitError as "nothing is tracked here" must let
 GitFailedError stop it, because an unreadable repository is unknown, not absent. git
 exits 128 for both, so the difference is read from the disk, never from stderr.
 
+NoRepositoryError is the NoGitError for a directory that is in no repository.
+repository_kind answers WORK_TREE, BARE or NO_REPOSITORY; a caller that needs a work
+tree refuses a bare one with BareRepositoryError, a GitFailedError.
+
+tree_snapshot records HEAD's commit and branch, the index entries, status, content and
+mode of every path `git status` lists, and the working mode of every tracked path. A
+clean gitlink holds its nested repository's digest instead. snapshot_digest reduces the
+snapshot to one `sha256:` value.
+
+confined_path follows links and refuses a target outside the project. confined_entry
+keeps the last component as spelled, for a delete, a replace or a write; with
+refuse_link it refuses a link there. Both judge at call time, so a link swapped before
+the write is not caught.
+
 git runs with the allowlisted environment and without the developer's global
 excludes file for listing calls; `read_only_argv` keeps that file and switches off
 every filter command the repository's config names.
