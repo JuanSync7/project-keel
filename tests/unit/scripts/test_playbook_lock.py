@@ -84,6 +84,20 @@ def test_read_lock_is_the_reader_recorded_paths_is_built_on(root):
     ) == playbook_lock.recorded_paths(str(root))
 
 
+@pytest.mark.parametrize("field", ["digest", "file"])
+@pytest.mark.parametrize("hash_value", ["A" * 64, "aA" * 32])
+def test_read_lock_refuses_non_lowercase_hex(root, field, hash_value):
+    value = lock_of(alpha=["playbooks/alpha/a.md"])
+    row = value["playbooks"]["alpha"]
+    if field == "digest":
+        row["digest"] = hash_value
+    else:
+        row["files"]["playbooks/alpha/a.md"] = hash_value
+    write_lock(root, value)
+    with pytest.raises(playbook_lock.LockUnreadable):
+        playbook_lock.recorded_paths(str(root))
+
+
 @pytest.mark.parametrize("copies_dir, lock", [("../x", "l.json"), ("p", "a//l.json")])
 def test_read_lock_refuses_a_path_that_is_not_plain_before_any_call(
     root, copies_dir, lock

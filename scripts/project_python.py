@@ -30,12 +30,12 @@ _BUILD = (
 
 def _git(*args: str) -> str:
     """Read repository metadata from Git in the session's current directory."""
-    return subprocess.check_output(
+    raw = subprocess.check_output(
         ["git"] + list(args),
         env=build_child_env(),
         stderr=subprocess.PIPE,
-        universal_newlines=True,
-    ).strip()
+    )
+    return os.fsdecode(raw[:-1] if raw.endswith(b"\n") else raw)
 
 
 def _repository_present(exc: Exception) -> bool:
@@ -48,7 +48,7 @@ def _repository_present(exc: Exception) -> bool:
 
 def _first_line(exc: Exception) -> str:
     """The first line git wrote to stderr, else the exception's own text."""
-    text = getattr(exc, "stderr", None) or str(exc)
+    text = os.fsdecode(getattr(exc, "stderr", None) or str(exc))
     return (
         config_loader.shown(text.strip().splitlines()[0], bare=True)
         if text.strip()

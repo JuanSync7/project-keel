@@ -3,7 +3,7 @@
 title: standard_checks — vault code standards that run on any repository
 kind: script
 layer: n/a
-summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a list or tuple literal of string literals, a name listed twice, and a listed name the module does not bind. It gives each listed name one of three verdicts and no more. Bound: a plain statement directly in the module body binds it (an import, def, class, or assignment with a value; an if or try or loop or with block does not count, `if TYPE_CHECKING:` included) and nothing can unbind it. Unbound: no statement anywhere in the module binds it and nothing adds names. Cannot be judged, a finding that says to bind the name by a plain top-level statement or remove it from `__all__`: the name is bound only inside a compound statement, by a walrus or by a function that says `global`, or it is the target of a del or of `except ... as`, or the module holds a source that can add a name the tree cannot show (a star import, a module `__getattr__`) and no plain statement binds it. Two kinds of hidden operation are told apart by what they can do. One that can only add a name (a star import, a module `__getattr__`) leaves a plainly bound name bound. One that can edit the namespace arbitrarily (any reference to exec, eval, globals, vars or locals at any depth, in a def or class body too since a called function runs at import, and a store, delete or method call on sys.modules or a module taken from it, a setattr or a delattr on the module) can remove a name, so with one anywhere in the module every listed name cannot be judged, plainly bound or not, with the line of the operation and the fix "remove the dynamic namespace edit, or keep this package's __init__.py free of it". `__all__` itself is judged only when the name occurs exactly once in the module at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function, a lambda or comprehension, a parameter or local of that name, a global or nonlocal line, an import or def of it) cannot be judged and is reported at its line, so a local named `__all__` is also unjudgeable and is not told from the module's; a submodule file or folder beside the `__init__.py` counts as bound. check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
+summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a list or tuple literal of string literals, a name listed twice, and a listed name the module does not bind. It gives each listed name one of three verdicts and no more. Bound: a plain statement directly in the module body binds it (an import, def, class, or assignment with a value; an if or try or loop or with block does not count, `if TYPE_CHECKING:` included) and nothing can unbind it. Unbound: no statement anywhere in the module binds it and nothing adds names. Cannot be judged, a finding that says to bind the name by a plain top-level statement or remove it from `__all__`: the name is bound only inside a compound statement, by a walrus or by a function that says `global`, or it is the target of a del or of `except ... as`, or the module holds a source that can add a name the tree cannot show (a star import, a module `__getattr__`) and no plain statement binds it. Two kinds of hidden operation are told apart by what they can do. One that can only add a name (a star import, a module `__getattr__`) leaves a plainly bound name bound. One that can edit the namespace arbitrarily (any reference to exec, eval, globals, vars or locals at any depth, in a def or class body too since a called function runs at import, and a store, delete or method call on sys.modules or a module taken from it, a setattr or a delattr on the module, or one that names a listed export on an object the syntax does not identify) can remove a name, so with one anywhere in the module every listed name cannot be judged, plainly bound or not, with the line of the operation and the fix "remove the dynamic namespace edit, or keep this package's __init__.py free of it". A namespace expression (this module object from sys.modules[__name__], its namespace dict, globals(), vars(module), or a tracked alias) is allowed only as the whole value of an assignment, annotated assignment or walrus to plain names outside a class or as a receiver, size operand, membership container or iterable that the existing edit checks judge; every other occurrence escapes and cannot be judged. `__all__` itself is judged only when the name occurs exactly once in the module at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function, a lambda or comprehension, a parameter or local of that name, a global or nonlocal line, an import or def of it) cannot be judged and is reported at its line, so a local named `__all__` is also unjudgeable and is not told from the module's; a submodule file or folder beside the `__init__.py` counts as bound. check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
 effect: read-only
 """
 
@@ -72,8 +72,22 @@ _EDITORS = frozenset(("exec", "eval", "globals", "vars", "locals"))
 _NAMESPACE_EDITS = frozenset(
     ("update", "setdefault", "pop", "popitem", "clear", "__setitem__", "__delitem__")
 )
+# the module attributes with two leading underscores whose value is not a way to edit
+_READ_DUNDERS = frozenset(
+    ("__dict__", "__name__", "__doc__", "__file__", "__path__", "__spec__")
+    + ("__package__", "__version__", "__all__")
+)
+# calls that read their first argument; setattr and delattr are judged as edits
+_READ_CALLS = frozenset(
+    ("len", "vars", "setattr", "delattr", "hasattr", "dir")
+    + ("list", "tuple", "set", "sorted", "dict")
+)
+_SYS_ESCAPES = frozenset(("__dict__", "__getattribute__"))
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _NAMED_EXPR = getattr(ast, "NamedExpr", ())
+_ALIAS_ASSIGNMENTS = (ast.Assign, ast.AnnAssign) + (
+    (_NAMED_EXPR,) if _NAMED_EXPR else ()
+)
 
 
 def _outer_parts(node):
@@ -188,45 +202,347 @@ def _global_changes(tree):
     return found
 
 
-def _is_namespace(node):
+def _is_namespace(node, bindings):
     """True for sys.modules, a module taken from it and that module's __dict__:
     the objects, besides globals(), through which a module's names are edited."""
+    if isinstance(node, _NAMED_EXPR):
+        return _is_namespace(node.value, bindings)
     if isinstance(node, ast.Subscript):
         node = node.value
+    if isinstance(node, ast.Name):
+        return bindings.get(node.id) in ("modules", "namespace")
     if not isinstance(node, ast.Attribute):
         return False
-    return node.attr == "modules" or (
-        node.attr == "__dict__" and _is_namespace(node.value)
+    if node.attr == "__dict__":
+        return _is_namespace(node.value, bindings)
+    if node.attr != "modules":
+        return False
+    owner = node.value
+    if isinstance(owner, ast.Name):
+        return bindings.get(owner.id) == "sys"
+    return isinstance(owner, ast.Call) or (
+        isinstance(owner, ast.Attribute) and owner.attr == "sys"
     )
 
 
-def _edit_reason(node):
+def _is_own_name(node):
+    """Whether an expression is the module's own __name__."""
+    return isinstance(node, ast.Name) and node.id == "__name__"
+
+
+def _namespace_value(node, bindings):
+    """Whether an expression yields a module namespace rather than sys itself
+    or the sys.modules registry."""
+    if isinstance(node, ast.Name):
+        return isinstance(node.ctx, ast.Load) and bindings.get(node.id) == "namespace"
+    if isinstance(node, _NAMED_EXPR):
+        return _namespace_value(node.value, bindings)
+    if isinstance(node, ast.Subscript):
+        key = node.slice
+        if key.__class__.__name__ == "Index":
+            key = getattr(key, "value", key)
+        return (
+            _is_namespace(node.value, bindings)
+            and not _namespace_value(node.value, bindings)
+            and _is_own_name(key)
+        )
+    if isinstance(node, ast.Attribute) and node.attr == "__dict__":
+        return _namespace_value(node.value, bindings)
+    if isinstance(node, ast.Call) and node.args and _is_own_name(node.args[0]):
+        called = getattr(node.func, "attr", getattr(node.func, "id", None))
+        if called == "import_module":
+            return True
+        if (
+            called == "get"
+            and isinstance(node.func, ast.Attribute)
+            and _registry_value(node.func.value, bindings)
+        ):
+            return True
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        return node.func.id == "globals" or (
+            node.func.id == "vars"
+            and len(node.args) == 1
+            and _namespace_value(node.args[0], bindings)
+        )
+    return False
+
+
+def _sys_value(node, bindings):
+    """Whether an expression is the sys module by a name bound to it."""
+    if isinstance(node, _NAMED_EXPR):
+        return _sys_value(node.value, bindings)
+    return (
+        isinstance(node, ast.Name)
+        and isinstance(node.ctx, ast.Load)
+        and bindings.get(node.id) == "sys"
+    )
+
+
+def _registry_value(node, bindings):
+    """Whether an expression is sys.modules itself, not an entry of it."""
+    if isinstance(node, _NAMED_EXPR):
+        return _registry_value(node.value, bindings)
+    if isinstance(node, ast.Name):
+        return isinstance(node.ctx, ast.Load) and bindings.get(node.id) == "modules"
+    return (
+        isinstance(node, ast.Attribute)
+        and node.attr == "modules"
+        and _is_namespace(node, bindings)
+    )
+
+
+def _reads_attribute(name):
+    """Whether taking attribute *name* of a namespace can only read it: a bound
+    edit method can be kept and called later, so taking one is not a read."""
+    if name is None or name in _NAMESPACE_EDITS:
+        return False
+    dunder = name.startswith("__") and name.endswith("__")
+    return not dunder or name in _READ_DUNDERS
+
+
+def _namespace_read(node, parent):
+    """The explicit receiver, size, membership, identity and iteration positions
+    that read a namespace, or sys.modules, without handing it to unknown code."""
+    if isinstance(parent, ast.Attribute):
+        return _reads_attribute(parent.attr)
+    if isinstance(parent, ast.Subscript):
+        return parent.value is node
+    if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
+        return parent.iter is node
+    if isinstance(parent, ast.Compare):
+        # The left side of a membership test is handed to the container's own
+        # __contains__, which is unknown code; the right side is only read.
+        operands = [parent.left] + parent.comparators
+        return all(
+            isinstance(op, (ast.Is, ast.IsNot))
+            or (isinstance(op, (ast.In, ast.NotIn)) and operands[at] is not node)
+            for at, op in enumerate(parent.ops)
+        )
+    if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name):
+        if not parent.args or parent.args[0] is not node:
+            return False
+        if parent.func.id == "getattr" and len(parent.args) > 1:
+            name = _literal_text(parent.args[1])
+            return name != "__dict__" and _reads_attribute(name)
+        return parent.func.id in _READ_CALLS
+    return isinstance(node, _NAMED_EXPR) and isinstance(parent, ast.Expr)
+
+
+def _sys_read(node, parent):
+    """The positions that use sys without giving it a name nothing follows."""
+    if isinstance(parent, ast.Attribute):
+        return parent.attr not in _SYS_ESCAPES
+    if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name):
+        if parent.func.id == "getattr" and len(parent.args) > 1:
+            name = _literal_text(parent.args[1])
+            return name is not None and name not in _SYS_ESCAPES | {"modules"}
+        return parent.func.id in ("hasattr", "dir")
+    return isinstance(node, _NAMED_EXPR) and isinstance(parent, ast.Expr)
+
+
+def _other_object(node, bindings):
+    """Whether syntax proves this object is distinct from the current module."""
+    if isinstance(node, ast.Name):
+        return bindings.get(node.id) == "other"
+    if isinstance(node, ast.Attribute) and node.attr == "__dict__":
+        return _other_object(node.value, bindings)
+    return isinstance(node, (ast.List, ast.Tuple, ast.Dict, ast.Set)) or (
+        node.__class__.__name__ in ("Constant", "Str", "Num", "NameConstant", "Bytes")
+    )
+
+
+def _literal_text(node):
+    """The text of a string literal or of a subscript holding one, else None."""
+    if node.__class__.__name__ == "Index":  # the subscript wrapper before 3.9
+        node = node.value
+    if node.__class__.__name__ == "Str":  # the string literal before 3.8
+        return node.s
+    text = getattr(node, "value", None)
+    return text if isinstance(text, str) else None
+
+
+def _may_edit_listed(target, name, bindings, listed):
+    """Whether an edit of *name* on *target* can touch a listed export: the
+    target is not known, so only a listed name counts against it."""
+    return name in listed and not _other_object(target, bindings)
+
+
+def _edit_reason(node, bindings, listed):
     """What an arbitrary namespace edit is, when the node is one that can remove
     a module name, else None. Any reference to exec, eval, globals(), vars() or
-    locals() counts, read or not, because telling a read from an edit is flow."""
+    locals() counts, read or not, because telling a read from an edit is flow.
+    An edit of an object that syntax does not identify counts only when it
+    names one of *listed*, the names __all__ holds: a delete from a local dict
+    or an attribute set on self is ordinary code."""
     if isinstance(node, ast.Name) and node.id in _EDITORS:
         return "a reference to %s" % node.id
     if isinstance(node, ast.Call):
         func = node.func
         setting = isinstance(func, ast.Name) and func.id in ("setattr", "delattr")
-        if setting and node.args and _is_namespace(node.args[0]):
-            return "a %s on the module" % func.id
+        if setting and node.args:
+            name = _literal_text(node.args[1]) if len(node.args) > 1 else None
+            if _is_namespace(node.args[0], bindings):
+                return "a %s on the module" % func.id
+            if _may_edit_listed(node.args[0], name, bindings, listed):
+                return "a %s of %r on an object that may be the module" % (
+                    func.id,
+                    name,
+                )
         edits = isinstance(func, ast.Attribute) and func.attr in _NAMESPACE_EDITS
-        if edits and _is_namespace(func.value):
+        if edits and _is_namespace(func.value, bindings):
             return "an edit of sys.modules"
     stores = isinstance(node, (ast.Subscript, ast.Attribute)) and isinstance(
         node.ctx, (ast.Store, ast.Del)
     )
-    if stores and _is_namespace(node.value):
+    if stores and _is_namespace(node.value, bindings):
         return "a store into or a delete from sys.modules"
+    if stores and isinstance(node.ctx, ast.Del):
+        owner, name = node.value, getattr(node, "attr", None)
+        if isinstance(node, ast.Subscript):
+            if not (isinstance(owner, ast.Attribute) and owner.attr == "__dict__"):
+                return None
+            name = _literal_text(node.slice)
+        if _may_edit_listed(owner, name, bindings, listed):
+            return "a delete of %r from an object that may be the module" % name
     return None
 
 
-def _first_edit(tree):
+def _first_edit(tree, listed):
     """(line, reason) of the first arbitrary namespace edit anywhere in the
     module, in a def or a class body too since a called function runs at
     import, or None."""
-    found = [(n.lineno, r) for n in ast.walk(tree) for r in [_edit_reason(n)] if r]
+    found = []
+    alias_values = set()
+    shared = {
+        name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Global, ast.Nonlocal))
+        for name in node.names
+    }
+
+    def visit_scope(scope, inherited):
+        nodes = [node for statement in scope.body for node in _module_nodes(statement)]
+        bindings = dict(inherited)
+        for name in _scope_binds(nodes):
+            bindings.pop(name, None)
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for arg in ast.walk(scope.args):
+                if isinstance(arg, ast.arg):
+                    bindings.pop(arg.arg, None)
+        counts = {}
+        for node in nodes:
+            for name in _declared(node):
+                counts[name] = counts.get(name, 0) + 1
+            if isinstance(node, ast.Name) and isinstance(
+                node.ctx, (ast.Store, ast.Del)
+            ):
+                counts[node.id] = counts.get(node.id, 0) + 1
+        for node in nodes:
+            if (
+                isinstance(node, ast.ClassDef)
+                and not node.bases
+                and not node.keywords
+                and not node.decorator_list
+                and counts[node.name] == 1
+                and node.name not in shared
+            ):
+                bindings[node.name] = "other"
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name == "sys":
+                        bindings[alias.asname or alias.name] = "sys"
+            elif (
+                isinstance(node, ast.ImportFrom)
+                and node.level == 0
+                and node.module == "sys"
+            ):
+                for alias in node.names:
+                    if alias.name == "modules":
+                        bindings[alias.asname or alias.name] = "modules"
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name == "sys":
+                        bindings[alias.asname or alias.name] = "sys"
+            elif isinstance(node, _ALIAS_ASSIGNMENTS) and node.value is not None:
+                kind = isinstance(node.value, ast.Name) and bindings.get(node.value.id)
+                if _namespace_value(node.value, bindings):
+                    kind = "namespace"
+                elif _is_namespace(node.value, bindings):
+                    kind = "modules"
+                targets = (
+                    node.targets if isinstance(node, ast.Assign) else [node.target]
+                )
+                for target in targets:
+                    if kind in ("sys", "modules", "namespace") and isinstance(
+                        target, ast.Name
+                    ):
+                        bindings[target.id] = kind
+                if not isinstance(scope, ast.ClassDef) and all(
+                    isinstance(target, ast.Name) and target.id not in shared
+                    for target in targets
+                ):
+                    alias_values.add(node.value)
+        closure = inherited if isinstance(scope, ast.ClassDef) else None
+        for statement in scope.body:
+            visit(statement, bindings, closure)
+
+    def visit(node, bindings, closure=None, parent=None):
+        if isinstance(node, _NAMED_EXPR) and _namespace_value(node.value, bindings):
+            bindings[node.target.id] = "namespace"
+        reason = _edit_reason(node, bindings, listed)
+        if reason is None and node not in alias_values:
+            held = _namespace_value(node, bindings) or _registry_value(node, bindings)
+            if (held and not _namespace_read(node, parent)) or (
+                _sys_value(node, bindings) and not _sys_read(node, parent)
+            ):
+                reason = "sys.modules or the module used where it cannot be followed"
+        if reason:
+            line = (
+                node.iter.lineno if isinstance(node, ast.comprehension) else node.lineno
+            )
+            found.append((line, reason))
+        if isinstance(node, _DEFINITIONS):
+            for outer in _outer_parts(node):
+                visit(outer, bindings, closure, node)
+            visit_scope(node, bindings if closure is None else closure)
+            return
+        if isinstance(node, ast.Lambda):
+            for outer in _outer_parts(node):
+                visit(outer, bindings, parent=node)
+            local = dict(bindings if closure is None else closure)
+            for arg in ast.walk(node.args):
+                if isinstance(arg, ast.arg):
+                    local.pop(arg.arg, None)
+            alias_values.update(
+                part.value
+                for part in _module_nodes(node.body)
+                if isinstance(part, _NAMED_EXPR)
+            )
+            visit(node.body, local, parent=node)
+            return
+        if isinstance(node, _COMPREHENSIONS):
+            # The first iterable runs outside the implicit comprehension scope;
+            # its targets and a class namespace cannot hide that expression.
+            visit(node.generators[0].iter, bindings, closure, node.generators[0])
+            local = dict(bindings if closure is None else closure)
+            for index, generator in enumerate(node.generators):
+                if index:
+                    visit(generator.iter, local, parent=generator)
+                visit(generator.target, local, parent=generator)
+                for name in ast.walk(generator.target):
+                    if isinstance(name, ast.Name):
+                        local.pop(name.id, None)
+                for condition in generator.ifs:
+                    visit(condition, local, parent=generator)
+            for field in ("elt", "key", "value"):
+                expression = getattr(node, field, None)
+                if expression is not None:
+                    visit(expression, local, parent=node)
+            return
+        for child in ast.iter_child_nodes(node):
+            visit(child, bindings, closure, node)
+
+    visit_scope(tree, {})
     return min(found) if found else None
 
 
@@ -290,7 +606,7 @@ def _verdicts(tree, nodes, names, package_dir):
     directly in the module body binds it and nothing can unbind it, and unbound
     when nothing in the module binds it and nothing adds names; any other name
     cannot be judged, and says why."""
-    edit = _first_edit(tree)
+    edit = _first_edit(tree, {text for _line, text in names})
     if edit:
         return [_edited(line, text, edit) for line, text in names]
     plain = set()

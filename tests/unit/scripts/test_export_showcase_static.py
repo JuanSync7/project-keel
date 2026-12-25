@@ -20,6 +20,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import build_corpus as bc  # noqa: E402
+import build_llms_txt as llms  # noqa: E402
 import export_showcase_static as export  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -28,7 +29,97 @@ pytestmark = pytest.mark.unit
 _CODEWORD = "CODEWORD-ZEBRA"
 
 
-def _doc(doc_id, body, visibility=None):
+@pytest.mark.parametrize("job", [export, llms], ids=["static", "llms"])
+@pytest.mark.parametrize(
+    "visibility", ["internal", "confidential"], ids=["served", "hidden"]
+)
+@pytest.mark.parametrize(
+    "field",
+    [
+        "nodes",
+        "node_id",
+        "title",
+        "summary",
+        "text_excerpt",
+        "path",
+        "parent",
+        "tags",
+        "children",
+        "links",
+    ],
+)
+@pytest.mark.parametrize("wrong", [5, [5], None], ids=["scalar", "member", "null"])
+def test_whole_corpus_shape_refused_before_any_export_write(
+    tmp_path, capsys, job, visibility, field, wrong
+):
+    if wrong is None and field in ("path", "parent"):
+        pytest.skip("the corpus shape explicitly permits null here")
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert job.main(args) == ExitCode.OK
+    out = tmp_path / "site"
+    for path in out.rglob("*"):
+        if path.is_file():
+            path.write_bytes(b"previous export: " + path.name.encode())
+    before = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    corpus_path = tmp_path / "wiki/corpus.json"
+    corpus = json.loads(corpus_path.read_text("utf-8"))
+    if field == "nodes":
+        corpus[field] = wrong
+    else:
+        # Visibility filtering must not conceal a malformed later node.
+        corpus["nodes"][-1][field] = wrong
+        corpus["nodes"][-1]["visibility"] = visibility
+    corpus_path.write_text(json.dumps(corpus), encoding="utf-8")
+    capsys.readouterr()
+    assert job.main(args) == ExitCode.CONFIG
+    err = capsys.readouterr().err
+    assert field in err and "corpus.json" in err
+    if field != "nodes":
+        assert "node %d" % (len(corpus["nodes"]) - 1) in err
+    assert {
+        p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()
+    } == before
+
+
+@pytest.mark.parametrize("job", [export, llms], ids=["static", "llms"])
+@pytest.mark.parametrize("field", ["path", "parent"])
+def test_nullable_node_fields_still_export(tmp_path, job, field):
+    _project(tmp_path)
+    corpus_path = tmp_path / "wiki/corpus.json"
+    corpus = json.loads(corpus_path.read_text("utf-8"))
+    for node in corpus["nodes"]:
+        node[field] = None
+    corpus_path.write_text(json.dumps(corpus), encoding="utf-8")
+    assert job.main(["--root", str(tmp_path), "--out-dir", "site"]) == ExitCode.OK
+
+
+@pytest.mark.parametrize("job", [export, llms], ids=["static", "llms"])
+@pytest.mark.parametrize("target", [5, [5], None])
+def test_link_target_shape_refused_before_export_write(tmp_path, capsys, job, target):
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert job.main(args) == ExitCode.OK
+    out = tmp_path / "site"
+    for path in out.rglob("*"):
+        if path.is_file():
+            path.write_bytes(b"previous export")
+    before = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    corpus_path = tmp_path / "wiki/corpus.json"
+    corpus = json.loads(corpus_path.read_text("utf-8"))
+    corpus["nodes"][-1]["links"] = [{"to": target}]
+    corpus_path.write_text(json.dumps(corpus), encoding="utf-8")
+    capsys.readouterr()
+    assert job.main(args) == ExitCode.CONFIG
+    err = capsys.readouterr().err
+    assert "links" in err and "to" in err
+    assert "node %d" % (len(corpus["nodes"]) - 1) in err
+    assert {
+        p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()
+    } == before
+
+
+def _doc(doc_id: str, body: str, visibility: str | None = None) -> str:
     head = "---\ntitle: %s\nkind: doc\nsummary: About %s.\nid: %s\nowner: alice\n" % (
         doc_id,
         doc_id,
@@ -39,7 +130,7 @@ def _doc(doc_id, body, visibility=None):
     return head + "---\n# %s\n\n## Zebra part\n\n%s\n" % (doc_id, body)
 
 
-def _project(root, served=None):
+def _project(root: Path, served: list[str] | None = None) -> list[str]:
     """A scratch project with an internal doc and a confidential README whose
     body is the codeword, its corpus built; returns the confidential node ids."""
     config = {} if served is None else {"corpus": {"served_visibilities": served}}
@@ -63,10 +154,58 @@ def _project(root, served=None):
     return hidden
 
 
+def test_export_routes_relative_document_links_and_keeps_unserved_targets(
+    tmp_path: Path,
+) -> None:
+    from backend.showcase import load_showcase
+
+    _project(tmp_path)
+    body = "[peer](peer.md#part) [secret](secret/README.md) `[code](peer.md)`"
+    (tmp_path / "docs/open.md").write_text(_doc("open", body), encoding="utf-8")
+    (tmp_path / "docs/peer.md").write_text(_doc("peer", "target"), encoding="utf-8")
+    (tmp_path / "wiki/corpus.json").write_text(
+        json.dumps(bc.build_corpus(str(tmp_path))), encoding="utf-8"
+    )
+    args = ["--root", str(tmp_path), "--out-dir", "site", "--base-url", "/project"]
+    assert export.main(args) == ExitCode.OK
+    output = tmp_path / "site/api/wiki/nodes.json"
+    first = output.read_bytes()
+    markdown = json.loads(first)["open"]["markdown"]
+    assert "[peer](/project/wiki?id=peer#part)" in markdown
+    assert "[secret](secret/README.md)" in markdown
+    assert "`[code](peer.md)`" in markdown
+    sc = load_showcase(str(tmp_path), served_visibilities={"public", "internal"})
+    assert markdown == sc.markdown("open", base_url="/project")
+    assert "[peer](/project/wiki?id=peer#part)" in (
+        tmp_path / "site/llms-full.txt"
+    ).read_text("utf-8")
+    assert export.main(args) == ExitCode.OK
+    assert output.read_bytes() == first
+
+
 def _written(out):
     files = sorted(p for p in out.rglob("*") if p.is_file())
     assert files, "the export wrote nothing"
     return {p.relative_to(out).as_posix(): p.read_text(encoding="utf-8") for p in files}
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list chmod 000 directories")
+def test_unlistable_directory_preserves_every_export(tmp_path, capsys):
+    _project(tmp_path)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert export.main(args) == ExitCode.OK
+    out = tmp_path / "site"
+    before = {p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()}
+    blocked = tmp_path / "docs"
+    blocked.chmod(0)
+    try:
+        assert export.main(args) == ExitCode.CONFIG
+    finally:
+        blocked.chmod(0o700)
+    assert {
+        p.relative_to(out): p.read_bytes() for p in out.rglob("*") if p.is_file()
+    } == before
+    assert "docs" in capsys.readouterr().err
 
 
 def test_no_file_the_export_writes_holds_a_confidential_node(tmp_path):
@@ -79,6 +218,27 @@ def test_no_file_the_export_writes_holds_a_confidential_node(tmp_path):
     nodes = json.loads(written["api/wiki/nodes.json"])
     assert "open" in nodes
     assert not set(hidden) & set(nodes)
+
+
+def test_export_shares_one_reading_and_is_a_fixed_point(tmp_path, monkeypatch):
+    from scripts import corpus_level
+
+    _project(tmp_path)
+    walks = []
+    real = corpus_level.chain_walk
+
+    def counted(*args, **kwargs):
+        walks.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(corpus_level, "chain_walk", counted)
+    args = ["--root", str(tmp_path), "--out-dir", "site"]
+    assert export.main(args) is ExitCode.OK
+    # Loading preflights the chain once; every rendered output shares one walk.
+    assert len(walks) == 2
+    before = _written(tmp_path / "site")
+    assert export.main(args) is ExitCode.OK
+    assert _written(tmp_path / "site") == before
 
 
 def test_the_export_serves_the_configured_levels(tmp_path):
@@ -309,7 +469,7 @@ def test_a_write_that_fails_leaves_the_earlier_output_whole(
     with pytest.raises(OSError, match="No space left on device"):
         export.main(["--root", str(tmp_path), "--out-dir", "site"])
     assert earlier.read_bytes() == b"the earlier output\n"
-    assert not list((tmp_path / "site").rglob(".atomic-*"))
+    assert not list((tmp_path / "site").rglob(".*.tmp"))
 
 
 def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_written_through(

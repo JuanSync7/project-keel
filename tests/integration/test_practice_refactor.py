@@ -141,6 +141,73 @@ class _Model:
         return _chunk_edit(prompt)
 
 
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("reply", ["empty", "filtered"])
+def test_report_names_model_declines_and_continues(
+    tmp_path, monkeypatch, capsys, reply, resume
+):
+    from models import IncompleteReply
+    from scripts import refactor_practice
+
+    _files(tmp_path)
+    runner = _Runner()
+
+    class Model:
+        name = "declining"
+        calls = 0
+
+        def run(self, prompt, **opts):
+            self.calls += 1
+            if self.calls == 1:
+                if reply == "filtered":
+                    raise IncompleteReply("completion refused: content_filter")
+                return '{"edits": []}'
+            if resume and self.calls == 2:
+                raise RuntimeError("interrupted")
+            return _chunk_edit(prompt)
+
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+    model = Model()
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    if resume:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            refactor("p", root=str(tmp_path), execute=True, max_model_calls=2)
+    result = refactor(
+        "p", root=str(tmp_path), execute=True, max_model_calls=1 if resume else 2
+    )
+    assert result.declined == (("n1", "src/backend/a.py"),)
+    assert result.refactored == ("src/backend/b.py",)
+    assert result.skipped == ("n1",)
+    assert runner.calls.count("apply_refactor") == 1
+    monkeypatch.setattr(refactor_practice, "refactor", lambda *args, **kwargs: result)
+    assert refactor_practice.main(["p", "--root", str(tmp_path)]) == 0
+    output = capsys.readouterr().out
+    assert "1 declined by the model" in output
+    assert "model declined n1 (src/backend/a.py)" in output
+    assert refactor_practice.main(["p", "--root", str(tmp_path), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["declined"] == [
+        {"id": "n1", "path": "src/backend/a.py"}
+    ]
+
+
+@pytest.mark.parametrize("error", [OSError, ValueError, RecursionError])
+def test_unreadable_visibility_chain_refuses_before_baseline(
+    tmp_path, monkeypatch, error
+):
+    _files(tmp_path)
+    runner = _Runner()
+    monkeypatch.setattr(_BRAIN + "._run", runner)
+
+    def unreadable(*args):
+        raise error("visibility chain unavailable")
+
+    monkeypatch.setattr(corpus_level, "chain_walk", unreadable)
+    with pytest.raises(WalkRefused, match="live corpus chain cannot be read") as raised:
+        refactor("p", root=str(tmp_path), execute=True, max_model_calls=2)
+    assert all(part.strip() for part in raised.value.parts)
+    assert runner.calls == ["query_corpus"]
+
+
 def _files(root):
     """Write the files _NODES name under *root*, each stating no level, so the
     level they state on disk now is `internal`, as the corpus says: the walk
@@ -154,6 +221,10 @@ def _files(root):
         f = root / node["path"]
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text('"""\ntitle: %s\nsummary: s.\n"""\n' % node["node_id"])
+    (root / "wiki").mkdir(exist_ok=True)
+    (root / "wiki/corpus.json").write_text(
+        json.dumps({"nodes": _NODES, "leave_out": []})
+    )
     return str(root)
 
 
@@ -169,14 +240,10 @@ def _checkpointer(tmp_path):
 
 
 def _deep_report():
-    """Build the shallowest nesting this parser refuses without changing its limit."""
-    text = "0"
-    while True:
-        text = "[" + text + "]"
-        try:
-            json.loads(text)
-        except RecursionError:
-            return text
+    """A report beyond the shared reader's limit on every interpreter."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize(
@@ -387,7 +454,6 @@ def test_a_corpus_names_the_checkout_the_walk_reads(tmp_path, monkeypatch):
     runner, model = _Runner(), _Model()
     _patch(monkeypatch, runner, model)
     _files(tmp_path)
-    (tmp_path / "wiki").mkdir()
     (tmp_path / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
     monkeypatch.chdir(tmp_path.parent)
     refactor(
@@ -411,7 +477,6 @@ def test_the_cli_refactors_the_checkout_its_corpus_names(tmp_path, monkeypatch):
     other = tmp_path / "other"
     other.mkdir()
     _files(other)
-    (other / "wiki").mkdir()
     (other / "wiki" / "corpus.json").write_text(json.dumps({"nodes": _NODES}))
     corpus = str(other / "wiki" / "corpus.json")
     code = rp.main(["precise-container-types", "--corpus", corpus])
@@ -439,7 +504,7 @@ def test_a_corpus_that_is_not_its_roots_own_is_refused_before_any_step(
     if given == "both":
         kwargs = {"root": root, "corpus": os.path.join(root, "wiki", "corpus.json")}
     elif given == "missing":
-        kwargs = {"corpus": os.path.join(root, "wiki", "corpus.json")}
+        kwargs = {"corpus": os.path.join(root, "absent", "wiki", "corpus.json")}
     elif given == "empty-root":
         kwargs = {"root": ""}
     else:
@@ -501,7 +566,6 @@ def test_the_cli_reports_a_refused_walk_through_the_exit_helper(
     model = _Model()
     monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
     root = _files(tmp_path)
-    (tmp_path / "wiki").mkdir()
     (tmp_path / "wiki" / "corpus.json").write_text("{bad")
     code = rp.main(["precise-container-types", "--root", root])
     assert code == rp.exit_codes.ExitCode.USAGE
@@ -547,6 +611,36 @@ def test_execute_applies_each_accepted_chunk_and_the_gate_keeps_it(
     assert rep.skipped == ()
     assert runner.calls.count("apply_refactor") == 2  # one gated apply per chunk
     assert model.n == 2
+
+
+def test_incomplete_chunk_is_skipped_and_the_next_is_applied(
+    tmp_path, monkeypatch, caplog
+):
+    from models import IncompleteReply
+
+    runner, model = _Runner(), _Model()
+    original = model.run
+    calls = []
+
+    def run(prompt):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise IncompleteReply("completion refused: finish_reason=content_filter")
+        return original(prompt)
+
+    monkeypatch.setattr(model, "run", run)
+    _patch(monkeypatch, runner, model)
+    result = refactor(
+        "p",
+        execute=True,
+        max_model_calls=8,
+        root=_files(tmp_path),
+        checkpointer=_checkpointer(tmp_path),
+    )
+    assert len(calls) == 2
+    assert len(result.skipped) == len(result.refactored) == 1
+    assert runner.calls.count("apply_refactor") == 1
+    assert "finish_reason=content_filter" in caplog.text
 
 
 def test_every_tool_child_is_bounded_by_the_refactored_roots_limits(

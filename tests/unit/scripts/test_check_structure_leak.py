@@ -467,15 +467,15 @@ def test_an_unreachable_policy_doc_hides_the_id_and_the_path(pid, path):
     assert _HIDDEN in line and "SENTINEL" not in line, line
 
 
-def test_the_deferral_note_hides_the_interpreter_spec(monkeypatch):
-    """The one warning a run prints for files it could not parse names
-    layers.backend.python; a spec holding an `@` is hidden there."""
-    project = _load(_PROJECT)
-    project["layers"]["backend"]["python"] = ">=3.11," + _AT
-    monkeypatch.setattr(cs, "_read_json_config", lambda rel: project)
+def test_the_deferral_note_never_quotes_raw_metadata(tmp_path, monkeypatch):
+    """The warning names only the numeric floor derived from project metadata."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=3.11,' + _AT + '"\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
     monkeypatch.setattr(cs, "_PARSE_DEFERRED", {"x.py"})
     note = cs._parse_deferral_note()
-    assert "asks for %s --" % _HIDDEN in note and "SENTINEL" not in note, note
+    assert "asks for >=3.11 --" in note and "SENTINEL" not in note, note
 
 
 def _served_tree(monkeypatch, root, letter, block, value):

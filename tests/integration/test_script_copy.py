@@ -8,7 +8,7 @@ summary: Copied recipe text supplies literal Python and shell script paths and t
 import ast
 import copy
 import fnmatch
-import importlib
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -41,6 +41,43 @@ def _bytes(root):
         for path in sorted(root.rglob("*"))
         if path.is_file()
     }
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import pkg.nested.mod",
+        "from pkg.nested.mod import value",
+        "from pkg.nested import mod",
+    ],
+)
+@pytest.mark.parametrize("entry", ["entry.py", "pkg/entry.py"])
+def test_a_copy_runs_package_initializers_and_their_imports(tmp_path, statement, entry):
+    src, dest = tmp_path / "src", tmp_path / "dest"
+    _tree(
+        src,
+        {
+            entry: "import sys\nsys.path.insert(0, '.')\n" + statement + "\n",
+            "pkg/__init__.py": "from .dependency import value\nimport builtins\nbuiltins.root_value = value\n",
+            "pkg/dependency.py": "value = 7\n",
+            "pkg/nested/__init__.py": "import builtins\nbuiltins.package_value = builtins.root_value\n",
+            "pkg/nested/mod.py": "import builtins\nvalue = builtins.package_value\nassert value == 7\n",
+        },
+    )
+    written = script_copy.copy_with_imports(dest, src, [entry])
+    assert "pkg/__init__.py" in written
+    assert "pkg/nested/__init__.py" in written
+    assert "pkg/dependency.py" in written
+    done = subprocess.run(
+        [sys.executable, str(dest / entry)],
+        cwd=dest,
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=child_timeout(),
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
 
 
 _SIBLINGS = {
@@ -422,6 +459,21 @@ _COPY_EXEMPTIONS = {
         "_project",
         "str(_CASES / ('case_%s.py' % case))",
     ): "Fault-injection test cases are copied verbatim; the harness imports use the helper.",
+    (
+        "integration/test_transport_imports_gate.py",
+        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
+        "_ROOT / name",
+    ): "The scratch app reads the real src and scripts through links; the documented wiring under test names modules the copied files do not import.",
+    (
+        "integration/test_transport_imports_gate.py",
+        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
+        "_ROOT / 'api/rest_fastapi/schemas.py'",
+    ): "The path-loaded app reads its schemas beside itself; everything it imports comes through the src and scripts links.",
+    (
+        "integration/test_transport_imports_gate.py",
+        "test_documented_agent_wiring_in_a_path_loaded_scratch_app",
+        "_ROOT / 'api/rest_fastapi/aad'",
+    ): "The documented wiring imports the adapter package from its place beside the scratch app; the case tests that path, not a copy of it.",
     (
         "unit/api/test_rest_serve.py",
         "_run_symlinked_entry",
@@ -1460,8 +1512,8 @@ def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     assert _unrouted_copy_message(where, callee) is None, _unrouted_copy_message(
         where, callee
     )
-    module = importlib.import_module(Path(rel).stem)
-    entries = _evaluate_roster(roster, vars(module), where)
+    namespace = runpy.run_path(str(_ROOT / rel))
+    entries = _evaluate_roster(roster, namespace, where)
     script_copy.copy_with_imports(tmp_path, _ROOT, entries)
     assert all((tmp_path / entry).is_file() for entry in entries), where
     copied = sorted(_bytes(tmp_path))
@@ -1500,6 +1552,39 @@ def test_copy_discovery_is_nonempty_and_exemptions_still_name_copy_calls():
     sites, _ = _repository_scan()
     assert sites, "copy discovery found no sites: %s" % (sites,)
     _assert_exemptions(sites, _COPY_EXEMPTIONS, _ROOT)
+
+
+@pytest.mark.parametrize("cached", [False, True], ids=["uncollected", "same-stem"])
+def test_a_copy_site_loads_its_own_path_regardless_of_collection(
+    tmp_path, monkeypatch, cached
+):
+    root = tmp_path / "source"
+    stem = "conftest" if cached else "uncollected_copy_site"
+    rel = "tests/uncollected/%s.py" % stem
+    _tree(
+        root,
+        {
+            rel: "ENTRIES = ['scripts/task.py']\n",
+            "scripts/task.py": "VALUE = 1\n",
+        },
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", root)
+    if cached:
+        monkeypatch.setitem(sys.modules, stem, type(sys)(stem))
+    else:
+        monkeypatch.delitem(sys.modules, stem, raising=False)
+    site = (
+        rel,
+        1,
+        "script_copy.copy_with_imports",
+        ast.parse("ENTRIES", mode="eval").body,
+        ("uncollected/%s.py" % stem, "copy", "root"),
+    )
+    dest = tmp_path / "copy"
+    test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
+        site, dest
+    )
+    assert (dest / "scripts/task.py").read_text() == "VALUE = 1\n"
 
 
 def _sample(items):

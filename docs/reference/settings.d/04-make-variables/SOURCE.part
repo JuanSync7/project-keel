@@ -1,0 +1,1 @@
+| `SOURCE` | path | unset | a relative existing `src/<pkg>/<mod>.py` module, with identifier directory and module names | `make new-test` | Names the source module whose mirror test is created under `tests/unit/`; refuses an existing test or a link outside either tree. | the project destination: `DEST`; selecting tests to run: `make test-changed` | always |

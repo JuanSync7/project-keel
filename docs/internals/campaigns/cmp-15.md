@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-15.
 id: docs-internals-campaigns-cmp-15
 created: 2026-10-06
-updated: 2026-11-24
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -25,7 +25,7 @@ Stop at four green `make verify` slices or a cap.
 |-------|-----|--------|
 | CMP-15.S1 | The loader refuses recursion. Rendering preserves redaction and deduplicates by identity. | implemented |
 | CMP-15.S2 | Section faults exit CONFIG for practices and FAILURE for source headers. A loader-refused config/practices.json exits CONFIG, or USAGE for a conflict hunk. | implemented — delivered by 2a36e455; review LAND, its two NEXT findings are row 176 |
-| CMP-15.S3 | Floor faults exit CONFIG. ADR widths are bounded before allocation. Policy faults yield one key-naming FAILURE finding. | implemented — delivered by bc56aafc; review LAND, its two NEXT findings are row 177 |
+| CMP-15.S3 | Readable Python floors control parse deferral. ADR widths are bounded before allocation. Policy faults yield one key-naming FAILURE finding. | implemented — delivered by bc56aafc; review LAND, its two NEXT findings are row 177 |
 | CMP-15.S4 | Child-env pattern faults and launcher load faults exit CONFIG. | implemented |
 
 Unit tests below live in `tests/unit/scripts/`.
@@ -52,7 +52,7 @@ The practices case uses a test-only `KEYS` row with `file=config/practices.json`
 `is_conflict` keeps USAGE.
 
 CMP-15.S2 owns the section, reachability, check_V and provenance code below in `scripts/check_structure.py`, `test_check_t.py`, `test_check_u.py`, `test_check_v.py`, `tests/integration/test_check_structure_manifest_refusal.py` and its `summary:`, and exits and checks T, U and V in `docs/guides/deterministic-checks.md`.
-`_ASCII_NUMBER` holds `[0-9]{1,4}` for full matching by the section and floor readers.
+`_ASCII_NUMBER` holds `[0-9]{1,4}` for full matching by the section readers.
 Its comment explains that four digits bound integer conversion and `int` accepts underscores and non-ASCII digits.
 A `§` is a section number only when it matches that grammar.
 `_mechanism_reason` reports any other section text as a section fault.
@@ -80,8 +80,9 @@ Acceptance calls structural `main` for both files: named input, specified exit, 
 Repeated `run_checks` proves provenance reset.
 
 CMP-15.S3 owns the floor, ADR and work-policy code below in `scripts/check_structure.py`, `test_check_structure_parse.py`, `test_check_y.py`, `test_check_z.py`, the `layers.backend.python`, `adr.number_digits` and `work_naming.backlog_id` rows in `docs/reference/settings.md`, and the floor and checks Y and Z in `docs/guides/deterministic-checks.md`.
-`_declared_python_floor` converts major and minor only when each fully matches `_ASCII_NUMBER`.
-A part passing `str.isdigit` but failing that grammar is a CONFIG floor fault.
+`_declared_python_floor` delegates to `optional_import.required_min`, which reads `pyproject.toml` `project.requires-python`.
+The shared reader returns the highest leading ASCII major/minor lower bound, or None when none is readable.
+An unreadable floor keeps a syntax failure as an error; only the interpreter guard applies a 3.10 minimum.
 check_Y reads the file-name limit of the nearest existing ancestor of each ADR directory.
 Where the platform reports none, it uses 255 bytes, a named module constant whose comment gives the reason: the common NAME_MAX.
 An unknown limit never refuses a width.
@@ -94,7 +95,7 @@ ADR and work-policy refusals, including OverflowError, RecursionError and oversi
 Config-pattern guards catch `re.error`, RecursionError and OverflowError without pattern or exception text.
 
 Superscript and overlong floor digits raise at the base's `int`.
-`>=٣.١١` gives (3, 11) on the base and a floor fault with S3.
+`>=٣.١١` gives (3, 11) on the base; the shared reader treats that non-ASCII bound as unreadable.
 Overlong-digit tests skip when the runtime has no integer-string conversion limit or has it disabled.
 An ADR test raises a `re.compile` sentinel before the base allocates for `number_digits: 2000000000`.
 With S3, `adr_policy` returns one width finding, and the sentinel never fires.
@@ -103,7 +104,7 @@ Recursive `work_naming.backlog_id` and `x{4294967296}` escape the base's guard; 
 Controls retain valid inputs, syntax-pattern FAILURE and missing-file findings.
 `number_digits: 4` stays clean with absent `template_dir` and empty `template_adrs`.
 Limit tests cover absent directories, unavailable, unknown or differing limits, prefix bytes and boundaries.
-Structural `main` acceptance asserts floor CONFIG and one FAILURE finding per policy fault without traceback or huge allocation.
+Structural acceptance keeps parse failures red without a readable floor and asserts one FAILURE finding per policy fault without traceback or huge allocation.
 
 CMP-15.S4 owns `scripts/child_env.py` `_value_patterns`, `scripts/launch.py` `load_launcher_config`, `test_child_env.py`, `test_launch.py`, `test_child_exec.py`, `tests/integration/test_launcher.py`, and the `child_env.credential_value_patterns` and `launcher.spare.max_load_per_cpu` rows in `docs/reference/settings.md`.
 `_value_patterns` catches those three exceptions and names key and label without the pattern.
@@ -134,7 +135,7 @@ CMP-15.S1 starts from main after keel-cmp10 and CMP-13's build land.
 keel-cmp10 owns loader, check_structure and review_docs, including its pre-landing fix.
 CMP-13 owns loader KEYS and test-quality edits.
 S2 starts from S1's commit after keel-cmp12's fence code lands.
-S3 starts from S2's commit and uses its provenance for floor faults.
+S3 starts from S2's commit and uses its refusal provenance for config faults.
 After CMP-11 lands, slices restate plan, reference and changelog ownership as fragments.
 Each slice rechecks EVIDENCE on its base before TDD.
 Green `make verify` and a `Slice:` trailer gate each delivering commit.

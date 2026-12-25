@@ -1,0 +1,15 @@
+- **Classify downstream audit origins by shipped content.**
+  `audit_project.py` discounts only the governed frontmatter `updated:`
+  value through the retirement guard's edit rule and checks the base's
+  rendered Copier exclusions before its blobs and rendered twins.
+  The matcher is built once from validated answers and tests each destination
+  independently, so negations can include children of excluded directories.
+  Directory matcher inputs have no added slash; a shipped directory or one
+  with a shipped descendant has unknown origin.
+  Finding comparison discounts shifted source lines, retaining occurrence
+  counts and printed locations across update and conflict resolutions.
+  Exact messages match before moved occurrences, and resolution counts use
+  the largest count in one resolution rather than their sum.
+  A zero-file audit returns `NOTHING_JUDGED` (13) with its own remedy.
+  The audit remains an operator command with no agent tool binding.
+  Its internals are documented only in the template's script roster.

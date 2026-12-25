@@ -7,12 +7,16 @@ summary: Invented vaults prove preflight refusals leave the tree unchanged, sync
 
 from __future__ import annotations
 
+import errno
+import fcntl
 import hashlib
 import json
 import os
 import shutil
 import signal
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -286,6 +290,186 @@ def test_sync_refuses_empty_pin(example):
     refused(example, "alpha", "empty", pinned_files=[])
 
 
+def test_sync_refuses_non_lowercase_hex_pin(example):
+    refused(example, "pin digest", "64-hex", pinned_digest=example.pin.upper())
+
+
+def test_sync_refuses_non_lowercase_hex_manifest_file_hash(example):
+    example.manifest["files"]["first.bin"]["sha256"] = sha(
+        example.payloads["first.bin"]
+    ).upper()
+    example.save_manifest()
+    refused(
+        example,
+        "playbook.json",
+        "files table entry",
+        "64-hex",
+        pinned_digest=example.manifest["digest"],
+    )
+
+
+@pytest.mark.parametrize("digest_value", ["A" * 64, "aA" * 32])
+def test_sync_manifest_digest_refusal_names_format_and_remedy(example, digest_value):
+    example.manifest["digest"] = digest_value
+    dump(example.folder / "playbook.json", example.manifest)
+    refused(example, "digest must be lowercase hex", "rebuild it at the source")
+
+
+@pytest.mark.parametrize("digest_value", ["A" * 64, "aA" * 32])
+def test_lock_digest_refusal_names_format_and_remedy(example, digest_value):
+    example.sync()
+    example.edit_lock(
+        lambda value: value["playbooks"]["alpha"].update(digest=digest_value)
+    )
+    words = (
+        "digest must be lowercase hex",
+        "run sync again after correcting or removing the entry",
+    )
+    refused(example, *words)
+    result = example.check()
+    for word in words:
+        finding(result, word)
+    listed = copies.inventory(
+        root=example.root,
+        copies_dir=example.copies_dir,
+        lock_path=example.lock_path,
+    )
+    for word in words:
+        assert any(word in problem for problem in listed.problems)
+
+
+@pytest.mark.parametrize("field", ["digest", "file"])
+def test_non_lowercase_hex_lock_is_refused_by_sync_and_both_checks(example, field):
+    example.sync()
+
+    def uppercase(value):
+        row = value["playbooks"]["alpha"]
+        if field == "digest":
+            row["digest"] = row["digest"].upper()
+        else:
+            name = f"{example.copies_dir}/alpha/first.bin"
+            row["files"][name] = row["files"][name].upper()
+
+    example.edit_lock(uppercase)
+    refused(example, "expected shape")
+    finding(example.check(), "expected shape")
+    listed = copies.inventory(
+        root=example.root,
+        copies_dir=example.copies_dir,
+        lock_path=example.lock_path,
+    )
+    assert listed.problems
+
+
+@pytest.mark.parametrize(
+    "cache_dir", ["artifacts", "artifacts/copies", "artifacts/copies/alpha/nested"]
+)
+def test_sync_refuses_copies_directory_overlapping_configured_cache(example, cache_dir):
+    (example.root / "config").mkdir()
+    dump(example.root / "config/project.json", {"tests": {"cache_dir": cache_dir}})
+    for _ in range(2):
+        refused(example, example.copies_dir, "tests.cache_dir")
+
+
+def test_sync_accepts_copies_directory_beside_configured_cache(example):
+    (example.root / "config").mkdir()
+    dump(
+        example.root / "config/project.json",
+        {"tests": {"cache_dir": example.copies_dir + "-cache"}},
+    )
+    example.sync()
+    settled = snapshot(example.root)
+    example.sync()
+    assert snapshot(example.root) == settled
+    assert example.check().problems == ()
+
+
+def test_sync_refuses_configured_cache_alias_to_copies_directory(example):
+    example.destination.mkdir(parents=True)
+    (example.root / "cache-alias").symlink_to(
+        example.copies_dir, target_is_directory=True
+    )
+    (example.root / "config").mkdir()
+    dump(example.root / "config/project.json", {"tests": {"cache_dir": "cache-alias"}})
+    refused(example, example.copies_dir, "tests.cache_dir")
+
+
+@pytest.mark.parametrize(
+    "cache_dir",
+    ["artifacts", "artifacts/copies", "artifacts/copies/alpha/nested", "cache-alias"],
+)
+def test_check_reports_cache_moved_onto_synced_copies(example, cache_dir):
+    example.sync()
+    assert example.check().problems == ()
+    (example.root / "cache-alias").symlink_to(
+        example.copies_dir, target_is_directory=True
+    )
+    (example.root / "config").mkdir()
+    dump(example.root / "config/project.json", {"tests": {"cache_dir": cache_dir}})
+    for _ in range(2):
+        finding(example.check(), "copies directory overlaps tests.cache_dir")
+
+
+@pytest.mark.parametrize("use_config", [False, True])
+@pytest.mark.parametrize("command", ["sync", "check"])
+@pytest.mark.parametrize(
+    "cache_dir",
+    [
+        None,
+        False,
+        4,
+        [],
+        {},
+        "",
+        "/abs/x",
+        "./.pytest_cache",
+        ".pytest_cache/",
+        ".",
+        "..",
+        "../cache",
+        "cache//nested",
+        "cache/../nested",
+        "cache\x00dir",
+    ],
+)
+def test_cli_reports_invalid_cache_value_as_config_error(
+    example, capsys, use_config, command, cache_dir
+):
+    write_config(example)
+    path = example.root / "config/project.json"
+    value = json.loads(path.read_text(encoding="utf-8"))
+    value["tests"] = {"cache_dir": cache_dir}
+    dump(path, value)
+    args = [command, "--root", str(example.root)]
+    if command == "sync":
+        args += ["--vault", str(example.vault), "--id", "alpha"]
+    args += (
+        ["--config"]
+        if use_config
+        else [
+            "--copies-dir",
+            example.copies_dir,
+            "--lock",
+            example.lock_path,
+        ]
+    )
+    if not use_config:
+        if command == "sync":
+            args += [
+                "--digest",
+                example.pin,
+                *[word for name in example.files for word in ("--file", name)],
+            ]
+        else:
+            pins_path = example.root / "pins.json"
+            dump(pins_path, example.pins)
+            args += ["--pins", str(pins_path)]
+    before = snapshot(example.root)
+    assert copies.main(args) is ExitCode.CONFIG
+    assert snapshot(example.root) == before
+    assert "tests.cache_dir" in capsys.readouterr().err
+
+
 def test_sync_refuses_hidden_file(example):
     refused(example, "hidden.txt", "reveal", pinned_files=["hidden.txt"])
 
@@ -412,7 +596,6 @@ def test_sync_refuses_unsafe_playbook_id(example, playbook_id):
         "artifacts/copies/alpha/first.bin",
         "state",
         "state/copies.lock.json",
-        "state/copies.lock.json.tmp",
     ],
 )
 def test_sync_refuses_symlink_on_tree_side(example, tmp_path, name):
@@ -432,7 +615,6 @@ def test_sync_refuses_symlink_on_tree_side(example, tmp_path, name):
     [
         "artifacts/copies/alpha/first.bin",
         "state/copies.lock.json",
-        "state/copies.lock.json.tmp",
     ],
 )
 def test_sync_refuses_directory_as_output_file(example, name):
@@ -509,6 +691,57 @@ def test_sync_keeps_other_playbook_entries(example):
     assert json.loads(example.lock.read_bytes())["playbooks"]["beta"] == other
 
 
+def test_an_overlapping_sync_is_refused_and_no_entry_is_lost(example, monkeypatch):
+    example.sync()
+    for name in ("beta", "gamma"):
+        folder = example.folder.parent / name
+        shutil.copytree(example.folder, folder)
+        manifest = dict(example.manifest, id=name)
+        dump(folder / "playbook.json", manifest)
+    first_read = threading.Event()
+    release_first = threading.Event()
+    read_json = copies._json
+
+    def paused_read(path, playbook, name):
+        value = read_json(path, playbook, name)
+        if path == example.lock and playbook == "beta":
+            first_read.set()
+            assert release_first.wait(5), "first sync was never released"
+        return value
+
+    monkeypatch.setattr(copies, "_json", paused_read)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(example.sync, playbook_id="beta")
+        try:
+            assert first_read.wait(5), "first sync never read the lock"
+            with pytest.raises(copies.CopyRefused, match="holds the project root"):
+                example.sync(playbook_id="gamma")
+        finally:
+            release_first.set()
+        first.result(timeout=5)
+    example.sync(playbook_id="gamma")
+    assert set(json.loads(example.lock.read_bytes())["playbooks"]) == {
+        "alpha",
+        "beta",
+        "gamma",
+    }
+
+
+@pytest.mark.parametrize("number", [errno.ENOLCK, errno.EBADF])
+def test_a_file_system_that_cannot_lock_a_folder_still_syncs(
+    example, monkeypatch, capsys, number
+):
+    def refuse(_fd, _operation):
+        raise OSError(number, os.strerror(number))
+
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    example.sync()
+    assert set(json.loads(example.lock.read_bytes())["playbooks"]) == {"alpha"}
+    said = capsys.readouterr().err
+    assert said.count("\n") == 1, said
+    assert "without the lock" in said and os.strerror(number) in said
+
+
 def test_sync_second_run_changes_no_byte_or_file_timestamp(example):
     example.sync()
     before = snapshot(example.root)
@@ -539,6 +772,34 @@ def test_lock_is_canonical_json_with_only_relative_paths_and_hashes(example):
     assert not example.lock.with_name(example.lock.name + ".tmp").exists()
 
 
+@pytest.mark.parametrize("kind", ["file", "symlink"])
+def test_sync_preserves_an_existing_fixed_lock_temp_name(example, kind):
+    example.lock.parent.mkdir(parents=True)
+    temp = example.lock.with_name(example.lock.name + ".tmp")
+    earlier = b"unrelated contents\n"
+    target = example.root / "unrelated.txt"
+    if kind == "symlink":
+        target.write_bytes(earlier)
+        temp.symlink_to(target)
+    else:
+        temp.write_bytes(earlier)
+
+    example.sync()
+
+    assert temp.read_bytes() == earlier
+    if kind == "symlink":
+        assert temp.is_symlink()
+        assert temp.readlink() == target
+        assert target.read_bytes() == earlier
+    assert json.loads(example.lock.read_bytes())["playbooks"]["alpha"]["digest"] == (
+        example.pin
+    )
+    settled = snapshot(example.root)
+    example.sync()
+    assert snapshot(example.root) == settled
+    assert not list(example.lock.parent.glob(".*.tmp"))
+
+
 def test_sync_refuses_lock_overlapping_copy(example):
     refused(
         example,
@@ -548,9 +809,9 @@ def test_sync_refuses_lock_overlapping_copy(example):
     )
 
 
-def test_sync_refuses_lock_temp_overlapping_copy(example):
+def test_sync_refuses_lock_beside_copy(example):
     name = "first.bin.tmp"
-    data = b"invented temp collision"
+    data = b"invented copy"
     (example.folder / name).write_bytes(data)
     example.card["reveal"].append(name)
     example.save_card()
@@ -558,8 +819,8 @@ def test_sync_refuses_lock_temp_overlapping_copy(example):
     example.save_manifest()
     refused(
         example,
-        name,
-        "overlap",
+        "first.bin",
+        "copy folder",
         lock_path=f"{example.copies_dir}/alpha/first.bin",
         pinned_files=[name],
         pinned_digest=example.manifest["digest"],
@@ -1110,12 +1371,15 @@ def test_sync_refuses_a_copy_with_another_name_even_when_its_bytes_match(
     refused(example, "alpha", "artifacts/copies/alpha/first.bin", "another name")
 
 
-def test_sync_refuses_a_lock_temp_file_that_has_another_name(example):
+def test_sync_preserves_a_fixed_lock_temp_file_that_has_another_name(example):
     readme = example.root / "README.md"
     readme.write_bytes(b"never a copy\n")
     example.lock.parent.mkdir(parents=True)
-    os.link(readme, example.root / (example.lock_path + ".tmp"))
-    refused(example, "copies.lock.json.tmp", "another name")
+    temp = example.root / (example.lock_path + ".tmp")
+    os.link(readme, temp)
+    example.sync()
+    assert temp.samefile(readme)
+    assert example.lock.is_file()
     assert readme.read_bytes() == b"never a copy\n"
 
 
@@ -1396,4 +1660,29 @@ def test_a_write_that_fails_leaves_the_earlier_copy_whole(example, monkeypatch):
     with pytest.raises(copies.CopyRefused, match="No space left"):
         example.sync()
     assert earlier.read_bytes() == b"the earlier copy\n"
-    assert not list(example.root.rglob(".atomic-*"))
+    assert not list(example.root.rglob(".*.tmp"))
+
+
+def test_a_lock_publish_that_fails_keeps_the_earlier_lock_and_its_mode(
+    example, monkeypatch
+):
+    example.sync()
+    example.lock.chmod(0o600)
+    earlier = example.lock.read_bytes()
+    replace = os.replace
+
+    def refuse_the_lock(source, target):
+        if Path(target) == example.lock:
+            raise OSError(28, "No space left on device", str(target))
+        replace(source, target)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "replace", refuse_the_lock)
+        with pytest.raises(copies.CopyRefused, match="No space left"):
+            example.sync(pinned_files=example.files[:1])
+    assert example.lock.read_bytes() == earlier
+    assert not list(example.root.rglob(".*.tmp"))
+
+    example.sync(pinned_files=example.files[:1])
+    assert example.lock.read_bytes() != earlier
+    assert example.lock.stat().st_mode & 0o777 == 0o600

@@ -1,0 +1,1 @@
+- Gate governed document status transitions against every ancestor of their stable id within the project root and outside excluded trees, preserving findings after committed rollbacks and allowing correction without rewriting history; pin git history options, ship reasoned, nonstale exemptions and state skips for unavailable history or no committed governed documents.

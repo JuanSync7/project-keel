@@ -1097,3 +1097,53 @@ def test_t8_pyproject_ships_the_frozen_file_with_the_package(name):
     is a copy that refuses every child (T7), so the line is held here."""
     text = (_ROOT / name).read_text(encoding="utf-8")
     assert _PACKAGE_DATA in text
+
+
+@pytest.mark.parametrize("regular_package", [False, True])
+@pytest.mark.parametrize("prefix", ["prod", "prod/kce"])
+def test_module_beside_copy_prefix_is_refused(tmp_path, regular_package, prefix):
+    root = _project(tmp_path)
+    folder = root / "src" / prefix
+    folder.mkdir(parents=True, exist_ok=True)
+    if regular_package:
+        (folder / "__init__.py").write_text("")
+    folder.with_suffix(".py").write_text("value = 1\n")
+    assert cc.shape_refusals(_PATH, ["src"], str(root))
+
+
+@pytest.mark.parametrize("folder", ["", "config", "scripts"])
+@pytest.mark.parametrize("check", [False, True])
+def test_unreadable_copy_listing_is_a_refusal(
+    tmp_path, monkeypatch, capsys, folder, check
+):
+    root = _written(tmp_path)
+    blocked = root / _PATH / folder
+    before = {
+        path: (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in (root / _PATH).rglob("*")
+        if path.is_file()
+    }
+    listing = cc._listing
+
+    def unreadable(directory):
+        if directory == str(blocked):
+            raise PermissionError("listing refused")
+        return listing(directory)
+
+    monkeypatch.setattr(cc, "_listing", unreadable)
+    for _ in range(2):
+        assert cc.main(["--check"] if check else [], root=root) == (
+            ExitCode.FAILED if check else ExitCode.USAGE
+        )
+        error = capsys.readouterr().err
+        assert str(blocked) + " cannot be listed" in error
+        if not check:
+            assert "a folder of the copy is unreadable" in error
+            assert "make the named folder readable" in error
+            assert "entries it did not write" not in error
+            assert "move or remove" not in error
+    assert {
+        path: (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in (root / _PATH).rglob("*")
+        if path.is_file()
+    } == before

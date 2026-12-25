@@ -36,10 +36,9 @@ jobs:
           cache-dependency-path: pyproject.toml
       - uses: actions/setup-node@v6
         with: { node-version: "${{ steps.toolchain.outputs.node }}" }
-      # The interpreter every rendered project's make runs under (`PY=` is the
-      # project's .venv when it has one, else this one), so it carries what a
-      # project's verify imports: the dev and template extras, `dev` bringing
-      # the REST transport's `transport` extra, as ci.yml installs them.
+      # The template interpreter runs copier and the canary. The canary creates
+      # each rendered project's .venv and installs that project's gate extras
+      # and enabled transport extras before its first make command.
       # config/project.json install_sources.python_index, when set, is pip's
       # --index-url; null passes nothing, so the runner's own pip config holds.
       - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
@@ -62,5 +61,6 @@ jobs:
           path: |
             .canary/
             !.canary/**/node_modules/
+            !.canary/**/.venv/
             !.canary/*/cache/
           if-no-files-found: warn

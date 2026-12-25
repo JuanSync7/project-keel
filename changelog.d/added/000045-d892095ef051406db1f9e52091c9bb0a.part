@@ -1,0 +1,1 @@
+- [Agent and playbook contract](docs/design/agent-and-playbook-contract.md) maps agent files, runtime guarantees, tool bindings and locked playbook copies to their enforcing mechanisms and limits.

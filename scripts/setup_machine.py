@@ -42,14 +42,15 @@ def _typed(argv):
 
 
 def _run(root, argv):
-    """The status of *argv* run from *root*, its output shown as it comes: an
-    install can take minutes, and a silent one reads as a hang."""
+    """The status of *argv* run from *root*, or None when it does not start. Its
+    output is shown as it comes: an install can take minutes, and a silent one
+    reads as a hang."""
     _say("running `%s`" % _typed(argv))
     try:
         return subprocess.run(argv, cwd=root, env=build_child_env(root=root)).returncode
     except OSError as exc:
         _say("%s does not start (%s)" % (argv[0], exc.strerror))
-        return int(ExitCode.USAGE)
+        return None
 
 
 def _failed_step(argv):
@@ -201,6 +202,13 @@ def main(argv=None):
         return _failed_step(broken)
     failed = _finish_steps(root, python, apps)
     checked = _run(root, [python, os.path.join("scripts", "doctor.py")] + list(apps))
+    if checked is None:
+        return report(
+            ExitCode.FAILED,
+            "setup: the doctor did not start",
+            python,
+            "rebuild %s with the command `make doctor` names" % doctor.VENV,
+        )
     if checked == 0 and failed:
         return report(
             ExitCode.FAILED,

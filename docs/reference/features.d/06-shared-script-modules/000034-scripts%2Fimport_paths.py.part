@@ -1,0 +1,1 @@
+| `scripts/import_paths.py` | Scopes checkout search paths and loads REST files under unique module names; restores paths and failed module-cache entries. | imported by REST, gRPC and export entries | none | Does not install dependencies or own permanent module aliases; module_identity.py owns aliases. | [scripts/README.md](../../scripts/README.md) | always |

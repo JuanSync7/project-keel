@@ -2,7 +2,7 @@
 title: Doc reviewer brain
 layer: backend
 public_api: no
-summary: Plan: gather the deterministic doc findings (review_docs) -> retrieve the style rules (query_corpus) -> gate a green baseline -> (propose -> apply+gate+rollback) one finding per step; on a durable Runtime. Judgment only where a rule cannot decide. An execute run needs its approved count of model calls: every call goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved review is continued only by the request that made it: the snapshot records the root, a SHA-256 digest of the current bytes of docs/guides/doc-style.md, gate, chunk bound and execute flag, and a resume under any other raises runtimes.ResumeRefused naming the field before any step, in either runtime. Before any cached rules are used on resume, the guide must pass the finding visibility check against the corpus and its current on-disk level, and its bytes must match the identity; otherwise ResumeRefused names the guide and checkpoint to discard. Every tool child runs through scripts/resource_limits.py run_tool, held to the reviewed root's config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`, the root whose make_targets gate keys the gate runner it starts reads, so the time limit is checked against that runner's own limit: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. A finding on a file the corpus does not place at a corpus.served_visibilities level (config_loader.is_served), on a file that states a level outside it on disk now or none that can be read (config_loader.is_served_now over scripts/corpus_level.py stated_now), or on any file when the corpus cannot be read, is withheld: reported with why, never sent. A style-rule retrieval that query_corpus refuses raises RulesRefused, a RuntimeError carrying report()'s three parts, before the baseline gate; so does one that finds no node at all on an execute run (`[]` from a checkout with no corpus, or a corpus with no node for the rule query), so no model is asked for edits with an empty rules section, while a dry run, which asks none, shows that empty section in its preview. A hit is a rule only when its path, as the corpus stores it, is exactly the guide's own docs/guides/doc-style.md (a document that merely shares the file name, or reaches the guide through a dot-dot, a leading ./ or a backslash in a POSIX file name, is not), and a retrieval with hits but none of the guide raises the same RulesRefused, dry run and execute alike, so no other document is sent as the guide's rules. A style-rule report that is blank, non-JSON, too deeply nested or not a list of objects raises the shared scripts/tool_reports.py ToolReportUnreadable before baseline. A review_docs, run_make_target or apply_refactor run that answers with anything but a readable JSON object, or a review_docs run that exits non-zero, raises ToolReportUnreadable, a RuntimeError carrying report()'s three parts and naming the tool and the root, never an empty report read as zero findings, a red baseline or a declined chunk. review is given a root or a corpus, never both, and scripts/corpus_level.py checkout derives the other before any step (this checkout when neither; a relative path is the caller's directory's), raising NotACheckout for both, for an empty root, for a corpus that is not some checkout's wiki/corpus.json, or for a corpus that does not exist; every step keeps only the root and reads its wiki/corpus.json, so the withholding check and the style-rule retrieval, which hands query_corpus `--root` alone, read one corpus. The apply doer recovers interrupted targets before the next spec; recovered paths are logged, and journal_conflict or lock_busy stops the loop for inspection or retry. A refusal after the startup journal check that leaves no edit carries applied false and skips the chunk with its error. A failed rollback or unexplained missing applied verdict stops with the chunk and a warning that the tree may be unrestored. Consumed report fields are required with their JSON types; a missing or mistyped field raises ToolReportUnreadable.
+summary: Plan: gather the deterministic doc findings (review_docs) -> retrieve the style rules (query_corpus) -> gate a green baseline -> (propose -> apply+gate+rollback) one finding per step; on a durable Runtime. Judgment only where a rule cannot decide. An execute run needs its approved count of model calls: every call goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved review is continued only by the request that made it: the snapshot records the root, a SHA-256 digest of the current bytes of agents.doc_style_guide, gate, chunk bound and execute flag, and a resume under any other raises runtimes.ResumeRefused naming the field before any step, in either runtime. Before any cached rules are used on resume, the guide must pass the finding visibility check against the corpus and its current on-disk level, and its bytes must match the identity; otherwise ResumeRefused names the guide and checkpoint to discard. Every tool child runs through scripts/resource_limits.py run_tool, held to the reviewed root's config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`, the root whose make_targets gate keys the gate runner it starts reads, so the time limit is checked against that runner's own limit: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. A finding on a file the corpus does not place at a corpus.served_visibilities level (config_loader.is_served), on a file that states a level outside it on disk now or none that can be read (config_loader.is_served_now over scripts/corpus_level.py stated_now), or on any file when the corpus cannot be read, is withheld: reported with why, never sent. A style-rule retrieval that query_corpus refuses raises RulesRefused, a RuntimeError carrying report()'s three parts, before the baseline gate; so does one that finds no node at all on an execute run (`[]` from a checkout with no corpus, or a corpus with no node for the rule query), so no model is asked for edits with an empty rules section, while a dry run, which asks none, shows that empty section in its preview. A hit is a rule only when its path, as the corpus stores it, is exactly the configured guide's own path (a document that merely shares the file name, or reaches the guide through a dot-dot, a leading ./ or a backslash in a POSIX file name, is not), and a retrieval with hits but none of the guide raises the same RulesRefused, dry run and execute alike, so no other document is sent as the guide's rules. A style-rule report that is blank, non-JSON, too deeply nested or not a list of objects raises the shared scripts/tool_reports.py ToolReportUnreadable before baseline. A review_docs, run_make_target or apply_refactor run that answers with anything but a readable JSON object, or a review_docs run that exits non-zero, raises ToolReportUnreadable, a RuntimeError carrying report()'s three parts and naming the tool and the root, never an empty report read as zero findings, a red baseline or a declined chunk. review is given a root or a corpus, never both, and scripts/corpus_level.py checkout derives the other before any step (this checkout when neither; a relative path is the caller's directory's), raising NotACheckout for both, for an empty root, for a corpus that is not some checkout's wiki/corpus.json, or for a corpus that does not exist; every step keeps only the root and reads its wiki/corpus.json, so the withholding check and the style-rule retrieval, which hands query_corpus `--root` alone, read one corpus. The apply doer recovers interrupted targets before the next spec; recovered paths are logged, and journal_conflict or lock_busy stops the loop for inspection or retry. A refusal after the startup journal check that leaves no edit carries applied false and skips the chunk with its error. A failed rollback or unexplained missing applied verdict stops with the chunk and a warning that the tree may be unrestored. Consumed report fields are required with their JSON types; a missing or mistyped field raises ToolReportUnreadable. Model declines are checkpointed as declined (chunk id, path) pairs, also retained in skipped for compatibility; the command reports their count and paths apart from accepted edits and other skips.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import os
 import sys
 from dataclasses import dataclass
 
-from models import ModelMeter, approve_resume, get_model
+from models import IncompleteReply, ModelMeter, approve_resume, get_model
 from runtimes import (
     END,
     MODEL_CALL,
@@ -47,12 +47,32 @@ class RulesRefused(RuntimeError):
 
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CKPT_DIR = os.path.join("wiki", ".runtime")  # gitignored; durable review snapshots
-_GUIDE = os.path.join("docs", "guides", "doc-style.md")
-# scripts/jobs/build_corpus.py stores a node's path as os.path.relpath gives it
-# and applies no other normalisation, so the guide's node carries exactly this
-# string. A path is compared as stored: one that only reaches the guide (a
-# dot-dot or leading ./ form, a backslash in a POSIX file name) is another file.
-_GUIDE_NODE_PATH = _GUIDE
+
+
+def _guide(root):
+    """The configured guide, confined before either digesting or retrieval."""
+    key = ("agents", "doc_style_guide")
+    try:
+        manifest = config_loader.read(root)
+    except config_loader.ConfigAbsent:  # noqa: DROP001 -- a checkout without a manifest keeps the shipped guide default
+        manifest = {}
+    guide = config_loader.resolve(
+        manifest,
+        config_loader.rows(key),
+        config_loader.CONFIG_FILE,
+    )[key]
+    # The corpus stores a normalised path with forward slashes, so a guide
+    # written "./policy/style.md" has to be brought to that form to be found.
+    guide = os.path.normpath(guide).replace(os.sep, "/")
+    top = os.path.realpath(root)
+    real = os.path.realpath(os.path.join(root, guide))
+    if real != top and not real.startswith(top + os.sep):
+        raise config_loader.ConfigUnreadable(
+            guide, ["agents.doc_style_guide resolves outside the repository root"]
+        )
+    return guide
+
+
 # The rules the model applies, retrieved from the corpus by these words so the
 # prompt carries the guide's own text, not a paraphrase of it.
 _RULE_QUERY = "documentation style roster discriminator Not for citation mention freshness updated"
@@ -68,6 +88,8 @@ class DocReviewReport:
     `skipped` are chunks the model declined or whose edit was rolled back;
     `withheld` are (chunk id, why) pairs for findings never sent to a model,
     because the corpus does not place their file at a served level.
+    `declined` holds (chunk id, path) pairs declined by the model, also
+    present in `skipped` for compatibility, separately from accepted edits.
     """
 
     baseline_green: bool
@@ -83,6 +105,7 @@ class DocReviewReport:
     change_openers: tuple | None = (
         None  # all advisory hits, independent of the chunk limit
     )
+    declined: tuple = ()  # (chunk id, path) pairs the model declined
 
 
 def _run(args, stdin=None, *, root):
@@ -131,7 +154,9 @@ def _withhold(root):
     withheld at its new level. Fail closed: a corpus or config that cannot
     be read withholds every finding, a file the corpus has no node for is
     withheld, its level unknown, and so is a file whose level on disk cannot
-    be read."""
+    be read. One walk supplies every alias's README chain using the corpus's
+    recorded exclusions; a legacy corpus without exclusions conservatively
+    includes all aliases."""
     try:
         served = config_loader.served_visibilities(root)
     except config_loader.ConfigError as exc:
@@ -147,6 +172,9 @@ def _withhold(root):
         nodes = corpus.get("nodes", []) if isinstance(corpus, dict) else None
         if not isinstance(nodes, list):
             raise ValueError("it holds no list of nodes")
+        walked = corpus_level.chain_walk(
+            root, corpus_level.leave_out_from_record(root, corpus.get("leave_out", []))
+        )
     except (OSError, ValueError, RecursionError) as exc:
         unread = "the corpus at %s cannot be read (%s), so no file's level is known" % (
             corpus_path,
@@ -164,7 +192,7 @@ def _withhold(root):
             return "%s has no corpus node, so its level is unknown" % path
         if not all(config_loader.is_served(n, served) for n in found):
             return "%s is at a level outside corpus.served_visibilities" % path
-        now = corpus_level.stated_now(root, path)
+        now = corpus_level.stated_now(root, path, walked)
         if not all(config_loader.is_served_now(n, served, now) for n in found):
             return (
                 "%s states a level outside corpus.served_visibilities on disk "
@@ -175,14 +203,14 @@ def _withhold(root):
     return why
 
 
-def _guide_digest(root):
+def _guide_digest(root, guide):
     """Digest the guide's current bytes, or None when they cannot be read.
 
     A fresh retrieval checks visibility before sending rules and may return
     no rules for a dry run without a guide. A resume refuses unreadable bytes.
     """
     try:
-        with open(os.path.join(root, _GUIDE), "rb") as fh:
+        with open(os.path.join(root, guide), "rb") as fh:
             return hashlib.sha256(fh.read()).hexdigest()
     except OSError:  # noqa: DROP001 -- a fresh dry run may have no guide; resume refuses None before any cached rules are used
         return None
@@ -255,11 +283,13 @@ def _propose_prompt(rules, chunk):
         % (n.get("title", ""), n.get("text_excerpt") or n.get("summary") or "")
         for n in rules
     )
+    # The rules are the configured guide's nodes, so the first one names it.
+    guide = rules[0].get("path") if rules else None
     return (
-        _system_prompt()
-        + "\n\n# Rules (from docs/guides/doc-style.md, via the corpus)\n%s"
+        _system_prompt() + "\n\n# Rules (from %s, via the corpus)\n%s"
         "\n\n# Chunk to review\nkind: %s\npath: %s\nline: %d\nfinding: %s\n---\n%s\n"
         % (
+            guide or "docs/guides/doc-style.md",
             rule_text,
             chunk["kind"],
             chunk["path"],
@@ -369,6 +399,7 @@ def _retrieve(state):
     whose path, as the corpus stores it, is exactly the guide's is a rule: hits with none of them
     raise RulesRefused, dry run and execute alike, and a hit from any other
     path is dropped beside the guide's own."""
+    guide = state["guide"] if "guide" in state else _guide(state["root"])
     rc, out, err = _run(
         [
             "scripts/query_corpus.py",
@@ -396,16 +427,16 @@ def _retrieve(state):
             "query_corpus found no node for the rule query in the corpus under "
             "%s" % state["root"],
             "run `make site-data` in that checkout so its corpus holds %s, "
-            "then rerun" % _GUIDE,
+            "then rerun" % guide,
         )
-    rules = [n for n in nodes if n.get("path") == _GUIDE_NODE_PATH]
+    rules = [n for n in nodes if n.get("path") == guide]
     if nodes and not rules:
         raise RulesRefused(
             "no retrieved node is from the style guide, so none is sent as its rules",
             "query_corpus found %d node(s) under %s and none has the path %s"
-            % (len(nodes), state["root"], _GUIDE_NODE_PATH),
+            % (len(nodes), state["root"], guide),
             "run `make site-data` in that checkout so its corpus holds %s, "
-            "then rerun" % _GUIDE,
+            "then rerun" % guide,
         )
     chunks = state.get("chunks", [])
     preview = _propose_prompt(rules, chunks[0]) if chunks else ""
@@ -438,8 +469,17 @@ def _propose(state, meter):
     chunk = state["chunks"][state["cursor"]]
     if _withhold(state["root"])(chunk["path"]) is not None:
         return {"spec": None}
-    reply = meter.backend().run(_propose_prompt(state.get("rules", []), chunk))
-    return {"spec": _parse_spec(reply)}
+    try:
+        reply = meter.backend().run(_propose_prompt(state.get("rules", []), chunk))
+    except IncompleteReply as exc:
+        logging.getLogger(__name__).warning("Declined chunk %s: %s", chunk["path"], exc)
+        spec = None
+    else:
+        spec = _parse_spec(reply)
+    declined = tuple(state.get("declined", ()))
+    if spec is None:
+        declined += ((chunk["id"], chunk["path"]),)
+    return {"spec": spec, "declined": declined}
 
 
 def _apply(state):
@@ -618,7 +658,7 @@ def review(
     run is resumed only on the same model and with no more chunks left than
     that count; otherwise ``models.RunNotApproved`` is raised before any step.
     It is resumed only by the request that made it (the root, the current
-    byte digest of ``docs/guides/doc-style.md``, ``gate``, ``max_chunks`` and
+    byte digest of ``agents.doc_style_guide``, ``gate``, ``max_chunks`` and
     ``execute``); the guide must also pass the current visibility check.
     Under another request or an unreadable or unserved guide,
     ``runtimes.ResumeRefused`` names the differing field before any step and
@@ -651,9 +691,11 @@ def review(
         "execute": execute,
     }
     # The request a snapshot is resumed for: a resume under another is refused.
+    guide = _guide(root)
+    init["guide"] = guide
     identity = {
         "root": root,
-        _GUIDE: _guide_digest(root),
+        guide: _guide_digest(root, guide),
         "gate": gate,
         "max_chunks": max_chunks,
         "execute": execute,
@@ -664,11 +706,11 @@ def review(
         kwargs["run_key"] = run_key
         saved = checkpointer.load(run_key)
         if saved is not None:
-            why = _withhold(root)(_GUIDE)
-            if why is not None or identity[_GUIDE] is None:
+            why = _withhold(root)(guide)
+            if why is not None or identity[guide] is None:
                 where = checkpointer.where(run_key)
                 raise ResumeRefused(
-                    "cached style rules require a readable, served %s" % _GUIDE,
+                    "cached style rules require a readable, served %s" % guide,
                     "%s: %s" % (where, why or "the guide's bytes cannot be read"),
                     "remove %s to start afresh" % where,
                 )
@@ -685,6 +727,7 @@ def review(
     meter = ModelMeter(model, max_model_calls or 0, get_model)
     st = get_runtime(runtime).run(_plan(meter), init, **kwargs).state
     return DocReviewReport(
+        declined=tuple(tuple(pair) for pair in st.get("declined", ())),
         baseline_green=bool(st.get("baseline_green", False)),
         stale=int(st.get("stale", 0)),
         unresolved=int(st.get("unresolved", 0)),

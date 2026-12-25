@@ -2,7 +2,7 @@
 title: Unit — Claude Code headless backend (absent vs broken, and bounded)
 kind: tests
 layer: backend
-summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI, and gives the prompt on stdin, whole at any size and with a NUL byte, never as an argument; a binary that is not on PATH or not executable is ModelUnavailable (absent — a caller may skip), one that fails to start for another reason or a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The credential value the child was handed is replaced by `<hidden>` in the CLI's stderr and stdout before either leaves the adapter. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
+summary: Mirrors models/claude_code_headless.py. The adapter runs `claude -p` through scripts/resource_limits.py run_bounded with the allowlisted environment plus the credential names config/project.json `models.credential_env` declares for it, so a planted cloud credential never reaches the CLI, and gives the prompt on stdin, whole at any size and with a NUL byte, never as an argument; a binary that is not on PATH or not executable is ModelUnavailable (absent — a caller may skip), one that fails to start for another reason or a run that exits non-zero is RuntimeError (broken — a caller must not), and a clean run returns the stripped stdout. The CLI's time limit is config/project.json `models.timeout_seconds.claude-code-headless` and its output cap `models.max_reply_bytes`: a CLI past either has its session ended and is a RuntimeError naming the key, never ModelUnavailable. A broken allowlist is a ChildEnvError, never ModelUnavailable. The credential value the child was handed is replaced by `<hidden>` in the CLI's stderr and stdout before either leaves the adapter. Each stderr line, and each word of it, is judged for house credential shapes before truncation; any match hides the whole diagnostic. The CLI is a stand-in Python script written into the test's own directory; no real CLI is started.
 """
 
 import json
@@ -280,3 +280,94 @@ def test_non_text_cli_stdout_is_refused_without_content(monkeypatch, reply):
         RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
     ):
         get_model("claude-code-headless").run("hi")
+
+
+@pytest.mark.parametrize(
+    "diagnostic",
+    [
+        "Authorization: Bearer undeclared-canary",
+        "-----BEGIN PRIVATE KEY-----",
+        "CLI failed\n-----BEGIN PRIVATE KEY-----\nkey material",
+        "CLI failed\nBearer undeclared-canary-123\nretry later",
+        "CLI failed\r\n" + "Aa12" * 10 + "\r\nretry later",
+        "Invalid API key: " + "Aa12" * 10,
+        "prefix " + "x" * 500 + " Authorization: Bearer undeclared-canary",
+        pytest.param("x" * 200000, id="oversized-line"),
+    ],
+)
+def test_failing_cli_hides_credential_shapes_before_truncation(
+    monkeypatch: pytest.MonkeyPatch, diagnostic: str
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        mod,
+        "run_bounded",
+        lambda *a, **k: SimpleNamespace(returncode=2, stdout="", stderr=diagnostic),
+    )
+    with pytest.raises(RuntimeError) as caught:
+        get_model("claude-code-headless").run("hi")
+    assert str(caught.value) == "claude headless failed (exit 2): <hidden>"
+
+
+def test_oversized_stderr_keeps_the_child_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        mod,
+        "run_bounded",
+        lambda *a, **k: SimpleNamespace(returncode=3, stdout="", stderr="x" * 200000),
+    )
+    with pytest.raises(
+        RuntimeError, match=r"^claude headless failed \(exit 3\): <hidden>$"
+    ):
+        get_model("claude-code-headless").run("hi")
+
+
+@pytest.mark.parametrize("number", [7, 5, 8, 12, 24])
+def test_start_failure_other_than_absence_is_loud(monkeypatch, number):
+    import errno
+
+    from models import ModelStartError
+
+    def broken(*args, **kwargs):
+        raise OSError(number, "start failed")
+
+    monkeypatch.setattr(mod, "run_bounded", broken)
+    with pytest.raises(ModelStartError) as caught:
+        get_model("claude-code-headless").run("q")
+    assert errno.errorcode[number] in str(caught.value)
+    assert number in (
+        errno.E2BIG,
+        errno.EIO,
+        errno.ENOEXEC,
+        errno.ENOMEM,
+        errno.EMFILE,
+    )
+
+
+@pytest.mark.parametrize("number", [13, 20])
+def test_non_executable_binary_is_unavailable(monkeypatch, number):
+    def broken(*args, **kwargs):
+        raise OSError(number, "cannot execute")
+
+    monkeypatch.setattr(mod, "run_bounded", broken)
+    with pytest.raises(ModelUnavailable):
+        get_model("claude-code-headless").run("q")
+
+
+def test_no_temporary_directory_is_a_start_error(monkeypatch):
+    import errno
+
+    from models import ModelStartError
+    from models import claude_code_headless as mod
+
+    def full(prefix):
+        raise OSError(errno.ENOSPC, "no space left", "/private/path")
+
+    monkeypatch.setattr(mod.tempfile, "TemporaryDirectory", full)
+    with pytest.raises(ModelStartError, match="ENOSPC") as caught:
+        mod.ClaudeCodeHeadless().run("q")
+    assert "/private/path" not in str(caught.value)

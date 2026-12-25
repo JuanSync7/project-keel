@@ -5,7 +5,6 @@ layer: n/a
 summary: check_C requires a package boundary and one direct top-level __all__ assignment. The whole-module AST rejects any other occurrence with a cannot-judge diagnostic and its line, including nested uses and annotation-only declarations. Comments and string contents are not occurrences. Interpreter deferrals name check_C and remain warnings.
 """
 
-import json
 import sys
 from pathlib import Path
 
@@ -178,8 +177,8 @@ def test_all_must_occur_once_even_in_nested_code(tmp_path, tail):
 def test_old_interpreter_deferral_names_check_c_without_an_error(tmp_path):
     config = tmp_path / "config"
     config.mkdir()
-    (config / "project.json").write_text(
-        json.dumps({"layers": {"backend": {"python": ">=99.0"}}}), encoding="utf-8"
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=99.0"\n', encoding="utf-8"
     )
     errs = _judge(tmp_path, "type Public[T] = list[T\n")
     assert len(errs) == 1, errs

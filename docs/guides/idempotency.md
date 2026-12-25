@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-11
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -176,11 +176,12 @@ second run, like the first, must leave every byte where it was, and
 `git --no-optional-locks status`, `ls-files`, `log` and `rev-parse` leave it
 alone. `review_docs.modified_paths` is the shared reader for "which files differ
 from `HEAD`": it runs `git status --porcelain --ignore-submodules=all`, and
-`restamp_docs` reads its worklist through it. Every git call in both jobs is
-built by `review_docs.git_argv`, which adds `--no-optional-locks` and switches
-off what a repository's config could run: fsmonitor, the `showSignature`
-verifier and every configured filter driver. A run that executes a command
-named in the judged tree's config is not read-only, whatever bytes it leaves.
+`restamp_docs` reads its worklist through it. The calls that read the status,
+the listing and the log are built by `git_tree.read_only_argv`, which adds
+`--no-optional-locks` and switches off what a repository's config could run:
+fsmonitor, the `showSignature` verifier and every configured filter driver. A
+run that executes a command named in the judged tree's config is not read-only,
+whatever bytes it leaves.
 `tests/unit/scripts/test_review_docs.py` and
 `tests/unit/scripts/test_restamp_docs.py` hold the index bytes and mtime equal
 across a run, and `test_review_docs.py` holds that no configured filter or

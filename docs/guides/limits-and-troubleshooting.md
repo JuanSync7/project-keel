@@ -79,9 +79,18 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   ([ADR-K-0012](../adr/keel/K-0012-child-process-environment-allowlist.md),
   "What this is not"). A proxy URL that embeds a credential is refused unless
   `child_env.credentialed_values` names it (CONVENTIONS §7).
-- **The allowlist covers Python spawns only.** check_X holds every Python
-  `subprocess` call to `env=build_child_env(...)`. A recipe that runs `npm` or
-  a shell command hands that program make's whole environment.
+- **The allowlist covers resolved Python spawns and walked shell scripts.**
+  check_X adds once-bound imported module/attribute receivers and literal
+  getattr/importlib/__import__ names, and visible parent-environment values
+  passed through same-module undecorated function parameters to extra=.
+  Direct spawn parameters, *args over env and **kwargs remain errors.
+  Methods as forwarders, factories, computed names, cross-module calls/values,
+  decorated functions, unresolved receivers and unpacked arguments remain
+  outside the additive parameter proof. Additions use the spawn-flow tier.
+  Walked shell scripts open with `scripts/child_exec.py` `REEXEC_LINE`.
+  A root-level shell file is outside that walk.
+  A make recipe that runs `npm` or a shell command directly hands that program
+  make's whole environment.
 - **An effect label is a claim.** A make target's `[local]`, `[tree]`,
   `[read]`, `[cost]` or `[write]` label is what its author says it does;
   `tests/integration/test_make_target_effects.py` measures each gate target
@@ -106,7 +115,13 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   is not counted. A process outside the session that still holds make's
   output is named and turns the run red, but is not ended: a person ends it.
   One that left the session and closed its output is not seen.
-  Without `/proc` the leftovers cannot be named. The runner sends a signal
+  Without `/proc` the leftovers cannot be named. Membership queries send no
+  stop signal: an unreaped exited leader makes membership unknown because
+  its zombie also answers a signal-0 probe. Timeout cleanup keeps that leader
+  unreaped through SIGTERM, its grace and SIGKILL. After a normal exit and
+  the settle, the leader is reaped and the group probed again: an absent
+  group is clean; a remaining group makes the run red as an unlisted leftover
+  and is not ended because its identity is no longer held. The runner sends a signal
   only while make is unreaped, so the id cannot have passed to another
   process; without `os.waitid` make is reaped as it exits, and a leftover is
   then named as still running rather than ended. An inherited SIGCHLD set to
@@ -183,10 +198,17 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   check_S on or off: config/project.json `rosters.readmes` does, so check_S
   fails a listed README whose heading an edit removed.
 
+`make check-openapi` and `make check-aad` run their exporters with `--check`
+and do not suppress a failure. When FastAPI or pydantic is absent, the scripts
+exit FAILED (1) if the manifest enables REST, naming the extra to install;
+they exit NOTHING_JUDGED (13) if REST is disabled, or CONFIG (14) if the manifest
+cannot say. A failed recipe makes make exit 2, with the script's status in its
+`Error N` line. Under `make verify`, `make check-venv` runs first and fails a
+venv without the required transport dependencies.
+
 ## Checks that pass when they skip
 
-Each item below exits 0 when the thing it judges is absent. Each is queued for
-a decision on whether it should fail instead.
+Each item below exits 0 when the thing it judges is absent. The rows name any verification backstop or pending decision.
 
 - `scripts/check_python_version.py` assumes the floor `_FALLBACK = (3, 10)`
   when `pyproject.toml` is absent or declares no `requires-python`. Queued for
@@ -198,18 +220,13 @@ a decision on whether it should fail instead.
   `tokens.config_marker`. Queued for a decision.
 - `make lint-fe` and `make typecheck-fe` exit 0 when no frontend app is
   found, when `npm` is not installed, or when an app has no `node_modules`.
-  Queued for a decision. The suites do not skip: with a frontend app,
+  Missing npm and node_modules are stated skips on stderr; `make verify`
+  reaches `preflight` first and refuses those missing installs. With a frontend app,
   `make preflight`, `make test-fe-unit`, `make test-fe-e2e` and
   `make fe-browsers` share a guard that exits 2 on missing `npm` or `node`,
   or an app without `node_modules/.package-lock.json`. npm writes that
   marker at the end of installation; a non-empty directory without it is
   incomplete. A browser missing from the cache is red.
-- `make check-openapi` and `make check-aad` skip when FastAPI or pydantic is
-  not installed. Queued for a decision. Under `make verify` they do not reach
-  the skip: `make check-venv` runs first and fails a venv without the
-  `transport` extra.
-- `scripts/cdmon_sync.py` exits 0 when the `cdmon` program or its config is
-  absent; otherwise it passes cdmon's exit code through. Queued for a decision.
 - `scripts/jobs/check_corpus.py` passes when no local corpus has been built;
   it then judges a fresh build only. Queued for a decision.
 - `tests/integration/test_frontend_lockfile_gate.py` skips in a tree outside
@@ -227,7 +244,10 @@ a decision on whether it should fail instead.
   in `KEEL_REQUIRED_EXTRAS` or is the `transports.extras` entry of an enabled
   transport, so a project that serves REST fails on any machine.
 - `tests/integration/test_excluded_trees_walkers.py` holds one inventory of
-  every directory-listing call under `scripts/` and `tests/`, and it skips in
+  directory-listing calls under `scripts/` and `tests/`, excluding `tests/unit/`
+  and declared left-out trees. Each row pins
+  the enclosing scope and call syntax, retaining duplicates and ignoring line
+  shifts, so replacing a call without changing its count fails. It skips in
   a generated project, because the table names template-only modules. Its
   other tests run there.
 
@@ -277,8 +297,9 @@ a decision on whether it should fail instead.
   and the exact positive `sites` count. Both the config-read and settings-reference
   gates expose every site when the count differs. The environment grammar
   judges literal text keys only; it follows no assignments, constants, class
-  attributes or parameters. In a
-  generated project its two finding tests judge through
+  attributes or parameters. It does not see indirect environment access through
+  `os.__dict__["environ"]`, `os.path.os` or `sys.modules["os"]`.
+  In a generated project its two finding tests judge through
   `scripts/expiring_tier.py`: a direct read under config/project.json
   `config_reads.roots` that `expiring_tier.baseline` records warns until
   `expiring_tier.expires`, and any other is red.
@@ -302,7 +323,53 @@ a decision on whether it should fail instead.
   (`scripts/trace_requirements.py`) proves that a collected test carries the
   `req` marker with a unit's id. It reads the marker from source and imports
   no test, so it does not prove the test asserts what the requirement says,
-  and a skipped or always-passing test still covers its unit.
+  and an always-passing test still covers its unit. `nonrunning_tests` in
+  `scripts/pytest_markers.py` resolves skip names through the module's direct
+  `import x`, `import x as y`, `from x import y` and `from x import y as z`
+  bindings for pytest, its `mark` and `param`, and unittest.
+  It excludes these source forms:
+
+  - `pytest.mark.skip`, with or without a call, and `skipif` without a condition
+    or with a true non-string literal condition.
+  - The first applicable `xfail` with no condition or a true non-string literal
+    condition (positional or `condition=`), and a false literal `run`.
+    Literal false conditions fall through to later marks, including class and
+    module marks; an earlier applicable `xfail` with `run=True` still runs.
+    A conditional false-run mark also falls through: if every possible path
+    disables execution, the test receives no credit.
+  - Literal list or tuple parameter sets whose every case is disabled, including
+    `pytest.param(..., marks=...)`, stacked parametrization and empty sets.
+  - Plain or annotated `pytestmark` assignments with values and `pytestmark +=`.
+  - Direct module-level `pytest.skip(..., allow_module_level=True)` calls.
+  - Bare or called `unittest.skip`, `unittest.skipIf` with a true literal
+    condition, and `unittest.skipUnless` with a false literal condition on a
+    function or method. A class-level
+    unittest skip applies only to a subclass of `unittest.TestCase` or
+    `unittest.IsolatedAsyncioTestCase`, including
+    inheritance through earlier, unrebound, direct same-file class definitions.
+    A plain pytest class under a unittest class skip still runs.
+  - Pytest class marks inherited through those same direct class definitions.
+
+  These forms still receive credit although pytest can skip them:
+
+  - `skipif`, `unittest.skipIf` and `unittest.skipUnless` with nonliteral
+    conditions, string expressions in `skipif`, and `xfail(run=False)` alone
+    with a nonliteral condition or a string expression. Literal false `xfail`
+    conditions also receive credit unless a later mark disables execution.
+  - `pytestmark.append`, tuple assignment to `pytestmark`, list addition in a
+    `pytestmark` value, and marks assigned inside an `if` block.
+  - A module-level `raise unittest.SkipTest(...)`.
+  - Class marks assigned externally, such as `B.pytestmark = [pytest.mark.skip]`.
+  - An unresolved base that skips the class or sets `__test__ = False`; the
+    reader credits the child's own methods without seeing those inherited switches.
+  - Skip names reached through assignments or imports inside a block rather
+    than direct imports, or marks otherwise added at runtime.
+
+  `test_source_visible_nonrunning_forms_agree_with_pytest` in
+  `tests/integration/test_requirement_traceability.py` executes samples of the
+  resolved forms and these limits with real pytest and compares executed tests
+  with the reader's credits. The review table test executes all its snippets in
+  one pytest process and records the supported forms and remaining mismatches.
 - **A marker `make trace` cannot see.** `scripts/pytest_markers.py` reads a
   marker call written as `<name>.mark.req(...)` or, after
   `from pytest import mark`, as `mark.req(...)`, on a collected test, a
@@ -312,12 +379,34 @@ a decision on whether it should fail instead.
   see that sits on no collected test, a `pytest.param(..., marks=...)`
   included, is the finding `marker-unattached`.
 - **What only pytest can decide about collection.** `make trace` reads source,
-  so it does not see a class that inherits `__init__`, a `collect_ignore` in a
-  `conftest.py`, an `--ignore` option or a collection hook.
+  so it does not see a `collect_ignore` in a `conftest.py`, an `--ignore` option
+  or a collection hook.
+  Marker placement and skip detection share an inventory of proven tests.
+  Scope markers include tests inherited through earlier unrebound direct
+  same-file bases in MRO order, through several levels; a cycle ends the search.
+  `unittest.TestCase` and `IsolatedAsyncioTestCase` are
+  known bases, including their test naming rule and `runTest` fallback.
+  Inherited `__test__ = False`, inherited constructors on plain pytest classes,
+  and earlier MRO bindings that shadow methods prevent collection credit.
+  Module-level `Base.__test__ = False` also applies through the base lineage.
+  Fixtures, including `pytest_asyncio.fixture`, and properties supply no tests.
+  An unresolved base, including an imported, aliased, conditional or rebound
+  base, supplies no inherited tests. A class retains credit for its own methods,
+  including classes based on an imported class or `Generic[T]`.
+  Imported or assigned test-like names and star imports supply no tests either.
+  Callers report a marker with no proven attachment as `marker-unattached` or
+  the endpoint gate's attachment finding; citations contain no placeholders.
+  A definition inside `try` or another block is not read as a test.
+  Rebinding a base after creating a subclass can hide inherited methods.
+  Nested class inheritance whose base name is shadowed can remain unresolved;
+  inherited methods then receive no credit.
+  External method replacement, such as `TestC.test_a = None`, remains unseen.
+  Walrus binding edge cases, absolute `python_files` patterns and
+  `except ... as` name-cleanup edge cases remain known limits.
   `tests/integration/test_requirement_traceability.py` does: it asks a child
   `pytest --collect-only` which collected tests carry which id and fails when
-  that differs from what the reader found, an unseen alias included. That
-  comparison runs in `make test`, not in `make trace`.
+  that differs from the reader's collection mapping, including skipped tests
+  and an unseen requirement-marker alias. That comparison runs in `make test`, not in `make trace`.
 - **A refused `traceability` block leaves the last matrix standing.** The
   block names the matrix path, so when config/project.json `traceability` is
   refused (exit 2) `scripts/trace_requirements.py` writes and removes nothing
@@ -331,9 +420,11 @@ a decision on whether it should fail instead.
   a SIGTERM or SIGHUP to a caller that does not handle it, a SIGKILL to the
   caller, and a REST, gRPC or MCP server returning after a stop signal each
   end the child's whole session. What the child left in its session after it
-  exits is ended and named by pid and program in a log warning; a process
-  outside the session that still holds its output is named the same way and
-  is not signalled.
+  exits is ended and named by pid and program in a log warning when `/proc`
+  and `os.waitid` are available. Without either capability, leftovers may be
+  reported but left running because the exited leader has been reaped and
+  no longer holds the session identity. A process outside the session that
+  still holds its output is named the same way and is not signalled.
 - **A server left behind by a killed run.** `tests/live_server.py` stops the
   REST server in a `finally`, and from a handler when SIGTERM or SIGHUP ends
   the run. A pytest killed by SIGKILL, or by the out-of-memory killer, runs
@@ -540,6 +631,44 @@ refused too); rename the nested name. The acceptance reads syntax, so it does
 not follow a rebinding of `os.fork` (a module that assigns to `os.fork` is still
 accepted), and it refuses a module in which any function declares `global os`,
 whether or not that function rebinds `os`.
+The gate also refuses `os.abort`, `os.kill` or `os.killpg` with literal `0`
+or an imported `os.getpid()`/`os.getpgrp()` call as target, and `getattr` on
+`os`, `sys` or `builtins` with a literal exit name. Imported module and
+function aliases are read, including `__builtins__`.
+The signal replay exception accepts only `os.kill(os.getpid(), signal_number)`.
+The signal number must be a parameter without a default of the enclosing
+function, or the target of an enclosing `for` loop whose iterable contains
+no integer literal or imported named signal.
+A file under `tests/` may also use that same process target with an imported
+named signal, such as `signal.SIGTERM`, other than SIGKILL.
+The exception never accepts `os.killpg` or a literal `0` or `os.getpgrp()` target.
+An explicit parser `.exit(...)` call is refused.
+An explicit `.error(...)` call is refused on a directly constructed parser
+or its local subclass.
+Standard `argparse.ArgumentParser` usage errors exit 2, so the gate refuses
+its construction unless the documented `ExitCode.USAGE` member is 2.
+The parser's standard `--help` exit is 0.
+Uncaught exceptions remain unseen: a syntax scan cannot decide whether
+arbitrary execution raises or whether a caller catches the exception.
+`signal.raise_signal`, a loop over a name that holds signal numbers, a signal
+parameter assigned again before the call,
+dynamic `getattr` names, computed signal targets, parser receivers returned
+by factories or stored in attributes, `.error()` on a parser received as a
+parameter, `self.error()` in a subclass, and modified argparse internals also
+remain outside this scan.
+
+A `passthrough` over a local function follows every return, plain assignment
+and conditional. A script-chosen integer on any path is a finding, including
+when other returns read a wrapped tool's status. A helper whose every return
+reads or converts a tool status passes. Arithmetic, Boolean and builtin
+expressions are refused when any operand is script-chosen; only a mask with
+`&` over a tool status is accepted, so `|`, `^`, `>>` and `%` with a literal
+are refused. A returned status changed by augmented
+assignment is refused. Revisited names and functions add no evidence.
+A literal bound by tuple unpacking, `:=` or a loop target is not seen.
+This scan does not infer a function parameter's provenance or follow a
+function in another module.
+
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can
@@ -581,14 +710,14 @@ and holds their conflict and duplicate-key paths to this contract.
 | `api/rest_fastapi/export_openapi.py` | 0, 1, 13, 14 |
 | `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2, 13, 14 |
 | `scripts/assemble_fragments.py` | 0, 1, 2, 14 |
-| `scripts/cdmon_sync.py` | 0, 2, 14, passes through |
+| `scripts/cdmon_sync.py` | 0, 2, 11, 14, passes through |
 | `scripts/check_python_version.py` | 0, 1 |
 | `scripts/check_structure.py` | 0, 1, 2, 14 |
 | `scripts/check_venv.py` | 0, 1, 2, 13, 14 |
 | `scripts/child_env_copy.py` | 0, 1, 2, 14 |
 | `scripts/config_get.py` | 0, 2, 14 |
 | `scripts/exit_code_table.py` | 0, 1, 2, 14 |
-| `scripts/gate_evidence.py` | 0, 2, 10, 14, 130, passes through |
+| `scripts/gate_evidence.py` | 0, 1, 2, 10, 14, 130, passes through |
 | `scripts/jobs/check_corpus.py` | 0, 1, 2, 14 |
 | `scripts/preflight.py` | 0, 2, 14 |
 | `scripts/run_evals.py` | 0, 1, 2, 11, 14 |
@@ -749,26 +878,83 @@ the held name other than `rc=$?`; as a warning, they never fail the gate.
 `if ! cmd; then exit_passthrough "$?"` passes and exits 0, because `$?`
 after `!` is the negated status.
 
-The table below is written by hand and no test compares it with the code. It
-says when each script returns each code.
+The table below is written by hand and says when each script returns each
+code. In the template checkout, `tests/integration/test_exit_gate.py`
+compares its Script column in both directions with non-test Python files
+that define an entry block, excluding recorded playbook copies. Missing,
+stale and duplicate script rows fail. That completeness check skips in a
+generated project, where copier may omit template scripts and the project
+may add its own. The test does not compare the When column with the code.
 
 | Script | When |
 |--------|------|
+| `api/grpc/server.py` | 0: the server stops normally. 2: config/project.json holds a merge-conflict hunk. 14: a server setting is refused before it listens |
 | `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable |
+| `api/rest_fastapi/serve.py` | 0: uvicorn returns after serving. 1: uvicorn is installed but its import fails. 2: the server limits hold a merge-conflict hunk. 11: uvicorn is absent. 14: the limits or project identity are refused before serving |
+| `demo/aad_reference_agent/app.py` | 0: uvicorn returns after serving the reference agent. Argument refusals are argparse's exit 2; this example defines no other exit-helper verdict |
+| `demo/run_demo.py` | 0: the public API example returns and is printed. This example defines no refusal or wrapped-tool status |
+| `mcp/action_server.py` | 0: the stdio server ends normally or on its owned stop signal. 2: a consumed manifest setting holds a merge-conflict hunk. 14: a server or tool limit is refused before serving |
+| `mcp/qa_server.py` | 0: the stdio server ends normally or on its owned stop signal. 2: a consumed manifest setting holds a merge-conflict hunk. 14: a server limit, model setting or call cap is refused before serving |
+| `scripts/accountability_report.py` | 0: the ownership report is printed, even with ownership gaps, or the corpus is absent. 2: an existing corpus is unreadable or has no usable nodes list |
 | `scripts/agent_surface/generate_aad_schema.py` | 0: the committed schema matches the model, or pydantic is absent. 1: it is stale or unreadable. 2: the output escapes its authorized root |
-| `scripts/cdmon_sync.py` | 0: cdmon or its config is absent. Otherwise cdmon's own code passes through |
+| `scripts/apply_refactor.py` | 0: planning, journal recovery or discard, or the edit and gate succeed. 1: the gate fails, journal recovery is refused, or restoration fails. 2: the root, confirmation, timeout or edit spec is refused, or the edit policy holds a merge-conflict hunk. 14: the edit policy cannot be used |
+| `scripts/assemble_fragments.py` | 0: outputs are assembled, or every output is current under --check. 1: --check finds stale output. 2: the root, fragment input or assembly is refused, or configuration holds a merge-conflict hunk. 14: fragment configuration cannot be used |
+| `scripts/audit_dependencies.py` | 0: every audit finding is below the failure threshold or validly accepted. 1: the audits or acceptance rows have failures. 2: arguments or report inputs are refused, or audit settings hold a merge-conflict hunk. 11: an audit backend is absent. 14: audit configuration is refused |
+| `scripts/audit_project.py` | 0: the audit reports no owed error. 1: the project owes repairs after update. 2: dependencies, date, destination or audit inputs are refused, or the manifest holds a merge-conflict hunk. 13: no file was seen, or distinct conflict-resolution trees exceed `audit.max_judged_trees`; the cap partial report names the hunk count, cap and key, with no post-update verdict. 14: another manifest refusal prevents the audit |
+| `scripts/canary.py` | 0: every selected project and update path passes. 1: a project fails, copier questions or git cannot be read, or the template snapshot fails. 2: an unknown set, an update without a prior release, or a manifest merge-conflict hunk is refused. 13: no answer set is selected. 14: settings, answer keys, run date or confined scratch paths are refused |
+| `scripts/cdmon_sync.py` | 0: `config/cdmon/cdmon.yaml` is absent (the example is not opt-in), with one stderr line saying the drift check did not run, why and how to enable it. 2: config is unreadable or a dangling link. 11: config is present but cdmon is absent. Tool failure reports failure and keeps its non-zero status; refusals never say skipping. Otherwise cdmon's own code passes through |
+| `scripts/changed_tests.py` | 0: --help is printed. Otherwise pytest's own status passes through when it returns. 2: cacheprovider is disabled or the manifest holds a merge-conflict hunk. 14: the configured cache path cannot be used |
+| `scripts/fast_tests.py` | 0: --help is printed. Otherwise pytest's own status passes through, including refusal of an uncollected ship module or an empty complement. 2: the manifest holds a merge-conflict hunk. 14: tests.ship_set cannot be read, is empty, or names a missing file; use make test in a generated project without a ship set |
+| `scripts/check_generic.py` | 0: advisory scanning completes, findings included, or advisory scanning is disabled. 2: a consumed configuration holds a merge-conflict hunk. 14: configuration is refused before scanning |
+| `scripts/check_practices.py` | 0: advisory scanning completes, findings included, or advisory scanning is disabled. 2: a consumed configuration holds a merge-conflict hunk. 14: configuration is refused before scanning |
 | `scripts/check_python_version.py` | 0: the interpreter meets `requires-python`. 1: it does not, and the message names the floor |
-| `scripts/check_venv.py` | 0: every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows. 1: one is absent, outside its specifier or has an unparsable version, or `packaging` or a TOML reader (`tomllib`, or `tomli` before Python 3.11) is not importable; the message names each package and the `pip install -e ".[<extras>]"` command. 2: `pyproject.toml` cannot be read or has no `[project]` name. 13 (`NOTHING_JUDGED`): the core and the extras hold no requirement for this interpreter. 14 (`CONFIG`): a `venv` or `transports` value is wrong, or names an extra `pyproject.toml` does not declare, or `pyproject.toml` holds a requirement `packaging` cannot parse or an extra naming the project asks for an extra it does not declare; extra names compare case- and separator-blind (PEP 685) |
 | `scripts/check_structure.py` | 0: no error. 1: at least one error, each printed. 2: a bad `--root`, or config/project.json holds a merge-conflict hunk. 14: config/project.json exists but the loader refuses it for any other cause, named on one stderr line; an absent manifest is a finding, not a refusal |
+| `scripts/check_toolchain.py` | 0: the requested versions are printed or Node meets the configured major. 1: Node cannot run, reports an unreadable version or has the wrong major. 2: arguments are refused or settings hold a merge-conflict hunk. 14: toolchain settings are refused |
+| `scripts/check_venv.py` | 0: every requirement of `pyproject.toml`'s core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is installed at a version its specifier allows. 1: one is absent, outside its specifier or has an unparsable version, or `packaging` or a TOML reader (`tomllib`, or `tomli` before Python 3.11) is not importable; the message names each package and the `pip install -e ".[<extras>]"` command. 2: `pyproject.toml` cannot be read or has no `[project]` name. 13 (`NOTHING_JUDGED`): the core and the extras hold no requirement for this interpreter. 14 (`CONFIG`): a `venv` or `transports` value is wrong, or names an extra `pyproject.toml` does not declare, or `pyproject.toml` holds a requirement `packaging` cannot parse or an extra naming the project asks for an extra it does not declare; extra names compare case- and separator-blind (PEP 685) |
+| `scripts/child_env_copy.py` | 0: the packaged copy is current, is written, or no copy is declared. 1: --check finds a stale copy. 2: a write path is a link, the directory holds foreign entries, writing fails, or the manifest holds a merge-conflict hunk. 14: the manifest or copy declaration is refused |
+| `scripts/child_exec.py` | A successful exec replaces this process, so the shell interpreter's status is the process status. 2: no program, an unreadable script, an interpreter that cannot start, or a manifest merge-conflict hunk. 14: the allowlisted environment cannot be built |
+| `scripts/commit_subject.py` | 0: the message subject meets policy or checking is disabled. 1: the subject violates policy. 2: arguments or the message file are refused, or policy holds a merge-conflict hunk. 14: commit-subject policy cannot be read |
+| `scripts/config_get.py` | 0: the declared value is printed. 2: the key is unknown or secret, the argument count is wrong, or configuration holds a merge-conflict hunk. 14: the declared value cannot be read |
+| `scripts/doc_review.py` | 0: the review finishes or its model is unavailable. 1: a tool report is unreadable, the model-call cap is reached, or a child exceeds its time or output limit. 2: the checkout, approval, resume, rules or spend request is refused, or consumed settings hold a merge-conflict hunk. 14: consumed model, runtime or call-cap settings are refused |
+| `scripts/doctor.py` | 0: no item is a problem, warnings included, or --help is printed. 1: at least one item is a problem, each printed with its fix. 2: the project settings hold a merge-conflict hunk. 14: another settings value is refused |
 | `scripts/exit_code_table.py` | 0: the exit-code table between the markers is current; with `--shell`, `scripts/exit_codes.sh` is current. 1: it is stale, and each differing row is one stderr line; with `--shell`, the helper is stale or absent. 2: it could not build the table: a missing or repeated marker, a guide reached through a symlink, or a script whose returns it cannot read; with `--shell`, a helper reached through a symlink or an enum without `OK` or `USAGE`. 14: config/project.json or its `doc_drift` block cannot be used, each key at fault named on its own stderr line first |
-| `scripts/gate_evidence.py` | 0: every goal passed and the record is green. 2: refused before any goal ran: a malformed `--gate` or goal, zero goals, an evidence schema file that cannot be read, a record or report path that resolves through a symlink or that git does not ignore, a git command that ran and failed, or a date in the `evidence.run_date.env` variable that is not a date, is later than the clock or is older than `evidence.run_date.max_age_days` allows. 10: every goal passed but the record is red: zero tests, a failed or errored test in the junit report of a goal that exited 0, no junit report, the tree changed during the run, the checks could not run, or the writer crashed. 130: interrupted, and the red placeholder record stays. 14: refused before any goal ran because a config/project.json `evidence` value, `evidence.run_date` included, is missing or wrong, each key at fault named on its own stderr line first. Otherwise the status make exited with for the first failing goal passes through, which is 2 for a failed recipe whatever the recipe's own code |
-| `scripts/launch.py` | the launched command's own status passes through when it ran, here or on the farm. 2: refused before anything ran: a bad `launcher` block, a state path reached through a symlink or one git would list, a git that failed, no command or one that is not installed here, an environment holding a credential name `launcher.credentials` does not list for the key, an unwritable run record before the start, or a farm that refused the submission. 11: the farm's submit command is not installed. 12 (`NO_CAPACITY`): the farm did not start the command within `launcher.farm.wait_seconds` and this host was not spare, so nothing ran. 130: interrupted while the command ran, recorded as `interrupted` |
-| `scripts/jobs/check_corpus.py` | 0: the corpus is well-formed and its build is reproducible. 1: it is not, and each error is printed |
-| `scripts/long_scripts.py` | 0: at least one recorded run was judged and none is over `launcher.long_after_seconds` and unlisted. 1: a key is proposed, each one `propose:` stdout line. 13 (`NOTHING_JUDGED`): no recorded run carried a duration, so nothing was judged. 2: refused: a bad `launcher` block, a durations file reached through a symlink, one git would list, a git that failed, or a file that is unreadable, not JSON or not a JSON object |
-| `scripts/run_evals.py` | 0: every suite passed. 1: a suite failed: below `evals.threshold`, an errored case or a stale recording. 2: refused: a schema the `evals` block names that cannot be read, a malformed or empty dataset, a live run over `evals.live.max_calls`, a null or unknown `evals.live.model`, an `evals.report_dir` git does not ignore, or a git command that ran and failed. 11: the live backend is absent; the first case is `absent` and the rest `not-run`. 14: an `evals` value is missing, unknown or wrong, each key at fault named on its own stderr line first |
-| `scripts/scan_secrets.py` | 0: a scan judged at least one file or commit and every finding is a `secrets.scanner.exclusions` entry. 1: a finding, each one `file:line rule` stdout line (a history finding with its commit after it), never the value, and nothing else. 2: not exactly one of `--staged`, `--history` or `--staged-or-history`, or a git command that ran and failed. 11 (`BACKEND_ABSENT`): for any scan, no record, a record naming another program or rev, a recorded path that is gone or a program whose digest changed; or a scanner that ran and gave no verdict: a status other than 0 and the finding status, a report that is not a JSON list of findings, no report, or a status and report that disagree. 13 (`NOTHING_JUDGED`): no repository, a history with no commit, `secrets.scanner.history_log_opts` that reach no commit, or a `--staged` scan of a stage that adds or changes no file. 14 (`CONFIG`): a bad `secrets.scanner` block, a `secrets.scanner.name` other than the one scanner the adapter adapts, the scanner's own config or ignore file in the tree, an escaping record path, or an exclusion the history scan did not use |
+| `scripts/gate_evidence.py` | 0: every goal passed and the record is green. 1: the evidence record could not be published. 2: refused before any goal ran: a malformed `--gate` or goal, zero goals, an evidence schema file that cannot be read, a record or report path that resolves through a symlink or that git does not ignore, a git command that ran and failed, or a date in the `evidence.run_date.env` variable that is not a date, is later than the clock or is older than `evidence.run_date.max_age_days` allows. 10: every goal passed but the record is red: zero tests, a failed or errored test in the junit report of a goal that exited 0, no junit report, the tree changed during the run, the checks could not run, or the writer crashed after publishing a red placeholder. 130: interrupted, and the red placeholder record stays. 14: refused before any goal ran because a config/project.json `evidence` value, `evidence.run_date` included, is missing or wrong, each key at fault named on its own stderr line first. Otherwise the status make exited with for the first failing goal passes through, which is 2 for a failed recipe whatever the recipe's own code |
+| `scripts/hooks/on_stop_doc_review.py` | 0: the review finishes, its model is unavailable, or a proposal reports refused rules or an unreadable tool report without executing. 1: the model-call cap or a child limit is reached, or an executing review has an unreadable tool report. 2: approval, resume or spend is refused, executing rules are refused, or an executing review reads a merge-conflict hunk. 14: another consumed-setting refusal, including a proposal's hunk, or an unreadable call-cap setting; a call-cap hunk is 2 |
+| `scripts/hooks/on_stop_triage.py` | 0: triage finishes or its model is unavailable. 1: the model-call cap is reached. 2: spend is refused, or execution reads a merge-conflict hunk. 14: another consumed-setting refusal, including a proposal's hunk, or an unreadable call-cap setting; a call-cap hunk is 2 |
 | `scripts/install_scanner.py` | 0: the pinned scanner is installed and recorded, or already was. 1: the fetched archive is not the pinned one: a sha256 that differs, a reply over `secrets.scanner.download_max_bytes`, an archive that cannot be read as a `.tar.gz` (a cut gzip stream included) or that lacks exactly one regular member named `secrets.scanner.name`; nothing is installed. 2: any argument, or a local file it cannot read or write (the install root, the kept archive, the program, the record or the scratch directory), named; never reported as a network fault. 11 (`BACKEND_ABSENT`): the archive could not be fetched from `secrets.scanner.release_url`. 14 (`CONFIG`): a bad `secrets.scanner` block (a `rev` or `name` that is not one path part included), a name other than the scanner `scripts/scan_secrets.py` adapts, no archive pinned for this platform, an install root or program path that resolves inside the checkout, a program or archive escaping the install root, a record escaping the project, or a record file git would track, each before any fetch or mutation |
+| `scripts/install_sources.py` | 0: the requested install-source value is printed, or null leaves the tool's own setting. 2: arguments are refused or configuration holds a merge-conflict hunk. 14: the source URL setting is refused |
+| `scripts/jobs/build_corpus.py` | 0: the corpus is built and written. 1: two nodes share an id. 2: the root or output path is refused, or consumed configuration holds a merge-conflict hunk. 14: consumed configuration cannot be read |
+| `scripts/jobs/build_llms_txt.py` | 0: the agent text is written, or the showcase domain is absent. 1: the domain is present but fails to import. 2: the root or output path is refused, or visibility settings hold a merge-conflict hunk. 14: visibility settings or the corpus cannot be judged |
+| `scripts/jobs/check_corpus.py` | 0: the corpus is well-formed and its build is reproducible. 1: it is not, and each error is printed |
+| `scripts/jobs/declare_no_app.py` | 0: the migration succeeds or no migration is needed. 1: an edit is needed but the manifest cannot be written, or a runner target name holds a make expansion and has to be declared by hand. 2: the root, git history or confined manifest path is refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents migration |
+| `scripts/jobs/export_showcase_static.py` | 0: static data is written, the showcase domain is absent, or no frontend is declared. 1: the domain is present but fails to import. 2: the root or explicit output is refused, or consumed configuration holds a merge-conflict hunk. 14: manifest settings, a configured output path or the corpus cannot be judged |
+| `scripts/jobs/finish_update.py` | 0: the remaining migrations finish, or --dry-run prints their commands. 2: update inputs or a migration are refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents finishing |
+| `scripts/jobs/keep_edited_retired.py` | 0: every judged file is kept, retired, carried or pruned as required. 2: inputs are refused, a restore, carry or prune fails, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents judging |
+| `scripts/jobs/link_corpus.py` | 0: link edges are written or no corpus exists. 2: the corpus output escapes its authorized root |
+| `scripts/jobs/rebuild_index.py` | 0: the index is written. 2: the root or output path is refused, or consumed configuration holds a merge-conflict hunk. 14: consumed configuration is refused before indexing |
+| `scripts/jobs/resolve_stamp_conflicts.py` | 0: stamp-only conflicts are resolved and other conflicts are left for a person. 2: the root or conflict input is refused, a resolution cannot be written, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents resolution |
+| `scripts/jobs/restamp_docs.py` | 0: no restamp is needed, or every needed restamp is written. 1: --check finds stale or unreadable stamps, or a document cannot be restamped. 2: the root, date, repository or other input is refused, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents restamping |
+| `scripts/jobs/review_docs.py` | 0: freshness holds, or no git repository is present. 1: a governed document changed without its updated stamp. 2: the root, date or git read is refused, or consumed configuration holds a merge-conflict hunk. 14: another manifest or change-opener setting refusal prevents review |
+| `scripts/jobs/stamp_docs.py` | 0: every governed document has its format stamp, or missing stamps are written. 1: no governed document is found, --check finds missing stamps, a document is unreadable, or a write fails. 2: the root, playbook lock or an escaping document is refused, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents stamping |
+| `scripts/launch.py` | the launched command's own status passes through when it ran, here or on the farm. 2: refused before anything ran: a state path reached through a symlink or one git would list, a git that failed, no command or one that is not installed here, an environment holding a credential name `launcher.credentials` does not list for the key, an unwritable run record before the start, or a farm that refused the submission. 11: the farm's submit command is not installed. 12 (`NO_CAPACITY`): the farm did not start the command within `launcher.farm.wait_seconds` and this host was not spare, so nothing ran. 130: interrupted while the command ran, recorded as `interrupted` with whole seconds. Ctrl-C, negative child returncodes, timeout status 124 and shell signal statuses 128 or above preserve the prior record only when its measured duration is over `launcher.long_after_seconds` and longer than the partial run; otherwise they record their own outcome and whole seconds. Startup preserves only a duration over the threshold, so a killed launcher leaves that long measurement or an `incomplete` entry without a duration. 14 (`CONFIG`): a present malformed `launcher` block, including either farm status equal to any `ExitCode` member; a collision names the key, value and member |
+| `scripts/long_scripts.py` | 0: at least one recorded run was judged and none is over `launcher.long_after_seconds` and unlisted. 1: a key is proposed, each one `propose:` stdout line. 13 (`NOTHING_JUDGED`): no recorded run carried a duration, so nothing was judged. 14 (`CONFIG`): a bad `launcher` block. 2: refused: a durations file reached through a symlink, one git would list, a git that failed, or a file that is unreadable, not JSON or not a JSON object |
+| `scripts/make_help.py` | 0: help is rendered from the annotated targets. 2: the requested area or effect, or a makefile input, cannot be used |
+| `scripts/new_test.py` | 0: help is printed or a failing mirror test is created. 1: the source or destination cannot be accessed or written. 2: SOURCE is invalid, a link escapes the source or test tree, the mirror test already exists, pytest would not collect the mirror, a collection directory cannot be listed, or a collected test has the same pytest import name; edit an existing mirror or rename the colliding test or source module before retrying |
+| `scripts/playbook_copies.py` | 0: the requested check, sync, accept or status operation succeeds. 1: the locked-copy check finds problems. 2: the root, operation inputs or filesystem access is refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents the operation |
+| `scripts/preflight.py` | 0: required local installs and the journey browser are available. 2: a local install or browser cannot be checked or is absent, Node times out or cannot start, or the manifest holds a merge-conflict hunk. 14: project settings are refused |
+| `scripts/project_python.py` | A successful exec replaces this process with the project interpreter, which supplies the status. 2: no script or usable work tree, git cannot identify the main checkout, no project venv exists, exec fails, or the manifest holds a merge-conflict hunk. 14: the child environment is refused |
+| `scripts/query_corpus.py` | 0: the query completes, including an empty result or --list-tags. 2: the checkout, corpus or query is refused, or visibility settings hold a merge-conflict hunk. 14: other visibility-setting refusals prevent the query |
+| `scripts/record_gate_baseline.py` | 0: the baseline is recorded. 1: findings grew without an update, a committed baseline is missing, or gate tests time out. 2: this is the template checkout, project answers or git are refused, or consumed configuration holds a merge-conflict hunk. 13: a required check judged nothing. 14: baseline configuration or its confined path is refused. Otherwise a nonzero gate-test status passes through |
+| `scripts/refactor_practice.py` | 0: the refactor finishes or its model is unavailable. 1: a tool report is unreadable, the model-call cap is reached, or a child exceeds its time or output limit. 2: the checkout, approval, resume, walk or spend request is refused, or consumed settings hold a merge-conflict hunk. 14: consumed model, runtime or call-cap settings are refused |
+| `scripts/run_app.py` | 0: the composition root returns normally or raises SystemExit with None. An integer SystemExit passes through with Python's low-eight-bit conversion. 1 (FAILED): a noninteger SystemExit. 2: the composition root is absent or invalid, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents launch |
+| `scripts/run_evals.py` | 0: every suite passed. 1: a suite failed: below `evals.threshold`, an errored case or a stale recording. 2: refused: a schema the `evals` block names that cannot be read, a malformed or empty dataset, a live run over `evals.live.max_calls`, a null or unknown `evals.live.model`, an `evals.report_dir` git does not ignore, or a git command that ran and failed. 11: the live backend is absent; the first case is `absent` and the rest `not-run`. 14: an `evals` value is missing, unknown or wrong, each key at fault named on its own stderr line first |
+| `scripts/run_make_target.py` | 0: the admitted target succeeds and the tree is unchanged. 1: the gate fails, times out, changes the tree, leaks processes, leaves output held outside its session, or loses its child's status. 2: the target, timeout or gate admission is refused, or the manifest holds a merge-conflict hunk. 14: the interpreter probe, time-limit settings or manifest is refused as configuration. 130: interrupted after ending the supervised processes |
+| `scripts/scan_secrets.py` | 0: a scan judged at least one file or commit and every finding is a `secrets.scanner.exclusions` entry. 1: a finding, each one `file:line rule` stdout line (a history finding with its commit after it), never the value, and nothing else. 2: not exactly one of `--staged`, `--history` or `--staged-or-history`, or a git command that ran and failed. 11 (`BACKEND_ABSENT`): for any scan, no record, a record naming another program or rev, a recorded path that is gone or a program whose digest changed; or a scanner that ran and gave no verdict: a status other than 0 and the finding status, a report that is not a JSON list of findings, no report, or a status and report that disagree. 13 (`NOTHING_JUDGED`): no repository, a history with no commit, `secrets.scanner.history_log_opts` that reach no commit, or a `--staged` scan of a stage that adds or changes no file. 14 (`CONFIG`): a bad `secrets.scanner` block, a `secrets.scanner.name` other than the one scanner the adapter adapts, the scanner's own config or ignore file in the tree, an escaping record path, or an exclusion the history scan did not use |
+| `scripts/setup_machine.py` | 0: every step is done and the doctor finds no problem, or --help is printed. 1: the interpreter is too old, a step fails, or `.venv` exists and cannot be used. 2: there is no git repository or first commit, or the project settings hold a merge-conflict hunk. 14: another settings value is refused. Otherwise the doctor's own status passes through |
+| `scripts/shell_gate.py` | 0: the tool succeeds, shell gates are disabled, or no work needs that tool. Otherwise the shell tool's status passes through. 2: arguments, git or file reads are refused, or shell settings hold a merge-conflict hunk. 11: a tool is absent or the test runner gives no verdict. 13: no repository, no shell files without a reason, no test files for scripts, or zero shell tests. 14: settings, adapters, exclusions or the child environment are refused |
+| `scripts/standard_checks.py` | 0: package-boundary checks find no defect. 1: findings exist. 2: the root or a code root is refused. 13: files cannot be judged, no Python file exists, or no package initializer exists |
 | `scripts/trace_requirements.py` | 0: every unit is `covered` or a `traceability.gaps` row, and there is no finding. 1: at least one finding, each one stderr line: an `uncovered` unit, a marker or gap id that is malformed or undefined, an unreadable or unattached marker, a redundant gap, or zero requirements with no reason. 2: it could not judge: a bad `traceability` block, a path reached through a symlink, a `matrix_path` git does not ignore, a repository git cannot read, an unreadable schema, spec or test file, a spec line that does not parse, a document under the specs root that defines a requirement without `kind: spec`, or a collection rule pytest could not give; or it could not write the matrix at `traceability.matrix_path` |
+| `src/app/__main__.py` | 0: the composition example calls the public backend API and prints its result. This example defines no refusal or wrapped-tool status |
 
 A full gate (`make test`, including the `test` goal of `make verify` and a
 run through `scripts/run_make_target.py`) refuses `-k`, `-m`, node ids such as
@@ -807,6 +993,44 @@ Three more codes come from the tools around these scripts:
   `make verify` the outer make's line says `Error 2` for a failing goal, and the
   script's own code is on the goal's own make line, printed before it
   (`tests/integration/test_exit_codes_through_make.py`).
+
+## Configured regular expressions
+
+Loader type refusals omit values and name the key, expected type and actual
+type.
+Bound refusals show only short values (at most 256 characters), hiding matches
+of `child_env.credential_value_patterns` from the same loaded data as a length.
+Screening checks whole text, tokens split at whitespace and punctuation, and
+the text on each side of a run of equals signs.
+Screening also strips leading and trailing dots, slashes and backslashes from
+each candidate, and checks each path segment, each piece between its dots, and
+what stands before and after each dot.
+A long path segment that looks like a token is hidden too: a build folder name of
+32 or more letters, digits, `_` and `-` with two of each letter case and two digits
+matches the shipped `opaque-token` pattern.
+Whole candidates retain token characters and padding for patterns that need them.
+The 256-character cap bounds candidate construction before configured matching.
+`scripts/launch.py`, the policy refusals of `scripts/child_env.py` and the key-name
+refusal in `models/openai_compatible.py` screen the values they show through the same `config_loader.refusal_value`; a caller that has
+no loaded policy passes `None`, which shows only the length.
+Every other script shows a refused value through `shown` or `quoted`, which
+hide only text holding an `@`.
+Secret rows keep their existing redaction.
+Child environment construction refuses values longer than 131072 characters,
+including explicit replacements and declared credentials, naming the variable
+and asking the caller to shorten it.
+The shared credential scanner marks oversized text for hiding or refusal before
+configured matching, so a model diagnostic retains its child exit status.
+Child environment policy refusals use the loader's omission rule for configured
+text, including key names, members and invalid labels.
+A pattern label that satisfies the lower-case word-list grammar is a key-path
+segment and always prints, including when its pattern cannot compile.
+Other values are screened with the patterns that compile; any unusable pattern
+keeps a value that cannot be judged hidden instead of exposing compiler text.
+Configured patterns have no general in-process runtime guarantee because Python
+`re` has no timeout: pathological expressions can still hang on length-bounded
+loader diagnostics or child environment values, and changelog heading text has
+no fixed length cap.
 
 ## Direct decoder refusals
 
@@ -940,25 +1164,28 @@ Refused and repeated members are deduplicated by canonical JSON when it
 renders, and by object identity otherwise, never by hidden text or deep equality.
 Distinct deep members therefore each appear once, even with the same marker.
 
-A value of the wrong type, or out of a key's range, is a third line,
-`<config file>: <key> is <JSON type> <value>; accepted: <what it accepts>`,
-with `<value>` left out for a list, an object or a secret, and also stops the
-script with exit 14. A refused string that holds an `@` anywhere, such as
+A value of the wrong type produces a third line,
+`<config file>: <key> is <JSON type>; accepted: <what it accepts>`,
+and stops the script with exit 14. A value-bound refusal may add a short
+`<value>` after the type, subject to the credential-pattern omission rule in
+Configured regular expressions above; a list, object or secret omits that slot.
+Where a string value is shown, one that holds an `@` anywhere, such as
 `https://user:token@mirror.example/simple`, shows as
 `<hidden: it holds an @>` in place of `<value>` under any key, because the
 part before the `@` may be a credential and a malformed URL such as
 `https:/user:token@host` hides where it ends. A value such as `a@b.com` is
-hidden too; that is the cost of not parsing the value to decide. A refused
-list ends `; refused members:` or `; repeated members:` and a refused object
+hidden too; that is the cost of not parsing the value to decide. A value-bound
+list refusal ends `; refused members:` or `; repeated members:` and a value-bound object refusal
 `; refused entries:`, naming what the key refuses, and a member or entry name
 that holds an `@` is hidden the same way. A member that is a list or an object
 is hidden when any string inside it holds an `@`, at any depth and in a key
 name too, while the harmless members beside it still show. A key written twice
 in one object, and an adapter name under `launcher.farm.adapters` that a
 refusal names, are hidden the same way. The refusals `scripts/child_env.py`
-raises when a child starts, about the `child_env` block,
-`make_targets.unattended_vars` and `gate_vars`, and the `models` adapters, and
-the `make_targets` policy refusal check W gives and
+raises about its policy, including the `child_env` block,
+`make_targets.unattended_vars` and `gate_vars`, and the `models` adapters,
+also apply the length and credential-pattern rule through `refusal_value`.
+The `make_targets` policy refusal check W gives and
 `scripts/run_make_target.py` passes on, hide a value, member or key name that
 holds an `@` by the same rule (`scripts/config_loader.py` `shown`), and show
 every other renderable value and member as JSON and every other segment of a dotted key
@@ -978,12 +1205,14 @@ the template hidden and the plan doc's numbers shown
 (`tests/unit/scripts/test_check_structure_leak.py`).
 The refusals `scripts/launch.py` builds from the `launcher` block, and the
 state paths and credential names it refuses a launch over, hide a value, member,
-key name or path segment that holds an `@` the same way, a list member by
-member (`scripts/config_loader.py` `quoted` and `listed`), so
-`inside_env is ['SLURM_JOB_ID', '<hidden: it holds an @>']` still names the
-harmless member (`tests/unit/scripts/test_config_text_leaks.py`). Hiding is
+key name or path segment that holds an `@`, matches a credential pattern or is
+longer than 256 characters, a list member by member
+(`scripts/config_loader.py` `refusal_value`), so
+`inside_env is ['SLURM_JOB_ID', <hidden: it holds an @>]` still names the
+harmless member (`tests/unit/scripts/test_config_text_leaks.py`). When git
+fails over a state path, git's message shows with that path screened. Hiding is
 the only change to such a refusal, and to a check finding built the same way: a
-renderable value that holds no `@` prints as Python's `repr` prints it, so a value holding
+value that is not hidden prints as Python's `repr` prints it, so a value holding
 a newline reads `'a\nb'` on one line and an escape character never reaches the
 terminal (`tests/unit/scripts/test_config_loader.py`). The same hiding holds
 for the evals config's refusals (an unknown key's name, a schema path and the error text
@@ -1009,7 +1238,9 @@ it writes, and none of these refusals chains an error whose message holds the
 text it hides: a traceback of one that escapes, as from a gate test, hides it
 too (`tests/unit/scripts/test_config_loader.py`,
 `tests/unit/scripts/test_config_text_leaks.py`). A value read from an environment variable is blamed on
-it instead: `the environment: <variable> is <JSON type> <value>; accepted: <what it accepts>`. The loader writes every `[not set]` and wrong-value line before it stops,
+it instead: `the environment: <variable> is <JSON type>; accepted: <what it accepts>`,
+with a value-bound refusal's optional value subject to the same omission rules.
+The loader writes every `[not set]` and wrong-value line before it stops,
 so one run names every key at fault. A script that config/project.json
 `config_reads.allowed` still lists reads its config directly: it writes its own
 message and stops with exit 2 until it is moved onto the loader.
@@ -1103,7 +1334,7 @@ for the evidence about the browser runner's settings.
 | `make gate-baseline` exits 13 with `judged no finding for` | a registered gate test stopped before it handed its findings to the tier, such as on a walk over zero files | run the named test, fix what stops it, then run the target again |
 | a commit is green in a fresh clone and red where a vendored checkout or a build output sits under a code home | the tree is git-ignored, so the clone lacks it, and no walk was told to leave it out | declare it in `structure.excluded_trees` with its reason; check_H then names the entry if git tracks anything under it or does not ignore it. The key does not reach the type check: set `exclude` in `[tool.mypy]` for a tree under a mypy root, and add a `follow_imports = "skip"` override for its modules when your own code imports it |
 | check_H names a `structure.excluded_trees` entry | its shape, reason or git state is refused: git tracks a file at or under it, git does not ignore it, its reason is blank, or the checkout is not a git work tree; the entry leaves nothing out | fix the entry or the ignore file, or untrack the tree |
-| check_B names a directory you just added | it is not a taxonomy row | add its name to `structure.extra_toplevel` and give it a `README.md` and `CLAUDE.md` |
+| check_B names a directory you just added | it is not a taxonomy row | add its name to `structure.extra_toplevel` and give it `README.md` and `AGENTS.md` with frontmatter, plus the one-line `CLAUDE.md` pointer |
 | check_W names a make target | its `##` help does not open with an effect label | open the help with `[local]`, `[tree]`, `[read]`, `[cost]` or `[write]` |
 | check_W says `WRITE_GUARD does not refuse when make ignores recipe errors` | the guard's definition does not open with `$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error ...))`, so under `make -i` the shell's `exit 1` is ignored and the `[write]` recipe runs | open the definition with that clause, as the root Makefile does |
 | check_W says `.IGNORE makes make ignore recipe errors` | a makefile holds a `.IGNORE` rule, which lets every recipe it names, or every recipe, carry on past a failing line, including the guard's `exit 1` | delete the `.IGNORE` rule; put a `-` on the one line whose failure may be ignored |
@@ -1149,11 +1380,11 @@ for the evidence about the browser runner's settings.
 | `test_assertion_quality_gate` says `<node id>: stale: config/project.json test_quality.assertions.exempt excuses a test the gate does not fail` | the excused test now asserts, or was renamed or deleted | remove the entry |
 | `test_exit_gate` says `<name> is imported by <importer>, so it must raise or return, never end the process` | a shared module calls `fail` or `finish` outside its entry block | raise an exception or return a value, and let the entry point's `main` turn it into `report(...)` |
 | `test_exit_gate` says `import_layers.may_end_the_process names <path>, which is no shared module that ends the process` | the exemption is stale: the module no longer ends the process, or nothing imports it | delete the entry |
-| `test_exit_gate` says `passthrough wraps a wrapped tool's status, never this script's own` | `passthrough` is handed the entry function's result, an int literal, a member, or a function of the same module whose every return is one of those, also under a sign, combined with `or` or arithmetic, or through a builtin such as `int`, so a script's own status would pass as a wrapped tool's | return `ExitCode` members from `main` through `report`, and call `passthrough` only on the status of the tool the script ran, where it reads it (`subprocess.run(...).returncode`) |
+| `test_exit_gate` says `passthrough wraps a wrapped tool's status, never this script's own` | `passthrough` is handed the entry function's result, an int literal, a member, or a function of the same module with any such return (including a mix with tool statuses), also under a sign, combined with `or` or arithmetic, or through a builtin such as `int`, so a script's own status would pass as a wrapped tool's | return `ExitCode` members from `main` through `report`, and call `passthrough` only on the status of the tool the script ran, where it reads it (`subprocess.run(...).returncode`) |
 | `test_exit_gate` says `the entry line is finish(main()); call passthrough inside main where the wrapped tool's status is read` | the entry block hands `finish` a `passthrough(...)` call, or a name bound to one | write the entry line as `finish(main())`, and return `passthrough(<the tool's status>)` from `main` |
 | `test_exit_gate` says `<file>:<line>: `exit 3` writes a number` or `` `exit $?` is not a member`` | a shell script ends with a number or the last command's status, not through scripts/exit_codes.sh | end with `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT`, or `exit_passthrough "$status"` where the script read a wrapped tool's status |
 | `test_exit_gate` says `<file>:<line>: the line ends with a carriage return (CRLF)` | the script was saved with CRLF line endings, and the shell reads each CR as part of its line's last word, so every other finding in the file would follow from it | save the file with LF line endings, in the editor's line-ending setting or with `sed -i 's/\r$//' <file>` |
-| `test_exit_gate` says `<file>:1: does not source scripts/exit_codes.sh` | a shell script never sources the helper, so it cannot end through it | add `. "$(dirname "$0")/exit_codes.sh"` before its first command, with the path to `scripts/` from the script |
+| `test_exit_gate` says `<file>:1: does not source scripts/exit_codes.sh` | a shell script never sources the helper, so it cannot end through it | add `. "$(dirname "$0")/exit_codes.sh"` after the child_env re-exec line and before any ending, with the path to `scripts/` from the script |
 | `test_exit_gate` says `no shell script to judge and shell.no_scripts gives no reason` | the project holds no shell script but the generated helper, and config/project.json `shell.no_scripts` is null | state in `shell.no_scripts` why the project has none; a project that wants no shell tool sets `shell.enabled` to `false` instead, which excuses having no script and still judges every script it adds |
 | `test_swallowed_error_gate` says `<handler> swallows the error, so the caller reads a failure as a success` | a bare `except:`, or a broad handler whose body only passes, continues, breaks, or returns or assigns a fixed value such as `None`, `-1` or `[]` | catch the exception you can name, raise or return the failure, or give the reason on the clause: `# noqa: BLE001 -- <why>` |
 | `test_swallowed_error_gate` says ``except <type>` that only drops the error swallows the error`` | a narrow handler whose body only passes, continues, breaks or holds a bare constant (`dropped-error-narrow`; a warning in a generated project until `expiring_tier.expires`) | handle the error, or give the reason on a line of the clause: `# noqa: DROP001 -- <why>` |
@@ -1187,14 +1418,14 @@ for the evidence about the browser runner's settings.
 | `make check-corpus` fails after you added documents | the local corpus is stale | `make site-data` |
 | `make verify` fails with `Error 10` though every goal passed | the evidence record is red for a reason no goal's exit reports: zero tests ran, pytest's report counts a failed or errored test that the test recipe ignored, pytest wrote no report, the tree changed during the run, or the checks or the writer crashed | read `reasons` in `.evidence/verify.json` (config/project.json `evidence.dir`) and fix what it names |
 | `make verify` stops before any goal, naming `.gitignore` | git would list the evidence record, so writing it would change the tree | add config/project.json `evidence.dir` (`.evidence`) to `.gitignore` |
-| `make verify` stops before any goal, naming `evidence.dir` and `through a symlink` | the record, its temporary file or a goal's junit report resolves through a symlink, so a write or the delete of a stale report could land outside the project | replace the symlink under config/project.json `evidence.dir` (`.evidence`) with a real directory inside the project |
+| `make verify` stops before any goal, naming `evidence.dir` and `through a symlink` | the record or a goal's junit report resolves through a symlink, so a write or the delete of a stale report could land outside the project | replace the symlink under config/project.json `evidence.dir` (`.evidence`) with a real directory inside the project |
 | `make verify`, `make eval`, `make trace` or the gate runner stops with exit 2 quoting `git exited` and a status | git ran and failed: a corrupt repository, one git refuses as unsafe because another user owns it, or a broken git configuration. That is not "no git", so nothing was written | run `git status` in the project, repair what it names, and run the command again |
 | `make verify` stops before any goal, or `make check-docs` exits 2, naming `KEEL_GATE_RUN_DATE` | the variable config/project.json `evidence.run_date.env` names holds a value that is not a date written `YYYY-MM-DD`, is later than the clock, or is more than `evidence.run_date.max_age_days` (`1`) days before it: a stale export in your shell, or a gate that ran longer than the bound | `unset KEEL_GATE_RUN_DATE` and run again; for a gate that outlasts the bound, raise `evidence.run_date.max_age_days` |
 | `make verify` refuses naming `evidence.run_date.env` and `child_env.names` | the variable the run's date travels in is not on the child-environment allowlist, so no check below the driver would receive it | add the name to config/project.json `child_env.names`, or remove `evidence.run_date` to make every check read the clock |
 | `make eval` fails with `stale-recording` and a case detail `prompt is now sha256:…, recorded sha256:…` | the doer now sends a different prompt than the one the case's response was recorded for, so the recorded answer no longer judges the code | re-record the case: run `make eval-live` and promote its candidate, or, for an authored case, copy the new hash from the detail into `recorded.prompt_sha256` after checking the response still fits (`evals/README_run.md`) |
 | `make eval` refuses with exit 2 naming `path:line` | a dataset line breaks `config/evals/eval-case.schema.json` or a rule it cannot state: a repeated key or id, or a `recorded.sha256` that does not match the response | fix that line; compute hashes with `evals.prompt_sha256` and `evals.sha256_text`, never by hand |
 | `make eval` or `make eval-live` refuses naming `evals.report_dir` and `is not git-ignored` | git would list the report, so writing it would change the tree | add config/project.json `evals.report_dir` (`.evidence/evals`) to `.gitignore` |
-| `make eval` or `make eval-live` refuses naming `evals.report_dir` and `through a symlink` | the report, its temporary file or `live-candidates/` resolves through a symlink, so a write or the live run's delete could land outside the project | replace the symlink under config/project.json `evals.report_dir` (`.evidence/evals`) with a real directory |
+| `make eval` or `make eval-live` refuses naming `evals.report_dir` and `through a symlink` | the report or `live-candidates/` resolves through a symlink, so a write or the live run's delete could land outside the project | replace the symlink under config/project.json `evals.report_dir` (`.evidence/evals`) with a real directory |
 | `make eval-live` refuses naming `models.credential_env` | `evals.live.model_options.api_key_env` names a variable the adapter is not declared to use, and the adapter would send that variable's value to `base_url` | name a variable listed in config/project.json `models.credential_env.openai-compatible` (`OPENAI_API_KEY`), or add the name there |
 | `make eval-live` refuses, or `get_model("openai-compatible", ...)` raises `ValueError`, naming `models.allowed_hosts.openai-compatible` | the host and port of `base_url` match no entry in that list, which ships empty; the adapter sends its credential there, so it refuses before any request and before the credential is read | add the entry the message names (`host`, or `host:port` for a port other than the scheme's default) to config/project.json `models.allowed_hosts.openai-compatible`, as `models/README.md` describes |
 | `make eval-live` refuses, or `get_model("openai-compatible", ...)` raises `ValueError`, saying `base_url` uses `http` to a host that is not a loopback address | the adapter would send its credential in clear text over a network; http is admitted only to a loopback address literal, 127.0.0.0/8 or `[::1]`, and a name such as `localhost` is refused because it resolves through DNS or a hosts file | use https, or for a server on this machine write its address, `http://127.0.0.1:<port>` or `http://[::1]:<port>`, and list that `host:port` in `models.allowed_hosts.openai-compatible` |
@@ -1218,7 +1449,7 @@ for the evidence about the browser runner's settings.
 | `make trace` exits 2 saying a document's `frontmatter says kind '<kind>'` | a document under `traceability.specs_root` whose `kind` is not `spec` would define a requirement if read as one, so that requirement would never be traced | set `kind: spec`, put the example in a fenced block, or move the document out of `traceability.specs_root` |
 | `make trace` exits 2 saying `traceability.matrix_path` `cannot be written` | the filesystem refused the write: a directory sits at the matrix path, a file sits where its directory goes, or the directory is not writable | remove what is in the way, or point `traceability.matrix_path` at a git-ignored path that can be written |
 | `uncovered` for a unit whose test carries the marker | the test file sits below a directory pytest does not enter (`norecursedirs`, a virtual environment, `__pycache__`), so pytest never runs it | move the test file to a directory pytest collects |
-| `make trace` exits 2 naming `through a symlink` | `traceability.matrix_path`, its temporary file, `specs_root`, `tests_root` or `matrix_schema` resolves through a symlink, so a read or a write could land outside the project | replace the symlink with a real directory or file inside the project |
+| `make trace` exits 2 naming `through a symlink` | `traceability.matrix_path`, `specs_root`, `tests_root` or `matrix_schema` resolves through a symlink, so a read or a write could land outside the project | replace the symlink with a real directory or file inside the project |
 | `make trace` exits 2 naming `traceability.matrix_path` and `is not git-ignored` | git would list the matrix, so writing it would change the tree | add the directory of `traceability.matrix_path` (`.evidence/traceability/matrix.json`) to `.gitignore` |
 | `make trace` exits 2 with `pytest read its ini from outside the project` | the project has no pytest configuration of its own, so pytest took a parent directory's and its collection rule is another project's | give the project its own `[tool.pytest.ini_options]` in `pyproject.toml` |
 | `make test-fe-unit` fails with `Unexpected .only modifier` | a unit test is focused with `.only`, which would skip the rest of the suite; the app's `vitest.config.ts` sets `allowOnly: false`, and the journey's `forbidOnly: true` refuses the same in `e2e/` | remove the `.only` |

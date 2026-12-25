@@ -174,14 +174,10 @@ def test_tool_report_error_export_is_shared():
 
 
 def _nested_report():
-    """The shallowest array nesting json.loads refuses at this call depth."""
-    out = "0"
-    while True:
-        out = "[" + out + "]"
-        try:
-            json.loads(out)
-        except RecursionError:
-            return out
+    """A report beyond the shared reader's limit on every interpreter."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize("execute", [False, True])
@@ -218,6 +214,78 @@ def test_execute_applies_each_accepted_chunk_through_the_gated_doer(seams):
     assert not r.dry_run
     assert len(model.prompts) == 2 and runner.calls.count("apply_refactor") == 2
     assert r.applied == ("docs/a.md",) * 2 and r.skipped == ()
+
+
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("reply", ["empty", "filtered"])
+def test_report_names_model_declines_and_continues(
+    seams, monkeypatch, capsys, reply, resume
+):
+    import io
+
+    from models import IncompleteReply
+    from scripts import doc_review
+    from scripts.hooks import on_stop_doc_review
+
+    runner, _, root = seams
+
+    class Model:
+        name = "declining"
+        calls = 0
+
+        def run(self, prompt, **opts):
+            self.calls += 1
+            if self.calls == 1:
+                if reply == "filtered":
+                    raise IncompleteReply("completion refused: content_filter")
+                return '{"edits": []}'
+            if resume and self.calls == 2:
+                raise RuntimeError("interrupted")
+            return _SPEC
+
+    model = Model()
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: model)
+    if resume:
+        with pytest.raises(RuntimeError, match="interrupted"):
+            review(root=str(root), execute=True, max_model_calls=2)
+    result = review(root=str(root), execute=True, max_model_calls=1 if resume else 2)
+    assert result.declined == (("mention:docs/b.md:4", "docs/b.md"),)
+    assert result.applied == ("docs/a.md",)
+    assert result.skipped == ("mention:docs/b.md:4",)
+    assert runner.calls.count("apply_refactor") == 1
+    monkeypatch.setattr(doc_review, "review", lambda **kwargs: result)
+    assert doc_review.main(["--root", str(root)]) == 0
+    output = capsys.readouterr().out
+    assert "1 declined by the model" in output
+    assert "model declined mention:docs/b.md:4 (docs/b.md)" in output
+    assert doc_review.main(["--root", str(root), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["declined"] == [
+        {"id": "mention:docs/b.md:4", "path": "docs/b.md"}
+    ]
+    monkeypatch.setattr(on_stop_doc_review, "review", lambda **kwargs: result)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
+    assert on_stop_doc_review.main([]) == 0
+    assert "model declined mention:docs/b.md:4 (docs/b.md)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("error", [OSError, ValueError, RecursionError])
+def test_unreadable_visibility_chain_withholds_every_finding(seams, monkeypatch, error):
+    runner, model, root = seams
+
+    def unreadable(*args):
+        raise error("visibility chain unavailable")
+
+    monkeypatch.setattr(corpus_level, "chain_walk", unreadable)
+    result = review(root=str(root))
+    assert result.candidates == ()
+    assert tuple(cid for cid, _ in result.withheld) == (
+        "mention:docs/b.md:4",
+        "roster:scripts/README.md:x.py",
+    )
+    assert all("visibility chain unavailable" in why for _, why in result.withheld)
+    assert result.preview == ""
+    assert model.prompts == []
+    assert "apply_refactor" not in runner.calls
 
 
 def test_every_tool_child_is_bounded_by_the_reviewed_roots_limits(seams):
@@ -654,6 +722,29 @@ def test_a_declined_chunk_is_skipped_without_touching_apply(seams, monkeypatch):
     r = review(execute=True, max_model_calls=8, root=str(root), max_chunks=1)
     assert r.skipped == ("mention:docs/b.md:4",) and r.applied == ()
     assert "apply_refactor" not in runner.calls
+
+
+def test_incomplete_chunk_is_skipped_and_the_next_is_applied(
+    seams, monkeypatch, caplog
+):
+    from models import IncompleteReply
+
+    runner, model, root = seams
+    original = model.run
+    calls = []
+
+    def run(prompt, **opts):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise IncompleteReply("completion refused: finish_reason=length")
+        return original(prompt, **opts)
+
+    monkeypatch.setattr(model, "run", run)
+    result = review(execute=True, max_model_calls=8, root=str(root), checkpointer=None)
+    assert len(calls) == 2
+    assert len(result.skipped) == len(result.applied) == 1
+    assert runner.calls.count("apply_refactor") == 1
+    assert "finish_reason=length" in caplog.text
 
 
 def _flag(argv, name):

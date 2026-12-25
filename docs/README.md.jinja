@@ -11,7 +11,7 @@ tags: []
 summary: Documentation organized by purpose and audience, not by source file.
 id: docs-readme
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -78,7 +78,9 @@ through index links as well as the descriptive rosters.
 | `api/rest_fastapi/` | [AGENTS.md](../api/rest_fastapi/AGENTS.md) · [README.md](../api/rest_fastapi/README.md) |
 | `api/rest_fastapi/aad/` | [AGENTS.md](../api/rest_fastapi/aad/AGENTS.md) · [README.md](../api/rest_fastapi/aad/README.md) |
 | `config/` | [AGENTS.md](../config/AGENTS.md) · [README.md](../config/README.md) |
+{% if 'containers' in optional_surfaces -%}
 | `containers/` | [AGENTS.md](../containers/AGENTS.md) · [README.md](../containers/README.md) |
+{% endif -%}
 | `demo/` | [AGENTS.md](../demo/AGENTS.md) · [README.md](../demo/README.md) |
 | `demo/aad_reference_agent/` | [AGENTS.md](../demo/aad_reference_agent/AGENTS.md) · [README.md](../demo/aad_reference_agent/README.md) |
 | `docs/` | [AGENTS.md](AGENTS.md) |
@@ -111,7 +113,7 @@ through index links as well as the descriptive rosters.
 {% endif -%}
 | `src/shared/` | [AGENTS.md](../src/shared/AGENTS.md) · [README.md](../src/shared/README.md) |
 | `test-docs/` | [AGENTS.md](../test-docs/AGENTS.md) · [README.md](../test-docs/README.md) · [strategy.md](../test-docs/strategy.md) |
-| `test-docs/coverage/` | [register.md](../test-docs/coverage/register.md) |
+| Requirement coverage | `make trace` derives `.evidence/traceability/matrix.json`; [test docs](../test-docs/README.md) |
 | `test-docs/test-plan/` | [README.md](../test-docs/test-plan/README.md) |
 | `tests/` | [AGENTS.md](../tests/AGENTS.md) · [README.md](../tests/README.md) |
 | `tests/e2e/` | [README.md](../tests/e2e/README.md) |

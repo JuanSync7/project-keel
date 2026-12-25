@@ -10,7 +10,7 @@ tags: [api, agent, surface, aad, adapter]
 summary: Thin FastAPI adapter exposing a neutral AgentSurface over the AAD wire format.
 id: api-rest-fastapi-aad-readme
 created: 2026-06-18
-updated: 2026-12-11
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -29,9 +29,14 @@ one — the neutral contract in `src/` does not change.
 
 ## Mount it
 
+In `api/rest_fastapi/app.py`, use its checkout import scope for dependencies.
+The qualified adapter import works when the REST module is loaded by path,
+through `serve.py`, or by the documented uvicorn command.
+
 ```python
-from backend.agent_surface import AgentSurface   # the neutral contract
-from aad import build_aad_router                  # this adapter
+with _imports["project_imports"](str(_ROOT)):
+    from backend.agent_surface import AgentSurface   # the neutral contract
+    from api.rest_fastapi.aad import build_aad_router  # this adapter
 
 app.include_router(build_aad_router(my_surface))
 ```

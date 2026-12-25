@@ -61,9 +61,12 @@ unlinks only the configured journal and leaves every target untouched. Without
 `--yes`, discard refuses before creating artifacts. These modes and `--dry-run`
 are mutually exclusive. Both agents keep their existing argument sets.
 
-JSON refusals after the startup journal check that leave no edit in the tree carry `applied: false` and
-`recovered` paths. Ordinary refusals skip the chunk and log the error in both
-brains. Lock and journal conflicts stop for inspection or retry first. Only
+Command-line parsing, root, timeout and journal-confirmation refusals with
+`--json` carry `applied: false` and empty `recovered` paths before the journal
+check. This means this invocation applied nothing; it does not judge an earlier
+journal. Refusals after the startup journal check that leave no edit in the
+tree also carry `applied: false` and `recovered` paths. Ordinary refusals skip
+the chunk and log the error in both brains. Lock and journal conflicts stop for inspection or retry first. Only
 `RollbackError` or an unexplained missing verdict raises the unrestored warning.
 A refusal before that check (an unreadable config, an empty gate), a lock or
 journal conflict, and incomplete replay or restoration omit the verdict,

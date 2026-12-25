@@ -1,0 +1,1 @@
+- Child environment construction refuses values longer than 131072 characters before applying configured patterns; the limits guide records the remaining in-process regex runtime limit. Oversized diagnostic parts are hidden while preserving child exit failures; child environment construction applies the length cap to every final value.

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 title: check_python_version — fail early on a too-old interpreter
-summary: Reads requires-python from pyproject.toml (3.6-safe, no tomllib) and fails with a clear message when the selected python3 is older, instead of letting pytest or application imports die later on cryptic SyntaxErrors.
+summary: Reads project.requires-python from parsed pyproject.toml when tomllib or tomli is available, retaining a comment-safe best-effort literal fallback on older hosts, and fails clearly when the selected interpreter is too old. The source remains 3.6-safe. Uses the highest leading major/minor lower bound (>=, >, ~= or ==), never below the 3.10 fallback floor.
 
 check_python_version.py - fail early when the selected project interpreter is too old.
 
 The minimum Python is declared once, in pyproject.toml (`requires-python`); this
-reads it (3.6-safe, no tomllib) and fails with a clear message when the selected
+reads it (3.6-safe, optional TOML reader) and fails with a clear message when the selected
 `python3` is older -- instead of letting pytest or application imports die later
 with cryptic SyntaxErrors. Kept Python 3.6-compatible on purpose (no f-strings, no
 annotations) so an old interpreter still reaches this message rather than crashing
@@ -14,29 +14,17 @@ on the syntax of the very guard meant to help it.
 """
 
 import os
-import re
 import sys
 
 from exit_codes import ExitCode, finish, report
+from optional_import import required_min as declared_min
 
 _FALLBACK = (3, 10)
 
 
 def required_min(root):
-    """Return the (major, minor) floor from pyproject.toml requires-python.
-
-    Falls back to _FALLBACK when pyproject.toml is absent or declares no bound, so
-    the guard is best-effort and never itself the thing that breaks a build.
-    """
-    try:
-        with open(os.path.join(root, "pyproject.toml")) as fh:
-            text = fh.read()
-    except OSError:  # noqa: DROP001 -- this best-effort version guard uses the documented floor when project metadata cannot be read
-        return _FALLBACK
-    m = re.search(r'requires-python\s*=\s*["\'][^0-9]*([0-9]+)\.([0-9]+)', text)
-    if not m:
-        return _FALLBACK
-    return (int(m.group(1)), int(m.group(2)))
+    """Apply the guard's 3.10 minimum to the shared declared-floor reader."""
+    return max(_FALLBACK, declared_min(root) or _FALLBACK)
 
 
 def fault(root):

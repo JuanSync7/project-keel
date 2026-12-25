@@ -8,6 +8,7 @@ summary: AST reachability independently discovers potential manifest readers acr
 import ast
 import importlib
 import io
+import json
 import shutil
 import subprocess
 import sys
@@ -86,6 +87,18 @@ _READERS = (
             "",
             "config/project.json does not exist: commit_subject policy; repair "
             "the named key in config/project.json\n",
+        ),
+    ),
+    (
+        "scripts/fast_tests.py",
+        "ship_set",
+        (),
+        (
+            14,
+            "",
+            "test-fast: cannot select the ship-set complement: config/project.json does not exist; "
+            "configure existing renderer modules in tests.ship_set; use make test in a project "
+            "without a ship set\n",
         ),
     ),
     (
@@ -206,6 +219,10 @@ _READERS = (
             "check_structure: 6 error(s), 0 warning(s)\n"
             "next: `make advise` reports what this gate does not fail on; `make doc-review` runs the doc "
             "reviewer (dry-run)\n",
+            "[using default] document_kinds.extra = {}  (not set; to change it, set document_kinds.extra in "
+            "config/project.json)\n"
+            "[using default] document_kinds.extra_homes = {}  (not set; to change it, set "
+            "document_kinds.extra_homes in config/project.json)\n"
             '[using default] packaged_child_env.path = ""  (not set; to change it, set '
             "packaged_child_env.path in config/project.json)\n"
             "[using default] evidence.run_date = null  (not set; to change it, set evidence.run_date in "
@@ -220,6 +237,19 @@ _READERS = (
         "no-read",
         (),
         (0, "no corpus at wiki/corpus.json; run build_corpus.py first.\n", ""),
+    ),
+    (
+        # Only required_min is called from optional_import; its config reader
+        # belongs to the unused transport helpers, not this guard's paths.
+        "scripts/check_python_version.py",
+        "no-read",
+        (),
+        (
+            0,
+            "check_python_version: %s (%d.%d) satisfies >=3.10\n"
+            % (sys.executable, sys.version_info[0], sys.version_info[1]),
+            "",
+        ),
     ),
     (
         "scripts/make_help.py",
@@ -1111,6 +1141,9 @@ def _prepare_reader(tmp_path, monkeypatch, module, route):
     import child_env
     import review_docs
 
+    if name == "check_python_version":
+        monkeypatch.setattr(reader, "__file__", str(tmp_path / module))
+
     # Relocate checkout defaults, including the allowlist's file-derived root;
     # leave the loader and its real parsing/classification code intact.
     monkeypatch.chdir(tmp_path)
@@ -1159,10 +1192,6 @@ def _prepare_reader(tmp_path, monkeypatch, module, route):
         config.parent.mkdir(parents=True, exist_ok=True)
         config.write_text("# probe\n", encoding="utf-8")
     if name == "export_openapi":
-        monkeypatch.syspath_prepend(str(_ROOT / "api/rest_fastapi"))
-        # Restore either the previous module or its absence after this case.
-        monkeypatch.setitem(sys.modules, "app", sys.modules.get("app"))
-        monkeypatch.delitem(sys.modules, "app")
         monkeypatch.setattr(reader, "_OUT", str(tmp_path / "openapi.json"))
     if name == "generate_aad_schema":
         monkeypatch.syspath_prepend(str(_ROOT / "api/rest_fastapi"))
@@ -1245,6 +1274,8 @@ def test_a_refused_manifest_is_one_config_line(
         or module == "api/grpc/server.py"
     ):
         result = reader.main(root=str(tmp_path))
+    elif module == "scripts/check_python_version.py":
+        result = reader.main()
     else:
         result = reader.main(list(argv))
     captured = capsys.readouterr()
@@ -1335,6 +1366,8 @@ def test_an_absent_manifest_keeps_the_readers_previous_path(
             or module == "api/grpc/server.py"
         ):
             code = reader.main(root=str(tmp_path))
+        elif module == "scripts/check_python_version.py":
+            code = reader.main()
         else:
             code = reader.main(list(argv))
     except Exception as exc:  # noqa: BLE001 -- cf7ca3e raised on some absent paths; preserve the type and message
@@ -1413,3 +1446,94 @@ def test_a_triggered_hook_ends_a_conflict_hunk_as_config_not_2(
     assert result is ExitCode.CONFIG
     assert len(err.splitlines()) == 1
     assert "config/project.json" in err and "hunk" in err
+
+
+@pytest.mark.parametrize(
+    "layers",
+    [
+        [1],
+        {"frontend": "astro"},
+        {"frontend": {"stack": 7}},
+        {"frontend": {"stack": "astro", "root": 7}},
+        {"frontend": {"stack": "astro", "available": 5}},
+    ],
+)
+@pytest.mark.parametrize("caller", ["export", "export-explicit"])
+def test_showcase_frontend_shapes_are_config_faults(tmp_path, capsys, layers, caller):
+    if not (_ROOT / "scripts/jobs/export_showcase_static.py").is_file():
+        pytest.skip("this project declined the showcase exporter")
+    import export_showcase_static
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps({"layers": layers}))
+    args = ["--root", str(tmp_path)]
+    if caller == "export-explicit":
+        args += ["--out-dir", "site"]
+    assert export_showcase_static.main(args) is ExitCode.CONFIG
+    assert "config/project.json" in capsys.readouterr().err
+    assert not (tmp_path / "src").exists()
+
+
+def test_showcase_shape_cases_skip_without_exporter(tmp_path, capsys, monkeypatch):
+    monkeypatch.setitem(
+        test_showcase_frontend_shapes_are_config_faults.__globals__, "_ROOT", tmp_path
+    )
+    with pytest.raises(pytest.skip.Exception):
+        test_showcase_frontend_shapes_are_config_faults(tmp_path, capsys, {}, "export")
+
+
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        (("name",), 5),
+        (("layers",), None),
+        (("layers", "backend"), 5),
+        *[
+            (("layers", "backend", key), 5)
+            for key in ("language", "path", "root", "stack", "available")
+        ],
+        (("layers", "frontend", "available"), [1]),
+        (("transports",), [1]),
+        (("transports", "enabled"), 5),
+        (("transports", "enabled"), [1]),
+        (("transports", "available"), 5),
+        (("transports", "available"), {"rest": 5}),
+        (("models",), [1]),
+        (("models", "default"), 5),
+        (("models", "available"), 5),
+        (("models", "available"), {"sample": 5}),
+        (("practices",), [1]),
+        (("practices", "profiles"), 5),
+        (("practices", "profiles"), {"sample": 5}),
+    ],
+)
+def test_showcase_manifest_field_shapes_are_config_faults(
+    tmp_path, capsys, path, value
+):
+    if not (_ROOT / "scripts/jobs/export_showcase_static.py").is_file():
+        pytest.skip("this project declined the showcase exporter")
+    import export_showcase_static
+
+    project = {"layers": {"frontend": {"stack": "astro"}}}
+    parent = project
+    for key in path[:-1]:
+        parent = parent.setdefault(key, {})
+    parent[path[-1]] = value
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(project))
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki/corpus.json").write_text('{"nodes": [], "leave_out": []}')
+    assert export_showcase_static.main(["--root", str(tmp_path)]) is ExitCode.CONFIG
+    assert "config/project.json" in capsys.readouterr().err
+    assert not (tmp_path / "src").exists()
+
+
+def test_a_null_layer_and_comment_keys_are_accepted():
+    project = {
+        "layers": {"_comment": "why", "app": None, "backend": {"path": "src"}},
+        "practices": {"profiles": {"_comment": "which", "cuda": True}},
+    }
+    rows = config_loader.rows(("layers",), ("practices", "profiles"))
+    values = config_loader.resolve(project, rows, config_loader.CONFIG_FILE)
+    assert values[("layers",)]["app"] is None
+    assert values[("practices", "profiles")]["cuda"] is True

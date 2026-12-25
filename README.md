@@ -100,6 +100,14 @@ make new DEST=../my-project           # the same generation, against the checkou
 [generate-and-upgrade.md](docs/guides/generate-and-upgrade.md) says what
 `make new` records and when it refuses.
 
+In a template fix or review round, run `make test-fast` before `make test-ship`,
+then the full `make verify`.
+The fast tier runs the collected Python suite minus the configured renderer
+modules on `tests.workers` workers; [dev-loops.md](docs/guides/dev-loops.md)
+describes the ladder.
+Generated projects declare an empty ship set, so both tier targets refuse it;
+use `make test` there.
+
 If your system `python3` predates `pyproject.toml` `requires-python`, `make setup`
 stops and names the floor: run it as `make setup PY=python3.11`, or with any
 newer interpreter. That interpreter builds `.venv`, and `Makefile` `PY` picks
@@ -127,7 +135,7 @@ cannot run here, `make setup` leaves it and names the command that rebuilds it.
 │   ├── shared/     #   FE<->BE data contract (DTOs/enums/error codes)
 │   └── app/        #   OPTIONAL composition root (single-process apps only)
 ├── tests/          # unit (mirrors src/) + integration/e2e/smoke (by scenario)
-├── test-docs/      # test plans, coverage register, test strategy
+├── test-docs/      # test plans, generated requirement coverage, test strategy
 ├── docs/           # architecture / specs / design / guides / reference / adr
 ├── agents/         # autonomous/LLM agents
 ├── mcp/            # Model Context Protocol servers (tool gateways)
@@ -155,21 +163,21 @@ cannot run here, `make setup` leaves it and names the command that rebuilds it.
 1. **`__init__.py` is the API.** Nothing leaves a package except through
    its `__init__.py` (`__all__`). Private modules are `_underscore`d.
    (TS analog: an `index.ts` barrel; Rust: `pub` in `mod.rs`.)
-2. **Every top-level dir is declared and labeled.** `README.md` + `CLAUDE.md` with YAML
+2. **Every top-level dir is declared and labeled.** `README.md` + `AGENTS.md` with YAML
    frontmatter (`kind`, `layer`, `status`, `public_api`, `tags`) so
-   files sort and route mechanically.
+   files sort and route mechanically. `CLAUDE.md` holds the one-line pointer.
 3. **Tests mirror only where it helps.** `tests/unit/` mirrors `src/`
    1:1; integration/e2e/smoke are organized by scenario.
 
 ## Making it yours
 
-Delete any optional dirs you don't need (`containers/`) and
-rename `src/backend/example_feature/` to your first real package. Then drop
-each deleted directory's line from the tree under Top-level layout:
-`tests/integration/test_doc_drift.py` fails while the tree lists a directory
-that does not exist.
-Remove every row from `docs/README.md` whose Directory cell names a deleted
-directory or one of its subdirectories.
+Select optional surfaces through `copier update` and its `optional_surfaces`
+question so the recorded selection governs later updates.
+Decline `containers` there to remove template-owned container files and their
+documentation rows; project files and their directory labels stay. When the
+directory stays, restore its line in the layout tree above and its rows in
+`docs/README.md`: the update removes both.
+Rename `src/backend/example_feature/` to your first real package.
 
 `models/` is the exception: `config/project.json` **declares** the adapters that live
 there, so deleting the directory alone leaves the manifest claiming adapters that no
@@ -207,7 +215,7 @@ doc/module/script:
 
 ```bash
 make site-data   # build the wiki corpus the site reads
-make run-api     # FastAPI on :8000  (project interpreter / venv)
+make run-api     # FastAPI on transports.rest.port (default 8000)
 make run-web     # the dev server of the first app under src/frontend (it prints its URL)
 ```
 

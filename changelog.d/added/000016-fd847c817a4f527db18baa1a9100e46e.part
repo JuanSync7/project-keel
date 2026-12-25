@@ -7,7 +7,13 @@
   env differ from that list, and a GitLab file, read with a YAML parser,
   whose top-level keys, `test` job keys or variables differ from the file
   keel ships in any key or value; a key set twice is a fault naming both
-  lines. The GitHub side has no such check yet. An answers file that answers `ci_pipeline` twice is a fault
+  lines. The GitHub judge compares the complete YAML shape with the configured
+  workflow, including `on:` triggers and job-level or step-level `if:`
+  conditions; extra or missing keys, jobs, steps or env entries, changed
+  values and scalar types are faults naming `ci.yml` and the key path.
+  Duplicate keys name `ci.yml`, the repeated key and both lines; unreadable
+  YAML names `ci.yml` and the parser diagnostic, including its location.
+  An answers file that answers `ci_pipeline` twice is a fault
   naming both lines, since YAML reads the last. Each adapter keel writes carries the line
   `# keel-adapter: <name>` (`ci_pipeline.marker`). When an update changes the
   answer, `scripts/jobs/keep_edited_retired.py` removes an adapter that is no

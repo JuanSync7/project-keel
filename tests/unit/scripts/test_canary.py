@@ -19,6 +19,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import canary  # noqa: E402
+import run_date  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -186,6 +187,106 @@ def _runner(git=None, copier=None, make=None, removed=None):
 
 def _lines(out):
     return [line for line in out.splitlines() if line.strip()]
+
+
+def test_each_projects_make_uses_its_own_installed_interpreter(tmp_path, monkeypatch):
+    calls = []
+
+    def spawn(argv, cwd, log, extra, timeout):
+        calls.append((list(argv), cwd, extra, timeout))
+        return 0, log
+
+    monkeypatch.setattr(canary, "_spawn", spawn)
+    tools = canary._bound(canary.Runner(), {"LANG": "C"}, 123)
+    for name, enabled in (("default", []), ("skeleton", ["grpc"])):
+        project = tmp_path / name
+        (project / "config").mkdir(parents=True)
+        (project / "config" / "project.json").write_text(
+            json.dumps(
+                {
+                    "venv": {"extras": ["dev", "template"]},
+                    "transports": {"enabled": enabled, "extras": {"grpc": "grpc"}},
+                    "install_sources": {"python_index": None},
+                }
+            ),
+            encoding="utf-8",
+        )
+        cwd, log = str(project), str(project / "steps.log")
+        py = str(project / ".venv" / "bin" / "python")
+        if enabled:
+            Path(py).parent.mkdir(parents=True)
+            Path(py).touch()
+        assert tools.make(["fe-install"], cwd, log)[0] == 0
+        assert tools.make(["verify"], cwd, log)[0] == 0
+        commands = [argv for argv, here, _, _ in calls if here == cwd]
+        extras = "dev,template,grpc" if enabled else "dev,template"
+        assert commands == [
+            [sys.executable, "-m", "venv", str(project / ".venv")],
+            [py, "-m", "pip", "install", "-e", ".[%s]" % extras],
+            ["make", "PY=%s" % py, "fe-install"],
+            ["make", "PY=%s" % py, "verify"],
+        ]
+    assert all(
+        extra == {"LANG": "C"} and timeout == 123 for _, _, extra, timeout in calls
+    )
+
+
+def test_python_install_passes_the_resolved_project_index(tmp_path, monkeypatch):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps({"transports": {"enabled": []}}),
+        encoding="utf-8",
+    )
+    calls = []
+    original_resolve = canary.config_loader.resolve
+
+    def resolve(loaded, rows, where):
+        values = original_resolve(loaded, rows, where)
+        key = ("install_sources", "python_index")
+        if key in values:
+            values[key] = "project-index"
+        return values
+
+    def spawn(argv, cwd, log, extra, timeout):
+        calls.append(list(argv))
+        return 0, log
+
+    monkeypatch.setattr(canary, "_spawn", spawn)
+    monkeypatch.setattr(canary.config_loader, "resolve", resolve)
+    tools = canary._bound(canary.Runner(), None, 123)
+    assert tools.make(["verify"], str(tmp_path), str(tmp_path / "log"))[0] == 0
+    assert calls[1][-2:] == ["--index-url", "project-index"]
+
+
+@pytest.mark.parametrize("failed_module", ["venv", "pip"])
+def test_failed_python_bootstrap_never_runs_make_and_can_retry(
+    tmp_path, monkeypatch, failed_module
+):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps({"transports": {"enabled": []}}), encoding="utf-8"
+    )
+    calls = []
+
+    def spawn(argv, cwd, log, extra, timeout):
+        calls.append(list(argv))
+        return (37 if argv[1:3] == ["-m", failed_module] else 0), log
+
+    monkeypatch.setattr(canary, "_spawn", spawn)
+    tools = canary._bound(canary.Runner(), None, 123)
+    cwd, log = str(tmp_path), str(tmp_path / "log")
+    assert tools.make(["fe-install"], cwd, log) == (37, log)
+    assert all(argv[0] != "make" for argv in calls)
+    calls.clear()
+
+    def working_spawn(argv, cwd, log, extra, timeout):
+        calls.append(list(argv))
+        return 0, log
+
+    monkeypatch.setattr(canary, "_spawn", working_spawn)
+    assert tools.make(["fe-install"], cwd, log) == (0, log)
+    assert calls[0][1:3] == ["-m", "venv"]
+    assert calls[-1] == ["make", "PY=%s/.venv/bin/python" % cwd, "fe-install"]
 
 
 # --- the previous release ----------------------------------------------------
@@ -441,6 +542,49 @@ def test_a_rerun_replaces_its_own_run_directory_and_prints_the_same_verdicts(
     assert first[0] == ExitCode.FAILED
     assert first[1] == second[1]
     assert first[2] == second[2]
+
+
+def test_an_active_run_id_is_refused_without_replacing_its_tree(root, capsys):
+    _config(root, answer_sets={"alpha": {}})
+    paused, resume = threading.Event(), threading.Event()
+    results = []
+
+    class PausedCopier(FakeTool):
+        def __call__(self, args, cwd, log):
+            marker = Path(cwd) / "first-run"
+            marker.write_text("still running", encoding="utf-8")
+            paused.set()
+            assert resume.wait(5), "the test did not release its paused render"
+            return super().__call__(args, cwd, log)
+
+    def first():
+        results.append(
+            canary.main(["--path", "fresh"], runner=_runner(copier=PausedCopier()))
+        )
+
+    worker = threading.Thread(target=first)
+    worker.start()
+    try:
+        assert paused.wait(5), "the first render did not reach copier"
+        copier = FakeTool()
+        rc = canary.main(["--path", "fresh"], runner=_runner(copier=copier))
+        assert rc == ExitCode.CONFIG
+        assert copier.calls == []
+        assert (root / ".canary" / "all-fresh" / "first-run").read_text(
+            encoding="utf-8"
+        ) == "still running"
+        assert "already active" in capsys.readouterr().err
+        assert (
+            canary.main(["--set", "alpha", "--path", "fresh"], runner=_runner())
+            == ExitCode.OK
+        )
+    finally:
+        resume.set()
+        worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert results == [ExitCode.OK]
+    # Closing the lock also permits a later sequential rerun of the same id.
+    assert canary.main(["--path", "fresh"], runner=_runner()) == ExitCode.OK
 
 
 class RecordingCopier(FakeTool):
@@ -720,3 +864,28 @@ def test_the_unmerged_listing_that_is_a_link_to_a_sibling_is_not_truncated(
     assert code == ExitCode.CONFIG, caught
     assert "canary" in caught.err and "unmerged" in caught.err
     assert "Traceback" not in caught.err
+
+
+@pytest.mark.parametrize("config", [True, False], ids=["config", "supplied"])
+def test_a_refused_run_date_reports_the_remedy_for_its_own_cause(
+    root, monkeypatch, capsys, config
+):
+    """A config fault carries the edit that clears it; a refused supplied date
+    points at the variable instead."""
+    fault = (
+        run_date.RunDateConfigError("the key at fault", "edit that key")
+        if config
+        else run_date.RunDateError("the date at fault")
+    )
+
+    def refuse(**_kwargs):
+        raise fault
+
+    monkeypatch.setattr(run_date, "today", refuse)
+    _config(root)
+    code = canary.main(["--path", "fresh"], runner=_runner())
+    said = capsys.readouterr().err
+    assert code == ExitCode.CONFIG, said
+    assert str(fault) in said
+    assert ("edit that key" in said) is config
+    assert ("evidence.run_date.env" in said) is not config

@@ -10,7 +10,7 @@ tags: [showcase, wiki, docs, frontend]
 summary: Type-strict Astro 5 + Tailwind v4 docs/wiki site that renders the template live from the backend.
 id: src-frontend-astro-readme
 created: 2026-06-17
-updated: 2026-11-24
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -28,34 +28,50 @@ changes the site reflects it on the next load. See the worked guide:
 
 ```bash
 make site-data    # build wiki/corpus.json (the data the site reads)
-make run-api      # FastAPI on :8000  (project interpreter / venv)
+make run-api      # FastAPI on transports.rest.port (default 8000)
 make run-web      # Astro on :4321; proxies /api to the backend
 ```
 
 Same-origin by default: the client fetches relative `/api` and the dev server
 proxies it to the backend, so nothing host-specific is baked into the bundle.
-Env knobs — `API_PROXY_TARGET` (proxy destination; `make run-web` defaults it to
-`http://localhost:8000`, and `astro.config.mjs` falls back to `http://127.0.0.1:8000`
-when `npm run dev` is started without it), `ASTRO_ALLOWED_HOSTS` (open the dev server by FQDN),
+Env knobs — `API_PROXY_TARGET` (proxy destination; `make run-web` reads
+`transports.rest.port` from `config/project.json` through `scripts/config_get.py`
+and uses it for the default proxy URL. A direct `npm run dev` bypasses that
+export, so `astro.config.mjs` uses the loader's shipped default port, 8000,
+when the variable is unset; set `API_PROXY_TARGET` for a custom port in that mode), `ASTRO_ALLOWED_HOSTS` (open the dev server by FQDN),
 and `PUBLIC_API_BASE` (only to hit a cross-origin API directly, bypassing the
 proxy).
 
 ## Pages (`src/pages/` — routes)
 
 - `index.astro` — overview: live stats, the load-bearing conventions, layers/transports.
+  Overview and feature feeds load independently; each failed feed shows errors
+  in its own sections while the healthy feed renders.
 - `features.astro` — the product features.
 - `architecture.astro` — architecture: one source, two audiences.
+  Each diagram has its own error boundary, so one failed render leaves the
+  other diagram and API feeds available.
 - `conventions.astro` — the conventions every file, package, and agent obeys.
 - `checks.astro` — the deterministic-check catalogue (the "template linter").
-- `wiki.astro` — browse the corpus: directory tree, search, node detail (deep-linkable via `?id=`).
+- `wiki.astro` — browse the corpus: directory tree, search, node detail
+  (deep-linkable via `?id=`). Only the latest request for each pane can render
+  a result or error; superseded node requests cannot change history or scroll.
+  Search input invalidates pending sidebar requests before the debounce delay.
 - `setup.astro` — "use it in your own project".
 
 ## Internals (`src/lib/`)
 
-- `api.ts` — the typed FE↔BE contract (interfaces mirror the backend payload) + fetch client.
+- `api.ts` — the typed FE↔BE contract (interfaces mirror the backend payload)
+  and fetch client. The client removes trailing slashes from `PUBLIC_API_BASE`
+  before joining live endpoint paths, including the health check.
+  Static browsing and search share an in-flight node-map fetch
+  and cache successful data. A failed fetch clears that cache and reports the
+  error; the next browse or search retries it.
 - `dom.ts` / `components.ts` — small, XSS-safe client-render helpers (no framework).
 - `links.ts` — prefixes internal paths with the site base, so links work at `/` or `/<repo>/`.
 - `md.ts` — renders a Markdown string to sanitized HTML for the wiki node view.
+- `requests.ts` — gives each pane its own request sequence so a superseded
+  response cannot update that pane; fetching stays in `api.ts`.
 
 - **Type-strict:** extends `astro/tsconfigs/strict`, plus
   `noUncheckedIndexedAccess` / `noImplicitOverride`. Commands:
@@ -67,5 +83,10 @@ proxy).
   headless chromium (`e2e/home.spec.ts`). Both fail on zero tests.
   `test:e2e:browsers` downloads the chromium `test:e2e` drives; run it once
   before the journey, or `make fe-browsers` for every app.
+  `src/lib/wiki.test.ts` exercises the page's actual request handlers with
+  deferred responses, and `src/lib/api.test.ts` covers API-base normalization,
+  static-cache retries after network, HTTP and JSON failures, and shared
+  concurrent loads. `src/lib/feeds.test.ts` runs the home and architecture page
+  scripts with each home feed or diagram rejected in turn.
 - **Tailwind v4:** via `@tailwindcss/vite`; `@import "tailwindcss"` in `src/styles/global.css`.
 - **Client islands are explicit:** the live data fetch is genuine interactivity, done in small `<script>` islands that call `src/lib/api.ts`.

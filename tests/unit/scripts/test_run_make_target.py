@@ -11,6 +11,7 @@ import io
 import json
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -91,11 +92,51 @@ def real_probe(monkeypatch):
 @pytest.fixture
 def proj(tmp_path):
     (tmp_path / "config").mkdir()
+    manifest = rmt.config_loader.read(str(_ROOT))
     (tmp_path / "config" / "project.json").write_text(
-        json.dumps({"make_targets": _POLICY}), encoding="utf-8"
+        json.dumps({"make_targets": _POLICY, "child_env": manifest["child_env"]}),
+        encoding="utf-8",
     )
     (tmp_path / "Makefile").write_text(_MAKEFILE, encoding="utf-8")
     return tmp_path
+
+
+def test_admission_uses_the_requested_projects_environment_policy(proj):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["names"] = "invalid"
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    result = rmt.run_target("check", cwd=str(proj), runner=_never, snapshot=_never)
+    assert "child_env.names" in result["refused"]
+
+
+def test_gate_values_use_the_requested_projects_credential_patterns(proj):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["credential_value_patterns"] = {
+        "project-value": "^project-only$"
+    }
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    result = rmt.run_target(
+        "check",
+        cwd=str(proj),
+        extra=["PY=project-only"],
+        runner=_never,
+        snapshot=_never,
+    )
+    assert "project-value" in result["refused"]
+
+
+def test_program_lookup_uses_the_requested_projects_path(proj, monkeypatch):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest["child_env"]["names"].remove("PATH")
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    monkeypatch.setattr(rmt.shutil, "which", lambda value, path: path)
+    assert rmt._resolve_program("python", str(proj)) == ""
 
 
 @pytest.mark.parametrize(
@@ -158,7 +199,8 @@ def test_a_read_only_target_runs_with_the_loop_variable_last(proj):
 def test_the_gate_runner_variable_comes_from_config(proj):
     policy = dict(_POLICY, unattended_vars=["CI", "LOOP"], gate_runner_var="LOOP")
     (proj / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
     )
     runner = _fake(0)
     rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {}))
@@ -205,6 +247,44 @@ def test_a_target_outside_the_gate_effects_is_refused_unrun(proj, target, expect
     res = rmt.run_target(target, cwd=str(proj), runner=runner, snapshot=_never)
     assert res["ok"] is False and res["returncode"] is None
     assert expect in res["refused"], res["refused"]
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "$(if 1,$(MAKE) fmt)",
+        "$(foreach x,1,$(MAKE) fmt;)",
+        "$(call run,$(MAKE) fmt)",
+        "timeout 5 make fmt",
+        "sudo make fmt",
+        "$(MAKE) -sC sub check",
+        "cd sub && $(MAKE) check",
+        "make -C sub",
+        "$(MAKE) f$(M)",
+    ],
+)
+def test_a_target_whose_make_call_leaves_its_label_is_refused_unrun(proj, call):
+    (proj / "Makefile").write_text(
+        "check: ## [local] says local\n\t%s\nfmt: ## [tree] f\n\tf\n" % call,
+        encoding="utf-8",
+    )
+    runner = _fake(0)
+    res = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert res["ok"] is False and res["refused"], res
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("rule", ["$(M): fmt", "$(NOTE)"])
+def test_a_rule_the_makefile_spells_through_a_variable_is_refused_unrun(proj, rule):
+    (proj / "Makefile").write_text(
+        "define NOTE\ncheck: fmt\nendef\n%s\n"
+        "check: ## [local] says local\n\tc\nfmt: ## [tree] f\n\tf\n" % rule,
+        encoding="utf-8",
+    )
+    runner = _fake(0)
+    res = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert res["ok"] is False and res["refused"], res
     assert runner.calls == []
 
 
@@ -401,6 +481,41 @@ def test_a_gate_variable_in_the_parent_environment_is_forwarded_on_the_command_l
     assert runner.calls[0][0] == ["make", "check", "PY=/opt/py/bin/python3", "RALPH=1"]
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"e2e": {"mcp_env": []}},
+        {"evidence": {"run_date": {"env": []}}},
+        {"launcher": {"farm": {"adapters": {"test": {"inside_env": {}}}}}},
+    ],
+)
+def test_forwarding_does_not_read_unrelated_environment_declarations(
+    proj, monkeypatch, block
+):
+    manifest = rmt.config_loader.read(str(proj))
+    manifest.update(block)
+    (proj / "config" / "project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    monkeypatch.setenv("PY", ".venv/bin/python")
+    runner = _fake(0)
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {})
+    )
+    assert result["ok"]
+    assert "PY=.venv/bin/python" in runner.calls[0][0]
+
+
+def test_an_exported_empty_gate_variable_is_forwarded(proj, monkeypatch):
+    monkeypatch.setenv("PY", "")
+    runner = _fake(0)
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=_snaps({}, {})
+    )
+    assert result["ok"]
+    assert "PY=" in runner.calls[0][0]
+
+
 def test_an_explicit_gate_variable_wins_over_the_environment(proj, monkeypatch):
     monkeypatch.setenv("PY", "/b")
     runner = _fake(0)
@@ -548,9 +663,13 @@ def test_a_value_that_is_not_one_word_is_refused_without_being_quoted(
 
 
 def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
+    import threading
+
     monkeypatch.setenv("KEEL_PLANTED_SECRET", "s")
     monkeypatch.setenv("GITHUB_TOKEN", "g")
     seen = []
+    acknowledgements = []
+    received = []
 
     class _Done:
         returncode = 0
@@ -564,6 +683,22 @@ def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
 
         def __init__(self, cmd, **kw):
             seen.append(kw)
+            if kw.get("pass_fds"):
+                # The stand-in consumes the bootstrap release and acknowledges
+                # exec by closing its error pipe, as the real child does.
+                gate, errors = (os.dup(fd) for fd in kw["pass_fds"])
+
+                def exec_ack():
+                    try:
+                        with os.fdopen(gate, "rb") as stream:
+                            received.append(stream.read())
+                        os.write(errors, b"exec\n")
+                    finally:
+                        os.close(errors)
+
+                thread = threading.Thread(target=exec_ack, daemon=True)
+                acknowledgements.append(thread)
+                thread.start()
             # A real pipe whose writer is already closed: make printed nothing.
             read_end, write_end = os.pipe()
             os.close(write_end)
@@ -588,6 +723,18 @@ def test_make_and_git_run_with_the_allowlisted_environment(proj, monkeypatch):
     monkeypatch.setattr(rmt.subprocess, "Popen", _Started)
     monkeypatch.setattr(rmt.os, "killpg", no_group)
     rmt._default_runner(["make", "x"], str(proj), 5, grace=1)
+    for thread in acknowledgements:
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "bootstrap acknowledgement did not finish"
+    assert [json.loads(payload) for payload in received] == [
+        [
+            [os.fsencode(arg).decode("latin-1") for arg in ["make", "x"]],
+            {
+                os.fsencode(key).decode("latin-1"): os.fsencode(value).decode("latin-1")
+                for key, value in seen[0]["env"].items()
+            },
+        ]
+    ]
     rmt._git(str(proj), "status")
     # make, the watcher scripts/resource_limits.py starts beside it, then git.
     assert len(seen) == 3
@@ -983,7 +1130,8 @@ def test_a_run_that_leaks_nothing_names_no_leak(proj):
 def _with_limits(proj, **limits):
     policy = dict(_POLICY, **limits)
     (proj / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
     )
 
 
@@ -1087,6 +1235,35 @@ def _leaks(status):
         raise rmt.LeftRunning(status, "made it\n", [(4242, "python -c sleep")])
 
     return runner
+
+
+@pytest.mark.parametrize("leftovers", [[], [(4242, "worker")]])
+def test_unended_leftovers_explain_both_missing_host_capabilities(
+    proj: Path, leftovers: list[tuple[int, str]]
+) -> None:
+    def runner(cmd: Sequence[str], cwd: str | None, timeout: int) -> tuple[int, str]:
+        raise rmt.LeftRunning(0, "", leftovers, ended=False)
+
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=lambda _: {}
+    )
+    assert not result["ok"] and result["leaked"]
+    output = str(result["output"])
+    assert "without os.waitid, polling reaps make" in output
+    assert "without /proc, make is reaped after settling" in output
+    assert "may still be running" in output
+    assert "were ended" not in output
+
+
+def test_fallback_floor_message_names_the_reader(
+    proj: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rmt, "_resolve_program", lambda value, root: "/python")
+    monkeypatch.setattr(rmt, "_probe_python", lambda *a, **k: ((3, 9, 0), "/python"))
+    fault = rmt.interpreter_fault(str(proj), ["PY=python"], grace=1)
+    assert fault is not None
+    assert "3.10 floor read by scripts/check_python_version.py" in fault
+    assert "pyproject.toml requires-python sets" not in fault
 
 
 def test_the_cli_fails_a_green_target_that_leaked_a_process(proj, monkeypatch, capsys):
@@ -1943,7 +2120,8 @@ def test_without_proc_a_reaped_makes_session_is_said_to_be_unlisted(tree):
         _cleanup(pids)
     got = json.loads(out)
     res = got["res"]
-    assert got["sent"] == [], got
+    # Signal 0 only asks whether the group exists, so it stops nothing.
+    assert [s for s in got["sent"] if s[1] != 0] == [], got
     assert res["reaped"] is True and res["ok"] is False and res["leaked"] == [], res
     assert "could not be listed" in res["output"], res["output"]
     assert "may still run" in res["output"], res["output"]
@@ -2055,7 +2233,8 @@ def test_a_policy_refusal_passed_on_hides_configured_text_holding_an_at(tmp_path
     (tmp_path / "config").mkdir()
     policy = dict(_POLICY, gate_vars=["PY", "https://u:tok-SENTINEL@h.invalid"])
     (tmp_path / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps({"make_targets": policy}),
+        encoding="utf-8",
     )
     _, got, why = rmt._policy(str(tmp_path))
     assert got is None and why is not None
@@ -2207,7 +2386,8 @@ def test_a_refused_interpreter_exits_with_config_from_main(
 def test_a_non_interpreter_variable_is_not_probed(proj, real_probe):
     policy = dict(_POLICY, gate_vars=["PY", "TOOL"])
     (proj / "config" / "project.json").write_text(
-        json.dumps({"make_targets": policy}), encoding="utf-8"
+        json.dumps(dict(rmt.config_loader.read(str(proj)), make_targets=policy)),
+        encoding="utf-8",
     )
     runner = _fake(0)
     res = rmt.run_target(
@@ -2298,9 +2478,10 @@ def supervised_probe(monkeypatch, real_probe):
         finally:
             events.append("released")
 
-    def start(child, cmd, cwd, stdin, stderr):
+    def start(child, cmd, cwd, stdin, stderr, root=None):
         assert child is session
         assert cmd == ["/candidate", *rmt._PROBE_ARGS]
+        assert root == cwd
         events.append("start")
         return SimpleNamespace(stdout=object())
 

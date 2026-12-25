@@ -2,7 +2,7 @@
 title: Integration — the gate's scope is the whole corpus, not a hand-written subset
 kind: tests
 layer: n/a
-summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. No code root names an ast node 3.8 folded into Constant, and the structure gate prints no DeprecationWarning on any Python from 3.12 the host has. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. (9) Every third-party package a code root imports is one an install of `.[dev]` brings, itself or through what it requires, unless tests/optional_deps.py declares it optional or routed by its caller; keel's own runs also install `template`, so they cannot see the gap by failing. Imports nothing optional: this pin must never itself skip.
+summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproject and the REAL .pre-commit-config.yaml. (1) `lint-py` and `fmt` must cover every entry of `CODE_ROOTS` — imported from scripts/check_structure.py, never re-typed here, so the three scope lists cannot drift. (2) mypy's scope must ACCOUNT for every code root: each is either inside `[tool.mypy] files` or a declared, reasoned entry in config/practices.json rulesets.mypy.ratchet — a root may not simply be unmentioned. (3) ruff must actually be clean over that scope. (4) The static FE gates (lint-fe, typecheck-fe) SKIP when npm is absent; the frontend suites and `fe-browsers` exit 2 naming the target, the app and `make fe-install` when npm is absent or any app lacks node_modules, checked for every app before any suite runs, and every FE target is silent and green on a repo with no frontend app; CI installs the packages and the journey's browser before it runs `make test-fe`, and no CI step carries on past a failure. (5) Every bare-`python3` pre-commit entry, each keel module it imports by bare name and every file of config/project.json `import_layers.order[0]` must be legal under the documented old interpreter, since pre-commit `language: system` hooks exec the ambient python3, and where the host has one, child_env builds an environment and scripts/config_loader.py resolves keel's own config there with nothing on stderr. No code root names an ast node 3.8 folded into Constant, and the structure gate prints no DeprecationWarning on any Python from 3.12 the host has. (6) The tools whose output IS the gate's verdict — ruff, mypy, and pre-commit, which builds the secret scanner — must be pinned exactly in the `dev` extra, and pre-commit must run the SAME ruff, or the same tree gets different verdicts in different places; its secret-scanner block names the repository and rev config/project.json `secrets.scanner` pins, runs the commit scan (the staged diff, or every commit when nothing is staged) on commit and holds the manual hook `make secrets-install` runs, `make verify` reaches `make secret-scan` and never the install, and CI installs the scanner, then scans, before the suite, with no step carrying on past a failure. (7) Every frontend app the Makefile's FE_APPS glob finds wires a unit runner and a browser journey that `make verify` reaches and `make test` does not: each npm script the test-fe and fe-browsers recipes run is defined, the unit config refuses zero tests and a focused test and never collects the journeys, the journey config refuses a focused test, both suites hold at least one file, the journey config reads every config/project.json `layers.frontend.journey` key and spells no port, and the browser runner is pinned to one exact version every app and lockfile agree on. (8) An AST scan rejects raw pytest.importorskip calls, including import and assignment aliases, unless their module is deliberately optional; strings and comments are data, and unparseable modules fail with their filename. (9) Every third-party package a code root imports is one an install of `.[dev]` brings, itself or through what it requires, unless tests/optional_deps.py declares it optional or routed by its caller; keel's own runs also install `template`, so they cannot see the gap by failing. Imports nothing optional: this pin must never itself skip. (9) Discovered argparse scripts under scripts/, api/ and mcp/ expose no module header key in --help; zero scripts fails. Interpreter-floor reports follow the Makefile include closure and refuse an unreadable or unresolved include.
 """
 
 import ast
@@ -292,7 +292,7 @@ def test_fe_gate_skips_when_npm_is_absent(tmp_path, target):
         "`make %s` hard-failed with npm absent instead of skipping:\n%s"
         % (target, r.stdout + r.stderr)
     )
-    assert "npm not found" in r.stdout
+    assert "npm not found" in r.stderr
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
@@ -458,11 +458,14 @@ def _fe_app_dirs(root=_ROOT):
     *root*."""
     text = (root / "Makefile").read_text("utf-8")
     m = re.search(
-        r"^FE_APPS\s*:?=\s*\$\(dir \$\(wildcard ([^)\s]+)\)\)\s*$", text, re.MULTILINE
+        r"^FE_APPS\s*:?=\s*(?P<sorted>\$\(sort )?\$\(dir \$\(wildcard "
+        r"(?P<glob>[^)\s]+)\)\)(?(sorted)\))\s*$",
+        text,
+        re.MULTILINE,
     )
     assert m, "the Makefile no longer discovers FE_APPS by a package.json glob"
     return sorted(
-        p.parent for p in source_tree.glob_outside_left_out(root, root, m.group(1))
+        p.parent for p in source_tree.glob_outside_left_out(root, root, m.group("glob"))
     )
 
 
@@ -763,18 +766,24 @@ def test_the_browser_cache_location_reaches_every_verify_goal(monkeypatch):
 _PROJECT_PYTHON = "scripts/project_python.py"
 
 
+def _python3_hook_commands(text):
+    """The words of each `entry: python3 <script> [args]` line of *text*, from
+    `python3` on."""
+    key = "entry:"
+    lines = [line.strip() for line in text.splitlines()]
+    commands = [line[len(key) :].split() for line in lines if line.startswith(key)]
+    return [words for words in commands if words[:1] == ["python3"] and words[1:]]
+
+
 def _precommit_python3_entries():
     """Every `entry: python3 <script>` in .pre-commit-config.yaml, derived from the
     file. Stdlib line-scanning on purpose: pyyaml is only a transitive `template`
     extra, so a yaml import would make this test SKIP in the dependency-free
     configuration it most needs to run in."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text()
-    # `(\S+)` then STOP: several entries carry arguments (`... --check`), so
-    # anchoring the match to end-of-line would silently find only the argument-less
-    # one and hand the callers a vacuous green.
     out = []
-    for words in re.findall(r"^\s*entry:\s*python3\s+(.+?)\s*$", text, re.MULTILINE):
-        first, *rest = words.split()
+    # `rest` holds the arguments several entries carry (`... --check`).
+    for _python3, first, *rest in _python3_hook_commands(text):
         # A script behind the launcher runs in the venv, but it reads its refusal
         # of an old interpreter from itself, so it is held to the old syntax too.
         out += [first] + (rest[:1] if first == _PROJECT_PYTHON else [])
@@ -1144,8 +1153,8 @@ def _precommit_python3_commands():
     One run through _PROJECT_PYTHON reads as the command it launches."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text()
     return [
-        " ".join(m.split()).replace("python3 %s " % _PROJECT_PYTHON, "python3 ", 1)
-        for m in re.findall(r"^\s*entry:\s*(python3\s+\S.*?)\s*$", text, re.MULTILINE)
+        " ".join(words).replace("python3 %s " % _PROJECT_PYTHON, "python3 ", 1)
+        for words in _python3_hook_commands(text)
     ]
 
 
@@ -1264,7 +1273,7 @@ def _hooks_needing_the_venv(text):
     without it: a bare `python3` runs them with whatever the host has."""
     return [
         script
-        for script in re.findall(r"^\s*entry:\s*python3\s+(\S+)", text, re.MULTILINE)
+        for _python3, script, *_rest in _python3_hook_commands(text)
         if script != _PROJECT_PYTHON and not _old_python_safe(_ROOT / script)
     ]
 
@@ -1505,12 +1514,27 @@ def _floor_exempt(command, precommit, floor_command):
     return None
 
 
-def _floor_report():
+def _floor_report() -> tuple[dict[str, list[str]], dict[str, list[str]], list[str]]:
     """({target: [needy command]}, {target: reason it is floor-free}) for every
-    target of keel's Makefile, and the targets missing the floor."""
-    rules = {}
-    for rule in cs.make_target_rules((_ROOT / "Makefile").read_text()):
-        rules.setdefault(rule.target, rule)
+    target of keel's Makefile include closure, and the targets missing the floor."""
+    rules: dict[str, cs.MakeRule] = {}
+    problems: list[str] = []
+    makefiles = cs.walk_makefiles(str(_ROOT), problems.append)
+    assert makefiles, "no Makefile read -- zero targets judged"
+    assert not problems, "\n".join(problems)
+    for _relpath, text in makefiles:
+        for rule in cs.make_target_rules(text):
+            earlier = rules.get(rule.target)
+            # Make joins every rule that names one target: the prerequisites
+            # may be in the root file and the recipe in an included one.
+            rules[rule.target] = (
+                rule
+                if earlier is None
+                else rule._replace(
+                    prereqs=[*earlier.prereqs, *rule.prereqs],
+                    recipe=[*earlier.recipe, *rule.recipe],
+                )
+            )
     floor = rules[_FLOOR_TARGET]
     (floor_command,) = [c for _i, c in _py_commands(floor)]
     precommit = set(_precommit_python3_commands())
@@ -1546,6 +1570,97 @@ def _floor_report():
         if _FLOOR_TARGET not in closure(name) and not guarded_line:
             missing.append(name)
     return needy, safe, missing
+
+
+def test_interpreter_floor_report_reads_nested_makefile_includes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\ninclude area.mk\n", encoding="utf-8"
+    )
+    (tmp_path / "area.mk").write_text("include nested.mk\n", encoding="utf-8")
+    (tmp_path / "nested.mk").write_text(
+        "unguarded:\n\t$(PY) -m pytest\nguarded: check-python\n\t$(PY) -m pytest\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    needy, _safe, missing = _floor_report()
+    assert set(needy) == {"guarded", "unguarded"}
+    assert missing == ["unguarded"]
+
+
+def test_interpreter_floor_report_joins_a_target_split_across_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\nunit: other\nguarded: check-python\n"
+        "other:\n\t@true\ninclude area.mk\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "area.mk").write_text(
+        "unit:\n\t$(PY) -m pytest\nguarded:\n\t$(PY) -m pytest\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    needy, _safe, missing = _floor_report()
+    assert set(needy) == {"guarded", "unit"}
+    assert missing == ["unit"]
+
+
+@pytest.mark.parametrize("include", ["absent.mk", "$(AREA)/rules.mk"])
+def test_interpreter_floor_report_refuses_an_include_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, include: str
+) -> None:
+    (tmp_path / "Makefile").write_text(
+        "check-python:\n\t$(PY) floor.py\ninclude " + include + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_precommit_python3_commands", list)
+    with pytest.raises(AssertionError, match=re.escape(include.rsplit("/")[0])):
+        _floor_report()
+
+
+def _help_scripts() -> list[str]:
+    paths = []
+    for dirname in ("scripts", "api", "mcp"):
+        for path in source_tree.glob_outside_left_out(
+            _ROOT, _ROOT / dirname, "**/*.py"
+        ):
+            tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+            if any(
+                isinstance(node, ast.Import)
+                and any(alias.name == "argparse" for alias in node.names)
+                or isinstance(node, ast.ImportFrom)
+                and node.module == "argparse"
+                for node in ast.walk(tree)
+            ):
+                paths.append(str(path.relative_to(_ROOT)))
+    assert paths, "no argparse scripts discovered -- zero help commands judged"
+    return paths
+
+
+@pytest.mark.parametrize("script", _help_scripts())
+def test_script_help_contains_no_module_header_keys(script: str) -> None:
+    result = subprocess.run(
+        [sys.executable, "-B", str(_ROOT / script), "--help"],
+        cwd=str(_ROOT),
+        env=child_env.build_child_env(root=str(_ROOT)),
+        capture_output=True,
+        text=True,
+        timeout=config_loader.resolve(
+            config_loader.read(str(_ROOT)),
+            config_loader.rows(("tests", "child_timeout_seconds")),
+            config_loader.CONFIG_FILE,
+        )[("tests", "child_timeout_seconds")],
+    )
+    assert result.returncode == 0, script + ": --help failed"
+    assert "usage:" in result.stdout, script + ": --help printed no usage line"
+    assert not re.search(
+        r"\b(?:title|summary|layer|effect|rerun|rerun_proof|kind):",
+        result.stdout + result.stderr,
+    ), script + ": --help exposes module header metadata"
 
 
 def test_every_target_that_needs_the_project_interpreter_checks_it_first():
@@ -1590,10 +1705,32 @@ def _old_python3():
     return None
 
 
+def _floor_message(root, target):
+    """The generated-project new stub precedes its interpreter floor check."""
+    if target == "new" and not (root / "scripts/audit_project.py").is_file():
+        return "template checkout"
+    return "requires Python >="
+
+
+@pytest.mark.parametrize("template", [False, True])
+@pytest.mark.parametrize("target", ["new", "unit", "test", "new-test"])
+def test_floor_message_branch_choice_without_make(tmp_path, template, target):
+    if template:
+        (tmp_path / "scripts").mkdir()
+        (tmp_path / "scripts/audit_project.py").touch()
+    expected = (
+        "template checkout"
+        if target == "new" and not template
+        else "requires Python >="
+    )
+    assert _floor_message(tmp_path, target) == expected
+
+
 def test_needy_targets_fail_with_the_floor_message_on_an_old_python3(tmp_path):
     """The belt to the derivation above: on a host with an old python3, every
-    needy target, run with PY pointed at it, stops on the floor's message -- never
-    a traceback. In a scratch copy of the Makefile (with every makefile it
+    needy target, run with PY pointed at it, stops on the floor's message, except
+    new in a generated project must give its template-checkout refusal first.
+    Neither branch accepts a traceback. In a scratch copy of the Makefile (with every makefile it
     includes), pyproject.toml and scripts/, so
     nothing a recipe would do can touch this checkout. A target whose every needy
     command runs a script this checkout lacks is a keel-only doer copier left
@@ -1630,8 +1767,9 @@ def test_needy_targets_fail_with_the_floor_message_on_an_old_python3(tmp_path):
         stub = len(scripts) == len(needy[target]) and not any(
             (_ROOT / s).exists() for s in scripts
         )
-        if not stub:
-            assert "requires Python >=" in out, (target, out)
+        expected = _floor_message(_ROOT, target)
+        if expected == "template checkout" or not stub:
+            assert expected in out, (target, out)
             held.append(target)
     # Non-vacuity: the stub exception never covers the targets that motivated
     # the floor, in keel or in a generated project.
@@ -1842,7 +1980,10 @@ def test_the_silent_skip_scan_actually_reaches_the_suite():
 
 def _normal(name):
     """A distribution or module name in the one spelling the two share."""
-    return re.sub(r"[-_.]+", "_", name).lower()
+    name = name.replace("-", "_").replace(".", "_")
+    while "__" in name:
+        name = name.replace("__", "_")
+    return name.lower()
 
 
 def _third_party_imports(root):
@@ -2193,6 +2334,30 @@ def _precommit_repos():
     return repos
 
 
+@pytest.mark.parametrize(
+    "script",
+    [
+        "api/rest_fastapi/export_openapi.py",
+        "scripts/agent_surface/generate_aad_schema.py",
+    ],
+)
+def test_extra_backed_commit_hooks_use_the_project_interpreter(script):
+    hooks = [
+        hook
+        for repo in _precommit_repos()
+        if repo["repo"] == "local"
+        for hook in repo["hooks"]
+    ]
+    entries = [
+        hook["entry"].split() for hook in hooks if script in hook["entry"].split()
+    ]
+    assert entries, script
+    assert all(
+        entry[:3] == ["python3", "scripts/project_python.py", script]
+        for entry in entries
+    ), entries
+
+
 def _recipe(target):
     """The recipe lines of *target* in keel's Makefile, the tab stripped."""
     lines = (_ROOT / "Makefile").read_text("utf-8").splitlines()
@@ -2204,6 +2369,62 @@ def _recipe(target):
             break
         out.append(line[1:])
     return out
+
+
+def test_frontend_selection_is_sorted_before_taking_the_first_app():
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(
+        r"^FE_APPS\s*:=\s*\$\(sort \$\(dir \$\(wildcard src/frontend/\*/package.json\)\)\)$",
+        text,
+        re.MULTILINE,
+    ), "FE_APPS must sort discovery before a target takes its first word"
+
+
+def test_rest_run_targets_read_the_same_configured_port():
+    for target in ("run-api", "run-web"):
+        recipe = "\n".join(_recipe(target))
+        assert "scripts/config_get.py transports.rest.port" in recipe, target
+        assert "|| exit" in recipe, "a refused port must stop " + target
+        assert "8000" not in recipe, target
+    assert '--port "$$port"' in "\n".join(_recipe("run-api"))
+    assert "$${API_PROXY_TARGET:-" in "\n".join(_recipe("run-web"))
+
+
+@pytest.mark.skipif(
+    not (_ROOT / "src/frontend/astro/astro.config.mjs").is_file(),
+    reason="Astro frontend was not selected",
+)
+def test_standalone_astro_proxy_fallback_matches_the_rest_default():
+    text = (_ROOT / "src/frontend/astro/astro.config.mjs").read_text()
+    fallback = re.search(r"const apiTarget = .*:(\d+)'", text)
+    assert fallback, "Astro must declare its standalone fallback"
+    row = config_loader.rows(("transports", "rest", "port"))[0]
+    assert int(fallback[1]) == row.default
+
+
+def test_new_refuses_a_generated_project_before_other_work():
+    recipe = _recipe("new")
+    assert "[ -f scripts/audit_project.py ]" in recipe[0]
+    assert "exit_fail" in recipe[0] and "scripts/exit_codes.sh" in recipe[0]
+    assert "$(call TEMPLATE_CHECKOUT_HINT,new DEST=../my-new-project)" in recipe[0]
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^new:\s*##", text, re.MULTILINE), (
+        "a prerequisite must not run ahead of the generated-project refusal"
+    )
+
+
+def test_new_test_target_is_a_tree_writer_using_the_mirror_scaffold():
+    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^new-test: check-python ## \[tree\]", text, re.MULTILINE)
+    assert 'scripts/new_test.py "$(SOURCE)"' in "\n".join(_recipe("new-test"))
+
+
+@pytest.mark.skipif(
+    not (_ROOT / "api" / "grpc").is_dir(), reason="gRPC transport was not selected"
+)
+def test_grpc_generation_declares_its_tree_effect():
+    text = (_ROOT / "api" / "grpc" / "Makefile").read_text(encoding="utf-8")
+    assert re.search(r"^gen: ## \[tree\]", text, re.MULTILINE)
 
 
 def test_pre_commit_runs_the_recorded_secret_scanner_and_builds_none():

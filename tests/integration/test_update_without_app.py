@@ -114,6 +114,41 @@ def test_settles_an_introduced_root_and_reaches_a_fixed_point(project):
     assert _read(root) == once
 
 
+def test_nested_project_reads_its_own_head_manifest(tmp_path):
+    import importlib.util
+
+    import config_loader
+
+    env = build_child_env(extra=hermetic_git.git_env_vars(tmp_path))
+    timeout_key = ("tests", "child_timeout_seconds")
+    timeout = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(timeout_key),
+        config_loader.CONFIG_FILE,
+    )[timeout_key]
+    nested = tmp_path / "nested"
+    _write(tmp_path / "config/project.json", json.dumps(_manifest(_APP)))
+    _write(nested / "config/project.json", json.dumps(_manifest(None)))
+    for args in (
+        ["init", "-q", "-b", "main"],
+        ["add", "-A"],
+        ["commit", "-qm", "nested project"],
+    ):
+        subprocess.run(
+            ["git"] + args,
+            cwd=tmp_path,
+            env=env,
+            check=True,
+            capture_output=True,
+            timeout=timeout,
+        )
+    spec = importlib.util.spec_from_file_location("declare_nested", _JOB)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.head_manifest(str(nested)) == _manifest(None)
+
+
 def test_a_root_the_project_declared_itself_is_left_to_check_h(project):
     root, env, run = project
     for argv in (["add", "-A"], ["commit", "-qm", "declared layers.app"]):

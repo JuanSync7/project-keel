@@ -2,14 +2,16 @@
 title: Integration — the downstream audit judges a generated project and writes nothing
 kind: tests
 layer: n/a
-summary: `scripts/audit_project.py` run against projects copier generates from this template. The audit judges the tree a real `copier update` leaves, built in a scratch copy; the parity test runs that update itself, on an independent clone of each old project against `hermetic_git.clone_including_worktree`, and holds the audit's owed and warned letter findings equal to `check_structure.py --root` on the result; for a 7f0a68b project whose own `.PHONY` edit makes copier conflict on the Makefile, the result is resolved both ways by git's `merge-file --ours/--theirs` over copier's index stages, and the audit's judged findings equal what both resolutions have outside the conflicted file, with nothing owed; for a 7f0a68b project that edited its own scripts/check_structure.py, copier conflicts on it and every migration still runs, because none reads it (the restamp, which once imported it for two constants, refused there); for one that edited its own scripts/jobs/review_docs.py, the first migration, which imports it, refuses in the real update and in the audit alike, which names the migration under not checked, exits on the findings (none owed) and never 2. The project these tests generate from the working tree comes from a clean clone of it with its uncommitted edits committed on top, so the audit always takes copier's 3-way path, which a dirty checkout never reaches; each test using it asserts the base resolved. A project generated from the working tree audits with no letter error, no config arrival and no conflict; the same project with four planted defects (an undeclared top-level directory, an unlabelled make target, a bare subprocess call, an unstamped doc edit) reports exactly those four under B, W, X and freshness, and its whole tree — `.git` included, bytes and modes, plus `.git/index`'s mtime — is identical after two audits whose JSON is byte-identical, with no `keel-audit-*` scratch left behind. A project generated at 7f0a68b, before the downstream-feedback campaign, owes nothing: every W/X error it has today is absent from the tree the update leaves, and the config keys the update brings are reported. A project generated at a70a7b5, before slice CMP-2.S1 moved git's repository variables out of `child_env.names`, owes no X error whether or not it added its own allowlist name, and the config group calls that list an update or a merge from copier's own merge. A project generated at 29e45f0, before slice CMP-2.S2, receives `child_env.credentialed_values` as an info arrival with the template default `{}` and owes no X error. A project generated at 7dbcc0c, before slice CMP-3.S4, that recorded its own `child_env.credentialed_values` and `prefixes` keeps both through a real update with nothing unmerged, and its audit owes no X error. A project generated at ef79551, before slice CMP-5.S2, receives `evidence.run_date`, `models.allowed_hosts`, the `launcher` block CMP-5.S3 added after it and the three `make_targets.effect_proof_skip` entries for the frontend suites CMP-5.S4 made refuse an uninstalled app and the `import_layers` and `change_comments` blocks its tree-wide gate tests read and the `canary` and `toolchain` blocks the config loader declares as its only manifest arrivals and the `secrets` block the committed-secrets gate reads with the `make_targets.effect_proof_skip` entry for the `make secret-scan` a fresh clone cannot run and the `make_targets.effect_proof_skip.test-changed` entry for the cached failure loop and the `agents` and `rosters` blocks apply_refactor and check_S read and the `expiring_tier` and `install_sources` blocks the config loader declares and the run date's variable in `child_env.names`, owes no X error, and after a real update holds the template's run date block with its variable allowlisted; one that added its own name to `models.credential_env.openai-compatible` keeps it through a real update with nothing unmerged, and the host list arrives as the template ships it. The template checkout's index is never refreshed by an audit. A project that adds GIT_DIR to `child_env.names` owes one X error, and the update's first migration stops on the same fault: the audit names that migration under not checked and exits 1, never 2. A generated project's own `make audit-project` is a stub that names the template checkout, read with make's inherited variables dropped (K-0011). Keel-only: copier's `tests/integration/test_copier_*.py` glob prunes it.
+summary: `scripts/audit_project.py` run against projects copier generates from this template. The audit judges the tree a real `copier update` leaves, built in a scratch copy; the parity test runs that update itself, on an independent clone of each old project against `hermetic_git.clone_including_worktree`, and holds the audit's owed and warned letter findings equal to `check_structure.py --root` on the result; for a 7f0a68b project whose own `.PHONY` edit makes copier conflict on the Makefile, the result is resolved for every independent per-hunk combination from git's `merge-file` over copier's index stages within audit.max_judged_trees, identical trees once, and the audit's judged findings equal what every combination has outside the conflicted file, with nothing owed; for a 7f0a68b project that edited its own scripts/check_structure.py, copier conflicts on it and every migration still runs, because none reads it (the restamp, which once imported it for two constants, refused there); for one that edited its own scripts/jobs/review_docs.py, the first migration, which imports it, refuses in the real update and in the audit alike, which names the migration under not checked, exits on the findings (none owed) and never 2. The project these tests generate from the working tree comes from a clean clone of it with its uncommitted edits committed on top, so the audit always takes copier's 3-way path, which a dirty checkout never reaches; each test using it asserts the base resolved. A project generated from the working tree audits with no letter error, no config arrival and no conflict; the same project with four planted defects (an undeclared top-level directory, an unlabelled make target, a bare subprocess call, an unstamped doc edit) reports exactly those four under B, W, X and freshness, and its whole tree — `.git` included, bytes and modes, plus `.git/index`'s mtime — is identical after two audits whose JSON is byte-identical, with no `keel-audit-*` scratch left behind. A project generated at 7f0a68b, before the downstream-feedback campaign, owes nothing: every W/X error it has today is absent from the tree the update leaves, and the config keys the update brings are reported. A project generated at a70a7b5, before slice CMP-2.S1 moved git's repository variables out of `child_env.names`, owes no X error whether or not it added its own allowlist name, and the config group calls that list an update or a merge from copier's own merge. A project generated at 29e45f0, before slice CMP-2.S2, receives `child_env.credentialed_values` as an info arrival with the template default `{}` and the `audit` cap block with default 16, and owes no X error. A project generated at 7dbcc0c, before slice CMP-3.S4, that recorded its own `child_env.credentialed_values` and `prefixes` keeps both through a real update with nothing unmerged, and its audit owes no X error. A project generated at ef79551, before slice CMP-5.S2, receives the `audit` cap block, `evidence.run_date`, `models.allowed_hosts`, the `launcher` block CMP-5.S3 added after it and the three `make_targets.effect_proof_skip` entries for the frontend suites CMP-5.S4 made refuse an uninstalled app and the `import_layers` and `change_comments` blocks its tree-wide gate tests read and the `canary` and `toolchain` blocks the config loader declares as its only manifest arrivals and the `secrets` block the committed-secrets gate reads with the `make_targets.effect_proof_skip` entry for the `make secret-scan` a fresh clone cannot run and the `make_targets.effect_proof_skip.test-changed` entry for the cached failure loop and the `agents` and `rosters` blocks apply_refactor and check_S read and the `expiring_tier` and `install_sources` blocks the config loader declares and the run date's variable in `child_env.names`, owes no X error, and after a real update holds the template's run date block with its variable allowlisted; one that added its own name to `models.credential_env.openai-compatible` keeps it through a real update with nothing unmerged, and the host list arrives as the template ships it. The template checkout's index is never refreshed by an audit. A project that adds GIT_DIR to `child_env.names` owes one X error, and the update's first migration stops on the same fault: the audit names that migration under not checked and exits 1, never 2. A generated project's own `make audit-project` is a stub that names the template checkout, read with make's inherited variables dropped (K-0011). Keel-only: copier's `tests/integration/test_copier_*.py` glob prunes it.
 """
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -29,6 +31,7 @@ _AUDIT = _ROOT / "scripts" / "audit_project.py"
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure  # noqa: E402
+import config_loader  # noqa: E402
 
 # The last commit before the downstream-feedback campaign: bedrock-platform was
 # generated from it, so it is the old revision whose update the audit previews.
@@ -489,11 +492,12 @@ _CUSTOMISE = {
 }
 
 
-def _resolved_gate(upd, conflicted, side, env):
-    """`check_structure.py --root` on the real update with every conflict hunk
-    taken one way, rebuilt by git's own `merge-file --ours/--theirs` from the
-    index stages copier records (1 base, 2 the project, 3 the template), not
-    from the audit's reading of the markers."""
+def _resolved_gates(upd, conflicted, env):
+    """Judge independent hunk choices from git's merge of index stages.
+
+    This oracle uses git's diff3 output, not the audit's conflict reader.
+    """
+    variants = {}
     for rel in conflicted:
         stages = []
         for n in (2, 1, 3):
@@ -507,11 +511,50 @@ def _resolved_gate(upd, conflicted, side, env):
             stage.write_bytes(r.stdout if r.returncode == 0 else b"")
             stages.append(str(stage))
         r = subprocess.run(
-            ["git", "merge-file", "-p", side] + stages, env=env, capture_output=True
+            [
+                "git",
+                "merge-file",
+                "-p",
+                "--diff3",
+                "-L",
+                "project",
+                "-L",
+                "base",
+                "-L",
+                "template",
+            ]
+            + stages,
+            env=env,
+            capture_output=True,
         )
-        assert r.returncode == 0, r.stderr
-        (upd / rel).write_bytes(r.stdout)
-    return _gate(upd)
+        assert 0 <= r.returncode <= 127, r.stderr
+        pieces = re.split(
+            rb"(?ms)^<<<<<<< project\n(.*?)^\|{7} base\n.*?^=======\n(.*?)^>>>>>>> template(?:\n|$)",
+            r.stdout,
+        )
+        assert b"<<<<<<< project" not in b"".join(pieces), r.stdout
+        bodies = {pieces[0]}
+        for start in range(1, len(pieces), 3):
+            bodies = {
+                prefix + side + pieces[start + 2]
+                for prefix in bodies
+                for side in pieces[start : start + 2]
+            }
+        variants[rel] = sorted(bodies)
+    key = ("audit", "max_judged_trees")
+    cap = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(key),
+        config_loader.CONFIG_FILE,
+    )[key]
+    count = 1
+    for bodies in variants.values():
+        count *= len(bodies)
+    assert count <= cap, "oracle fixture exceeds audit.max_judged_trees"
+    for bodies in product(*variants.values()):
+        for rel, body in zip(variants, bodies, strict=True):
+            (upd / rel).write_bytes(body)
+        yield _gate(upd)
 
 
 def _real_update(dest, work, day, env):
@@ -588,9 +631,9 @@ def test_predicted_findings_equal_check_structure_on_a_real_update(
     warned letter findings equal what check_structure says about an
     independent clone after `copier update`, exactly. Every finding it calls
     resolved by the update is absent there. When copier leaves a file
-    conflicted, the real update is judged twice, every hunk the project's way
-    and every hunk the template's way: what the audit judges is what both
-    have, outside the conflicted file (the 7f0a68b project that names its own
+    conflicted, the real update is judged for every independent per-hunk
+    combination within audit.max_judged_trees, identical trees once: what the
+    audit judges is what all combinations have, outside the conflicted file (the 7f0a68b project that names its own
     target on the `.PHONY` line owes nothing; a pre-update Makefile beside the
     post-update manifest owed the `audit-project` entry). When a migration
     refuses over a file the update conflicts, the real update stops there
@@ -640,13 +683,13 @@ def test_predicted_findings_equal_check_structure_on_a_real_update(
         assert unmerged == ["Makefile"], unmerged
         assert report["summary"]["errors"] == 0, report["summary"]
     if unmerged:
-        sides = [_resolved_gate(upd, unmerged, s, env) for s in ("--ours", "--theirs")]
-        gate = {f for f in sides[0] & sides[1] if _token(f[1]) not in unmerged}
+        sides = list(_resolved_gates(upd, unmerged, env))
+        gate = {f for f in set.intersection(*sides) if _token(f[1]) not in unmerged}
     else:
         sides = [_gate(upd)]
         gate = sides[0]
     predicted = _predicted(report)
-    # Non-vacuous: the F warnings a generated project carries are on both sides.
+    # Non-vacuous: generated-project F warnings survive every resolution.
     assert any(tier == "warning" for tier, _m in predicted), predicted
     assert predicted == gate, (sorted(predicted - gate), sorted(gate - predicted))
     resolved = {
@@ -815,9 +858,13 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     served levels every corpus reader acts on, and the `test_quality` block
     whose roots and exemptions the test-quality gates read, and the
     `audit_project` block whose `settings_tables` scripts/audit_project.py
-    reads, and the `reference_fragments` block whose empty set list
+    reads, the `audit` block whose `max_judged_trees` bounds its resolution
+    trees, and the `reference_fragments` block whose empty set list
     scripts/assemble_fragments.py reads, carried so a generated project's
     config loader stays silent.
+    The `agent_surface`, `defence_record`, `document_kinds`,
+    `pattern_allowlist` and `status_transitions` blocks the document, agent and
+    pattern gates read, and the `transports.rest` port, arrive as well.
     `make_targets.pattern_rule_exempt` arrives as an empty mapping because
     the old manifest predates the pattern-rule declaration.
     `structure.project_checks` does not: the template never ships it, because a
@@ -850,8 +897,14 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     ]
     assert {f["key"] for f in arrived} == {
         "accountability",
+        "status_transitions",
+        "pattern_allowlist",
+        "document_kinds",
+        "defence_record",
+        "agent_surface",
         "adr",
         "agents",
+        "audit",
         "audit_project",
         "canary",
         "change_comments",
@@ -882,10 +935,13 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "make_targets.effect_proof_skip.preflight",
         "make_targets.effect_proof_skip.secret-scan",
         "make_targets.effect_proof_skip.test-changed",
+        "make_targets.effect_proof_skip.test-fast",
         "make_targets.effect_proof_skip.test-fe",
         "make_targets.effect_proof_skip.test-fe-e2e",
         "make_targets.effect_proof_skip.test-fe-unit",
         "make_targets.effect_proof_skip.test-ship",
+        "make_targets.effect_proof_timeout_seconds",
+        "make_targets.effect_proof_timeouts",
         "make_targets.gate_stop_grace_seconds",
         "make_targets.gate_timeout_seconds",
         "make_targets.empty_test_selections",
@@ -916,6 +972,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "transports.extras",
         "transports.grpc",
         "transports.mcp",
+        "transports.rest",
         "transports.serve",
         "venv",
         "work_naming",
@@ -1019,9 +1076,9 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     `make_targets.effect_proof_skip` entry for its `make secret-scan`, the
     entry for `make test-ship`, which repeats renderer tests already in
     `make test`, the entry for `make test-changed`, whose cached selection can
-    repeat the suite, the entries for `make doctor` and `make fe-installed`,
-    which name what a fresh clone has not installed, the `agents` block
-    scripts/apply_refactor.py reads and the
+    repeat the suite, the entry for `make test-fast`, which holds the
+    effect sweep itself, the entries for `make doctor` and `make fe-installed`,
+    which name what a fresh clone has not installed, the `agents` block scripts/apply_refactor.py reads and the
     `rosters` block
     check_S reads since CMP-6.S6, the `expiring_tier` block the config loader
     declares since CMP-6.S4, and one more name in
@@ -1046,7 +1103,11 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     `traceability.statuses`, `traceability.ears_modal` and
     `traceability.ears_patterns`, the requirement field vocabularies the
     trace command reads, and the `e2e.apps` key of the `e2e` block, `{}` for
-    no declared app, arrive too. The audit reports exactly those keys and the
+    no declared app, arrive too. The `agent_surface`, `defence_record`, `document_kinds`,
+    `pattern_allowlist` and `status_transitions` blocks the document, agent and
+    pattern gates read, and the `transports.rest` port, arrive as well,
+    with `adr.template_contract_from` and `evals.spend_basis` inside blocks the old
+    project has. The audit reports exactly those keys and the
     newer `make_targets.pattern_rule_exempt` declaration as arrivals and the
     list as changed, owes no X error, and a real update leaves the run date
     block as the template ships it with its variable on the allowlist."""
@@ -1079,7 +1140,14 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     assert phrases, "an arrival check over zero phrases proves nothing"
     assert arrived == {"doc_drift.forbidden_phrases." + p for p in phrases} | {
         "accountability",
+        "adr.template_contract_from",
+        "status_transitions",
+        "pattern_allowlist",
+        "document_kinds",
+        "defence_record",
+        "agent_surface",
         "agents",
+        "audit",
         "audit_project",
         "canary",
         "change_comments",
@@ -1089,6 +1157,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "dependency_audit",
         "doc_drift.check_name_guide",
         "e2e.apps",
+        "evals.spend_basis",
         "evidence.run_date",
         "expiring_tier",
         "import_layers",
@@ -1102,10 +1171,13 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "make_targets.effect_proof_skip.preflight",
         "make_targets.effect_proof_skip.secret-scan",
         "make_targets.effect_proof_skip.test-changed",
+        "make_targets.effect_proof_skip.test-fast",
         "make_targets.effect_proof_skip.test-fe",
         "make_targets.effect_proof_skip.test-fe-e2e",
         "make_targets.effect_proof_skip.test-fe-unit",
         "make_targets.effect_proof_skip.test-ship",
+        "make_targets.effect_proof_timeout_seconds",
+        "make_targets.effect_proof_timeouts",
         "make_targets.gate_stop_grace_seconds",
         "make_targets.gate_timeout_seconds",
         "make_targets.pattern_rule_exempt",
@@ -1135,6 +1207,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "transports.extras",
         "transports.grpc",
         "transports.mcp",
+        "transports.rest",
         "transports.serve",
         "venv",
     }, manifest
@@ -1265,10 +1338,10 @@ def test_the_shipped_audit_target_points_back_at_the_template(generated):
             text=True,
         )
         assert r.returncode == 2, r.stdout + r.stderr
-        assert "make -C" in r.stdout and "_src_path" in r.stdout, r.stdout
-        assert r.stdout.rstrip().endswith("DEST=%s" % os.path.abspath(str(dest))), (
-            r.stdout
-        )
+        assert "make -C" in r.stderr and "_src_path" in r.stderr, r.stderr
+        # make adds its own "Error 2" line after the stub's one line.
+        stub = r.stderr.splitlines()[0]
+        assert stub.endswith("DEST=%s" % os.path.abspath(str(dest))), r.stderr
     manifest = json.loads((project / "config" / "project.json").read_text())
     assert "audit-project" in manifest["make_targets"]["effect_proof_skip"]
     own = subprocess.run(

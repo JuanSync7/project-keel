@@ -2,10 +2,11 @@
 title: Unit — audit_project (another project judged by this template's gates)
 kind: tests
 layer: n/a
-summary: scripts/audit_project.py pinned against a small fake template (a git history of a base and a newer commit, or uncommitted edits) and a keel-shaped DEST in a scratch directory. It refuses, exit 2 and naming each missing item, whatever is not a keel project; with a base it judges the tree a real `copier update` leaves on a scratch copy of DEST: an error the update brings a fix for is resolved, an error the update leaves is owed even in a file the project never edited, a key the update brings is judged with the file that uses it, and a file copier would conflict on is reported in the conflict group and its findings not judged, while the rest of the tree is judged with every conflict hunk the project's way and the template's way, never beside DEST's pre-update bytes: a cross-file finding both resolutions have is owed, one only one has is not judged (`resolve_conflict` keeps one side of each hunk, the diff3 base dropped, and refuses markers copier does not write); an update copier would refuse (DEST outside git, or uncommitted changes, each named) is an `update-refused` config warning with no exit change; `classify` names what the update did to each config key (arrives, updates, merges, removed-upstream; a list is one value; inputs never mutated); without a base nothing is predicted and DEST is judged as it stands; a failed update is exit 2 with the scratch path masked, unless it is an `after` migration refusing over files the update itself leaves conflicted, which the real update will do too: that is named under not checked with its rerun, the tree copier leaves is judged, and when the refused migration is the restamp or one before it the freshness and restamp groups name `make restamp-docs` instead of claiming the update rewrites the stamps, while a refusal naming a file the update did not conflict is still exit 2; a symlink leaving DEST is never written through; the scratch tree is removed on every path. The update's base config is rendered in memory from the template's twin with DEST's answers and copier.yml's derived defaults; findings are grouped A..Z then conflict, config, freshness, restamp, retired and drift, sorted, and the --json output is canonical and byte-identical across runs; an unreadable file has unknown origin, and malformed or wrongly typed answers are a refusal, not a traceback; a not-checked section is always present; and DEST's code, Makefile, git hooks and the commands its git config names (fsmonitor, a clean filter) are never run and its files never written. Excluded from generated projects with the doer.
+summary: scripts/audit_project.py pinned against a small fake template (a git history of a base and a newer commit, or uncommitted edits) and a keel-shaped DEST in a scratch directory. It refuses, exit 2 and naming each missing item, whatever is not a keel project; with a base it judges the tree a real `copier update` leaves on a scratch copy of DEST: an error the update brings a fix for is resolved, an error the update leaves is owed even in a file the project never edited, a key the update brings is judged with the file that uses it, and a file copier would conflict on is reported in the conflict group and its findings not judged, while the rest of the tree is judged with every independent combination of hunk choices, including mixed choices within and across files, never beside DEST's pre-update bytes: a cross-file finding every combination has is owed, one only some have is not judged and carries present/absent hunk-choice examples (`resolve_conflict` keeps one side of each hunk, the diff3 base dropped, and refuses markers copier does not write); an update copier would refuse (DEST outside git, or uncommitted changes, each named) is an `update-refused` config warning with no exit change; `classify` names what the update did to each config key (arrives, updates, merges, removed-upstream; a list is one value; inputs never mutated); without a base nothing is predicted and DEST is judged as it stands; a failed prediction emits an explicitly partial report of earlier evidence with the failed step, no owed or resolved verdict, exit 2 and the scratch path masked, unless it is an `after` migration refusing over files the update itself leaves conflicted, which the real update will do too: that is named under not checked with its rerun, the tree copier leaves is judged, and when the refused migration is the restamp or one before it the freshness and restamp groups name `make restamp-docs` instead of claiming the update rewrites the stamps, while a refusal naming a file the update did not conflict is still exit 2; a symlink leaving DEST is never written through; the scratch tree is removed on every path. The update's base config is rendered in memory from the template's twin with DEST's answers and copier.yml's derived defaults; findings are grouped A..Z then conflict, config, freshness, restamp, retired and drift, sorted, and the --json output is canonical and byte-identical across runs; an unreadable file has unknown origin, and malformed or wrongly typed answers are a refusal, not a traceback; a not-checked section is always present; and DEST's code, Makefile, git hooks and the commands its git config names (fsmonitor, a clean filter) are never run and its files never written. Excluded from generated projects with the doer.
 """
 
 import copy
+import datetime
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -34,6 +36,13 @@ import script_copy  # noqa: E402
 copier = optional_deps.importorskip("copier", extra="template")
 
 pytestmark = pytest.mark.unit
+
+
+def _judged(afters, choices=None, stderr=""):
+    judged = ap._Judged(stderr)
+    for index, found in enumerate(afters):
+        judged.add(found, choices[index] if choices else {})
+    return judged
 
 
 @pytest.mark.parametrize("reader_kind", ["worktree", "git"])
@@ -244,7 +253,7 @@ def _git(cwd, *argv):
     return proc.stdout
 
 
-def _label(root, name):
+def _label(root: Path, name: str) -> None:
     d = root / name
     d.mkdir(parents=True, exist_ok=True)
     slug = name.replace("/", "-")
@@ -289,7 +298,13 @@ def template(tmp_path, monkeypatch):
     return root
 
 
-def _dest(tmp_path, template, manifest=None, commit="0000000", name="dest"):
+def _dest(
+    tmp_path: Path,
+    template: Path,
+    manifest: dict[str, Any] | None = None,
+    commit: str = "0000000",
+    name: str = "dest",
+) -> Path:
     """A keel-shaped DEST: answers naming the fake template, a labelled tree and
     its own config/project.json (default: the name only)."""
     dest = tmp_path / name
@@ -478,7 +493,7 @@ def test_drift_preserves_quoted_key_components(tmp_path, template):
     assert [f["key"] for f in missing] == ['tool."build.options".a.b']
 
 
-def _scratch_left(tmp_path):
+def _scratch_left(tmp_path: Path) -> list[str]:
     """What the audit left under tempfile's directory (the `_hermetic` one)."""
     return sorted(os.listdir(str(tmp_path / "systmp")))
 
@@ -508,7 +523,7 @@ def _snapshot(root):
     return state
 
 
-def _run(argv, capsys):
+def _run(argv: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[Any, str, str]:
     code = ap.main(argv)
     out = capsys.readouterr()
     return code, out.out, out.err
@@ -626,6 +641,36 @@ def _kinds(changes):
     return {c["key"]: c["kind"] for c in changes}
 
 
+@pytest.mark.parametrize("before,after", [(False, 0), (1, 1.0)])
+@pytest.mark.parametrize("wrap", [lambda x: x, lambda x: [x], lambda x: [{"x": x}]])
+def test_classify_preserves_json_value_types(before, after, wrap):
+    ours, predicted = {"value": wrap(before)}, {"value": wrap(after)}
+    changes = ap.classify(ours, ours, predicted)
+    assert _kinds(changes) == {"value": "updates"}
+    assert _kinds(ap.classify(predicted, ours, predicted)) == {"value": "updates"}
+    assert _kinds(ap.classify({"value": "other"}, ours, predicted)) == {
+        "value": "merges"
+    }
+    assert _kinds(ap.classify(ours, predicted, {"value": "other"})) == {
+        "value": "merges"
+    }
+    assert _kinds(ap.classify(ours, {"value": "other"}, predicted)) == {
+        "value": "merges"
+    }
+
+
+@pytest.mark.parametrize("plain", [b'{"project": true}', b'{"template": true}'])
+def test_retired_prefers_rendered_twin_over_plain_file(tmp_path, monkeypatch, plain):
+    monkeypatch.setattr(ap, "_dest_paths", lambda root: ["config/project.json"])
+    monkeypatch.setattr(ap, "_dest_bytes", lambda *args: b'{"project": true}')
+    monkeypatch.setattr(ap, "_blob", lambda *args: plain)
+    tree = {"config/project.json": "blob", "config/project.json.jinja": "blob"}
+    findings = ap._retired(str(tmp_path), "base", tree, str(tmp_path))
+    assert len(findings) == 1
+    assert findings[0]["tier"] == "warning"
+    assert "template renders" in findings[0]["message"]
+
+
 def test_classify_names_what_the_update_did_to_each_key():
     """The audit merges nothing: copier's own update produced *predicted*, and
     classify reads each key's story from base (the template at `_commit`),
@@ -735,6 +780,244 @@ def test_origin_names_what_git_at_the_base_says_about_the_path(tmp_path, monkeyp
         "template-new"
     )
     assert ap.origin_of(dest, "mk/new.mk: t", sha, tree) == "unknown"
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_origin_discounts_only_the_frontmatter_updated_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, edited: bool
+) -> None:
+    base = (_FM % ("doc", "doc", "origin-doc")).encode("utf-8")
+    ours = base.replace(b"updated: 2026-01-01", b"updated: 2026-02-02")
+    if edited:
+        ours += b"\nProject content.\n"
+    (tmp_path / "note.md").write_bytes(ours)
+    monkeypatch.setattr(ap, "_blob", lambda sha, rel: base)
+    assert ap.origin_of(
+        str(tmp_path), "note.md: stale", "base", {"note.md": "blob"}
+    ) == ("template-edited" if edited else "template-unedited")
+
+
+@pytest.mark.parametrize(
+    "pattern,rel,kind,expected",
+    [
+        ("note.md", "note.md", "blob", "project"),
+        ("docs/*", "docs/note.md", "blob", "project"),
+        ("docs/\n!docs/note.md", "docs/note.md", "blob", "template-unedited"),
+        ("docs/*\n!docs/sub/x.md", "docs/sub/x.md", "blob", "template-unedited"),
+        ("docs/*\n!docs/note.md", "docs/note.md", "blob", "template-unedited"),
+        ("note.md\n!note.md", "note.md", "blob", "template-unedited"),
+        ("docs/", "docs", "tree", "unknown"),
+        ("note.md", "note.md.jinja", "blob", "project"),
+        ("{% if profiles == [] %}note.md{% endif %}", "note.md", "blob", "project"),
+        ("{{ project_slug }}.md", "my_project.md", "blob", "project"),
+        ("other.md", "note.md", "blob", "template-unedited"),
+    ],
+)
+def test_origin_respects_base_exclusions(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pattern: str,
+    rel: str,
+    kind: str,
+    expected: str,
+) -> None:
+    token = rel.removesuffix(".jinja")
+    full = tmp_path / token
+    full.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "tree":
+        full.mkdir()
+    else:
+        full.write_bytes(b"same\n")
+    spec = (
+        "_exclude: "
+        + json.dumps([pattern])
+        + "\nproject_name:"
+        + _COPIER_YML.split("project_name:", 1)[1]
+    )
+    blobs = {"copier.yml": spec.encode("utf-8"), rel: b"same\n"}
+    monkeypatch.setattr(ap, "_blob", lambda sha, path: blobs[path])
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "copier.yml").write_text(spec, encoding="utf-8")
+    worker = copier.run_copy(
+        str(source), tmp_path / "rendered", defaults=True, pretend=True, quiet=True
+    )
+    # Worker._render_template passes dst_relpath, a Path without an added slash.
+    assert worker.match_exclude(Path(token)) == (expected == "project")
+    tree = {"copier.yml": "blob", rel: kind}
+    excluded = ap._origin_exclusions("base", tree, {})
+    assert (
+        ap.origin_of(
+            str(tmp_path),
+            token + ": finding",
+            "base",
+            tree,
+            excluded=excluded,
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    "patterns,expected",
+    [
+        (["docs/"], "unknown"),
+        (["docs", "!docs/keep.md"], "unknown"),
+        (["docs", "!docs/sub/keep.md"], "unknown"),
+        (["docs"], "project"),
+    ],
+)
+def test_directory_origin_agrees_with_copier_render(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    patterns: list[str],
+    expected: str,
+) -> None:
+    source = tmp_path / "source"
+    (source / "docs/sub").mkdir(parents=True)
+    blobs = {
+        "copier.yml": ("_exclude: " + json.dumps(patterns)).encode("utf-8"),
+        "docs/keep.md": b"kept\n",
+        "docs/sub/keep.md": b"also kept\n",
+    }
+    for rel, data in blobs.items():
+        (source / rel).write_bytes(data)
+    rendered = tmp_path / "rendered"
+    copier.run_copy(str(source), rendered, defaults=True, quiet=True)
+    assert (rendered / "docs").is_dir() == (expected == "unknown")
+    if expected == "project":
+        (rendered / "docs").mkdir()
+    tree = dict.fromkeys(blobs, "blob")
+    tree.update({"docs": "tree", "docs/sub": "tree"})
+    monkeypatch.setattr(ap, "_blob", lambda sha, rel: blobs[rel])
+    excluded = ap._origin_exclusions("base", tree, {})
+    assert (
+        ap.origin_of(str(rendered), "docs: finding", "base", tree, excluded=excluded)
+        == expected
+    )
+
+
+def test_origin_exclusions_use_saved_answers_and_only_the_base_spec(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ap.ANSWERS).write_text("project_name: Chosen\nprofiles: [ai]\n")
+    (tmp_path / "chosen.md").write_bytes(b"project\n")
+    spec = _COPIER_YML.replace('"copier.yml"', '"{{ project_slug }}.md"')
+    calls: list[tuple[str, str]] = []
+
+    def blob(sha: str, path: str) -> bytes:
+        calls.append((sha, path))
+        assert path == "copier.yml", "an excluded path's blob must not decide origin"
+        return spec.encode("utf-8")
+
+    monkeypatch.setattr(ap, "_blob", blob)
+    tree = {"copier.yml": "blob", "chosen.md": "blob"}
+    excluded = ap._origin_exclusions(
+        "base", tree, {"project_name": "Chosen", "profiles": ["ai"]}
+    )
+    assert (
+        ap.origin_of(
+            str(tmp_path),
+            "chosen.md: finding",
+            "base",
+            tree,
+            excluded=excluded,
+        )
+        == "project"
+    )
+    assert calls == [("base", "copier.yml")]
+
+
+@pytest.mark.parametrize("patterns", [None, "note.md", [1]])
+def test_origin_refuses_malformed_base_exclusions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, patterns: object
+) -> None:
+    spec = "_exclude: " + json.dumps(patterns)
+    monkeypatch.setattr(ap, "_blob", lambda sha, path: spec.encode("utf-8"))
+    with pytest.raises(ap.AuditError, match=r"copier.yml.*_exclude.*repair"):
+        ap._origin_exclusions("base", {"copier.yml": "blob"}, {})
+
+
+@pytest.mark.parametrize("replace_answers", [False, True])
+def test_audit_builds_origin_matcher_once_from_validated_answers(
+    tmp_path: Path,
+    template: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    replace_answers: bool,
+) -> None:
+    import datetime
+
+    dest = _dest(tmp_path, template)
+    (dest / "demo.md").write_text("project\n", encoding="utf-8")
+    spec = _COPIER_YML.replace('"copier.yml"', '"{{ project_slug }}.md"')
+    load_dest = ap._load_dest
+
+    def load(root: str, yaml: Any) -> Any:
+        validated = load_dest(root, yaml)
+        if replace_answers:
+            (dest / ap.ANSWERS).write_text(
+                "[invalid after validation", encoding="utf-8"
+            )
+        return validated
+
+    renders: list[str] = []
+    render_inputs = ap._render_inputs
+
+    def inputs(reader: Any, answers: dict[str, Any]) -> Any:
+        spec, context, render, notes = render_inputs(reader, answers)
+
+        def tracked(text: str, context: dict[str, Any], what: str) -> Any:
+            if what == "copier.yml _exclude":
+                renders.append(text)
+            return render(text, context, what)
+
+        return spec, context, tracked, notes
+
+    monkeypatch.setattr(ap, "_load_dest", load)
+    monkeypatch.setattr(ap, "_render_inputs", inputs)
+    monkeypatch.setattr(ap, "resolve_commit", lambda commit: "base")
+    monkeypatch.setattr(ap, "_drift", lambda *args: [])
+    monkeypatch.setattr(ap, "template_revision", lambda: "revision")
+    monkeypatch.setattr(
+        ap, "_tree_at", lambda sha: {"copier.yml": "blob", "demo.md": "blob"}
+    )
+    monkeypatch.setattr(ap, "_blob", lambda sha, rel: spec.encode("utf-8"))
+    monkeypatch.setattr(ap, "update_refusal", lambda root: None)
+    monkeypatch.setattr(ap, "_git_refusal", lambda root: None)
+    monkeypatch.setattr(ap, "_retired", lambda *args: [])
+    monkeypatch.setattr(
+        ap,
+        "predict",
+        lambda *args: ap.Prediction(
+            str(dest),
+            [],
+            _judged(
+                [[("B", "error", "demo.md: first"), ("B", "error", "demo.md: second")]]
+            ),
+            [],
+            {},
+            None,
+        ),
+    )
+    monkeypatch.setattr(ap.review_docs, "collect", lambda root: [])
+    monkeypatch.setattr(
+        ap.review_docs,
+        "stale_findings",
+        lambda *args: [
+            {
+                "path": "demo.md",
+                "reason": "stale",
+                "expected": TODAY,
+                "updated": "2026-01-01",
+            }
+        ],
+    )
+    monkeypatch.setattr(ap.restamp_docs, "pending", lambda *args: [])
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert [f["origin"] for f in report["groups"]["B"]] == ["project", "project"]
+    assert [f["origin"] for f in report["groups"]["freshness"]] == ["project"]
+    assert renders == ["{{ project_slug }}.md", ".git"]
 
 
 @pytest.mark.skipif(
@@ -927,16 +1210,120 @@ def test_each_group_is_sorted_by_tier_then_message(
     ]
 
 
-def test_a_pass_over_zero_files_fails(tmp_path, template, capsys, monkeypatch):
-    """A tree in which the checks saw no file proves nothing: exit 1 with no
-    error, never a green audit over nothing."""
+@pytest.mark.parametrize("has_errors", [False, True])
+@pytest.mark.parametrize("json_output", [False, True])
+def test_a_pass_over_zero_files_fails(
+    tmp_path: Path,
+    template: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    has_errors: bool,
+    json_output: bool,
+) -> None:
+    """An empty walk has its own status and remedy, even if a check emits errors."""
     dest = _dest(tmp_path, template)
     monkeypatch.setattr(ap.check_structure, "walk", lambda root: iter(()))
-    code, out, _err = _run([str(dest), "--today", TODAY, "--json"], capsys)
-    report = json.loads(out)
-    assert report["summary"]["files_seen"] == 0
-    assert report["summary"]["errors"] == 0
-    assert (code, report["exit"]) == (1, 1)
+    monkeypatch.setattr(
+        ap.check_structure,
+        "run_checks",
+        lambda *args, **kwargs: [("B", "error", "src: missing")] if has_errors else [],
+    )
+    argv = [str(dest), "--today", TODAY] + (["--json"] if json_output else [])
+    code, out, err = _run(argv, capsys)
+    assert code == ap.exit_codes.ExitCode.NOTHING_JUDGED
+    if json_output:
+        report = json.loads(out)
+        assert report["summary"]["files_seen"] == 0
+        assert report["summary"]["errors"] == int(has_errors)
+        assert report["exit"] == ap.exit_codes.ExitCode.NOTHING_JUDGED
+    else:
+        assert "exit: 13" in out
+    assert "no files were judged" in err
+    assert "owes work" not in err
+
+
+@pytest.mark.parametrize(
+    "before,afters,expected",
+    [
+        (
+            ["a.py:3: same", "a.py:12: same"],
+            [["a.py:3: same"]],
+            [("a.py:3: same", False, False), ("a.py:12: same", False, True)],
+        ),
+        (
+            ["a.py:3: same", "a.py:12: same"],
+            [["a.py:5: same"], ["a.py:8: same"]],
+            [("a.py:5: same", False, False), ("a.py:3: same", False, True)],
+        ),
+        (["a.py:3: same"], [["a.py:5: same"]], [("a.py:5: same", False, False)]),
+        (
+            ["a.py:3: same", "a.py:4: same"],
+            [["a.py:5: same", "a.py:6: same"]],
+            [("a.py:5: same", False, False), ("a.py:6: same", False, False)],
+        ),
+        (
+            ["a.py:3: same", "a.py:3: same"],
+            [[]],
+            [("a.py:3: same", False, True), ("a.py:3: same", False, True)],
+        ),
+        (
+            ["a.py:3: same", "a.py:3: same"],
+            [["a.py:5: same"]],
+            [("a.py:3: same", False, True), ("a.py:5: same", False, False)],
+        ),
+        (
+            [],
+            [["a.py:5: same"], ["a.py:7: same"]],
+            [("a.py:5: same", False, False)],
+        ),
+        (
+            ["a.py:3: same", "a.py:4: same"],
+            [["a.py:5: same", "a.py:6: same"], ["a.py:8: same"]],
+            [("a.py:5: same", False, False), ("a.py:6: same", True, False)],
+        ),
+        (
+            ["a.py:3: same", "a.py:3: same"],
+            [["a.py:5: same"], ["a.py:8: same", "a.py:8: same"]],
+            [("a.py:5: same", False, False), ("a.py:8: same", True, False)],
+        ),
+        (
+            ["a.py:3: value:3 changed"],
+            [["b.py:5: value:3 changed", "a.py:5: value:5 changed"]],
+            [
+                ("a.py:3: value:3 changed", False, True),
+                ("a.py:5: value:5 changed", False, False),
+                ("b.py:5: value:3 changed", False, False),
+            ],
+        ),
+    ],
+)
+def test_shifted_findings_keep_their_counts_and_printed_lines(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    before: list[str],
+    afters: list[list[str]],
+    expected: list[tuple[str, bool, bool]],
+) -> None:
+    """Location changes preserve identity; resolution and duplication preserve counts."""
+    prediction = ap.Prediction(
+        str(tmp_path),
+        [("B", "error", message) for message in before],
+        _judged([[("B", "error", message) for message in found] for found in afters]),
+        [],
+        {},
+        None,
+    )
+    monkeypatch.setattr(ap, "render_configs", lambda *args: ({}, []))
+    monkeypatch.setattr(ap, "git_reader", lambda sha: {}.get)
+    monkeypatch.setattr(ap, "update_refusal", lambda dest: None)
+    monkeypatch.setattr(ap, "predict", lambda *args: prediction)
+    monkeypatch.setattr(ap, "_retired", lambda *args: [])
+    groups: dict[str, list[dict[str, Any]]] = {g: [] for g in ap.GROUPS}
+    ap._judged_after_update(str(tmp_path), None, {}, "base", {}, {}, None, groups, [])
+    assert sorted(
+        (f["message"], "unjudged" in f, "resolved_by" in f) for f in groups["B"]
+    ) == sorted(expected)
 
 
 def test_a_commit_that_reads_as_an_option_never_reaches_git(monkeypatch):
@@ -1024,6 +1411,85 @@ def test_head_commit_documentation_names_every_none_case(rel):
         case in statement.group()
         for case in ("unborn", "git is not installed", "no repository")
     ), statement.group()
+
+
+@pytest.mark.parametrize(
+    "stamp", ["updated: soon", "updated: 2026-01-01\n'updated': x"]
+)
+def test_a_stamp_the_restamp_refuses_is_not_promised_to_the_update(
+    tmp_path, template, capsys, stamp
+):
+    dest = _dest(tmp_path, template)
+    readme = dest / "docs" / "README.md"
+    lines = readme.read_text().split("\n")
+    at = next(n for n, line in enumerate(lines) if line.startswith("updated:"))
+    lines[at] = stamp
+    readme.write_text("\n".join(lines))
+    _commit_dest(dest)
+    _code, out, _err = _run([str(dest), "--today", TODAY, "--json"], capsys)
+    fresh = json.loads(out)["groups"]["freshness"]
+    assert [f["path"] for f in fresh] == ["docs/README.md"]
+    assert "resolved_by" not in fresh[0], fresh
+
+
+@pytest.mark.parametrize("restamp_refused", [False, True])
+@pytest.mark.parametrize(
+    "path,fields,repair",
+    [
+        (
+            "docs/own.md",
+            "owner: Alice\nowner: Bob\n",
+            "duplicate top-level 'owner' key; keep one",
+        ),
+        (
+            "docs/own.md",
+            "'owner''s:team': ops\n",
+            "quoted top-level key 'owner''s:team'; write it bare",
+        ),
+        ("docs/own.md", "owner: Alice\n", ""),
+        ("wiki/own.md", "owner: Alice\nowner: Bob\n", ""),
+    ],
+)
+def test_freshness_follows_the_writers_frontmatter_verdict(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    fields: str,
+    repair: str,
+    *,
+    restamp_refused: bool,
+) -> None:
+    doc = tmp_path / path
+    doc.parent.mkdir()
+    doc.write_text("---\nupdated: 2026-01-01\n" + fields + "---\n", encoding="utf-8")
+    records = [(path, "2026-01-01", None, True)]
+    monkeypatch.setattr(ap.review_docs, "collect", lambda root: records)
+    monkeypatch.setattr(ap.restamp_docs, "_inside_work_tree", lambda root: False)
+    monkeypatch.setattr(ap, "origin_of", lambda *a, **k: {"kind": "project"})
+    groups: dict[str, list[dict[str, Any]]] = {name: [] for name in ap.GROUPS}
+    not_checked: list[dict[str, str]] = []
+
+    ap._freshness(
+        str(tmp_path),
+        datetime.date.fromisoformat(TODAY),
+        None,
+        {},
+        groups,
+        not_checked,
+        restamp_refused,
+    )
+
+    fresh = groups["freshness"]
+    assert len(fresh) == 1 and fresh[0]["path"] == path
+    if repair:
+        assert "resolved_by" not in fresh[0], fresh
+        assert repair in fresh[0]["message"], fresh
+        assert repair in groups["restamp"][0]["message"]
+    elif restamp_refused:
+        assert ap.RESTAMP_RERUN in fresh[0]["resolved_by"], fresh
+    else:
+        assert fresh[0]["resolved_by"] == ap.FRESHNESS_RESOLVED_BY, fresh
+    assert not_checked == []
 
 
 def test_exit_code_follows_letter_errors_only(tmp_path, template, capsys):
@@ -1292,6 +1758,378 @@ def test_resolve_conflict_refuses_markers_copier_does_not_write(data):
         ap.resolve_conflict(data, "project")
 
 
+@pytest.mark.parametrize("separate_files", [False, True, "two-plus-one"])
+def test_independent_hunks_find_mixed_resolution_debts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, separate_files: bool | str
+) -> None:
+    """Uniform choices cannot establish what every possible resolution owes."""
+    hunks = [
+        b"<<<<<<< before updating\na\n=======\nb\n>>>>>>> after updating\n",
+        b"<<<<<<< before updating\nb\n||||||| last update\nc\n=======\na\n>>>>>>> after updating\n",
+    ]
+    paths = ["one.txt", "two.txt"] if separate_files else ["one.txt"]
+    bodies = hunks if separate_files else [b"".join(hunks)]
+    if separate_files == "two-plus-one":
+        bodies = [b"".join(hunks), hunks[0]]
+    for path, body in zip(paths, bodies, strict=True):
+        (tmp_path / path).write_bytes(body)
+
+    def judge(root: str, **kwargs: Any) -> list[tuple[str, str, str]]:
+        text = b"".join((Path(root) / path).read_bytes() for path in paths)
+        assert b"<<<<<<<" not in text and b"|||||||" not in text
+        return (
+            [("B", "error", "other.txt: duplicate")]
+            if (text[:4] in (b"a\na\n", b"b\nb\n"))
+            else []
+        )
+
+    monkeypatch.setattr(ap.check_structure, "run_checks", judge)
+    judged = ap._judge_resolutions(str(tmp_path), paths)
+    assert judged.runs == (8 if separate_files == "two-plus-one" else 4)
+    assert not judged.common
+    assert len(judged.findings) == 1
+    assert judged.findings[0].absent is not None
+
+
+@pytest.mark.parametrize(
+    "cap, expected_runs", [(4, 4), (3, 0), (8, 8), (7, 0), (None, 16)]
+)
+def test_resolution_tree_cap_precedes_any_judging(
+    tmp_path, template, monkeypatch, cap, expected_runs
+):
+    if cap is not None:
+        (template / ap.MANIFEST).write_text(
+            json.dumps({"audit": {"max_judged_trees": cap}})
+        )
+    paths = ["one.txt"]
+    (tmp_path / "one.txt").write_bytes(_CONFLICTED * (2 if cap is None else 1))
+    if cap in (7, 8):
+        paths.append("two.txt")
+        (tmp_path / "two.txt").write_bytes(
+            b"<<<<<<< before updating\na\n=======\nb\n>>>>>>> after updating\n"
+        )
+    runs = []
+    monkeypatch.setattr(
+        ap.check_structure, "run_checks", lambda *a, **k: runs.append(True) or []
+    )
+    if expected_runs:
+        ap._judge_resolutions(str(tmp_path), paths)
+    else:
+        with pytest.raises(ap.AuditError) as caught:
+            ap._judge_resolutions(str(tmp_path), paths)
+        message = str(caught.value)
+        assert ("3 hunks" if cap == 7 else "2 hunks") in message
+        assert "cap %d" % cap in message
+        assert "audit.max_judged_trees" in message
+        assert "resolve the conflicts by hand" in message
+        assert "run the real copier update in DEST first" in message
+        assert message.index("update in DEST first") < message.index(
+            "resolve the conflicts"
+        )
+        assert "then check the resolved project" in message
+        assert "python scripts/check_structure.py --root DEST" in message
+    assert len(runs) == expected_runs
+
+
+def test_identical_resolution_trees_are_judged_once(tmp_path, template, monkeypatch):
+    (template / ap.MANIFEST).write_text(json.dumps({"audit": {"max_judged_trees": 1}}))
+    hunk = b"<<<<<<< before updating\nsame\n=======\nsame\n>>>>>>> after updating\n"
+    (tmp_path / "one.txt").write_bytes(hunk * 8)
+    (tmp_path / "two.txt").write_bytes(hunk)
+    runs = []
+    monkeypatch.setattr(
+        ap.check_structure, "run_checks", lambda *a, **k: runs.append(True) or []
+    )
+    ap._judge_resolutions(str(tmp_path), ["one.txt", "two.txt"])
+    assert len(runs) == 1
+
+
+def test_real_update_oracle_chooses_hunks_independently(tmp_path, monkeypatch):
+    """The parity oracle covers two hunks in one file and one in another."""
+    import test_copier_audit as oracle
+
+    def hunk(left, right):
+        return (
+            b"<<<<<<< project\n"
+            + left
+            + b"||||||| base\nbase\n=======\n"
+            + right
+            + b">>>>>>> template\n"
+        )
+
+    merged = {
+        "one.txt": hunk(b"a\n", b"b\n") + hunk(b"c\n", b"d\n"),
+        "two.txt": hunk(b"e\n", b"f\n"),
+    }
+    current = []
+
+    def git(argv, **kwargs):
+        if argv[1] == "show":
+            if argv[2].startswith(":2:"):
+                current.append(argv[2].split(":", 2)[2])
+            return subprocess.CompletedProcess(argv, 0, b"stage\n", b"")
+        assert argv[1] == "merge-file"
+        return subprocess.CompletedProcess(argv, 1, merged[current[-1]], b"")
+
+    monkeypatch.setattr(oracle.subprocess, "run", git)
+    monkeypatch.setattr(
+        oracle,
+        "_gate",
+        lambda root: tuple((root / path).read_bytes() for path in merged),
+    )
+    judged = list(oracle._resolved_gates(tmp_path, list(merged), {}))
+    assert len(judged) == 8
+    assert set(judged) == {
+        (first + second, third)
+        for first in (b"a\n", b"b\n")
+        for second in (b"c\n", b"d\n")
+        for third in (b"e\n", b"f\n")
+    }
+
+
+@pytest.mark.parametrize("value", [0, -1, True, 1.5, "4", None])
+def test_resolution_tree_cap_requires_a_positive_integer(
+    tmp_path, template, monkeypatch, value
+):
+    (template / ap.MANIFEST).write_text(
+        json.dumps({"audit": {"max_judged_trees": value}})
+    )
+    runs = []
+    monkeypatch.setattr(
+        ap.check_structure, "run_checks", lambda *a, **k: runs.append(True) or []
+    )
+    with pytest.raises(ap.config_loader.ConfigError, match="audit.max_judged_trees"):
+        ap._judge_resolutions(str(tmp_path), [])
+    assert runs == []
+
+
+def test_distinct_hunk_choices_can_produce_the_same_file(
+    tmp_path, template, monkeypatch
+):
+    (template / ap.MANIFEST).write_text(json.dumps({"audit": {"max_judged_trees": 3}}))
+    hunk = b"<<<<<<< before updating\nx\n=======\n>>>>>>> after updating\n"
+    (tmp_path / "one.txt").write_bytes(hunk * 2)
+    runs = []
+    monkeypatch.setattr(
+        ap.check_structure,
+        "run_checks",
+        lambda *a, **k: runs.append((tmp_path / "one.txt").read_bytes()) or [],
+    )
+    judged = ap._judge_resolutions(str(tmp_path), ["one.txt"])
+    assert judged.runs == 3
+    assert set(runs) == {b"", b"x\n", b"x\nx\n"}
+
+
+def test_hunk_choices_report_conditional_findings_without_false_debt(
+    tmp_path: Path,
+    template: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Both uniform trees can owe a finding which a mixed tree avoids."""
+    dest = _dest(tmp_path, template)
+    conflict = tmp_path / "conflicts"
+    conflict.mkdir()
+    (conflict / "one.txt").write_bytes(_CONFLICTED)
+
+    def judge(root: str, **kwargs: Any) -> list[tuple[str, str, str]]:
+        text = (Path(root) / "one.txt").read_bytes()
+        mixed = (b"project 1" in text) != (b"project 2" in text)
+        return [
+            ("B", "error", "other.txt: invariant"),
+            (
+                "B",
+                "error",
+                "other.txt: mixed-only" if mixed else "other.txt: uniform-only",
+            ),
+        ]
+
+    monkeypatch.setattr(ap.check_structure, "run_checks", judge)
+    judged = ap._judge_resolutions(str(conflict), ["one.txt"])
+    prediction = ap.Prediction(str(conflict), [], judged, ["one.txt"], {}, None)
+    monkeypatch.setattr(ap, "predict", lambda *args: prediction)
+    monkeypatch.setattr(ap, "resolve_commit", lambda commit: "base")
+    monkeypatch.setattr(ap, "_tree_at", lambda sha: {})
+    monkeypatch.setattr(ap, "_origin_exclusions", lambda *args: lambda path: False)
+    monkeypatch.setattr(ap, "_drift", lambda *args: [])
+    monkeypatch.setattr(ap, "git_reader", lambda sha: ap.worktree_reader(str(template)))
+    monkeypatch.setattr(ap, "update_refusal", lambda dest: None)
+    monkeypatch.setattr(ap, "_retired", lambda *args: [])
+    monkeypatch.setattr(ap, "template_revision", lambda: "revision")
+    argv = [str(dest), "--today", TODAY]
+    code, out, err = _run(argv + ["--json"], capsys)
+    assert code == 1, err
+    report = json.loads(out)
+    assert report["status"] == "complete" and report["summary"]["errors"] == 1
+    findings = {f["message"]: f for f in report["groups"]["B"]}
+    assert "unjudged" not in findings["other.txt: invariant"]
+    for kind in ("mixed-only", "uniform-only"):
+        finding = findings["other.txt: " + kind]
+        assert finding["unjudged"] == "conflict"
+        examples = finding["resolution_examples"]
+        present = examples["present"]["one.txt"]
+        absent = examples["absent"]["one.txt"]
+        assert (present[0] != present[1]) == (kind == "mixed-only")
+        assert (absent[0] != absent[1]) == (kind != "mixed-only")
+    assert _run(argv + ["--json"], capsys)[1] == out
+    text = _run(argv, capsys)[1]
+    assert "one.txt hunk 1=project; one.txt hunk 2=template" in text
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+@pytest.mark.parametrize(
+    "failure_at",
+    [
+        "update",
+        "launch",
+        "list-conflicts",
+        "judge",
+        "judge-success",
+        "cap",
+        "cap-failed",
+        "invalid-cap-failed",
+        "markers-failed",
+        "owed-failed",
+    ],
+)
+def test_prediction_failure_keeps_partial_evidence(
+    tmp_path: Path,
+    template: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    json_output: bool,
+    failure_at: str,
+) -> None:
+    """A failed prediction retains established evidence without an update verdict."""
+    dest = _dest(tmp_path, template)
+    cap = {"invalid-cap-failed": 0, "cap-failed": 16}.get(failure_at, 1)
+    (template / ap.MANIFEST).write_text(
+        json.dumps({"audit": {"max_judged_trees": cap}})
+    )
+    monkeypatch.setattr(ap, "resolve_commit", lambda commit: "base")
+    monkeypatch.setattr(ap, "_tree_at", lambda sha: {})
+    monkeypatch.setattr(ap, "_origin_exclusions", lambda *args: lambda path: False)
+    monkeypatch.setattr(
+        ap, "_drift", lambda *args: [{"tier": "info", "message": "recorded base"}]
+    )
+    monkeypatch.setattr(ap, "git_reader", lambda sha: ap.worktree_reader(str(template)))
+    monkeypatch.setattr(ap, "update_refusal", lambda dest: None)
+    monkeypatch.setattr(ap, "template_revision", lambda: "revision")
+    monkeypatch.setattr(
+        ap.template_snapshot,
+        "snapshot_working_tree",
+        lambda *args, **kwargs: (str(template), []),
+    )
+    calls = []
+    stderr = _stopped_over(_OWED) if failure_at == "owed-failed" else "update stopped"
+    if failure_at == "owed-failed":
+        monkeypatch.setattr(ap, "migration_jobs", lambda *args: _JOBS)
+        monkeypatch.setattr(ap, "_retired", lambda *args: [])
+
+    def judge(*args: Any, **kwargs: Any) -> list[tuple[str, str, str]]:
+        calls.append(True)
+        if failure_at in ("judge", "judge-success") and len(calls) > 1:
+            raise RuntimeError("unfinished tree")
+        return (
+            [("X", "error", _OWED)]
+            if failure_at == "owed-failed"
+            else [("B", "error", "src: established before update")]
+        )
+
+    def update(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if failure_at == "launch":
+            raise OSError("cannot launch copier")
+        root = Path(args[0][-1])
+        body = _CONFLICTED if failure_at in ("cap", "cap-failed") else b"clean\n"
+        if failure_at == "cap-failed":
+            body = _CONFLICTED * 2 + _CONFLICTED.split(b"keep 2\n")[0]
+        if failure_at == "markers-failed":
+            body = b"<<<<<<< before updating\nunclosed\n"
+        (root / "one.txt").write_bytes(body)
+        return subprocess.CompletedProcess(
+            [],
+            0 if failure_at in ("judge-success", "cap") else 1,
+            "",
+            stderr,
+        )
+
+    def child(argv: list[str], *args: Any) -> str:
+        if failure_at == "list-conflicts" and argv[1] == "ls-files":
+            raise ap.AuditError("git ls-files -u failed")
+        if argv[1] == "ls-files":
+            return "100644 blob 2\tone.txt\0"
+        return ""
+
+    monkeypatch.setattr(ap.check_structure, "run_checks", judge)
+    monkeypatch.setattr(ap, "_run_child", update)
+    monkeypatch.setattr(ap, "_child", child)
+    argv = [str(dest), "--today", TODAY] + (["--json"] if json_output else [])
+    code, out, err = _run(argv, capsys)
+    if failure_at == "invalid-cap-failed":
+        assert code == 14 and "audit.max_judged_trees" in err
+        assert "Task" not in err and not out
+        assert len(calls) == 1
+        return
+    if failure_at == "owed-failed":
+        assert code == 1, out + err
+        assert len(calls) == 2
+        if json_output:
+            report = json.loads(out)
+            assert report["status"] == "complete"
+            assert report["summary"]["errors"] == 1
+            assert any(
+                "keep_edited_retired" in item["item"] for item in report["not_checked"]
+            )
+        else:
+            assert "PARTIAL" not in out and "keep_edited_retired" in out
+        return
+    expected_code = 13 if failure_at in ("cap", "cap-failed") else 2
+    assert code == expected_code and "could not be completed" in err
+    if failure_at in ("cap", "cap-failed"):
+        assert ("5 hunks" if failure_at == "cap-failed" else "2 hunks") in err
+        assert "cap %d" % cap in err and "audit.max_judged_trees" in err
+    if failure_at == "markers-failed":
+        assert "conflict markers" in err and "never closed" in err
+    assert len(calls) == (
+        1
+        if failure_at
+        in ("launch", "list-conflicts", "cap", "cap-failed", "markers-failed")
+        else 2
+    )
+    if json_output:
+        report = json.loads(out)
+        assert report["status"] == "partial" and report["exit"] == expected_code
+        assert (
+            report["failure"]["step"]
+            == {
+                "update": "copier update",
+                "launch": "copier update",
+                "list-conflicts": "listing update conflicts",
+                "judge": "copier update",
+                "judge-success": "judging the updated tree",
+                "cap": "judging the updated tree",
+                "cap-failed": "judging the updated tree",
+                "markers-failed": "judging the updated tree",
+            }[failure_at]
+        )
+        assert report["groups"]["drift"][0]["message"] == "recorded base"
+        assert report["groups"]["B"], report["failure"]
+        finding = report["groups"]["B"][0]
+        assert finding["unjudged"] == "partial"
+        assert "resolved_by" not in finding
+        assert report["summary"]["errors"] == 0
+        assert report["summary"]["checks_run"] == []
+        assert [f["path"] for f in report["groups"]["conflict"]] == (
+            [] if failure_at in ("launch", "list-conflicts") else ["one.txt"]
+        )
+    else:
+        assert "PARTIAL" in out and "failed step:" in out
+        assert "established before update" in out and "recorded base" in out
+        assert "error(s) owed" not in out and "exit: %d" % expected_code in out
+    assert _scratch_left(tmp_path) == []
+
+
 @pytest.mark.parametrize(
     "state, refused",
     [
@@ -1361,8 +2199,8 @@ def test_without_a_base_the_project_is_judged_as_it_stands(tmp_path, template, c
 
 def test_a_failed_update_is_exit_2_and_leaves_no_scratch(tmp_path, template, capsys):
     """A copier update that fails (here: the template needs a copier that does
-    not exist) is a report the audit cannot build: exit 2 naming copier, the
-    scratch path masked, nothing printed on stdout and nothing left behind."""
+    not exist) leaves a partial report: exit 2 naming copier, the scratch path
+    masked, earlier evidence on stdout and nothing left behind."""
     sha = _template_commits(template, {"config/project.json.jinja": _TWIN}, {})
     dest = _generated(tmp_path, template, sha)
     (template / "copier.yml").write_text(
@@ -1373,7 +2211,7 @@ def test_a_failed_update_is_exit_2_and_leaves_no_scratch(tmp_path, template, cap
 
     code, out, err = _run([str(dest), "--today", TODAY], capsys)
     assert code == 2, out + err
-    assert out == ""
+    assert "PARTIAL" in out and "failed step: copier update" in out
     assert "copier" in err and "<scratch>" in err, err
     assert str(tmp_path / "systmp") not in err, err
     assert _scratch_left(tmp_path) == []
@@ -1562,7 +2400,7 @@ def test_a_refusal_naming_a_file_the_update_did_not_conflict_is_exit_2(
 
     code, out, err = _run([str(dest), "--today", TODAY], capsys)
     assert code == 2, out + err
-    assert out == ""
+    assert "PARTIAL" in out and "failed step: copier update" in out
     assert "copier update of <scratch>" in err and "failed" in err, err
     assert "scripts/dep.py (line 1)" in err, err
     assert _scratch_left(tmp_path) == []
@@ -1625,9 +2463,26 @@ def test_a_migration_stopping_over_an_owed_error_is_the_prediction():
     the real update stops there too, so the refusal is what the audit
     predicts, named with its job and the finish command, not a broken audit."""
     afters = [[("X", "error", _OWED), ("A", "warning", "docs/x.md: stale")]]
-    assert ap.owed_refusal(_stopped_over(_OWED), afters, _JOBS) == {
+    assert ap.owed_refusal(
+        _stopped_over(_OWED), _judged(afters, stderr=_stopped_over(_OWED)), _JOBS
+    ) == {
         "job": "keep_edited_retired",
         "owed": [("X", _OWED)],
+        "rerun": ap.FINISH_RERUN,
+    }
+
+
+def test_owed_migration_error_survives_line_shifts_between_resolutions() -> None:
+    message = "a.py:3: missing environment"
+    afters = [
+        [("X", "error", message)],
+        [("X", "error", "a.py:5: missing environment")],
+    ]
+    assert ap.owed_refusal(
+        _stopped_over(message), _judged(afters, stderr=_stopped_over(message)), _JOBS
+    ) == {
+        "job": "keep_edited_retired",
+        "owed": [("X", message)],
         "rerun": ap.FINISH_RERUN,
     }
 
@@ -1677,7 +2532,7 @@ def test_a_migration_stopping_over_anything_else_is_not_predicted(afters, jobs, 
     """None unless copier names exactly one migration as the failed task and
     what it printed is, verbatim, an error every resolution of the tree has:
     anything else is a failed update the audit cannot stand in for (exit 2)."""
-    assert ap.owed_refusal(stderr, afters, jobs) is None
+    assert ap.owed_refusal(stderr, _judged(afters, stderr=stderr), jobs) is None
 
 
 def test_no_job_named_means_no_migration_is_assumed_to_have_run():

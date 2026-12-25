@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-2.
 id: docs-internals-campaigns-cmp-2
 created: 2026-10-06
-updated: 2026-11-24
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -194,13 +194,17 @@ whether or not the update fixes it.
 **The rule.** `scripts/audit_project.py` `predict` copies DEST into a
 `keel-audit-*` temporary directory and runs copier's own update there, against a
 clone of this checkout. It then runs `check_structure.run_checks` on the copy
-twice: before the update and after it. A letter error in the after run is owed.
+before the update and on the distinct per-hunk resolution trees afterward.
+A letter error every resolution has is owed, outside conflicted files.
 A letter error found only in the before run is `resolved_by` the update. A path
 that `git ls-files -u` reports as unmerged in the copy goes to the `conflict`
 group, and its findings carry `unjudged: conflict` and are not counted. The
-after run then happens twice, with every conflict hunk the project's way and
-the template's way (`resolve_conflict` reads copier's markers); a finding only
-one of the two has is `unjudged: conflict` as well. The config group compares the
+after judgement covers all independent project/template choices per hunk
+(`resolve_conflict` reads copier's markers), identical trees once, within
+config/project.json `audit.max_judged_trees` (default 16). A finding only some
+combinations have is `unjudged: conflict` with present/absent examples. Above
+the cap no post-update tree is judged and a partial report exits 13, naming
+the hunk count, cap, key and manual-resolution remedy. The config group compares the
 base render, DEST's JSON and the copy's JSON after the update (`classify`).
 The audit merges nothing itself. After the fix, the same `7f0a68b` project
 reports 0 owed, 12 resolved and 0 conflicts, with exit 0, in 30 s.
@@ -245,10 +249,9 @@ test-first.
   error again, exit 1: check_W reads the conflicted Makefile and reports
   against the cleanly merged manifest. With both resolutions the project
   reports 0 owed, 12 resolved and 1 conflicted file, with exit 0. The parity
-  test gained that project (`7f0a68b-conflict`). It resolves the real update
-  both ways with `git merge-file --ours` and `--theirs` over copier's index
-  stages, not with the audit's marker reader, and holds the audit's judged
-  findings equal to what both resolutions have outside the conflicted file.
+  test gained that project (`7f0a68b-conflict`). It derives independent per-hunk combinations from `git merge-file` over
+  copier's index stages, independently of the audit's marker reader, and holds
+  the audit's judged findings equal to the intersection outside conflicted files.
 - The scratch copy is committed whatever DEST's state, so a DEST with
   uncommitted changes previewed a clean update that the real `copier update`
   refuses ("Destination repository is dirty"). The config group now warns
@@ -258,16 +261,18 @@ test-first.
   merge, so the parameter is gone (`run_checks(root)`).
 
 **Residual risk.**
-- A finding that neither the all-project nor the all-template resolution of
-  the conflicts raises, but a resolution mixing the two hunk by hunk would, is
-  not seen; one that both raise but a mix would clear is owed. Only a tree with
-  more than one conflict hunk can hit this.
+- The number of distinct resolution trees can exceed the configured cap.
+  The audit then reports partial evidence, judges no post-update tree, and
+  claims no owed finding. Resolve the conflicts by hand, then run the audit
+  without the update.
 - A finding whose message carries a line number that the update shifts, such
   as `Makefile:42:`, is reported once as resolved and once as owed. The owed
   count and the exit stay correct, but `resolved_by_update` can over-count.
-- A failed update gives no partial report. On bedrock-platform the audit names
-  the failing task, but not the 120 conflicts the user meets next.
-- Files DEST's git ignores are not copied, so neither run judges them.
+- A failed update emits partial evidence, including known conflicts and
+  pre-update findings marked unjudged, naming the failed step and exiting 2.
+  A judge crash after a successful update emits the same partial report.
+  No partial report is an accepted completed audit.
+- Files DEST's git ignores are not copied, so no audit run judges them.
 - A link that leaves DEST is copied as its target's bytes, or dropped when it
   is a directory or dangles. A submodule is not copied. Each is listed in "not
   checked".
@@ -435,3 +440,10 @@ The vault backlog for keel (`KEEL-*` items: the frontend contract chain FE-2,
 FE-1, FE-6, FE-3; TEST-1 live-store guard; SEC-1 secrets scan) is queued in
 CMP-4 below, not worked here.
 
+
+### Corrections — 2026-12-22
+
+The audit description covers independent hunk choices and the configured
+distinct-tree cap, with a running intersection and report examples. The parity
+test uses the same per-hunk rule. Failed predictions retain partial evidence
+and known conflicts without an owed verdict.

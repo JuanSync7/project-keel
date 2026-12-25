@@ -29,6 +29,99 @@ def test_every_adapter_present_runs_the_configured_steps_in_order():
     assert faults == [], "\n".join(faults)
 
 
+def test_every_workflow_limits_permissions_and_pins_external_actions() -> None:
+    faults = ci_adapters.workflow_faults(_ROOT)
+    assert faults == [], "\n".join(faults)
+
+
+def test_read_only_project_pages_job_needs_no_keel_job_names(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / ".github/workflows"
+    folder.mkdir(parents=True)
+    (folder / "pages.yml").write_text(
+        "permissions: {contents: read}\njobs:\n  docs:\n    steps: []\n"
+    )
+    assert ci_adapters.workflow_faults(tmp_path) == []
+
+
+@pytest.mark.parametrize("filename", ["pages.yml", "docs.yaml"])
+def test_pages_write_permissions_require_a_deployment_step(
+    tmp_path: Path, filename: str
+) -> None:
+    folder = tmp_path / ".github/workflows"
+    folder.mkdir(parents=True)
+    (folder / filename).write_text(
+        "permissions: {contents: read}\njobs:\n  build:\n"
+        "    permissions: {pages: write}\n    steps: []\n"
+    )
+    faults = ci_adapters.workflow_faults(tmp_path)
+    assert any(
+        filename in fault and "jobs.build.permissions.pages" in fault
+        for fault in faults
+    ), faults
+
+
+def test_pages_deployment_rights_follow_the_step_not_the_job_name(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / ".github/workflows"
+    folder.mkdir(parents=True)
+    (folder / "publish.yml").write_text(
+        "permissions: {contents: read}\njobs:\n  publish:\n"
+        "    permissions: {pages: write, id-token: write}\n"
+        "    steps:\n      - uses: actions/deploy-pages@v4\n"
+    )
+    assert ci_adapters.workflow_faults(tmp_path) == []
+
+
+@pytest.mark.parametrize("scope", ["missing", "workflow", "job"])
+def test_github_permissions_are_required_and_cannot_widen(
+    tmp_path: Path, scope: str
+) -> None:
+    root = _copy(tmp_path, github=True)
+    path = root / ".github/workflows/ci.yml"
+    text = path.read_text().replace("permissions:\n  contents: read\n", "")
+    key = "permissions"
+    if scope == "workflow":
+        text += "\npermissions: {contents: write}\n"
+        key = "permissions.contents"
+    elif scope == "job":
+        text += "\npermissions: {contents: read}\n"
+        text = text.replace("  test:\n", "  test:\n    permissions: write-all\n")
+        key = "jobs.test.permissions"
+    path.write_text(text)
+    faults = ci_adapters.parity_faults(root)
+    assert any("ci.yml" in fault and "`" + key in fault for fault in faults), faults
+
+
+@pytest.mark.parametrize(
+    "concurrency, key",
+    [
+        ("", "concurrency"),
+        ("concurrency: {group: ci, cancel-in-progress: true}\n", "concurrency.group"),
+        (
+            "concurrency:\n  group: '${{ github.workflow }}-${{ github.ref }}'\n"
+            "  cancel-in-progress: false\n",
+            "concurrency.cancel-in-progress",
+        ),
+    ],
+)
+def test_github_requires_cancellation_per_workflow_and_ref(
+    tmp_path: Path, concurrency: str, key: str
+) -> None:
+    root = _copy(tmp_path, github=True)
+    path = root / ".github/workflows/ci.yml"
+    text = path.read_text().replace(
+        "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n"
+        "  cancel-in-progress: true\n",
+        "",
+    )
+    path.write_text(text + "\n" + concurrency)
+    faults = ci_adapters.parity_faults(root)
+    assert any("ci.yml" in fault and "`" + key in fault for fault in faults), faults
+
+
 @pytest.mark.parametrize("name", ["github", "gitlab"])
 def test_bom_adapter_preserves_marker_and_steps(tmp_path, name):
     root = _copy(tmp_path, gitlab=True, github=name == "github")
@@ -145,9 +238,14 @@ def test_gitlab_cases_run_in_a_gitlab_only_project(tmp_path, request):
     module = Path(__file__).resolve()
     relative = Path("tests/integration") / module.name
     # The copied module derives _ROOT from its location. Docs are inputs to
-    # its wording check; no template or GitHub file belongs in this project.
+    # its wording check. Scheduled review still ships in GitLab-only projects;
+    # optional Pages and template-only canary workflows need not be present.
     for source, target in (
         (module, relative),
+        (
+            _ROOT / ".github/workflows/scheduled.yml",
+            Path(".github/workflows/scheduled.yml"),
+        ),
         (_ROOT / "docs/reference/features.md", Path("docs/reference/features.md")),
         (
             _ROOT / "docs/guides/deterministic-checks.md",
@@ -157,7 +255,7 @@ def test_gitlab_cases_run_in_a_gitlab_only_project(tmp_path, request):
         destination = root / target
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
-    assert not (root / ".github").exists()
+    assert not (root / ".github/workflows/ci.yml").exists()
     assert not (root / ".gitlab-ci.yml.jinja").exists()
     assert ci_adapters.chosen(root) == (["gitlab"], None)
     report = tmp_path / "child.xml"
@@ -307,7 +405,7 @@ def test_a_github_adapter_that_drifts_is_a_fault(tmp_path, old, new):
 
 
 _GITHUB_SHAPE_FAULTS = [
-    ("top-level key", "name: ci\n", "name: ci\npermissions: {}\n", "permissions"),
+    ("top-level key", "name: ci\n", "name: ci\nforeign: {}\n", "foreign"),
     ("changed on", "on: [push, pull_request]", "on: [workflow_dispatch]", "on"),
     ("job if", "  test:\n", "  test:\n    if: false\n", "jobs.test.if"),
     ("added job", "jobs:\n", "jobs:\n  extra: {}\n", "jobs.extra"),

@@ -3,7 +3,7 @@
 title: restamp_docs — the writer that keeps `updated:` true
 kind: script
 layer: n/a
-summary: Sets the frontmatter `updated:` of every governed Markdown document that needs it to the date the judge will demand, and changes no other byte. scripts/jobs/review_docs.py is the judge of the freshness rule; this is the writer that clears its findings, reading the stamp through the judge's own `updated_span` and today through the judge's own `resolve_today` (`--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of, else the local clock), so the two cannot disagree on what a stamp is or what day it is. The worklist in a git work tree is what git would commit: the untracked documents, the ones changed against HEAD (every tracked one before the first commit, else review_docs' `modified_paths`, which reads `git --no-optional-locks status` and so never rewrites .git/index), and the ones already committed stale; with no git it is every Markdown file outside check_structure's IGNORE_DIRS (a copy, `WALK_SKIP_DIRS`, that its unit test pins equal). Both branches leave out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk also leaves out (scripts/changed_cache.py `left_out_trees`, applied through scripts/corpus_level.py `is_left_out`, so git's list of an untracked or changed file in a cache that is not ignored is cut by the rule the walk uses). The target is today, raised to the author date of the document's last commit when that is later, because the judge reads that date from git, not from a clock. A document's template twin (`<doc>.jinja`, check_N's suffix) is restamped with it, so the parity gate never sees the two stamps differ. A stamp is never moved backwards, and a stamp that is not an ISO date, or a document that cannot be read or written, is named on stderr and left alone (exit 1) while the rest are still written; a malformed date source exits 2. `--check` lists and writes nothing, the index included; `pending` is the same list as data (path, current stamp, target), for a caller such as scripts/audit_project.py. A document git lists as unmerged, or one whose text holds a conflict hunk (scripts/jobs/conflict_guard.py's grammar), is left for the merge with its twin and named on stderr, and the exit code is unchanged: rewriting the project's stamp inside an unresolved conflict would decide half of it. Run as a script, it first refuses, exit 2 naming each file and `make restamp-docs`, when a module it imports from the project holds a conflict hunk. A config/project.json an update left conflicted gives no child an allowlist, so no git may start: scripts/jobs/conflict_guard.py refuses the run over it (and over any other fixed project file a module it imports declares reading in `PROJECT_READS`), naming each file, its hunk's line and `make restamp-docs`, or under an update (`--finish-with`) the command that finishes it, and exits 2, listing and writing nothing; a manifest it cannot read for another reason is named the same way. A document the playbook lock records is left out of the worklist (a byte-exact copy is never restamped), and a lock that cannot be read refuses the run. It imports nothing from check_structure, so a conflict in that module, or in a file only the checks read (the Makefile, pyproject.toml), never stops it: the guard refuses a job over every read of each module it imports. Run by `make restamp-docs`, by copier's `_tasks` on every render (copy, and the scratch renders an update diffs), and by the last `after` migration on update. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: Sets the frontmatter `updated:` of every governed Markdown document that needs it to the date the judge will demand, and changes no other byte. scripts/jobs/review_docs.py is the judge of the freshness rule; this is the writer that clears its findings, reading the stamp through the judge's own `updated_span` and today through the judge's own `resolve_today` (`--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of, else the local clock), so the two cannot disagree on what a stamp is or what day it is. The worklist in a git work tree is what git would commit: the untracked documents, the ones changed against HEAD (every tracked one before the first commit, else review_docs' `modified_paths`, which reads `git --no-optional-locks status` and so never rewrites .git/index), and the ones already committed stale; with no git it is every Markdown file outside check_structure's IGNORE_DIRS (a copy, `WALK_SKIP_DIRS`, that its unit test pins equal). Both branches leave out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk also leaves out (scripts/changed_cache.py `left_out_trees`, applied through scripts/corpus_level.py `is_left_out`, so git's list of an untracked or changed file in a cache that is not ignored is cut by the rule the walk uses). The target is today, raised to the author date of the document's last commit when that is later, because the judge reads that date from git, not from a clock. A document's template twin (`<doc>.jinja`, check_N's suffix) is restamped with it, so the parity gate never sees the two stamps differ. Within one run a stamp is never moved backwards; overlapping runs are not serialized and can overwrite one another's stamps. A stamp that is not an ISO date, or a document that cannot be read or written, is named on stderr and left alone (exit 1) while the rest are still written; a malformed date source exits 2. `--check` lists and writes nothing, the index included; `pending` is the same list as data (path, current stamp, target), for a caller such as scripts/audit_project.py. A document git lists as unmerged, or one whose text holds a conflict hunk (scripts/jobs/conflict_guard.py's grammar), is left for the merge with its twin and named on stderr, and the exit code is unchanged: rewriting the project's stamp inside an unresolved conflict would decide half of it. Run as a script, it first refuses, exit 2 naming each file and `make restamp-docs`, when a module it imports from the project holds a conflict hunk. A config/project.json an update left conflicted gives no child an allowlist, so no git may start: scripts/jobs/conflict_guard.py refuses the run over it (and over any other fixed project file a module it imports declares reading in `PROJECT_READS`), naming each file, its hunk's line and `make restamp-docs`, or under an update (`--finish-with`) the command that finishes it, and exits 2, listing and writing nothing; a manifest it cannot read for another reason is named the same way. A document the playbook lock records is left out of the worklist (a byte-exact copy is never restamped), and a lock that cannot be read refuses the run. One recorded-copy snapshot serves worklist selection and twin protection throughout a run, including `--check` and `pending`. It imports nothing from check_structure, so a conflict in that module, or in a file only the checks read (the Makefile, pyproject.toml), never stops it: the guard refuses a job over every read of each module it imports. Run by `make restamp-docs`, by copier's `_tasks` on every render (copy, and the scratch renders an update diffs), and by the last `after` migration on update. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links are allowed; a rewrite refuses a missing target at publication entry. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -16,9 +16,8 @@ import argparse
 import datetime
 import os
 import re
-import shutil
+import stat
 import sys
-import tempfile
 from typing import Dict, List, Tuple
 
 _JOBS = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +57,7 @@ if __name__ == "__main__":
         search_path=(_JOBS, _SCRIPTS),
     )
 
+import atomic_write  # noqa: E402
 import changed_cache  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
@@ -92,12 +92,30 @@ class RestampError(Exception):
         self.remedy = remedy
 
 
-def restamp_text(text, today):
+def restamp_text(text, today, *, governed=True, template=False):
     """*text* with its frontmatter `updated:` value set to *today* (a date), or
     None when there is nothing to do: no governed stamp, or a stamp already on or
     after *today*. Only the value's own characters change. Raises RestampError
     when the stamp is not an ISO date, because the judge reports that and a
-    writer that overwrote it would hide what the author meant."""
+    writer that overwrote it would hide what the author meant. With *governed*,
+    also refuse frontmatter spellings check_A rejects."""
+    fault = review_docs.updated_fault(text)
+    if fault:
+        raise RestampError(fault)
+    if governed and text.startswith("\ufeff"):
+        raise RestampError("leading byte-order mark; remove the mark")
+    fields = corpus_level.frontmatter_keys(text)
+    if governed and fields is not None:
+        quoted = corpus_level.quoted_top_level_keys(text)
+        if quoted:
+            raise RestampError(
+                "quoted top-level key %s; write it bare" % ", ".join(quoted)
+            )
+        duplicates = corpus_level.duplicate_frontmatter_keys(text, template=template)
+        if duplicates:
+            raise RestampError(
+                "duplicate top-level '%s' key; keep one" % duplicates[0][1]
+            )
     span = review_docs.updated_span(text)
     if span is None:
         return None
@@ -262,7 +280,7 @@ def recorded_copies(root):
         ) from exc
 
 
-def worklist(root, today, skipped=None):
+def worklist(root, today, skipped=None, *, copies=None):
     """(root-relative path, target date) for each Markdown file that may need a
     stamp, sorted by path. A document that is conflicted, or whose twin is, is
     left out and, when *skipped* is a list, named in it as (path, reason).
@@ -272,8 +290,10 @@ def worklist(root, today, skipped=None):
     the files changed against HEAD (or, before the first commit, every tracked
     one), and the ones the judge already finds committed stale — that last set
     is what makes the judge's remedy ("run `make restamp-docs`") true. The
-    target is never earlier than the author date of the file's last commit (`target_date`)."""
-    held = recorded_copies(root)
+    target is never earlier than the author date of the file's last commit
+    (`target_date`). *copies* supplies the run's recorded-copy snapshot; when
+    omitted, this call reads it once."""
+    held = recorded_copies(root) if copies is None else copies
     leave_out = changed_cache.left_out_trees(root).dirs
     if not _inside_work_tree(root):
         rows = [
@@ -316,55 +336,12 @@ def worklist(root, today, skipped=None):
     return _drop_conflicted(root, rows, skipped)
 
 
-class TemporaryLeft(OSError):
-    """A write failed and so did the removal of its temporary file, which stays
-    beside the target. The message is the write's own error, then the leftover."""
-
-
-def _discard(tmp):
-    """None when *tmp* is gone, else the OSError that kept it. The removal is
-    tried directly: a stat answers "absent" when it is itself refused, and a
-    leftover would then go unnamed; only FileNotFoundError means gone."""
-    try:
-        os.unlink(tmp)
-    except FileNotFoundError:  # noqa: DROP001 -- an absent temporary leaves no leftover to name
-        return None
-    except OSError as exc:  # noqa: DROP001 -- returned to the writer, which reports it with the write's error
-        return exc
-    return None
-
-
-def _write_atomic(path, data):
-    """Replace *path* with *data* in one rename, keeping its mode, so a reader
-    or a crash never sees half a document. A write that fails removes its temporary; one that cannot be removed is named in the TemporaryLeft raised, after the write's own error."""
-    fd, tmp = tempfile.mkstemp(
-        dir=os.path.dirname(path),
-        prefix="." + os.path.basename(path) + ".",
-        suffix=".tmp",
-    )
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        shutil.copymode(path, tmp)
-        os.replace(tmp, path)
-    except BaseException as exc:
-        left = _discard(tmp)
-        if left is not None and isinstance(exc, OSError):
-            # The write's own error stays the cause, first in the message: the
-            # leftover is a second fault the reader must also act on.
-            raise TemporaryLeft(
-                "%s; its temporary file %s could not be removed (%s), delete it"
-                % (exc, os.path.basename(tmp), left)
-            ) from exc
-        raise
-
-
 class UnreadableError(Exception):
     """A governed file exists but cannot be read; the message says why."""
 
 
-def _read_stamp(full):
-    """(text, current stamp) of a governed file, or None when there is nothing
+def _read_stamp(full, root=None):
+    """(text, current stamp, check_A governance) of a file, or None when there is nothing
     to judge: a symlink, a missing path, undecodable text, or no stamp. Raises
     UnreadableError when the file exists and cannot be opened or read."""
     if os.path.islink(full) or not os.path.isfile(full):
@@ -378,39 +355,60 @@ def _read_stamp(full):
         text = raw.decode("utf-8")
     except UnicodeDecodeError:  # noqa: DROP001 -- None when there is no text to stamp, as documented
         return None
+    rel = os.path.relpath(full, root or os.path.dirname(full)).replace(os.sep, "/")
+    top = rel.split("/", 1)[0] if "/" in rel else ""
+    governed = corpus_level.is_governed(
+        top,
+        os.path.basename(full),
+        corpus_level.frontmatter_keys(text.lstrip("\ufeff")),
+    )
     span = review_docs.updated_span(text)
     if span is None:
+        # A refused block has no span; validate it before treating it as ungoverned.
+        restamp_text(
+            text,
+            datetime.date.min,
+            governed=governed,
+            template=full.endswith(TWIN_SUFFIX),
+        )
         return None
-    return text, text[span[0] : span[1]]
+    return text, text[span[0] : span[1]], governed
 
 
-def pending(root, today, errors=None, skipped=None):
+def pending(root, today, errors=None, skipped=None, *, copies=None):
     """What a run would rewrite, written nowhere: a sorted list of (root-relative
     path, current stamp, target stamp), a document's template twin included.
     A stamp that is not an ISO date, or a file that cannot be read, is not
     listed; when *errors* is a list, (path, reason) is appended to it instead.
     A conflicted document and its twin are not listed either; when *skipped*
     is a list, (path, reason) is appended to it. Raises RestampError on a
-    malformed author date, as a run would."""
+    malformed author date, as a run would. *copies* supplies the run's
+    recorded-copy snapshot; when omitted, this call reads it once."""
     rows = []
-    work = worklist(root, today, skipped)
+    copies = recorded_copies(root) if copies is None else copies
+    work = worklist(root, today, skipped, copies=copies)
     targets = _confined_targets(root, work)
-    held = playbook_lock.real_paths(root, frozenset(recorded_copies(root)))
+    held = playbook_lock.real_paths(root, frozenset(copies))
     for rel, target_day in work:
         for target in (rel, rel + TWIN_SUFFIX):
             if os.path.realpath(targets[target]) in held:
                 continue
             try:
-                read = _read_stamp(targets[target])
-            except UnreadableError as exc:
+                read = _read_stamp(targets[target], root)
+            except (UnreadableError, RestampError) as exc:
                 if errors is not None:
                     errors.append((target, str(exc)))
                 continue
             if read is None:
                 continue
-            text, current = read
+            text, current, governed = read
             try:
-                new = restamp_text(text, target_day)
+                new = restamp_text(
+                    text,
+                    target_day,
+                    governed=governed,
+                    template=target.endswith(TWIN_SUFFIX),
+                )
             except RestampError as exc:
                 if errors is not None:
                     errors.append((target, str(exc)))
@@ -420,28 +418,32 @@ def pending(root, today, errors=None, skipped=None):
     return sorted(rows)
 
 
-def _restamp_file(full, today, check):
+def _restamp_file(full, today, check, root=None):
     """Restamp one file in place (or only report it, under *check*). Returns
     (rewritten, error): *rewritten* when it was, or would be, rewritten, and
     *error* the reason a stamp could not be read or the file written, leaving the file alone. A symlink, a missing path and non-UTF-8 text
     are skipped: a symlink's target carries the date, a deletion has none, and
     the judge cannot read undecodable text either, so it is not governed."""
     try:
-        read = _read_stamp(full)
-    except UnreadableError as exc:
+        read = _read_stamp(full, root)
+    except (UnreadableError, RestampError) as exc:
         return False, str(exc)
     if read is None:
         return False, None
     text = read[0]
     try:
-        new = restamp_text(text, today)
+        new = restamp_text(
+            text, today, governed=read[2], template=full.endswith(TWIN_SUFFIX)
+        )
     except RestampError as exc:
         return False, str(exc)
     if new is None:
         return False, None
     if not check:
         try:
-            _write_atomic(full, new.encode("utf-8"))
+            atomic_write.write_atomic(
+                full, new.encode("utf-8"), mode=stat.S_IMODE(os.stat(full).st_mode)
+            )
         except OSError as exc:  # noqa: DROP001 -- returned as the file's error, which main names and fails on
             return False, "cannot be written: %s" % exc
     return True, None
@@ -542,7 +544,7 @@ def main(argv=None):
     )
     args = ap.parse_args(argv)
     try:
-        today = resolve_today(args.today, os.environ)
+        today = resolve_today(args.today, None)
     except RestampError as exc:
         refusal = _unusable_manifest(exc)
         if refusal is not None:
@@ -561,7 +563,8 @@ def main(argv=None):
     if args.check:
         errors = []
         try:
-            rows = pending(root, today, errors, skipped)
+            copies = recorded_copies(root)
+            rows = pending(root, today, errors, skipped, copies=copies)
         except (RestampError, PathEscape) as exc:
             refusal = _unusable_manifest(exc)
             if refusal is not None:
@@ -577,7 +580,7 @@ def main(argv=None):
         for target, reason in errors:
             print("restamp_docs: %s: %s" % (target, reason), file=sys.stderr)
         for target, _current, _target_day in rows:
-            print(target)
+            print(review_docs.printable(target))
         if not errors and not rows:
             return ExitCode.OK
         return report(
@@ -587,9 +590,10 @@ def main(argv=None):
             "run `%s`" % rerun(args.finish_with),
         )
     try:
-        work = worklist(root, today, skipped)
+        copies = recorded_copies(root)
+        work = worklist(root, today, skipped, copies=copies)
         targets = _confined_targets(root, work)
-        held = playbook_lock.real_paths(root, frozenset(recorded_copies(root)))
+        held = playbook_lock.real_paths(root, frozenset(copies))
     except (RestampError, PathEscape) as exc:
         refusal = _unusable_manifest(exc)
         if refusal is not None:
@@ -612,7 +616,9 @@ def main(argv=None):
             # plain name and worklist filtered only the plain one.
             if os.path.realpath(targets[target]) in held:
                 continue
-            rewritten, error = _restamp_file(targets[target], target_day, args.check)
+            rewritten, error = _restamp_file(
+                targets[target], target_day, args.check, root
+            )
             if error is not None:
                 print("restamp_docs: %s: %s" % (target, error), file=sys.stderr)
                 failed = True
@@ -620,14 +626,14 @@ def main(argv=None):
                 changed.append(target)
     if args.check or not args.quiet:
         for rel in changed:
-            print(rel)
+            print(review_docs.printable(rel))
     if not failed:
         return ExitCode.OK
     return report(
         ExitCode.FAILED,
         "restamp_docs: a document could not be restamped",
         "each is named above",
-        "make it writable, then run `%s`" % rerun(args.finish_with),
+        "fix what each line names, then run `%s`" % rerun(args.finish_with),
     )
 
 

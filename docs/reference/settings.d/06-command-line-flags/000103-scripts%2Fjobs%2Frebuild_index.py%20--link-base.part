@@ -1,0 +1,1 @@
+| `scripts/jobs/rebuild_index.py --link-base` | string | `None` | any folder path | `scripts/jobs/rebuild_index.py` | Folder links are relative to; relative paths start at --root. Defaults to the output folder, or the root for stdout. Resolves symlink aliases. A stdout preview creates no folder. | the output destination: `scripts/jobs/rebuild_index.py --out` | always |

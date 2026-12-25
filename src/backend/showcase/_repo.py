@@ -2,18 +2,22 @@
 title: Showcase repository facade
 layer: backend
 public_api: yes
-summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond 100 containers and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value, as does a corpus with nodes and no usable `leave_out` record of the trees its build left out, which the live walk needs to rank a node by the build's chain; a node file is read once and its body is those bytes.
+summary: Loads the live repo (project facts + corpus) into a Showcase the API renders; JSON nested beyond 100 containers and invalid practice-row numbers raise ConfigUnreadable naming the file and repair without quoting the configured value, as does a corpus with nodes and no usable `leave_out` record of the trees its build left out, which the live walk needs to rank a node by the build's chain; a node file is read once and its body is those bytes. An unlistable visibility-chain directory raises ConfigUnreadable at load, naming the directory before exports write; an already-loaded model caches a refused walk for its lifetime and serves no file; a present unreadable or malformed JSON object, or a field refused by corpus_level.shape_fault, raises ConfigUnreadable before exports write.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
+import posixpath
+import re
 import threading
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
+from urllib.parse import unquote
 
 from scripts import config_loader, corpus_level
 
@@ -43,6 +47,7 @@ from ._models import (
 # (docs/reference/settings.md). A KEYS row in scripts/config_loader.py walks
 # object keys only and cannot name a key inside each `practices` entry.
 _UNNUMBERED_ROW = 9999
+_LOG = logging.getLogger(__name__)
 
 
 class _Reading:
@@ -98,6 +103,8 @@ class Showcase:
     bytes read once and served from that read: a README.md on the chain that
     tightens after it is seen by the next request. With no ``root`` the
     model reads no file, so the corpus level is the only one.
+    An incomplete visibility-chain walk is logged once and cached until this
+    model is replaced; repairing directory access requires a model reload.
     """
 
     def __init__(
@@ -113,6 +120,19 @@ class Showcase:
     ) -> None:
         self._name = name
         self._project = project or {}
+        config_loader.resolve(
+            self._project,
+            config_loader.rows(
+                ("name",),
+                ("layers",),
+                ("transports",),
+                ("models",),
+                ("practices", "profiles"),
+                ("layers", "frontend", "stack"),
+                ("layers", "frontend", "root"),
+            ),
+            config_loader.CONFIG_FILE,
+        )
         self._leave_out = _recorded_leave_out(root, corpus or {})
         self._corpus = _query.served(corpus or {"nodes": []}, served_visibilities)
         self._practices = practices or {}
@@ -120,6 +140,11 @@ class Showcase:
         self._root = root
         self._served = frozenset(served_visibilities)
         self._by_id = {n["node_id"]: n for n in self._corpus.get("nodes", [])}
+        self._docs_by_path = {
+            n["path"]: n
+            for n in self._by_id.values()
+            if n.get("kind") == "doc" and isinstance(n.get("path"), str)
+        }
         # path -> (key, level stated now), see _judge.
         self._levels: dict[
             str,
@@ -129,6 +154,8 @@ class Showcase:
             ],
         ] = {}
         self._tls = threading.local()
+        self._walk_refusal: corpus_level.ChainWalkRefused | None = None
+        self._walk_refusal_lock = threading.Lock()
 
     @contextmanager
     def reading(self) -> Iterator[None]:
@@ -182,7 +209,7 @@ class Showcase:
         # link reaches the file from counts too, so reclassifying one of them
         # is seen. The walk that finds those links is repeated on each
         # reading, never kept: a link added later changes the chain.
-        if not path:
+        if not path or self._walk_refusal is not None:
             return None, None
         if path in reading.found:
             return reading.found[path]
@@ -193,7 +220,20 @@ class Showcase:
         except (OSError, ValueError):  # noqa: DROP001 -- a file that cannot be read states no level, so it serves nothing
             reading.found[path] = (None, None)
             return reading.found[path]
-        walked = reading.walked()
+        try:
+            walked = reading.walked()
+        except corpus_level.ChainWalkRefused as exc:
+            # Retrying for every node repeats an expensive walk without making
+            # its incomplete chain usable. Only a fresh model may try again.
+            with self._walk_refusal_lock:
+                if self._walk_refusal is None:
+                    self._walk_refusal = exc
+                    _LOG.warning(
+                        "visibility chain cannot be walked: %s; serving no files until model reload",
+                        exc,
+                    )
+            reading.found[path] = (None, None)
+            return reading.found[path]
         names = [full, *corpus_level.served_chain(full, self._root, walked)]
         key = ((full, corpus_level.content_state_of(data)),) + tuple(
             (name, reading.state(name)) for name in names[1:]
@@ -232,12 +272,18 @@ class Showcase:
         """The product features for the features page. The prose is curated;
         each link is kept only when its target is a node served now (see
         ``_linked``)."""
-        return tuple(replace(f, links=self._linked(f.links)) for f in _data.FEATURES)
+        with self.reading():
+            return tuple(
+                replace(f, links=self._linked(f.links)) for f in _data.FEATURES
+            )
 
     def principles(self) -> tuple[Principle, ...]:
         """The governing conventions for the conventions page; links as for
         ``features``."""
-        return tuple(replace(p, links=self._linked(p.links)) for p in _data.PRINCIPLES)
+        with self.reading():
+            return tuple(
+                replace(p, links=self._linked(p.links)) for p in _data.PRINCIPLES
+            )
 
     def _linked(self, links: tuple[Link, ...]) -> tuple[Link, ...]:
         # A curated link names a corpus node by id (a doc, or a section of it
@@ -295,14 +341,21 @@ class Showcase:
         )
 
     def _layers(self) -> tuple[Layer, ...]:
+        config_loader.resolve(
+            self._project,
+            config_loader.rows(
+                ("layers", "frontend", "stack"), ("layers", "frontend", "root")
+            ),
+            config_loader.CONFIG_FILE,
+        )
         out = []
-        for name, spec in (self._project.get("layers") or {}).items():
-            if not isinstance(spec, dict):
+        for name, spec in self._project.get("layers", {}).items():
+            if name.startswith("_") or not isinstance(spec, dict):
                 continue
             out.append(
                 Layer(
                     name=name,
-                    language=spec.get("language", ""),
+                    language=spec.get("language") or "",
                     path=spec.get("path") or spec.get("root") or "",
                     stack=spec.get("stack") or "",
                     available=tuple(spec.get("available", []) or ()),
@@ -420,11 +473,11 @@ class Showcase:
             return ()
         return _query.search(self._live(), query, limit)
 
-    def markdown(self, node_id: str) -> str:
+    def markdown(self, node_id: str, *, base_url: str = "") -> str:
         """Return a node's renderable markdown body, read LIVE from its source file.
 
         Docs return their body (minus frontmatter); sections return their slice;
-        modules/symbols return their docstring as a fenced code block. Reading
+        modules/symbols return their docstring as Markdown. Reading
         on demand (rather than storing bodies in the corpus) keeps the corpus
         small and the content perfectly in sync with the file on disk. Returns
         "" for an unknown node and for a node whose file now states a level
@@ -434,6 +487,8 @@ class Showcase:
         bytes the judgement was made on, so a file replaced after the
         judgement is judged anew by the next request and never served by this
         one.
+        ``base_url`` prefixes wiki link destinations for a static site's base
+        path; the default links to the site root.
         """
         n = self._by_id.get(node_id)
         if n is None:
@@ -442,14 +497,38 @@ class Showcase:
             return str(n.get("text_excerpt", ""))
         with self.reading():
             now, text = self._judge(n.get("path"), self._tls.reading)
-        if text is None or not config_loader.is_served_now(n, self._served, now):
-            return ""
-        kind = n.get("kind")
-        if kind == "doc":
-            return _content.strip_frontmatter(text)
-        if kind == "section":
-            body = _content.strip_frontmatter(text)
-            return _content.section_slice(body, n.get("lineno"))
+            if text is None or not config_loader.is_served_now(n, self._served, now):
+                return ""
+            kind = n.get("kind")
+            if kind in ("doc", "section"):
+                body = _content.strip_frontmatter(text)
+                if kind == "section":
+                    body = _content.section_slice(body, n.get("lineno"))
+
+                def destination(target: str) -> str:
+                    if re.match(r"(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/|#)", target):
+                        return target
+                    path, fragment_mark, fragment = target.partition("#")
+                    path, query_mark, query = path.partition("?")
+                    path = re.sub(
+                        r"\\([!\"#$%&'()*+,\-./:;<=>?@\[\]^_`{|}~\\])", r"\1", path
+                    )
+                    resolved = posixpath.normpath(
+                        posixpath.join(
+                            posixpath.dirname(n.get("path") or ""), unquote(path)
+                        )
+                    )
+                    doc = self._docs_by_path.get(resolved)
+                    if doc is None or not self._served_now(doc):
+                        return target
+                    return (
+                        _llms._link(base_url, doc["node_id"])
+                        + ("&" + query if query_mark else "")
+                        + fragment_mark
+                        + fragment
+                    )
+
+                return _content.rewrite_links(body, destination)
         if kind == "module":
             # Render the docstring AS markdown (its `backtick` terms become code),
             # not a verbatim fenced block that would show the backticks literally.
@@ -467,13 +546,16 @@ class Showcase:
         ``tree_url`` overrides the corpus-graph link for a static export
         (``/api/wiki/tree.json``), where the live endpoint does not exist.
         """
-        return _llms.render_index(self.overview(), self.doc_tree(), base_url, tree_url)
+        with self.reading():
+            return _llms.render_index(
+                self.overview(), self.doc_tree(), base_url, tree_url
+            )
 
-    def llms_full(self) -> str:
-        """Render llms-full.txt: every doc body inlined for one-shot ingestion."""
+    def llms_full(self, base_url: str = "") -> str:
+        """Inline every doc body, with wiki links under ``base_url``."""
         with self.reading():
             docs = [
-                (ref, self.markdown(ref.node_id))
+                (ref, self.markdown(ref.node_id, base_url=base_url))
                 for g in self.doc_tree()
                 for ref in g.docs
             ]
@@ -508,14 +590,28 @@ def _read_json(path: str) -> dict[str, Any]:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
         check_json_depth(data)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        return data
     except (RecursionError, JsonTooDeep) as exc:
         raise config_loader.ConfigUnreadable(
             path,
             ["%s is nested too deeply; repair the file or rebuild the corpus" % path],
         ) from exc
-    except (OSError, ValueError):  # noqa: DROP001 -- a missing corpus or registry renders as empty, as load_showcase documents
-        return {}
+    except FileNotFoundError as exc:
+        if not os.path.lexists(path):
+            return {}  # An absent generated view is allowed; a broken link is not.
+        raise config_loader.ConfigUnreadable(
+            path, ["%s cannot be read; repair the file or rebuild the corpus" % path]
+        ) from exc
+    except (OSError, ValueError) as exc:
+        raise config_loader.ConfigUnreadable(
+            path,
+            [
+                "%s cannot be read as a JSON object; repair the file or rebuild the corpus"
+                % path
+            ],
+        ) from exc
 
 
 def load_showcase(root: str, *, served_visibilities: Collection[str]) -> Showcase:
@@ -529,11 +625,34 @@ def load_showcase(root: str, *, served_visibilities: Collection[str]) -> Showcas
     usable (empty corpus) so the overview/features/checks pages render and the
     operator sees that the index needs rebuilding (scripts/jobs/build_corpus.py).
     The practices registry is optional too (empty when absent).
+    A present file that cannot be read as a JSON object, or a corpus without
+    the shape corpus_level.shape_fault defines, raises ConfigUnreadable before
+    any export writes. Every node is validated, hidden nodes included.
+    An unlistable visibility-chain directory raises ConfigUnreadable naming
+    the directory before any export
+    writes; an already-loaded model caches a refused walk for its lifetime
+    and withholds all files until the model is loaded again.
     A file nested beyond 100 JSON containers raises ConfigUnreadable,
     naming the file and how to repair or rebuild it.
     """
     project = _read_json(os.path.join(root, "config", "project.json"))
     corpus = _read_json(os.path.join(root, "wiki", "corpus.json"))
+    fault = corpus_level.shape_fault(corpus)
+    if os.path.lexists(os.path.join(root, "wiki", "corpus.json")) and fault:
+        raise config_loader.ConfigUnreadable(
+            "wiki/corpus.json",
+            ["wiki/corpus.json: %s; rebuild the corpus" % fault],
+        )
+    try:
+        corpus_level.chain_walk(root, _recorded_leave_out(root, corpus))
+    except corpus_level.ChainWalkRefused as exc:
+        raise config_loader.ConfigUnreadable(
+            exc.directory,
+            [
+                "visibility chain cannot be walked: %s; restore directory listing access"
+                % exc.directory
+            ],
+        ) from exc
     practices = _read_json(os.path.join(root, "config", "practices.json"))
     present = frozenset(
         c.script for c in _data.CHECKS if os.path.isfile(os.path.join(root, c.script))

@@ -3,7 +3,7 @@
 title: Refactor toward a named practice (LLM-doer entrypoint)
 kind: script
 layer: n/a
-summary: Thin CLI over the agents/practice_refactor brain — walk the corpus KG and refactor each chunk toward a named coding practice, gating every edit on make verify. The vendor-agnostic doer behind the practice-refactor skill (trigger). `--root` or `--corpus` names the checkout refactored, never both (scripts/corpus_level.py checkout): both, an empty `--root`, a corpus that is not some checkout's wiki/corpus.json, or one that does not exist, is refused (exit 2) before the agent runs, and the cap is read from that checkout. A corpus walk scripts/query_corpus.py refuses (agents.practice_refactor WalkRefused) is refused (exit 2) naming the root and query_corpus's own line, before any model call. `--execute` is first held to config/project.json `agents.max_model_calls` (scripts/model_budget.py): a --max-nodes over the cap, or a negative one that bounds nothing, is refused (exit 2) and a cap the config cannot give is exit 14, both before the agent runs; with no --model it names on stderr the registry default it will use. The run is then held to that bound as it goes: every model call is counted (models.CountedModel), and the call past it is never made, a failure (exit 1) naming the count; a saved run under wiki/.runtime/ that would resume on another model or with more calls left than the bound is refused (exit 2) naming the snapshot to remove. A saved run made for another request (its root, practice, gate and bound, or the execute flag) is refused the same way, naming the field. A setting the model or the runtime reads once the agent starts (models.timeout_seconds, models.max_reply_bytes, runtimes.max_steps, agents.tool_timeout_seconds, agents.tool_max_output_bytes) that scripts/config_loader.py refuses is exit 14 naming the key, in either mode, never a traceback; a tool child the agent runs that is ended at agents.tool_timeout_seconds or agents.tool_max_output_bytes (scripts/resource_limits.py run_tool) is a failure (exit 1) naming the key. An unreadable walk, baseline or apply report raises scripts/tool_reports.py ToolReportUnreadable and ends with FAILED (exit 1), reporting its three parts; a nonzero query keeps WalkRefused and USAGE.
+summary: A public models.IncompleteReply or ModelStartError escaping the agent is reported at exit 1 with its reason and no traceback. Thin CLI over the agents/practice_refactor brain — walk the corpus KG and refactor each chunk toward a named coding practice, gating every edit on make verify. The vendor-agnostic doer behind the practice-refactor skill (trigger). `--root` or `--corpus` names the checkout refactored, never both (scripts/corpus_level.py checkout): both, an empty `--root`, a corpus that is not some checkout's wiki/corpus.json, or one that does not exist, is refused (exit 2) before the agent runs, and the cap is read from that checkout. A corpus walk scripts/query_corpus.py refuses (agents.practice_refactor WalkRefused) is refused (exit 2) naming the root and query_corpus's own line, before any model call. `--execute` is first held to config/project.json `agents.max_model_calls` (scripts/model_budget.py): a --max-nodes over the cap, or a negative one that bounds nothing, is refused (exit 2) and a cap the config cannot give is exit 14, both before the agent runs; with no --model it names on stderr the registry default it will use. The run is then held to that bound as it goes: every model call is counted (models.CountedModel), and the call past it is never made, a failure (exit 1) naming the count; a saved run under wiki/.runtime/ that would resume on another model or with more calls left than the bound is refused (exit 2) naming the snapshot to remove. A saved run made for another request (its root, practice, gate and bound, or the execute flag) is refused the same way, naming the field. A setting the model or the runtime reads once the agent starts (models.timeout_seconds, models.max_reply_bytes, runtimes.max_steps, agents.tool_timeout_seconds, agents.tool_max_output_bytes) that scripts/config_loader.py refuses is exit 14 naming the key, in either mode, never a traceback; a tool child the agent runs that is ended at agents.tool_timeout_seconds or agents.tool_max_output_bytes (scripts/resource_limits.py run_tool) is a failure (exit 1) naming the key. An unreadable walk, baseline or apply report raises scripts/tool_reports.py ToolReportUnreadable and ends with FAILED (exit 1), reporting its three parts; a nonzero query keeps WalkRefused and USAGE. The report names each model-declined chunk id and file and counts declines apart from accepted edits; JSON commands expose them as a declined list.
 """
 
 from __future__ import annotations
@@ -31,7 +31,13 @@ from agents.practice_refactor import (  # noqa: E402  (after sys.path setup)
     refactor,
 )
 from child_env_entry import child_env_errors  # noqa: E402
-from models import CallCapReached, ModelUnavailable, RunNotApproved  # noqa: E402
+from models import (  # noqa: E402
+    CallCapReached,
+    IncompleteReply,
+    ModelStartError,
+    ModelUnavailable,
+    RunNotApproved,
+)
 from runtimes import ResumeRefused  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
     ChildOutputTooLarge,
@@ -51,13 +57,16 @@ def _as_dict(report):
         "candidates": list(report.candidates),
         "refactored": list(report.refactored),
         "skipped": list(report.skipped),
+        "declined": [{"id": cid, "path": path} for cid, path in report.declined],
         "dry_run": report.dry_run,
     }
 
 
 @child_env_errors
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[-1])
+    ap = argparse.ArgumentParser(
+        description="Review one coding practice across the corpus; preview by default."
+    )
     ap.add_argument("practice", help="the config/practices.json practice id to apply")
     ap.add_argument(
         "--execute",
@@ -187,6 +196,13 @@ def main(argv=None):
             "; ".join(exc.lines),
             "set each key the line names inside its bound",
         )
+    except (IncompleteReply, ModelStartError) as exc:
+        return exit_codes.report(
+            exit_codes.ExitCode.FAILED,
+            "refactor_practice: model call failed",
+            str(exc),
+            "correct the model request or backend, then rerun",
+        )
     except ModelUnavailable as exc:
         # Absent, not broken: say so, write nothing, exit 0. A present model
         # that fails still raises -- that is a defect, not a missing tool.
@@ -200,16 +216,19 @@ def main(argv=None):
         mode = "dry-run" if report.dry_run else "executed"
         sys.stdout.write(
             "refactor_practice: [%s] %s | baseline %s | %d candidate(s), "
-            "%d refactored, %d skipped\n"
+            "%d refactored, %d skipped, %d declined by the model\n"
             % (
                 report.practice,
                 mode,
                 "green" if report.baseline_green else "red",
                 len(report.candidates),
                 len(report.refactored),
-                len(report.skipped),
+                len(report.skipped) - len(report.declined),
+                len(report.declined),
             )
         )
+        for cid, path in report.declined:
+            sys.stdout.write("  model declined %s (%s)\n" % (cid, path))
         if not report.candidates:
             sys.stdout.write(
                 "  (no corpus nodes matched — is the practice id right and the "

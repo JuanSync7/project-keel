@@ -1,0 +1,6 @@
+- Record partial launcher runs with their own outcome and whole seconds unless
+  the prior measured duration is over `launcher.long_after_seconds` and longer.
+  Startup preserves only a duration over that threshold; a killed launcher
+  otherwise leaves `incomplete` without a duration. Refuse configured farm
+  statuses equal to any `ExitCode` member with a CONFIG diagnostic naming the
+  key, value and member.

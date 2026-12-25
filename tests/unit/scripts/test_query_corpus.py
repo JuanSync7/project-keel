@@ -6,6 +6,7 @@ summary: Exercises query_corpus scoring with stems and body excerpts. Visibility
 """
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -26,6 +27,58 @@ pytestmark = pytest.mark.unit
 _SERVED = frozenset({"public", "internal"})
 
 
+def test_retrieval_uses_every_alias_chain(tmp_path):
+    source = tmp_path / "guide.md"
+    source.write_text("---\nvisibility: public\n---\n", "utf-8")
+    alias = tmp_path / "private"
+    alias.mkdir()
+    (alias / "README.md").write_text("---\nvisibility: confidential\n---\n", "utf-8")
+    (alias / "guide.md").symlink_to(source)
+    corpus = {
+        "leave_out": [],
+        "nodes": [
+            {
+                "node_id": "guide",
+                "path": "guide.md",
+                "visibility": "public",
+                "summary": "zebra",
+            }
+        ],
+    }
+    assert qc.query(corpus, "zebra", served=_SERVED, root=str(tmp_path)) == []
+    corpus["leave_out"] = ["private"]
+    assert [
+        n["node_id"]
+        for n in qc.query(corpus, "zebra", served=_SERVED, root=str(tmp_path))
+    ] == ["guide"]
+
+
+@pytest.mark.parametrize("fault", ["listing", "record"])
+def test_unjudgeable_visibility_prints_no_nodes(tmp_path, monkeypatch, capsys, fault):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text("{}", "utf-8")
+    corpus = _on_disk(tmp_path, {"nodes": [_node("guide", summary="zebra")]})
+    blocked = tmp_path / "aliases"
+    blocked.mkdir()
+    if fault == "record":
+        del corpus["leave_out"]
+    else:
+        scandir = os.scandir
+
+        def listing(path):
+            if os.fspath(path) == str(blocked):
+                raise PermissionError(13, "listing refused", str(blocked))
+            return scandir(path)
+
+        monkeypatch.setattr(os, "scandir", listing)
+    _corpus_file(tmp_path).write_text(json.dumps(corpus), "utf-8")
+    assert qc.main(["zebra", "--root", str(tmp_path)]) == qc.ExitCode.CONFIG
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "aliases" in captured.err if fault == "listing" else "record" in captured.err
+    assert str(tmp_path) not in captured.err
+
+
 def _node(nid, title="", summary="", excerpt="", tags=(), visibility="internal"):
     return {
         "node_id": nid,
@@ -43,6 +96,7 @@ def _on_disk(root, corpus):
     """*corpus* with each node's file written under *root* at `docs/<id>.md`,
     stating the level its node states (none when the node states none), so
     the level each file states now is the corpus's."""
+    corpus["leave_out"] = []
     (root / "docs").mkdir(exist_ok=True)
     for n in corpus["nodes"]:
         n["path"] = "docs/%s.md" % n["node_id"]
@@ -457,11 +511,19 @@ def _zebra(**fields):
 @pytest.mark.parametrize(
     "text, fault",
     [
+        (b"{}", "`nodes` is not a list"),
         (b'{"nodes": 5}', "`nodes` is not a list"),
         (b'{"nodes": [1, 2]}', "node 0 is not an object"),
         (_zebra(node_id=3), "node 0 `node_id` is not a string"),
         (_zebra(path=5), "node 0 `path` is not a string or null"),
         (_zebra(title=5), "node 0 `title` is not a string"),
+        (_zebra(kind=5), "node 0 `kind` is not a string"),
+        (_zebra(summary_source=[]), "node 0 `summary_source` is not a string"),
+        (_zebra(owner=5), "node 0 `owner` is not a string or null"),
+        (_zebra(owner_source={}), "node 0 `owner_source` is not a string or null"),
+        (_zebra(anchor=5), "node 0 `anchor` is not a string or null"),
+        (_zebra(lineno="7"), "node 0 `lineno` is not an integer or null"),
+        (_zebra(lineno=True), "node 0 `lineno` is not an integer or null"),
         (_zebra(tags=[1]), "node 0 `tags` is not a list of strings"),
         (_zebra(parent=[]), "node 0 `parent` is not a string or null"),
         (_zebra(links=[5]), "node 0 `links` is not a list of objects"),
@@ -469,11 +531,19 @@ def _zebra(**fields):
         (b"[" * 100000, "nested too deeply to parse"),
     ],
     ids=[
+        "nodes-missing",
         "nodes-not-list",
         "node-not-object",
         "node-id",
         "path",
         "title",
+        "kind",
+        "summary-source",
+        "owner",
+        "owner-source",
+        "anchor",
+        "lineno",
+        "lineno-bool",
         "tags",
         "parent",
         "links",

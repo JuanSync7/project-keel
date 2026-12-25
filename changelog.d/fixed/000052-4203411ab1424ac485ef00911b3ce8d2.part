@@ -1,0 +1,5 @@
+- **Eval help and agent declines are explicit.** `scripts/run_evals.py --help`
+  describes the command without module metadata. Documentation and practice
+  review reports name model-declined chunks and count them separately from
+  accepted edits. The index enforcer checkpoints filtered gaps, continues
+  with later gaps, and remembers visibility refusals within each invocation.

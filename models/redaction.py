@@ -2,7 +2,7 @@
 title: Credential redaction at the adapter boundary
 layer: backend
 public_api: yes
-summary: declared_secrets reads the non-empty values of the variables config/project.json models.credential_env declares for an adapter through scripts/config_loader.py, refusing a value shorter than eight characters with a ConfigError naming its variable. redact replaces literal values and their percent-encoded (urllib.parse.quote with safe="") and standard/urlsafe base64 UTF-8 forms with HIDDEN, longest first in one pass; other re-encodings and split copies are not covered. RedactedText retains the string contract and signals a replacement across the adapter boundary, so evals refuse to score it while recording safe text. It reads the environment and writes nothing.
+summary: declared_secrets reads the non-empty values of the variables config/project.json models.credential_env declares for an adapter through scripts/config_loader.py, refusing a value shorter than eight characters with a ConfigError naming its variable, excluding path variables ending _DIR, _PATH or _FILE from secrets and redaction. redact replaces literal values and their percent-encoded (urllib.parse.quote with safe="") and standard/urlsafe base64 UTF-8 forms with HIDDEN, longest first in one pass; other re-encodings and split copies are not covered. RedactedText retains the string contract and signals a replacement across the adapter boundary, so evals refuse to score it. It reads the environment and writes nothing.
 """
 
 from __future__ import annotations
@@ -36,14 +36,15 @@ def declared_secrets(adapter: str) -> tuple[str, ...]:
     config/project.json `models.credential_env` declares for *adapter*: each
     read through scripts/config_loader.py `env`, none for an adapter that
     declares no variable, and no entry for one that is unset or empty.
-    Refuse a non-empty value shorter than eight characters by variable name:
-    redacting one would corrupt otherwise unrelated replies.
+    Refuse a non-empty secret shorter than eight characters by variable name:
+    redacting one would corrupt otherwise unrelated replies. Path variables
+    ending _DIR, _PATH or _FILE are not secrets and are excluded.
     """
     names = load_policy().credentials.get(adapter, ())
     secrets = []
     for name in names:
         value = config_loader.env(name)
-        if not value:
+        if not value or name.endswith(("_DIR", "_PATH", "_FILE")):
             continue
         if len(value) < 8:
             raise config_loader.ConfigError(

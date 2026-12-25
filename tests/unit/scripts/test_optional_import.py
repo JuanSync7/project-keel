@@ -2,9 +2,10 @@
 title: Unit — optional_import tells an absent optional module from the project's own failure
 kind: tests
 layer: n/a
-summary: A module is absent only when the import system says so (no spec for its top-level name, a blocked top-level sys.modules entry, or no file or directory for a dotted component in any search location below real packages), never from the exception's text or from its name alone: a module that exists, a module shadowing its package and a package whose __init__ raises the absent name are the project's own failure. environment_gap adds a SyntaxError under an interpreter older than the declared floor, which is read through the config loader's KEYS row, and an unreadable floor leaves it a failure. enabled_extra names the extra an enabled transport owes. failure_site names the file and line the exception came from.
+summary: A module is absent only when the import system says so (no spec for its top-level name, a blocked top-level sys.modules entry, or no file or directory for a dotted component in any search location below real packages), never from the exception's text or from its name alone: a module that exists, a module shadowing its package and a package whose __init__ raises the absent name are the project's own failure. environment_gap adds a SyntaxError under an interpreter older than the declared floor, read from pyproject.toml; no readable floor keeps a syntax error a failure. enabled_extra names the extra an enabled transport owes. failure_site names the file and line the exception came from.
 """
 
+import builtins
 import importlib
 import json
 import sys
@@ -23,8 +24,65 @@ pytestmark = pytest.mark.unit
 DECLARED = ("fastapi", "pydantic")
 
 
+@pytest.mark.parametrize("literal_fallback", [False, True])
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[project]\nrequires-python = ">=3.12"\n',
+        '[project]\nrequires-python = "<4,>=3.12,>=3.11"\n',
+        '[project]\nrequires-python = "!=3.13,~=3.11.2"\n',
+        '[project]\nrequires-python = ">3.11,<=4"\n',
+        '[project]\nrequires-python = ">=4"\n',
+        '[project]\nrequires-python = ">=3.12.0rc1"\n',
+        "[project]\nrequires-python = 17\n",
+        '[project]\nrequires-python = "malformed"\n',
+        '[project]\nname = "demo"\n',
+        '[tool.demo]\nrequires-python = ">=9.9"\n',
+        '# requires-python = ">=9.9"\n[project]\n',
+        "[project\n",
+    ],
+)
+def test_floor_readers_agree_with_the_interpreter_guard(
+    tmp_path, monkeypatch, text, literal_fallback
+):
+    import check_python_version
+    import check_structure
+
+    if literal_fallback:
+        original = builtins.__import__
+
+        def without_toml(name, *args, **kwargs):
+            if name in ("tomllib", "tomli"):
+                raise ImportError(name)
+            return original(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", without_toml)
+    _project(tmp_path, ">=99.0")
+    (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
+    monkeypatch.setattr(check_structure, "ROOT", str(tmp_path))
+    monkeypatch.setattr(check_structure, "_CONFIG_READ", {})
+    expected = oi.required_min(str(tmp_path))
+    assert check_structure._declared_python_floor() == expected
+    assert check_python_version.required_min(str(tmp_path)) == max(
+        (3, 10), expected or (3, 10)
+    )
+
+
+def test_floor_readers_agree_without_metadata(tmp_path, monkeypatch):
+    import check_python_version
+    import check_structure
+
+    monkeypatch.setattr(check_structure, "ROOT", str(tmp_path))
+    assert check_structure._declared_python_floor() is None
+    assert oi.required_min(str(tmp_path)) is None
+    assert check_python_version.required_min(str(tmp_path)) == (3, 10)
+
+
 def _project(tmp_path, python=">=3.10"):
     (tmp_path / "config").mkdir()
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nrequires-python = " + json.dumps(python) + "\n", encoding="utf-8"
+    )
     config = {"layers": {"backend": {"python": python}}}
     (tmp_path / "config" / "project.json").write_text(json.dumps(config))
     return str(tmp_path)
@@ -206,7 +264,7 @@ def test_a_syntax_error_is_the_hosts_gap_only_below_the_floor(tmp_path, monkeypa
 
 
 @pytest.mark.parametrize("python", [None, "", "latest", ">=three.ten", 3.1])
-def test_an_unreadable_floor_leaves_a_syntax_error_a_failure(
+def test_an_unreadable_floor_keeps_a_syntax_error_a_failure(
     tmp_path, monkeypatch, python
 ):
     monkeypatch.setattr(oi, "_interpreter", lambda: (2, 7))
@@ -214,7 +272,7 @@ def test_an_unreadable_floor_leaves_a_syntax_error_a_failure(
     assert oi.environment_gap(SyntaxError("x"), DECLARED, root) is None
 
 
-def test_a_project_with_no_config_leaves_a_syntax_error_a_failure(
+def test_a_project_with_no_metadata_keeps_a_syntax_error_a_failure(
     tmp_path, monkeypatch
 ):
     monkeypatch.setattr(oi, "_interpreter", lambda: (2, 7))
@@ -244,9 +302,8 @@ def test_a_failure_with_no_file_says_so(tmp_path):
     assert "could not be determined" in oi.failure_site(ValueError("x"), str(tmp_path))
 
 
-def test_the_floor_is_a_declared_row_of_the_loader():
-    (row,) = config_loader.rows(("layers", "backend", "python"))
-    assert row.file == config_loader.CONFIG_FILE
+def test_the_floor_reader_is_public():
+    assert "required_min" in oi.__all__
 
 
 def test_a_syntax_error_is_never_an_absent_module(tmp_path, monkeypatch):
@@ -258,13 +315,12 @@ def test_a_syntax_error_is_never_an_absent_module(tmp_path, monkeypatch):
     assert oi.absent_module(SyntaxError("x"), DECLARED) is None
 
 
-def test_the_reason_a_floor_is_unreadable_reaches_stderr(tmp_path, monkeypatch, capsys):
-    """A floor that cannot be read leaves a SyntaxError a failure, and the
-    loader says on stderr which key was wrong instead of the reader hiding it."""
+def test_unreadable_metadata_needs_no_manifest_floor(tmp_path, monkeypatch, capsys):
+    """Unreadable metadata does not consult the manifest floor."""
     monkeypatch.setattr(oi, "_interpreter", lambda: (2, 7))
     root = _project(tmp_path, 3.1)
     assert oi.environment_gap(SyntaxError("x"), DECLARED, root) is None
-    assert "layers.backend.python" in capsys.readouterr().err
+    assert capsys.readouterr().err == ""
 
 
 def _transports(tmp_path, enabled, extras):
@@ -280,10 +336,29 @@ def test_an_enabled_transport_owes_its_extra(tmp_path):
     assert oi.enabled_extra(root, "grpc") is None
 
 
-def test_an_enabled_transport_with_no_extra_owes_none(tmp_path):
+def test_an_enabled_transport_with_no_extra_declares_none(tmp_path):
     root = _transports(tmp_path, ["mcp"], {"rest": "transport"})
-    assert oi.enabled_extra(root, "mcp") is None
+    assert oi.enabled_extra(root, "mcp") == ""
     assert oi.enabled_extra(root, "rest") is None
+
+
+def test_enabled_transport_without_extra_is_still_enabled(tmp_path):
+    root = _transports(tmp_path, ["mcp"], {"rest": "transport"})
+    verdict, what, on, next_step = oi.unrun_lines(
+        "contract", "dependency absent", root, "mcp"
+    )
+    assert verdict == "failed"
+    assert "mcp" in on and "no extra" in on
+    assert "does not list" not in on
+    assert "install" not in next_step
+    assert what and next_step
+
+
+@pytest.mark.parametrize("extra", [None, "", 5, [], {}])
+def test_present_malformed_extra_is_refused(tmp_path, extra):
+    root = _transports(tmp_path, ["mcp"], {"mcp": extra})
+    with pytest.raises(config_loader.ConfigError, match="transports.extras"):
+        oi.enabled_extra(root, "mcp")
 
 
 def test_a_manifest_that_cannot_be_read_is_a_config_error(tmp_path):

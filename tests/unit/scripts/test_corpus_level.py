@@ -23,6 +23,39 @@ import corpus_level  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("fault", [FileNotFoundError, NotADirectoryError])
+def test_vanished_directory_is_absent_from_the_walk(tmp_path, monkeypatch, fault):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    _write(tmp_path, "kept/doc.md", "body")
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(gone):
+            raise fault(2, "directory disappeared", str(gone))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+    walked = corpus_level.chain_walk(str(tmp_path), ())
+    assert list(walked) == [str(tmp_path / "kept/doc.md")]
+
+
+def test_unlistable_chain_is_a_named_refusal(tmp_path, monkeypatch):
+    blocked = tmp_path / "aliases"
+    blocked.mkdir()
+    scandir = os.scandir
+
+    def listing(path):
+        if os.fspath(path) == str(blocked):
+            raise PermissionError(13, "listing refused", str(blocked))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", listing)
+    with pytest.raises(OSError, match="aliases") as raised:
+        corpus_level.chain_walk(str(tmp_path), ())
+    assert type(raised.value).__name__ == "ChainWalkRefused"
+
+
 def _write(root, rel, text):
     f = root / rel
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -464,6 +497,27 @@ def test_quoted_top_level_keys_asks_for_the_key_it_is_given():
     assert corpus_level.quoted_top_level_keys(text, "schema") == ["'schema'"]
 
 
+def test_a_quoted_key_that_holds_a_colon_is_one_key():
+    text = _block('"custom:key": v', "'a:b' : w", '"open: x', "url: 'a:b'")
+    assert list(corpus_level.frontmatter_key_lines(text)) == [
+        (2, '"custom:key"', "v"),
+        (3, "'a:b'", "w"),
+        (4, '"open', "x"),
+        (5, "url", "'a:b'"),
+    ]
+    assert corpus_level.quoted_top_level_keys(text) == ['"custom:key"', "'a:b'"]
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["'owner''s:team'", r'"owner\"s:team"', r'"owner\\\"s:team"'],
+)
+def test_escaped_quotes_do_not_end_a_quoted_frontmatter_key(key: str) -> None:
+    text = "---\n" + key + ": ops\n---\n"
+    assert list(corpus_level.frontmatter_key_lines(text)) == [(2, key, "ops")]
+    assert corpus_level.quoted_top_level_keys(text) == [key]
+
+
 def test_the_stamp_names_one_family_and_its_known_versions():
     assert corpus_level.DOC_FORMAT_FAMILY == "keel-doc"
     assert corpus_level.DOC_FORMAT_VERSIONS == (1,)
@@ -585,7 +639,7 @@ def test_is_left_out_is_true_for_everything_when_the_root_is_the_cache(tmp_path)
         ("---\nk: v\n---\n", True),
         ("--- \nk: v\n---\n", True),
         ("---\t\nk: v\n---\n", True),
-        ("----\nk: v\n---\n", True),
+        ("----\nk: v\n---\n", False),
         ("---\r\nk: v\r\n---\r\n", True),
         ("--\nk: v\n---\n", False),
         (" ---\nk: v\n---\n", False),
@@ -732,3 +786,72 @@ def test_stated_now_given_the_walked_paths_reads_the_readme_of_a_linking_directo
     nodes = build_corpus.build_corpus(root)["nodes"]
     guide = next(n for n in nodes if n["path"] == "a/doc.md")
     assert guide["visibility"] == "confidential"
+
+
+@pytest.mark.parametrize(
+    "opener,expected",
+    [
+        ("---", True),
+        ("--- ", True),
+        ("---\t", True),
+        ("----", False),
+        ("---x", False),
+        (" ---", False),
+    ],
+)
+def test_exact_frontmatter_opener(opener, expected):
+    text = opener + "\nkind: doc\n---\n"
+    assert corpus_level.opens_frontmatter(text) is expected
+    assert (corpus_level.frontmatter_keys(text) is not None) is expected
+
+
+def test_indented_and_prefix_closers_are_content():
+    text = "---\n  ---\n---x\nkind: doc\n--- \n"
+    assert corpus_level.frontmatter_keys(text)["kind"] == "doc"
+
+
+@pytest.mark.parametrize("separator", ["\f", "\v", "\u2028", "\u2029", "\r"])
+def test_frontmatter_opener_does_not_split_on_non_line_endings(separator):
+    text = "---" + separator + "title: T\n---\n"
+    assert not corpus_level.opens_frontmatter(text)
+    assert corpus_level.frontmatter_keys(text) is None
+
+
+@pytest.mark.parametrize(
+    "template,fields,expected",
+    [
+        (False, "owner: one\n{% raw %}\nowner: two\n", [(4, "owner")]),
+        (True, "owner: one\n{% raw %}\nowner: two\n{% endraw %}\n", [(4, "owner")]),
+        (True, "{% if a %}\nowner: one\n{% else %}\nowner: two\n{% endif %}\n", []),
+        (True, "owner: one\n{% if a %}\nowner: two\n{% endif %}\n", [(4, "owner")]),
+        (
+            True,
+            "owner: one\n{% if a %}\ncustom: two\n{% endif %}\nowner: three\n",
+            [(6, "owner")],
+        ),
+        (
+            True,
+            "{% if a %}\n{% if b %}\nowner: one\n{% else %}\nowner: two\n{% endif %}\n{% else %}\nowner: three\n{% endif %}\n",
+            [],
+        ),
+        (
+            True,
+            "{% if a %}\nowner: one\n{% if b %}\nowner: two\n{% endif %}\n{% endif %}\n",
+            [(5, "owner")],
+        ),
+    ],
+)
+def test_duplicate_frontmatter_keys_follow_branch_scope(template, fields, expected):
+    assert (
+        corpus_level.duplicate_frontmatter_keys(
+            "---\n" + fields + "---\n", template=template
+        )
+        == expected
+    )
+
+
+def test_raw_template_content_cannot_reset_an_enclosing_branch():
+    text = "---\n{% if a %}\nowner: one\n{% raw %}\n{% else %}\nowner: two\n{% endraw %}\n{% endif %}\n---\n"
+    assert corpus_level.duplicate_frontmatter_keys(text, template=True) == [
+        (6, "owner")
+    ]

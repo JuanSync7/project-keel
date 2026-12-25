@@ -1,0 +1,10 @@
+- **Keep playbook copies within gate coverage.** Both playbook hash validators
+  require lowercase hex, so a correctly shaped hash has the same spelling as
+  the computed sha256. Sync refuses a copies directory that overlaps
+  `tests.cache_dir`, including a cache alias, before writing any file; check
+  reports the same overlap if the cache moves onto existing copies. Both
+  commands return CONFIG for malformed cache paths. Invalid lock and manifest
+  digests name the lowercase hex requirement and the repair step.
+  Sync publishes the lock through `scripts/atomic_write.py` with an exclusively
+  created sibling temporary file. An existing `<lock>.tmp` file or link stays
+  untouched, including on a second sync.

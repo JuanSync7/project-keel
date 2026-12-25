@@ -31,6 +31,19 @@ def server():
     return p.ToolServer(name="probe", tools=[])
 
 
+_ABSENT = object()
+
+
+def _call(name, arguments=_ABSENT):
+    """A tools/call request. With no *arguments* the member is left out of the
+    request; an explicit None is the JSON null, and a falsy value stays what it
+    is, so each reaches the server as the client sent it."""
+    params = {"name": name}
+    if arguments is not _ABSENT:
+        params["arguments"] = arguments
+    return {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+
+
 def _wire(*lines):
     """*lines* as a client writes them to the server's stdin: bytes."""
     return io.BytesIO(
@@ -42,15 +55,6 @@ def _replies(server, stdin, **limits):
     out = io.StringIO()
     p.serve_stdio(server, stdin=stdin, stdout=out, **limits)
     return [json.loads(line) for line in out.getvalue().splitlines()]
-
-
-def _call(name, arguments=None):
-    return {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/call",
-        "params": {"name": name, "arguments": arguments or {}},
-    }
 
 
 # --- a message that is not a JSON-RPC object ---------------------------------
@@ -264,6 +268,448 @@ def test_protocol_json_depth_boundary(server, extra):
         assert replies[0]["id"] == 9
         assert "tools" in replies[0]["result"]
     assert replies[1]["id"] == 10
+
+
+# --- arguments are held to the declared input schema before the handler runs ---
+
+_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "flag": {"type": "boolean"},
+        "name": {"type": "string"},
+        "count": {"type": "integer"},
+        "ratio": {"type": "number"},
+        "items": {"type": "array"},
+        "opts": {"type": "object"},
+    },
+    "required": ["name"],
+    "additionalProperties": False,
+}
+_SECRET = "SECRET-VALUE-9f3"
+
+
+@pytest.fixture()
+def probe():
+    ran = []
+
+    def handler(args):
+        ran.append(args)
+        return {"ok": True}
+
+    tool = p.Tool("probe", "a probe", _SCHEMA, handler)
+    return p.ToolServer("probe", (tool,)), ran
+
+
+@pytest.mark.parametrize(
+    "arguments, argument, kind",
+    [
+        ({"name": "a", "flag": "false"}, "flag", "string"),
+        ({"name": "a", "flag": 1}, "flag", "integer"),
+        ({"name": 5}, "name", "integer"),
+        ({"name": True}, "name", "boolean"),
+        ({"name": "a", "count": True}, "count", "boolean"),
+        ({"name": "a", "count": 1.5}, "count", "number"),
+        ({"name": "a", "ratio": "1"}, "ratio", "string"),
+        ({"name": "a", "items": {}}, "items", "object"),
+        ({"name": "a", "opts": []}, "opts", "array"),
+        ({"name": None}, "name", "null"),
+    ],
+)
+def test_a_wrong_type_is_refused_naming_the_argument_and_the_type_before_the_handler(
+    probe, arguments, argument, kind
+):
+    server, ran = probe
+
+    result = server.call_tool("probe", arguments)
+
+    assert result["isError"] is True
+    text = result["content"][0]["text"]
+    assert "arguments.%s" % argument in text and "got %s" % kind in text
+    assert ran == []  # the handler never saw it
+
+
+def test_the_caller_value_is_never_echoed_in_a_refusal(probe):
+    server, ran = probe
+
+    wrong = server.call_tool("probe", {"name": ["a"], "flag": _SECRET})
+    unknown = server.call_tool("probe", {"name": "a", _SECRET: _SECRET})
+
+    for result in (wrong, unknown):
+        assert result["isError"] is True
+        assert _SECRET not in result["content"][0]["text"]
+    assert ran == []
+
+
+def test_an_undeclared_argument_is_refused_by_position_and_type_not_by_its_text(probe):
+    server, ran = probe
+
+    result = server.call_tool("probe", {"name": "a", _SECRET: [1]})
+
+    assert result["isError"] is True
+    text = result["content"][0]["text"]
+    assert "position 2 of 2" in text and "got array" in text
+    assert ran == []
+
+
+def test_a_missing_required_argument_is_refused_naming_it(probe):
+    server, ran = probe
+
+    result = server.call_tool("probe", {"flag": True})
+
+    assert result["isError"] is True
+    assert "arguments.name" in result["content"][0]["text"]
+    assert "required" in result["content"][0]["text"]
+    assert ran == []
+
+
+@pytest.mark.parametrize(
+    "arguments", [[1], "x", 5, True], ids=["list", "str", "int", "bool"]
+)
+def test_arguments_that_are_not_an_object_are_refused(probe, arguments):
+    server, ran = probe
+
+    result = server.call_tool("probe", arguments)
+
+    assert result["isError"] is True
+    assert "arguments" in result["content"][0]["text"]
+    assert ran == []
+
+
+def test_absent_arguments_are_an_empty_object(probe):
+    """MCP's tools/call declares `arguments` optional: the member may be left
+    out, and then the call has no arguments. A member that is present is a
+    value, and null is not an object."""
+    server, ran = probe
+    seen = []
+    optional = p.Tool(
+        "free",
+        "no required",
+        {"type": "object", "properties": {}},
+        lambda a: seen.append(a) or a,
+    )
+    free = p.ToolServer("s", (optional,))
+
+    assert free.call_tool("free")["isError"] is False
+    assert seen == [{}]
+    omitted = p.handle_message(free, _call("free"))
+    assert "error" not in omitted and seen == [{}, {}]
+    assert server.call_tool("probe")["isError"] is True  # name is required
+    assert ran == []
+
+
+def test_explicit_null_arguments_are_invalid_params_and_the_handler_never_runs():
+    seen = []
+    optional = p.Tool(
+        "free", "no required", {"type": "object", "properties": {}}, seen.append
+    )
+    free = p.ToolServer("s", (optional,))
+
+    response = p.handle_message(free, _call("free", None))
+
+    assert response["error"]["code"] == _INVALID_PARAMS
+    assert "arguments" in response["error"]["message"]
+    assert "null" in response["error"]["message"]
+    assert free.call_tool("free", None)["isError"] is True
+    assert seen == []
+
+
+@pytest.mark.parametrize(
+    "arguments", [0, False, "", [], None], ids=["0", "false", "empty", "list", "null"]
+)
+def test_a_falsy_arguments_value_is_never_turned_into_an_empty_object(probe, arguments):
+    server, ran = probe
+
+    response = p.handle_message(server, _call("probe", arguments))
+
+    assert response["error"]["code"] == _INVALID_PARAMS
+    assert ran == []
+
+
+def test_a_schema_keyword_the_validator_cannot_judge_is_refused_at_registration():
+    schema = {
+        "type": "object",
+        "properties": {"n": {"type": "string", "pattern": "^a"}},
+    }
+
+    with pytest.raises(p.InvalidSchema) as refused:
+        p.ToolServer("s", (p.Tool("odd", "odd", schema, lambda a: a),))
+
+    assert "pattern" in str(refused.value) and "cannot judge" in str(refused.value)
+
+
+def test_a_valid_call_reaches_the_handler_unchanged(probe):
+    server, ran = probe
+    arguments = {
+        "name": "a",
+        "flag": False,
+        "count": 2,
+        "ratio": 2,
+        "items": [],
+        "opts": {},
+    }
+
+    result = server.call_tool("probe", arguments)
+
+    assert result["isError"] is False and ran == [arguments]
+
+
+def test_the_wire_answers_a_refused_call_as_invalid_params(probe):
+    server, ran = probe
+
+    response = p.handle_message(server, _call("probe", {"name": "a", "flag": "false"}))
+
+    assert response["error"]["code"] == _INVALID_PARAMS
+    assert "arguments.flag" in response["error"]["message"]
+    assert ran == []
+
+
+def test_schema_argument_refusal_uses_the_same_error_channels(probe):
+    server, ran = probe
+    arguments = {"name": "a", "flag": "false"}
+    direct = server.call_tool("probe", arguments)
+    wire = p.handle_message(server, _call("probe", arguments))
+    assert direct["isError"] is True
+    assert wire["error"]["code"] == _INVALID_PARAMS
+    assert direct["content"][0]["text"] == wire["error"]["message"]
+    assert ran == []
+
+
+@pytest.mark.parametrize("error", [RuntimeError, ValueError])
+def test_handler_exceptions_remain_tool_errors_with_exception_text(error):
+    def broken(_args):
+        raise error("handler diagnostic")
+
+    server = p.ToolServer("s", (p.Tool("t", "t", {"type": "object"}, broken),))
+    response = p.handle_message(server, _call("t", {}))
+    assert response["result"]["isError"] is True
+    assert (
+        response["result"]["content"][0]["text"]
+        == "%s: handler diagnostic" % error.__name__
+    )
+
+
+# --- the validator's case table: each JSON value against each declared type ---
+
+_VALUES = {
+    "null": "null",
+    "true": "true",
+    "false": "false",
+    "zero": "0",
+    "one": "1",
+    "float-one": "1.0",
+    "exponent-one": "1e0",
+    "negative-float-integer": "-2.0",
+    "fraction": "1.5",
+    "string": '"s"',
+    "empty-string": '""',
+    "array": "[]",
+    "object": "{}",
+}
+# For each declared type, the JSON texts that fit it. JSON Schema reads a number
+# with a zero fractional part as an integer, and a boolean as neither number.
+_FITS = {
+    "object": {"object"},
+    "array": {"array"},
+    "string": {"string", "empty-string"},
+    "boolean": {"true", "false"},
+    "integer": {
+        "zero",
+        "one",
+        "float-one",
+        "exponent-one",
+        "negative-float-integer",
+    },
+    "number": {
+        "zero",
+        "one",
+        "float-one",
+        "exponent-one",
+        "negative-float-integer",
+        "fraction",
+    },
+    "null": {"null"},
+}
+
+
+def _one_property(kind):
+    ran = []
+    tool = p.Tool(
+        "t",
+        "t",
+        {"type": "object", "properties": {"v": {"type": kind}}},
+        lambda a: ran.append(a) or {},
+    )
+    return p.ToolServer("s", (tool,)), ran
+
+
+@pytest.mark.parametrize("kind", sorted(_FITS))
+@pytest.mark.parametrize("label", sorted(_VALUES))
+def test_each_json_value_against_each_declared_type(kind, label):
+    server, ran = _one_property(kind)
+    value = json.loads(_VALUES[label])
+
+    result = server.call_tool("t", {"v": value})
+
+    fits = label in _FITS[kind]
+    assert result["isError"] is (not fits), (kind, label, result)
+    assert ran == ([{"v": value}] if fits else [])
+    if not fits:
+        assert "arguments.v: expected %s" % kind in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize("kind", sorted(_FITS))
+def test_the_wire_agrees_with_call_tool_on_every_value(kind):
+    server, _ = _one_property(kind)
+    for label, text in _VALUES.items():
+        arguments = {"v": json.loads(text)}
+        response = p.handle_message(server, _call("t", arguments))
+        assert ("error" not in response) is (label in _FITS[kind]), (kind, label)
+
+
+def _free(schema, ran):
+    return p.ToolServer("s", (p.Tool("t", "t", schema, lambda a: ran.append(a) or {}),))
+
+
+@pytest.mark.parametrize(
+    "arguments, extra_key, refused",
+    [
+        ({"a": "x"}, "absent", False),
+        ({"a": "x", "z": 1}, "absent", False),
+        ({"a": "x", "z": 1}, True, False),
+        ({"a": "x", "z": 1}, False, True),
+        ({"a": "x"}, False, False),
+        ({"z": 1}, False, True),
+        ({}, False, True),
+    ],
+    ids=[
+        "declared-only",
+        "extra-default-allows",
+        "extra-allowed",
+        "extra-refused",
+        "declared-only-closed",
+        "missing-and-extra",
+        "missing-required",
+    ],
+)
+def test_extra_missing_and_required_arguments(arguments, extra_key, refused):
+    ran = []
+    schema = {
+        "type": "object",
+        "properties": {"a": {"type": "string"}},
+        "required": ["a"],
+    }
+    if extra_key != "absent":
+        schema["additionalProperties"] = extra_key
+
+    result = _free(schema, ran).call_tool("t", arguments)
+
+    assert result["isError"] is refused
+    assert ran == ([] if refused else [arguments])
+
+
+@pytest.mark.parametrize(
+    "arguments", [[], "a", 1, 1.5, True, False, None], ids=lambda a: repr(a)
+)
+def test_arguments_that_are_no_object_are_invalid_params_on_the_wire(arguments):
+    ran = []
+    server = _free({"type": "object", "properties": {}}, ran)
+
+    response = p.handle_message(server, _call("t", arguments))
+
+    assert response["error"]["code"] == _INVALID_PARAMS
+    assert "expected object" in response["error"]["message"]
+    assert ran == []
+
+
+def test_nested_schema_keywords_are_a_registration_refusal_not_a_silent_pass():
+    nested = {
+        "type": "object",
+        "properties": {
+            "o": {"type": "object", "properties": {"k": {"type": "string"}}}
+        },
+    }
+
+    with pytest.raises(p.InvalidSchema) as refused:
+        _free(nested, [])
+
+    assert "properties.o" in str(refused.value)
+
+
+_MALFORMED = {
+    "mixed-keywords": {"type": "object", 1: True, "unknown": True},
+    "mixed-property-keywords": {
+        "type": "object",
+        "properties": {"a": {"type": "string", 1: True, "unknown": True}},
+    },
+    "non-string-property-name": {
+        "type": "object",
+        "properties": {1: {"type": "string"}, "a": {"type": "string"}},
+    },
+    "schema-none": None,
+    "schema-list": [],
+    "schema-string": "object",
+    "no-type": {"properties": {}},
+    "type-array": {"type": "array"},
+    "type-list": {"type": ["object"]},
+    "properties-none": {"type": "object", "properties": None},
+    "properties-list": {"type": "object", "properties": []},
+    "spec-none": {"type": "object", "properties": {"a": None}},
+    "spec-string": {"type": "object", "properties": {"a": "string"}},
+    "spec-no-type": {"type": "object", "properties": {"a": {}}},
+    "spec-type-none": {"type": "object", "properties": {"a": {"type": None}}},
+    "spec-type-list": {"type": "object", "properties": {"a": {"type": ["string"]}}},
+    "spec-type-unknown": {"type": "object", "properties": {"a": {"type": "str"}}},
+    "spec-description-number": {
+        "type": "object",
+        "properties": {"a": {"type": "string", "description": 5}},
+    },
+    "required-none": {"type": "object", "required": None},
+    "required-string": {"type": "object", "required": "a"},
+    "required-number-member": {"type": "object", "required": [1]},
+    "required-object": {"type": "object", "required": {"a": 1}},
+    "extra-zero": {"type": "object", "additionalProperties": 0},
+    "extra-one": {"type": "object", "additionalProperties": 1},
+    "extra-none": {"type": "object", "additionalProperties": None},
+    "extra-string": {"type": "object", "additionalProperties": "false"},
+    "extra-schema": {"type": "object", "additionalProperties": {"type": "string"}},
+    "keyword-ref": {"type": "object", "$ref": "#/x"},
+}
+
+
+@pytest.mark.parametrize("label", sorted(_MALFORMED))
+def test_a_malformed_schema_is_refused_at_registration(label):
+    with pytest.raises(p.InvalidSchema) as refused:
+        _free(_MALFORMED[label], [])
+
+    assert "cannot judge" in str(refused.value)
+
+
+@pytest.mark.parametrize("label", sorted(_MALFORMED))
+def test_a_schema_malformed_after_registration_refuses_the_call_and_keeps_serving(
+    label,
+):
+    """The registry holds the schema by reference, so a schema changed after
+    registration still reaches the validator: every call is refused, and the
+    loop answers the next request."""
+    ran = []
+    schema = {"type": "object", "properties": {"a": {"type": "string"}}}
+    server = _free(schema, ran)
+    server.tools[0].input_schema.clear()
+    bad = _MALFORMED[label]
+    if isinstance(bad, dict):
+        server.tools[0].input_schema.update(bad)
+    else:
+        object.__setattr__(server.tools[0], "input_schema", bad)
+    lines = [
+        json.dumps(_call("t", {"a": "x"})),
+        json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/list"}),
+    ]
+
+    first, second = _replies(server, _wire(*lines))
+    assert first["error"]["code"] == _INVALID_PARAMS
+    assert "cannot judge" in first["error"]["message"]
+    assert second["id"] == 9
+    assert ran == []
 
 
 # --- what else a client or a tool can put on the wire --------------------------

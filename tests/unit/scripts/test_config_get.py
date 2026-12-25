@@ -45,6 +45,31 @@ def _run(root, *argv):
     return code, out.getvalue(), err.getvalue()
 
 
+@pytest.mark.parametrize("port", [1, 9123, 65535])
+def test_rest_development_port_is_configurable(tmp_path, port):
+    code, out, err = _run(
+        _project(tmp_path, {"transports": {"rest": {"port": port}}}),
+        "transports.rest.port",
+    )
+    assert (code, out, err) == (ExitCode.OK, str(port) + "\n", "")
+
+
+@pytest.mark.parametrize("port", [0, -1, 65536, True, "9123", None])
+def test_rest_development_port_refuses_invalid_ports(tmp_path, port):
+    code, out, err = _run(
+        _project(tmp_path, {"transports": {"rest": {"port": port}}}),
+        "transports.rest.port",
+    )
+    assert (code, out) == (ExitCode.CONFIG, "")
+    assert "transports.rest.port" in err
+
+
+def test_rest_development_port_has_an_announced_default(tmp_path):
+    code, out, err = _run(_project(tmp_path, {}), "transports.rest.port")
+    assert (code, out) == (ExitCode.OK, "8000\n")
+    assert "[using default] transports.rest.port = 8000" in err
+
+
 @pytest.mark.parametrize(
     "manifest, key, printed",
     [
@@ -128,7 +153,9 @@ def test_a_wrong_value_refusal_is_printed_exactly_once(tmp_path):
     manifest["shell"]["formatter"] = 3
     code, out, err = _run(_project(tmp_path, manifest), "shell.formatter")
     assert (code, out) == (ExitCode.CONFIG, ""), err
-    refusal = "config/project.json: shell.formatter is integer 3; accepted: a non-empty string"
+    refusal = (
+        "config/project.json: shell.formatter is integer; accepted: a non-empty string"
+    )
     assert err.count(refusal) == 1, err
 
 

@@ -6,7 +6,9 @@ summary: The FastAPI showcase router serves overview/features/checks/wiki/search
 """
 
 import json
+import runpy
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -23,7 +25,10 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "src"))
 sys.path.insert(0, str(_ROOT / "api" / "rest_fastapi"))
 
-from app import app  # noqa: E402
+_imports = runpy.run_path(str(_ROOT / "scripts" / "import_paths.py"))
+app = _imports["load_module"](
+    str(_ROOT / "api/rest_fastapi/app.py"), "_keel_showcase_test_app"
+).app
 
 # The showcase read model reads wiki/corpus.json, a GENERATED view that a
 # fresh clone and a freshly generated project do not have. Declared as a
@@ -32,6 +37,86 @@ from app import app  # noqa: E402
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("real_corpus")]
 
 client = TestClient(app)
+
+
+def test_slow_load_cannot_pair_an_old_model_with_a_new_signature(tmp_path, monkeypatch):
+    import showcase_api
+
+    old_loading = threading.Event()
+    new_stored = threading.Event()
+    finish_old = threading.Event()
+    finish_new = threading.Event()
+    version = ["old"]
+    results = []
+
+    class Model:
+        def __init__(self, name):
+            self.name = name
+
+        def overview(self):
+            return self.name
+
+    old, new = Model("old"), Model("new")
+
+    def load(*args, **kwargs):
+        if threading.current_thread().name == "slow-load":
+            old_loading.set()
+            assert finish_old.wait(5)
+            return old
+        return new
+
+    def trace(frame, event, arg):
+        if frame.f_code.co_name == "current" and event == "line":
+            cache = frame.f_locals.get("_cache", {})
+            values = list(cache.values())
+            if not new_stored.is_set() and any(
+                value is new
+                or (isinstance(value, tuple) and any(part is new for part in value))
+                for value in values
+            ):
+                new_stored.set()
+                assert finish_new.wait(5)
+        return trace
+
+    monkeypatch.setattr(
+        showcase_api.corpus_level, "content_state", lambda path: version[0]
+    )
+    monkeypatch.setattr(
+        showcase_api.config_loader, "served_visibilities", lambda root: {"internal"}
+    )
+    monkeypatch.setattr(showcase_api, "load_showcase", load)
+    router = showcase_api.build_showcase_router(str(tmp_path))
+    endpoint = next(
+        route.endpoint for route in router.routes if route.path == "/api/overview"
+    )
+
+    def request(*, traced=False):
+        if traced:
+            sys.settrace(trace)
+        try:
+            results.append(endpoint())
+        finally:
+            sys.settrace(None)
+
+    slow = threading.Thread(target=request, name="slow-load")
+    fast = threading.Thread(target=request, kwargs={"traced": True}, name="new-load")
+    slow.start()
+    try:
+        assert old_loading.wait(5)
+        version[0] = "new"
+        fast.start()
+        assert new_stored.wait(5)
+        finish_old.set()
+        slow.join(5)
+    finally:
+        finish_old.set()
+        finish_new.set()
+        slow.join(5)
+        if fast.ident is not None:
+            fast.join(5)
+    assert not slow.is_alive() and not fast.is_alive()
+    assert len(results) == 2
+    assert endpoint() == "new"
 
 
 def test_overview_is_live():
@@ -236,10 +321,20 @@ def test_search_validates_limit():
 def test_llms_txt_is_served_at_root():
     r = client.get("/llms.txt")
     assert r.status_code == 200
-    assert r.headers["content-type"].startswith("text/markdown")
+    assert r.headers["content-type"] == "text/plain; charset=utf-8"
     body = r.text
     assert body.startswith("# ")  # H1
     assert "## Optional" in body and "/llms-full.txt" in body
+
+
+def test_llms_txt_response_declares_plain_text() -> None:
+    from showcase_api import build_showcase_router
+
+    router = build_showcase_router(str(_ROOT))
+    endpoint = next(
+        route.endpoint for route in router.routes if route.path == "/llms.txt"
+    )
+    assert endpoint().headers["content-type"] == "text/plain; charset=utf-8"
 
 
 def test_llms_full_txt_inlines_documents():

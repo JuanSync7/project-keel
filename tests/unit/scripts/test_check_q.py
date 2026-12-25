@@ -402,6 +402,190 @@ def test_a_setext_heading_is_an_anchor():
     assert _find(files) == []
 
 
+@pytest.mark.parametrize("underline", ["---", "==="])
+@pytest.mark.parametrize("anchor, valid", [("first-second", True), ("second", False)])
+def test_setext_anchor_uses_the_complete_paragraph(underline, anchor, valid):
+    files = {"a.md": "first\nsecond\n" + underline + "\n\n[x](#" + anchor + ")\n"}
+    assert bool(_find(files)) is not valid
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "| row |",
+        "- item",
+        "1. item",
+        "> quote",
+        "    code",
+        "\tcode",
+        "```\nfenced\n```",
+        "<div>\nhtml\n</div>",
+        "[ref]: target.md",
+        "- item\n  continued",
+        "> quote\nlazy continuation",
+    ],
+)
+def test_dashes_after_a_nonparagraph_do_not_make_a_heading(block):
+    assert not cs._anchors("\n" + block + "\n---\n")
+
+
+def test_setext_paragraph_keeps_its_first_line_and_depth():
+    lines = ["", "first", "second", "---"]
+    assert list(cs._markdown_headings(lines)) == [(2, 2, "first second")]
+
+
+@pytest.mark.parametrize(
+    "definition",
+    [
+        "[ref]: target.md",
+        "[ref]: <target.md>",
+        '[ref]: target.md "title"',
+        "[ref]: target.md 'title'",
+        "[ref]: target.md (title)",
+        "[ref]: a(b(c))",
+        r"[ref]: a\(b",
+        "[ref]:\n  <target.md>",
+        '[ref]: target.md\n  "title"',
+        "[ref]: target.md\n  'title'",
+        "[ref]: target.md\n  (title)",
+        '[ref]: <target.md> "multi\nline title"',
+    ],
+)
+def test_complete_reference_definitions_are_not_setext_headings(definition):
+    assert not cs._anchors("\n" + definition + "\n---\n")
+    assert cs._anchors("\n" + definition + "\nprose\n---\n") == {"prose"}
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "[note]: this is prose",
+        "[ref]: <target.md> trailing",
+        '[ref]: target.md "title" trailing',
+        "[ref]: target.md 'title' trailing",
+        "[ref]: target.md (title) trailing",
+        "[ref]: <not closed",
+        "[ref]: unbalanced(open",
+        "[ref]:",
+        "[ref]: <bad<angle>>",
+        "[]: target.md",
+        "[ ]: target.md",
+    ],
+)
+def test_reference_like_prose_keeps_its_setext_anchor(prose):
+    anchor = cs._heading_slug(prose)
+    assert cs._anchors("\n" + prose + "\n---\n") == {anchor}
+    assert _find({"a.md": "\n" + prose + "\n---\n\n[ok](#" + anchor + ")"}) == []
+
+
+@pytest.mark.parametrize("row", ["one | two", "one | two |", "one \\| two | three"])
+def test_table_rows_without_outer_pipes_are_not_setext_headings(row):
+    assert not cs._anchors("\nhead | head\n--- | ---\n" + row + "\n---\n")
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "a | b\n--|--",
+        "| a | b |\n|---|---|",
+        "a \\| b | c\n--|--",
+        "| a \\| b | c |\n|---|---|",
+        "a \\\\| b\n--|--",
+        "| a |\n|---|",
+        "a | b \\|\n--|--",
+    ],
+)
+@pytest.mark.parametrize("underline", ["===", "---"])
+def test_table_block_keeps_rows_without_pipes(table, underline):
+    assert cs._anchors(table + "\nbar\n" + underline) == set()
+
+
+@pytest.mark.parametrize("table", ["a | b\n--|--", "| a | b |\n|---|---|"])
+@pytest.mark.parametrize(
+    "following",
+    [
+        "\n\nreal\n---",
+        "\n# real",
+        "\n2. real\n   ---",
+        "\n> real\n> ---",
+        "\n---\nreal\n===",
+        "\n> quote\n\nreal\n---",
+        "\n- item\n\nreal\n---",
+        "\n2. item\n\nreal\n---",
+        "\n```\ncode\n```\nreal\n---",
+        "\n<div>\nhtml\n</div>\n\nreal\n---",
+    ],
+)
+def test_table_ends_before_a_blank_line_or_new_block(table, following):
+    assert cs._anchors(table + "\nbar" + following) == {"real"}
+
+
+@pytest.mark.parametrize(
+    "text, anchor",
+    [
+        ("a | b | c\n--|--\nbar\n===", "a--b--c------bar"),
+        ("a \\| b | c\n--|--|--\nbar\n===", "a--b--c--------bar"),
+        ("| a | b |\n|---|\nbar\n===", "bar"),
+    ],
+)
+def test_unequal_header_and_delimiter_cell_counts_are_not_tables(text, anchor):
+    assert cs._anchors(text) == {anchor}
+
+
+@pytest.mark.parametrize("marker", ["2.", "9)", "123."])
+def test_noninitial_ordered_marker_stays_in_a_setext_paragraph(marker):
+    assert cs._anchors("foo\n" + marker + " bar\n---") == {
+        cs._heading_slug("foo " + marker + " bar")
+    }
+
+
+def test_a_pipe_in_ordinary_prose_keeps_its_setext_anchor():
+    assert cs._anchors("\none | two\n---\n") == {"one--two"}
+
+
+@pytest.mark.parametrize("indent", ["    ", "\t"])
+def test_indented_code_cannot_start_a_table_that_hides_a_later_heading(indent):
+    text = "\n" + indent + "head | head\n" + indent + "--- | ---\nprose | row\n---\n"
+    assert cs._anchors(text) == {"prose--row"}
+
+
+@pytest.mark.parametrize("last", ["*second*", "+second", "-second", "#second"])
+def test_setext_final_line_can_start_with_inline_punctuation(last):
+    heading = "first\n" + last + "\n---\n"
+    assert list(cs._markdown_headings(heading.splitlines())) == [
+        (1, 2, "first " + last)
+    ]
+
+
+@pytest.mark.parametrize("text", [">     code\n> ---", "-     code\n  ---"])
+def test_container_indented_code_cannot_be_a_setext_heading(text):
+    assert not cs._anchors(text)
+
+
+def test_a_long_link_list_is_read_once_per_definition(monkeypatch):
+    """Rereading earlier definitions for each later line made the scan cubic."""
+    calls = []
+    real = cs._reference_definition_lines
+
+    def counted(lines):
+        calls.append(len(lines))
+        return real(lines)
+
+    monkeypatch.setattr(cs, "_reference_definition_lines", counted)
+    total = 60
+    lines = ["[l%d]: /url/%d" % (i, i) for i in range(total)]
+    assert list(cs._markdown_headings([*lines, "Heading", "---"])) == [
+        (total + 1, 2, "Heading")
+    ]
+    assert calls
+    assert sum(calls) <= 5 * total
+
+
+def test_a_wrapped_definition_title_is_not_settled_before_it_closes():
+    lines = ["[a]: /url", '"first', 'second"', "Heading", "---"]
+    assert list(cs._markdown_headings(lines)) == [(4, 2, "Heading")]
+
+
 def test_a_frontmatter_closer_is_not_a_setext_heading():
     fm = "---\ntitle: T\n---\n\n# B\n"
     assert "title-t" not in cs._anchors(fm)
@@ -739,6 +923,59 @@ def test_a_dangling_symlink_is_reported_once_across_the_checks_that_walk_it(
     found = _messages(tmp_path, monkeypatch, "QRT")
     mine = [m for m in found if "dangling symlink" in m and "probe.py" in m]
     assert len(mine) == 1, found
+
+
+@pytest.mark.parametrize("release", [False, True])
+def test_assembler_uses_configured_changelog_headings(tmp_path, monkeypatch, release):
+    import assemble_fragments
+
+    manifest = copy.deepcopy(cs.config_loader.read(str(_ROOT)))
+    manifest["changelog"]["headings"]["unreleased"] = "[Pending]"
+    manifest["changelog"]["headings"]["categories"] = ["API"]
+    manifest["changelog_fragments"] = {
+        "folder": "changelog.d",
+        "categories": ["api"],
+        "unsectioned": "general",
+    }
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    (tmp_path / "changelog.d/general").mkdir(parents=True)
+    folder = tmp_path / "changelog.d/api"
+    folder.mkdir()
+    (folder / ("000001-" + "b" * 32 + ".part")).write_text("- public interface\n")
+    (tmp_path / "CHANGELOG.md").write_text("# History\n\n## [Pending]\n")
+    writes, _ = assemble_fragments.changelog_plan(
+        tmp_path, "1.2.3" if release else None, "2026-12-22" if release else None
+    )
+    output, text = writes[0]
+    assert "### API\n" in text
+    output.write_text(text)
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(cs, "_CONFIG_READ", {})
+    monkeypatch.setattr(cs, "errors", [])
+    cs.check_Q()
+    assert cs.errors == []
+
+
+def test_assembler_refuses_release_outside_configured_pattern(tmp_path):
+    import assemble_fragments
+
+    manifest = copy.deepcopy(cs.config_loader.read(str(_ROOT)))
+    manifest["changelog"]["headings"]["release_pattern"] = r"Version ([0-9]+)"
+    manifest["changelog_fragments"] = {
+        "folder": "changelog.d",
+        "categories": ["fixed"],
+        "unsectioned": "general",
+    }
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    (tmp_path / "changelog.d/general").mkdir(parents=True)
+    folder = tmp_path / "changelog.d/fixed"
+    folder.mkdir()
+    (folder / ("000001-" + "c" * 32 + ".part")).write_text("- repair\n")
+    (tmp_path / "CHANGELOG.md").write_text("# History\n\n## [Unreleased]\n")
+    with pytest.raises(assemble_fragments.FragmentError, match="release_pattern"):
+        assemble_fragments.changelog_plan(tmp_path, "1.2.3", "2026-12-22")
 
 
 # Spelled as repetitions, so this file holds no line the rule refuses.

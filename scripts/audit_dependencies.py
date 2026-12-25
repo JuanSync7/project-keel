@@ -1170,12 +1170,15 @@ def _run(root, args, settings, today, run_audit):
 
 def _today(root):
     try:
-        return run_date.today(os.environ, run_date.load(root))
+        return run_date.today(policy=run_date.load(root), root=root)
+    except run_date.RunDateConfigError as exc:
+        raise _Misconfigured("the run date is refused", str(exc), exc.remedy) from exc
     except run_date.RunDateError as exc:
         raise _Misconfigured(
             "the run date is refused",
             str(exc),
-            "fix config/project.json evidence.run_date or the variable it names",
+            "correct or unset the variable config/project.json evidence.run_date.env "
+            "names",
         ) from exc
 
 

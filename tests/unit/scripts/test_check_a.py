@@ -15,6 +15,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -338,7 +339,8 @@ def test_a_link_into_a_sibling_whose_name_extends_the_root_s_takes_no_chain_ther
     (repo / "docs" / "plan.md").symlink_to(tmp_path / "repo-x" / "plan.md")
     cs.check_A()
     assert [e for e in cs.errors if "less restrictive" in e] == [], cs.errors
-    assert _served(repo)["plan"] == ("docs/plan.md", "public")
+    with pytest.raises(config_loader.ConfigUnreadable, match="docs/plan.md"):
+        _served(repo)
 
 
 def test_check_a_names_a_linked_file_where_the_corpus_does_in_any_walk_order(
@@ -566,7 +568,11 @@ def test_check_a_judges_a_skipped_readme_by_the_level_the_corpus_serves(
         assert "stated by build/x/README.md" in found[0], found
     else:
         assert found[0].startswith("build/x/README.md: "), found
-    assert _served(repo)["plan"] == ("docs/plan.md", served)
+    if make is _looping_readme:
+        with pytest.raises(config_loader.ConfigUnreadable, match="build/x/README.md"):
+            _served(repo)
+    else:
+        assert _served(repo)["plan"] == ("docs/plan.md", served)
 
 
 @pytest.mark.skipif(
@@ -663,7 +669,14 @@ def test_check_a_names_a_skipped_readme_on_the_chain_of_a_doc_that_states_no_lev
     readme = repo / "build" / "x" / "README.md"
     try:
         cs.check_A()
-        served_at = _served(repo)["plan"]
+        if make is _looping_readme:
+            with pytest.raises(
+                config_loader.ConfigUnreadable, match="build/x/README.md"
+            ):
+                _served(repo)
+            served_at = None
+        else:
+            served_at = _served(repo)["plan"]
     finally:
         # A mode-000 README.md left behind outlives the test in a kept tmp
         # directory; a link or a directory has no mode of its own to restore.
@@ -671,7 +684,7 @@ def test_check_a_names_a_skipped_readme_on_the_chain_of_a_doc_that_states_no_lev
             readme.chmod(0o644)
     found = [e for e in cs.errors if e.startswith("build/x/README.md: " + verdict)]
     assert len(found) == 1, cs.errors
-    assert served_at == ("docs/plan.md", served)
+    assert served_at == (None if make is _looping_readme else ("docs/plan.md", served))
 
 
 def _schema_errors():
@@ -795,14 +808,18 @@ def test_a_quoted_stamp_key_is_one_distinct_error_naming_its_spelling(repo, name
     )
     cs.check_frontmatter(str(path), {})
     errs = _schema_errors()
-    assert len(errs) == 1, cs.errors
+    assert len(errs) == sum(ln[0] in "\"'" for ln in lines) + (len(lines) - 1), (
+        cs.errors
+    )
     assert "a.md" in errs[0] and "bare" in errs[0], errs
     assert all(
-        spelling in errs[0]
+        spelling in "\n".join(errs)
         for spelling in (ln.partition(":")[0] for ln in lines if ln[0] in "\"'")
     ), errs
     assert not any("missing required key 'schema'" in e for e in cs.errors), cs.errors
-    assert not any("more than one" in e for e in cs.errors), cs.errors
+    duplicates = [e for e in cs.errors if "more than one" in e]
+    assert len(duplicates) == len(lines) - 1
+    assert all("keep one" in e for e in duplicates)
 
 
 @pytest.mark.parametrize("name", sorted(_QUOTED_SPELLINGS))
@@ -810,7 +827,10 @@ def test_a_quoted_stamp_key_in_a_governed_twin_is_the_same_one_error(repo, name)
     _twin(repo, "\n".join(_QUOTED_SPELLINGS[name]))
     cs.check_A()
     errs = _schema_errors()
-    assert len(errs) == 1, cs.errors
+    lines = _QUOTED_SPELLINGS[name]
+    assert len(errs) == sum(ln[0] in "\"'" for ln in lines) + (len(lines) - 1), (
+        cs.errors
+    )
     assert "page.md.jinja" in errs[0] and "bare" in errs[0], errs
     assert not any("missing required key 'schema'" in e for e in cs.errors), cs.errors
 
@@ -879,3 +899,93 @@ def test_a_governed_twin_with_two_schema_keys_is_refused(repo):
     assert any("more than one" in e and "page.md.jinja" in e for e in cs.errors), (
         cs.errors
     )
+
+
+@pytest.mark.parametrize("field", ["title", "updated", "custom"])
+@pytest.mark.parametrize("fault", ["duplicate", "quoted"])
+def test_all_top_level_key_faults_have_location_and_fix(repo, field, fault):
+    path = _doc(repo / "a.md", "stable")
+    extra = (
+        (field + ": one\n" + field + ": two\n")
+        if fault == "duplicate"
+        else ('"' + field + '": value\n')
+    )
+    path.write_text(path.read_text().replace("---\n", "---\n" + extra, 1))
+    cs.check_frontmatter(str(path), {})
+    assert any(
+        "a.md:" in e
+        and field in e
+        and ("keep one" if fault == "duplicate" else "bare") in e
+        for e in cs.errors
+    ), cs.errors
+
+
+def test_bom_document_selected_by_its_keys_and_named(repo):
+    path = _doc(repo / "note.md", "stable")
+    path.write_text(
+        "\ufeff" + path.read_text().replace("kind: adr", "kind: doc\nform: guide")
+    )
+    cs.check_A()
+    assert any(
+        "note.md:1" in e and "byte-order mark" in e and "remove" in e for e in cs.errors
+    ), cs.errors
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "# owner: x\n# owner: y\n",
+        "items:\n- name: x\n- name: y\n",
+        "{% if choice %}\nbranch_key: x\n{% else %}\nbranch_key: y\n{% endif %}\n",
+        "  {% if choice %}\nbranch_key: x\n  {% else %}\nbranch_key: y\n  {% endif %}\n",
+        "nested:\n  name: x\n  name: y\n",
+    ],
+)
+def test_non_key_lines_and_template_branches_are_not_duplicate_keys(repo, extra):
+    path = _doc(repo / "a.md.jinja", "stable")
+    path.write_text(path.read_text().replace("---\n", "---\n" + extra, 1))
+    cs.check_frontmatter(str(path), {})
+    assert cs.errors == []
+
+
+@pytest.mark.parametrize(
+    "suffix,fields,duplicate",
+    [
+        (".md", "owner: one\n{% if choice %}\nowner: two\n{% endif %}\n", True),
+        (".md.jinja", "owner: one\n{% raw %}\nowner: two\n{% endraw %}\n", True),
+        (
+            ".md.jinja",
+            "{% if choice %}\ncustom: one\n{% else %}\ncustom: two\n{% endif %}\n",
+            False,
+        ),
+        (".md.jinja", "custom: one\n{% if choice %}\ncustom: two\n{% endif %}\n", True),
+        (
+            ".md.jinja",
+            "custom: one\n{% if choice %}\nother: two\n{% endif %}\ncustom: three\n",
+            True,
+        ),
+        (
+            ".md.jinja",
+            "{% if a %}\n{% if b %}\ncustom: one\n{% else %}\ncustom: two\n{% endif %}\n{% else %}\ncustom: three\n{% endif %}\n",
+            False,
+        ),
+        (
+            ".md.jinja",
+            "{% if a %}\ncustom: one\n{% if b %}\ncustom: two\n{% endif %}\n{% endif %}\n",
+            True,
+        ),
+        (
+            ".md.jinja",
+            "{% if a %}\ncustom: one\n{% elif b %}\ncustom: two\n{% else %}\ncustom: three\n{% endif %}\n",
+            False,
+        ),
+    ],
+)
+def test_only_alternative_template_branches_exclude_duplicate_keys(
+    repo, suffix, fields, duplicate
+):
+    path = _doc(repo / ("branch" + suffix), "stable")
+    text = path.read_text().replace("owner: TBD\n", "")
+    path.write_text(text.replace("---\n", "---\n" + fields, 1))
+    cs._check_frontmatter_spelling(str(path))
+    assert any("more than one" in e for e in cs.errors) is duplicate, cs.errors

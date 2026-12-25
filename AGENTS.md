@@ -8,7 +8,7 @@ owner: TBD
 summary: Global rules for any agent working in this repo.
 id: agent
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -110,10 +110,19 @@ of truth for labeling and the directory taxonomy. Each directory's own
   (`tests/integration/test_import_layers_gate.py`).
 - **Label new dirs.** A new top-level directory is not done until it is a
   CONVENTIONS §2 row or declared in `config/project.json`
-  `structure.extra_toplevel`, and has a `README.md` and `CLAUDE.md` with valid
-  frontmatter. Every directory directly under `agents/` needs the same two
-  files: each `agents/<name>/` (§13) and the shared `agents/tools/` (§10).
-  check_B enforces both; no other nested directory is required to carry them.
+  `structure.extra_toplevel`, and has a `README.md` and `AGENTS.md` with valid
+  frontmatter, plus the one-line `CLAUDE.md` pointer. Every directory directly
+  under `agents/` needs the same three files: each `agents/<name>/` (§13) and
+  the shared `agents/tools/` (§10). Check B requires `README.md` and `CLAUDE.md`;
+  check I requires the `AGENTS.md`/`CLAUDE.md` sibling pair and the exact pointer;
+  check A validates `README.md` and `AGENTS.md` frontmatter;
+  no other nested directory is required to carry them.
+  Link the directory's `README.md` and `AGENTS.md` in the label table of
+  `docs/README.md`. In a template checkout, add the row to its Jinja twin too:
+  `tests/integration/test_doc_index.py`
+  `test_every_shipped_document_is_reachable_from_the_root_readme` reads the
+  twin's table and fails when a missing row leaves a shipped label document
+  unreachable. In a generated project review alone holds the row.
 - **Put code where the taxonomy says.** Transport layers (`api/`,
   `mcp/`) must stay thin and call into `src/`; never duplicate domain
   logic there. Triggers (hooks/schedules) stay thin over
@@ -135,7 +144,9 @@ of truth for labeling and the directory taxonomy. Each directory's own
   transports/agents), independently verifiable — not one horizontal layer at a
   time. Each convergence pass should complete one slice.
 - **Run the ship set every round.** In a template checkout, a fix or review
-  round, including a doc-only round, runs `make test-ship` before the full `make verify`.
+  round, including a doc-only round, runs `make test-fast`, then `make test-ship`,
+  before the full `make verify`. The fast tier derives the collected suite's
+  complement from `tests.ship_set`; it keeps no second list.
   `tests.ship_set` names the renderer modules;
   `tests/integration/test_copier_ship_set.py` holds the list to their render
   APIs, child processes, helper imports and fixture requests under `tests/`.

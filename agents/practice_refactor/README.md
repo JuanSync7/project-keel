@@ -44,8 +44,8 @@ model call per chunk: one bounded edit spec, or `None` for a decline or a chunk
 with no path (which spends no call). The eval harness (`evals/_doers.py`) drives it on a recording backend, so a replayed case judges the real prompt and parser and calls no model. It
 **defaults to dry-run**: `refactor("<practice>")` walks the graph, gates the
 read-only baseline, and reports the candidate chunks + the prompt it *would*
-send, writing nothing; `refactor("<practice>", execute=True)` proposes and applies
-the gated edits, with a durable per-chunk loop that resumes after a crash. A saved
+send, writing nothing; `refactor("<practice>", execute=True, max_model_calls=1)` proposes and applies
+the gated edits, with a durable per-chunk loop that resumes after a crash. `max_model_calls=None` is the default; execute mode requires an approved count, enforced by `ModelMeter`. A saved
 run resumes only for the request that made it: its root, practice, a digest of
 the practice's `config/practices.json` definition as resolved at the start
 (`practice definition`), `gate`, `max_nodes` and `execute` are recorded with the
@@ -103,3 +103,13 @@ The agent calls `require_field` for baseline `ok` and apply `applied`
 `journal_conflict` and `lock_busy` must be booleans and `error` a string when
 present. Missing or mistyped required fields raise `ToolReportUnreadable`,
 except the missing `applied` stop described above.
+
+An `IncompleteReply` from the backend declines that chunk and logs its path
+and reason; the next chunk continues. A `ModelStartError` stops the run and
+the CLI reports a failure (exit 1) with that reason. Neither is an unavailable
+backend skip. Both errors are public `RuntimeError` subclasses in `models`.
+
+The report's `declined` field names each chunk id and file the model declined,
+including an empty or unusable edit reply and `IncompleteReply`. These chunks
+also remain in `skipped` for compatibility. The command prints each as
+`model declined` and counts declines apart from accepted edits and other skips.

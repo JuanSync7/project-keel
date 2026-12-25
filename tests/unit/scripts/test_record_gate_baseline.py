@@ -2,15 +2,20 @@
 title: Unit — the gate baseline is recorded from what the checks see, and grows only when the update moved
 kind: tests
 layer: n/a
-summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_path, with the pytest run replaced by a runner that writes a chosen record, so no case starts a process. `answers_commit` reads the one top-level `_commit` line of .copier-answers.yml, quoted or not, and refuses a file with none, two or an empty one. `next_baseline` turns each recorded line into its identity, keeps every registered check and drops a retired one; with no old file, or an old one stamped with another commit, it may grow; stamped with the same commit it refuses each entry over the old count and names `_commit`, and it may shrink. `render` is canonical JSON, so a second run writes the same bytes. `main` refuses the template repository and a missing answers file (USAGE), a bad `expiring_tier` (CONFIG), a record that lacks a registered check (NOTHING_JUDGED), refused growth (FAILED, file untouched), and hands a pytest status other than 0 or 1 through. Two byte-identical findings are both recorded, and the gate then warns on both. With no baseline file, one git still holds (deleted with `rm` or `git rm --cached`, asked of a real repository) is refused naming `git checkout -- <file>`, and with no git to ask a first write is refused (USAGE).
+summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_path, with the pytest run replaced by a runner that writes a chosen record, so findings need no pytest child. A real second process holds the project-directory lock until a condition releases it to publish a smaller baseline; a waiting writer then rereads and refuses growth, with bounded waits and no fixed sleep. `answers_commit` reads the one top-level `_commit` line of .copier-answers.yml, quoted or not, and refuses a file with none, two or an empty one. `next_baseline` turns each recorded line into its identity, keeps every registered check and drops a retired one; with no old file, or an old one stamped with another commit, it may grow; stamped with the same commit it refuses each entry over the old count and names `_commit`, and it may shrink. `render` is canonical JSON, so a second run writes the same bytes. `main` refuses the template repository and a missing answers file (USAGE), a bad `expiring_tier` (CONFIG), a record that lacks a registered check (NOTHING_JUDGED), refused growth (FAILED, file untouched), and hands a pytest status other than 0 or 1 through. Two byte-identical findings are both recorded, and the gate then warns on both. With no baseline file, one git still holds (deleted with `rm` or `git rm --cached`, asked of a real repository) is refused naming `git checkout -- <file>`, and with no git to ask a first write is refused (USAGE).
 @covers scripts/record_gate_baseline.py
 """
 
+import concurrent.futures
 import datetime
+import errno
+import fcntl
 import json
 import os
+import select
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -22,6 +27,7 @@ import expiring_tier  # noqa: E402
 import expiring_tier_data  # noqa: E402
 import git_tree  # noqa: E402
 import record_gate_baseline as rgb  # noqa: E402
+from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
@@ -355,3 +361,114 @@ def test_a_baseline_that_is_a_link_to_a_file_of_the_project_is_refused_not_writt
     assert kept.read_bytes() == before
     assert code == ExitCode.CONFIG
     assert calls == []
+
+
+def test_overlapping_runner_cannot_restore_removed_findings(tmp_path):
+    root = _project(tmp_path)
+    assert _main(root, _runner(_record([_A, _B]))) == ExitCode.OK
+
+    def overlapping(project, record_path):
+        assert _main(root, _runner(_record([_A]))) == ExitCode.OK
+        return _runner(_record([_A, _B]))(project, record_path)
+
+    assert _main(root, overlapping) == ExitCode.FAILED
+    kept = json.loads((root / _BASELINE).read_text())
+    assert kept["checks"][_CHECK] == [_A_ID]
+
+
+@pytest.mark.parametrize("number", [errno.ENOLCK, errno.EBADF])
+def test_a_file_system_that_cannot_lock_a_folder_still_records(
+    tmp_path, monkeypatch, capsys, number
+):
+    def refuse(_fd, _operation):
+        raise OSError(number, os.strerror(number))
+
+    root = _project(tmp_path)
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    assert _main(root, _runner(_record([_A]))) == ExitCode.OK
+    kept = json.loads((root / _BASELINE).read_text())
+    assert kept["checks"][_CHECK] == [_A_ID]
+    said = [n for n in capsys.readouterr().err.split("\n") if "without the lock" in n]
+    assert len(said) == 1 and os.strerror(number) in said[0], said
+
+
+_LOCK_HOLDER = """
+import fcntl, os, select, sys
+sys.path.insert(0, sys.argv[1])
+from atomic_write import write_if_changed
+root, baseline, shrunk, timeout = sys.argv[2:]
+fd = os.open(root, os.O_RDONLY)
+try:
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    print("locked", flush=True)
+    if not select.select([sys.stdin], [], [], float(timeout))[0]:
+        raise RuntimeError("lock holder received no release request")
+    if sys.stdin.readline() != "release\\n":
+        raise RuntimeError("lock holder received an invalid release request")
+    write_if_changed(os.path.join(root, baseline), shrunk)
+finally:
+    os.close(fd)
+"""
+
+
+def test_a_second_process_holds_the_lock_until_its_shrink_is_published(
+    tmp_path, monkeypatch
+):
+    root = _project(tmp_path)
+    assert _main(root, _runner(_record([_A, _B]))) == ExitCode.OK
+    timeout = rgb.config_loader.resolve(
+        rgb.config_loader.read(str(_ROOT)),
+        rgb.config_loader.rows(("tests", "child_timeout_seconds")),
+        rgb.config_loader.CONFIG_FILE,
+    )[("tests", "child_timeout_seconds")]
+    shrunk = rgb.render({"checks": _record([_A_ID]), "commit": "v0.2.0"})
+    waiting = threading.Event()
+    flock = fcntl.flock
+
+    def contended(fd, operation):
+        # A nonblocking probe proves another process owns the lock before
+        # the writer enters its real blocking acquisition.
+        with pytest.raises(BlockingIOError):
+            flock(fd, operation | fcntl.LOCK_NB)
+        waiting.set()
+        flock(fd, operation)
+
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            _LOCK_HOLDER,
+            str(_ROOT / "scripts"),
+            str(root),
+            _BASELINE,
+            shrunk,
+            str(timeout),
+        ],
+        env=build_child_env(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert select.select([holder.stdout], [], [], timeout)[0], "holder not ready"
+        assert holder.stdout.readline() == "locked\n"
+        monkeypatch.setattr(fcntl, "flock", contended)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(_main, root, _runner(_record([_A, _B])))
+            try:
+                assert waiting.wait(timeout), "writer never contended for the lock"
+                assert not pending.done()
+            finally:
+                holder.stdin.write("release\n")
+                holder.stdin.flush()
+            assert pending.result(timeout=timeout) == ExitCode.FAILED
+    finally:
+        holder.stdin.close()
+        holder.wait(timeout=timeout)
+        error = holder.stderr.read()
+        holder.stdout.close()
+        holder.stderr.close()
+    assert holder.returncode == 0, error
+    assert (root / _BASELINE).read_text() == shrunk

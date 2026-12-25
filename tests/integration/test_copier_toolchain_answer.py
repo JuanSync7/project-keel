@@ -115,7 +115,9 @@ def test_the_validator_judges_a_floor_as_packaging_does():
     judged = 0
     wrong = []
     for floor, release in itertools.product(_FLOORS, _RELEASES):
-        expected = SpecifierSet(floor).contains(Version(release))
+        expected = SpecifierSet(floor).contains(Version(release)) and Version(
+            release
+        ) >= Version("3.10")
         verdict = _verdict(floor, release)
         if (verdict == "") != expected:
             wrong.append((floor, release, expected, verdict))

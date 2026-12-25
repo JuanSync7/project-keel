@@ -1,0 +1,8 @@
+- Runtime resumes preserve gated approvals unless `execute=True`, save completed
+  step results when routing fails so retries do not replay writes, and evaluate
+  each reached predicate once per step visit on both engines. Final results need
+  not be checkpointable. An unsaveable gated result leaves a finished-step marker
+  that refuses resume until the caller inspects its effects and clears the run;
+  read-only failures keep prior progress. Failed marker saves preserve both save
+  errors in the routing error's cause chain, and save interrupts propagate.
+  A missing finished step refuses resume.

@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-5.
 id: docs-internals-campaigns-cmp-5
 created: 2026-10-12
-updated: 2026-11-24
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -25,7 +25,7 @@ order on 2026-10-12. The cap is five slices, each one commit on a green
 | CMP-5.S1 | A script exits with a bare integer from any line, so nothing holds the rule that every exit has a code from one closed list and a message saying what failed, on which input and what to do next | done |
 | CMP-5.S2 | `scripts/gate_evidence.py` writes under `evidence.dir` without the symlink check `scripts/git_tree.py` holds; `scripts/run_evals.py` reads any git failure as "no git"; a full verify on a dirty tree turns red when the date changes during the run; exit code 3 has one name for two meanings; the `openai-compatible` adapter sends a credential to any host config names; a project's own scripts that call `sys.exit` are rewritten by hand after an update | done, except the rewriter, which is queued (below) |
 | CMP-5.S3 | A long script runs wherever it is called, so on a shared host it takes the CPU other people are using; nothing in the tree submits it to a job farm or limits it | done |
-| CMP-5.S4 | The rules a helper cannot carry (the import boundary, a bare `except`, text matching without a stated reason, a comment that reports a change) are held by review alone | done, except the `re` allowlist and the warn-then-fail tier, which are unstarted (below) |
+| CMP-5.S4 | The rules a helper cannot carry (the import boundary, a bare `except`, text matching without a stated reason, a comment that reports a change) are held by review alone | done; the `re` allowlist gate and the expiring tier enforce the remaining rules (below) |
 | CMP-5.S5 | A module reads config, the environment and its own defaults directly, so no one place applies a default, reports it, or refuses a wrong value | done — `make verify` green (3260 passed); 7 of 7 review findings confirmed and fixed; ADR-K-0022 accepted |
 
 **CMP-5.S1, the exit helper.** A closed enum of exit codes, one helper that is
@@ -191,29 +191,34 @@ under `tests/integration/`, sharing one reader, `tests/source_tree.py`:
   config/project.json `change_comments.phrases`.
 
 The allowlist of modules that may match text with `re` (open item 88) is
-unstarted, and stays so until it has a slice of its own. A measurement found
-45 modules that import `re`, 24 of them under `tests/`, so the list needs a
-written reason for each entry. Its entries for the files copier prunes go
-stale in every generated project, a project's own `re` calls turn red on
-arrival, and the warn-then-fail tier it leans on was unbuilt then (CMP-6.S4
-built it).
+held by `tests/integration/test_pattern_allowlist_gate.py`. The gate follows
+static imports, aliases and project re-exports, counting source references
+rather than imports. `config/project.json` `pattern_allowlist.allowed`
+records each file's reason and exact count; additional references fail and
+reduced counts require lowering the record. The Jinja twin omits files copier
+prunes. Additional uses in generated projects use the expiring tier from
+CMP-6.S4, with finding identities independent of the current or recorded count.
 
 The exit gate also closes open item 10. `scripts/exit_code_table.py`, which
 `test_exit_gate.py` reads through, finds a `passthrough` handed the script's
 own status: the entry function's result, directly or through a plain-assigned
 name, an int literal, a member, a `report`, or a call to a function of the
-module whose every return is one of those, also under a sign (`-1`), combined
+module with any such return, also under a sign (`-1`), combined
 with `or` or arithmetic, or through a builtin the module does not rebind
 (`int(main())`). It finds an entry line
-`finish(passthrough(...))` too. A helper that converts another process's
-status, such as `scripts/run_app.py` `_app_status`, passes by design, and so
-does a function some of whose returns are the script's own literals and
-others a tool's status; the gate cannot tell those apart from the tree.
+`finish(passthrough(...))` too. A helper whose every return reads or converts
+another process's status passes. A helper mixing script-chosen literals
+with tool statuses is refused. `scripts/run_app.py` reports its own fallback
+statuses as members and passes through only the app's integer exit.
 `ExitCode.NOTHING_JUDGED` is 13, and `scripts/long_scripts.py` exits with it
 when no recorded run carries a duration; a proposal stays exit 1.
 `tests/unit/scripts/test_exit_codes.py` holds 13 outside the bands other
 programs use, the launcher's reserved statuses and every farm status
 config/project.json configures.
+
+Correction (2026-12-22): the exit reader follows every local helper return
+and refuses mixed script/tool statuses; the former claim that `_app_status`
+and mixed helpers pass by design did not describe this gate.
 
 The features-row rule taken from CMP-5.S1 is in place.
 `tests/integration/test_reference_drift.py` `derived_features` adds two
@@ -250,9 +255,9 @@ nothing reads is a key with no consumer.
 
 Left by CMP-5.S4:
 
-- The `re` allowlist (open item 88) and the B1 warn-then-fail tier (open
-  item 11) are unstarted; the note above gives what each needs. CMP-6.S4
-  built the tier.
+- The `re` allowlist (open item 88) is enforced by
+  `tests/integration/test_pattern_allowlist_gate.py`; the B1 warn-then-fail
+  tier (open item 11) is enforced by `scripts/expiring_tier.py`.
 - Under a recursive `$(MAKE)` with `-i` on the outer make, the inner guard
   stops the write, but the outer make ignores that error and exits 0.
 - `make lint-fe` and `make typecheck-fe` still print a skip and exit 0 when

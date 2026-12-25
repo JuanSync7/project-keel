@@ -10,7 +10,7 @@ tags: [showcase, demo, frontend, astro, fastapi, wiki, guide]
 summary: How the docs/wiki frontend presents the template as a product and stays in sync with the backend.
 id: docs-guides-showcase-site
 created: 2026-06-19
-updated: 2026-12-11
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -56,6 +56,33 @@ Astro pages ──fetch──▶ FastAPI /api/* ──▶ backend.showcase ─�
    via the typed client in `src/lib/api.ts`; the dev server's proxy
    (`astro.config.mjs`) forwards those to the backend, so the browser talks to
    one origin and no host:port is hardcoded in the bundle. A badge pings `/health`.
+
+`Showcase.markdown` rewrites relative Markdown links to documents in the served
+corpus as `/wiki?id=<encoded-node-id>#fragment`.
+It resolves each destination relative to the source document's directory and
+keeps its fragment.
+Inline links and reference definitions use the same rule.
+Code spans are scoped to one paragraph, list item, heading or table cell.
+Within that scope, the first complete code span, HTML comment, autolink or
+raw HTML tag hides its contents from link parsing.
+An opener without a closer remains plain text.
+Inline link labels and destinations cannot cross a block boundary.
+Reference definitions begin a block, including within a blockquote, and accept
+a destination on the same or following line with an optional title.
+Prose that resembles a definition keeps its authored spelling.
+The destination must pass the live visibility check in the same tree reading.
+Links in code, absolute URLs, mail links and destinations outside the served
+corpus keep their authored spelling.
+The static exporter prefixes that path with its existing `--base-url`, so
+both `/wiki` and `/wiki/` resolve links under a project subdirectory.
+The frontend renders these destinations as supplied.
+The static export and the live API use the same domain renderer.
+The live API emits root-relative wiki URLs; the project config has no live-site
+base-path setting.
+The standalone llms exporter applies its `--base-url` to both the index and
+links within full document bodies.
+Fragments keep their spelling, but the Markdown renderer assigns no heading ids,
+so a retained `#part` does not provide a heading landing point.
 
 So the loop is real: change a doc → `make site-data` (rebuild the corpus) →
 reload the page → the wiki, counts, and search reflect it. No frontend rebuild.
@@ -115,7 +142,8 @@ The same backend serves the **agent-facing** projection at the site root, follow
 the [`llms.txt` convention](https://llmstxt.org):
 
 - **`/llms.txt`** — a curated map: an H1 + summary, then the corpus docs grouped by
-  directory as markdown link lists (the agent reads this first).
+  directory as markdown link lists (the agent reads this first), served as
+  `text/plain; charset=utf-8`.
 - **`/llms-full.txt`** — every served document's body inlined, so an agent can
   ingest the whole served corpus in one fetch.
 
@@ -130,7 +158,7 @@ are the agent projection of the one source.
 
 ```bash
 make site-data    # build wiki/corpus.json (the data the site reads)
-make run-api      # FastAPI on :8000  (run under the project interpreter / venv)
+make run-api      # FastAPI on transports.rest.port (default 8000)
 make run-web      # Astro dev on :4321; proxies /api to the backend
 ```
 
@@ -143,9 +171,13 @@ so the browser only ever talks to the Astro origin (no cross-port/CORS/firewall
 surprises). The knobs, all via the environment:
 
 - `API_PROXY_TARGET` — where the dev server forwards `/api` and `/health`.
-  `make run-web` defaults it to `http://localhost:8000` (the Makefile), and
-  `src/frontend/astro/astro.config.mjs` falls back to `http://127.0.0.1:8000`
-  when the dev server is started without it; both name the `make run-api` port.
+  `make run-web` reads `config/project.json` `transports.rest.port` through
+  `scripts/config_get.py` and uses it for the default proxy URL. A direct
+  `npm run dev` bypasses that export, so `src/frontend/astro/astro.config.mjs`
+  falls back to the loader's shipped default port, 8000, when the variable is
+  unset. Set `API_PROXY_TARGET` for a custom port in that mode.
+  `test_standalone_astro_proxy_fallback_matches_the_rest_default` in
+  `tests/integration/test_gate_scope.py` holds the fallback to the loader default.
 - `ASTRO_ALLOWED_HOSTS` — comma-separated hostnames allowed to reach the dev
   server (or `true` for any); needed to open it by FQDN rather than localhost.
 - `PUBLIC_API_BASE` — set this only to point the browser *directly* at a
@@ -180,6 +212,13 @@ JSON, and the frontend reads those files instead of a live backend.
 - **Trigger** — `.github/workflows/pages.yml` builds the corpus, exports the
   snapshot, runs `npm run build` in static mode, and deploys. It's a thin
   vendor adapter (the doers are the `scripts/jobs/` jobs + Astro).
+
+The workflow grants `contents: read` by default.
+The build job adds `pages: read` for `configure-pages` to read the existing
+site configuration; automatic Pages enablement stays disabled.
+`upload-pages-artifact` uses the artifact service without a repository write grant.
+Only the deploy job receives `pages: write` and `id-token: write`.
+`tests/integration/test_ci_pipeline_gate.py` checks this permission split.
 
 One-time: repo **Settings → Pages → Source = "GitHub Actions"**. Build locally
 with `make site-static BASE_URL=/<repo>` then

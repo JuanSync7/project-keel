@@ -2,13 +2,14 @@
 title: optional_import — an absent optional dependency told apart from the project's own import failure
 kind: script
 layer: n/a
-summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is a declared optional module or a parent package on a dotted component boundary and the import system itself proves that named module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than config/project.json layers.backend.python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. A floor that cannot be read leaves a SyntaxError a failure; the loader logs rejected values, but file-read faults leave only the original SyntaxError for the caller to report. It ends no process and reads one config file. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
+summary: absent_module(exc, declared) returns a sentence naming the module when exc is a ModuleNotFoundError whose `name` is a declared optional module or a parent package on a dotted component boundary and the import system itself proves that named module absent, and None for every other exception, so a caller that gets None reports a failure; environment_gap(exc, declared, root) adds a SyntaxError under an interpreter older than pyproject.toml project.requires-python's floor, which the caller must not take for a pass; enabled_extra(root, transport) names the extra an enabled transport owes, an empty string when it declares no extra, and None when the transport is not enabled; unrun_lines(what, gap, root, transport) is the verdict and the four parts of the line a --check writes when it could not run, never a pass; failure_site(exc, root) names the file and line the exception was raised in. Absence is proven without running project code: no spec for the top-level name, a top-level sys.modules entry that blocks it, or no file or directory for a dotted component in any search location below real packages. A module that exists, one that shadows its package and a package whose __init__ raises the absent name are the project's own failure, and the exception's message never decides. The shared major/minor floor reader returns None when no declared floor is readable; only check_python_version applies a 3.10 minimum. It ends no process and reads pyproject.toml plus transport configuration. Stdlib and config_loader only, 3.6-safe, because the pre-commit schema hook runs it under the host's python3. It is not a reporter (the caller writes the line through exit_codes.report) and not for a dependency whose absence is itself an error (that caller reports it).
 effect: read-only
 """
 
 import importlib.machinery
 import importlib.util
 import os
+import re
 import sys
 import traceback
 
@@ -19,13 +20,12 @@ __all__ = [
     "enabled_extra",
     "environment_gap",
     "failure_site",
+    "required_min",
     "unrun_lines",
 ]
 
-_FLOOR = ("layers", "backend", "python")
 _ENABLED = ("transports", "enabled")
 _EXTRAS = ("transports", "extras")
-_FLOOR_OPERATORS = (">=", "~=", "==")
 
 
 def _interpreter():
@@ -33,28 +33,64 @@ def _interpreter():
     return sys.version_info[0], sys.version_info[1]
 
 
-def _declared_floor(root):
-    """(major, minor) from config/project.json layers.backend.python's first
-    clause, or None when the file, the key or a readable version is absent.
-    The loader logs rejected values; file-read faults leave the caller to
-    report the original SyntaxError."""
+def required_min(root):
+    """Return the declared (major, minor) floor from pyproject.toml, or None.
+
+    Uses the highest >=, >, ~= or == bound, ignoring upper bounds and exclusions.
+    Reads the leading major/minor regardless of a version's suffix.
+    Patch versions and strictness are outside this major/minor guard.
+    Missing or unreadable metadata and absent lower bounds return None.
+    Unreadable integer parts return None, including the interpreter's digit limit.
+    Only the version guard applies its own minimum to this result.
+    Without tomllib or tomli, scans literal assignment lines instead; check_M
+    requires a TOML reader to judge policy.
+    """
     try:
-        values = config_loader.resolve(
-            config_loader.read(root),
-            config_loader.rows(_FLOOR),
-            config_loader.CONFIG_FILE,
-        )
-    except config_loader.ConfigError:  # noqa: DROP001 -- environment_gap denies a host exemption for an unreadable floor; schema exporters report the original SyntaxError as FAILED
+        with open(os.path.join(root, "pyproject.toml")) as fh:
+            text = fh.read()
+    except (OSError, UnicodeError):  # noqa: DROP001 -- unreadable metadata declares no usable floor; callers keep syntax failures as errors
         return None
-    version = values[_FLOOR].split(",")[0].strip()
-    for operator in _FLOOR_OPERATORS:
-        if version.startswith(operator):
-            version = version[len(operator) :].strip()
-            break
-    parts = version.split(".")
-    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
-        return int(parts[0]), int(parts[1])
-    return None
+    reader = None
+    try:
+        import tomllib
+
+        reader = tomllib
+    except ImportError:
+        try:
+            import tomli
+
+            reader = tomli
+        except ImportError:  # noqa: DROP001 -- old hosts retain the documented best-effort literal scanner
+            pass
+    if reader is None:
+        match = re.search(
+            r'(?m)^[ \t]*requires-python\s*=\s*(["\'])([^"\'\n]*)\1', text
+        )
+        requirement = match.group(2) if match else None
+    else:
+        try:
+            data = reader.loads(text)
+        except ValueError:  # noqa: DROP001 -- invalid metadata declares no usable floor; check_M reports invalid TOML
+            return None
+        project = data.get("project")
+        requirement = (
+            project.get("requires-python") if isinstance(project, dict) else None
+        )
+    if not isinstance(requirement, str):
+        return None
+    bounds = []
+    for clause in requirement.split(","):
+        bound = re.match(
+            r"\s*(?:>=|>|~=|==)\s*([0-9]+)(?:\.([0-9]+))?",
+            clause,
+        )
+        if bound:
+            try:
+                version = (int(bound.group(1)), int(bound.group(2) or 0))
+            except ValueError:  # noqa: DROP001 -- an integer beyond the interpreter's conversion limit declares no readable floor
+                return None
+            bounds.append(version)
+    return max(bounds) if bounds else None
 
 
 def _absent(name):
@@ -112,8 +148,8 @@ def environment_gap(exc, declared, root):
     None, and None means the project's own code failed.
 
     An absent declared module or its parent package (absent_module) is one
-    gap. A SyntaxError is the other, and only when the interpreter is older
-    than the floor *root*'s config/project.json declares: the host cannot parse
+    gap. A SyntaxError is the other, and only with a readable floor and an
+    interpreter older than *root*'s pyproject.toml declares: the host cannot parse
     the project, so nothing is known about what the caller checks. A caller
     must not report a pass for either; a check says so and fails or judges nothing.
     """
@@ -121,7 +157,7 @@ def environment_gap(exc, declared, root):
     if absent is not None:
         return absent
     if isinstance(exc, SyntaxError):
-        floor = _declared_floor(root)
+        floor = required_min(root)
         running = _interpreter()
         if floor is not None and running < floor:
             return "Python %d.%d is older than the %d.%d the project declares" % (
@@ -132,9 +168,10 @@ def environment_gap(exc, declared, root):
 
 def enabled_extra(root, transport):
     """The extra config/project.json `transports.extras` names for *transport*
-    when `transports.enabled` lists it, else None (not enabled, or enabled
-    with no extra). Raises config_loader.ConfigError for a manifest it cannot
-    read; the caller returns CONFIG."""
+    when `transports.enabled` lists it: an omitted entry returns "" (enabled
+    with no extra), and a disabled transport returns None.
+    Raises config_loader.ConfigError for an unreadable manifest or an enabled
+    transport with a present malformed extras entry; the caller returns CONFIG."""
     values = config_loader.resolve(
         config_loader.read(root),
         config_loader.rows(_ENABLED, _EXTRAS),
@@ -142,7 +179,9 @@ def enabled_extra(root, transport):
     )
     if transport not in values[_ENABLED]:
         return None
-    return values[_EXTRAS].get(transport)
+    if transport not in values[_EXTRAS]:
+        return ""
+    return values[_EXTRAS][transport]
 
 
 def unrun_lines(what, gap, root, transport):
@@ -150,7 +189,7 @@ def unrun_lines(what, gap, root, transport):
     --check writes when it could not run on this host (*gap* is what
     environment_gap said). The caller hands them to exit_codes.report with the
     member the verdict names: "failed" is FAILED (the manifest enables
-    *transport*, which owes its packages on every host, so the extra is named),
+    *transport*, with its extra named when it declares one),
     "nothing_judged" is NOTHING_JUDGED (it does not, so the gate should not
     have reached the check), "config" is CONFIG (the manifest cannot say).
     Never a pass: a contract that was not compared is not a contract that
@@ -172,6 +211,14 @@ def unrun_lines(what, gap, root, transport):
             % (config_loader.CONFIG_FILE, transport),
             "leave this check out of a gate for a project that does not serve "
             "%s, or enable the transport" % transport,
+        )
+    if extra == "":
+        return (
+            "failed",
+            "%s could not run, so nothing was compared: %s" % (what, gap),
+            "%s transports.enabled lists %s, which declares no extra"
+            % (config_loader.CONFIG_FILE, transport),
+            "repair the enabled transport's dependencies or run it under the project interpreter",
         )
     return (
         "failed",

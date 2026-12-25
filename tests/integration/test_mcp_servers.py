@@ -60,7 +60,10 @@ def _tiny_corpus(tmp_path: Path) -> str:
     )
     p = tmp_path / "wiki" / "corpus.json"
     p.parent.mkdir(exist_ok=True)
-    p.write_text(json.dumps({"schema_version": 1, "nodes": [node]}), encoding="utf-8")
+    p.write_text(
+        json.dumps({"schema_version": 1, "leave_out": [], "nodes": [node]}),
+        encoding="utf-8",
+    )
     return str(p)
 
 
@@ -659,6 +662,23 @@ def test_a_refused_serve_limit_is_config_before_the_server_serves(
 
 
 @pytest.mark.parametrize("server", [action_server, qa_server])
+def test_a_refused_tool_schema_is_reported_before_the_server_serves(
+    server, tmp_path, monkeypatch, capsys, nothing_served
+):
+    schema_name = "_REBUILD_SCHEMA" if server is action_server else "_ANSWER_SCHEMA"
+    monkeypatch.setattr(server, schema_name, {"type": "object", "pattern": "unused"})
+    root = _serve_block(tmp_path, {"memory_cap_mb": 256})
+
+    assert server.main(root=root) is ExitCode.CONFIG
+
+    assert nothing_served == []
+    diagnostic = capsys.readouterr().err
+    assert "tool schema" in diagnostic and "cannot judge" in diagnostic
+    assert "pattern" in diagnostic and "mcp/protocol.py" in diagnostic
+    assert "Traceback" not in diagnostic
+
+
+@pytest.mark.parametrize("server", [action_server, qa_server])
 def test_a_server_within_its_limits_serves_then_succeeds(
     server, tmp_path, nothing_served
 ):
@@ -792,10 +812,27 @@ def test_each_question_is_held_to_the_tool_limits_its_root_configures(
     assert _Counted.prompts == []
 
 
-@pytest.mark.parametrize("contents", ["{}", '{"nodes": []}'])
-def test_qa_empty_corpus_refuses_without_a_model_call(tmp_path, monkeypatch, contents):
+def test_qa_corpus_with_no_node_list_refuses_without_a_model_call(
+    tmp_path, monkeypatch
+):
     corpus = Path(_tiny_corpus(tmp_path))
-    corpus.write_text(contents, "utf-8")
+    corpus.write_text("{}", "utf-8")
+    monkeypatch.setitem(registry._REGISTRY, "fake", _Counted)
+    monkeypatch.setattr(_Counted, "prompts", [])
+    server = build_qa_server(
+        model="fake", corpus=str(corpus), max_model_calls=1, max_session_model_calls=1
+    )
+    result = server.call_tool("wiki_answer", {"question": "what is keel"})
+    assert result["isError"] is True
+    text = result["content"][0]["text"]
+    assert "nodes" in text and "is not a list" in text
+    assert str(tmp_path) not in text
+    assert _Counted.prompts == []
+
+
+def test_qa_empty_corpus_refuses_without_a_model_call(tmp_path, monkeypatch):
+    corpus = Path(_tiny_corpus(tmp_path))
+    corpus.write_text('{"nodes": []}', "utf-8")
     monkeypatch.setitem(registry._REGISTRY, "fake", _Counted)
     monkeypatch.setattr(_Counted, "prompts", [])
     server = build_qa_server(
@@ -809,3 +846,50 @@ def test_qa_empty_corpus_refuses_without_a_model_call(tmp_path, monkeypatch, con
     assert str(tmp_path) not in text
     assert "make site-data" in text
     assert _Counted.prompts == []
+
+
+@pytest.mark.parametrize("execute", ["false", "true", 1, 0, None, [], {}])
+def test_a_non_boolean_execute_never_writes(tmp_path, execute):
+    root = _repo_with_readme(tmp_path)
+    out = root / "INDEX.md"
+    server = build_action_server(root=str(root))
+
+    result = server.call_tool("rebuild_index", {"out": str(out), "execute": execute})
+
+    assert result["isError"] is True
+    assert "arguments.execute" in result["content"][0]["text"]
+    assert not out.exists()
+
+
+def test_an_undeclared_action_argument_is_refused(tmp_path):
+    root = _repo_with_readme(tmp_path)
+    server = build_action_server(root=str(root))
+
+    result = server.call_tool("rebuild_index", {"bogus": 1})
+
+    assert result["isError"] is True
+    assert "undeclared" in result["content"][0]["text"]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{}, {"question": 5}, {"question": ["a"]}, {"question": "q", "extra": 1}],
+    ids=["missing", "int", "list", "undeclared"],
+)
+def test_the_qa_tool_refuses_bad_arguments_before_any_model_call(
+    tmp_path, monkeypatch, arguments
+):
+    calls = []
+    monkeypatch.setattr(qa_server, "answer", lambda *a, **k: calls.append(a))
+    server = build_qa_server(
+        model="fake",
+        corpus=_tiny_corpus(tmp_path),
+        max_model_calls=1,
+        max_session_model_calls=1,
+    )
+
+    result = server.call_tool("wiki_answer", arguments)
+
+    assert result["isError"] is True
+    assert "KeyError" not in result["content"][0]["text"]
+    assert calls == []

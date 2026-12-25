@@ -7,6 +7,7 @@ summary: Thin gRPC transport over the backend domain. `serve` listens without TL
 
 from __future__ import annotations
 
+import runpy
 import sys
 from concurrent import futures
 from pathlib import Path
@@ -14,18 +15,15 @@ from pathlib import Path
 import grpc
 
 _REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_REPO / "src"))
-# The repository root, so the config loader imports as `scripts.config_loader`.
-sys.path.insert(1, str(_REPO))
-# scripts/ itself, so the exit helper imports by its one bare name.
-sys.path.insert(2, str(_REPO / "scripts"))
-# Generated from proto/thing.proto via `make gen`.
-import thing_pb2  # noqa: E402
-import thing_pb2_grpc  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from scripts import config_loader, resource_limits  # noqa: E402
+_imports = runpy.run_path(str(Path(_REPO) / "scripts" / "import_paths.py"))
+project_imports = _imports["project_imports"]
+with project_imports(str(_REPO)):
+    import thing_pb2
+    import thing_pb2_grpc
+    from exit_codes import ExitCode, finish, report
+    from scripts import config_loader, resource_limits
 
-from backend import do_thing  # noqa: E402
+    from backend import do_thing
 
 _HOST = ("transports", "grpc", "host")
 _PORT = ("transports", "grpc", "port")

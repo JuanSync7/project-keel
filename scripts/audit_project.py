@@ -3,7 +3,8 @@
 title: audit_project — another keel project judged by this template's current gates
 kind: script
 layer: n/a
-summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is then checked twice, every conflict hunk the project's way and every hunk the template's way (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding both resolutions have is owed, one only one has depends on how the conflict is resolved and is not judged, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations). The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST, both of which the update's last migration clears. A git command that fails in the template checkout or where DEST is in a repository (a corrupt index, a directory git refuses as unsafe, a config git cannot read, an object store it cannot read, a bare repository with no work tree) is a refusal, exit 2, that names the directory and the repair; the "not checked" section holds only what is legitimately absent, git not installed or DEST in no repository, never a failure. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is (or no file was seen), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
+summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is checked for every combination of independent per-hunk project/template choices (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding every combination has is owed, one only some have depends on how the hunks are resolved and is not judged, with present/absent hunk-choice examples, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations). The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; the base's `_exclude` matcher is built once from the validated answers and matches each destination path independently before consulting blobs or twins, and `keep_edited_retired.is_edited` discounts only a governed frontmatter `updated:` value when judging edits; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST; only documents the writer accepts are promised a restamp, and refused documents name its repair. A git command that fails in the template checkout or where DEST is in a repository (a corrupt index, a directory git refuses as unsafe, a config git cannot read, an object store it cannot read, a bare repository with no work tree) is a refusal, exit 2, that names the directory and the repair; the "not checked" section holds only what is legitimately absent, git not installed or DEST in no repository, never a failure. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is, 13 when no file was seen or conflict-resolution trees exceed `audit.max_judged_trees` (NOTHING_JUDGED), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
+A prediction failure emits a partial report with the failed step and earlier evidence, including known conflicts and unjudged pre-update findings; it exits 2, makes no post-update verdict, and is never an accepted report. Independent per-hunk combinations are deduplicated and bounded by config/project.json audit.max_judged_trees (default 16, positive integer); above the cap no post-update tree is judged and the partial report exits 13, naming the hunks, cap, key and manual-resolution remedy. Judging retains only a running intersection and report evidence.
 Copied destinations and conflict rewrites are confined to the copy root before writes. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
@@ -23,7 +24,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections import namedtuple
+from collections import Counter, namedtuple
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from itertools import product
+from types import ModuleType
+from typing import Any
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 for _dir in (_SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
@@ -111,7 +117,7 @@ NOT_CHECKED = (
     ),
     (
         "files DEST's git ignores",
-        "not copied into the scratch copy the update runs on, so neither run "
+        "not copied into the scratch copy the update runs on, so no audit run "
         "judges them (a DEST outside git is copied as check_structure walks it)",
     ),
     (
@@ -129,8 +135,25 @@ NOT_CHECKED = (
 
 class AuditError(Exception):
     """A template input the audit cannot use (copier.yml, a twin, an answer it
-    needs), or an update copier refused. Exit 2: a report built on a guessed
-    config or a half-made tree would mislead."""
+    needs), or a failed prediction. Exit 2, or 13 for a tree-cap refusal:
+    a completed verdict built on a
+    guessed config or a half-made tree would mislead. A prediction's failure
+    carries its last step and established pre-update findings as evidence."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        step: str | None = None,
+        before: Sequence[tuple[str, str, str]] = (),
+        conflicts: Sequence[str] = (),
+        code: exit_codes.ExitCode = exit_codes.ExitCode.USAGE,
+    ) -> None:
+        super().__init__(message)
+        self.step = step
+        self.before = before
+        self.conflicts = conflicts
+        self.code = code
 
 
 # What rendering or casting DEST's answers raises when an answer has a type
@@ -271,7 +294,7 @@ def git_reader(sha):
 # --- rendering the template's configs in memory -----------------------------
 
 
-def _extras():
+def _extras() -> tuple[ModuleType, ModuleType]:
     """(yaml, jinja2), imported only when needed: the template extra, which
     also provides the copier the prediction runs as a child (checked here, so
     a missing one is exit 2 naming the extra, not a failed update)."""
@@ -303,16 +326,17 @@ def _cast(yaml, value, qtype):
     return value
 
 
-def render_configs(reader, answers, *, paths=None):
-    """({config relpath: parsed data or None}, notes) for every path in
-    check_structure.JSON_CONFIGS (or explicit *paths*), rendered in memory
-    from the template *reader* reads, with *answers* (DEST's) as the context.
+def _render_inputs(
+    reader: Callable[[str], str | None], answers: dict[str, Any]
+) -> tuple[
+    dict[str, Any],
+    dict[str, Any],
+    Callable[[str, dict[str, Any], str], str],
+    list[str],
+]:
+    """The base spec, answer context, renderer and notes for in-memory renders.
 
-    A `<path><suffix>` twin is rendered with jinja2 under StrictUndefined; a
-    plain file is copied verbatim, as copier copies it. TOML paths yield the
-    structure parser's component-tuple assignments; JSON paths yield data.
-    Every copier.yml
-    question absent from the answers is given its default, rendered in
+    Every copier.yml question absent from the answers gets its default, rendered in
     copier.yml order, so a derived (`when: false`) value such as project_slug
     is computed, never re-typed. *notes* names each question the answers lack
     (copier update would ask it) and each answer the template no longer asks."""
@@ -330,7 +354,6 @@ def render_configs(reader, answers, *, paths=None):
         ) from exc
     if not isinstance(spec, dict):
         raise AuditError("copier.yml is not a mapping")
-    suffix = spec.get("_templates_suffix", ".jinja")
     env = jinja2.Environment(
         keep_trailing_newline=True, undefined=jinja2.StrictUndefined
     )
@@ -391,6 +414,18 @@ def render_configs(reader, answers, *, paths=None):
         for name in sorted(answers)
         if not name.startswith("_") and name not in context
     )
+    return spec, context, render, sorted(notes)
+
+
+def render_configs(reader, answers, *, paths=None):
+    """({config relpath: parsed data or None}, notes) for every path in
+    check_structure.JSON_CONFIGS (or explicit *paths*), rendered in memory
+    from the template *reader* reads, with *answers* (DEST's) as the context.
+    A `<path><suffix>` twin uses StrictUndefined; a plain file is copied
+    verbatim. TOML paths yield component-tuple assignments; JSON paths yield data.
+    """
+    spec, context, render, notes = _render_inputs(reader, answers)
+    suffix = spec.get("_templates_suffix", ".jinja")
 
     configs = {}
     for relpath in check_structure.JSON_CONFIGS if paths is None else paths:
@@ -469,9 +504,14 @@ def classify(base, ours, predicted, _prefix=""):
             sub = None if base is None else (b if isinstance(b, dict) else {})
             changes.extend(classify(sub, o, p, key + "."))
             continue
-        if p == o:
+        # Python equates bools with ints and ints with floats, including inside
+        # lists. JSON spelling preserves those distinctions at every depth.
+        ours_json = json.dumps(o, sort_keys=True)
+        predicted_json = json.dumps(p, sort_keys=True)
+        base_json = json.dumps(b, sort_keys=True) if b is not _ABSENT else _ABSENT
+        if predicted_json == ours_json:
             continue
-        if base is not None and o != b and p != b:
+        if base is not None and ours_json != base_json and predicted_json != base_json:
             changes.append(_change(key, "merges", b, o, p))
         else:
             changes.append(_change(key, "updates", b, o, p))
@@ -585,6 +625,46 @@ class _Refusal(Exception):
 # --- origin -----------------------------------------------------------------
 
 
+def _origin_exclusions(
+    base_sha: str, tree: dict[str, str], answers: dict[str, Any]
+) -> Callable[[str], bool]:
+    """Build the base's exclusion matcher once from DEST's validated answers."""
+    if not any(tree.get(rel) == "blob" for rel in ("copier.yml", "copier.yaml")):
+        return lambda path: False
+    import unicodedata
+
+    import pathspec
+
+    def reader(rel: str) -> str | None:
+        if tree.get(rel) != "blob":
+            return None
+        try:
+            data: bytes = _blob(base_sha, rel)
+            return data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise AuditError("%s is not UTF-8; repair its text encoding" % rel) from exc
+
+    spec, context, render, _notes = _render_inputs(reader, answers)
+    patterns = spec.get("_exclude", [])
+    if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+        raise AuditError("copier.yml: _exclude must be a list of strings; repair it")
+    # Copier renders each exclusion and splits multiline results before applying
+    # its gitignore matcher; fnmatch would lose negation and directory semantics.
+    lines = [
+        unicodedata.normalize("NFD", line)
+        for pattern in patterns
+        for line in re.split(
+            r"\r\n|\r|\n", render(pattern, context, "copier.yml _exclude")
+        )
+    ]
+    dialect = (
+        "gitignore" if int(pathspec.__version__.split(".")[0]) >= 1 else "gitwildmatch"
+    )
+    # Copier recurses through excluded directories and matches each destination
+    # path on its own, so a later negation can still ship an included child.
+    return pathspec.PathSpec.from_lines(dialect, lines).match_file
+
+
 def _token(message):
     """The leading path-like token of a check message, trailing `/` dropped."""
     head = message.split(None, 1)[0] if message.strip() else ""
@@ -592,23 +672,36 @@ def _token(message):
     return head.rstrip("/")
 
 
-def origin_of(dest, message, base_sha, tree, predicted=None):
+def origin_of(dest, message, base_sha, tree, predicted=None, *, excluded=None):
     """The evidence kind for a finding: what git at `_commit` says about the
     path the message names, and, for a path neither DEST nor the base has,
     whether the tree the update leaves under *predicted* has it
     (`template-new`). `unknown` without a base or a path, or when the path's
-    bytes cannot be read."""
+    bytes cannot be read. The base's rendered `_exclude` takes precedence over
+    its blobs. A frontmatter-only `updated:` difference is not a project edit."""
     if base_sha is None:
         return "unknown"
     token = _token(message)
     if not token or token.startswith(("/", "..")):
         return "unknown"
     full = os.path.join(dest, token)
+    is_excluded = excluded(token) if excluded is not None else False
+    # Copier matches directory paths without a trailing slash and creates
+    # excluded parents when an included descendant needs them.
+    if (
+        is_excluded
+        and tree.get(token) == "tree"
+        and any(
+            path.startswith(token + "/") and not excluded(path.removesuffix(".jinja"))
+            for path in tree
+        )
+    ):
+        return "unknown"
     # copier renders a `.jinja` twin and never copies its plain sibling, so the
     # twin decides even when the template carries both (config/project.json).
-    if tree.get(token + ".jinja") == "blob":
+    if not is_excluded and tree.get(token + ".jinja") == "blob":
         return "template-rendered"
-    kind = tree.get(token)
+    kind = None if is_excluded else tree.get(token)
     if kind == "blob":
         if not os.path.isfile(full) or os.path.islink(full):
             return "template-edited"
@@ -619,8 +712,8 @@ def origin_of(dest, message, base_sha, tree, predicted=None):
             # check_structure has already reported the file as unreadable; with
             # its bytes unknown, so is whether the project edited it.
             return "unknown"
-        same = ours == _blob(base_sha, token)
-        return "template-unedited" if same else "template-edited"
+        edited = keep_edited_retired.is_edited(ours, _blob(base_sha, token))
+        return "template-edited" if edited else "template-unedited"
     if kind is not None:
         return "unknown"  # a directory the template ships: no single owner
     if os.path.lexists(full):
@@ -697,16 +790,60 @@ def update_refusal(dest):
 
 # --- the predicted tree: a real update of a scratch copy ---------------------
 
-# Everything the prediction learned; *root* is valid only inside the scratch
-# directory's lifetime. *before* is check_structure's findings on the copy
-# before the update; *afters* one list of findings per resolution of the tree
-# the update leaves (one when nothing conflicts, else one per RESOLUTIONS
-# side); *conflicts* the paths copier left unmerged; *configs* {JSON config
-# relpath: parsed, None or _UNUSABLE}; *refused* None, or the `after`
-# migration that refused over conflicts the update leaves ({"job", "files",
-# "rerun", "not_run"}: not_run is the jobs copier never reached, the refused
-# one first, or None when the template's migration list cannot say).
-Prediction = namedtuple("Prediction", "root before afters conflicts configs refused")
+# The scratch root is valid only during the prediction's lifetime. Judgement
+# retains the intersection and report examples, never every run's findings.
+Prediction = namedtuple("Prediction", "root before judged conflicts configs refused")
+
+
+@dataclass
+class _ResolutionFinding:
+    """One reported occurrence and the choices proving its conditionality."""
+
+    item: tuple[str, str, str]
+    present: dict[str, tuple[str, ...]]
+    absent: dict[str, tuple[str, ...]] | None = None
+
+
+class _Judged:
+    """A running intersection, union occurrences and migration evidence."""
+
+    def __init__(self, stderr=""):
+        self.common: Counter[tuple[str, str, str]] = Counter()
+        self.union: Counter[tuple[str, str, str]] = Counter()
+        self.findings: list[_ResolutionFinding] = []
+        self.first: dict[str, tuple[str, ...]] = {}
+        self.runs = 0
+        self.stderr = stderr
+        self.matched_errors: set[tuple[tuple[str, str, str], str]] = set()
+
+    def add(self, found, choices):
+        """Keep union occurrences, their witnesses and the running intersection."""
+        counts = Counter(_finding_key(item) for item in found)
+        occurrences: Counter[tuple[str, str, str]] = Counter()
+        for record in self.findings:
+            key = _finding_key(record.item)
+            occurrences[key] += 1
+            if occurrences[key] > counts[key] and record.absent is None:
+                record.absent = choices
+        occurrences.clear()
+        for item in found:
+            key = _finding_key(item)
+            occurrences[key] += 1
+            if item[1] == "error" and item[2] in self.stderr:
+                self.matched_errors.add((key, item[2]))
+            if occurrences[key] > self.union[key]:
+                # A new union occurrence was absent from every earlier run.
+                self.findings.append(
+                    _ResolutionFinding(item, choices, self.first if self.runs else None)
+                )
+        if self.runs:
+            self.common &= counts
+        else:
+            self.common = counts.copy()
+            self.first = choices
+        self.union |= counts
+        self.runs += 1
+
 
 # copier's own conflict markers: `git merge-file -L "before updating" -L "last
 # update" -L "after updating"` in copier's update (copier/_main.py), the lines
@@ -716,12 +853,11 @@ _MARK_PROJECT = b"<<<<<<< before updating"
 _MARK_BASE = b"||||||| last update"
 _MARK_SPLIT = b"======="
 _MARK_TEMPLATE = b">>>>>>> after updating"
-# The two ways the tree the update leaves is judged when a file conflicts:
-# every conflict hunk as the project had it, and as the template brings it.
+# The sides available to each hunk; choices are independent across the tree.
 RESOLUTIONS = ("project", "template")
 
 
-def _mask(text, scratch):
+def _mask(text: str, scratch: str) -> str:
     return text.replace(scratch, SCRATCH_MASK)
 
 
@@ -811,21 +947,20 @@ def failed_migration(stderr, jobs):
     return named.pop() if len(named) == 1 else None
 
 
-def owed_refusal(stderr, afters, jobs):
+def owed_refusal(stderr, judged, jobs):
     """{"job", "owed", "rerun"} when copier names one migration as the failed
     task (failed_migration) and *stderr* holds verbatim the message of an
-    error every resolution in *afters* has: an `after` migration that runs the
+    error in the running intersection *judged* holds: an `after` migration that runs the
     project's own code stopped on a fault the audit reports as owed, and the
     real update of DEST will stop there too. "owed" is each such (letter,
     message), sorted. None otherwise: the failure is not predicted."""
     job = failed_migration(stderr, jobs)
     if job is None:
         return None
-    common = set(afters[0]).intersection(*afters[1:])
     owed = sorted(
-        (letter, message)
-        for letter, tier, message in common
-        if tier == "error" and message in stderr
+        (key[0], message)
+        for key, message in judged.matched_errors
+        if judged.common[key]
     )
     if not owed:
         return None
@@ -941,13 +1076,16 @@ def _copy_entry(dest, rel, copy_root, not_checked):
         else:
             reason = (
                 "a symlink outside DEST to a directory or to nothing: not copied, "
-                "so neither run judges it"
+                "so no audit run judges it"
             )
         not_checked.append({"item": rel, "reason": reason})
         return
     if os.path.isdir(src):
         not_checked.append(
-            {"item": rel, "reason": "a submodule: not copied, so neither run judges it"}
+            {
+                "item": rel,
+                "reason": "a submodule: not copied, so no audit run judges it",
+            }
         )
         return
     if not os.path.isfile(src):
@@ -958,7 +1096,7 @@ def _copy_entry(dest, rel, copy_root, not_checked):
         not_checked.append(
             {
                 "item": rel,
-                "reason": "unreadable (%s): not copied, so neither run judges it"
+                "reason": "unreadable (%s): not copied, so no audit run judges it"
                 % exc.strerror,
             }
         )
@@ -975,12 +1113,15 @@ def _leaks(found, scratch):
 
 def resolve_conflict(data, side):
     """*data*, the bytes of a file copier left conflicted, with every conflict
-    hunk resolved one way: *side* "project" keeps the lines before updating,
-    "template" the lines after updating; lines outside a hunk (copier's clean
+    hunk resolved by *side*: a string chooses every hunk, or a sequence chooses
+    each hunk independently. "project" keeps lines before updating, "template"
+    lines after updating; lines outside a hunk (copier's clean
     merge) are kept either way. Raises ValueError when the markers do not nest
     as copier writes them."""
-    if side not in RESOLUTIONS:
+    if isinstance(side, str) and side not in RESOLUTIONS:
         raise ValueError("unknown side %r" % side)
+    choices = None if isinstance(side, str) else iter(side)
+    chosen = side
     out = []
     section = None  # None outside a hunk, else "project", "base" or "template"
     for line in data.splitlines(keepends=True):
@@ -988,6 +1129,10 @@ def resolve_conflict(data, side):
         if section is None:
             if mark == _MARK_PROJECT:
                 section = "project"
+                if choices is not None:
+                    chosen = next(choices, None)
+                    if chosen not in RESOLUTIONS:
+                        raise ValueError("missing or unknown hunk side %r" % chosen)
             elif mark in (_MARK_BASE, _MARK_TEMPLATE):
                 raise ValueError("%r outside a conflict hunk" % mark.decode())
             else:
@@ -1001,131 +1146,225 @@ def resolve_conflict(data, side):
             section = None
         elif mark == _MARK_PROJECT:
             raise ValueError("a conflict hunk opens inside another")
-        elif section == side:
+        elif section == chosen:
             out.append(line)
     if section is not None:
         raise ValueError("a conflict hunk is never closed")
+    if choices is not None and next(choices, None) is not None:
+        raise ValueError("more sides than conflict hunks")
     return b"".join(out)
 
 
-def _judge_resolutions(root, conflicts):
-    """check_structure's findings on *root* once per RESOLUTIONS side, each
-    conflicted file rewritten with its hunks that side's way, so no check
-    parses a marker and every file is the one tree the update leaves. A
-    conflicted path the update removed is absent on both sides."""
-    paths = {rel: _copy_path(root, rel) for rel in conflicts}
+def _conflict_variants(data, hunks, cap):
+    """Distinct file bodies and witness choices, stopping beyond *cap*."""
+    variants = {resolve_conflict(data, "project"): ()}
+    for number in range(hunks):
+        expanded = {}
+        for choices in variants.values():
+            for side in RESOLUTIONS:
+                prefix = choices + (side,)
+                body = resolve_conflict(
+                    data, prefix + ("project",) * (hunks - number - 1)
+                )
+                expanded.setdefault(body, prefix)
+                # Keeping the remaining hunks all-project injects these distinct
+                # prefixes into the final set, so exceeding the cap is proven.
+                if len(expanded) > cap:
+                    return expanded
+        variants = expanded
+    return variants
+
+
+def _judge_resolutions(root, conflicts, *, stderr="", scratch=None):
+    """Judge each distinct per-hunk tree once, or refuse before any run.
+
+    Only the running intersection and evidence needed by the report survive.
+    A conflicted path the update removed stays absent in every combination.
+    """
+    key = ("audit", "max_judged_trees")
+    cap = config_loader.resolve(
+        config_loader.read(TEMPLATE), config_loader.rows(key), MANIFEST, environ={}
+    )[key]
+    paths = {rel: _copy_path(root, rel) for rel in sorted(conflicts)}
     held = {}
     for rel, path in paths.items():
         if os.path.isfile(path) and not os.path.islink(os.path.join(root, rel)):
             with open(path, "rb") as fh:
                 held[rel] = fh.read()
-    afters = []
-    for side in RESOLUTIONS:
-        for rel in sorted(held):
-            try:
-                body = resolve_conflict(held[rel], side)
-            except ValueError as exc:
-                raise AuditError(
-                    "%s: copier's conflict markers do not read as copier writes "
-                    "them: %s" % (rel, exc)
-                ) from None
+    hunks = {
+        rel: sum(line.rstrip() == _MARK_PROJECT for line in data.splitlines())
+        for rel, data in held.items()
+    }
+    variants = {}
+    trees = 1
+    for rel, data in held.items():
+        try:
+            variants[rel] = _conflict_variants(data, hunks[rel], cap // trees)
+        except ValueError as exc:
+            raise AuditError(
+                "%s: copier's conflict markers do not read as copier writes "
+                "them: %s" % (rel, exc)
+            ) from None
+        trees *= len(variants[rel])
+        if trees > cap:
+            raise AuditError(
+                "resolution trees for %d hunks exceed cap %d (%s); "
+                "no resolution trees were judged; "
+                "run the real copier update in DEST first, resolve the conflicts by hand, "
+                "then check the resolved project "
+                "(`python scripts/check_structure.py --root DEST`)"
+                % (sum(hunks.values()), cap, ".".join(key)),
+                code=exit_codes.ExitCode.NOTHING_JUDGED,
+            )
+    judged = _Judged(stderr)
+    # Cross-file checks can depend on several hunks at once. Uniform sides,
+    # or flipping only one hunk, cannot prove a finding holds in every tree.
+    for bodies in product(*(variants[rel].items() for rel in held)):
+        choices = {}
+        for rel, (body, sides) in zip(held, bodies, strict=True):
+            choices[rel] = sides
             with open(paths[rel], "wb") as fh:
                 fh.write(body)
-        afters.append(check_structure.run_checks(root, project_checks=False))
-    return afters
+        found = check_structure.run_checks(root, project_checks=False)
+        if scratch is not None:
+            _leaks(found, scratch)
+        judged.add(found, choices)
+    return judged
 
 
 def predict(dest, yaml, scratch, today, not_checked):
     """The Prediction for DEST, built under *scratch* (a realpath the caller
     owns and removes): the snapshot, the copy committed in its own repository,
     the checks before, `copier update` as a child, the checks after (once per
-    RESOLUTIONS side when a file conflicts). Appends what it could not copy to
-    *not_checked*. Raises AuditError when a child fails."""
-    root = _copy_path(scratch, "project")
-    rels = _dest_paths(dest)
-    for rel in rels:
-        _copy_path(root, rel)
+    distinct combination of hunk choices within audit.max_judged_trees). Appends
+    what it could not copy to *not_checked*. Raises AuditError when a child fails."""
+    before = []
+    conflicts = []
+    step = "building the scratch copy"
     try:
-        extra = template_snapshot.scratch_env(scratch, today)
-        snap, left_out = template_snapshot.snapshot_working_tree(
-            TEMPLATE, scratch, extra, label="audit"
-        )
-    except template_snapshot.SnapshotError as exc:
-        raise AuditError(_mask(str(exc), scratch)) from exc
-    not_checked.extend(left_out)
-    os.mkdir(root)
-    for rel in rels:
-        _copy_entry(dest, rel, root, not_checked)
-    answers_path = _copy_path(root, ANSWERS)
-    try:
-        with open(answers_path, encoding="utf-8") as fh:
-            answers = yaml.safe_load(fh)
-    except (OSError, ValueError, RecursionError, OverflowError, yaml.YAMLError) as exc:
-        raise AuditError(
-            "%s cannot be decoded in the copy; repair its YAML and nesting" % ANSWERS
-        ) from exc
-    if not isinstance(answers, dict):
-        raise AuditError("%s is not a mapping in the copy; repair its YAML" % ANSWERS)
-    answers["_src_path"] = snap
-    os.remove(answers_path)
-    with open(answers_path, "w", encoding="utf-8") as fh:
-        yaml.safe_dump(answers, fh, sort_keys=True, default_flow_style=False)
-    for argv in (
-        ["git", "init", "-q"],
-        ["git", "add", "-A"],
-        ["git", "commit", "-q", "--allow-empty", "-m", "audit: DEST as it stands"],
-    ):
-        _child(argv, root, extra, scratch, "git %s in the copy" % argv[1])
+        root = _copy_path(scratch, "project")
+        rels = _dest_paths(dest)
+        for rel in rels:
+            _copy_path(root, rel)
+        try:
+            extra = template_snapshot.scratch_env(scratch, today)
+            snap, left_out = template_snapshot.snapshot_working_tree(
+                TEMPLATE, scratch, extra, label="audit"
+            )
+        except template_snapshot.SnapshotError as exc:
+            raise AuditError(_mask(str(exc), scratch)) from exc
+        not_checked.extend(left_out)
+        os.mkdir(root)
+        for rel in rels:
+            _copy_entry(dest, rel, root, not_checked)
+        answers_path = _copy_path(root, ANSWERS)
+        try:
+            with open(answers_path, encoding="utf-8") as fh:
+                answers = yaml.safe_load(fh)
+        except (
+            OSError,
+            ValueError,
+            RecursionError,
+            OverflowError,
+            yaml.YAMLError,
+        ) as exc:
+            raise AuditError(
+                "%s cannot be decoded in the copy; repair its YAML and nesting"
+                % ANSWERS
+            ) from exc
+        if not isinstance(answers, dict):
+            raise AuditError(
+                "%s is not a mapping in the copy; repair its YAML" % ANSWERS
+            )
+        answers["_src_path"] = snap
+        os.remove(answers_path)
+        with open(answers_path, "w", encoding="utf-8") as fh:
+            yaml.safe_dump(answers, fh, sort_keys=True, default_flow_style=False)
+        for argv in (
+            ["git", "init", "-q"],
+            ["git", "add", "-A"],
+            ["git", "commit", "-q", "--allow-empty", "-m", "audit: DEST as it stands"],
+        ):
+            _child(argv, root, extra, scratch, "git %s in the copy" % argv[1])
 
-    before = check_structure.run_checks(root, project_checks=False)
-    update = _run_child(
-        [sys.executable, "-m", "copier", "update", "--trust", "--defaults"]
-        + ["--skip-answered", "--quiet", "--vcs-ref", "HEAD", "--conflict", "inline"]
-        + [root],
-        scratch,
-        extra,
-    )
-    # Read even after a failed update: an `after` migration that refused over
-    # the conflicts the update left is the prediction, not a broken audit.
-    out = _child(
-        ["git", "ls-files", "-u", "-z"], root, extra, scratch, "git ls-files -u"
-    )
-    conflicts = sorted(
-        {entry.split("\t", 1)[1] for entry in out.split("\0") if "\t" in entry}
-    )
-    failed = update.returncode != 0
-    refused = migration_refusal(update.stderr, conflicts) if failed else None
-    # Never a conflicted file put back to DEST's bytes beside the update's
-    # other files: a check that reads it and reports against another file
-    # (W reads the Makefile, reports the manifest) would judge a mix again.
-    try:
-        if conflicts:
-            afters = _judge_resolutions(root, conflicts)
-        else:
-            afters = [check_structure.run_checks(root, project_checks=False)]
-    except Exception as exc:
-        if failed and refused is None:
-            # The update's own failure is the cause; a tree it left half
-            # written failing to judge is a symptom, and an escaped traceback
-            # would exit 1, which reads as an owed error.
-            raise _failure("copier update of %s" % root, update, scratch) from exc
-        raise
-    if failed:
-        jobs = migration_jobs(snap, yaml)
-        if refused is not None:
-            refused["rerun"] = _operator_rerun(_mask(refused["rerun"], scratch))
-        else:
-            refused = owed_refusal(update.stderr, afters, jobs)
-        if refused is None:
-            raise _failure("copier update of %s" % root, update, scratch)
-        refused["not_run"] = jobs_not_run(jobs, refused["job"])
-    for found in [before] + afters:
-        _leaks(found, scratch)
-    configs = {
-        rel.replace(os.sep, "/"): _read_dest_json(root, rel)
-        for rel in check_structure.JSON_CONFIGS
-    }
-    return Prediction(root, before, afters, conflicts, configs, refused)
+        step = "judging the pre-update tree"
+        before = check_structure.run_checks(root, project_checks=False)
+        step = "copier update"
+        update = _run_child(
+            [sys.executable, "-m", "copier", "update", "--trust", "--defaults"]
+            + [
+                "--skip-answered",
+                "--quiet",
+                "--vcs-ref",
+                "HEAD",
+                "--conflict",
+                "inline",
+            ]
+            + [root],
+            scratch,
+            extra,
+        )
+        # Read even after a failed update: an `after` migration that refused over
+        # the conflicts the update left is the prediction, not a broken audit.
+        step = "listing update conflicts"
+        out = _child(
+            ["git", "ls-files", "-u", "-z"], root, extra, scratch, "git ls-files -u"
+        )
+        conflicts = sorted(
+            {entry.split("\t", 1)[1] for entry in out.split("\0") if "\t" in entry}
+        )
+        failed = update.returncode != 0
+        refused = migration_refusal(update.stderr, conflicts) if failed else None
+        # Never a conflicted file put back to DEST's bytes beside the update's
+        # other files: a check that reads it and reports against another file
+        # (W reads the Makefile, reports the manifest) would judge a mix again.
+        step = "judging the updated tree"
+        try:
+            judged = _judge_resolutions(
+                root, conflicts, stderr=update.stderr, scratch=scratch
+            )
+        except (AuditError, config_loader.ConfigError):
+            # A refusal has its own verdict and remedy, even if copier failed.
+            raise
+        except Exception as exc:
+            if failed and refused is None:
+                # A half-written tree failing to judge is a symptom of the
+                # failed update; report the step that caused it.
+                step = "copier update"
+                raise _failure("copier update of %s" % root, update, scratch) from exc
+            raise AuditError(
+                _mask("updated tree could not be judged: %s" % exc, scratch)
+            ) from exc
+        if failed:
+            step = "copier update"
+            jobs = migration_jobs(snap, yaml)
+            if refused is not None:
+                refused["rerun"] = _operator_rerun(_mask(refused["rerun"], scratch))
+            else:
+                refused = owed_refusal(update.stderr, judged, jobs)
+            if refused is None:
+                raise _failure("copier update of %s" % root, update, scratch)
+            refused["not_run"] = jobs_not_run(jobs, refused["job"])
+        _leaks(before, scratch)
+        step = "reading updated configuration"
+        configs = {
+            rel.replace(os.sep, "/"): _read_dest_json(root, rel)
+            for rel in check_structure.JSON_CONFIGS
+        }
+        return Prediction(root, before, judged, conflicts, configs, refused)
+
+    except (AuditError, OSError) as exc:
+        error = (
+            exc if isinstance(exc, AuditError) else AuditError(_mask(str(exc), scratch))
+        )
+        error.step = step
+        error.conflicts = conflicts
+        error.before = [
+            (letter, tier, _mask(message, scratch)) for letter, tier, message in before
+        ]
+        if error is exc:
+            raise
+        raise error from exc
 
 
 # --- the audit --------------------------------------------------------------
@@ -1182,14 +1421,45 @@ def _judged_as_it_stands(dest, manifest, theirs, commit, groups, not_checked):
         groups["config"].extend(_config_changes(rel, None, ours, t))
 
 
+def _finding_key(item: tuple[str, str, str]) -> tuple[str, str, str]:
+    """A check finding's identity without its leading source line number."""
+    letter, tier, message = item
+    return letter, tier, re.sub(r"^([^:\n]+):[0-9]+(?=:)", r"\1", message, count=1)
+
+
+def _report_conflicts(groups, conflicts, *, partial=False):
+    """Retain git's established conflict evidence even without a verdict."""
+    for rel in conflicts:
+        message = "%s: copier update leaves a conflict here; " % rel
+        message += (
+            "partial evidence only; no post-update verdict"
+            if partial
+            else "resolve it after the update; each hunk is chosen independently "
+            "across all combinations within audit.max_judged_trees; findings in "
+            "this file, and any that depend on how it is resolved, are not judged"
+        )
+        groups["conflict"].append({"tier": "warning", "path": rel, "message": message})
+
+
 def _judged_after_update(
-    dest, yaml, manifest, base_sha, tree, answers, today, groups, not_checked
+    dest,
+    yaml,
+    manifest,
+    base_sha,
+    tree,
+    answers,
+    today,
+    groups,
+    not_checked,
+    *,
+    excluded=None,
 ):
     """The update predicted in a scratch copy: letter findings after it are
     owed, findings only before it are resolved by it, a conflicted path is
-    reported and its findings are not judged, nor is a finding that only one
-    resolution of the conflicts has. A migration that refused over those
-    conflicts is named under not checked. Returns the jobs the update never
+    reported and its findings are not judged, nor is a finding that only some
+    combinations of hunk choices have; those carry present/absent examples.
+    A migration that refused over those conflicts is named under not checked.
+    Returns the jobs the update never
     reached ([] when it finished; None when unknown, so nothing is assumed
     to have run)."""
     bases, _notes = render_configs(git_reader(base_sha), answers)
@@ -1208,6 +1478,19 @@ def _judged_after_update(
         scratch = os.path.realpath(tmp)
         try:
             pred = predict(dest, yaml, scratch, today, not_checked)
+        except AuditError as exc:
+            _report_conflicts(groups, exc.conflicts, partial=True)
+            for letter, tier, message in exc.before:
+                groups[letter].append(
+                    {
+                        "tier": tier,
+                        "message": message,
+                        "origin": "unknown",
+                        "unjudged": "partial",
+                        "phase": "before update",
+                    }
+                )
+            raise
         except OSError as exc:
             raise AuditError(
                 _mask("building the scratch copy failed: %s" % exc, scratch)
@@ -1218,44 +1501,53 @@ def _judged_after_update(
             f = {
                 "tier": tier,
                 "message": message,
-                "origin": origin_of(dest, message, base_sha, tree, pred.root),
+                "origin": origin_of(
+                    dest, message, base_sha, tree, pred.root, excluded=excluded
+                ),
             }
             if _token(message) in conflicts:
                 f["unjudged"] = UNJUDGED_CONFLICT
             return f
 
-        # A finding every resolution has is the update's whatever the project
-        # chooses; one only some have depends on that choice, so is not judged.
-        common = set(pred.afters[0]).intersection(*pred.afters[1:])
-        after = set().union(*pred.afters)
-        listed = set()
-        for found in pred.afters:
-            for item in found:
-                if item in listed and found is not pred.afters[0]:
-                    continue
-                listed.add(item)
-                letter, tier, message = item
-                f = finding(tier, message)
-                if item not in common:
-                    f["unjudged"] = UNJUDGED_CONFLICT
-                groups[letter].append(f)
-        for letter, tier, message in sorted(set(pred.before) - after):
+        # Repeated diagnostics are separate debts even when their leading
+        # source lines normalize to the same identity.
+        exact_after: Counter[tuple[str, str, str]] = Counter()
+        for record in pred.judged.findings:
+            item = record.item
+            exact_after[item] += 1
+            letter, tier, message = item
+            f = finding(tier, message)
+            if record.absent is not None:
+                f["unjudged"] = UNJUDGED_CONFLICT
+                if record.present:
+                    f["resolution_examples"] = {
+                        "present": record.present,
+                        "absent": record.absent,
+                    }
+            groups[letter].append(f)
+        remaining = pred.judged.union.copy()
+        moved = []
+        for item in sorted(pred.before):
+            key = _finding_key(item)
+            # Keep surviving printed locations before spending the same count
+            # on a moved occurrence that happens to sort before them.
+            if exact_after[item]:
+                exact_after[item] -= 1
+                remaining[key] -= 1
+            else:
+                moved.append(item)
+        for item in moved:
+            key = _finding_key(item)
+            if remaining[key]:
+                remaining[key] -= 1
+                continue
+            letter, tier, message = item
             f = finding(tier, message)
             if "unjudged" not in f:
                 f["resolved_by"] = UPDATE_RESOLVES
             groups[letter].append(f)
 
-        for rel in pred.conflicts:
-            groups["conflict"].append(
-                {
-                    "tier": "warning",
-                    "path": rel,
-                    "message": "%s: copier update leaves a conflict here (the "
-                    "project and the template changed the same lines); resolve "
-                    "it after the update; findings in this file, and any that "
-                    "depend on how it is resolved, are not judged" % rel,
-                }
-            )
+        _report_conflicts(groups, pred.conflicts)
         for rel in sorted(pred.configs):
             predicted = pred.configs[rel]
             ours = manifest if rel == MANIFEST else _read_dest_json(dest, rel)
@@ -1328,17 +1620,7 @@ def _retired(dest, base_sha, tree, after_root):
         ours = _dest_bytes(dest, rel)
         if ours is None:
             continue
-        if tree.get(rel) == "blob":
-            if keep_edited_retired.is_edited(ours, _blob(base_sha, rel)):
-                found.append(
-                    {
-                        "tier": "error",
-                        "path": rel,
-                        "message": "the update deletes %s, which the project "
-                        "edited" % rel,
-                    }
-                )
-        elif tree.get(rel + check_structure._TWIN_SUFFIX) == "blob":
+        if tree.get(rel + check_structure._TWIN_SUFFIX) == "blob":
             found.append(
                 {
                     "tier": "warning",
@@ -1346,6 +1628,16 @@ def _retired(dest, base_sha, tree, after_root):
                     "message": "the update deletes %s, which the template renders "
                     "from %s%s, so whether the project edited it is not judged"
                     % (rel, rel, check_structure._TWIN_SUFFIX),
+                }
+            )
+        elif tree.get(rel) == "blob" and keep_edited_retired.is_edited(
+            ours, _blob(base_sha, rel)
+        ):
+            found.append(
+                {
+                    "tier": "error",
+                    "path": rel,
+                    "message": "the update deletes %s, which the project edited" % rel,
                 }
             )
     return found
@@ -1448,23 +1740,57 @@ def audit(dest, today):
     base_sha = resolve_commit(commit)
     groups["drift"].extend(_drift(dest, answers, base_sha))
     tree = {}
+    excluded = None
     not_run = []
+    failure = None
     if base_sha is None:
         _judged_as_it_stands(dest, manifest, theirs, commit, groups, not_checked)
     else:
         tree = _tree_at(base_sha)
-        not_run = _judged_after_update(
-            dest, yaml, manifest, base_sha, tree, answers, today, groups, not_checked
-        )
+        excluded = _origin_exclusions(base_sha, tree, answers)
+        try:
+            not_run = _judged_after_update(
+                dest,
+                yaml,
+                manifest,
+                base_sha,
+                tree,
+                answers,
+                today,
+                groups,
+                not_checked,
+                excluded=excluded,
+            )
+        except AuditError as exc:
+            if exc.step is None:
+                raise
+            failure = {"step": exc.step, "message": str(exc)}
+            failure_code = exc.code
+            not_checked.append(
+                {
+                    "item": "post-update verdict, freshness and restamp",
+                    "reason": "prediction failed; pre-update findings are evidence only, "
+                    "with no owed or resolved verdict; fix the failed step and audit again",
+                }
+            )
     restamp_refused = not_run is None or RESTAMP_JOB in not_run
 
-    refusal = _git_refusal(dest)
+    refusal = _git_refusal(dest) if failure is None else None
     if refusal is not None:
         not_checked.extend(
             {"item": item, "reason": refusal} for item in ("freshness", "restamp")
         )
-    else:
-        _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused)
+    elif failure is None:
+        _freshness(
+            dest,
+            today,
+            base_sha,
+            tree,
+            groups,
+            not_checked,
+            restamp_refused,
+            excluded=excluded,
+        )
 
     files_seen = sum(len(files) for _d, _s, files in check_structure.walk(dest))
     for g in GROUPS:
@@ -1495,8 +1821,17 @@ def audit(dest, today):
         if f["tier"] == "warning"
         and not (g in LETTERS and ("resolved_by" in f or "unjudged" in f))
     )
-    code = 1 if errors or files_seen == 0 else 0
+    if failure is not None:
+        code = failure_code
+    elif files_seen == 0:
+        code = exit_codes.ExitCode.NOTHING_JUDGED
+    elif errors:
+        code = exit_codes.ExitCode.FAILED
+    else:
+        code = exit_codes.ExitCode.OK
     return {
+        "status": "partial" if failure is not None else "complete",
+        "failure": failure,
         "dest": dest,
         "template": {"revision": template_revision()},
         "base": {"commit": commit, "resolved": base_sha},
@@ -1504,7 +1839,7 @@ def audit(dest, today):
         "groups": groups,
         "not_checked": sorted(not_checked, key=lambda i: (i["item"], i["reason"])),
         "summary": {
-            "checks_run": list(LETTERS),
+            "checks_run": list(LETTERS) if failure is None else [],
             "files_seen": files_seen,
             "counts": counts,
             "errors": errors,
@@ -1536,11 +1871,13 @@ def _read_dest_json(dest, rel):
     return data if isinstance(data, dict) else _UNUSABLE
 
 
-def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused):
-    """The freshness judge's findings and the restamp writer's pending list,
-    both of which the update's last migration (restamp_docs) clears -- unless
-    *restamp_refused*: the update stops before or at that migration, so each
-    names `make restamp-docs` instead."""
+def _freshness(
+    dest, today, base_sha, tree, groups, not_checked, restamp_refused, *, excluded=None
+):
+    """The freshness findings and the writer's pending list. Only a document
+    the writer accepts is promised a restamp. With *restamp_refused*, the update
+    stops before or at that migration, so accepted documents name
+    `make restamp-docs` instead. Refused documents name the writer's repair."""
     if restamp_refused:
         resolved_by = (
             "`%s` once the conflicts the update leaves are resolved (copier "
@@ -1566,17 +1903,15 @@ def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused
         return
     for finding in review_docs.stale_findings(records, today.isoformat()):
         message = "%s: %s" % (finding["path"], finding["reason"])
-        groups["freshness"].append(
-            {
-                "tier": "warning",
-                "path": finding["path"],
-                "message": message,
-                "expected": finding["expected"],
-                "updated": finding["updated"],
-                "resolved_by": resolved_by,
-                "origin": origin_of(dest, message, base_sha, tree),
-            }
-        )
+        item = {
+            "tier": "warning",
+            "path": finding["path"],
+            "message": message,
+            "expected": finding["expected"],
+            "updated": finding["updated"],
+            "origin": origin_of(dest, message, base_sha, tree, excluded=excluded),
+        }
+        groups["freshness"].append(item)
     errs = []
     try:
         rows = restamp_docs.pending(dest, today, errs)
@@ -1590,7 +1925,12 @@ def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused
             }
         )
         return
+    freshness = {item["path"]: item for item in groups["freshness"]}
     for path, current, target in rows:
+        # pending asks the writer to validate the whole document, so a valid
+        # date alone cannot promise a restamp over refused frontmatter.
+        if path in freshness:
+            freshness[path]["resolved_by"] = resolved_by
         groups["restamp"].append(
             {
                 "tier": "info",
@@ -1602,6 +1942,10 @@ def _freshness(dest, today, base_sha, tree, groups, not_checked, restamp_refused
             }
         )
     for path, reason in errs:
+        if path in freshness:
+            freshness[path]["message"] += (
+                "; restamp refused: %s; repair this before restamping" % reason
+            )
         groups["restamp"].append(
             {
                 "tier": "warning",
@@ -1630,6 +1974,10 @@ def render_text(report):
         "today: %s" % report["today"],
         "",
     ]
+    partial = report.get("status") == "partial"
+    if partial:
+        lines[0] += " — PARTIAL: prediction failed; no post-update verdict"
+        lines.extend(["failed step: %(step)s: %(message)s" % report["failure"], ""])
     counts = report["summary"]["counts"]
     for g in GROUPS:
         c = counts[g]
@@ -1639,7 +1987,8 @@ def render_text(report):
             else ""
         )
         unjudged = (
-            " (%d not judged: %s)" % (c["unjudged"], UNJUDGED_CONFLICT)
+            " (%d not judged: %s)"
+            % (c["unjudged"], "partial" if partial else UNJUDGED_CONFLICT)
             if c["unjudged"]
             else ""
         )
@@ -1650,24 +1999,41 @@ def render_text(report):
         for f in report["groups"][g]:
             origin = "[%s] " % f["origin"] if "origin" in f else ""
             lines.append("  %-8s %s%s" % (f["tier"].upper(), origin, f["message"]))
+            for outcome, choices in f.get("resolution_examples", {}).items():
+                lines.append(
+                    "    %s with %s"
+                    % (
+                        outcome,
+                        "; ".join(
+                            "%s hunk %d=%s" % (path, number, side)
+                            for path, sides in sorted(choices.items())
+                            for number, side in enumerate(sides, 1)
+                        ),
+                    )
+                )
     lines.append("")
     lines.append("not checked:")
     lines.extend("  - %s: %s" % (i["item"], i["reason"]) for i in report["not_checked"])
     s = report["summary"]
     lines.append("")
-    lines.append(
-        "audit-project: %d error(s) owed, %d resolved by the update, %d warning(s), "
-        "%d conflicted file(s) not judged, over %d file(s); checks %s..%s"
-        % (
-            s["errors"],
-            s["resolved_by_update"],
-            s["warnings"],
-            s["conflicts"],
-            s["files_seen"],
-            LETTERS[0],
-            LETTERS[-1],
+    if partial:
+        lines.append(
+            "audit-project: PARTIAL evidence only; no owed or resolved verdict"
         )
-    )
+    else:
+        lines.append(
+            "audit-project: %d error(s) owed, %d resolved by the update, %d warning(s), "
+            "%d conflicted file(s) not judged, over %d file(s); checks %s..%s"
+            % (
+                s["errors"],
+                s["resolved_by_update"],
+                s["warnings"],
+                s["conflicts"],
+                s["files_seen"],
+                LETTERS[0],
+                LETTERS[-1],
+            )
+        )
     lines.append("exit: %d" % report["exit"])
     return "\n".join(lines) + "\n"
 
@@ -1684,9 +2050,17 @@ checkout; it runs none of DEST's code in this process.
 
 An error after the update is owed. An error only before it is resolved by
 the update. A file copier leaves conflicted is listed in the conflict group,
-and its findings are not judged; the tree is then checked with every conflict
-hunk the project's way and again the template's way, and a finding only one
-of the two has is not judged either. The config group names what the update
+and its findings are not judged. Each hunk is chosen independently across
+all combinations, including mixed sides in one file. A finding only some
+combinations have is not judged; the report gives present/absent hunk choices.
+Identical trees are judged once. config/project.json audit.max_judged_trees
+(default 16, positive integer) caps distinct trees. Above the cap none are
+judged: the partial report exits 13, names the hunk count, cap and key, and
+says to run the real copier update in DEST first: the conflicts exist only
+in the deleted scratch copy. Resolve the hunks in DEST, then run
+`python scripts/check_structure.py --root DEST`. That command also runs DEST's
+own project checks by default; the audit never runs them.
+The config group names what the update
 does to each key of DEST's JSON configs, and warns when the real update would
 refuse DEST (outside git, or uncommitted changes). The doc-freshness judge and the restamp
 writer's pending list are read from DEST. The drift group reports the recorded
@@ -1707,7 +2081,12 @@ copier leaves is judged. Update with
 `--conflict inline`: under `--conflict rej` the update leaves no markers and
 no unmerged files, so the migrations run and the conflicts hide in .rej files.
 
-Exit: 0 no owed letter error; 1 one is owed (or no file was seen); 2 usage
+A prediction failure prints a PARTIAL report naming the failed step and
+earlier evidence. Pre-update findings have no owed or resolved verdict.
+Known conflicts are retained. Update failures and judge crashes exit 2;
+exceeding the tree cap exits 13. Never accept a partial report as completed.
+
+Exit: 0 no owed letter or `retired` error; 1 one is owed; 13 no files judged or resolution cap exceeded; 2 usage
 error, DEST is not a keel project, a template render error, a failed copier
 update other than a migration stopping over conflicts the update leaves or
 an owed error, or a missing extra; 14 refused audit configuration.
@@ -1744,7 +2123,7 @@ def _main(argv=None):
             EXTRA_HINT,
         )
     try:
-        today = review_docs.resolve_today(args.today, os.environ)
+        today = review_docs.resolve_today(args.today)
     except review_docs.DateSourceError as exc:
         refusal = config_loader.refusal_cause(exc)
         if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):
@@ -1795,9 +2174,25 @@ def _main(argv=None):
             "fix what it names and run the audit again",
         )
     sys.stdout.write(render_json(report) if args.json else render_text(report))
+    if report.get("status") == "partial":
+        return exit_codes.report(
+            exit_codes.ExitCode.NOTHING_JUDGED
+            if report["exit"] == exit_codes.ExitCode.NOTHING_JUDGED
+            else exit_codes.ExitCode.USAGE,
+            "audit_project: the audit could not be completed (partial report)",
+            "%(step)s: %(message)s" % report["failure"],
+            "fix what it names and run the audit again; do not accept this partial report",
+        )
     summary = report["summary"]
     if not report["exit"]:
         return exit_codes.ExitCode.OK
+    if report["exit"] == exit_codes.ExitCode.NOTHING_JUDGED:
+        return exit_codes.report(
+            exit_codes.ExitCode.NOTHING_JUDGED,
+            "audit_project: no files were judged",
+            args.dest,
+            "check DEST's path and file visibility, then audit again",
+        )
     return exit_codes.report(
         exit_codes.ExitCode.FAILED,
         "audit_project: the project owes work once the update has landed",

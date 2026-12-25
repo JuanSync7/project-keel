@@ -20,7 +20,12 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
+import declare_no_app  # noqa: E402
+import finish_update  # noqa: E402
 import git_tree  # noqa: E402
+import keep_edited_retired  # noqa: E402
+import resolve_stamp_conflicts  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -29,6 +34,99 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 TODAY = "2026-09-02"
+
+
+@pytest.mark.parametrize("name", ["repo-\udcff", "répertoire", "repo\rname"])
+def test_collect_accepts_filesystem_repository_names(repo, name):
+    renamed = repo.with_name(name)
+    repo.rename(renamed)
+    assert review_docs.collect(str(renamed))
+
+
+@pytest.mark.parametrize("name", ["note-\udcff.md", "note\rname.md"])
+def test_collect_and_status_preserve_filesystem_document_names(repo, name):
+    doc = repo / "sub" / "docs" / name
+    doc.write_text("---\nupdated: 2026-01-01\n---\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    records = review_docs.collect(str(repo))
+    assert any(row[0] == "sub/docs/" + name and row[3] for row in records)
+
+
+def test_a_stale_document_whose_name_is_not_utf8_is_named_with_an_escape(repo, capfd):
+    doc = repo / "sub" / "docs" / "note-\udcff.md"
+    doc.write_text("---\nupdated: 2026-01-01\n---\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    code = review_docs.main(["--root", str(repo), "--strict", "--today", TODAY])
+    assert code == ExitCode.FAILED
+    assert r"STALE sub/docs/note-\xff.md: " in capfd.readouterr().out
+
+
+def test_modified_paths_preserves_whitespace_in_a_subdirectory_prefix(repo):
+    sub = repo / " spaced\r "
+    sub.mkdir()
+    doc = sub / "note.md"
+    doc.write_text("changed\n", encoding="utf-8")
+    _git(repo, "add", "--", str(doc))
+    assert review_docs.modified_paths(str(sub)) == {"note.md"}
+
+
+def test_git_argv_keeps_missing_git_as_an_oserror(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(FileNotFoundError):
+        review_docs.git_argv(str(tmp_path), "status")
+
+
+def test_git_argv_reports_a_git_that_cannot_be_started_as_an_oserror(
+    tmp_path, monkeypatch
+):
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", "git")
+
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(subprocess, "run", refuse)
+    with pytest.raises(OSError):
+        review_docs.git_argv(str(tmp_path), "status")
+
+
+@pytest.mark.parametrize(
+    ("reader", "error"),
+    [
+        (
+            lambda root: finish_update._read_git(root, "status"),
+            finish_update.FinishError,
+        ),
+        (lambda root: keep_edited_retired._git(root, "status"), OSError),
+        (lambda root: declare_no_app._git(root, "status"), OSError),
+        (lambda root: resolve_stamp_conflicts._git(root, ["status"]), OSError),
+    ],
+    ids=[
+        "finish_update",
+        "keep_edited_retired",
+        "declare_no_app",
+        "resolve_stamp_conflicts",
+    ],
+)
+def test_git_argv_callers_keep_their_missing_git_contract(
+    tmp_path, monkeypatch, reader, error
+):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(error):
+        reader(str(tmp_path))
+
+
+def test_review_skips_the_shared_walk_directories_and_wiki(tmp_path):
+    expected = corpus_level.WALK_SKIP_DIRS | {"wiki"}
+    assert expected == review_docs._SKIP_DIRS
+    for folder in sorted(review_docs._SKIP_DIRS | {"docs"}):
+        directory = tmp_path / folder
+        directory.mkdir()
+        (directory / "a.md").write_text("content\n", encoding="utf-8")
+
+    walked = list(review_docs._walked(str(tmp_path)))
+
+    assert [
+        Path(path).relative_to(tmp_path).as_posix() for path, _dirs, _names in walked
+    ] == [".", "docs"]
 
 
 def _find(*records):
@@ -89,16 +187,14 @@ def test_a_stale_reason_names_the_remedy():
     assert "`updated: %s`" % TODAY in modified
 
 
-def test_a_bom_prefixed_doc_is_governed(tmp_path):
-    """`text.startswith('---')` is False after a U+FEFF, so a BOM document used
-    to be silently ungoverned. The span helper is the one grammar the judge and
-    the writer (restamp_docs) share."""
+def test_a_bom_prefixed_doc_has_no_writable_span(tmp_path):
+    """A BOM is a check_A finding and is never a date-writer input."""
     doc = tmp_path / "bom.md"
     text = "\ufeff---\ntitle: x\nupdated: 2026-01-01\n---\n# x\n"
     doc.write_text(text, encoding="utf-8")
-    assert review_docs._frontmatter_updated(str(doc)) == "2026-01-01"
-    start, end = review_docs.updated_span(text)
-    assert text[start:end] == "2026-01-01"
+    fault = review_docs._frontmatter_updated(str(doc))
+    assert isinstance(fault, review_docs.UpdatedFault) and "byte-order" in fault
+    assert review_docs.updated_span(text) is None
 
 
 def test_an_empty_updated_never_borrows_the_next_line():
@@ -795,6 +891,40 @@ def test_collect_leaves_the_git_index_untouched(repo):
     assert modified == {"sub/docs/a.md"}
 
 
+def test_collect_lists_filter_drivers_once_and_keeps_log_overrides(repo, monkeypatch):
+    listings = []
+    logs = []
+    run = subprocess.run
+
+    def counted_run(argv, **kwargs):
+        if "--get-regexp" in argv:
+            listings.append(argv)
+        if "log" in argv:
+            logs.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", counted_run)
+    _git(repo, "config", "filter.probe.clean", "unused-filter")
+
+    records = review_docs.collect(str(repo / "sub"))
+
+    assert [record[0] for record in records] == ["docs/a.md", "docs/b.md"]
+    assert len(listings) == 1
+    assert len(logs) == 2
+    for argv in logs:
+        assert argv[1 : 1 + len(review_docs.GIT_READ_ONLY)] == list(
+            review_docs.GIT_READ_ONLY
+        )
+        for option in ("clean=", "smudge=", "process=", "required=false"):
+            assert "filter.probe." + option in argv
+
+    # A later collection must see a changed config rather than reuse old drivers.
+    _git(repo, "config", "filter.second.process", "unused-process")
+    review_docs.collect(str(repo / "sub"))
+    assert len(listings) == 2
+    assert "filter.second.process=" in logs[-1]
+
+
 def test_modified_paths_below_the_repository_top_are_root_relative(repo):
     (repo / "sub" / "docs" / "a.md").write_text(
         _DOC % ("edited", "edited"), encoding="utf-8"
@@ -866,6 +996,7 @@ def test_collect_raises_the_manifests_refusal_for_its_callers_to_report(repo):
 
 def test_modified_paths_is_none_outside_a_repository(tmp_path):
     assert review_docs.modified_paths(str(tmp_path)) is None
+    assert review_docs.modified_paths(str(tmp_path / "absent")) is None
 
 
 def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch):
@@ -882,13 +1013,74 @@ def test_a_repository_with_no_commit_yet_is_not_a_failure(tmp_path, monkeypatch)
     (top / "a.md").write_text(_DOC % ("a", "a"), encoding="utf-8")
     _git(top, "init", "-q")
     _git(top, "add", "-A")
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
     records = review_docs.collect(str(top))
     assert [(r[0], r[2], r[3]) for r in records] == [("a.md", None, True)]
+    assert (
+        review_docs.main(["--root", str(top), "--strict", "--today", "2026-01-01"])
+        == ExitCode.OK
+    )
+    assert not any("log" in argv for argv in calls)
 
 
 def test_collect_is_none_outside_a_repository(tmp_path):
     # Compatibility test, green before and after: no repository stays "absent".
     assert review_docs.collect(str(tmp_path)) is None
+
+
+def test_collect_checks_head_then_repository_top_before_listing(repo, monkeypatch):
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    review_docs.collect(str(repo / "sub"))
+    head = next(i for i, argv in enumerate(calls) if "HEAD^{commit}" in argv)
+    top = next(i for i, argv in enumerate(calls) if "--show-toplevel" in argv)
+    listing = next(i for i, argv in enumerate(calls) if "ls-files" in argv)
+    assert head == 0
+    assert head < top < listing
+
+
+@pytest.mark.parametrize("call", ["collect", "modified_paths"])
+def test_collect_refuses_a_corrupt_nested_repository(repo, monkeypatch, call):
+    nested = repo / "sub"
+    (nested / ".git").mkdir()
+    (nested / ".git" / "HEAD").write_bytes(b"not a git head\n")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(repo.parent))
+    with pytest.raises(git_tree.GitFailedError) as caught:
+        getattr(review_docs, call)(str(nested))
+    assert str(repo) in str(caught.value)
+    assert str(nested) in str(caught.value)
+    assert caught.value.returncode is None
+    assert "exited 0" not in str(caught.value)
+    assert "could not be started" not in str(caught.value)
+
+
+def test_corrupt_head_stops_freshness_on_the_first_git_call(repo, monkeypatch):
+    (repo / ".git" / "HEAD").write_bytes(b"not a git head\n")
+    calls = []
+    run = subprocess.run
+
+    def recorded(argv, **kwargs):
+        calls.append(argv)
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recorded)
+    with pytest.raises(git_tree.GitFailedError, match="git exited 128"):
+        review_docs.collect(str(repo))
+    assert len(calls) == 1
+    assert "HEAD^{commit}" in calls[0]
 
 
 def _break_index(top):
@@ -918,14 +1110,32 @@ def test_a_failed_log_call_is_not_a_document_never_committed(repo, monkeypatch):
     # unreadable object store itself is the next test.
     real = review_docs.git_output
 
-    def failing_log(root, *args):
+    def failing_log(root, *args, **kwargs):
         if args[0] == "log":
             raise git_tree.GitFailedError(128, "cannot read the object store")
-        return real(root, *args)
+        return real(root, *args, **kwargs)
 
     monkeypatch.setattr(review_docs, "git_output", failing_log)
     with pytest.raises(git_tree.GitFailedError):
         review_docs.collect(str(repo))
+
+
+def test_strict_freshness_refuses_a_log_that_exits_128(repo, monkeypatch, capsys):
+    run = subprocess.run
+
+    def failed_log(argv, **kwargs):
+        if "log" in argv:
+            return subprocess.CompletedProcess(argv, 128, "", "unreadable history")
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", failed_log)
+    result = review_docs.main(
+        ["--root", str(repo), "--strict", "--today", "2026-01-01"]
+    )
+    seen = capsys.readouterr()
+    assert result == ExitCode.USAGE
+    assert "git exited 128" in seen.err
+    assert "freshness unverified" not in seen.out
 
 
 def test_strict_on_a_broken_repository_exits_usage_and_does_not_skip(repo, capsys):
@@ -1071,7 +1281,7 @@ def test_a_root_whose_filter_drivers_cannot_be_listed_is_refused(monkeypatch, tm
         calls.append(argv)
         return _Proc()
 
-    monkeypatch.setattr(review_docs.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     with pytest.raises(review_docs.GitConfigError) as exc:
         review_docs.git_argv("/nowhere", "status")
     assert "bad config line 7" in str(exc.value)
@@ -1127,3 +1337,71 @@ def test_the_import_file_is_no_shipped_document_and_no_mention_source(tmp_path):
 
     assert [relpath for relpath, _text in shipped] == ["a.md"]
     assert {m[0] for m in review_docs.unresolved_mentions(str(tmp_path))} == {"a.md"}
+
+
+@pytest.mark.parametrize("opener", ["----", "---x"])
+def test_prefix_opener_has_no_updated_span(opener):
+    assert review_docs.updated_span(opener + "\nupdated: 2020-01-01\n---\n") is None
+
+
+def test_prefix_closer_does_not_hide_the_updated_key():
+    text = "---\n---x\nupdated: 2020-01-01\n---\n"
+    start, end = review_docs.updated_span(text)
+    assert text[start:end] == "2020-01-01"
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n", "\r"])
+def test_updated_span_uses_the_block_readers_line_boundaries(eol):
+    text = eol.join(["--- ", "updated: 2020-01-01", "--- ", "Body"])
+    span = review_docs.updated_span(text)
+    if eol == "\r":
+        assert span is None
+        return
+    assert span is not None
+    assert text[span[0] : span[1]] == "2020-01-01"
+
+
+@pytest.mark.parametrize("separator", ["\f", "\u2028"])
+def test_non_line_endings_do_not_create_a_frontmatter_closer(separator):
+    text = "---\n---" + separator + "content\nupdated: 2020-01-01\n---\n"
+    start, end = review_docs.updated_span(text)
+    assert text[start:end] == "2020-01-01"
+
+
+@pytest.mark.parametrize("name", ["README.md", "CONVENTIONS.md"])
+@pytest.mark.parametrize(
+    "fault,reason",
+    [("bom", "byte-order"), ("quoted", "quoted"), ("duplicate", "duplicate")],
+)
+def test_any_stamped_document_names_stamp_fault(repo, capsys, name, fault, reason):
+    text = "---\nupdated: 2026-01-01\n---\n"
+    if fault == "bom":
+        text = "\ufeff" + text
+    elif fault == "quoted":
+        text = text.replace("updated:", '"updated":')
+    else:
+        text = text.replace("updated:", "updated: 2025-01-01\nupdated:")
+    path = repo / name
+    path.write_text(text, encoding="utf-8")
+    _git(repo, "add", "--", name)
+    assert (
+        review_docs.main(["--root", str(repo), "--strict", "--today", TODAY])
+        == ExitCode.FAILED
+    )
+    output = capsys.readouterr()
+    assert name in output.err + output.out and reason in output.err + output.out
+
+
+def test_every_malformed_stamp_is_a_finding_and_none_hides_another(repo):
+    """One document with two dates used to end the whole report."""
+    for name in ("a.md", "b.md"):
+        (repo / name).write_text(
+            "---\ntitle: x\nupdated: 2026-01-01\nupdated: 2026-01-02\n---\n",
+            encoding="utf-8",
+        )
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "two dates each")
+    findings = review_docs.stale_findings(review_docs.collect(str(repo)), TODAY)
+    faults = {f["path"]: f["reason"] for f in findings if f["updated"] is None}
+    assert set(faults) == {"a.md", "b.md"}
+    assert all("duplicate" in reason for reason in faults.values())

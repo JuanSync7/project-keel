@@ -199,7 +199,14 @@ def _recorded(root, cfg):
         return None, "the scanner record %s holds no absolute path" % said
     if not (os.path.isfile(path) and os.access(path, os.X_OK)):
         return None, "the recorded scanner %s is gone" % _shown(path)
-    if sha256(path) != record.get("sha256"):
+    try:
+        digest = sha256(path)
+    except OSError as exc:
+        return None, "the recorded scanner %s cannot be read (%s)" % (
+            _shown(path),
+            _shown(str(exc)),
+        )
+    if digest != record.get("sha256"):
         return None, "the recorded scanner %s changed after it was recorded" % _shown(
             path
         )

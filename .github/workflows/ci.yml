@@ -7,6 +7,13 @@
 # removes it only while it is what keel rendered; an edited one is kept.
 name: ci
 on: [push, pull_request]
+permissions:
+  contents: read
+# A newer run makes this workflow's run on the same ref stale.
+# Keep different refs independent so one branch cannot cancel another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
     # A named image, not ubuntu-latest: the machine the gate runs on changes
@@ -50,7 +57,7 @@ jobs:
       # Install FE deps so the frontend lint/typecheck gates and suites run; no-op
       # if there are no frontend apps.
       - run: make fe-install
-      - run: make check-all   # venv, structure, python floor, corpus, openapi, aad, cdmon (a stated skip)
+      - run: make check-all   # cdmon: absent config exits 0 with stderr reason/enable; unreadable/dangling config, missing opted-in tool or tool failure refuses
       - run: make lint
       - run: make typecheck
       # The corpus (wiki/corpus.json) is a generated artifact (gitignored), so a

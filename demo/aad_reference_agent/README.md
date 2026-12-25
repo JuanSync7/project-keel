@@ -10,7 +10,7 @@ tags: [demo, agent, surface, aad, template]
 summary: Runnable example — implement AgentSurface, mount the AAD adapter, become discoverable.
 id: demo-aad-reference-agent-readme
 created: 2026-06-18
-updated: 2026-12-11
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -40,7 +40,8 @@ A discovery-capable platform onboards it from the base URL alone (e.g. a
 
 1. Edit `EchoSurface.card()` — slug, name, kind, capabilities, example prompts.
 2. Replace the body of `EchoSurface.ask()` with real logic (keep returning an
-   `AgentReply`).
+   `AgentReply`). The agent escapes text embedded in `AgentReply.html`;
+   the router passes that HTML through unchanged.
 3. Production auth: pass `auth_kind="api_key"` or `auth_kind="bearer"` together
    with `auth_dependency=your_credential_checker` to `build_aad_router`.
    The caller supplies a FastAPI dependency that enforces the declared auth;

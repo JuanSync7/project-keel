@@ -51,6 +51,17 @@ _TOOL = (
 )
 
 
+@pytest.mark.parametrize("source", ["", "value = 1\n", _TOOL.split("if __name__")[0]])
+def test_dropped_results_skips_the_reader_without_an_entry_block(monkeypatch, source):
+    tree = ast.parse(source)
+
+    def unread(*args):
+        raise AssertionError("an entryless module needs no status analysis")
+
+    monkeypatch.setattr(et, "_Reader", unread)
+    assert et.dropped_results(tree) == []
+
+
 def _project(tmp_path, helper=_HELPER_SOURCE, tool=_TOOL, newline="\n"):
     root = tmp_path / "proj"
     for folder in ("scripts", "config", "docs/guides"):
@@ -72,6 +83,47 @@ def _project(tmp_path, helper=_HELPER_SOURCE, tool=_TOOL, newline="\n"):
 
 def _bytes(root):
     return (root / _GUIDE).read_bytes()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a mode-0200 file")
+def test_publication_replaces_an_unreadable_green_output(tmp_path):
+    target = tmp_path / "guide.md"
+    target.write_text("old green table\n", encoding="utf-8")
+    target.chmod(0o200)
+    try:
+        et._write(str(tmp_path), target.name, "red table\n")
+        assert target.stat().st_mode & 0o7777 == 0o200
+    finally:
+        target.chmod(0o600)
+    assert target.read_text(encoding="utf-8") == "red table\n"
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_publication_leaves_a_fixed_temp_sibling_untouched(
+    tmp_path: Path, newline: str, *, linked: bool
+) -> None:
+    target = tmp_path / "guide.md"
+    sibling = tmp_path / "guide.md.tmp"
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("unrelated contents\n", encoding="utf-8")
+    if linked:
+        sibling.symlink_to(unrelated)
+    else:
+        sibling.write_text("unrelated contents\n", encoding="utf-8")
+    text = "guide" + newline
+
+    et._write(str(tmp_path), target.name, text)
+
+    assert sibling.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert unrelated.read_text(encoding="utf-8") == "unrelated contents\n"
+    assert sibling.is_symlink() is linked
+    assert target.read_bytes() == text.encode("utf-8")
+    before = target.stat()
+    et._write(str(tmp_path), target.name, text)
+    after = target.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert set(tmp_path.iterdir()) == {target, sibling, unrelated}
 
 
 def test_a_conflict_hunk_exits_2(tmp_path, capsys):
@@ -476,7 +528,6 @@ _OWN_STATUS = "passthrough wraps a wrapped tool's status, never this script's ow
             "def main():\n    return passthrough(_check())\n",
             7,
         ),
-        ("def main():\n    rc = rc\n    return passthrough(rc)\n", 5),
         ("def main():\n    return passthrough(-1)\n", 4),
         ("def main():\n    return passthrough(int(main()))\n", 4),
         ("def main():\n    return passthrough(int(str(main())))\n", 4),
@@ -496,7 +547,6 @@ _OWN_STATUS = "passthrough wraps a wrapped tool's status, never this script's ow
         "a literal",
         "a name bound to literals",
         "a module function returning a member",
-        "a name bound to itself",
         "a negative literal",
         "the entry function through a builtin",
         "the entry function through two builtins",
@@ -551,17 +601,20 @@ def test_finish_of_passthrough_is_refused(tmp_path, entry):
         "import subprocess\n\n"
         "def _run():\n    return subprocess.run(['x']).returncode\n\n"
         "def main():\n    return passthrough(_run())\n",
-        # A function that turns another process's status into an int: one of
-        # its returns reads that status, so it is not the script's own choice.
-        "def _status(code):\n    if code is None:\n        return 0\n"
-        "    return code & 255\n\n"
+        # Every return converts the tool's status; no branch chooses a code.
+        "def _status(code):\n    if code < 0:\n        return code & 255\n"
+        "    return int(code)\n\n"
         "def main():\n    try:\n        run()\n    except SystemExit as stop:\n"
         "        return passthrough(_status(stop.code))\n"
         "    return ExitCode.OK\n",
         "import subprocess\n\n"
         "def main():\n    return passthrough(int(subprocess.call(['x'])))\n",
         "import subprocess\n\n"
-        "def main():\n    return passthrough(subprocess.call(['x']) or 0)\n",
+        "def main():\n    return passthrough(subprocess.call(['x']) or subprocess.call(['y']))\n",
+        "import subprocess\n\n"
+        "def main():\n    return passthrough(subprocess.call(['x']) + subprocess.call(['y']))\n",
+        "import subprocess\n\n"
+        "def main():\n    return passthrough(max(subprocess.call(['x']), subprocess.call(['y'])))\n",
         # A builtin the module rebinds is the module's own function, followed
         # to its returns like any other.
         "import subprocess\n\n"
@@ -574,7 +627,9 @@ def test_finish_of_passthrough_is_refused(tmp_path, entry):
         "a helper that runs the tool",
         "a helper that converts the tool's status",
         "a child's status through a builtin",
-        "a child's status or a literal",
+        "a choice of two tool statuses",
+        "arithmetic over tool statuses",
+        "a builtin over tool statuses",
         "a module function that shadows a builtin",
     ],
 )
@@ -582,6 +637,96 @@ def test_passthrough_of_a_wrapped_status_reads(tmp_path, body):
     reading = _reading(tmp_path, body)
     assert reading.findings == []
     assert reading.passes
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def _run():\n    rc = subprocess.call(['x'])\n"
+        "    rc = int(rc)\n    return rc\n",
+        "def _run(n):\n    if n:\n        return _run(0)\n"
+        "    return subprocess.call(['x'])\n",
+        "def _run():\n    return _other()\n"
+        "def _other():\n    if again:\n        return _run()\n"
+        "    return subprocess.call(['x'])\n",
+    ],
+    ids=["reassigned-name", "recursive-function", "mutual-recursion"],
+)
+def test_passthrough_cycles_add_no_script_chosen_status(
+    tmp_path: Path, body: str
+) -> None:
+    reading = _reading(
+        tmp_path,
+        "import subprocess\n"
+        + body
+        + "\ndef main():\n    return passthrough(_run())\n",
+    )
+    assert reading.findings == []
+    assert reading.passes
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def _run():\n    if bad:\n        return 1\n"
+        "    return subprocess.call(['x'])\n",
+        "def _run():\n    return 0 if skipped else subprocess.call(['x'])\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n"
+        "    if bad:\n        rc = 1\n    return rc\n",
+        "def _inner():\n    if bad:\n        return 1\n"
+        "    return subprocess.call(['x'])\n"
+        "def _run():\n    return _inner()\n",
+        "def _run():\n    def inner():\n        if bad:\n            return 1\n"
+        "        return subprocess.call(['x'])\n    return inner()\n",
+        "def _run():\n    return subprocess.call(['x']) or 1\n",
+        "def _run():\n    return subprocess.call(['x']) and 1\n",
+        "def _run():\n    return 1 or subprocess.call(['x'])\n",
+        "def _run():\n    return 1 and subprocess.call(['x'])\n",
+        "def _run():\n    return subprocess.call(['x']) or 0\n",
+        "def _run():\n    return max(subprocess.call(['x']), 1)\n",
+        "def _run():\n    return min(1, subprocess.call(['x']))\n",
+        "def _run():\n    return subprocess.call(['x']) + 1\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n    rc |= 1\n    return rc\n",
+        "def _run():\n    rc = subprocess.call(['x'])\n    rc += 1\n    return rc\n",
+        "def _run():\n    rc: int = subprocess.call(['x'])\n"
+        "    rc |= 1\n    other = rc\n    return other\n",
+        "def _run():\n    return max(subprocess.call(['x']), default=1)\n",
+        "def _run(n):\n    if n:\n        return _run(0)\n"
+        "    if bad:\n        return 1\n    return subprocess.call(['x'])\n",
+    ],
+    ids=[
+        "returns",
+        "conditional",
+        "assigned",
+        "indirect",
+        "nested",
+        "tool-or-literal",
+        "tool-and-literal",
+        "literal-or-tool",
+        "literal-and-tool",
+        "tool-or-zero",
+        "max",
+        "min",
+        "addition",
+        "augmented",
+        "augmented-addition",
+        "augmented-indirect",
+        "builtin-keyword",
+        "recursive-mix",
+    ],
+)
+def test_passthrough_of_mixed_helper_returns_is_refused(
+    tmp_path: Path, body: str
+) -> None:
+    source = (
+        "import subprocess\n" + body + "\ndef main():\n    return passthrough(_run())\n"
+    )
+    reading = _reading(tmp_path, source)
+    line = len((_PRELUDE + source).splitlines())
+    assert any(
+        finding.startswith("scripts/tool.py:%d: " % line) and _OWN_STATUS in finding
+        for finding in reading.findings
+    ), reading.findings
 
 
 def test_exit_codes_maps_names_to_values_by_the_given_root(tmp_path):
@@ -711,7 +856,7 @@ def test_main_writes_the_region_only_and_a_second_run_changes_nothing(
     assert et.main([], root=str(root)) is ExitCode.OK
     assert _bytes(root) == first
     assert et.main(["--check"], root=str(root)) is ExitCode.OK
-    assert not os.path.exists(str(root / _GUIDE) + ".tmp")
+    assert [n for n in os.listdir((root / _GUIDE).parent) if n.endswith(".tmp")] == []
     assert "unchanged" in capsys.readouterr().out
 
 
@@ -726,6 +871,26 @@ def test_main_refuses_a_guide_reached_through_a_symlink_and_writes_nothing(
     assert et.main([], root=str(root)) == ExitCode.USAGE
     assert outside.read_bytes() == before
     assert "symlink" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("shell", [False, True])
+def test_a_fixed_temp_symlink_does_not_refuse_publication(
+    tmp_path: Path, *, shell: bool
+) -> None:
+    root = _project(tmp_path)
+    target = _helper_sh(root) if shell else root / _GUIDE
+    sibling = target.with_name(target.name + ".tmp")
+    unrelated = tmp_path / "unrelated"
+    unrelated.write_text("unrelated contents\n", encoding="utf-8")
+    sibling.symlink_to(unrelated)
+    argv = ["--shell"] if shell else []
+
+    assert et.main(argv, root=str(root)) is ExitCode.OK
+    first = target.read_bytes()
+    assert et.main(argv + ["--check"], root=str(root)) is ExitCode.OK
+    assert target.read_bytes() == first
+    assert sibling.is_symlink()
+    assert unrelated.read_text(encoding="utf-8") == "unrelated contents\n"
 
 
 @pytest.mark.parametrize(
@@ -865,7 +1030,7 @@ def test_main_shell_writes_the_helper_and_a_second_run_changes_nothing(
     assert "unchanged" in capsys.readouterr().out
     assert et.main(["--shell", "--check"], root=str(root)) is ExitCode.OK
     assert "up to date" in capsys.readouterr().out
-    assert not os.path.exists(str(_helper_sh(root)) + ".tmp")
+    assert [n for n in os.listdir(_helper_sh(root).parent) if n.endswith(".tmp")] == []
     assert _bytes(root) == guide, "--shell touched the guide"
 
 
@@ -1138,3 +1303,68 @@ def test_guide_os_errors_keep_the_reason_and_hide_the_path(
     assert reason in printed
     assert "<hidden: it holds an @>" in printed
     assert "GUIDE_SENTINEL" not in printed
+
+
+@pytest.mark.parametrize(
+    "shadow",
+    [
+        "def helper():\n    return ExitCode.FAILED\n",
+        "helper = lambda: ExitCode.FAILED\n",
+    ],
+)
+@pytest.mark.parametrize("nested", [False, True])
+def test_shadowed_helper_is_not_followed(shadow, nested):
+    helper = "def helper():\n    return ExitCode.OK\n" + shadow
+    if nested:
+        source = (
+            "def main():\n"
+            + "".join("    " + line + "\n" for line in helper.splitlines())
+            + "    return helper()\n"
+        )
+    else:
+        source = helper + "def main():\n    return helper()\n"
+    tree = ast.parse(
+        "from exit_codes import ExitCode, finish\n"
+        + source
+        + "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(tree, "tool.py", frozenset({"OK", "FAILED"}))
+    assert reading.findings
+    assert reading.names == frozenset()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def helper():\n    return ExitCode.FAILED\ndef main():\n    return passthrough(helper())\n",
+        "helper = lambda: ExitCode.FAILED\ndef main():\n    return passthrough(helper())\n",
+        "def mutate():\n    global helper\n    helper = lambda: ExitCode.FAILED\ndef main():\n    return helper()\n",
+        "def main():\n    helper = lambda: ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    helper = lambda: ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    def helper():\n        return ExitCode.FAILED\n    def inner():\n        return helper()\n    return inner()\n",
+        "def main():\n    def helper():\n        return ExitCode.OK\n    def mutate():\n        nonlocal helper\n        helper = lambda: ExitCode.FAILED\n    return helper()\n",
+    ],
+)
+def test_ambiguous_helper_bindings_are_findings_even_through_passthrough(body):
+    source = (
+        _PRELUDE
+        + "def helper():\n    return ExitCode.OK\n"
+        + body
+        + "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(ast.parse(source), "tool.py", frozenset({"OK", "FAILED"}))
+    assert reading.findings
+    assert not reading.names
+
+
+def test_unshadowed_enclosing_helper_is_followed():
+    source = (
+        _PRELUDE + "def main():\n"
+        "    def helper():\n        return ExitCode.OK\n"
+        "    def inner():\n        return helper()\n"
+        "    return inner()\n"
+        "if __name__ == '__main__':\n    finish(main())\n"
+    )
+    reading = et.read_tree(ast.parse(source), "tool.py", frozenset({"OK"}))
+    assert not reading.findings
+    assert reading.names == frozenset({"OK"})

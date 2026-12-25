@@ -30,14 +30,19 @@ import Layout from '../layouts/Layout.astro'
     import { h, mount, byId, showError } from '../lib/dom'
     import { chip, nodeRefLink, inlineEl } from '../lib/components'
     import { renderMarkdown } from '../lib/md'
+    import { requestSequence } from '../lib/requests'
 
     const tree = byId('tree')
     const content = byId('content')
     const searchBox = byId('search') as HTMLInputElement
+    const nextNodeRequest = requestSequence()
+    const nextSidebarRequest = requestSequence()
 
     async function showNode(id: string, push = true): Promise<void> {
+      const isCurrent = nextNodeRequest()
       try {
         const n: NodeDetail = await getNode(id)
+        if (!isCurrent()) return
         if (push) {
           const url = withBase(`/wiki?id=${encodeURIComponent(id)}`)
           history.pushState({ id }, '', url)
@@ -45,7 +50,7 @@ import Layout from '../layouts/Layout.astro'
         renderNode(n)
         content.scrollIntoView({ block: 'start', behavior: 'smooth' })
       } catch (err) {
-        showError(content, err)
+        if (isCurrent()) showError(content, err)
       }
     }
 
@@ -99,8 +104,10 @@ import Layout from '../layouts/Layout.astro'
     }
 
     async function renderTree(): Promise<void> {
+      const isCurrent = nextSidebarRequest()
       try {
         const groups = await getTree()
+        if (!isCurrent()) return
         if (!groups.length) {
           mount(tree, h('p', { class: 'text-sm text-muted' },
             'The corpus is empty. Build it: ',
@@ -115,37 +122,42 @@ import Layout from '../layouts/Layout.astro'
               h('div', { class: 'mt-1' },
                 ...g.docs.map((d) => nodeRefLink(d, (id) => void showNode(id)))))))
       } catch (err) {
-        showError(tree, err)
+        if (isCurrent()) showError(tree, err)
       }
     }
 
     async function runSearch(q: string): Promise<void> {
       if (!q.trim()) { void renderTree(); return }
+      const isCurrent = nextSidebarRequest()
       try {
         const hits = await search(q, 25)
+        if (!isCurrent()) return
         mount(tree,
           h('p', { class: 'px-3 text-xs font-semibold uppercase tracking-wide text-muted' },
             `${hits.length} result${hits.length === 1 ? '' : 's'}`),
           ...hits.map((hit) => nodeRefLink(hit.node, (id) => void showNode(id))))
       } catch (err) {
-        showError(tree, err)
+        if (isCurrent()) showError(tree, err)
       }
     }
 
     let timer: ReturnType<typeof setTimeout> | undefined
     searchBox.addEventListener('input', () => {
+      // Typing supersedes the visible query before its debounce starts a fetch.
+      nextSidebarRequest()
       clearTimeout(timer)
       timer = setTimeout(() => void runSearch(searchBox.value), 200)
     })
 
-    window.addEventListener('popstate', () => {
-      const id = new URLSearchParams(location.search).get('id')
-      if (id) void showNode(id, false)
-    })
+    // The entry the address names; `/wiki` without an id is the conventions doc,
+    // on a first load and when Back returns to it.
+    const addressedNode = (): string =>
+      new URLSearchParams(location.search).get('id') ?? 'conventions'
 
-    // boot: load tree, then open the deep-linked node or the conventions doc.
+    window.addEventListener('popstate', () => void showNode(addressedNode(), false))
+
+    // boot: load tree, then open the entry the address names.
     void renderTree()
-    const initial = new URLSearchParams(location.search).get('id') ?? 'conventions'
-    void showNode(initial, false)
+    void showNode(addressedNode(), false)
   </script>
 </Layout>

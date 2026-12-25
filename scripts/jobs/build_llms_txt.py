@@ -3,7 +3,7 @@
 title: Build llms.txt job
 kind: script
 layer: n/a
-summary: Deterministically write wiki/llms.txt + wiki/llms-full.txt from the corpus, each published atomically through a sibling temporary file; a refused manifest writes neither, exiting 2 for a hunk and 14 otherwise. An explicit absolute --out-dir authorizes that directory; relative outputs are confined to --root. Escapes exit USAGE before either file is written. Internal links and missing targets are allowed; checks judge paths at call time.
+summary: Deterministically write wiki/llms.txt + wiki/llms-full.txt from the corpus, each published atomically through a sibling temporary file; a refused manifest writes neither, exiting 2 for a hunk and 14 otherwise. An explicit absolute --out-dir authorizes that directory; relative outputs are confined to --root. Escapes exit USAGE before either file is written. A present corpus that cannot be read as a JSON object with a usable node list, including string or null paths, exits CONFIG before replacing either export. An unlistable visibility-chain directory exits CONFIG naming that directory before replacing either export. Internal links and missing targets are allowed; checks judge paths at call time.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import runpy
 import sys
+from pathlib import Path
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(_HERE))
@@ -22,15 +24,14 @@ WHO = "build_llms_txt"
 # the API (live) and this job (static files) — one source of truth.
 # The root too: the domain reads the served levels through the package
 # `scripts`, whose config_loader is the one served-or-not decision.
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "src"))
-sys.path.insert(0, os.path.join(ROOT, "scripts"))
-
-import config_loader  # noqa: E402
-import optional_import  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
-from exit_codes import ExitCode, finish, report  # noqa: E402
-from git_tree import PathEscape, confined_entry  # noqa: E402
+_imports = runpy.run_path(str(Path(ROOT) / "scripts" / "import_paths.py"))
+project_imports = _imports["project_imports"]
+with project_imports(str(ROOT)):
+    import config_loader
+    import optional_import
+    from atomic_write import write_if_changed
+    from exit_codes import ExitCode, finish, report
+    from git_tree import PathEscape, confined_entry
 
 # The showcase domain is product-specific: a project that left it out (or has no
 # backend package) lacks exactly these modules. An ImportError raised by anything
@@ -65,7 +66,8 @@ def main(argv=None) -> int:
             "pass --root a checkout directory that exists, then rerun",
         )
     try:
-        from backend.showcase import load_showcase
+        with project_imports(ROOT):
+            from backend.showcase import load_showcase
     except ImportError as exc:
         if optional_import.absent_module(exc, _SHOWCASE_MODULES) is None:
             return report(
@@ -133,7 +135,7 @@ def main(argv=None) -> int:
         os.makedirs(os.path.dirname(path), exist_ok=True)
 
     index = sc.llms_index(args.base_url)
-    full = sc.llms_full()
+    full = sc.llms_full(args.base_url)
     for path, text in zip(outputs, (index, full), strict=True):
         write_if_changed(path, text.encode("utf-8"))
     rel = os.path.relpath(out_dir, args.root)

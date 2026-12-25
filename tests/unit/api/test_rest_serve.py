@@ -23,6 +23,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 from exit_codes import ExitCode  # noqa: E402
 from scripts import config_loader, resource_limits  # noqa: E402
 
+import script_copy  # noqa: E402
 from backend.shared import IdentityUnreadable  # noqa: E402
 from backend.util import JSON_MAX_DEPTH  # noqa: E402
 
@@ -46,6 +47,7 @@ def _run_symlinked_entry(serve, tmp_path, monkeypatch, capsys, reload):
     real_api.mkdir(parents=True)
     for name in ("serve.py", "app.py", "schemas.py"):
         shutil.copyfile(_SERVE.parent / name, real_api / name)
+    script_copy.copy_with_imports(real_root, _ROOT, ["scripts/import_paths.py"])
     (real_root / "config").mkdir()
     (real_root / "config/project.json").write_text("[]", encoding="utf-8")
 
@@ -59,8 +61,9 @@ def _run_symlinked_entry(serve, tmp_path, monkeypatch, capsys, reload):
     linked_api.symlink_to(real_api, target_is_directory=True)
     monkeypatch.setattr(sys, "path", sys.path.copy())
     # Import the scratch copy, then restore any worker's cached schemas module.
-    monkeypatch.setitem(sys.modules, "schemas", sys.modules.get("schemas"))
-    monkeypatch.delitem(sys.modules, "schemas")
+    name = "_keel_rest_schemas"
+    monkeypatch.setitem(sys.modules, name, sys.modules.get(name))
+    monkeypatch.delitem(sys.modules, name)
 
     # Import the actual app through the link: its reader rejects the real root.
     with pytest.raises(IdentityUnreadable, match="must be an object"):
@@ -110,10 +113,10 @@ def test_uvicorn_gets_the_app_the_address_and_the_configured_grace(serve):
     before = signal.getsignal(signal.SIGTERM)
     assert serve.main(["--port", "8123"]) is ExitCode.OK
     (run,) = serve.runs
-    assert run["app"] == "app:app"
+    assert run["app"] == "api.rest_fastapi.app:app"
     assert (run["host"], run["port"], run["reload"]) == ("127.0.0.1", 8123, False)
     assert run["timeout_graceful_shutdown"] == grace
-    assert run["app_dir"] == str(_SERVE.parent)
+    assert run["app_dir"] == str(_ROOT)
     assert serve.caps == [cap]
     assert run["handler"] not in (before, signal.SIG_DFL), "no owner while serving"
     assert signal.getsignal(signal.SIGTERM) is before
@@ -174,20 +177,21 @@ def test_symlinked_entry_preflights_the_identity_the_app_reads(
 def test_symlinked_entry_restores_modules(
     serve, tmp_path, monkeypatch, capsys, reload, cached
 ):
-    monkeypatch.delitem(sys.modules, "schemas", raising=False)
+    name = "_keel_rest_schemas"
+    monkeypatch.delitem(sys.modules, name, raising=False)
     if cached:
         spec = importlib.util.spec_from_file_location(
-            "schemas", _SERVE.parent / "schemas.py"
+            name, _SERVE.parent / "schemas.py"
         )
         schemas = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(schemas)
-        monkeypatch.setitem(sys.modules, "schemas", schemas)
-    before = sys.modules.get("schemas")
+        monkeypatch.setitem(sys.modules, name, schemas)
+    before = sys.modules.get(name)
 
     with monkeypatch.context() as case_patch:
         _run_symlinked_entry(serve, tmp_path, case_patch, capsys, reload)
 
-    assert sys.modules.get("schemas") is before, "schemas"
+    assert sys.modules.get(name) is before, name
 
 
 def test_a_missing_uvicorn_is_backend_absent_naming_it(monkeypatch, capsys):

@@ -40,11 +40,11 @@ make test     # pytest over the whole suite on tests.workers parallel workers (t
 make check    # fast, 3.6-safe structural gate (runs in pre-commit)
 ```
 
-`make test` and `make test-ship` pass pytest-xdist `-n auto --dist worksteal`.
+`make test`, `make test-fast` and `make test-ship` pass pytest-xdist `-n auto --dist worksteal`.
 `tests/conftest.py` answers the count with config/project.json `tests.workers`.
 A count of 0 runs the suite in one process.
 Work stealing lets idle workers take queued tests from a busy worker.
-`make test` and `make test-ship` ask for workers.
+`make test`, `make test-fast` and `make test-ship` ask for workers.
 The ship set is the heaviest part of the suite, so `make test-ship` uses workers.
 A tier target such as `make unit` and a direct `pytest` stay in one process.
 Pass `-n auto --dist worksteal` yourself to run a narrowed selection on workers.
@@ -66,7 +66,7 @@ validated cache directory. The runner refuses by
 name before collection when `addopts` or `PYTEST_ADDOPTS` disables
 `cacheprovider`; remove `-p no:cacheprovider` to use the loop.
 Every other pytest recipe explicitly passes `-p no:cacheprovider`, so
-`make test`, `make verify`, `make test-ship` and the tier targets never read
+`make test`, `make verify`, `make test-fast`, `make test-ship` and the tier targets never read
 the loop's cache. The loop writes no gate evidence.
 
 `make test`, and therefore `make verify`, reports the slowest test durations
@@ -75,6 +75,7 @@ with `--durations`, sized by config/project.json `tests.durations` (default
 `make unit` selects `unit and not slow`: it skips tests marked `slow` and
 is never the gate. `make test` and `make verify` include slow tests;
 `make test-ship` retains them within its configured renderer modules.
+`make test-fast` retains them outside those modules.
 Mark a unit test `slow` only after measuring it with pytest `--durations`,
 and cite its measured time in a comment beside the marker.
 
@@ -147,7 +148,19 @@ that starts a child process gives it the
 seconds `tests.child_timeout_seconds` names.
 
 In a template checkout, every fix or review round, including a doc-only round,
-runs `make test-ship` before the full `make verify`. The target reads `tests.ship_set` through
+runs `make test-fast`, then `make test-ship`, before the full `make verify`.
+`make test-fast` runs `scripts/fast_tests.py`, which reads `tests.ship_set`
+through the loader and excludes those modules from pytest's collected suite.
+It uses the same configured workers and scheduler as `make test-ship`.
+There is no second selection list.
+An empty ship set, a missing or uncollected ship module, or an empty complement
+fails with a named diagnostic.
+`tests/integration/test_fast_selection.py` proves the complement over collected
+modules, the refusals and pytest failure propagation.
+The selection took about 24 minutes, measured by the lead on a 32-core host.
+This tier catches suite-wide gate failures before the renderer tier.
+
+`make test-ship` reads `tests.ship_set` through
 `scripts/config_get.py` and runs pytest over exactly those modules. Its
 `[local]` label covers generated projects and test scratch outside the
 checkout. It does not replace full verify.
@@ -162,8 +175,9 @@ Every renderer is included, even one that asserts directly on its project
 rather than starting pytest there. Unresolved render bindings fail with their
 file and line. Missing modules, stale paths, duplicate entries and a derivation
 over zero modules fail. Comments and quoted calls do not count. A generated project has no template-renderer set;
-its config twin declares `[]`, and `test-ship` refuses an empty selection
-instead of running the whole suite by default.
+its config twin declares `[]`.
+Both `test-fast` and `test-ship` refuse that empty declaration and name the
+missing ship set; use `make test` in a generated project.
 
 The reason is the cost of discovering a generated-project failure only in the
 coordinator's full gate: about 1 h 50 min per rerun, as when four generated-project suites failed
@@ -196,6 +210,7 @@ it alone is the judge of "done".
 |---|---|---|---|
 | Inner loop | `make check`, then `pytest <file> -k <name>` or `make unit` | structure and frontmatter; the one test you are driving, or every `unit`-marked test | after each edit in a TDD pass |
 | Before a commit | `make lint`, `make typecheck`, `make check-all` | ruff and the format check; mypy strict over the `pyproject.toml` `[tool.mypy]` roots; every deterministic check | before each commit |
+| Every fix or review round, first | `make test-fast` | the collected Python suite minus `tests.ship_set`, on `tests.workers` workers | before `make test-ship`, including a doc-only round |
 | Every fix or review round | `make test-ship` | every configured renderer module and its generated-project assertions | before full verify, including a doc-only round |
 | Before a merge | `make integration`, `make e2e` | the tests that start child processes, render projects and drive transports | when a change reaches what those tests drive |
 | Full gate | `make verify` | `preflight`, `check-all`, `secret-scan`, `lint`, `typecheck`, `test`, `trace`, `eval`, `test-fe` and `test-sh`, with the evidence record | before you call a slice done |
@@ -212,9 +227,22 @@ The shipped adapter is `none`, so on a shared host a long script runs here at
 the lower priority until a project names a farm. `--dry-run` prints the line and
 runs nothing. Exit 12 (`NO_CAPACITY`) means the farm did not start the command
 in time and this host was busy, so nothing ran; it is not the gate's verdict.
-The launcher records each run's seconds, and `make long-scripts` proposes the
-scripts that took longer than `launcher.long_after_seconds` and are not yet
+The launcher records each run's whole seconds, including partial runs.
+`make long-scripts` proposes the scripts that took longer than `launcher.long_after_seconds` and are not yet
 listed (`CONVENTIONS.md` §7, "Where a long script runs").
+A command that cannot start restores the
+entry its incomplete placeholder replaced and reports the startup error number.
+Ctrl-C, negative child returncodes, timeout status 124 and shell signal statuses
+128 or above record their own outcome and duration, except when the previous
+measured duration is over `launcher.long_after_seconds` and longer than the
+partial run. In that case the previous entry is restored while this launch
+owns the placeholder, because a partial run only bounds the full duration
+from below.
+Startup preserves only a measured duration over `launcher.long_after_seconds`,
+so a killed launcher leaves that long measurement or an `incomplete` entry
+with no duration. A prior short success therefore reads unknown after a kill.
+A farm status equal to an `ExitCode` member is a CONFIG (14) refusal naming
+the key, value and member.
 
 ## Slice work vertically
 
@@ -339,8 +367,9 @@ Why these guardrails:
   context fresh — this is what stops the loop from drifting or rebuilding work it
   already did.
 - **Pass cap** so a loop that isn't converging stops and asks, instead of
-  spinning. (The `runtimes/` engine has only a global `_MAX_STEPS` *safety-abort*;
-  a clean bounded exit is a per-loop counter you own.)
+  spinning. (Both `runtimes/` engines cap Plan-step visits per run with
+  `config/project.json` `runtimes.max_steps` as a *safety-abort*; a clean bounded
+  exit is a per-loop counter you own.)
 - **Commit each pass** so a bad iteration is isolated and revertible.
 - **Gate through the read-only runner.** A loop that runs its own gate calls
   `scripts/run_make_target.py <target>`, not `make` directly. The runner runs a

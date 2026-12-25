@@ -291,7 +291,13 @@ def _gate_repo(root, makefile, *, git=True):
     (unless `git` is False) one commit, so a run can be proven read-only."""
     (root / "config").mkdir()
     (root / "config" / "project.json").write_text(
-        json.dumps({"make_targets": _GATE_POLICY}), encoding="utf-8"
+        json.dumps(
+            {
+                "make_targets": _GATE_POLICY,
+                "child_env": _template_manifest()["child_env"],
+            }
+        ),
+        encoding="utf-8",
     )
     (root / "Makefile").write_text(makefile, encoding="utf-8")
     if git:

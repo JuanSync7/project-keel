@@ -10,7 +10,7 @@ tags: [agent, enforcer, index, corpus]
 summary: Enforces conventions and builds/maintains the accountable wiki corpus.
 id: agents-index-enforcer-readme
 created: 2026-06-17
-updated: 2026-12-11
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -74,6 +74,15 @@ refused before decoding, fill or commit. A nonzero structure-gate status with
 no `ERROR ` lines raises the same error before build. Any nonzero status with
 at least one `ERROR ` line is read as a negative verdict, so a crash that
 prints one still reads as a tree that is not clean and stops build and fill.
-With no corpus, the owner tool returns
-`[]` and the dry run reports no owner gaps without writing.
+A missing corpus raises `ToolReportUnreadable` before the owner tool runs.
+An unreadable or malformed corpus raises the same refusal before counting.
+Node and gap counts are unknown, so no successful zero-count report is returned.
 `tests/integration/test_index_enforcer_durability.py` holds these cases.
+
+An `IncompleteReply`, including a send-policy filter, records the node id and
+file once in `EnforceReport.declined`, leaves its summary gap unfilled, and
+continues with the next gap. The checkpoint keeps these declines, so a resume
+excludes them from selection and from its remaining-call approval count. A new
+run may try them again. Visibility-refused gaps are remembered for one invocation
+and checked afresh on resume; eligible gaps are checked again before each send
+and at commit. `tests/unit/agents/test_index_enforcer_step.py` holds both cases.

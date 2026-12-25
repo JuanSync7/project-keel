@@ -6,6 +6,7 @@ summary: parse_id accepts `<prefix><digits>` and `<prefix><digits>#AC-<n>` only 
 """
 
 import json
+import os
 import random
 import re
 import sys
@@ -864,6 +865,184 @@ def test_a_test_file_that_does_not_parse_is_refused_not_skipped(tmp_path):
         tr.scan_tests(str(tmp_path / "absent"), _policy(_ROWS), _RULE)
 
 
+@pytest.mark.parametrize("base", ["docs/specs", "tests"])
+def test_an_unreadable_subtree_refuses_the_scan(tmp_path, monkeypatch, base):
+    blocked = tmp_path / base / "blocked"
+    blocked.mkdir(parents=True)
+    scandir = os.scandir
+
+    def unreadable(path):
+        if os.fspath(path) == str(blocked):
+            raise PermissionError(13, "cannot enumerate", str(blocked))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", unreadable)
+    with pytest.raises(tr.TraceError, match=base + "/blocked"):
+        if base == "docs/specs":
+            tr.read_specs(str(tmp_path), _policy(_ROWS))
+        else:
+            tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can stat mode-000 directories")
+@pytest.mark.parametrize("base", ["docs/specs", "tests"])
+@pytest.mark.parametrize("dangling", [False, True])
+def test_an_unstatable_symlink_refuses_the_scan(tmp_path, base, dangling):
+    top = tmp_path / base
+    top.mkdir(parents=True)
+    hidden = tmp_path / "hidden"
+    hidden.mkdir()
+    target = hidden / "target"
+    if not dangling:
+        target.mkdir()
+    name = "alias.py" if base == "tests" else "alias.md"
+    (top / name).symlink_to(target, target_is_directory=True)
+    hidden.chmod(0o700 if dangling else 0)
+    try:
+        with pytest.raises(tr.TraceError, match=base + "/" + name):
+            if base == "docs/specs":
+                tr.read_specs(str(tmp_path), _policy(_ROWS))
+            else:
+                tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
+    finally:
+        hidden.chmod(0o700)
+
+
+def test_a_link_to_a_declared_excluded_tree_is_not_read(tmp_path, monkeypatch):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    excluded = tmp_path / "vendor"
+    excluded.mkdir()
+    (excluded / "test_bad.py").write_text("def (:\n", encoding="utf-8")
+    (tests / "link").symlink_to(excluded, target_is_directory=True)
+    left_out = tr.changed_cache.left_out_trees(str(tmp_path))
+    monkeypatch.setattr(
+        tr.changed_cache,
+        "left_out_trees",
+        lambda root: left_out._replace(dirs=frozenset({str(excluded)})),
+    )
+    assert tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE) == ([], [])
+
+
+@pytest.mark.parametrize("name", ["notes.txt", "alias", ".#test_a.py"])
+@pytest.mark.parametrize("dangling", [False, True])
+def test_links_the_test_scan_would_not_read_are_ignored(tmp_path, name, dangling):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    outside = tmp_path / "outside"
+    if not dangling:
+        outside.write_text("def (:\n", encoding="utf-8")
+    (tests / name).symlink_to(outside)
+    assert tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE) == ([], [])
+
+
+def test_a_regular_dot_prefixed_spec_is_still_read(tmp_path):
+    _spec(tmp_path, ".draft.md", _GOOD)
+    assert tr.read_specs(str(tmp_path), _policy(_ROWS)).requirements
+
+
+@pytest.mark.parametrize(
+    "marker, counts",
+    [
+        ("pytest.mark.skip", False),
+        ('pytest.mark.skip(reason="disabled")', False),
+        ("pytest.mark.xfail(run=False)", False),
+        ('mark.xfail(run=False, reason="disabled")', False),
+        ("pytest.mark.skipif(True, reason='always')", False),
+        ("pytest.mark.skipif(CONDITION, reason='conditional')", True),
+        ("pytest.mark.skipif(False, reason='conditional')", True),
+        ("pytest.mark.xfail", True),
+        ("pytest.mark.xfail(run=True)", True),
+        ("pytest.mark.xfail(False, run=False)", True),
+        ("pytest.mark.xfail(condition=True, run=False)", False),
+        ("pytest.mark.xfail(True, run=False)", False),
+        ("pytest.mark.xfail(CONDITION, run=False)", True),
+        ("pytest.mark.xfail('False', run=False)", True),
+        ("pytest.mark.xfail(condition='FLAG', run=False)", True),
+        ("pytest.mark.xfail(**options, run=False)", True),
+        ("mark.skip", False),
+        ("mark.skip()", False),
+    ],
+)
+@pytest.mark.parametrize("scope", ["function", "class", "module", "annotated"])
+def test_only_tests_without_unconditional_nonrunning_markers_cover_requirements(
+    tmp_path, marker, counts, scope
+):
+    req = '@pytest.mark.req("REQ-0002")\n'
+    if scope == "function":
+        source = "@%s\n%sdef test_one(): pass\n" % (marker, req)
+    elif scope == "class":
+        source = "@%s\n%sclass TestBox:\n    def test_one(self): pass\n" % (
+            marker,
+            req,
+        )
+    elif scope == "module":
+        source = (
+            "pytestmark = [%s, pytest.mark.req('REQ-0002')]\ndef test_one(): pass\n"
+            % marker
+        )
+    else:
+        source = (
+            "pytestmark: list = [%s, pytest.mark.req('REQ-0002')]\n"
+            "class TestBox:\n    def test_one(self): pass\n" % marker
+        )
+    _tests(
+        tmp_path,
+        {"tests/test_one.py": "import pytest\nfrom pytest import mark\n" + source},
+    )
+    policy = _policy(_ROWS)
+    citations, findings = tr.scan_tests(str(tmp_path), policy, _RULE)
+    judged = tr.judge(_catalogue(), citations, policy, findings)
+    unit = next(unit for unit in judged.units if unit.id == "REQ-0002")
+    assert unit.verdict == ("covered" if counts else "uncovered")
+    assert any(
+        f["kind"] == "uncovered" and f["id"] == unit.id for f in judged.findings
+    ) is (not counts)
+    assert bool(unit.tests) is counts
+
+
+def test_a_skip_on_one_method_preserves_the_other_methods_evidence(tmp_path):
+    _tests(
+        tmp_path,
+        {
+            "tests/test_one.py": (
+                "import pytest\n"
+                '@pytest.mark.req("REQ-0002")\n'
+                "class TestBox:\n"
+                "    @pytest.mark.skip\n"
+                "    def test_skipped(self): pass\n"
+                "    def test_live(self): pass\n"
+            )
+        },
+    )
+    citations, findings = tr.scan_tests(str(tmp_path), _policy(_ROWS), _RULE)
+    assert not findings
+    assert citations[0].tests == ("tests/test_one.py::TestBox::test_live",)
+
+
+def test_skipped_tests_still_validate_ids_and_do_not_make_a_gap_redundant(tmp_path):
+    _tests(
+        tmp_path,
+        {
+            "tests/test_one.py": (
+                "import pytest\n"
+                "pytestmark = pytest.mark.skip\n"
+                '@pytest.mark.req("REQ-0002", "REQ-9999")\n'
+                "def test_one(): pass\n"
+            )
+        },
+    )
+    policy = _policy(_ROWS, gaps={"REQ-0002": "Evidence is pending."})
+    citations, findings = tr.scan_tests(str(tmp_path), policy, _RULE)
+    judged = tr.judge(_catalogue(), citations, policy, findings)
+    assert next(u for u in judged.units if u.id == "REQ-0002").verdict == "gap"
+    assert any(
+        f["kind"] == "marker-undefined-id" and f["id"] == "REQ-9999"
+        for f in judged.findings
+    )
+    assert not any(f["kind"] == "gap-redundant" for f in judged.findings)
+
+
 # ------------------------------------------------------ the requirement fields
 
 _STATEMENTS = {
@@ -1406,3 +1585,20 @@ def test_a_field_vocabulary_has_a_required_keys_row_the_shipped_value_meets(key,
     row = rows[("traceability", key)]
     assert row.type == type_ and row.required, row
     assert config_loader.TYPES[row.type][0](_shipped()[key])
+
+
+def test_policy_paths_are_declared_and_resolved_by_the_loader(monkeypatch):
+    import config_loader
+
+    expected = {(tr.BLOCK, name) for name in tr._BLOCK_KEYS}
+    assert expected <= {row.path for row in config_loader.KEYS}
+    original = config_loader.resolve
+    seen = []
+
+    def resolve(*args, **kwargs):
+        seen.extend(row.path for row in args[1])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(config_loader, "resolve", resolve)
+    tr.load_policy({tr.BLOCK: _shipped()})
+    assert expected <= set(seen)

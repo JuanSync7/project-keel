@@ -2,7 +2,7 @@
 title: Checkpointer implementations
 layer: backend
 public_api: no
-summary: In-memory and JSON-file Checkpointer backends for durable/ resumable runs; FileCheckpointer.where names the snapshot file a user removes to start a run afresh, and a key outside a-z0-9._- or over 128 characters is a ValueError saying what to pass, so two keys never share a file.
+summary: In-memory and JSON-file Checkpointer backends share completed-effect save fallback: an unsaved result attempts a refusal marker with this run's context; fallback read and save failures preserve the original error. If storage rejects the marker too, the older snapshot remains and permits replay. Unsafe or oversized file keys raise ValueError.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_runtime_durability.py
@@ -17,7 +17,7 @@ import string
 import uuid
 from typing import Optional
 
-from .contracts import Checkpointer
+from .contracts import MODEL_CALL, WRITES, Checkpointer, ResumeRefused
 
 __all__ = ["MemoryCheckpointer", "FileCheckpointer"]
 
@@ -31,6 +31,124 @@ _SAFE = frozenset(string.ascii_lowercase + string.digits + "._-")
 # left for a longer suffix, so an oversized key is refused here by name rather
 # than failing later with an OS error.
 MAX_KEY_LENGTH = 128
+
+
+def initial_context(state):
+    """Keep the initial public JSON state for a marker with no prior snapshot.
+
+    Capture it before bodies can mutate nested values. An initial state JSON
+    cannot hold contributes no context; it must not prevent a step from running.
+    """
+    try:
+        return json.loads(json.dumps(state))
+    except (TypeError, ValueError, OverflowError, RecursionError):  # noqa: DROP001 -- an unserializable initial state cannot be marker context
+        return {}
+
+
+def save_boundary(
+    checkpointer,
+    key,
+    step,
+    snapshot,
+    initial_state,
+    *,
+    executed,
+    prior_in_run,
+    error=None,
+):
+    """Save a boundary; on failure mark a finished authorized effect as unsafe.
+
+    Only a failed result save reads prior context, and only when this invocation
+    saved or resumed it. Otherwise a leftover snapshot could lend another run's
+    approval flags to the marker. Healthy boundaries add no read or write.
+    If both saves fail the previous snapshot remains, allowing replay.
+    Process interrupts during storage operations propagate directly.
+    """
+    effect_ran = executed and step.effect in (WRITES, MODEL_CALL)
+    try:
+        checkpointer.save(key, snapshot)
+    except Exception as save_error:
+        original = save_error if error is None else error
+        failures = [save_error]
+        if effect_ran:
+            previous = None
+            if prior_in_run:
+                try:
+                    previous = checkpointer.load(key)
+                except Exception as load_error:  # noqa: BLE001 -- fallback reads must not replace the original error or prevent the marker attempt
+                    failures.insert(0, load_error)
+            context = (
+                previous
+                if previous is not None
+                else {"state": initial_state, "trace": []}
+            )
+            marker = {
+                "cursor": step.name,
+                "result_not_saved": True,
+                "state": context["state"],
+                "trace": context["trace"],
+            }
+            try:
+                checkpointer.save(key, marker)
+            except Exception as marker_error:  # noqa: BLE001 -- marker failures must be chained to the original error
+                failures.insert(0, marker_error)
+        # Append to each existing explicit cause chain rather than replacing an
+        # encoder's or predicate's own cause. A store can raise the same object
+        # twice; linking it to itself would make the traceback cyclic.
+        for failure in failures:
+            tail = original
+            seen = {id(tail)}
+            while tail.__cause__ is not None and id(tail.__cause__) not in seen:
+                tail = tail.__cause__
+                seen.add(id(tail))
+            candidate = failure
+            linked = set()
+            while candidate is not None and id(candidate) not in linked:
+                linked.add(id(candidate))
+                candidate = candidate.__cause__
+            if not seen.intersection(linked):
+                tail.__cause__ = failure
+        if error is None:
+            raise
+        raise original  # noqa: B904 -- causes are linked above; an explicit re-raise cause would replace them
+
+
+def save_step_done(
+    checkpointer,
+    key,
+    step,
+    state,
+    trace,
+    routing_error,
+    initial_state,
+    *,
+    executed,
+    prior_in_run,
+):
+    """Save a finished result for a routing retry through the boundary fallback."""
+    save_boundary(
+        checkpointer,
+        key,
+        step,
+        {"cursor": step.name, "step_done": True, "state": state, "trace": trace},
+        initial_state,
+        executed=executed,
+        prior_in_run=prior_in_run,
+        error=routing_error,
+    )
+
+
+def check_result_saved(snapshot, where, plan):
+    """Refuse an unsaved result before steps or predicates."""
+    if snapshot.get("result_not_saved"):
+        raise ResumeRefused(
+            "step %r in plan %r finished but its result could not be saved"
+            % (snapshot["cursor"], plan),
+            where,
+            "inspect what the step wrote or spent and reconcile its effects; "
+            "clearing the checkpoint starts again from the first step and "
+            "repeats the earlier steps too",
+        )
 
 
 class MemoryCheckpointer(Checkpointer):

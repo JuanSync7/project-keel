@@ -15,7 +15,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import run_app  # noqa: E402
-from exit_codes import PassedThrough  # noqa: E402
+from exit_codes import ExitCode, PassedThrough  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -87,6 +87,26 @@ def test_arguments_reach_the_module(project, capsys):
     _declare(project, {"path": "src/echo_root", "module": "echo_root"})
     assert _exit_code(lambda: run_app.main(["a", "b c"], root=str(project))) == 0
     assert capsys.readouterr().out == "a|b c"
+
+
+@pytest.mark.parametrize(
+    ("code", "message"),
+    [
+        ("None", ""),
+        ("'app failed'", "app failed"),
+        ("''", "empty exit message"),
+        ("'   '", "empty exit message"),
+    ],
+)
+def test_a_noninteger_app_exit_uses_a_member(
+    project: Path, capsys: pytest.CaptureFixture[str], code: str, message: str
+) -> None:
+    _root_module(project, "odd_root", "raise SystemExit(%s)\n" % code)
+    _declare(project, {"path": "src/odd_root", "module": "odd_root"})
+    result = run_app.main([], root=str(project))
+    assert result is (ExitCode.OK if code == "None" else ExitCode.FAILED)
+    if code != "None":
+        assert message in capsys.readouterr().err
 
 
 def test_a_module_that_returns_normally_exits_zero(project):

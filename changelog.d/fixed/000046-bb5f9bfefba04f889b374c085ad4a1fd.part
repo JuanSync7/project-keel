@@ -1,0 +1,11 @@
+- **Close gate-helper gaps in listing, environment, isolation and assertion checks.**
+  The listing inventory pins each enclosing scope and call syntax, so a
+  replacement with the same count fails. The environment reader reports
+  imported module handoffs as unjudged, including dotted imports without an
+  alias, while allowing literal attribute
+  existence probes through the unshadowed `hasattr` builtin. The isolation guard refuses
+  hard links sharing an outside inode. Store copies use distinct directories
+  for equal basenames and sqlite sibling names, with repeatable destinations.
+  The failed-copy fixture blocks the indexed store destination.
+  The assertion scanner preserves negated self-inequality as a real NaN check,
+  including boolean expressions and unittest assertions.

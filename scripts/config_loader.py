@@ -2,7 +2,7 @@
 title: config_loader — the one way a configured value enters a process
 kind: script
 layer: n/a
-summary: Every configured value comes through here: a key of config/project.json or config/practices.json, or an environment variable the config declares. KEYS is the one table of declared keys, each row a Key giving its path (a tuple of segments, since a segment may hold a dot), its type from the closed set TYPES, its default or NONE (required exactly when the default is NONE, so a default of null stays distinct from no default), whether it is a secret, a one-line meaning, the variable that may set it, the file it lives in (None for a variable-only row) and an optional bound. `read(root, relpath)` is the one open and parse of a config file: a missing file is ConfigAbsent, and an OSError, bytes that are not UTF-8, text that is not JSON (a NaN constant, a byte-order mark and a key written twice in one object included), or a top level that is not an object is ConfigUnreadable, each line naming *relpath* as `shown` with *bare* gives it (a caller may configure it) and an OSError by its reason without the file name, chained to nothing, so a traceback hides it too, and naming a merge-conflict hunk an update left by its line through scripts/jobs/conflict_guard.py's grammar, loaded by path (when it cannot load, the parse error says the markers were not checked). `refusal_cause(exc)` recovers a loader refusal through explicit exception causes without reading again, preserving ConfigAbsent for an optional caller. `is_conflict(exc)` is true for a ConfigUnreadable that names a hunk, the one refusal an entry point ends as USAGE (the user resolves the update) while every other refusal is CONFIG. `resolve(loaded, rows, where)` walks the rows in sorted path order. Precedence: a row that names a variable takes that variable when it is set and not empty, else the file's value; a row with no variable reads the file only; a variable-only row reads its variable only; an empty variable is not set. A set value of the wrong type or out of its bound is one line `<where>: <key> is <JSON type>[ <value>]; accepted: <what>` (a null shown by its type alone), a refused list of strings ending `; refused members: <each member refused on its own>` or, when only a repeat is refused, `; repeated members: <them>`, naming the environment and the variable instead when the value came from a variable, the value never shown for a secret, and a string holding an `@` anywhere, which may begin a URL user part (a credential under any key name) however the URL is spelled, shown as `<hidden: it holds an @>`, as is any other text the project wrote that a message names and that holds one: a refused member, an entry name, a key written twice, and a key name on a declared variable's path (an adapter name). `shown(value, bare=False)` is that rule for a caller that builds its own message from configured text: `<hidden: it holds an @>` when an `@` sits anywhere in it, else its canonical JSON, or with *bare* a string with terminal controls and line separators escaped (a segment of a dotted key path); `quoted(value)` stands where a `%r` would sit and prints exactly what `%r` prints, its escapes and a non-string's own spelling included, unless an `@` sits anywhere in it, when it is the hidden form (a string's in single quotes); `listed(values)` a list shown member by member and `joined(values)` items such as paths each as shown with *bare*, joined with `, `, so a harmless neighbour of a hidden member still shows; child_env's refusals, check_structure's findings and scripts/launch.py's refusals pass every configured value, member and key name through these and keep no copy of the rule. A list or object is judged whole, every string inside it at any depth and every key name included, so one `@` anywhere hides the whole member while its harmless neighbours still show. A URL bound refuses whitespace, a control character, `@`, `?`, `#`, a backslash, and a value urllib cannot split or whose port it cannot read, so a malformed URL is a refusal and never a traceback. An unset key with a default takes it and writes `[using default] <key> = <canonical JSON value>  (not set; to change it, set <key> in <where>)` to stderr once per (where, key) per process, a secret's value written `<hidden>`. Each unset required key is `[not set] <key>  (required, no default; set <key> in <where>)`; every wrong and every not-set line is written before one raise, WrongValue when any value is wrong, else NotSet carrying the sorted keys. A row under a declared nullable subtree (`_NULLABLE_SUBTREES`: config/project.json `layers.frontend`, which a copier project with no frontend omits) is unset when that subtree is absent or null, so it takes its default; a null or other non-object at any other parent of a row is refused. Decoded JSON past JSON_MAX_DEPTH (100 nested objects or arrays, a scalar at depth zero) and decoder RecursionError are ConfigUnreadable naming the file. The iterative check_json_depth walk is shared by script readers; it raises RecursionError so each reader keeps its own refusal. A configured value past the same limit or RecursionError copying it is WrongValue naming source and key, neither echoing the value or exception text; a default past the limit raises RecursionError because it is code. When a value exceeds the same limit or canonical JSON or repr raises RecursionError, shown and quoted use <hidden: nested too deep to show>, quoted in single quotes for a string, after the iterative @ check; refused and repeated members deduplicate by canonical text or, when rendering fails, by identity, never deep equality or hidden text. It never ends the process: the entry point that called it returns report(ExitCode.CONFIG, ...). `env(name)` is the one literal-name read of a declared variable and refuses a name neither a row nor the config declares (declared_variables). `is_owner_token` and `is_unowned` are CONVENTIONS §12's owner grammar and its `TBD` placeholder in any letter case, shared by the default-owner row's bound, check_F and the corpus build. `checkout_name(root, relpath)` names a checkout folder joined to an optional relative path without exposing its absolute host path; served_visibilities and corpus retrieval diagnostics share it. `VISIBILITY_ORDER` is CONVENTIONS §1's visibility vocabulary, least restrictive first, and `served_visibilities(root)` resolves `corpus.served_visibilities`, the levels every corpus reader the project serves may show, refusing a level outside that vocabulary or one written twice with a line naming the checkout folder and config/project.json, never its absolute host path; `is_served(node, served)` is the one served-or-not decision every such reader makes (a node that states no level is not served); `strictest_visibility` ranks stated levels (a value outside the vocabulary outranks every member), `chain_level` is the level the corpus gives a node from its own and its README chain's stated levels (the strictest, else `internal`), and `is_served_now(node, served, stated_now)` is the decision of a reader that checks a node's file now (CONVENTIONS §1 lists them): the stricter of the node's corpus level and the level its file states now (scripts/corpus_level.py stated_now) must be served, and a file whose level cannot be read is not; and `cut_hidden(node, shown)` drops the ids of nodes outside *shown* from a served node's links, children and parent. It registers itself under both `config_loader` and `scripts.config_loader`, and as the `config_loader` attribute of the `scripts` package that holds it, so either import name, in either order, gives one module, one announced set and one set of exception classes; a packaged copy imported under a package other than `scripts` (scripts/child_env_copy.py) claims neither name. Never run, stdlib-only and 3.6-safe: child_env and check_structure read through it under the hook interpreter. It reads and writes nothing else, and it caches nothing, so the same file and environment give the same values and lines.
+summary: Every configured value comes through here: a key of config/project.json or config/practices.json, or an environment variable the config declares. KEYS is the one table of declared keys, each row a Key giving its path (a tuple of segments, since a segment may hold a dot), its type from the closed set TYPES, its default or NONE (required exactly when the default is NONE, so a default of null stays distinct from no default), whether it is a secret, a one-line meaning, the variable that may set it, the file it lives in (None for a variable-only row) and an optional bound. `read(root, relpath)` is the one open and parse of a config file: a missing file is ConfigAbsent, and an OSError, bytes that are not UTF-8, text that is not JSON (a NaN constant, a byte-order mark and a key written twice in one object included), or a top level that is not an object is ConfigUnreadable, each line naming *relpath* as `shown` with *bare* gives it (a caller may configure it) and an OSError by its reason without the file name, chained to nothing, so a traceback hides it too, and naming a merge-conflict hunk an update left by its line through scripts/jobs/conflict_guard.py's grammar, loaded by path (when it cannot load, the parse error says the markers were not checked). `refusal_cause(exc)` recovers a loader refusal through explicit exception causes without reading again, preserving ConfigAbsent for an optional caller. `is_conflict(exc)` is true for a ConfigUnreadable that names a hunk, the one refusal an entry point ends as USAGE (the user resolves the update) while every other refusal is CONFIG. `resolve(loaded, rows, where)` walks the rows in sorted path order. Precedence: a row that names a variable takes that variable when it is set and not empty, else the file's value; a row with no variable reads the file only; a variable-only row reads its variable only; an empty variable is not set. A set value of the wrong type omits its value and members; a value-bound refusal shows at most 256 characters, hiding configured child_env.credential_value_patterns matches as a length using only the already loaded data (no recursive load). A refusal is one line `<where>: <key> is <JSON type>[ <value>]; accepted: <what>` (a null shown by its type alone), a refused list of strings ending `; refused members: <each member refused on its own>` or, when only a repeat is refused, `; repeated members: <them>`, naming the environment and the variable instead when the value came from a variable, the value never shown for a secret, and a string holding an `@` anywhere, which may begin a URL user part (a credential under any key name) however the URL is spelled, shown as `<hidden: it holds an @>`, as is any other text the project wrote that a message names and that holds one: a refused member, an entry name, a key written twice, and a key name on a declared variable's path (an adapter name). `shown(value, bare=False)` is that rule for a caller that builds its own message from configured text: `<hidden: it holds an @>` when an `@` sits anywhere in it, else its canonical JSON, or with *bare* a string with terminal controls and line separators escaped (a segment of a dotted key path); `quoted(value)` stands where a `%r` would sit and prints exactly what `%r` prints, its escapes and a non-string's own spelling included, unless an `@` sits anywhere in it, when it is the hidden form (a string's in single quotes); `listed(values)` a list shown member by member and `joined(values)` items such as paths each as shown with *bare*, joined with `, `, so a harmless neighbour of a hidden member still shows; child_env's refusals, check_structure's findings and scripts/launch.py's refusals pass every configured value, member and key name through these and keep no copy of the rule. A list or object is judged whole, every string inside it at any depth and every key name included, so one `@` anywhere hides the whole member while its harmless neighbours still show. A URL bound refuses whitespace, a control character, `@`, `?`, `#`, a backslash, and a value urllib cannot split or whose port it cannot read, so a malformed URL is a refusal and never a traceback. An unset key with a default takes it and writes `[using default] <key> = <canonical JSON value>  (not set; to change it, set <key> in <where>)` to stderr once per (where, key) per process, a secret's value written `<hidden>`. Each unset required key is `[not set] <key>  (required, no default; set <key> in <where>)`; every wrong and every not-set line is written before one raise, WrongValue when any value is wrong, else NotSet carrying the sorted keys. A row under a declared nullable subtree (`_NULLABLE_SUBTREES`: config/project.json `layers.frontend`, which a copier project with no frontend omits) is unset when that subtree is absent or null, so it takes its default; a null or other non-object at any other parent of a row is refused. Decoded JSON past JSON_MAX_DEPTH (100 nested objects or arrays, a scalar at depth zero) and decoder RecursionError are ConfigUnreadable naming the file. The iterative check_json_depth walk is shared by script readers; it raises RecursionError so each reader keeps its own refusal. A configured value past the same limit or RecursionError copying it is WrongValue naming source and key, neither echoing the value or exception text; a default past the limit raises RecursionError because it is code. When a value exceeds the same limit or canonical JSON or repr raises RecursionError, shown and quoted use <hidden: nested too deep to show>, quoted in single quotes for a string, after the iterative @ check; refused and repeated members deduplicate by canonical text or, when rendering fails, by identity, never deep equality or hidden text. It never ends the process: the entry point that called it returns report(ExitCode.CONFIG, ...). `env(name)` is the one literal-name read of a declared variable and refuses a name neither a row nor the config declares (declared_variables). `is_owner_token` and `is_unowned` are CONVENTIONS §12's owner grammar and its `TBD` placeholder in any letter case, shared by the default-owner row's bound, check_F and the corpus build. `checkout_name(root, relpath)` names a checkout folder joined to an optional relative path without exposing its absolute host path; served_visibilities and corpus retrieval diagnostics share it. `VISIBILITY_ORDER` is CONVENTIONS §1's visibility vocabulary, least restrictive first, and `served_visibilities(root)` resolves `corpus.served_visibilities`, the levels every corpus reader the project serves may show, refusing a level outside that vocabulary or one written twice with a line naming the checkout folder and config/project.json, never its absolute host path; `is_served(node, served)` is the one served-or-not decision every such reader makes (a node that states no level is not served); `strictest_visibility` ranks stated levels (a value outside the vocabulary outranks every member), `chain_level` is the level the corpus gives a node from its own and its README chain's stated levels (the strictest, else `internal`), and `is_served_now(node, served, stated_now)` is the decision of a reader that checks a node's file now (CONVENTIONS §1 lists them): the stricter of the node's corpus level and the level its file states now (scripts/corpus_level.py stated_now) must be served, and a file whose level cannot be read is not; and `cut_hidden(node, shown)` drops the ids of nodes outside *shown* from a served node's links, children and parent. It registers itself under both `config_loader` and `scripts.config_loader`, and as the `config_loader` attribute of the `scripts` package that holds it, so either import name, in either order, gives one module, one announced set and one set of exception classes; a packaged copy imported under a package other than `scripts` (scripts/child_env_copy.py) claims neither name. Never run, stdlib-only and 3.6-safe: child_env and check_structure read through it under the hook interpreter. It refuses non-finite numbers, including exponent overflow anywhere in a file, naming the file and key path with array indexes; numeric rows also refuse non-finite values passed directly to resolve. It reads and writes nothing else, and it caches nothing, so the same file and environment give the same values and lines.
 effect: read-only
 """
 
@@ -17,10 +17,12 @@ import importlib.util
 import ipaddress
 import json
 import keyword
+import math
 import ntpath
 import os
 import posixpath
 import re
+import string
 import sys
 import threading
 import urllib.parse
@@ -87,6 +89,7 @@ __all__ = [
     "quoted",
     "read",
     "refusal_cause",
+    "refusal_value",
     "resolve",
     "rows",
     "served_visibilities",
@@ -101,6 +104,18 @@ PRACTICES_FILE = os.path.join("config", "practices.json")
 # copier job whose imports reach here refuses, naming the file, when an update
 # leaves one conflicted.
 PROJECT_READS = ("config/project.json", "config/practices.json")
+# Paths that are only defaults of a KEYS row: the module hands them on and
+# never opens them, so a conflict in one must not stop a job that reads config.
+PROJECT_PATHS_NOT_READ = (
+    (
+        "config/agent_surface/aad-v1.0.schema.json",
+        "the default of agent_surface.schema, opened by its reader",
+    ),
+    (
+        "docs/guides/doc-style.md",
+        "the default of agents.doc_style_guide, opened by its reader",
+    ),
+)
 # Copier can omit this object, and projects may state its absence as null.
 # Other non-object parents remain configuration errors.
 _NULLABLE_SUBTREES = frozenset(((CONFIG_FILE, ("layers", "frontend")),))
@@ -282,7 +297,7 @@ def _is_int(value: object) -> bool:
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return _is_int(value) or (isinstance(value, float) and math.isfinite(value))
 
 
 def _is_bool(value: object) -> bool:
@@ -307,6 +322,8 @@ def _is_repo_path(value: object) -> bool:
     if not _is_nonempty_str(value):
         return False
     text = str(value)
+    if "\x00" in text:
+        return False
     if posixpath.isabs(text) or ntpath.isabs(text) or ntpath.splitdrive(text)[0]:
         return False
     return ".." not in text.replace("\\", "/").split("/")
@@ -420,6 +437,17 @@ def _gate_grace(value: Any) -> bool:
     return bool(1 <= value <= _GATE_GRACE_MAX)
 
 
+def _seconds_by_target(value: Any) -> bool:
+    # Empty means every target uses the default; bool seconds are a typo.
+    return all(
+        isinstance(name, str)
+        and bool(name.strip())
+        and type(seconds) is int
+        and 1 <= seconds <= _MOST_SECONDS
+        for name, seconds in value.items()
+    )
+
+
 def _null_or_at_least_one(value: Any) -> bool:
     return value is None or bool(value >= 1)
 
@@ -428,11 +456,14 @@ def _port(value: Any) -> bool:
     return bool(1 <= value <= 65535)
 
 
+_HOST_CHARACTERS = frozenset(string.ascii_letters + string.digits + "._-")
+
+
 def _bind_host(value: Any) -> bool:
     # A colon belongs to an IPv6 address only, so a port, a URL scheme or a
     # `unix:` target written into the host is refused here by its key.
     if ":" not in value:
-        return re.match(r"[A-Za-z0-9._-]+\Z", value) is not None
+        return value != "" and set(value) <= _HOST_CHARACTERS
     try:
         ipaddress.IPv6Address(value)
     except ValueError:  # noqa: DROP001 -- the refusal is this check's answer
@@ -768,6 +799,63 @@ def _is_reason_map(value: Any) -> bool:
     return _is_any_reason_map(value) and bool(value)
 
 
+def _document_kind_additions(value: Any) -> bool:
+    """Nonempty home and status lists for each project-owned kind."""
+
+    def token(item: Any) -> bool:
+        return (
+            isinstance(item, str)
+            and bool(item)
+            and "a" <= item[0] <= "z"
+            and all(char in "abcdefghijklmnopqrstuvwxyz0123456789-" for char in item)
+            and all(item.split("-"))
+        )
+
+    def strings(items: Any) -> bool:
+        return (
+            isinstance(items, list)
+            and bool(items)
+            and all(isinstance(item, str) for item in items)
+            and len(set(items)) == len(items)
+        )
+
+    if not isinstance(value, dict):
+        return False
+    for name, row in value.items():
+        if (
+            not token(name)
+            or not isinstance(row, dict)
+            or set(row) != {"homes", "statuses"}
+        ):
+            return False
+        if not strings(row["statuses"]) or not all(
+            token(item) for item in row["statuses"]
+        ):
+            return False
+        if not strings(row["homes"]):
+            return False
+        for home in row["homes"]:
+            if home == ".":
+                continue
+            if (
+                not _is_repo_path(home)
+                or "\\" in home
+                or any(
+                    part in ("", ".", "..") or "*" in part or "?" in part
+                    for part in home.split("/")
+                )
+            ):
+                return False
+    return True
+
+
+def _document_kind_homes(value: Any) -> bool:
+    """Extra folders by shipped kind, each list held to an added kind's rules."""
+    return isinstance(value, dict) and _document_kind_additions(
+        {kind: {"homes": homes, "statuses": ["any"]} for kind, homes in value.items()}
+    )
+
+
 def _is_any_reason_map(value: Any) -> bool:
     # Empty allowed: for a map that only lifts protection, empty is the
     # strictest setting, so the at-least-one bound of a deny map would force
@@ -990,9 +1078,77 @@ def _scope_chars(value: Any) -> bool:
     )
 
 
+def _showcase_layers(value: Any) -> bool:
+    """Whether every layer's displayed fields have their declared shapes. A
+    null layer is one the project does not have, and a `_` name is a comment."""
+    for name, spec in value.items():
+        if name.startswith("_") or spec is None:
+            continue
+        if not isinstance(spec, dict):
+            return False
+        for field in ("language", "path", "root", "stack"):
+            if field in spec and not _or_null(_is_str)(spec[field]):
+                return False
+        if "available" in spec and not _or_null(_is_list_of_str)(spec["available"]):
+            return False
+    return True
+
+
+def _showcase_transports(value: Any) -> bool:
+    """Whether transport names and directories can be projected safely."""
+    return ("enabled" not in value or _is_list_of_str(value["enabled"])) and (
+        "available" not in value or _is_any_reason_map(value["available"])
+    )
+
+
+def _showcase_models(value: Any) -> bool:
+    """Whether model names and directories can be projected safely."""
+    return ("default" not in value or _or_null(_is_str)(value["default"])) and (
+        "available" not in value or _is_any_reason_map(value["available"])
+    )
+
+
 KEYS = tuple(
     sorted(
         (
+            _row(
+                ("adr", "template_contract_from"),
+                "int",
+                5,
+                "first K-space ADR number judged by the heading contract; project ADRs start at 0001",
+                accepts=(lambda value: value > 0, "a positive integer"),
+            ),
+            _row(("name",), "str", "", "the project identity shown by the showcase"),
+            _row(
+                ("layers",),
+                "object",
+                {},
+                "the layers shown by the showcase",
+                accepts=(
+                    _showcase_layers,
+                    "layer objects with string language, path, root and stack, and a string list of available stacks; a layer may be null",
+                ),
+            ),
+            _row(
+                ("transports",),
+                "object",
+                {},
+                "the transports shown by the showcase",
+                accepts=(
+                    _showcase_transports,
+                    "an enabled string list and available names mapped to string directories",
+                ),
+            ),
+            _row(
+                ("models",),
+                "object",
+                {},
+                "the adapters shown by the showcase",
+                accepts=(
+                    _showcase_models,
+                    "a string or null default and available names mapped to string directories",
+                ),
+            ),
             _row(
                 ("changelog", "headings", "categories"),
                 "list_of_str",
@@ -1023,6 +1179,39 @@ KEYS = tuple(
                 accepts=(
                     _commit_types,
                     "a non-empty unique list of lowercase words (a letter, then letters or digits)",
+                ),
+            ),
+            _row(
+                ("document_kinds", "extra"),
+                "object",
+                {},
+                "project-owned kinds with allowed folders and lifecycle statuses; shipped kinds cannot be rebound",
+                accepts=(
+                    _document_kind_additions,
+                    "kind names mapped to exactly homes and statuses: nonempty unique lists; "
+                    "homes are canonical relative folders or a dot for root files, "
+                    "names and statuses are lowercase hyphen-separated words",
+                ),
+            ),
+            _row(
+                ("document_kinds", "extra_homes"),
+                "object",
+                {},
+                "folders a project adds to a shipped kind's own; its statuses stay keel's",
+                accepts=(
+                    _document_kind_homes,
+                    "shipped kind names mapped to nonempty unique lists of canonical "
+                    "relative folders, or a dot for root files",
+                ),
+            ),
+            _row(
+                ("status_transitions", "exempt"),
+                "object",
+                {},
+                "document ids excused from ancestor status refusals; stale entries fail",
+                accepts=(
+                    _is_any_reason_map,
+                    "document ids mapped to non-blank reasons",
                 ),
             ),
             _row(
@@ -1084,6 +1273,13 @@ KEYS = tuple(
                 "reference fragment discovery root, folder and entry suffixes, and output/head/folder sets",
             ),
             _row(
+                ("audit", "max_judged_trees"),
+                "int",
+                16,
+                "the most distinct conflict-resolution trees the project audit judges",
+                accepts=(lambda value: value > 0, "a positive integer"),
+            ),
+            _row(
                 ("audit_project", "settings_tables"),
                 "list_of_str",
                 ["tool.pytest.ini_options"],
@@ -1124,8 +1320,8 @@ KEYS = tuple(
                 "nonempty_str_or_null",
                 None,
                 "the claude-code-headless adapter's configuration directory; "
-                "secret because models.credential_env lists it, and every name "
-                "there is judged a credential",
+                "secret because models.credential_env lists it, so a committed "
+                "value is refused; it is a path, so it is not redacted",
                 secret=True,
                 env="CLAUDE_CONFIG_DIR",
                 file=None,
@@ -1365,6 +1561,16 @@ KEYS = tuple(
                 "variable directly, mapped to the reason",
             ),
             _row(
+                ("pattern_allowlist", "allowed"),
+                "object",
+                NONE,
+                "files permitted to reference re, each with a reason and exact sites count",
+                accepts=(
+                    _counted_env_sites,
+                    "repo paths mapped to {reason: non-blank string, sites: positive integer}",
+                ),
+            ),
+            _row(
                 ("config_reads", "generic"),
                 "object",
                 {},
@@ -1406,6 +1612,12 @@ KEYS = tuple(
                 "object",
                 NONE,
                 "the import policy tests/source_tree.py validates",
+            ),
+            _row(
+                ("import_layers", "search_roots"),
+                "list_of_str",
+                ["", "src/", "scripts/"],
+                "the ordered import search directories used to verify child helpers",
             ),
             _row(
                 ("import_layers", "may_end_the_process"),
@@ -1547,6 +1759,23 @@ KEYS = tuple(
                 accepts=(_at_least_one_second, "1 <= value <= " + _MOST_SECONDS_TEXT),
             ),
             _row(
+                ("evals", "spend_basis"),
+                "object",
+                {"*": "unknown"},
+                "the adapter's eval spend basis; no amount is inferred from it",
+                accepts=(
+                    lambda value: (
+                        all(
+                            name.strip() and basis in ("billed", "notional", "unknown")
+                            for name, basis in value.items()
+                        )
+                        and ("*" not in value or value["*"] == "unknown")
+                    ),
+                    "adapter names mapped to billed, notional or unknown; "
+                    "the optional * fallback must be unknown",
+                ),
+            ),
+            _row(
                 ("evals", "threshold"),
                 "number",
                 NONE,
@@ -1560,6 +1789,24 @@ KEYS = tuple(
                 "the file of a generated project's recorded findings, each of "
                 "which warns until expiring_tier.expires; scripts/"
                 "record_gate_baseline.py writes it",
+            ),
+            _row(
+                ("defence_record", "no_documents"),
+                "nonempty_str_or_null",
+                None,
+                "the reason this project has no design or spec documents; "
+                "null when any exist; test_defence_record_gate judges liveness",
+            ),
+            _row(
+                ("defence_record", "exempt"),
+                "object",
+                {},
+                "documents that predate the defence record rule, mapped to reasons; "
+                "test_defence_record_gate refuses stale entries",
+                accepts=(
+                    _any_reasoned_paths,
+                    "repo-relative document paths to nonempty reasons",
+                ),
             ),
             _row(
                 ("expiring_tier", "expires"),
@@ -1672,6 +1919,29 @@ KEYS = tuple(
                 {},
                 "pattern rules excused from effect judgement: makefile:target maps to a nonblank reason and positive pinned count; stale counts are refused",
             ),
+            _row(
+                ("make_targets", "effect_proof_timeout_seconds"),
+                "int",
+                1800,
+                "the seconds the effect proof lets a [local] target run when "
+                "effect_proof_timeouts does not name it",
+                accepts=(
+                    _at_least_one_second,
+                    "a value >= 1 and <= %s" % _MOST_SECONDS_TEXT,
+                ),
+            ),
+            _row(
+                ("make_targets", "effect_proof_timeouts"),
+                "object",
+                {},
+                "each [local] target's own effect proof bound in seconds; "
+                "empty uses effect_proof_timeout_seconds for every target",
+                accepts=(
+                    _seconds_by_target,
+                    "each entry a nonblank target name mapped to integer seconds "
+                    "from 1 to %s" % _MOST_SECONDS_TEXT,
+                ),
+            ),
             # 4 h: a full `make verify` took 3 h 12 min (11 520 s) on the
             # slowest host keel runs on (2026-10); 4 h leaves a quarter more,
             # so a slow run that is progressing is not ended as a hang.
@@ -1727,13 +1997,20 @@ KEYS = tuple(
                 "object",
                 {},
                 "which domain practice profiles are on; empty: none",
+                accepts=(
+                    lambda value: all(
+                        name.startswith("_") or type(flag) is bool
+                        for name, flag in value.items()
+                    ),
+                    "profile names mapped to boolean flags",
+                ),
             ),
             _row(
                 ("runtimes", "max_steps"),
                 "int",
                 10000,
-                "the steps one in-process runtime run may take before it is "
-                "refused as a plan that never reaches its end",
+                "the Plan-step visits per run on both engines; the next visit "
+                "raises RuntimeError naming the plan, cap and runtimes.max_steps",
                 accepts=(_at_least_one, "a value >= 1"),
             ),
             _row(
@@ -1866,6 +2143,18 @@ KEYS = tuple(
                 "the scanner release `make secrets-install` installs and the "
                 "record must name",
                 accepts=_ONE_PATH_PART,
+            ),
+            _row(
+                ("layers", "frontend", "stack"),
+                "str_or_null",
+                None,
+                "the selected frontend stack, or null when no frontend is declared",
+            ),
+            _row(
+                ("layers", "frontend", "root"),
+                "str",
+                "src/frontend",
+                "the project-relative directory holding frontend stacks",
             ),
             _row(
                 ("layers", "frontend", "journey", "browser_executable"),
@@ -2140,6 +2429,72 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("agents", "doc_style_guide"),
+                "repo_path",
+                "docs/guides/doc-style.md",
+                "the doc reviewer's style guide, confined to this repository",
+            ),
+            _row(
+                ("agent_surface", "schema"),
+                "repo_path",
+                "config/agent_surface/aad-v1.0.schema.json",
+                "the generated AAD descriptor JSON Schema owner file",
+            ),
+            _row(
+                ("traceability",),
+                "object",
+                NONE,
+                "the requirement traceability policy, required by load_policy",
+            ),
+            _row(
+                ("traceability", "id_prefixes"),
+                "list_of_object",
+                NONE,
+                "requirement traceability id prefixes; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "specs_root"),
+                "repo_path",
+                NONE,
+                "requirement traceability specs root; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "tests_root"),
+                "repo_path",
+                NONE,
+                "requirement traceability tests root; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "marker"),
+                "nonempty_str",
+                NONE,
+                "requirement traceability marker; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "gaps"),
+                "object",
+                NONE,
+                "requirement traceability gaps; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "no_requirements"),
+                "nonempty_str_or_null",
+                NONE,
+                "requirement traceability no requirements; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "matrix_path"),
+                "repo_path",
+                NONE,
+                "requirement traceability matrix path; load_policy judges its contents",
+            ),
+            _row(
+                ("traceability", "matrix_schema"),
+                "repo_path",
+                NONE,
+                "requirement traceability matrix schema; load_policy judges its contents",
+            ),
+            _row(
                 ("traceability", "statuses"),
                 "list_of_str",
                 NONE,
@@ -2292,6 +2647,13 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("transports", "rest", "port"),
+                "int",
+                8000,
+                "the TCP port make run-api serves and make run-web proxies to by default",
+                accepts=(_port, "a value from 1 to 65535"),
+            ),
+            _row(
                 ("transports", "serve", "memory_cap_mb"),
                 "int_or_null",
                 4096,
@@ -2400,8 +2762,28 @@ def _refuse_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
     return seen
 
 
-def _refuse_constant(name: str) -> Any:
-    raise ValueError("%s is not a JSON value" % name)
+def _nonfinite_paths(value: object) -> List[Tuple[str, str]]:
+    """Each non-finite float's key path, array indexes attached, and JSON name."""
+    paths: List[Tuple[str, str]] = []
+    pending: List[Tuple[object, str]] = [(value, "$")]
+    while pending:
+        item, path = pending.pop()
+        if isinstance(item, float) and not math.isfinite(item):
+            paths.append((path, json.dumps(item)))
+        elif isinstance(item, dict):
+            for key, child in reversed(list(item.items())):
+                child_path = (
+                    path + "." + shown(key, bare=True)
+                    if key.isidentifier() or _holds_at(key)
+                    else "%s[%s]" % (path, shown(key))
+                )
+                pending.append((child, child_path))
+        elif isinstance(item, list):
+            pending.extend(
+                (child, "%s[%d]" % (path, index))
+                for index, child in reversed(list(enumerate(item)))
+            )
+    return paths
 
 
 def _conflict_line(text: str) -> Optional[int]:
@@ -2490,6 +2872,10 @@ def read(root: str, relpath: str = CONFIG_FILE) -> Dict[str, Any]:
     # the line hides.
     except FileNotFoundError:
         raise ConfigAbsent(relpath, ["%s does not exist" % said]) from None
+    except ValueError:
+        raise ConfigUnreadable(
+            relpath, ["%s cannot be read (invalid path)" % said]
+        ) from None
     except OSError as exc:
         raise ConfigUnreadable(
             relpath, ["%s cannot be read (%s)" % (said, _os_reason(exc))]
@@ -2502,13 +2888,26 @@ def read(root: str, relpath: str = CONFIG_FILE) -> Dict[str, Any]:
         loaded = json.loads(
             text,
             object_pairs_hook=_refuse_duplicates,
-            parse_constant=_refuse_constant,
         )
         check_json_depth(loaded)
     except RecursionError:
         raise ConfigUnreadable(relpath, [_DECODE_DEPTH % said]) from None
     except ValueError as exc:
         raise _unparsed(relpath, text, exc) from exc
+    # Inspect after decoding to name the path for constants and overflowing
+    # exponents alike; either could disable a deadline or size limit.
+    nonfinite = _nonfinite_paths(loaded)
+    if nonfinite:
+        key_path, spelling = nonfinite[0]
+        more = len(nonfinite) - 1
+        raise ConfigUnreadable(
+            relpath,
+            [
+                "%s cannot be read as JSON (%s reads as %s, a non-finite number%s; "
+                "accepted: finite numbers)"
+                % (said, key_path, spelling, ", and %d more" % more if more else "")
+            ],
+        )
     if not isinstance(loaded, dict):
         raise ConfigUnreadable(
             relpath,
@@ -2656,8 +3055,92 @@ def listed(values: Iterable[object]) -> str:
 
 _LIST_TYPES = ("list_of_str", "list_of_str" + _NULLABLE)
 
+# Refusals need a recognizable short value, never a full token or document.
+_DIAGNOSTIC_MAX_CHARS = 256
 
-def _refused_members(key: Key, value: List[Any], *, bound: bool) -> str:
+
+def refusal_value(
+    value: object, loaded: Optional[Mapping[str, Any]], *, bare: bool = False
+) -> str:
+    """Show short configured text only when neither it nor its tokens match the
+    loaded credential patterns; hide long text or an unusable redaction policy.
+    A caller without the loaded policy passes None and omits the value.
+    With *bare*, preserve a safe key-path segment without JSON quotes."""
+    if _holds_at(value):
+        return _HIDDEN_AT
+    text = value if isinstance(value, str) else shown(value)
+    hidden = "<hidden: length %d>" % len(text)
+    if text == _HIDDEN_DEPTH:
+        return _HIDDEN_DEPTH
+    if len(text) > _DIAGNOSTIC_MAX_CHARS:
+        return hidden
+    if loaded is None:
+        return hidden
+    patterns, _ = _lookup(loaded, ("child_env", "credential_value_patterns"))
+    if patterns is not NONE:
+        if not isinstance(patterns, dict):
+            return hidden
+        stack = [value]
+        strings = [text]
+        while stack:
+            item = stack.pop()
+            if isinstance(item, str):
+                if len(item) > _DIAGNOSTIC_MAX_CHARS:
+                    return hidden
+                strings.append(item)
+            elif isinstance(item, list):
+                stack.extend(item)
+            elif isinstance(item, dict):
+                stack.extend(item)
+                stack.extend(item.values())
+        candidates = set()
+        for string in strings:
+            candidates.add(string)
+            # Keep padding intact while screening sentence and path boundaries.
+            # The 256-character cap also bounds the overlapping assignment suffixes.
+            for part in re.split(r"[^\w.~+/\\=-]+", string):
+                parts = [part]
+                for index, char in enumerate(part):
+                    if char != "=":
+                        continue
+                    # One cut per run of equals signs, on each side of the run.
+                    if part[index - 1 : index] != "=":
+                        parts.append(part[:index])
+                    if part[index + 1 : index + 2] != "=":
+                        parts.append(part[index + 1 :])
+                for candidate in parts:
+                    candidates.add(candidate)
+                    candidates.add(candidate.strip("./\\"))
+                    for segment in candidate.replace("\\", "/").split("/"):
+                        pieces = segment.strip(".").split(".")
+                        candidates.update(pieces)
+                        # A token may hold dots itself (a JSON Web Token), so
+                        # try what each dot leaves before it and after it.
+                        for cut in range(len(pieces)):
+                            candidates.add(".".join(pieces[cut:]))
+                            candidates.add(".".join(pieces[: cut + 1]))
+        usable = True
+        for pattern in patterns.values():
+            if not isinstance(pattern, str):
+                usable = False
+                continue
+            try:
+                compiled = compile_pattern(
+                    pattern, "child_env.credential_value_patterns", CONFIG_FILE
+                )
+            except (WrongValue, ValueError):  # noqa: DROP001 -- an invalid pattern cannot judge the value, but other patterns still screen it
+                usable = False
+                continue
+            if any(compiled.search(part) for part in candidates):
+                return hidden
+        if not usable:
+            return hidden
+    return shown(value, bare=bare)
+
+
+def _refused_members(
+    key: Key, value: List[Any], loaded: Mapping[str, Any], *, bound: bool
+) -> str:
     """The suffix naming what list *value* is refused for: each member the
     row's check refuses on its own, once each in the order written, else
     the members written more than once when the list without them passes,
@@ -2684,25 +3167,45 @@ def _refused_members(key: Key, value: List[Any], *, bound: bool) -> str:
 
     bad = [m for _, m in unique if not passes([m])]
     if bad:
-        return "; refused members: %s" % ", ".join(shown(m) for m in bad)
+        return "; refused members: %s" % ", ".join(
+            refusal_value(m, loaded) for m in bad
+        )
     once = [m for _, m in unique]
     if len(once) < len(value) and passes(once):
         repeated = [m for token, m in unique if counts[token] > 1]
-        return "; repeated members: %s" % ", ".join(shown(m) for m in repeated)
+        return "; repeated members: %s" % ", ".join(
+            refusal_value(m, loaded) for m in repeated
+        )
     return ""
 
 
-def _wrong_line(where: str, name: str, key: Key, value: object, *, bound: bool) -> str:
+def _wrong_line(
+    where: str,
+    name: str,
+    key: Key,
+    value: object,
+    loaded: Mapping[str, Any],
+    *,
+    bound: bool,
+) -> str:
     """The one line refusing *value*, read from *where* under *name*."""
     check_text = TYPES[key.type][1]
     said = ""
+    # These row predicates also constrain string contents; those refusals are
+    # about the value even though the constraint lives in the type registry.
+    string_bound = isinstance(value, str) and key.type.replace(_NULLABLE, "") in (
+        "nonempty_str",
+        "repo_path",
+    )
     # A null is named by its JSON type alone; showing it too reads "null null".
     # A list or object is named by its type, and what it holds by the suffix.
     # A secret is shown only as hidden, so one with an `@` still says why.
     if value is None or isinstance(value, (dict, list)):
         pass
-    elif not key.secret or _holds_at(value):
+    elif key.secret and _holds_at(value):
         said = " " + shown(value)
+    elif (bound or string_bound) and not key.secret:
+        said = " " + refusal_value(value, loaded)
     accepted = check_text
     refused = ""
     if bound and key.accepts is not None:
@@ -2718,9 +3221,11 @@ def _wrong_line(where: str, name: str, key: Key, value: object, *, bound: bool) 
             # refuses no single entry and names none.
             names = sorted(k for k in value if not key.accepts[0]({k: value[k]}))
             if names:
-                refused = "; refused entries: %s" % ", ".join(shown(k) for k in names)
-    if isinstance(value, list) and not key.secret and key.type in _LIST_TYPES:
-        refused = _refused_members(key, value, bound=bound)
+                refused = "; refused entries: %s" % ", ".join(
+                    refusal_value(k, loaded) for k in names
+                )
+    if bound and isinstance(value, list) and not key.secret and key.type in _LIST_TYPES:
+        refused = _refused_members(key, value, loaded, bound=bound)
     return "%s: %s is %s%s; accepted: %s%s" % (
         where,
         name,
@@ -2787,9 +3292,9 @@ def resolve(
                 continue
         if value is not NONE:
             if not TYPES[key.type][0](value):
-                wrong.append(_wrong_line(source, name, key, value, bound=False))
+                wrong.append(_wrong_line(source, name, key, value, loaded, bound=False))
             elif key.accepts is not None and not key.accepts[0](value):
-                wrong.append(_wrong_line(source, name, key, value, bound=True))
+                wrong.append(_wrong_line(source, name, key, value, loaded, bound=True))
             else:
                 try:
                     check_json_depth(value)
@@ -3029,11 +3534,15 @@ def env(
     name: str,
     environ: Optional[Mapping[str, str]] = None,
     root: Optional[str] = None,
+    *,
+    keep_empty: bool = False,
 ) -> Optional[str]:
     """The value of declared variable *name*, or None when it is unset or
-    empty. A name no KEYS row names is looked up in *root*'s config (the
-    project this module ships in when None) through declared_variables; one
-    declared nowhere raises ConfigError, never reading its value."""
+    empty. With *keep_empty*, an empty value stays the empty string so the
+    caller can refuse it. A name no KEYS row names is looked up in *root*'s
+    config (the project this module ships in when None) through
+    declared_variables; one declared nowhere raises ConfigError, never
+    reading its value."""
     if name not in {k.env for k in KEYS if k.env is not None}:
         base = _REPO if root is None else root
         if name not in declared_variables(read(base), CONFIG_FILE):
@@ -3045,7 +3554,7 @@ def env(
                 ],
             )
     value = (os.environ if environ is None else environ).get(name)
-    return value or None
+    return value if keep_empty else value or None
 
 
 register_module(__name__, __file__)

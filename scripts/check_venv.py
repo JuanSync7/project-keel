@@ -196,16 +196,16 @@ def _judge(req: Any, have: Optional[str], label: str) -> Optional[str]:
 
     if have is None:
         return "%s is not installed (%s wants %s)" % (req.name, label, req)
-    if not str(req.specifier):
-        return None
     try:
         ok = req.specifier.contains(Version(have), prereleases=True)
     except InvalidVersion:
-        return "%s %s is installed, which is not a version %s can compare (%s)" % (
-            req.name,
-            have,
-            req.specifier,
-            label,
+        return (
+            "%s %s is installed, which is not a version packaging can compare (%s)"
+            % (
+                req.name,
+                have,
+                label,
+            )
         )
     if ok:
         return None
@@ -223,28 +223,29 @@ def unmet(
     distribution, `uvicorn[standard]`, judges the requirements that extra adds."""
     from packaging.requirements import Requirement
 
-    found, _reached = _expand(project, extras)
+    expanded, _reached = _expand(project, extras)
+    found = [(req, label) for req, label in expanded if _applies(req, "")]
     judged, problems = 0, []
+    visited: Set[Tuple[str, str]] = set()
     for req, label in found:
-        if not _applies(req, ""):
-            continue
         judged += 1
         problem = _judge(req, version_of(req.name), label)
         if problem:
             problems.append(problem)
             continue
         for extra in sorted(req.extras):
+            pair = (_canonical(req.name), _canonical(extra))
+            if pair in visited:
+                continue
+            visited.add(pair)
             for spec in requires_of(req.name):
                 sub = Requirement(spec)
-                # Only what the extra adds: an unconditional dependency of a
-                # dependency is pip's to resolve, not pyproject.toml's claim.
+                # Only what the extra adds belongs to this project's claim;
+                # pip resolves unconditional transitive dependencies.
                 if not _applies(sub, extra) or _applies(sub, ""):
                     continue
-                judged += 1
                 where = "%s[%s] in %s" % (req.name, extra, label)
-                problem = _judge(sub, version_of(sub.name), where)
-                if problem:
-                    problems.append(problem)
+                found.append((sub, where))
     return judged, problems
 
 

@@ -8,20 +8,17 @@ summary: Thin FastAPI router exposing backend.showcase as JSON + the agent llms.
 from __future__ import annotations
 
 import os
-import sys
+import runpy
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
-# The repository root, so the bottom-layer config reader imports as the package
-# `scripts`, the way serve.py reaches it; before the domain, which reads its
-# served-or-not decision from there too.
 _REPO = str(Path(__file__).resolve().parents[2])
-if _REPO not in sys.path:
-    sys.path.insert(0, _REPO)
-from scripts import config_loader, corpus_level  # noqa: E402
+_imports = runpy.run_path(str(Path(_REPO) / "scripts" / "import_paths.py"))
+with _imports["project_imports"](_REPO):
+    from scripts import config_loader, corpus_level
 
-from backend.showcase import load_showcase, to_jsonable  # noqa: E402
+    from backend.showcase import load_showcase, to_jsonable
 
 _MD = "text/markdown; charset=utf-8"
 
@@ -54,13 +51,14 @@ def build_showcase_router(root: str) -> APIRouter:
         # state of its own, so the model loaded under the earlier one is
         # never reused and the reload then refuses what it cannot read.
         sig = tuple(corpus_level.content_state(f) for f in _watched)
-        if _cache.get("sig") != sig:
+        loaded = _cache.get("loaded")
+        if loaded is None or loaded[0] != sig:
             served = config_loader.served_visibilities(root)
-            _cache["showcase"] = load_showcase(root, served_visibilities=served)
-            # Set after the load: a refused config must not leave a cached model
-            # that a later request with the same content would reuse.
-            _cache["sig"] = sig
-        return _cache["showcase"]
+            loaded = (sig, load_showcase(root, served_visibilities=served))
+            # Publish the signature and its model together, after a successful
+            # load, so overlapping reloads cannot leave a mismatched pair.
+            _cache["loaded"] = loaded
+        return loaded[1]
 
     # -- human/agent JSON API ------------------------------------------------
     @router.get("/api/overview")
@@ -124,7 +122,7 @@ def build_showcase_router(root: str) -> APIRouter:
     # -- agent front door (llms.txt convention), served at the site root -----
     @router.get("/llms.txt")
     def llms_txt():
-        return Response(current().llms_index(), media_type=_MD)
+        return Response(current().llms_index(), media_type="text/plain; charset=utf-8")
 
     @router.get("/llms-full.txt")
     def llms_full_txt():

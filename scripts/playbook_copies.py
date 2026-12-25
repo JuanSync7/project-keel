@@ -2,7 +2,7 @@
 title: Copy published playbook files and verify their locked bytes
 kind: script
 layer: n/a
-summary: Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no file or link, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files; an empty directory is not reported, because git cannot carry one.
+summary: Syncs sharing a project root hold an exclusive advisory lock on its stable directory inode from preflight through lock publication, so an overlapping sync is refused at once and loses no entry. Where the file system has no lock for a directory (NFS), the sync says so on stderr and goes on without it. Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no file or link, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files; an empty directory is not reported, because git cannot carry one.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_playbook_copies.py
@@ -10,8 +10,9 @@ rerun_proof: test:tests/unit/scripts/test_playbook_copies.py
 Paths are checked at call time, like confined_path; concurrent path replacement
 is outside this interface's guarantee. Preflight refusals write nothing; an I/O
 failure during application can leave a partial sync and is reported loudly; each
-copied file is published through scripts/atomic_write.py, so a failed write
-leaves that file as it was and never truncated.
+copied file and the lock are published through scripts/atomic_write.py with
+exclusively created sibling temporary files, so a failed write leaves the earlier
+file whole and never opens a fixed temporary name.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import json
 import os
 import re
 import stat
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +32,7 @@ from typing import Any, NoReturn
 import check_structure
 import config_loader
 import playbook_lock
-from atomic_write import write_if_changed
+from atomic_write import lock_folder, write_if_changed
 from exit_codes import ExitCode, finish, report
 
 __all__ = [
@@ -45,7 +47,7 @@ __all__ = [
 
 _LOCK_SCHEMA = playbook_lock.LOCK_SCHEMA
 _PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
-_HEX = re.compile(r"[0-9a-fA-F]{64}")
+_HEX = re.compile(r"[0-9a-f]{64}")
 _HELP_WORDS = ("--help", "-h")
 # The copies directory's own files besides the lock: check_B requires a README.md
 # and a CLAUDE.md in a directory, and check_I an AGENTS.md beside the CLAUDE.md.
@@ -207,7 +209,7 @@ def _json(path: Path, playbook: str, shown: str) -> Any:
 
 def _pin(playbook: str, digest: object, files: object) -> tuple[str, list[str]]:
     if not _hash(digest):
-        _refuse(playbook, "<pin>", "pin digest must be a 64-hex sha256")
+        _refuse(playbook, "<pin>", "pin digest must be a 64-hex sha256 in lowercase")
     if not isinstance(files, (list, tuple)) or not files:
         _refuse(
             playbook,
@@ -253,7 +255,6 @@ def _vault_files(
         ("id", manifest["id"] == playbook),
         ("commit", isinstance(manifest["commit"], str)),
         ("files", isinstance(manifest["files"], dict)),
-        ("digest", _hash(manifest["digest"])),
         ("rules", isinstance(manifest["rules"], dict)),
     ):
         if not valid:
@@ -262,6 +263,12 @@ def _vault_files(
                 "playbook.json",
                 f"manifest {key} has the wrong shape or value",
             )
+    if not _hash(manifest["digest"]):
+        _refuse(
+            playbook,
+            "playbook.json",
+            "manifest digest must be lowercase hex (64 characters); rebuild it at the source",
+        )
     table = manifest["files"]
     for name, row in table.items():
         try:
@@ -283,7 +290,8 @@ def _vault_files(
             _refuse(
                 playbook,
                 "playbook.json",
-                f"files table entry {name!r} needs a mode string and 64-hex sha256",
+                f"files table entry {name!r} needs a mode string and 64-hex sha256 in lowercase;"
+                " rebuild the manifest at the source",
             )
     if manifest["digest"] != pin:
         _refuse(playbook, "playbook.json", "manifest digest differs from the pin")
@@ -350,16 +358,21 @@ def _entries(value: object, lock: str) -> tuple[dict[str, _Entry], list[str]]:
                 )
             )
             continue
-        if (
-            set(row) != {"digest", "files"}
-            or not _hash(row.get("digest"))
-            or not isinstance(row.get("files"), dict)
-        ):
+        if set(row) != {"digest", "files"} or not isinstance(row.get("files"), dict):
             problems.append(
                 _message(
                     playbook,
                     lock,
                     "lock playbook is not the expected shape: digest and files are required",
+                )
+            )
+        if not _hash(row.get("digest")):
+            problems.append(
+                _message(
+                    playbook,
+                    lock,
+                    "lock playbook is not the expected shape: digest must be lowercase hex"
+                    " (64 characters); run sync again after correcting or removing the entry",
                 )
             )
         rows_files = row.get("files")
@@ -383,7 +396,8 @@ def _entries(value: object, lock: str) -> tuple[dict[str, _Entry], list[str]]:
                     _message(
                         playbook,
                         name,
-                        f"lock {lock!r} is not the expected shape: entry needs a 64-hex hash",
+                        f"lock {lock!r} is not the expected shape: entry needs a 64-hex hash in lowercase;"
+                        " run sync again after correcting or removing the entry",
                     )
                 )
                 expected_hash = None
@@ -413,6 +427,29 @@ def _overlaps(first: str, second: str) -> bool:
     )
 
 
+def _check_cache(boundary: Path, directory: str, playbook: str) -> None:
+    try:
+        manifest = config_loader.read(str(boundary))
+    except config_loader.ConfigAbsent:  # noqa: DROP001 -- a tree with no manifest has no cache setting, so the key's default is used
+        # Explicit arguments also work in a tree with no project manifest.
+        manifest = {}
+    cache_key = ("tests", "cache_dir")
+    values = config_loader.resolve(
+        manifest, config_loader.rows(cache_key), config_loader.CONFIG_FILE
+    )
+    cache = values[cache_key]
+    if not playbook_lock.plain_relative(cache):
+        raise config_loader.WrongValue(
+            config_loader.CONFIG_FILE,
+            [
+                "config/project.json: tests.cache_dir must be a plain relative path inside root"
+            ],
+        )
+    # Walks skip the cache by its real path, including a configured alias.
+    if _overlaps(str(boundary / directory), os.path.realpath(boundary / cache)):
+        _refuse(playbook, directory, "copies directory overlaps tests.cache_dir")
+
+
 def _sync(
     vault: Path,
     playbook_id: str,
@@ -426,10 +463,9 @@ def _sync(
     pin, names = _pin(playbook, pinned_digest, pinned_files)
     boundary = _boundary(root, playbook)
     directory = _relative(copies_dir, playbook)
+    _check_cache(boundary, directory, playbook)
     lock_name = _relative(lock_path, playbook)
-    temp_name = lock_name + ".tmp"
     lock = _path(boundary, lock_name, playbook)
-    temp = _path(boundary, temp_name, playbook)
     payloads = _vault_files(vault, playbook, pin, names)
     entries: dict[str, _Entry] = {}
     if lock.exists():
@@ -462,33 +498,27 @@ def _sync(
     stale = set(previous) - set(destinations)
     affected = set(destinations) | stale
     for name in sorted(affected):
-        for reserved in (lock_name, temp_name):
-            if _overlaps(name, reserved):
-                _refuse(
-                    playbook, name, f"copy and lock or temp path {reserved!r} overlap"
-                )
+        if _overlaps(name, lock_name):
+            _refuse(playbook, name, f"copy and lock path {lock_name!r} overlap")
         _path(boundary, name, playbook)
     for name in sorted(destinations):
         _single_name(boundary / name, playbook, name)
-    # The lock itself is replaced by rename, which never writes into the old file.
-    _single_name(temp, playbook, temp_name)
-    for reserved in (lock_name, temp_name):
-        if reserved.startswith(directory + "/"):
-            suffix = reserved[len(directory) + 1 :]
-            if "/" in suffix:
-                _refuse(
-                    playbook,
-                    reserved,
-                    "lock and temp must stay outside every copy folder, which holds copies only",
-                )
+    if lock_name.startswith(directory + "/"):
+        suffix = lock_name[len(directory) + 1 :]
+        if "/" in suffix:
+            _refuse(
+                playbook,
+                lock_name,
+                "lock must stay outside every copy folder, which holds copies only",
+            )
     # A lock nested under another playbook's copy would overwrite an owned path.
     for other, entry in entries.items():
         for name in entry.files:
-            if _overlaps(name, lock_name) or _overlaps(name, temp_name):
+            if _overlaps(name, lock_name):
                 _refuse(
                     playbook,
                     name,
-                    f"lock or temp path overlaps a path recorded by {other!r}",
+                    f"lock path overlaps a path recorded by {other!r}",
                 )
     entries[playbook] = _Entry(
         pin,
@@ -518,9 +548,7 @@ def _sync(
         if target.exists():
             target.unlink()
     if lock_changed:
-        lock.parent.mkdir(parents=True, exist_ok=True)
-        temp.write_bytes(encoded)
-        os.replace(temp, lock)
+        write_if_changed(str(lock), encoded)
 
 
 def sync(
@@ -537,11 +565,39 @@ def sync(
 
     A validation refusal leaves every tree byte unchanged. Filesystem faults
     during writes are reported as CopyRefused; this is not a rollback journal.
+    A sync refuses at once, with nothing changed, while another one holds the
+    project root, so two of them can never lose each other's lock entry; on a
+    file system with no lock for a folder, such as NFS, it says so and goes on.
     """
     try:
-        _sync(
-            vault, playbook_id, pinned_digest, pinned_files, root, copies_dir, lock_path
-        )
+        # Atomic publication replaces the lock file's inode. Lock the stable
+        # root directory instead, without creating an untracked sidecar file.
+        descriptor = os.open(_boundary(root, playbook_id), os.O_RDONLY)
+        try:
+            try:
+                unlocked = lock_folder(descriptor, wait=False)
+            except BlockingIOError:
+                # Waiting could last for ever: a stuck sync, or a wrapper that
+                # holds the same folder, would never let go.
+                _refuse(
+                    playbook_id,
+                    ".",
+                    "another program holds the project root; nothing was "
+                    "changed, sync again when it has ended",
+                )
+            if unlocked:
+                sys.stderr.write("playbook_copies: %s\n" % unlocked)
+            _sync(
+                vault,
+                playbook_id,
+                pinned_digest,
+                pinned_files,
+                root,
+                copies_dir,
+                lock_path,
+            )
+        finally:
+            os.close(descriptor)
     except OSError as exc:
         raise CopyRefused(
             _message(
@@ -806,6 +862,10 @@ def check(
         directory = _relative(copies_dir, "<copies>")
     except CopyRefused as exc:
         return CheckResult((*problems, str(exc)), 0, 0)
+    try:
+        _check_cache(boundary, directory, "<copies>")
+    except CopyRefused as exc:
+        problems.append(str(exc))
     entries: dict[str, _Entry] = {}
     lock_name = lock_path
     unreadable: str | None = None
@@ -991,7 +1051,11 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
     try:
         opts = parser.parse_args(arguments)
         if opts.command is None:
-            parser.error("a sync or check subcommand is required")
+            raise CopyRefused(
+                _message(
+                    "<arguments>", "<command>", "a sync or check subcommand is required"
+                )
+            )
         if opts.help:
             commands.choices[opts.command].print_help()
             return ExitCode.OK
@@ -1002,15 +1066,7 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
                 config_loader.checkout_name(str(opts.root)),
                 "name the project's directory",
             )
-        try:
-            settings = _settings(opts)
-        except config_loader.ConfigError as exc:
-            return report(
-                ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
-                "playbook copies: the manifest cannot be used",
-                "; ".join(exc.lines),
-                "repair config/project.json, resolving any hunk, then rerun",
-            )
+        settings = _settings(opts)
         if opts.command == "sync":
             sync(
                 vault=opts.vault,
@@ -1038,6 +1094,13 @@ def main(argv: Sequence[str] | None = None) -> ExitCode:
             )
         print(result.summary)
         return ExitCode.OK
+    except config_loader.ConfigError as exc:
+        return report(
+            ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
+            "playbook copies: the manifest cannot be used",
+            "; ".join(exc.lines),
+            "repair config/project.json, resolving any hunk, then rerun",
+        )
     except CopyRefused as exc:
         return report(
             ExitCode.USAGE,

@@ -7,6 +7,7 @@ summary: scripts/template_snapshot.py pinned against a small git repository in p
 
 import datetime
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -22,10 +23,89 @@ import hermetic_git  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.mark.parametrize("rel", ["d/e/f", "d/e/f/g"])
+@pytest.mark.parametrize("replacement", ["file", "missing", "symlink"])
+def test_children_below_any_nondirectory_ancestor_count_as_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rel: str, replacement: str
+) -> None:
+    repo, scratch = tmp_path / "source", tmp_path / "scratch"
+    snap = scratch / "template"
+    repo.mkdir()
+    snap.mkdir(parents=True)
+    if replacement == "file":
+        (repo / "d").write_text("replacement")
+        (snap / "d").write_text("replacement")
+    elif replacement == "symlink":
+        (repo / "d").symlink_to("missing")
+        (snap / "d").symlink_to("missing")
+    monkeypatch.setattr(ts, "_child", lambda *args: "")
+    monkeypatch.setattr(ts.review_docs, "modified_paths", lambda root: {rel})
+    monkeypatch.setattr(ts, "_untracked", lambda root: set())
+    monkeypatch.setattr(os, "remove", lambda path: pytest.fail("unexpected deletion"))
+    monkeypatch.setattr(
+        shutil, "rmtree", lambda path: pytest.fail("unexpected removal")
+    )
+    before = sorted(path.name for path in snap.iterdir())
+    ts.snapshot_working_tree(str(repo), str(scratch), {})
+    assert sorted(path.name for path in snap.iterdir()) == before
+    assert (snap / "d").is_symlink() == (replacement == "symlink")
+
+
+@pytest.mark.parametrize("target", ["target", "../../victim"])
+def test_tracked_children_under_a_replacement_link_are_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    repo = tmp_path / "source" / "template"
+    scratch = tmp_path / "output" / "run"
+    snap = scratch / "template"
+    repo.mkdir(parents=True)
+    snap.mkdir(parents=True)
+    (repo / "d").symlink_to(target, target_is_directory=True)
+    source_target = (repo / target).resolve()
+    snapshot_target = (snap / target).resolve()
+    for path, text in [(source_target, "source"), (snapshot_target, "victim")]:
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "a").write_text(text)
+    monkeypatch.setattr(ts, "_child", lambda *args: "")
+    monkeypatch.setattr(ts.review_docs, "modified_paths", lambda root: {"d", "d/a"})
+    monkeypatch.setattr(ts, "_untracked", lambda root: set())
+    monkeypatch.setattr(os, "remove", lambda path: pytest.fail("unexpected deletion"))
+    monkeypatch.setattr(
+        shutil, "rmtree", lambda path: pytest.fail("unexpected removal")
+    )
+    ts.snapshot_working_tree(str(repo), str(scratch), {})
+    assert (snap / "d").is_symlink()
+    assert (snapshot_target / "a").read_text() == "victim"
+
+
+@pytest.mark.parametrize("target", ["actual", "../../victim"])
+def test_destination_parents_are_rechecked_before_each_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    repo, scratch = tmp_path / "source", tmp_path / "scratch"
+    snap = scratch / "template"
+    (repo / "d").mkdir(parents=True)
+    snap.mkdir(parents=True)
+    (repo / "a").write_text("first")
+    (repo / "d" / "b").write_text("second")
+    monkeypatch.setattr(ts, "_child", lambda *args: "")
+    monkeypatch.setattr(ts.review_docs, "modified_paths", lambda root: {"a", "d/b"})
+    monkeypatch.setattr(ts, "_untracked", lambda root: set())
+
+    def copy(src: str, dst: str) -> None:
+        assert Path(dst) == snap / "a", "write through a symlinked parent"
+        (snap / "d").symlink_to(target, target_is_directory=True)
+
+    monkeypatch.setattr(shutil, "copy2", copy)
+    with pytest.raises(ts.SnapshotError):
+        ts.snapshot_working_tree(str(repo), str(scratch), {})
+
+
 _DAY = datetime.date(2026, 10, 17)
 
 
-def _git(cwd, *args):
+def _git(cwd: str | Path, *args: str) -> str:
     # The hermetic config goes beside the repository, never into it, where it
     # would be one more untracked file of the tree under test.
     work = Path(cwd).parent / ".gitenv"
@@ -242,6 +322,11 @@ def test_internal_parent_link_and_missing_target(
     monkeypatch.setattr(ts, "_child", lambda *args: "")
     monkeypatch.setattr(ts.review_docs, "modified_paths", lambda _: {"docs/kept.md"})
     monkeypatch.setattr(ts, "_untracked", lambda _: set())
+    if linked:
+        with pytest.raises(ts.SnapshotError, match="symlinked parent"):
+            ts.snapshot_working_tree(str(template), str(scratch), {})
+        assert not (snap / "actual" / "kept.md").exists()
+        return
     result, skipped = ts.snapshot_working_tree(str(template), str(scratch), {})
     assert Path(result) == snap and not skipped
     assert (snap / "docs/kept.md").read_bytes() == b"committed\n"
@@ -257,6 +342,22 @@ def test_a_template_git_cannot_read_is_a_snapshot_error_not_a_clean_tree(
     monkeypatch.setattr(ts.review_docs, "modified_paths", unreadable)
     with pytest.raises(ts.SnapshotError, match="could not list"):
         ts.snapshot_working_tree(str(template), str(tmp_path / "scratch"), {})
+
+
+def test_a_bare_template_preserves_the_git_failure_as_its_cause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name, value in hermetic_git.git_env_vars(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    repo, scratch = tmp_path / "bare", tmp_path / "scratch"
+    repo.mkdir()
+    scratch.mkdir()
+    _git(repo, "init", "--bare", "-q")
+    with pytest.raises(ts.SnapshotError, match="could not list") as caught:
+        ts.snapshot_working_tree(
+            str(repo), str(scratch), ts.scratch_env(str(scratch), _DAY)
+        )
+    assert isinstance(caught.value.__cause__, ts.git_tree.GitFailedError)
 
 
 def test_a_tracked_link_replaced_by_a_file_replaces_the_link_not_its_target(
@@ -283,3 +384,102 @@ def test_a_tracked_link_replaced_by_a_file_replaces_the_link_not_its_target(
     assert not (snap / "alias").is_symlink()
     assert (snap / "alias").read_text(encoding="utf-8") == "now a file\n"
     assert _git(snap, "status", "--porcelain=v1", "-uall") == ""
+
+
+@pytest.mark.parametrize("replacement", ["file", "symlink"])
+def test_a_directory_is_removed_before_copying_its_replacement(
+    template: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
+) -> None:
+    scratch = tmp_path / "scratch"
+    snap = scratch / "template"
+    (snap / "replaced").mkdir(parents=True)
+    source = template / "replaced"
+    if replacement == "file":
+        source.write_bytes(b"replacement")
+    else:
+        source.symlink_to("edited.txt")
+    removed: list[str] = []
+    copied: list[tuple[str, ...]] = []
+
+    def copy(*args: str) -> None:
+        assert removed == [str(snap / "replaced")]
+        copied.append(args)
+
+    monkeypatch.setattr(ts, "_child", lambda *args: "")
+    monkeypatch.setattr(ts.review_docs, "modified_paths", lambda _: {"replaced"})
+    monkeypatch.setattr(ts, "_untracked", lambda _: set())
+    monkeypatch.setattr(shutil, "rmtree", lambda path: removed.append(path))
+    monkeypatch.setattr(shutil, "copy2", copy)
+    monkeypatch.setattr(os, "symlink", copy)
+    ts.snapshot_working_tree(str(template), str(scratch), {})
+    assert len(copied) == 1
+
+
+@pytest.mark.parametrize(
+    ("replacement", "staged"), [("file", False), ("file", True), ("symlink", True)]
+)
+@pytest.mark.parametrize("child", ["e/f", "e/f/g"])
+def test_directory_replacements_have_the_working_tree_shape_and_a_fixed_point(
+    template: Path, tmp_path: Path, replacement: str, child: str, *, staged: bool
+) -> None:
+    """Container-only: the snapshot removes the clone's replaced directory."""
+    leaf = template / "docs" / child
+    leaf.parent.mkdir(parents=True)
+    leaf.write_bytes(b"tracked descendant\n")
+    _git(template, "add", "docs")
+    _git(template, "commit", "-q", "-m", "nested tracked descendant")
+    (template / "docs").rename(tmp_path / "former-docs")
+    if replacement == "file":
+        (template / "docs").write_bytes(b"directory replacement\n")
+    else:
+        (template / "docs").symlink_to("edited.txt")
+    if staged:
+        _git(template, "add", "-A")
+    before = _git(template, "status", "--porcelain=v1", "-uall")
+    commits = []
+    for name in ("first", "second"):
+        scratch = tmp_path / name
+        scratch.mkdir()
+        snap, _ = ts.snapshot_working_tree(
+            str(template), str(scratch), ts.scratch_env(str(scratch), _DAY)
+        )
+        entry = Path(snap) / "docs"
+        assert not entry.is_dir()
+        if replacement == "file":
+            assert not entry.is_symlink()
+            assert entry.read_bytes() == b"directory replacement\n"
+        else:
+            assert entry.is_symlink()
+            assert os.readlink(entry) == "edited.txt"
+        assert _git(snap, "status", "--porcelain=v1", "-uall") == ""
+        commits.append(_git(snap, "rev-parse", "HEAD"))
+    assert commits[0] == commits[1]
+    assert _git(template, "status", "--porcelain=v1", "-uall") == before
+
+
+@pytest.mark.parametrize("outside_snapshot", [False, True])
+def test_staged_directory_link_preserves_the_victim_in_a_real_snapshot(
+    template: Path, tmp_path: Path, *, outside_snapshot: bool
+) -> None:
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    victim = (tmp_path if outside_snapshot else scratch) / "victim"
+    victim.mkdir()
+    sentinel = victim / "kept.md"
+    sentinel.write_bytes(b"victim\n")
+    target = str(victim) if outside_snapshot else "../victim"
+    if not outside_snapshot:
+        source = tmp_path / "victim"
+        source.mkdir()
+        (source / "kept.md").write_bytes(b"source\n")
+    (template / "docs").rename(tmp_path / "former-docs")
+    (template / "docs").symlink_to(target, target_is_directory=True)
+    _git(template, "add", "-A")
+    before = _git(template, "status", "--porcelain=v1", "-uall")
+    snap, _ = ts.snapshot_working_tree(
+        str(template), str(scratch), ts.scratch_env(str(scratch), _DAY)
+    )
+    assert sentinel.read_bytes() == b"victim\n"
+    assert (Path(snap) / "docs").is_symlink()
+    assert os.readlink(Path(snap) / "docs") == target
+    assert _git(template, "status", "--porcelain=v1", "-uall") == before

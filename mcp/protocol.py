@@ -2,7 +2,7 @@
 title: MCP protocol core
 layer: backend
 public_api: no
-summary: A dependency-free Tool/ToolServer model and a JSON-RPC-over-stdio loop for MCP servers. run_stdio_server is a server's entry: it caps the process's address space at config/project.json `transports.serve.memory_cap_mb` and serves under scripts/resource_limits.py shutdown_owner, so SIGTERM or SIGINT while it waits for a request ends the loop at once, one during a request ends it after that response, and the process exits 0; end of stdin ends it too. Stdin is read as bytes, at most config/project.json `transports.mcp.max_request_bytes` of one line held: a line past it, one that is not UTF-8 and one that is not JSON are each answered -32700 with a null id, and the loop goes on. A tool result JSON cannot hold is a tool error, never the end of the server.
+summary: ToolServer validates flat argument schemas before dispatch; unknown schema keywords refuse registration. A dependency-free Tool/ToolServer model and a JSON-RPC-over-stdio loop for MCP servers. run_stdio_server is a server's entry: it caps the process's address space at config/project.json `transports.serve.memory_cap_mb` and serves under scripts/resource_limits.py shutdown_owner, so SIGTERM or SIGINT while it waits for a request ends the loop at once, one during a request ends it after that response, and the process exits 0; end of stdin ends it too. Stdin is read as bytes, at most config/project.json `transports.mcp.max_request_bytes` of one line held: a line past it, one that is not UTF-8 and one that is not JSON are each answered -32700 with a null id, and the loop goes on. A tool result JSON cannot hold is a tool error, never the end of the server.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Optional, Tuple
+from typing import IO, Any, BinaryIO, Callable, Optional, Tuple
 
 # The repository root, so the stdlib-only limits module imports as
 # `scripts.resource_limits` whichever directory started the server.
@@ -19,7 +19,14 @@ _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(1, str(_ROOT))
 from scripts import config_loader, resource_limits  # noqa: E402
 
-__all__ = ["Tool", "ToolServer", "handle_message", "run_stdio_server", "serve_stdio"]
+__all__ = [
+    "InvalidSchema",
+    "Tool",
+    "ToolServer",
+    "handle_message",
+    "run_stdio_server",
+    "serve_stdio",
+]
 
 # MCP speaks JSON-RPC 2.0. We implement the small server side it needs
 # (initialize / ping / tools/list / tools/call) in pure stdlib, so the base install
@@ -45,6 +52,16 @@ _MAX_REQUEST = ("transports", "mcp", "max_request_bytes")
 _DROP_BYTES = 65536
 
 
+class InvalidSchema(ValueError):
+    """A tool schema the validator cannot judge at registration."""
+
+
+# Left out, as opposed to None: MCP declares ``arguments`` of tools/call optional,
+# so an absent member means no arguments, while a member that is present is a
+# value and null is not an object.
+_ABSENT: Any = object()
+
+
 @dataclass(frozen=True)
 class Tool:
     """One callable tool: a name, a one-line description, an input JSON Schema,
@@ -53,8 +70,8 @@ class Tool:
 
     name: str
     description: str
-    input_schema: dict
-    handler: Callable[[dict], Any]
+    input_schema: dict[str, Any]
+    handler: Callable[[dict[str, Any]], Any]
 
 
 class ToolServer:
@@ -66,11 +83,17 @@ class ToolServer:
     """
 
     def __init__(self, name: str, tools: Tuple[Tool, ...]):
+        # A schema the validator cannot judge fails here, when the server is
+        # built, not on the first call that reaches it.
+        for tool in tools:
+            fault = _schema_fault(tool.name, tool.input_schema)
+            if fault is not None:
+                raise InvalidSchema(fault)
         self.name = name
         self.tools = tools
         self._by_name = {t.name: t for t in tools}
 
-    def tools_list(self) -> list:
+    def tools_list(self) -> list[dict[str, Any]]:
         """The MCP ``tools/list`` payload: name + description + inputSchema each."""
         return [
             {
@@ -81,22 +104,43 @@ class ToolServer:
             for t in self.tools
         ]
 
-    def call_tool(self, name: str, arguments: Optional[dict] = None) -> dict:
+    def check_arguments(self, name: Any, arguments: Any) -> Optional[str]:
+        """Why *arguments* do not fit the input schema of the tool called *name*,
+        or None when they fit (or when no such tool exists, which the registry
+        answers on its own). This is the one place a call is judged before a
+        handler runs; ``call_tool`` and the wire both ask it."""
+        tool = self._by_name.get(name)
+        if tool is None:
+            return None
+        if arguments is _ABSENT:
+            arguments = {}
+        return _schema_refusal(tool.name, tool.input_schema, arguments)
+
+    def call_tool(
+        self, name: Optional[str], arguments: Any = _ABSENT
+    ) -> dict[str, Any]:
         """Run a tool and return an MCP ``tools/call`` result.
 
-        Unknown tools and handler exceptions become ``isError: True`` results
-        (the protocol-level failure channel), never a transport crash. A
-        non-string result is JSON-encoded into the text block, a value JSON has
+        Arguments that do not fit the tool's input schema are an
+        ``isError: True`` result here and a ``-32602`` on the wire. Unknown tools and
+        handler exceptions become ``isError: True`` tool results too. Left out,
+        *arguments* are an empty object; None is a JSON null, which is not one.
+        A non-string result is JSON-encoded into the text block, a value JSON has
         no form for as its ``str``, and what that text decodes to is returned
         under ``structuredContent`` for typed clients, so the response can
         always be written. A result that cannot be encoded even so (a key that
         is no string, a NaN, a cycle) is an ``isError`` that says the tool ran.
         """
-        tool = self._by_name.get(name)
+        tool = None if name is None else self._by_name.get(name)
         if tool is None:
             return _error_result("unknown tool: %s" % name)
+        if arguments is _ABSENT:
+            arguments = {}
+        refusal = self.check_arguments(name, arguments)
+        if refusal is not None:
+            return _error_result(refusal)
         try:
-            result = tool.handler(arguments or {})
+            result = tool.handler(arguments)
         except Exception as exc:  # noqa: BLE001 — surface as a protocol error, not a crash
             return _error_result("%s: %s" % (type(exc).__name__, exc))
         if isinstance(result, str):
@@ -116,18 +160,145 @@ class ToolServer:
         }
 
 
-def _error_result(message: str) -> dict:
+# The JSON Schema keywords the validator can judge. A schema that uses another
+# one, or gives a keyword a value it does not understand, is refused whole: a
+# keyword it skipped would read as "this argument is fine", and that is a check
+# that cannot judge passing.
+_OBJECT_KEYWORDS = frozenset(
+    {"type", "properties", "required", "additionalProperties", "description"}
+)
+_PROPERTY_KEYWORDS = frozenset({"type", "description"})
+_TYPES = ("object", "array", "string", "boolean", "integer", "number", "null")
+
+
+def _json_type(value: Any) -> str:
+    """The JSON type name of *value*. A bool is checked first: it is an int in
+    Python and must not count as a number on the wire."""
+    if isinstance(value, bool):
+        return "boolean"
+    if value is None:
+        return "null"
+    for kind, name in (
+        (int, "integer"),
+        (float, "number"),
+        (str, "string"),
+        (list, "array"),
+        (dict, "object"),
+    ):
+        if isinstance(value, kind):
+            return name
+    return type(value).__name__
+
+
+def _fits(expected: str, value: Any) -> bool:
+    got = _json_type(value)
+    if got == expected or (expected == "number" and got == "integer"):
+        return True
+    # JSON Schema: a number with a zero fractional part is an integer, so 1.0
+    # and 1e0 fit; is_integer is False for a fraction, infinity and NaN.
+    return expected == "integer" and got == "number" and value.is_integer()
+
+
+def _cannot_judge(tool: str, where: str, keyword: str) -> str:
+    return (
+        "tool %s: cannot judge schema keyword %s at %s, so the call is not run; "
+        "declare only type, properties, required and additionalProperties, or "
+        "teach the validator in mcp/protocol.py the keyword" % (tool, keyword, where)
+    )
+
+
+def _schema_fault(tool: str, schema: Any) -> Optional[str]:
+    """None when the validator understands every keyword and value of *schema*,
+    else the text naming the first it does not. Asked at registration and again
+    on each call, so a schema changed after registration still fails closed."""
+    top = "the top level"
+    if not isinstance(schema, dict):
+        return _cannot_judge(tool, top, "a schema that is no object")
+    if not all(isinstance(key, str) for key in schema):
+        return _cannot_judge(tool, top, "a non-string keyword")
+    for keyword in sorted(set(schema) - _OBJECT_KEYWORDS):
+        return _cannot_judge(tool, top, keyword)
+    if schema.get("type") != "object":
+        return _cannot_judge(tool, top, "type other than object")
+    properties = schema.get("properties", {})
+    if not isinstance(properties, dict):
+        return _cannot_judge(tool, top, "properties")
+    for declared, spec in properties.items():
+        if not isinstance(declared, str):
+            return _cannot_judge(tool, top, "a non-string property name")
+        where = "properties.%s" % declared
+        if not isinstance(spec, dict):
+            return _cannot_judge(tool, where, "a property that is no object")
+        if not all(isinstance(key, str) for key in spec):
+            return _cannot_judge(tool, where, "a non-string keyword")
+        for keyword in sorted(set(spec) - _PROPERTY_KEYWORDS):
+            return _cannot_judge(tool, where, keyword)
+        kind = spec.get("type")
+        if not isinstance(kind, str) or kind not in _TYPES:
+            return _cannot_judge(tool, where, "type")
+        if not isinstance(spec.get("description", ""), str):
+            return _cannot_judge(tool, where, "description")
+    required = schema.get("required", [])
+    if not isinstance(required, list) or not all(isinstance(r, str) for r in required):
+        return _cannot_judge(tool, top, "required")
+    # `0 in (True, False)` is True in Python: only a real boolean is a boolean.
+    if not isinstance(schema.get("additionalProperties", True), bool):
+        return _cannot_judge(tool, top, "additionalProperties")
+    if not isinstance(schema.get("description", ""), str):
+        return _cannot_judge(tool, top, "description")
+    return None
+
+
+def _schema_refusal(tool: str, schema: Any, arguments: Any) -> Optional[str]:
+    """None when *arguments* fit *schema*, else the refusal text. A refusal
+    names the argument (a declared name, or the position of an undeclared one)
+    and the type, and never the caller's value or an undeclared key's text."""
+    fault = _schema_fault(tool, schema)
+    if fault is not None:
+        return fault
+    properties = schema.get("properties", {})
+    extra = schema.get("additionalProperties", True)
+    if not isinstance(arguments, dict):
+        return "arguments: expected object, got %s" % _json_type(arguments)
+    for position, (key, value) in enumerate(arguments.items(), start=1):
+        if key in properties:
+            continue
+        if extra is False:
+            return (
+                "arguments: undeclared argument at position %d of %d (got %s); "
+                "declared: %s"
+                % (
+                    position,
+                    len(arguments),
+                    _json_type(value),
+                    ", ".join(properties) or "none",
+                )
+            )
+    for declared, spec in properties.items():
+        if declared in arguments and not _fits(spec["type"], arguments[declared]):
+            return "arguments.%s: expected %s, got %s" % (
+                declared,
+                spec["type"],
+                _json_type(arguments[declared]),
+            )
+    for declared in schema.get("required", []):
+        if declared not in arguments:
+            return "arguments.%s: required and absent" % declared
+    return None
+
+
+def _error_result(message: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
-def _error(msg_id: Any, code: int, message: str) -> dict:
+def _error(msg_id: Any, code: int, message: str) -> dict[str, Any]:
     """A JSON-RPC error response. Distinct from ``_error_result``, which is a
     successful call whose TOOL failed — the two are different layers and the
     client acts on them differently."""
     return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
 
 
-def handle_message(server: ToolServer, msg: dict) -> Optional[dict]:
+def handle_message(server: ToolServer, msg: Any) -> Optional[dict[str, Any]]:
     """Map one JSON-RPC request to a response (or ``None`` for a notification).
 
     Notifications (no ``id``) get no reply, per JSON-RPC. ``initialize``,
@@ -175,11 +346,17 @@ def handle_message(server: ToolServer, msg: dict) -> Optional[dict]:
                 _INVALID_PARAMS,
                 "params.name must be a string, got %s" % type(name).__name__,
             )
-        return _ok(msg_id, server.call_tool(name, params.get("arguments")))
+        # Only an ABSENT member is "no arguments"; a present one, null included,
+        # is judged as sent.
+        arguments = params.get("arguments", _ABSENT)
+        refusal = server.check_arguments(name, arguments)
+        if refusal is not None:
+            return _error(msg_id, _INVALID_PARAMS, refusal)
+        return _ok(msg_id, server.call_tool(name, arguments))
     return _error(msg_id, _METHOD_NOT_FOUND, "method not found: %s" % method)
 
 
-def _ok(msg_id: Any, result: dict) -> dict:
+def _ok(msg_id: Any, result: dict[str, Any]) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
 
@@ -229,7 +406,7 @@ def _answer(server: ToolServer, line: Optional[bytes]) -> Optional[dict]:
 def serve_stdio(
     server: ToolServer,
     stdin: Optional[BinaryIO] = None,
-    stdout=None,
+    stdout: Optional[IO[str]] = None,
     owner: Optional[resource_limits.ShutdownOwner] = None,
     max_bytes: Optional[int] = None,
 ) -> None:

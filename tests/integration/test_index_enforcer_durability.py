@@ -133,14 +133,10 @@ def test_unreadable_owner_report_fails(tmp_path, monkeypatch, execute, rc, out):
 
 
 def _deep_report():
-    """Build the shallowest nesting this parser refuses without changing its limit."""
-    text = "0"
-    while True:
-        text = "[" + text + "]"
-        try:
-            json.loads(text)
-        except RecursionError:
-            return text
+    """A report beyond the shared reader's limit on every interpreter."""
+    from scripts.config_loader import JSON_MAX_DEPTH
+
+    return "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
 
 
 @pytest.mark.parametrize("execute", [False, True])
@@ -209,14 +205,9 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
     (tmp_path / "config").mkdir()
     config = tmp_path / "config/project.json"
     config.write_text("{}")
-    report = enforce(root=str(tmp_path), fix_gaps=True)
-    assert report.owner_gaps == () and report.nodes == 0
-    assert calls[-1] == [
-        "scripts/accountability_report.py",
-        "--corpus",
-        str(corpus),
-        "--json",
-    ]
+    with pytest.raises(ToolReportUnreadable, match="unknown"):
+        enforce(root=str(tmp_path), fix_gaps=True)
+    assert not any(args[0] == "scripts/accountability_report.py" for args in calls)
     assert list(tmp_path.iterdir()) == [tmp_path / "config"]
     assert list(config.parent.iterdir()) == [config] and config.read_text() == "{}"
 
@@ -659,7 +650,7 @@ def test_committing_twice_writes_the_same_bytes(tmp_path, counted):
     first = path.read_bytes()
     state = {"root": str(tmp_path), "corpus": json.loads(first)}
     served = frozenset({"internal"})
-    assert brain._commit(state, served) == {"gaps_filled": 0}
+    assert brain._commit(state, served, {}, set()) == {"gaps_filled": 0}
     assert path.read_bytes() == first
 
 
@@ -678,7 +669,10 @@ def test_a_commit_cut_short_leaves_the_earlier_corpus_whole(tmp_path, counted):
     try:
         with pytest.raises(OSError):
             brain._commit(
-                {"root": str(tmp_path), "corpus": filled}, frozenset({"internal"})
+                {"root": str(tmp_path), "corpus": filled},
+                frozenset({"internal"}),
+                {},
+                set(),
             )
     finally:
         resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
@@ -734,3 +728,45 @@ def test_a_saved_run_resumed_with_other_flags_is_refused_and_kept(
     assert _snapshot(tmp_path).read_bytes() == snapshot
     assert (tmp_path / "wiki" / "corpus.json").read_bytes() == corpus
     assert len(prompts) == sent
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+def test_unsaved_build_reaches_engine_refusal_through_public_entry(
+    tmp_path, monkeypatch, engine
+):
+    from runtimes import ResumeRefused
+
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    _project(tmp_path, _corpus())
+    cp = FileCheckpointer(str(tmp_path / "checkpoints"))
+    calls = []
+
+    def run(args):
+        calls.append(args[0])
+        return _fake_run(args)
+
+    def unsaveable_build(state):
+        run(["build"])
+        return {"bad_result": {1, 2}}
+
+    monkeypatch.setattr(_BRAIN + "._run", run)
+    monkeypatch.setattr(_BRAIN + "._build", unsaveable_build)
+    kwargs = {
+        "root": str(tmp_path),
+        "execute": True,
+        "fix_gaps": False,
+        "runtime": engine,
+        "checkpointer": cp,
+    }
+    with pytest.raises(TypeError):
+        enforce(**kwargs)
+    snapshot = cp.load("index_enforce")
+    # The public entry validates saved flags before handing control to the engine.
+    assert snapshot is not None and snapshot["state"]["execute"] is True
+    before = list(calls)
+    with pytest.raises(
+        ResumeRefused, match="finished.*inspect what the step wrote or spent"
+    ):
+        enforce(**kwargs)
+    assert calls == before

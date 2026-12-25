@@ -7,7 +7,9 @@ summary: The AAD-schema drift guard never exits 0 for a schema it did not compar
 
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,6 +20,38 @@ import generate_aad_schema as gas  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+def test_failed_publication_preserves_previous_schema(tmp_path, monkeypatch):
+    import builtins
+
+    target = tmp_path / "schema.json"
+    old = b'{"title": "previous"}\n'
+    target.write_bytes(old)
+    monkeypatch.setattr(gas, "_schema", lambda: {"title": "fresh"})
+    real_open = builtins.open
+
+    @contextmanager
+    def failing_open(path, mode="r", *args, **kwargs):
+        with real_open(path, mode, *args, **kwargs) as stream:
+            if "w" in mode or "x" in mode:
+
+                def partial_write(data):
+                    stream.write(data[:1])
+                    raise OSError("disk full")
+
+                proxy = Mock(wraps=stream)
+                proxy.write.side_effect = partial_write
+                yield proxy
+            else:
+                yield stream
+
+    monkeypatch.setattr(builtins, "open", failing_open)
+    with pytest.raises(OSError, match="disk full"):
+        gas.main(["--out", str(target)])
+    assert target.read_bytes() == old
+    assert list(tmp_path.iterdir()) == [target]
+
 
 # The environment cannot run the check: nothing is known about the schema, so
 # the check is not OK.
@@ -142,6 +176,9 @@ def test_a_syntax_error_below_the_floor_is_not_ok_either(
             }
         )
     )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nrequires-python = ">=%d.%d"\n' % floor, encoding="utf-8"
+    )
     monkeypatch.setattr(gas, "_ROOT", str(tmp_path))
     exc = SyntaxError("invalid syntax", ("descriptor.py", 7, 1, "x =", 7, 4))
     monkeypatch.setattr(gas, "_schema", _raise(exc))
@@ -216,3 +253,28 @@ def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_writte
     code = gas.main(["--out", "s.json"])
     assert kept.read_bytes() == b"a file of the project that a link names"
     assert code == 2
+
+
+def test_default_output_comes_from_config(tmp_path, monkeypatch):
+    monkeypatch.setattr(gas, "_ROOT", str(tmp_path))
+    monkeypatch.setattr(gas, "_schema", lambda: {"title": "configured"})
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps({"agent_surface": {"schema": "custom/schema.json"}}),
+        encoding="utf-8",
+    )
+    assert gas.main([]) == ExitCode.OK
+    target = tmp_path / "custom/schema.json"
+    assert json.loads(target.read_text("utf-8"))["title"] == "configured"
+    before = target.stat().st_mtime_ns
+    assert gas.main([]) == ExitCode.OK
+    assert target.stat().st_mtime_ns == before
+
+
+def test_an_older_manifest_keeps_the_schema_default(tmp_path, monkeypatch):
+    monkeypatch.setattr(gas, "_ROOT", str(tmp_path))
+    monkeypatch.setattr(gas, "_schema", lambda: {"title": "default"})
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text("{}", encoding="utf-8")
+    assert gas.main([]) == ExitCode.OK
+    assert (tmp_path / "config/agent_surface/aad-v1.0.schema.json").is_file()

@@ -9,7 +9,7 @@ tags: [plan, documentation, checks, corpus, rosters, citations, convergence]
 summary: The bounded-convergence record for keel's documentation-quality system: which documentation rules are decidable by a machine and are now gated (checks P–S, the tool-spec body, supersession), which are judgment and belong to a guide and an agent, what each pass measured and decided, and what remains. The status table is authoritative; the per-pass notes below it are historical.
 id: docs-design-documentation-quality
 created: 2026-09-02
-updated: 2026-11-24
+updated: 2026-12-23
 visibility: internal
 canonical: true
 ---
@@ -282,3 +282,12 @@ over a closed vocabulary, later).
 
 - 2026-11-10: The freshness answer names the last commit's author date;
   `docs/guides/doc-style.md` states the current rule and its amend limit.
+
+## Defence record
+
+| Feature | Question | Answered in | Verdict | Change or cut |
+|---|---|---|---|---|
+| Tier boundary | Can a model opinion turn the deterministic gate red? | The tier rule, applied to documentation | defended | — |
+| Review writes | Can the review agent edit a document during its default dry run? | Open questions, with the answer this plan will take unless told otherwise | defended | — |
+| Rosters | Does this design require every directory to declare a roster? | Open questions, with the answer this plan will take unless told otherwise | defended | — |
+| Prose quality | Does a structurally valid answer prove that its claim is true? | The tier rule, applied to documentation | gap | Cut: semantic truth remains a review judgment, outside the deterministic gate |

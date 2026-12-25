@@ -21,6 +21,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 import audit_dependencies  # noqa: E402
 import audit_dependencies_data  # noqa: E402
+import run_date  # noqa: E402
 from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
@@ -2498,3 +2499,27 @@ def test_dependency_report_json_depth_boundary(tmp_path, extra, saved):
         )
     else:
         assert read() is not None
+
+
+@pytest.mark.parametrize("config", [True, False], ids=["config", "supplied"])
+def test_a_refused_run_date_reports_the_remedy_for_its_own_cause(
+    project, monkeypatch, capsys, config
+):
+    """A config fault carries the edit that clears it; a refused supplied date
+    points at the variable instead."""
+    fault = (
+        run_date.RunDateConfigError("the key at fault", "edit that key")
+        if config
+        else run_date.RunDateError("the date at fault")
+    )
+
+    def refuse(**_kwargs):
+        raise fault
+
+    monkeypatch.setattr(run_date, "today", refuse)
+    code = project.main([], today=None)
+    said = capsys.readouterr().err
+    assert code == ExitCode.CONFIG, said
+    assert str(fault) in said
+    assert ("edit that key" in said) is config
+    assert ("evidence.run_date.env" in said) is not config

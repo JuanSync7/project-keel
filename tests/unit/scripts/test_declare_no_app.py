@@ -10,12 +10,14 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
+import atomic_write  # noqa: E402
 import conflict_guard  # noqa: E402
 import declare_no_app as dna  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
@@ -177,16 +179,124 @@ def test_an_edit_that_lands_in_the_wrong_object_is_refused():
         _settled(text)
 
 
-def test_runner_targets_reads_the_makefile():
-    makefile = (
-        "run: check-python ## [local] Run it\n"
-        "\tPYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_app.py\n"
-        "serve:\n\t$(PY) scripts/run_app.py --port 1\n"
-        "test: ## [local] Tests\n\t$(PY) -m pytest\n"
-        "# run_app.py named in a comment is not a recipe\n"
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("", []),
+        (
+            "run: check-python ## [local] Run it\n"
+            "\tPYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_app.py\n"
+            "serve:\n\t$(PY) scripts/run_app.py --port 1\n"
+            "test: ## [local] Tests\n\t$(PY) -m pytest\n"
+            "# run_app.py named in a comment is not a recipe\n",
+            ["run", "serve"],
+        ),
+        ("run:\n\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run:\n# comment\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        (
+            "run:\nifdef ENABLE\n\t$(PY) scripts/run_app.py\nelse\n\t@true\nendif\n",
+            ["run"],
+        ),
+        ("run: ; $(PY) scripts/run_app.py\n", ["run"]),
+        ("run serve: check-python\n\t$(PY) scripts/run_app.py\n", ["run", "serve"]),
+        ("run serve: ; $(PY) scripts/run_app.py\n", ["run", "serve"]),
+        ('run: ; printf "#"; $(PY) scripts/run_app.py\n', ["run"]),
+        (
+            "run: scripts/run_app.py # scripts/run_app.py\n"
+            "\t@true\n"
+            "VALUE := scripts/run_app.py\n"
+            "test:\n\t@true\n"
+            "unused: # comment; scripts/run_app.py\n"
+            "other: ; # scripts/run_app.py\n",
+            [],
+        ),
+        ("run bin/serve:\n\t$(PY) scripts/run_app.py\n", ["bin/serve", "run"]),
+        ("$(RUNS):\n\t$(PY) scripts/run_app.py\n", ["$(RUNS)"]),
+        ("run: first \\\n second; $(PY) scripts/run_app.py\n", ["run"]),
+        ("run: first \\\n second\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run: first \\\n second \\\n third; $(PY) scripts/run_app.py\n", ["run"]),
+        ("run: first " + "\\" * 3 + "\n second; $(PY) scripts/run_app.py\n", ["run"]),
+        ("X := a:b\n\t$(PY) scripts/run_app.py\n", []),
+        ("X ::= y\n\t$(PY) scripts/run_app.py\n", []),
+        ("run: first \\\\\nother:\n\t$(PY) scripts/run_app.py\n", ["other"]),
+        ("run:\n\t# start it \\\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run: ; # start it \\\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run:\n\t$(PY) scripts/run_app.py " + chr(92), ["run"]),
+        ("run: ; $(PY) scripts/run_app.py " + chr(92), ["run"]),
+        ("$(SRCS:.c=.o):\n\t$(PY) scripts/run_app.py\n", ["$(SRCS:.c=.o)"]),
+        ("${SRCS:.c=.o}:\n\t$(PY) scripts/run_app.py\n", ["${SRCS:.c=.o}"]),
+        (
+            "$(addprefix bin/,$(RUNS)): ; $(PY) scripts/run_app.py\n",
+            ["$(addprefix bin/,$(RUNS))"],
+        ),
+        (
+            "${addprefix bin/,${RUNS}}: ; $(PY) scripts/run_app.py\n",
+            ["${addprefix bin/,${RUNS}}"],
+        ),
+        ("a b &:\n\t$(PY) scripts/run_app.py\n", ["a", "b"]),
+        ("a b&: c ; $(PY) scripts/run_app.py\n", ["a", "b"]),
+        ("run:\n$(info mode: x)\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run:\n${info mode: ${MODE}}\n\t$(PY) scripts/run_app.py\n", ["run"]),
+        ("run:\n$(info mode: $(MODE))\n\t$(PY) scripts/run_app.py\n", ["run"]),
+    ],
+)
+def test_runner_targets_reads_logical_rule_heads(text, expected):
+    assert dna.runner_targets(text) == expected
+
+
+@pytest.mark.parametrize(
+    "target", ["$(RUNS)", "${RUNS}", "bin/$(RUNS:.c=.o)", "$R", "bin/$R", "$$$R"]
+)
+def test_variable_runner_refusal_preserves_manifest_across_retries(
+    tmp_path, monkeypatch, capsys, target
+):
+    (tmp_path / "config").mkdir()
+    manifest = tmp_path / "config/project.json"
+    manifest.write_text(_TEXT, encoding="utf-8")
+    (tmp_path / "Makefile").write_text(
+        "# app runners\n"
+        + target
+        + ":\n\t$(PY) scripts/run_app.py\nrun:\n\t$(PY) scripts/run_app.py\n",
+        encoding="utf-8",
     )
-    assert dna.runner_targets(makefile) == ["run", "serve"]
-    assert dna.runner_targets("") == []
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+
+    status = dna.main(["--root", str(tmp_path)])
+
+    err = capsys.readouterr().err
+    assert status == ExitCode.FAILED
+    assert "Makefile:2: " + target in err
+    assert "cannot be declared, name it by hand" in err
+    assert "make_targets.effect_proof_skip" in err
+    assert manifest.read_bytes() == _TEXT.encode("utf-8")
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.FAILED
+    assert manifest.read_bytes() == _TEXT.encode("utf-8")
+    (tmp_path / "Makefile").write_text(
+        "run:\n\t$(PY) scripts/run_app.py\n", encoding="utf-8"
+    )
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.OK
+    written = manifest.read_bytes()
+    assert (
+        json.loads(written)["make_targets"]["effect_proof_skip"]["run"]
+        == dna.RUN_REASON
+    )
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.OK
+    assert manifest.read_bytes() == written
+
+
+@pytest.mark.parametrize("target", ["run$$", "$$(RUNS)", "$${RUNS}", "bin/$$R"])
+def test_escaped_dollar_runner_targets_are_literal(tmp_path, monkeypatch, target):
+    (tmp_path / "config").mkdir()
+    manifest = tmp_path / "config/project.json"
+    manifest.write_text(_TEXT, encoding="utf-8")
+    (tmp_path / "Makefile").write_text(
+        target + ":\n\t$(PY) scripts/run_app.py\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.OK
+    assert (
+        target in json.loads(manifest.read_text())["make_targets"]["effect_proof_skip"]
+    )
 
 
 def test_module_markers_reads_bare_pytestmark():
@@ -278,7 +388,7 @@ def test_a_manifest_that_cannot_be_written_is_reported_not_a_traceback(
     def refuse_write(*_args, **_kwargs):
         raise PermissionError(13, "Permission denied", str(manifest))
 
-    monkeypatch.setattr(dna.tempfile, "mkstemp", refuse_write)
+    monkeypatch.setattr(dna.atomic_write, "write_atomic", refuse_write)
     flags = ["--finish-with", finish] if finish else []
 
     status = dna.main(["--root", str(root), *flags])
@@ -389,7 +499,9 @@ class _HalfWritten:
         raise OSError(errno.ENOSPC, "No space left on device")
 
 
-def _project_with_a_manifest_to_settle(tmp_path, monkeypatch):
+def _project_with_a_manifest_to_settle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path]:
     root = tmp_path / "project"
     (root / "config").mkdir(parents=True)
     manifest = root / "config" / "project.json"
@@ -406,6 +518,24 @@ def _project_with_a_manifest_to_settle(tmp_path, monkeypatch):
     return root, manifest
 
 
+def test_a_manifest_removed_after_reading_is_not_recreated(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
+    settle = dna.settle
+
+    def disappear(*args: Any) -> Any:
+        manifest.unlink()
+        return settle(*args)
+
+    monkeypatch.setattr(dna, "settle", disappear)
+    assert dna.main(["--root", str(root)]) == ExitCode.FAILED
+    assert "cannot be written" in capsys.readouterr().err
+    assert list(manifest.parent.iterdir()) == []
+
+
 def test_a_write_that_fails_midway_leaves_the_manifest_byte_for_byte(
     tmp_path, monkeypatch, capsys
 ):
@@ -414,10 +544,12 @@ def test_a_write_that_fails_midway_leaves_the_manifest_byte_for_byte(
     bytes written and then a full disk change nothing in it."""
     root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
     before = manifest.read_bytes()
-    real = dna.os.fdopen
-    monkeypatch.setattr(
-        dna.os, "fdopen", lambda fd, *args, **kw: _HalfWritten(real(fd, *args, **kw))
-    )
+
+    def half_open(path, mode="r", *args, **kwargs):
+        stream = open(path, mode, *args, **kwargs)  # noqa: SIM115 -- the publisher enters and closes the returned stream
+        return _HalfWritten(stream) if mode == "xb" else stream
+
+    monkeypatch.setattr(atomic_write, "open", half_open, raising=False)
 
     status = dna.main(["--root", str(root)])
 
@@ -446,10 +578,12 @@ def test_a_temporary_that_cannot_be_removed_is_named_beside_the_write_error(
 ):
     root, manifest = _project_with_a_manifest_to_settle(tmp_path, monkeypatch)
     before = manifest.read_bytes()
-    real = dna.os.fdopen
-    monkeypatch.setattr(
-        dna.os, "fdopen", lambda fd, *args, **kw: _HalfWritten(real(fd, *args, **kw))
-    )
+
+    def half_open(path, mode="r", *args, **kwargs):
+        stream = open(path, mode, *args, **kwargs)  # noqa: SIM115 -- the publisher enters and closes the returned stream
+        return _HalfWritten(stream) if mode == "xb" else stream
+
+    monkeypatch.setattr(atomic_write, "open", half_open, raising=False)
     real_unlink = os.unlink
 
     def refuse(path, *args, **kwargs):
@@ -491,11 +625,11 @@ def _unlink_cleanup_case(monkeypatch, tmp_path, unlink_error):
             raise unlink_error
         return real_unlink(path, *args, **kwargs)
 
-    monkeypatch.setattr(dna.shutil, "copymode", refuse)
+    monkeypatch.setattr(dna.os, "replace", refuse)
     monkeypatch.setattr(dna.os.path, "exists", blind)
     monkeypatch.setattr(dna.os, "unlink", unlink)
     with pytest.raises(OSError) as caught:
-        dna._write_atomic(str(doc), "new")
+        dna.atomic_write.write_atomic(str(doc), "new")
     return doc, caught.value
 
 

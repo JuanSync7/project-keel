@@ -15,6 +15,7 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
 from models import get_model  # noqa: E402
+from models.openai_compatible import _checked_key_env  # noqa: E402
 from scripts.child_env import load_policy  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -813,3 +814,109 @@ def test_http_response_json_depth_boundary(monkeypatch, extra):
         assert str(caught.value) == "https://llm.example: RecursionError"
     else:
         assert mod._post_json(_URL, {}, {}, 1.0, len(reply)) == json.loads(text)
+
+
+@pytest.mark.parametrize(
+    "reason", ["length", "content_filter", "unknown", "tool_calls", "function_call"]
+)
+@pytest.mark.parametrize("content", ["a partial sentence", None])
+def test_incomplete_completion_is_refused_with_readable_reason(
+    monkeypatch, reason, content
+):
+    from models import ModelUnavailable
+
+    allowing(monkeypatch, "llm.example")
+    backend = get_model(
+        _ADAPTER,
+        base_url=_URL,
+        transport=lambda *args: {
+            "choices": [{"finish_reason": reason, "message": {"content": content}}]
+        },
+    )
+    with pytest.raises(RuntimeError, match="finish_reason=" + reason) as caught:
+        backend.run("q")
+    from models import IncompleteReply
+
+    assert type(caught.value) is IncompleteReply
+    assert not isinstance(caught.value, ModelUnavailable)
+    assert "partial sentence" not in str(caught.value)
+
+
+@pytest.mark.parametrize("reason", ["stop", None])
+def test_complete_finish_reasons_are_accepted(monkeypatch, reason):
+    allowing(monkeypatch, "llm.example")
+    backend = get_model(
+        _ADAPTER,
+        base_url=_URL,
+        transport=lambda *args: {
+            "choices": [{"finish_reason": reason, "message": {"content": "done"}}]
+        },
+    )
+    assert backend.run("q") == "done"
+
+
+def test_short_http_body_is_refused_even_when_received_json_is_complete(monkeypatch):
+    import http.client
+    import io
+
+    from models import ModelUnavailable
+    from models import openai_compatible as mod
+
+    reply = b'{"choices": []}'
+
+    class Socket:
+        def makefile(self, mode):
+            return io.BytesIO(
+                b"HTTP/1.1 200 OK\r\nContent-Length: "
+                + str(len(reply) + 500).encode("ascii")
+                + b"\r\n\r\n"
+                + reply
+            )
+
+    response = http.client.HTTPResponse(Socket())
+    response.begin()
+    monkeypatch.setattr(mod, "_urlopen", lambda *args: response)
+    with pytest.raises(RuntimeError, match="IncompleteRead") as caught:
+        mod._post_json(_URL, {}, {}, 1.0, 1000)
+    assert not isinstance(caught.value, ModelUnavailable)
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        {"secret": "body"},
+        ["length"],
+        7,
+        "line" + chr(27) + "[31mred",
+        "x" * 200_000,
+        "length" + chr(10),
+    ],
+    ids=["object", "list", "number", "control", "huge", "trailing-newline"],
+)
+def test_a_reason_that_is_no_short_token_is_named_by_its_type(monkeypatch, reason):
+    from models import IncompleteReply
+
+    allowing(monkeypatch, "llm.example")
+    backend = get_model(
+        _ADAPTER,
+        base_url=_URL,
+        transport=lambda *args: {
+            "choices": [{"finish_reason": reason, "message": {"content": "part"}}]
+        },
+    )
+    with pytest.raises(IncompleteReply) as caught:
+        backend.run("q")
+    expected = "completion refused: finish_reason=<%s, not a short token>"
+    assert str(caught.value) == expected % type(reason).__name__
+
+
+def test_a_token_given_as_a_key_name_is_not_echoed():
+    """A credential pasted where its variable's name belongs is refused by
+    length, while an ordinary wrong name still shows."""
+    patterns = {"child_env": {"credential_value_patterns": {"t": "^SYNTH-[0-9]+$"}}}
+    with pytest.raises(ValueError) as refused:
+        _checked_key_env("example", "SYNTH-123456", (), patterns)
+    assert "SYNTH-123456" not in str(refused.value)
+    assert "<hidden: length 12>" in str(refused.value)
+    with pytest.raises(ValueError, match="OTHER_KEY"):
+        _checked_key_env("example", "OTHER_KEY", (), patterns)

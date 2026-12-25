@@ -7,6 +7,7 @@ summary: FileCheckpointer survives a crash on disk; a resumed run continues from
 
 import sys
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -16,18 +17,183 @@ sys.path.insert(0, str(_ROOT))
 from runtimes import (  # noqa: E402
     COMPLETED,
     END,
+    PAUSED,
+    READ_ONLY,
     WRITES,
+    Checkpointer,
     Edge,
     FileCheckpointer,
     MemoryCheckpointer,
     Plan,
     Step,
     get_runtime,
+    interrupt,
 )
 
 pytestmark = pytest.mark.integration
 
 _REQUEST = {"root": ".", "plan": "d"}  # the request a resume must repeat
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+@pytest.mark.parametrize("paused", [False, True])
+def test_unsaved_write_marker_blocks_load_or_start_replay(
+    tmp_path: Path, engine: str, *, paused: bool
+) -> None:
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
+    calls: list[str] = []
+    routes: list[str] = []
+
+    def w1(state: dict[str, Any]) -> None:
+        calls.append("w1")
+
+    def w2(state: dict[str, Any]) -> dict[str, Any]:
+        if paused:
+            assert interrupt(state, "approve") == "yes"
+        calls.append("w2")
+        return {"result": {1, 2}}
+
+    def route(state: dict[str, Any]) -> bool:
+        routes.append("route")
+        raise ValueError("route failed")
+
+    plan = Plan(
+        "unsaved-write",
+        "w1",
+        (Step("w1", WRITES, w1), Step("w2", WRITES, w2)),
+        (Edge("w1", "w2"), Edge("w2", END, when=route)),
+    )
+    runtime = get_runtime(engine)
+    if paused:
+        assert (
+            runtime.run(plan, execute=True, checkpointer=cp, identity=_REQUEST).status
+            == PAUSED
+        )
+
+    def load_or_start() -> None:
+        kwargs: dict[str, Any] = {"resume": "yes"} if cp.load("run") is not None else {}
+        runtime.run(plan, execute=True, checkpointer=cp, identity=_REQUEST, **kwargs)
+
+    with pytest.raises(ValueError, match="route failed") as raised:
+        load_or_start()
+    assert isinstance(raised.value.__cause__, TypeError)
+    assert calls == ["w1", "w2"]
+    snapshot = cp.load("run")
+    with pytest.raises(
+        RuntimeError, match="w2.*finished.*result could not be saved"
+    ) as refused:
+        load_or_start()
+    assert "inspect what the step wrote" in str(refused.value)
+    assert "clear" in str(refused.value) and "checkpoint" in str(refused.value)
+    assert calls == ["w1", "w2"]
+    assert routes == ["route"]
+    assert cp.load("run") == snapshot
+    assert snapshot is not None
+    assert snapshot["cursor"] == "w2" and snapshot["state"] == {}
+    assert snapshot["result_not_saved"] is True
+    assert snapshot["trace"] == [["w1", WRITES, True, ""]]
+    marker_bytes = Path(cp.where("run")).read_bytes()
+    cp.save("run", snapshot)
+    assert Path(cp.where("run")).read_bytes() == marker_bytes
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+def test_unsaved_read_only_result_keeps_previous_file_snapshot(
+    tmp_path: Path, engine: str
+) -> None:
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
+    calls: list[str] = []
+
+    def read(state: dict[str, Any]) -> dict[str, Any]:
+        calls.append("read")
+        return {"result": {1, 2}}
+
+    def route(state: dict[str, Any]) -> bool:
+        raise ValueError("route failed")
+
+    plan = Plan(
+        "read-only-retry",
+        "write",
+        (
+            Step("write", WRITES, lambda state: calls.append("write")),
+            Step("read", READ_ONLY, read),
+        ),
+        (Edge("write", "read"), Edge("read", END, when=route)),
+    )
+    runtime = get_runtime(engine)
+    with pytest.raises(ValueError, match="route failed"):
+        runtime.run(plan, execute=True, checkpointer=cp, identity=_REQUEST)
+    before = Path(cp.where("run")).read_bytes()
+    snapshot = cp.load("run")
+    assert snapshot is not None and snapshot["cursor"] == "read"
+    assert snapshot["state"] == {}
+    with pytest.raises(ValueError, match="route failed"):
+        runtime.run(plan, execute=True, checkpointer=cp, identity=_REQUEST, resume=None)
+    assert Path(cp.where("run")).read_bytes() == before
+    assert calls == ["write", "read", "read"]
+
+
+@pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
+def test_file_resume_keeps_approval_then_saves_write_on_routing_failure(
+    tmp_path: Path, engine: str
+) -> None:
+    if engine == "langgraph":
+        pytest.importorskip("langgraph")
+    cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
+    calls: list[str] = []
+    routes: list[bool] = []
+
+    def write(state: dict[str, Any]) -> dict[str, bool]:
+        assert interrupt(state, "approve") == "yes"
+        calls.append("write")
+        return {"written": True}
+
+    def route(state: dict[str, Any]) -> bool:
+        routes.append(state["written"])
+        if len(routes) == 1:
+            raise ValueError("route failed")
+        return True
+
+    plan = Plan(
+        "durable-approval",
+        "write",
+        (Step("write", WRITES, write), Step("later", READ_ONLY, lambda state: None)),
+        (Edge("write", "later", when=route), Edge("later", END)),
+    )
+    runtime = get_runtime(engine)
+    assert (
+        runtime.run(plan, execute=True, checkpointer=cp, identity=_REQUEST).status
+        == PAUSED
+    )
+    path = Path(cp.where("run"))
+    paused_bytes = path.read_bytes()
+    with pytest.raises(RuntimeError, match="write.*execute=True"):
+        runtime.run(plan, checkpointer=cp, identity=_REQUEST, resume="yes")
+    assert path.read_bytes() == paused_bytes
+    assert calls == []
+    assert routes == []
+
+    with pytest.raises(ValueError, match="route failed"):
+        runtime.run(
+            plan, execute=True, checkpointer=cp, identity=_REQUEST, resume="yes"
+        )
+    assert calls == ["write"]
+    restored = FileCheckpointer(str(tmp_path / "ckpt"))
+    snapshot = restored.load("run")
+    assert snapshot is not None and "paused_step" not in snapshot
+    assert snapshot["state"] == {"written": True}
+    result = get_runtime(engine).run(
+        plan, checkpointer=restored, identity=_REQUEST, resume=None
+    )
+    assert result.status == COMPLETED
+    assert result.state == {"written": True}
+    assert [row.step for row in result.trace] == ["write", "later"]
+    assert calls == ["write"] and routes == [True, True]
+    assert restored.load("run") is None
 
 
 def _plan(spy, fail_once):

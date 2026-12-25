@@ -840,6 +840,38 @@ def layout_tree(text, heading):
     return names if fenced else None
 
 
+def taxonomy_findings(text, taxonomy, extra=()):
+    """Require every gate taxonomy name and allow declared project rows."""
+    heading = re.search(r"(?m)^## 2\. Directory taxonomy[ \t]*$", text)
+    if heading is None:
+        return ["CONVENTIONS.md: no section 2 directory taxonomy"]
+    section = re.split(r"(?m)^## ", text[heading.end() :], maxsplit=1)[0]
+    table = cs._pipe_table(section, ("Dir", "kind", "What goes in", "What does NOT"))
+    if table is None or not table[1]:
+        return ["CONVENTIONS.md: no non-empty directory taxonomy table in section 2"]
+    header, rows = table
+    names = set()
+    for row in rows:
+        cell = row[header.index("dir")]
+        path = re.fullmatch(r"`([^`/\\]+(?:/[^`/\\]+)*)`", cell)
+        if path is None or any(
+            part in (".", "..") for part in path.group(1).split("/")
+        ):
+            return ["CONVENTIONS.md: invalid directory taxonomy cell %r" % cell]
+        names.add(path.group(1).split("/", 1)[0])
+    expected = set(taxonomy)
+    table_only = names - expected - set(extra)
+    gate_only = expected - names
+    return (
+        [
+            "CONVENTIONS.md: taxonomy table and check_structure.TAXONOMY disagree: "
+            "table only %s; gate only %s" % (sorted(table_only), sorted(gate_only))
+        ]
+        if table_only or gate_only
+        else []
+    )
+
+
 def shipping_toplevel_dirs(root, manifest):
     """The top-level directories a reader of this tree meets: every taxonomy
     directory present, every `structure.extra_toplevel` name, and every
@@ -3129,6 +3161,93 @@ def test_the_readme_layout_tree_lists_every_shipping_top_level_directory(
         "README.md", markdown["README.md"], entry["layout_heading"], expected, _ROOT
     )
     assert not findings, "\n".join(findings)
+
+
+def test_the_conventions_taxonomy_matches_the_gate(markdown, manifest):
+    findings = taxonomy_findings(
+        markdown["CONVENTIONS.md"],
+        cs.TAXONOMY,
+        manifest["structure"]["extra_toplevel"],
+    )
+    assert not findings, "\n".join(findings)
+
+
+@pytest.mark.parametrize("taxonomy", [["src"], ["src", "missing"], []])
+def test_taxonomy_parity_reads_nested_rows_and_names_absent_from_disk(taxonomy):
+    text = (
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        "| `src/backend` | package | domain | UI |\n"
+        "| `src/frontend` | package | UI | domain |\n"
+        "\n## 3. Other table\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        "| `unrelated` | doc | other | code |\n"
+    )
+    findings = taxonomy_findings(text, taxonomy)
+    if taxonomy == ["src"]:
+        assert findings == []
+    else:
+        assert len(findings) == 1
+        assert "table only" in findings[0] and "gate only" in findings[0]
+        assert ("missing" if taxonomy else "src") in findings[0]
+
+
+@pytest.mark.parametrize(
+    "rows, extra, passes",
+    [
+        (["src", "project-data"], ["project-data"], True),
+        (["src", "project-data"], [], False),
+        (["project-data"], ["project-data"], False),
+        (["project-data"], ["project-data", "src"], False),
+        (["src"], ["project-data"], True),
+    ],
+    ids=["declared", "undeclared", "missing-member", "member-in-extra", "unused-extra"],
+)
+def test_taxonomy_parity_allows_declared_project_rows(rows, extra, passes):
+    text = (
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        + "".join("| `%s` | doc | project | template |\n" % name for name in rows)
+    )
+    findings = taxonomy_findings(text, ["src"], extra)
+    assert (not findings) == passes, findings
+
+
+@pytest.mark.parametrize(
+    "name", ["ProjectData", "2-data", "project.data", "project data", "project_data"]
+)
+def test_taxonomy_parity_accepts_declared_directory_spellings(name):
+    text = (
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        "| `src` | package | code | docs |\n"
+        "| `%s/nested` | doc | project | template |\n" % name
+    )
+    assert taxonomy_findings(text, ["src"], [name]) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "## 2. Directory taxonomy\n",
+        "## 3. Other\n",
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n",
+        "## 2. Directory taxonomy\n\n"
+        "| Dir | kind | What goes in | What does NOT |\n"
+        "|-----|------|--------------|---------------|\n"
+        "| unquoted | doc | prose | code |\n",
+    ],
+    ids=["no-section", "no-table", "wrong-section", "empty-table", "malformed-cell"],
+)
+def test_a_missing_taxonomy_table_cannot_pass(text):
+    assert taxonomy_findings(text, [])
 
 
 def test_every_guide_roster_row_names_its_audience(entry, markdown):

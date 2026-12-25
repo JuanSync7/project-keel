@@ -1,5 +1,5 @@
 - **The transports' and runtime's limits are configured, not typed in.**
-  config/project.json `runtimes.max_steps` caps one in-process run (10000),
+  config/project.json `runtimes.max_steps` caps one plan run (10000),
   `transports.grpc.port` and `transports.grpc.workers` set the gRPC server's
   port (50051) and threads (8), and `models.timeout_seconds` gives each model
   adapter that calls out its time limit (`openai-compatible` 60 seconds), each

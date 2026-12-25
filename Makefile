@@ -13,7 +13,7 @@ PYTHONPATH ?= src:.
 # Frontend apps = any src/frontend/* that has a package.json. The FE
 # gates iterate over whatever exists, so they are framework-agnostic and
 # a no-op on backend-only repos.
-FE_APPS := $(dir $(wildcard src/frontend/*/package.json))
+FE_APPS := $(sort $(dir $(wildcard src/frontend/*/package.json)))
 
 # Every Python root the gate must see. MUST equal CODE_ROOTS in
 # scripts/check_structure.py — that list is the repo's single declaration of
@@ -53,7 +53,7 @@ PY_ROOTS := $(wildcard $(CODE_ROOTS))
 # the guard.
 override WRITE_GUARD = $(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error refusing '$@': make is ignoring recipe errors (-i, --ignore-errors or .IGNORE), so a failing guard could not stop this [write] target; run it without that flag (docs/adr/keel/K-0011-make-target-effect-labels.md)))@if [ -n "$(CI)$(RALPH)" ]; then echo "refusing '$@': a [write] target never runs under CI or a Ralph loop (docs/adr/keel/K-0011-make-target-effect-labels.md)" >&2; exit 1; fi
 
-.PHONY: help setup doctor fe-installed new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-ship test-changed trace eval eval-live unit integration e2e smoke \
+.PHONY: help setup doctor fe-installed new audit-project canary check-python check-venv check check-all check-corpus check-openapi check-aad check-cdmon check-exit-codes exit-codes exit-codes-sh check-child-env-copy child-env-copy advise check-generic long-scripts preflight verify test test-fast test-ship test-changed trace eval eval-live unit integration e2e smoke \
         lint lint-py lint-fe fmt fmt-check typecheck typecheck-py typecheck-fe \
         test-fe test-fe-unit test-fe-e2e lint-sh fmt-sh fmt-check-sh test-sh \
         fe-install fe-browsers fe-audit secrets-install secret-scan run run-api run-web site-data site-static demo openapi agent-surface-schema check-docs restamp-docs check-playbook-copies sync-playbook-copies doc-review doc-review-apply
@@ -107,11 +107,21 @@ VCS_REF ?= HEAD
 #   3. a DIRTY tree — with ref=HEAD copier stages the working tree into its throwaway
 #      clone and commits it (copier/_vcs.py), so `_commit` names a sha no clone of
 #      keel has ever seen. ALLOW_DIRTY=1 overrides, for template authors iterating.
+# DEST must resolve outside the checkout so this [local] target cannot write
+# into the template, including through a symlink or a not-yet-created path.
 # --trust: copier.yml's `_tasks` stamp the new project's documents, and copier
 # refuses a template that runs tasks without it
 # (docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md).
-new: check-python ## [local] Generate a NEW project from this template into DEST (interactive Q&A). Needs the 'template' extra.
+define TEMPLATE_CHECKOUT_HINT
+read _src_path in .copier-answers.yml; for a local template folder run make -C <template-folder> $(1); for a remote source (including gh:), clone it first and run make -C <clone-folder> $(1)
+endef
+
+new: ## [local] Generate a NEW project from this template into DEST (interactive Q&A); refuses a generated project. Needs the 'template' extra.
+	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "new runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,new DEST=../my-new-project); DEST is relative to the template folder"; }
 	@test -n "$(DEST)" || { echo "usage: make new DEST=../my-new-project"; exit 2; }
+	$(PY) scripts/check_python_version.py
+	@dest="$$($(PY) -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$(DEST)")" || exit 2; \
+	case "$$dest/" in "$$(pwd -P)/"*) echo "refusing: DEST must be outside the template checkout" >&2; exit 2;; esac
 	@git rev-parse --git-dir >/dev/null 2>&1 || { \
 		echo "refusing: this keel is not a git checkout, so copier records no _commit"; \
 		echo "and '$(DEST)' could never run 'copier update'. Clone the repo instead of"; \
@@ -122,6 +132,10 @@ new: check-python ## [local] Generate a NEW project from this template into DEST
 		echo "it. Commit or stash first, or re-run with ALLOW_DIRTY=1."; exit 2; }
 	$(PY) -m copier copy --trust --vcs-ref "$(VCS_REF)" "$(abspath .)" "$(DEST)"
 
+.PHONY: new-test
+new-test: check-python ## [tree] Create a failing mirror test for SOURCE=src/<pkg>/<mod>.py; refuses overwrites and colliding pytest import names
+	$(PY) scripts/new_test.py "$(SOURCE)"
+
 # DEST is never written: the update is predicted in a scratch copy removed on
 # exit, and DEST's files are data, never imported, made or hooked. Keel-only
 # doer (copier.yml `_exclude`); in a generated project this target only says
@@ -130,7 +144,7 @@ new: check-python ## [local] Generate a NEW project from this template into DEST
 # prerequisite: a prerequisite would run first, so a generated project's stub,
 # or a call without DEST, would answer with the interpreter's version instead.
 audit-project: ## [local] Report what DEST, another keel project, would fail under this template's current gates after `copier update`, judged on a real update of a scratch copy; never writes DEST
-	@[ -f scripts/audit_project.py ] || { echo "audit-project runs from the template checkout: make -C <the _src_path in .copier-answers.yml> audit-project DEST=$(abspath $(or $(DEST),$(CURDIR)))"; exit 2; }
+	@[ -f scripts/audit_project.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "audit-project runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,audit-project DEST=$(abspath $(or $(DEST),$(CURDIR))))"; }
 	@test -n "$(DEST)" || { echo "usage: make audit-project DEST=../my-project"; exit 2; }
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/audit_project.py "$(DEST)"
@@ -143,7 +157,7 @@ audit-project: ## [local] Report what DEST, another keel project, would fail und
 # audit-project does. CANARY_FLAGS passes `--set NAME` and `--path` through.
 CANARY_FLAGS =
 canary: ## [read] Render each configured answer set fresh and as an update from the previous tag, and run its make verify (keel checkout only)
-	@[ -f scripts/canary.py ] || { echo "canary runs from the template checkout: make -C <the _src_path in .copier-answers.yml> canary"; exit 2; }
+	@[ -f scripts/canary.py ] || { . scripts/exit_codes.sh; exit_fail "$$EXIT_USAGE" "canary runs from the template checkout" "this generated project" "$(call TEMPLATE_CHECKOUT_HINT,canary)"; }
 	$(PY) scripts/check_python_version.py
 	$(PY) scripts/canary.py $(CANARY_FLAGS)
 
@@ -153,11 +167,11 @@ check: ## [local] Validate structure + frontmatter (3.6-safe)
 check-all: check-venv check check-corpus check-openapi check-aad check-cdmon check-exit-codes check-child-env-copy check-fragments ## [local] All deterministic checks (project interpreter; see docs/guides/deterministic-checks.md)
 check-corpus: check-python ## [local] Corpus integrity + build determinism (needs the project interpreter)
 	$(PY) scripts/jobs/check_corpus.py
-check-openapi: ## [local] Committed openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
+check-openapi: check-python ## [local] Committed openapi.json in sync with the app (fails naming the extra if FastAPI is absent)
 	$(PY) api/rest_fastapi/export_openapi.py --check
-check-aad: ## [local] Committed AAD schema in sync with the model (fails naming the extra if pydantic is absent)
+check-aad: check-python ## [local] Committed AAD schema in sync with the model (fails naming the extra if pydantic is absent)
 	$(PY) scripts/agent_surface/generate_aad_schema.py --check
-check-cdmon: ## [local] cdmon code-doc drift (a stated skip until cdmon and config/cdmon/cdmon.yaml exist)
+check-cdmon: ## [local] cdmon code-doc drift (no config/cdmon/cdmon.yaml: a stated skip; refuses a configured project without cdmon, or an unreadable config)
 	$(PY) scripts/cdmon_sync.py --check
 check-exit-codes: check-python ## [local] The exit-code table in the limits guide, and the shell helper scripts/exit_codes.sh, are what scripts/exit_codes.py and the gate's scripts say (needs the project interpreter)
 	$(PY) scripts/exit_code_table.py --check
@@ -223,7 +237,7 @@ verify: ## [local] Check local installs first, then run all gates (all checks + 
 # from a busy worker, so consecutive heavy modules do not leave workers idle.
 # The suite runs on as many workers as
 # config/project.json tests.workers says (tests/conftest.py answers xdist's
-# count with it; 0 keeps one process). `make test` and `make test-ship` ask
+# count with it; 0 keeps one process). `make test`, `make test-fast` and `make test-ship` ask
 # for workers. The ship set is the heaviest part of the suite, so test-ship
 # uses workers too. A tier target and a direct pytest invocation stay in one
 # process.
@@ -232,7 +246,7 @@ verify: ## [local] Check local installs first, then run all gates (all checks + 
 test: check-python ## [local] Run the whole test suite on config/project.json tests.workers parallel workers
 	$(PY) tests/selection_guard.py
 	@durations="$$($(PY) scripts/config_get.py tests.durations)" && \
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider --keel-full-gate -n auto --dist worksteal --durations "$$durations" $(if $(JUNIT_XML),--junitxml=$(JUNIT_XML))
+	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider --keel-full-gate -n auto --dist worksteal --durations "$$durations" $(if $(JUNIT_XML),--junitxml=$(JUNIT_XML))
 
 # Paths come only from the loader. An empty downstream declaration refuses
 # instead of letting pytest's default selection run the whole suite.
@@ -240,10 +254,13 @@ test-ship: check-python ## [local] Run exactly config/project.json tests.ship_se
 	@ship_set="$$($(PY) scripts/config_get.py tests.ship_set)" && \
 	ship_paths="$$(printf '%s\n' "$$ship_set" | $(PY) -c 'import json, sys; print(" ".join(json.load(sys.stdin)))')" && \
 	{ test -n "$$ship_paths" || { echo "test-ship: tests.ship_set is empty; configure renderer test modules" >&2; exit 2; }; } && \
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -n auto --dist worksteal $$ship_paths
+	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -n auto --dist worksteal $$ship_paths
+
+test-fast: check-python ## [local] Run the collected Python suite minus tests.ship_set before test-ship
+	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/fast_tests.py -p no:cacheprovider -n auto --dist worksteal
 
 test-changed: check-python ## [local] Rerun only recorded failures (--lf keeps the loop small; cold cache runs all); never the gate
-	PYTHONPATH=$(PYTHONPATH) $(PY) scripts/changed_tests.py
+	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/changed_tests.py
 
 # The traceability gate reads specs and test files and runs no test, so it is
 # [local]. Its matrix lands on a git-ignored path, which is why it is not [tree].
@@ -257,18 +274,18 @@ trace: check-python ## [local] Judge every requirement under config/project.json
 # write only under evals.report_dir, which scripts/run_evals.py refuses unless
 # git ignores it.
 eval: check-python ## [local] Replay every eval suite in config/project.json evals.dataset_dir against its recorded responses and gate on evals.threshold (no network, no credential)
-	PYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_evals.py --mode replay
+	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/run_evals.py --mode replay
 eval-live: check-python ## [read,cost] Run every eval case through the model named in config/project.json evals.live.model, refusing before any call when the cases exceed evals.live.max_calls
-	PYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_evals.py --mode live
+	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/run_evals.py --mode live
 
 unit: check-python ## [local] Run unit tests except slow (never the gate)
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -m "unit and not slow"
+	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -m "unit and not slow"
 integration: check-python ## [local] Run integration tests
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -m integration
+	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -m integration
 e2e: check-python ## [local] Run end-to-end tests
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -m e2e
+	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -m e2e
 smoke: check-python ## [local] Run smoke tests
-	PYTHONPATH=$(PYTHONPATH) $(PY) -m pytest -p no:cacheprovider -m smoke
+	PYTHONPATH="$(PYTHONPATH)" $(PY) -m pytest -p no:cacheprovider -m smoke
 
 lint: lint-py fmt-check lint-fe lint-sh fmt-check-sh ## [local] Lint everything (Python + frontend + shell + formatting)
 lint-py: check-python ## [local] Lint Python (ruff, via the selected interpreter)
@@ -278,14 +295,16 @@ lint-py: check-python ## [local] Lint Python (ruff, via the selected interpreter
 # "skipping" and the target then died on `npm: command not found`. Guard and loop are
 # therefore ONE logical line. FE_APPS is tested first so a backend-only project (copier
 # prunes src/frontend for `frontend_stack: none`) is silent rather than told about npm.
+# Missing tools/installs are stated hook skips on stderr: verify preflight
+# refuses them before reaching lint-fe or typecheck-fe.
 # tests/integration/test_gate_scope.py pins all four cells, including that a genuinely
 # failing FE script still fails the target.
 lint-fe: ## [local] Lint frontend apps (ESLint) — generic to any FE framework
 	@test -n "$(strip $(FE_APPS))" || exit 0; \
-	command -v npm >/dev/null 2>&1 || { echo "npm not found; skipping frontend lint"; exit 0; }; \
+	command -v npm >/dev/null 2>&1 || { echo "npm not found; skipping frontend lint (verify preflight refuses missing installs)" >&2; exit 0; }; \
 	for app in $(FE_APPS); do \
 		if [ -d "$$app/node_modules" ]; then echo "eslint: $$app"; (cd $$app && npm run --silent lint) || exit 1; \
-		else echo "skip $$app (no node_modules — run 'make fe-install')"; fi; \
+		else echo "skip $$app (no node_modules — run 'make fe-install'; verify preflight refuses missing installs)" >&2; fi; \
 	done
 
 fmt: check-python ## [tree] Format Python (ruff, via the selected interpreter)
@@ -318,13 +337,14 @@ typecheck: typecheck-py typecheck-fe ## [local] Type-check everything (Python + 
 # `src` no matter how wide the config's scope (and its ratchet) got.
 typecheck-py: check-python ## [local] Type-check Python (mypy, scope from pyproject [tool.mypy] files)
 	$(PY) -m mypy
-# Same one-logical-line guard as lint-fe above; see the comment there.
+# Same one-logical-line guard as lint-fe above; verify preflight refuses a
+# missing install before either skippable hook check can run.
 typecheck-fe: ## [local] Type-check frontend apps (tsc / astro check)
 	@test -n "$(strip $(FE_APPS))" || exit 0; \
-	command -v npm >/dev/null 2>&1 || { echo "npm not found; skipping frontend typecheck"; exit 0; }; \
+	command -v npm >/dev/null 2>&1 || { echo "npm not found; skipping frontend typecheck (verify preflight refuses missing installs)" >&2; exit 0; }; \
 	for app in $(FE_APPS); do \
 		if [ -d "$$app/node_modules" ]; then echo "typecheck: $$app"; (cd $$app && npm run --silent typecheck) || exit 1; \
-		else echo "skip $$app (no node_modules — run 'make fe-install')"; fi; \
+		else echo "skip $$app (no node_modules — run 'make fe-install'; verify preflight refuses missing installs)" >&2; fi; \
 	done
 
 # The frontend suites: a unit runner over each app's own modules and a browser
@@ -424,7 +444,7 @@ secret-scan: check-python ## [local] Scan every commit config/project.json secre
 	$(PY) scripts/scan_secrets.py --history
 
 run: check-python ## [local] Run the composition root config/project.json layers.app declares
-	PYTHONPATH=$(PYTHONPATH) $(PY) scripts/run_app.py
+	PYTHONPATH="$(PYTHONPATH)" $(PY) scripts/run_app.py
 # The corpus is NOT showcase-owned — mcp/qa_server.py, scripts/query_corpus.py and
 # three of the four agents read it — so it is built in every project. llms.txt renders
 # the showcase READ MODEL, so its renderer is pruned along with the showcase
@@ -445,15 +465,17 @@ site-static: site-data ## [local] Snapshot the showcase to static files (no back
 		$(PY) scripts/jobs/export_showcase_static.py --base-url "$(BASE_URL)" \
 			$(if $(strip $(FE_APPS)),--out-dir "$(firstword $(FE_APPS))public"); \
 	else echo "skip static snapshot (this project declined the showcase)"; fi
-run-api: check-python ## [local] Serve the showcase REST API (uvicorn :8000; needs the project interpreter)
-	$(PY) api/rest_fastapi/serve.py --reload --port 8000
+run-api: check-python ## [local] Serve the showcase REST API on config/project.json transports.rest.port (needs the project interpreter)
+	@port="$$($(PY) scripts/config_get.py transports.rest.port)" || exit $$?; \
+	$(PY) api/rest_fastapi/serve.py --reload --port "$$port"
 # The frontend directory is DISCOVERED (FE_APPS), never named: copier prunes the
 # un-chosen stack, so a literal `src/frontend/astro` here was ENOENT in every
 # project that did not answer "astro" — including the default one. Pinned by
 # tests/integration/test_copier_generation.py.
 run-web: ## [local] Serve the showcase frontend (dev server); proxies /api to the backend
 	@test -n "$(strip $(FE_APPS))" || { echo "no frontend app under src/frontend (backend-only project)"; exit 2; }
-	cd $(firstword $(FE_APPS)) && API_PROXY_TARGET=$${API_PROXY_TARGET:-http://localhost:8000} npm run dev
+	@port="$$($(PY) scripts/config_get.py transports.rest.port)" || exit $$?; \
+	cd $(firstword $(FE_APPS)) && API_PROXY_TARGET=$${API_PROXY_TARGET:-http://localhost:$$port} npm run dev
 demo: check-python ## [local] Run the demo
 	$(PY) demo/run_demo.py
 openapi: check-python ## [tree] Regenerate the committed OpenAPI contract from the live app; make check-openapi is the gate

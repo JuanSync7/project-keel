@@ -10,7 +10,7 @@ tags: [agent, wiki, retrieval, qa]
 summary: Answers questions from the wiki corpus with citations and provenance.
 id: agents-wiki-navigator-readme
 created: 2026-06-17
-updated: 2026-12-11
+updated: 2026-12-22
 visibility: internal
 canonical: true
 ---
@@ -45,7 +45,7 @@ returning an `Answer` whose `citations` carry each source's `summary_source`
 and see accountability; a node that names no `owner_source` gives `None`,
 unknown, never `none`, which claims nothing owns it. It **defaults to dry-run**: retrieval always runs (so
 `citations` is populated), but `answer(question)` returns the prompt it *would*
-send; pass `execute=True` to call the model. `answer(backend_factory=f)` builds the one backend with `f` from the model name instead of `models.get_model`, so a caller that counts calls across answers, as `mcp/qa_server.py` does with `models.SessionBudget`, sees each one. It never surfaces
+send; pass `execute=True, max_model_calls=1` to call the model. `max_model_calls=None` is the default; execute mode requires an approved count, enforced by `ModelMeter`. `answer(backend_factory=f)` builds the one backend with `f` from the model name instead of `models.get_model`, so a caller that counts calls across answers, as `mcp/qa_server.py` does with `models.SessionBudget`, sees each one. It never surfaces
 a node outside `config/project.json` `corpus.served_visibilities` (`public` and
 `internal` by default), nor one that states no level. Retrieval hands
 `query_corpus` the checkout `answer(root=...)` names (this one by default) as

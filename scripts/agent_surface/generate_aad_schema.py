@@ -2,7 +2,7 @@
 title: Generate the AAD JSON Schema
 kind: script
 layer: backend
-summary: Emit config/agent_surface/aad-v1.0.schema.json from the AadDescriptor model (one source of truth).
+summary: Emit the JSON Schema at config/project.json agent_surface.schema from the AadDescriptor model through atomic_write.write_if_changed; a failed write preserves the previous bytes and identical content leaves the file untouched.
 An explicit absolute --out authorizes its parent directory; relative outputs are confined to the project root and escapes return USAGE. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
@@ -18,11 +18,11 @@ import os
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_OUT = os.path.join("config", "agent_surface", "aad-v1.0.schema.json")
 sys.path.insert(0, os.path.join(_ROOT, "scripts"))
 
 import config_loader  # noqa: E402
 import optional_import  # noqa: E402
+from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 
@@ -63,7 +63,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(
         description="Generate the AAD JSON Schema from the model"
     )
-    ap.add_argument("--out", default=_OUT, help="output path (default: %s)" % _OUT)
+    ap.add_argument(
+        "--out", default=None, help="output path (default: agent_surface.schema)"
+    )
     ap.add_argument(
         "--check",
         action="store_true",
@@ -112,6 +114,22 @@ def main(argv=None) -> int:
             "run it under the project interpreter, with the project's "
             "dependencies installed",
         )
+    if opts.out is None:
+        try:
+            manifest = config_loader.read(_ROOT)
+            key = ("agent_surface", "schema")
+            opts.out = config_loader.resolve(
+                manifest,
+                config_loader.rows(key),
+                config_loader.CONFIG_FILE,
+            )[key]
+        except config_loader.ConfigError as exc:
+            return report(
+                ExitCode.CONFIG,
+                "the AAD schema path cannot be read",
+                "; ".join(exc.lines),
+                "repair agent_surface.schema in config/project.json",
+            )
     try:
         boundary = os.path.dirname(opts.out) if os.path.isabs(opts.out) else _ROOT
         path = confined_entry(boundary, opts.out, refuse_link=True)
@@ -138,9 +156,7 @@ def main(argv=None) -> int:
         print("AAD schema up to date")
         return ExitCode.OK
 
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    write_if_changed(path, text)
     print("wrote", opts.out)
     return ExitCode.OK
 

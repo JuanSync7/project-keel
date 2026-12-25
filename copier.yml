@@ -111,6 +111,7 @@ _exclude:
   # turning every descendant's CI red. The glob covers every test_copier_*.py.
   # Pinned by tests/integration/test_copier_generation.py.
   - "tests/integration/test_copier_*.py"
+  - "tests/integration/test_template_python_floor.py"
   # The render cache serves only test_copier_generation.py, pruned above, so
   # downstream it would be a helper with no caller. Never shipped, so no
   # `_migrations` removal.
@@ -181,6 +182,14 @@ _exclude:
   # modules) goes with it.
   - "{% if 'grpc' not in transports %}tests/unit/api/test_grpc_server.py{% endif %}"
   - "{% if 'edge_nginx' not in transports %}api/edge_nginx{% endif %}"
+  # Containers hold labels only: no target, config block or test depends on them.
+  # On update copier deletes old labels before migrations. The prune job restores
+  # missing HEAD labels when project files stay, without replacing occupied paths.
+  # Copier also applies these lines when it renders the OLD version as the merge
+  # base, with the answers recorded then. A project that predates the question has
+  # no answer, so the default stands in; without it the base loses containers/
+  # and the update conflicts.
+  - "{% if 'containers' not in (optional_surfaces | default(['containers'])) %}containers{% endif %}"
   # Showcase pruning. The bundled demo is 1,205 of a generated project's 1,433
   # Python lines against a 30-line example_feature, so declining it is the largest
   # single thing this template can do for a user who wants a skeleton rather than a
@@ -198,6 +207,7 @@ _exclude:
   - "{% if not showcase %}scripts/jobs/export_showcase_static.py{% endif %}"
   - "{% if not showcase %}scripts/jobs/build_llms_txt.py{% endif %}"
   - "{% if not showcase %}tests/unit/backend/test_showcase.py{% endif %}"
+  - "{% if not showcase %}tests/integration/test_showcase_content_scan.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_repo.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_api.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_live_levels.py{% endif %}"
@@ -278,13 +288,13 @@ frontend_stack:
 
 backend_python:
   type: str
-  help: "Minimum Python for the backend (must match pyproject requires-python)"
+  help: "Backend Python range (must match pyproject requires-python): it must allow a release at or above the template's Python 3.10 floor. A range that also allows older releases is accepted."
   default: ">=3.10"
   # Only ASCII spaces can surround syntax: a raw control character would break
   # the JSON/TOML strings even where PEP 440 permits it as whitespace.
   validator: |-
     {%- set digits = '0123456789' -%}
-    {%- set ns = namespace(op='', ok=true, unjudged=[]) -%}
+    {%- set ns = namespace(op='', ok=true, unjudged=[], spec=[], specs=[], candidates=[[3, 10, 0]], possible=false) -%}
     {%- for raw in backend_python.split(',') -%}
       {%- set clause = raw | trim(' ') -%}
       {%- if clause -%}
@@ -295,18 +305,52 @@ backend_python:
         {%- set version = clause[ns.op | length:] | trim(' ') -%}
         {%- set wild = version.endswith('.*') -%}
         {%- set parts = (version[:-2] if wild else version).split('.') -%}
+        {%- set ns.spec = [] -%}
         {%- set ns.ok = ns.op != '' and parts | length <= 3 -%}
         {%- for part in parts -%}
           {%- if not part or part.strip(digits) -%}{%- set ns.ok = false -%}{%- endif -%}
+          {%- if part and not part.strip(digits) -%}{%- set ns.spec = ns.spec + [part | int] -%}{%- endif -%}
         {%- endfor -%}
         {%- if wild and ns.op not in ['==', '!='] -%}{%- set ns.ok = false -%}{%- endif -%}
         {%- if ns.op == '~=' and parts | length < 2 -%}{%- set ns.ok = false -%}{%- endif -%}
         {%- if not ns.ok -%}{%- set ns.unjudged = ns.unjudged + [raw] -%}{%- endif -%}
+        {%- if ns.ok -%}
+          {%- set n = parts | length -%}
+          {%- set spec = (ns.spec + [0, 0, 0])[:3] -%}
+          {%- set ns.specs = ns.specs + [[ns.op, spec, n, wild]] -%}
+          {%- if wild and n == 1 -%}{%- set after = [spec[0] + 1, 0, 0] -%}
+          {%- elif wild and n == 2 -%}{%- set after = [spec[0], spec[1] + 1, 0] -%}
+          {%- else -%}{%- set after = [spec[0], spec[1], spec[2] + 1] -%}
+          {%- endif -%}
+          {%- set ns.candidates = ns.candidates + [spec, after] -%}
+        {%- endif -%}
       {%- endif -%}
     {%- endfor -%}
     {%- for raw in ns.unjudged -%}
     backend_python clause {{ raw | tojson | replace('\\u003e', '>') | replace('\\u003c', '<') }}: cannot judge it; answer with one of ~= == != <= >= < > and up to three ASCII-digit parts, with a trailing .* only after == or != (at least two parts after ~=). Use ASCII spaces only around a clause or between its operator and version, never inside the version.
     {% endfor -%}
+    {%- if not ns.unjudged -%}
+      {# A nonempty release interval starts at the floor, a clause boundary,
+         or the release just after an excluded point or wildcard prefix. #}
+      {%- for py in ns.candidates if py >= [3, 10, 0] -%}
+        {%- set fits = namespace(all=true) -%}
+        {%- for op, spec, n, wild in ns.specs -%}
+          {%- if op == '>=' -%}{%- set ok = py >= spec -%}
+          {%- elif op == '<=' -%}{%- set ok = py <= spec -%}
+          {%- elif op == '>' -%}{%- set ok = py > spec -%}
+          {%- elif op == '<' -%}{%- set ok = py < spec -%}
+          {%- elif op == '~=' -%}{%- set ok = py >= spec and py[:n - 1] == spec[:n - 1] -%}
+          {%- elif wild -%}{%- set ok = (py[:n] == spec[:n]) == (op == '==') -%}
+          {%- else -%}{%- set ok = (py == spec) == (op == '==') -%}
+          {%- endif -%}
+          {%- if not ok -%}{%- set fits.all = false -%}{%- endif -%}
+        {%- endfor -%}
+        {%- if fits.all -%}{%- set ns.possible = true -%}{%- endif -%}
+      {%- endfor -%}
+      {%- if not ns.possible -%}
+    backend_python {{ backend_python | tojson }} allows no release at or above the template's Python 3.10 floor; answer with a range that allows Python 3.10 or newer.
+      {%- endif -%}
+    {%- endif -%}
 
 toolchain_python:
   type: str
@@ -332,6 +376,9 @@ toolchain_python:
     toolchain_python '{{ toolchain_python }}' is not a release MAJOR.MINOR or MAJOR.MINOR.PATCH in ASCII digits, such as 3.12.
     {%- else -%}
       {%- set py = (ns.release + [0, 0, 0])[:3] -%}
+      {%- if py < [3, 10, 0] -%}
+    toolchain_python {{ toolchain_python }} is below the template's Python 3.10 floor; answer 3.10 or newer.
+      {%- endif -%}
       {%- for raw in backend_python.split(',') -%}
         {%- set clause = raw | trim(' ') -%}
         {%- if clause -%}
@@ -382,6 +429,17 @@ transports:
     - grpc
     - edge_nginx
   default: []
+
+# Wiki is the corpus home of always-shipped readers. Evals has required loader
+# rows. Neither can be declined until those contracts support its absence.
+optional_surfaces:
+  type: str
+  multiselect: true
+  help: "Optional project surfaces to keep (containers); wiki and evals always ship because the corpus readers and required eval configuration depend on them"
+  choices:
+    - containers
+  default:
+    - containers
 
 profiles:
   type: str
@@ -477,7 +535,8 @@ _migrations:
   #
   # It is also the CI adapter retirement, under the exception stated above: each
   # `--retire` names the adapter an answer declines (empty when it declines
-  # none), and the job removes that file only when it is byte-equal to what keel
+  # none), and the job removes that file only when its bytes, discounting the
+  # frontmatter `updated:` value, and HEAD's git mode match what keel
   # rendered at `--from` (a `.jinja` twin rendered with `--answers` read from
   # HEAD), else keeps it and says why on stderr. `--carry AGENT.md:AGENTS.md`
   # moves an edited AGENT.md it kept to AGENTS.md beside it (the rename of the
@@ -522,10 +581,15 @@ _migrations:
     when: "{{ _stage == 'after' and 'grpc' not in transports }}"
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/edge_nginx", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'edge_nginx' not in transports }}"
+  # Mirror the surface exclusion; keep project-authored and edited files.
+  # Prune removes labels last after other removals succeed; a surviving file
+  # keeps present labels and gets missing labels back only when HEAD holds them.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "containers", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' and 'containers' not in (optional_surfaces | default(['containers'])) }}"
   # Mirrors the showcase prunes.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/backend/showcase", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
-  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/unit/scripts/test_export_showcase_static.py", "--prune", "tests/unit/scripts/test_build_llms_txt.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_content_scan.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/unit/scripts/test_export_showcase_static.py", "--prune", "tests/unit/scripts/test_build_llms_txt.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
   # The generated views the showcase renders. The template holds none of them (a
   # project builds them with `make site-data`), so the job keeps each and names it

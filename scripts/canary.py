@@ -3,8 +3,8 @@
 title: canary — each configured answer set rendered fresh and as an update, then its own make verify
 kind: script
 layer: n/a
-summary: Answers "does a project keel generates today pass its own gate, and does one generated from the last release still pass after `copier update`?" for each config/project.json `canary.answer_sets` set, before a release is pushed. A set key that is not a question copier.yml asks is refused with CONFIG before anything renders, because copier would ignore it and render the default. The update path needs the previous release first: the newest dated `## [X.Y.Z] — YYYY-MM-DD` heading of CHANGELOG.md whose tag (`vX.Y.Z`, else `X.Y.Z`) exists and is a strict ancestor of HEAD, so a run on the release commit updates from the release before; with none it refuses with USAGE before anything renders, and `--path fresh` needs no tag. The checkout as it stands, uncommitted edits included, is snapshotted once with scripts/template_snapshot.py into `<canary.scratch_root>/<run-id>/template`; each set and path then renders into `<run-id>/<set>-<path>` in a pool of `canary.workers`, every future waited on and no set skipped after a red one. The fresh path is `copier copy --vcs-ref HEAD` and a commit; the update path is `copier copy --vcs-ref <tag>`, a commit, `copier update --data-file <the set> --vcs-ref HEAD --conflict inline`, the set given again so a question the tag did not ask takes the set's answer, which fails the step `update` when git lists an unmerged path or a file holds a conflict hunk (scripts/jobs/conflict_guard.py `has_conflict`), and a commit. Both then run `make fe-install` and `make fe-browsers`, which exit 0 when the project's Makefile `FE_APPS` names no frontend app, `make secrets-install`, which records the pinned secret scanner the history scan in verify needs, then `make verify`, each step killed past `canary.step_timeout_minutes`. Each set and path prints `<set> <path> <last step reached> <pass|fail> <log> <elapsed>s`; a passing project is deleted and a failing one kept and named on stderr, with its log beside it. The scratch root is refused (CONFIG) under the system temporary directory, and inside the checkout unless git ignores it and tracks nothing in it. `--set NAME` (repeatable) and `--path` choose the work, so the farm can run one job per set. Every child runs with `child_env.build_child_env(extra=...)` and the hermetic git `template_snapshot.scratch_env` writes. A refusal hides an answer-set name, an answer key, the scratch root, or git's error text that holds an `@` (scripts/config_loader.py `shown`), and an answer-set name ending in a newline is not a plain name. Keel-only: copier.yml excludes it, and a generated project's `make canary` is a stub naming the template checkout.
-Run paths and answer-set-derived outputs are confined to canary.scratch_root before any run is replaced; the run directory and the three entries removed after a pass (template, cache, tmp) must not be links, because a removal acts on the entry and not on what a link reaches (CONFIG). A refused unmerged-listing output after the update also exits CONFIG. Checks judge paths at call time; a link swapped before the write is not caught.
+summary: Answers "does a project keel generates today pass its own gate, and does one generated from the last release still pass after `copier update`?" for each config/project.json `canary.answer_sets` set, before a release is pushed. A set key that is not a question copier.yml asks is refused with CONFIG before anything renders, because copier would ignore it and render the default. The update path needs the previous release first: the newest dated `## [X.Y.Z] — YYYY-MM-DD` heading of CHANGELOG.md whose tag (`vX.Y.Z`, else `X.Y.Z`) exists and is a strict ancestor of HEAD, so a run on the release commit updates from the release before; with none it refuses with USAGE before anything renders, and `--path fresh` needs no tag. The checkout as it stands, uncommitted edits included, is snapshotted once with scripts/template_snapshot.py into `<canary.scratch_root>/<run-id>/template`; each set and path then renders into `<run-id>/<set>-<path>` in a pool of `canary.workers`, every future waited on and no set skipped after a red one. The fresh path is `copier copy --vcs-ref HEAD` and a commit; the update path is `copier copy --vcs-ref <tag>`, a commit, `copier update --data-file <the set> --vcs-ref HEAD --conflict inline`, the set given again so a question the tag did not ask takes the set's answer, which fails the step `update` when git lists an unmerged path or a file holds a conflict hunk (scripts/jobs/conflict_guard.py `has_conflict`), and a commit. Before the first make command, each project gets its own `.venv` installed from that project with its configured gate and enabled transport extras and Python index; environment creation or installation failure fails that first command without running make. Both then run `make fe-install` and `make fe-browsers`, which exit 0 when the project's Makefile `FE_APPS` names no frontend app, `make secrets-install`, which records the pinned secret scanner the history scan in verify needs, then `make verify`, each step killed past `canary.step_timeout_minutes`. Each set and path prints `<set> <path> <last step reached> <pass|fail> <log> <elapsed>s`; a passing project is deleted and a failing one kept and named on stderr, with its log beside it. The scratch root is refused (CONFIG) under the system temporary directory, and inside the checkout unless git ignores it and tracks nothing in it. `--set NAME` (repeatable) and `--path` choose the work, so the farm can run one job per set. Every child runs with `child_env.build_child_env(extra=...)` and the hermetic git `template_snapshot.scratch_env` writes. A refusal hides an answer-set name, an answer key, the scratch root, or git's error text that holds an `@` (scripts/config_loader.py `shown`), and an answer-set name ending in a newline is not a plain name. Keel-only: copier.yml excludes it, and a generated project's `make canary` is a stub naming the template checkout.
+Run paths and answer-set-derived outputs are confined to canary.scratch_root before any run is replaced; the run directory and the three entries removed after a pass (template, cache, tmp) must not be links, because a removal acts on the entry and not on what a link reaches (CONFIG). A refused unmerged-listing output after the update also exits CONFIG. A nonblocking per-run-id file lock beside the replaced directory is held through snapshot, rendering, verification and cleanup; an active id is refused with CONFIG before replacement, and the lock file persists so sequential reruns use the same inode. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_canary.py
@@ -15,7 +15,9 @@ from __future__ import annotations
 import argparse
 import collections
 import concurrent.futures
+import contextlib
 import datetime
+import fcntl
 import json
 import os
 import re
@@ -34,6 +36,7 @@ for _dir in (_SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
 
+import check_venv  # noqa: E402
 import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import conflict_guard  # noqa: E402
@@ -183,6 +186,7 @@ def _spawn(argv, cwd, log, extra, timeout):
 
 def _bound(runner, extra, timeout):
     """*runner* with each None field replaced by the real tool."""
+    installed = set()
 
     def copier(args, cwd, log):
         return _spawn(
@@ -194,8 +198,28 @@ def _bound(runner, extra, timeout):
 
     def make(args, cwd, log):
         venv = os.path.join(cwd, ".venv", "bin", "python")
-        py = venv if os.path.isfile(venv) else sys.executable
-        return _spawn(["make", "PY=%s" % py] + list(args), cwd, log, extra, timeout)
+        if cwd not in installed:
+            loaded = config_loader.read(cwd)
+            extras = check_venv.wanted_extras(loaded)
+            index_key = ("install_sources", "python_index")
+            index = config_loader.resolve(
+                loaded, config_loader.rows(index_key), config_loader.CONFIG_FILE
+            )[index_key]
+            requirement = ".[%s]" % ",".join(extras) if extras else "."
+            # A render's metadata, including its enabled transports, determines
+            # its gate dependencies; the canary's interpreter cannot supply them.
+            commands = (
+                [sys.executable, "-m", "venv", os.path.join(cwd, ".venv")],
+                [venv, "-m", "pip", "install", "-e", requirement]
+                + (["--index-url", index] if index is not None else []),
+            )
+            for command in commands:
+                _write_header(log, command, cwd)
+                status, _ = _spawn(command, cwd, log, extra, timeout)
+                if status != 0:
+                    return status, log
+            installed.add(cwd)
+        return _spawn(["make", "PY=%s" % venv] + list(args), cwd, log, extra, timeout)
 
     return Runner(
         copier=runner.copier or copier,
@@ -559,13 +583,16 @@ def main(argv=None, runner=None):
         )
 
     try:
-        today = run_date.today(os.environ, run_date.load(ROOT))
+        today = run_date.today(policy=run_date.load(ROOT), root=ROOT)
+    except run_date.RunDateConfigError as exc:
+        return report(ExitCode.CONFIG, "the run date is refused", str(exc), exc.remedy)
     except run_date.RunDateError as exc:
         return report(
             ExitCode.CONFIG,
             "the run date is refused",
             str(exc),
-            "fix config/project.json evidence.run_date or the variable it names",
+            "correct or unset the variable config/project.json evidence.run_date.env "
+            "names",
         )
     run_id = "%s-%s" % ("+".join(chosen) if args.sets else "all", args.path)
     try:
@@ -573,6 +600,7 @@ def main(argv=None, runner=None):
         # reaches: a run name that is a link to the scratch root would have
         # removed every kept project with it.
         run = confined_entry(scratch, run_id, refuse_link=True)
+        lock_path = confined_entry(scratch, run_id + ".lock", refuse_link=True)
         for name in ("template", "cache", "tmp", "gitconfig", "copier-settings.yml"):
             confined_path(scratch, os.path.join(run, name))
         outputs = {}
@@ -594,6 +622,32 @@ def main(argv=None, runner=None):
             config_loader.shown(str(exc), bare=True),
             "keep run directories and answer-set outputs inside canary.scratch_root",
         )
+    with contextlib.ExitStack() as stack:
+        try:
+            os.makedirs(scratch, exist_ok=True)
+            # The lock lives beside the replaced run. Unlinking it would let a
+            # later opener lock another inode while this run still owns the first.
+            active = stack.enter_context(open(lock_path, "a", encoding="utf-8"))
+            fcntl.flock(active, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            reason = (
+                "run %s is already active" % run_id
+                if isinstance(exc, BlockingIOError)
+                else config_loader.shown(str(exc), bare=True)
+            )
+            return report(
+                ExitCode.CONFIG,
+                "the canary scratch outputs are refused",
+                reason,
+                "wait for an active run to finish, or repair the scratch lock path",
+            )
+        return _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today)
+
+
+def _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today):
+    """Render and judge the selected pairs while main holds their run-id lock."""
+    sets = settings["answer_sets"]
+    timeout = settings["step_timeout_minutes"] * 60
     # A run replaces its own directory, so a second run leaves the same tree.
     if os.path.lexists(run):
         shutil.rmtree(run)
