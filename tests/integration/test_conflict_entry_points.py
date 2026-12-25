@@ -2,7 +2,7 @@
 title: Integration — manifest refusals stop every discovered reader
 kind: tests
 layer: n/a
-summary: Discover Python entry points directly under scripts/, scripts/jobs/, scripts/hooks/ and evals/ by their main guard, then discover readers by auditing opens of config/project.json while running their smallest valid invocation. Readers must report one line and exit 2 for a conflict or 14 for another refusal. The invocation table supplies arguments and setup, never the reader roster; exceptions name their reason and fail when no longer discovered. The audit covers this process, not its children.
+summary: Discover Python entry points directly under scripts/, scripts/jobs/, scripts/hooks/ and evals/ by their main guard, then discover readers by auditing opens of config/project.json while running their smallest valid invocation. Readers must report one line and exit 2 for a conflict or 14 for another refusal. A generated project runs the conflict case alone, the fault an update leaves: its own scripts are judged, and keel's suite has run the loader's other refusals. The invocation table supplies arguments and setup, never the reader roster; exceptions name their reason and fail when no longer discovered. The audit covers this process, not its children.
 """
 
 import ast
@@ -81,6 +81,13 @@ sys.argv = [script] + sys.argv[4:]
 sys.path[0] = os.path.dirname(os.path.abspath(script))
 runpy.run_path(script, run_name="__main__")
 """
+
+
+# Each case starts every entry point once, about 20 s, so a project pays for one.
+_TEMPLATE_ONLY = pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="template-only: a project judges its scripts on the conflict case",
+)
 
 
 def _files(root=_ROOT):
@@ -212,10 +219,12 @@ def test_every_entry_point_that_reads_the_manifest_ends_a_conflict_hunk_at_2(tmp
     _assert_refusal(tmp_path, _HUNK, 2)
 
 
+@_TEMPLATE_ONLY
 def test_every_entry_point_that_reads_the_manifest_ends_a_duplicate_key_at_14(tmp_path):
     _assert_refusal(tmp_path, _DUPLICATE, 14)
 
 
+@_TEMPLATE_ONLY
 def test_every_entry_point_that_reads_the_manifest_ends_decoder_recursion_at_14(
     tmp_path,
 ):

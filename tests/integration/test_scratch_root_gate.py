@@ -19,6 +19,7 @@ from test_empty_selection import _SHIPPED
 
 import isolation_guard
 import script_copy
+from child_read import child_timeout
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -28,7 +29,6 @@ from child_env import build_child_env  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
-_TIMEOUT_KEY = ("tests", "child_timeout_seconds")
 # The variables tempfile reads before it falls back to the platform's own
 # directory; the outer session has moved them, so the child drops all three.
 _TEMP_VARS = ("TMPDIR", "TEMP", "TMP")
@@ -76,12 +76,6 @@ def _setting(key):
         config_loader.rows(key),
         config_loader.CONFIG_FILE,
     )[key]
-
-
-def child_timeout():
-    """The seconds config/project.json `tests.child_timeout_seconds` lets a
-    child this suite starts run."""
-    return _setting(_TIMEOUT_KEY)
 
 
 def _configured_root():

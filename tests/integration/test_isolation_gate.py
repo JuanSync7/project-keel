@@ -17,9 +17,9 @@ from pathlib import Path
 
 import pytest
 from test_empty_selection import _SHIPPED
-from test_scratch_root_gate import child_timeout
 
 import script_copy
+from child_read import child_timeout
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))

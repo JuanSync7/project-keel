@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 from run_date import RunDateError, load
 from scripts.child_env import build_child_env
-from test_scratch_root_gate import child_timeout
 
 import hermetic_git
+from child_read import child_timeout
 
 pytestmark = pytest.mark.integration
 

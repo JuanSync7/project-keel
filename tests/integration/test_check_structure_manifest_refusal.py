@@ -22,7 +22,8 @@ sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
 from child_env import build_child_env  # noqa: E402
-from test_scratch_root_gate import child_timeout  # noqa: E402
+
+from child_read import child_timeout  # noqa: E402
 
 pytestmark = pytest.mark.integration
 

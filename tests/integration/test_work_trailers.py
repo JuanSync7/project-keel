@@ -853,7 +853,7 @@ def test_subject_types_come_from_config_alone(toy):
 
 @pytest.mark.parametrize("prefix", ["fixup! ", "squash! ", "amend! "])
 def test_subject_hook_autosquash_is_still_judged_in_history(toy, prefix):
-    from test_scratch_root_gate import child_timeout
+    from child_read import child_timeout
 
     root, env, commit = toy
     boundary = _run(root, env, "rev-parse", "HEAD")
@@ -882,7 +882,7 @@ def test_subject_hook_autosquash_is_still_judged_in_history(toy, prefix):
 
 @pytest.mark.parametrize("merging, expected", [(True, 0), (False, 1)])
 def test_subject_hook_merge_marker_is_beside_message(toy, merging, expected):
-    from test_scratch_root_gate import child_timeout
+    from child_read import child_timeout
 
     root, _env, _commit = toy
     _subject_boundary(root, None)
@@ -916,10 +916,9 @@ def test_subject_hook_merge_marker_is_beside_message(toy, merging, expected):
 
 @pytest.mark.parametrize("linked", [False, True], ids=["repository", "worktree"])
 def test_subject_installed_hook_refuses_bad_and_allows_git_messages(tmp_path, linked):
-    from test_scratch_root_gate import child_timeout
-
     import optional_deps
     import script_copy
+    from child_read import child_timeout
     from hermetic_git import git_env_vars
 
     optional_deps.importorskip("pre_commit", extra="dev")

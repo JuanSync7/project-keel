@@ -2,7 +2,7 @@
 title: Integration — no file a commit could carry holds a value under a secret name
 kind: tests
 layer: n/a
-summary: keel's own rule against a committed credential, with no outside tool. The secret names are derived from scripts/config_loader.py KEYS: each row with secret=True gives its variable name, and its config path in the file it names when it has one. The candidate files are what a commit could carry: scripts/git_tree.py candidate_files (tracked, staged, and untracked but not ignored), and, with no repository, every file scripts/check_structure.py walk reaches, ignored ones included, which is stricter. A file is judged by its basename against config/project.json secrets.json_files (JSON) and secrets.dotenv_files (`KEY=VALUE` lines), and in a repository both its work-tree copy and its index copy are judged, so a value staged and then blanked on disk is still seen. A JSON object member, at any depth, whose key is a secret variable name, or whose path is a secret row's path in that row's file, is red unless its value is "" or null; a list that holds the name is not a value. A dotenv line that assigns a secret name anything but the empty value is red: blank lines and `#` comments are skipped, `export ` is accepted, whitespace around `=` is allowed and one pair of matching outer quotes is stripped, so `${OTHER}` and `changeme` are values. A JSON file that does not parse is red. A secret row with a default other than null is red, every name models.credential_env lists must have a secret KEYS row, and no secret row's variable may be in child_env.names, which every child inherits. Judging zero secret names or zero files is a failure. Each finding is `<file>:<line>: <key> — <rule>`, never the value. It cannot see a value under a name no secret row declares, a file type it does not parse (YAML, TOML, source code), a basename outside both patterns, a value already in history, or an encoded value: those are the secret scanner's or nobody's, as docs/guides/deterministic-checks.md says.
+summary: keel's own rule against a committed credential, with no outside tool. The secret names are derived from scripts/config_loader.py KEYS: each row with secret=True gives its variable name, and its config path in the file it names when it has one. The candidate files are what a commit could carry: scripts/git_tree.py candidate_files (tracked, staged, and untracked but not ignored), and, with no repository, every file scripts/check_structure.py walk reaches, ignored ones included, which is stricter. A file is judged by its basename against config/project.json secrets.json_files (JSON) and secrets.dotenv_files (`KEY=VALUE` lines), and in a repository both its work-tree copy and its index copy are judged, so a value staged and then blanked on disk is still seen. A JSON object member, at any depth, whose key is a secret variable name, or whose path is a secret row's path in that row's file, is red unless its value is "" or null; a list that holds the name is not a value. A dotenv line that assigns a secret name anything but the empty value is red: blank lines and `#` comments are skipped, `export ` is accepted, whitespace around `=` is allowed and one pair of matching outer quotes is stripped, so `${OTHER}` and `changeme` are values. A JSON file that does not parse is red. A secret row with a default other than null is red, every name models.credential_env lists must have a secret KEYS row, and no secret row's variable may be in child_env.names, which every child inherits. Judging zero secret names or zero files is a failure. Each finding is `<file>:<line>: <key> — <rule>`, never the value. It cannot see a value under a name no secret row declares, a file type it does not parse (YAML, TOML, source code), a basename outside both patterns, a value already in history, or an encoded value: those are the secret scanner's or nobody's, as docs/guides/deterministic-checks.md says. The commit hook in .pre-commit-config.yaml runs that scanner as a local command, and no hook repository builds one.
 """
 
 import copy
@@ -28,6 +28,7 @@ import config_loader  # noqa: E402
 import git_tree  # noqa: E402
 
 import hermetic_git  # noqa: E402
+import optional_deps  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -658,3 +659,45 @@ def test_a_policy_with_no_pattern_is_refused(project):
     (project / "config" / "project.json").write_text(json.dumps(broken), "utf-8")
     with pytest.raises(SecretGateError, match="secrets.dotenv_files"):
         judge(project)
+
+
+def scanner_hooks():
+    """(repository, hook) for every .pre-commit-config.yaml hook whose entry
+    runs scripts/scan_secrets.py."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    loaded = yaml.safe_load((_ROOT / ".pre-commit-config.yaml").read_text())
+    return [
+        (repo["repo"], hook)
+        for repo in loaded["repos"]
+        for hook in repo["hooks"]
+        if "scripts/scan_secrets.py" in hook.get("entry", "")
+    ]
+
+
+def test_the_commit_hook_runs_the_recorded_scanner_and_builds_nothing():
+    """The one hook that names the scanner is a local, system-language hook
+    over scripts/scan_secrets.py, so committing needs no Go toolchain and no
+    fetch: it runs only what `make secrets-install` recorded."""
+    ((repo, hook),) = scanner_hooks()
+    assert repo == "local", repo
+    assert hook["language"] == "system", hook
+    assert hook["pass_filenames"] is False, hook
+    assert hook.get("stages") in (None, ["pre-commit"]), hook
+
+
+def test_no_pre_commit_repository_builds_the_scanner():
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    key = ("secrets", "scanner", "name")
+    name = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(key),
+        config_loader.CONFIG_FILE,
+    )[key]
+    loaded = yaml.safe_load((_ROOT / ".pre-commit-config.yaml").read_text())
+    builds = [
+        r["repo"]
+        for r in loaded["repos"]
+        if (r["repo"] != "local" and name in r["repo"])
+        or any(h["id"] == name for h in r["hooks"])
+    ]
+    assert builds == [], builds
