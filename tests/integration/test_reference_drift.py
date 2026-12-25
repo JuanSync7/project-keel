@@ -2616,3 +2616,27 @@ def test_settings_generic_site_count_drift_is_red(tmp_path, sites):
     assert len(found) == 2, found
     assert "scripts/child.py:2:" in found[0]
     assert "scripts/child.py:3:" in found[1]
+
+
+@pytest.mark.parametrize("answer", ["github", "gitlab", "both"])
+def test_the_readme_tree_names_only_the_ci_files_that_ship(answer: str) -> None:
+    source = _ROOT / "README.md.jinja"
+    if not source.is_file():
+        pytest.skip(_TEMPLATE_ONLY)
+    text = (
+        _jinja()
+        .from_string(source.read_text(encoding="utf-8"))
+        .render(
+            ci_pipeline=answer,
+            optional_surfaces=[],
+            project_name="p",
+            project_slug="p",
+            project_title="P",
+            frontend_stack="astro",
+            showcase=True,
+            project_description="d",
+        )
+    )
+    tree = [line.split()[1] for line in text.splitlines() if line.startswith("├── ")]
+    assert (".github/" in tree) is (answer != "gitlab")
+    assert (".gitlab-ci.yml" in tree) is (answer != "github")
