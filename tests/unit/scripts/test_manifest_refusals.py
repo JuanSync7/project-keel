@@ -592,17 +592,6 @@ _READERS = (
         ),
     ),
     (
-        "scripts/playbook_copies.py",
-        "config",
-        ("check", "--config", "--root", "."),
-        (
-            14,
-            "",
-            "playbook copies: the manifest cannot be used: config/project.json does not exist; repair "
-            "config/project.json, resolving any hunk, then rerun\n",
-        ),
-    ),
-    (
         "scripts/jobs/restamp_docs.py",
         "date",
         (),

@@ -3,7 +3,7 @@
 title: standard_checks — vault code standards that run on any repository
 kind: script
 layer: n/a
-summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a list or tuple literal of string literals, a name listed twice, and a listed name the module does not bind. It gives each listed name one of three verdicts and no more. Bound: a plain statement directly in the module body binds it (an import, def, class, or assignment with a value; an if or try or loop or with block does not count, `if TYPE_CHECKING:` included) and nothing can unbind it. Unbound: no statement anywhere in the module binds it and nothing adds names. Cannot be judged, a finding that says to bind the name by a plain top-level statement or remove it from `__all__`: the name is bound only inside a compound statement, by a walrus or by a function that says `global`, or it is the target of a del or of `except ... as`, or the module holds a source that can add a name the tree cannot show (a star import, a module `__getattr__`) and no plain statement binds it. Two kinds of hidden operation are told apart by what they can do. One that can only add a name (a star import, a module `__getattr__`) leaves a plainly bound name bound. One that can edit the namespace arbitrarily (any reference to exec, eval, globals, vars or locals at any depth, in a def or class body too since a called function runs at import, and a store, delete or method call on sys.modules or a module taken from it, a setattr or a delattr on the module, or one that names a listed export on an object the syntax does not identify) can remove a name, so with one anywhere in the module every listed name cannot be judged, plainly bound or not, with the line of the operation and the fix "remove the dynamic namespace edit, or keep this package's __init__.py free of it". A namespace expression (this module object from sys.modules[__name__], its namespace dict, globals(), vars(module), or a tracked alias) is allowed only as the whole value of an assignment, annotated assignment or walrus to plain names outside a class or as a receiver, size operand, membership container or iterable that the existing edit checks judge; every other occurrence escapes and cannot be judged. `__all__` itself is judged only when the name occurs exactly once in the module at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function, a lambda or comprehension, a parameter or local of that name, a global or nonlocal line, an import or def of it) cannot be judged and is reported at its line, so a local named `__all__` is also unjudgeable and is not told from the module's; a submodule file or folder beside the `__init__.py` counts as bound. check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
+summary: Judges a repository's Python against the owner's code rules with no config/project.json in it, so a repository not made from keel is held to the same rule keel holds itself. The one rule today is R-CODE-12, a package's public names are one literal `__all__`; `judge_init` reads an `__init__.py` from its syntax tree, never by substring, and finds no `__all__`, one that is not a list or tuple literal of string literals, a name listed twice, and a listed name the module does not bind. It gives each listed name one of three verdicts and no more. Bound: an import, def, class or assignment with a value binds it in the module body or in an if, try or with block there (an optional import and `if TYPE_CHECKING:` included), or a module-level `__getattr__` serves it, and nothing can unbind it. Unbound: no statement anywhere in the module binds it and nothing adds names. Cannot be judged, a finding that says to bind the name by a plain top-level statement or remove it from `__all__`: the name is bound only inside a loop or a match, by a walrus or by a function that says `global`, or it is the target of a del or of `except ... as`, or only a star import may supply it. That last case is a note that fails nothing: check_C warns and the runner prints it with `note: `. Two kinds of hidden operation are told apart by what they can do. One that can only add a name (a star import, a module `__getattr__`) leaves a plainly bound name bound. One that can edit the namespace arbitrarily (any reference to exec, eval, globals, vars or locals at any depth, in a def or class body too since a called function runs at import, and a store, delete or method call on sys.modules or a module taken from it, a setattr or a delattr on the module, or one that names a listed export on an object the syntax does not identify) can remove a name, so with one anywhere in the module every listed name cannot be judged, plainly bound or not, with the line of the operation and the fix "remove the dynamic namespace edit, or keep this package's __init__.py free of it". A namespace expression (this module object from sys.modules[__name__], its namespace dict, globals(), vars(module), or a tracked alias) is allowed only as the whole value of an assignment, annotated assignment or walrus to plain names outside a class or as a receiver, size operand, membership container or iterable that the existing edit checks judge; every other occurrence escapes and cannot be judged. `__all__` itself is judged only when the name occurs exactly once in the module at any depth, as the one top-level assignment; any other occurrence (a read, a method call, a class body, a function, a lambda or comprehension, a parameter or local of that name, a global or nonlocal line, an import or def of it) cannot be judged and is reported at its line, so a local named `__all__` is also unjudgeable and is not told from the module's; a submodule file or folder beside the `__init__.py` counts as bound. check_structure check_C calls the same function, so keel's own gate and this runner cannot disagree. `--root DIR` names the repository (default the working directory) and `--roots DIR...` the code roots under it (default the repository root itself), each walked without following a link and without a directory whose name starts with a dot or is __pycache__. A run that finds no Python file exits 13 with its own message, and so does a run that finds Python but no `__init__.py`, since a pass over nothing is not a pass; a folder or an `__init__.py` it cannot read is printed with its path and ends the run at 13 too (a finding elsewhere still exits 1), since unknown is not a pass. Findings go to stdout as path:line: message, then one stderr line; exit 1 when any, 2 for a root that is missing or leaves the repository. Not for a package that has no `__init__.py` (keel's check_C reports that under src/) and not for the names a package should export (R-CODE-12's other half, a private import, is check_D). Stdlib-only and Python 3.6-safe because check_structure imports it under the hook interpreter; its skipped-directory rule is a constant here and not a config key because a repository it judges has no config.
 effect: read-only
 """
 
@@ -173,6 +173,23 @@ def _plain_binds(stmt):
     if isinstance(stmt, (ast.Import, ast.ImportFrom) + _DEFINITIONS):
         return _declared(stmt)
     return set()
+
+
+def _block_binds(stmts):
+    """The names a plain statement binds in *stmts*, or in an if, try or with
+    block at any depth among them. The syntax cannot tell which branch runs, so
+    a name one branch binds counts: an optional import, a version switch and
+    `if TYPE_CHECKING:` are static declarations of the name."""
+    found = set()
+    for stmt in stmts:
+        found |= _plain_binds(stmt)
+        if stmt.__class__.__name__ not in ("If", "Try", "TryStar", "With"):
+            continue
+        for field in ("body", "orelse", "finalbody"):
+            found |= _block_binds(getattr(stmt, field, ()))
+        for handler in getattr(stmt, "handlers", ()):
+            found |= _block_binds(handler.body)
+    return found
 
 
 def _scope_binds(nodes):
@@ -546,14 +563,12 @@ def _first_edit(tree, listed):
     return min(found) if found else None
 
 
-def _adds_names(tree):
-    """The sources that can add a module name but never remove one."""
-    found = {
-        "a star import"
+def _has_star_import(tree):
+    """Whether the module holds a star import, which can add any name."""
+    return any(
+        isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
         for n in ast.walk(tree)
-        if isinstance(n, ast.ImportFrom) and any(a.name == "*" for a in n.names)
-    }
-    return sorted(found)
+    )
 
 
 def _all_occurrences(tree):
@@ -599,19 +614,18 @@ def _edited(line, text, edit):
     )
 
 
-def _verdicts(tree, nodes, names, package_dir):
+def _verdicts(tree, nodes, names, package_dir, notes):
     """A finding per listed name that is not bound. With an arbitrary namespace
     edit anywhere in the module every name cannot be judged, since the edit can
-    remove a plainly bound one. Otherwise a name is bound when a plain statement
-    directly in the module body binds it and nothing can unbind it, and unbound
-    when nothing in the module binds it and nothing adds names; any other name
-    cannot be judged, and says why."""
+    remove a plainly bound one. Otherwise a name is bound when _block_binds finds
+    it, or a module `__getattr__` serves it, and nothing can unbind it; and
+    unbound when nothing in the module binds it and nothing adds names; any
+    other name cannot be judged, and says why. One only a star import may supply
+    goes to *notes*."""
     edit = _first_edit(tree, {text for _line, text in names})
     if edit:
         return [_edited(line, text, edit) for line, text in names]
-    plain = set()
-    for stmt in tree.body:
-        plain |= _plain_binds(stmt)
+    declared = _block_binds(tree.body)
     unbinds = {
         n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Del)
     }
@@ -619,23 +633,23 @@ def _verdicts(tree, nodes, names, package_dir):
     bound_somewhere = _global_changes(tree)
     unbinds |= bound_somewhere
     bound_somewhere |= _scope_binds(nodes)
-    adds = _adds_names(tree)
-    if "__getattr__" in bound_somewhere:
-        adds.append("a module-level __getattr__")
+    lazy = "__getattr__" in declared
+    star = _has_star_import(tree)
     found = []
     for line, text in names:
-        if text in plain and text not in unbinds:
+        if (text in declared or lazy) and text not in unbinds:
             continue
         if _beside(package_dir, text):
             continue
         if text in unbinds:
             why = "a del, an except-as or a function's global can unbind it"
-        elif adds:
-            why = "%s may supply it at run time" % ", ".join(adds)
+        elif star:
+            notes.append(_cannot(line, text, "a star import may supply it at run time"))
+            continue
         elif text in bound_somewhere:
             why = (
                 "no plain top-level statement binds it (a bare annotation binds "
-                "nothing; a compound statement, a walrus or a function may)"
+                "nothing; a loop, a match, a walrus or a function may)"
             )
         else:
             found.append(
@@ -646,11 +660,13 @@ def _verdicts(tree, nodes, names, package_dir):
     return found
 
 
-def judge_init(source, package_dir=None):
+def judge_init(source, package_dir=None, notes=None):
     """Judge one `__init__.py` against R-CODE-12 and return (line, message) pairs.
 
     *source* is the file's text; *package_dir*, when given, is its folder, so a
-    listed submodule counts as bound. Raises SyntaxError or ValueError for text
+    listed submodule counts as bound. A listed name only a star import may supply
+    is no fault the tree shows: its pair is appended to *notes* when a list is
+    given, and is a finding for a caller that gives no place for it. Raises SyntaxError or ValueError for text
     that does not parse: a caller reports that its own way."""
     tree = ast.parse(source)
     # ast.parse accepts a module-level return or nonlocal; the compiler rejects
@@ -688,7 +704,9 @@ def judge_init(source, package_dir=None):
         if text in seen:
             found.append((line, "__all__ lists %r twice" % text))
         seen.add(text)
-    found.extend(_verdicts(tree, nodes, names, package_dir))
+    found.extend(
+        _verdicts(tree, nodes, names, package_dir, found if notes is None else notes)
+    )
     return sorted(found)
 
 
@@ -724,29 +742,33 @@ def _rel(path, root):
     return os.path.relpath(path, root).replace(os.sep, "/")
 
 
-def _findings_for(path, root):
+def _findings_for(path, root, notes):
     """(findings, unjudged) for one `__init__.py`: a file that cannot be read
     is unjudged, since nothing was learned about it; one that cannot be parsed
-    is a finding."""
+    is a finding. What judge_init only notes is appended to *notes*."""
     rel = _rel(path, root)
+    noted: List[Tuple[int, str]] = []
     try:
         with open(path, encoding="utf-8-sig") as fh:
             source = fh.read()
     except (OSError, UnicodeDecodeError) as exc:
         return [], [(rel, "could not read (%s)" % exc)]
     try:
-        pairs = judge_init(source, os.path.dirname(path))
+        pairs = judge_init(source, os.path.dirname(path), noted)
     except (SyntaxError, ValueError) as exc:
         return [(rel, 1, "cannot parse (%s)" % exc)], []
+    notes.extend((rel, line, message) for line, message in noted)
     return [(rel, line, message) for line, message in pairs], []
 
 
-def judge_roots(root, roots):
+def judge_roots(root, roots, notes=None):
     """Walk each of *roots* (paths under *root*) and judge every `__init__.py`.
 
     Return (python file count, `__init__.py` count, findings as (path, line,
     message), unjudged as (path, reason)). A folder or file the run could not
-    read is unjudged, never absent."""
+    read is unjudged, never absent. A listed name only a star import may supply
+    is appended to *notes* as (path, line, message), or is a finding when no
+    list is given."""
     files: List[str] = []
     unreadable: List[Tuple[str, BaseException]] = []
     for base in roots:
@@ -757,7 +779,7 @@ def judge_roots(root, roots):
         (_rel(path, root), "could not read (%s)" % exc) for path, exc in unreadable
     ]
     for path in inits:
-        found, skipped = _findings_for(path, root)
+        found, skipped = _findings_for(path, root, findings if notes is None else notes)
         findings.extend(found)
         unjudged.extend(skipped)
     return len(set(files)), len(inits), findings, sorted(set(unjudged))
@@ -818,7 +840,10 @@ def main(argv: Optional[Sequence[str]] = None):
             problem,
             "pass --roots folders inside --root",
         )
-    python_count, init_count, findings, unjudged = judge_roots(root, bases)
+    notes: List[Tuple[str, int, str]] = []
+    python_count, init_count, findings, unjudged = judge_roots(root, bases, notes)
+    for text in _iter_lines(notes):
+        print("note: %s" % text)
     for text in _iter_lines(findings):
         print(text)
     for path, reason in unjudged:

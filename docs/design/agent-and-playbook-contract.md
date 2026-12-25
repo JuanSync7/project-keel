@@ -6,7 +6,7 @@ layer: cross-cutting
 status: stable
 owner: TBD
 tags: [agents, tools, runtimes, models, playbooks]
-summary: The implementation boundaries and enforced guarantees for agents, tool cards, runtime adapters and playbook copies.
+summary: The implementation boundaries and enforced guarantees for agents, tool cards, runtime adapters and playbooks.
 id: docs-design-agent-and-playbook-contract
 created: 2026-12-23
 updated: 2026-12-25
@@ -17,12 +17,12 @@ canonical: true
 # Agent and playbook contract
 
 This document defines the implementation boundaries a contributor needs when
-adding an agent, tool card, runtime adapter or playbook copy.
+adding an agent, tool card, runtime adapter or playbook.
 It distinguishes executable guarantees from authoring rules that require review.
 The decisions belong to [the runtime ADR](../adr/keel/K-0003-agent-control-flow-runtime.md),
 [the agent-surface ADR](../adr/keel/K-0002-agent-surface-and-discovery.md),
 [the edit-boundary ADR](../adr/keel/K-0026-agent-edits-cannot-reach-the-judge.md)
-and [the playbook-lock ADR](../adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md).
+and [the playbook-source ADR](../adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md).
 
 ## Agent files and boundaries
 
@@ -33,7 +33,7 @@ Transport exposure follows [the agent-surface guide](../guides/agent-surface.md)
 
 | File in `agents/<name>/` | Responsibility | Enforcement and limit |
 |---|---|---|
-| `__init__.py` | Re-export the public entrypoint through `__all__`. | CONVENTIONS §13 requires this layout; review holds its presence and re-exports here, because `scripts/check_structure.py` `check_C` scans only `src/`. `check_D` rejects cross-package imports of private modules in its code roots. |
+| `__init__.py` | Re-export the public entrypoint through `__all__`. | CONVENTIONS §13 requires this layout; review holds its presence, because `scripts/check_structure.py` `check_C` requires one only under `src/`. Here `check_C` warns when a present file breaks the `__all__` rule. `check_D` rejects cross-package imports of private modules in its code roots. |
 | `_brain.py` | Hold policy and coordinate domain work through `src/`. | `agents/AGENTS.md` states this boundary; no gate proves the separation of reasoning from domain logic. `check_O` holds Python module headers in its code roots. |
 | `prompt.md` | Hold the agent's system prompt. | CONVENTIONS §13 requires the file; no gate requires its presence or proves that the brain loads it. It carries no frontmatter, so `is_governed` in `scripts/corpus_level.py` leaves it out of `check_A`. |
 | `tools.md` | Declare links to the shared cards the agent uses. | `check_G` requires each manifest tool to exist and name the agent in `Used by`. In reverse, each card's named agent must have a manifest listing that card, so a missing manifest fails this direction. An agent named by no card can omit the manifest without failing this check; presence remains a CONVENTIONS §13 review obligation. |
@@ -254,37 +254,17 @@ registered engines, rather than proving every possible adapter equivalent.
 Follow [the runtime overview](../../runtimes/README.md) for engine selection
 and [the model overview](../../models/README.md) for backend selection.
 
-## Playbooks and locked copies
+## Playbooks
 
-For `scripts/playbook_copies.py`, a playbook is a vault file bundle described
-by `card.json` and `playbook.json`; a copy selects pinned files from that bundle.
-Pins live in `config/project.json` under `playbook_copies` and are read by
-`scripts/playbook_copies.py` when invoked with `--config`.
-`scripts/playbook_copies.py` checks the source card's publication and reveal
-list, the manifest's file table digest and each selected file's hash before sync.
-The sync writes copied bytes and a canonical lock with per-file hashes.
-It holds an exclusive advisory lock on the project root during publication;
-where the file system has no lock for a directory (NFS), it says so and goes on.
-`tests/unit/scripts/test_playbook_copies.py` exercises sync and checking.
+keel ships no playbook and no tool that copies one.
+[ADR-K-0032](../adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md) names the public
+repository `JuanSync7/agent-kit` as the one source, and its own tool as the copier.
+keel adds the first pinned item once that repository has a release.
 
-`playbook_copies.check` compares configured pins, lock membership and copied bytes
-without accessing the vault.
-`playbook_copies.inventory` reports unrecorded entries under the copies directory.
-`tests/integration/test_playbook_inventory_gate.py` runs inventory on the tree.
-No `verify` gate runs `check-playbook-copies`: the `Makefile` leaves that byte
-comparison as an explicit target, separate from the inventory gate.
-`scripts/playbook_lock.py` supplies the shared strict lock reader.
-`tests/integration/test_playbook_lock_gate.py` exercises its refusals across readers.
-The [playbook directory](../../playbooks/README.md) gives the sync procedure;
-the [playbook-lock ADR](../adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)
-defines which checks skip recorded copies.
-
-A locked copy does not register an executable agent or attach itself to a plan.
-The runtime executes `Step` callables; the copy tool copies and checks files.
+A playbook does not register an executable agent or attach itself to a plan.
+The runtime executes `Step` callables.
 Connecting a playbook's instructions to agent policy is an author's responsibility,
 with no gate proving that the agent follows those instructions.
-The lock proves agreement with recorded hashes, not the correctness or safety
-of the instructions, nor their continued agreement with a remote source.
 
 ## Corrections log
 

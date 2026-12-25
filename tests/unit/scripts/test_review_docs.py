@@ -2,12 +2,10 @@
 title: Unit — review_docs (the freshness rule and its advisories)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/review_docs.py, pinned: `updated:` must be an ISO date, never earlier than the author date of the file's last commit, and a file modified in the working tree must carry today's date or later. Measured before the rule landed: 135 of 153 governed documents were stamped earlier than their last commit — including AGENTS.md and CONVENTIONS.md — and nothing said so. The change-opener advisory, pinned too: each kind of thought opener is read, a phrase counts only as a whole word ("Nowhere" and "Nowadays" are not "now"), the period after a quoted or parenthesised step's number ends no sentence (the shapes of the three lines the real tree reported), while a heading's or a cell's own number and a sentence that ends in a number (`## 3. Removed checks`, "added in 2024.", "1,000.", a line ending "2.") hide no opener after them, a present claim at one ("2. Now run X", a `fixed-point` cell) is reported while `--strict` still exits 0, no manifest is a stated "unchecked", a refused opener list exits 14 with the loader's reason (which key, and why) on the refusal line, and the copied fence grammar equals check_structure's, down to a fence that closes only on its own character (a `~~~` line inside a backtick fence is content, and the reverse) and only when followed by spaces or tabs.
+summary: The pure half of scripts/jobs/review_docs.py, pinned: `updated:` must be an ISO date, never earlier than the author date of the file's last commit, and a file modified in the working tree must carry today's date or later. Measured before the rule landed: 135 of 153 governed documents were stamped earlier than their last commit — including AGENTS.md and CONVENTIONS.md — and nothing said so. The change-opener advisory, pinned too: each kind of thought opener is read, a phrase counts only as a whole word ("Nowhere" and "Nowadays" are not "now"), the period after a quoted or parenthesised step's number ends no sentence (the shapes of the three lines the real tree reported), while a heading's or a cell's own number and a sentence that ends in a number (`## 3. Removed checks`, "added in 2024.", "1,000.", a line ending "2.") hide no opener after them, a present claim at one ("2. Now run X", a `fixed-point` cell) is reported while `--strict` still exits 0, no manifest is a stated "unchecked", a refused opener list exits 14 with the loader's reason (which key, and why) on the refusal line, and prose is read through scripts/markdown_reader.py, the same grammar object check_structure uses, never a copy.
 """
 
-import ast
 import datetime
-import inspect
 import json
 import os
 import subprocess
@@ -161,7 +159,17 @@ def test_a_never_committed_document_is_held_only_to_today_when_modified():
     assert len(_find(("new.md", "2026-01-01", None, True))) == 1
 
 
-@pytest.mark.parametrize("stamp", ["yesterday", "2026-09-02\n"])
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "yesterday",
+        "2026-09-02\n",
+        "2026-09-31",
+        "2026-9-2",
+        "\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12",
+    ],
+    ids=["word", "newline", "impossible", "short", "fullwidth"],
+)
 def test_a_stamp_that_is_not_a_date_is_a_finding(stamp):
     out = _find(("a.md", stamp, "2026-08-18", False))
     assert len(out) == 1 and "not a date" in out[0]["reason"]
@@ -267,75 +275,14 @@ def _openers(root, name, text):
     )
 
 
-def test_the_fence_grammar_has_the_same_syntax_tree():
-    """Conflict guards require a copy; syntax equality pins every grammar path."""
-    sys.path.insert(0, str(_ROOT / "scripts"))
+def test_prose_is_read_through_the_structure_gates_own_grammar():
+    """One reader, not two held equal. test_check_structure_fences.py pins what
+    it returns; test_copier_job_conflict_refusal.py pins what importing it adds
+    to a copier job."""
     import check_structure as cs
 
-    original = ast.parse(inspect.getsource(cs._fence_scan)).body[0]
-    wrapper = ast.parse(inspect.getsource(review_docs.unfenced_lines))
-    copied = next(
-        node
-        for node in ast.walk(wrapper)
-        if isinstance(node, ast.FunctionDef) and node.name == "scan"
-    )
-    # Only the entry name differs: tolerating any other rewrite could hide drift.
-    copied.name = "_fence_scan"
-    assert ast.dump(original) == ast.dump(copied)
-    assert review_docs.INLINE_CODE.pattern == cs._INLINE_CODE.pattern
-    assert review_docs.HTML_BLOCK_TYPE_7.pattern == cs.HTML_BLOCK_TYPE_7.pattern
-
-
-def test_the_fence_grammar_has_the_same_output():
-    """Pin the wrapper too, on tracked Markdown (every walked Markdown file
-    when git is not installed or no repository holds the tree) and every
-    regression string."""
-    sys.path.insert(0, str(_ROOT / "scripts"))
-    import check_structure as cs
-    import git_tree
-
-    paths = []
-    for directory, _dirs, names in cs.sorted_walk(str(_ROOT)):
-        for name in names:
-            if name.endswith((".md", ".md.jinja")):
-                path = Path(directory) / name
-                paths.append(path.relative_to(_ROOT).as_posix())
-    try:
-        kept = git_tree.tracked(str(_ROOT), paths)
-    except git_tree.NoGitError:
-        # A generated project runs this suite before its first `git init`
-        # (tests/integration/test_copier_generation.py); with no repository
-        # the tree is every file the structure walk reaches, as
-        # tests/integration/test_committed_secrets_gate.py reads it.
-        kept = paths
-    tree_texts = [
-        (rel, (_ROOT / rel).read_text(encoding="utf-8")) for rel in sorted(kept)
-    ]
-    assert tree_texts, "a pin over zero tree documents"
-    regression = _ROOT / "tests/unit/scripts/test_check_structure_fences.py"
-    regression_texts = [
-        ("fence regression line %s" % node.lineno, node.value)
-        for node in ast.walk(ast.parse(regression.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-    ]
-    assert regression_texts, "a pin over zero regression texts"
-    from test_check_structure_fences import blank_html_cases
-
-    generated = [(label, text) for label, text, _lines, _opened in blank_html_cases()]
-    assert generated, "a pin over zero generated tag cases"
-    markers = [
-        ("<pre>", "</pre>"),
-        ("<!--", "-->"),
-        ("<?target", "?>"),
-        ("<!DOCTYPE", ">"),
-        ("<![CDATA[", "]]>"),
-    ]
-    assert len(markers) == 5
-    generated.extend(
-        (start, start + "\n\n```\n" + end + "\nafter") for start, end in markers
-    )
-    for label, text in tree_texts + regression_texts + generated:
-        assert review_docs.unfenced_lines(text) == cs._unfenced_lines(text), label
+    assert review_docs.unfenced_lines is cs._unfenced_lines
+    assert review_docs.INLINE_CODE is cs._INLINE_CODE
 
 
 @pytest.mark.parametrize("start", ["<details>", "<x-panel>"])
@@ -806,6 +753,7 @@ def test_a_run_date_config_fault_is_answered_with_the_config_fix(
         ("2026-9-2", None),
         ("2026-09-02\n", None),
         ("2026-02-30", None),
+        ("\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12", None),
     ],
 )
 def test_a_malformed_date_source_is_a_named_error_never_a_crash(argv_today, epoch):

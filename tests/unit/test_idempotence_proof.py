@@ -5,7 +5,13 @@ layer: n/a
 summary: Renamed, replaced, switched-off and unconditionally skipped proof cases cannot certify a writer.
 """
 
+import sys
+from pathlib import Path
+
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integration"))
+
 import test_idempotence as proof
 
 pytestmark = pytest.mark.unit

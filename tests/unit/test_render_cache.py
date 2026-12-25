@@ -2,18 +2,24 @@
 title: Unit — the render cache makes one render per answer set and hands each test its own copy
 kind: tests
 layer: n/a
-summary: tests/render_cache.py with a stand-in renderer. The same answers on the same day render once and the same answers in another key order are the same set, while other answers, or the same answers on another day, render again; each copy is the render's bytes, symlinks kept as links and every mode restored, and is the caller's to change without reaching the render or a sibling copy; the shared render refuses a write, a new file and a removal; a renderer that raises leaves nothing cached and is asked again, one that writes nothing is refused naming the answers, a copy over an existing directory is refused before anything is rendered, and `close` removes every render.
+summary: tests/render_cache.py with a stand-in renderer. The same answers on the same day render once and the same answers in another key order are the same set, while other answers, or the same answers on another day, render again; each copy is the render's bytes, symlinks kept as links and every mode restored, and is the caller's to change without reaching the render or a sibling copy; the shared render refuses a write, a new file and a removal, tried in a child process that gives up root's right to ignore file modes, so the case also proves it when the suite runs as root; a renderer that raises leaves nothing cached and is asked again, one that writes nothing is refused naming the answers, a copy over an existing directory is refused before anything is rendered, and `close` removes every render.
 """
 
 import datetime
 import json
 import os
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 import render_cache
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+
+from child_env import build_child_env
 
 pytestmark = pytest.mark.unit
 
@@ -97,18 +103,59 @@ def test_a_copy_is_the_callers_own(cache, tmp_path):
     assert (second / "docs" / "run.sh").is_file()
 
 
+# Root holds the capability to ignore file modes, so a refusal seen by root would
+# prove nothing and a missing one would be no fault. The child drops every
+# capability and stays the files' owner: the modes then bind it as they bind
+# an ordinary user. A drop that fails ends the child, and the test, in error.
+_TRY_WRITES = """
+import ctypes, json, os, struct, sys
+from pathlib import Path
+
+if os.geteuid() == 0:
+    libc = ctypes.CDLL(None, use_errno=True)
+    header = struct.pack("=Ii", 0x20080522, 0)  # _LINUX_CAPABILITY_VERSION_3
+    if libc.capset(header, bytes(24)) != 0:
+        raise OSError(ctypes.get_errno(), "capset refused to drop capabilities")
+
+render, own = Path(sys.argv[1]), Path(sys.argv[2])
+tries = {
+    "control": lambda: (own / "x.txt").write_text("x"),
+    "read": lambda: (render / "answers.json").read_text(),
+    "write": lambda: (render / "answers.json").write_text("changed"),
+    "new nested file": lambda: (render / "docs" / "planted.txt").write_text("x"),
+    "removal": lambda: (render / "docs" / "run.sh").unlink(),
+    "new file": lambda: (render / "planted.txt").write_text("x"),
+}
+refused = []
+for name, attempt in tries.items():
+    try:
+        attempt()
+    except PermissionError:
+        refused.append(name)
+print(json.dumps(refused))
+"""
+
+
 def test_the_shared_render_refuses_a_write(cache, tmp_path):
     made, _renderer = cache
-    made.copy_into(tmp_path / "a", {"name": "x"}, _DAY)
+    own = made.copy_into(tmp_path / "a", {"name": "x"}, _DAY)
     [render] = made.renders()
-    with pytest.raises(PermissionError):
-        (render / "answers.json").write_text("changed", encoding="utf-8")
-    with pytest.raises(PermissionError):
-        (render / "docs" / "planted.txt").write_text("x", encoding="utf-8")
-    with pytest.raises(PermissionError):
-        (render / "docs" / "run.sh").unlink()
-    with pytest.raises(PermissionError):
-        (render / "planted.txt").write_text("x", encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "-c", _TRY_WRITES, str(render), str(own)],
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    # The control write and the read succeed, so a refusal is the render's
+    # own modes and not a path the child could not reach.
+    assert json.loads(done.stdout) == [
+        "write",
+        "new nested file",
+        "removal",
+        "new file",
+    ]
 
 
 def test_a_failed_render_is_not_cached(tmp_path):

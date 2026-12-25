@@ -451,82 +451,6 @@ def test_generated_project_starts_its_own_changelog(tmp_path, generate):
     assert "project-keel" in text  # ...that records where it came from
 
 
-def test_generated_project_ships_the_playbooks_directory_and_its_config(
-    tmp_path, generate
-):
-    """A project carries `playbooks/` with its labels and the `playbook_copies`
-    block that `make check-playbook-copies` reads, and no lock: the lock is the
-    sync's output, so a project that never synced has none."""
-    dest = tmp_path / "proj"
-    generate(dest, project_name="demo_proj")
-
-    folder = dest / "playbooks"
-    assert (folder / "README.md").is_file()
-    assert (folder / "AGENTS.md").is_file()
-    assert not (folder / "CLAUDE.md").is_symlink()
-    assert (folder / "CLAUDE.md").read_bytes() == b"@AGENTS.md\n"
-    assert not (folder / "playbooks.lock.json").exists()
-    block = json.loads((dest / "config" / "project.json").read_text())[
-        "playbook_copies"
-    ]
-    assert block["copies_dir"] == "playbooks"
-    assert block["lock"] == "playbooks/playbooks.lock.json"
-    assert block["pins"] == {}
-
-
-@pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
-def test_generated_project_syncs_pinned_playbooks_and_passes_check_all(
-    tmp_path, generate
-):
-    """The shipped sync, lock and deterministic gates agree on invented vault bytes."""
-    from test_playbook_copies_rung import _FILES, _invented_vault
-
-    dest, vault = tmp_path / "proj", tmp_path / "vault"
-    generate(dest, project_name="demo_proj", frontend_stack="none")
-    digest = _invented_vault(vault)
-    manifest_path = dest / "config" / "project.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    block = manifest["playbook_copies"]
-    block["pins"] = {"alpha": {"digest": digest, "files": sorted(_FILES)}}
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-
-    sync = subprocess.run(
-        [
-            sys.executable,
-            "scripts/playbook_copies.py",
-            "sync",
-            "--root",
-            ".",
-            "--config",
-            "--vault",
-            str(vault),
-            "--id",
-            "alpha",
-        ],
-        cwd=str(dest),
-        env=build_child_env(),
-        capture_output=True,
-        text=True,
-        timeout=child_timeout(),
-    )
-    assert sync.returncode == 0, sync.stdout + sync.stderr
-    assert (dest / block["lock"]).is_file()
-    for name, data in _FILES.items():
-        assert (dest / block["copies_dir"] / "alpha" / name).read_bytes() == data
-    # playbooks/README.md hands this step to the project: it lists what the first
-    # sync wrote, and check_S refuses a member the roster leaves out.
-    roster = dest / block["copies_dir"] / "README.md"
-    header = "| Member | Purpose | Not for |\n|--------|---------|---------|\n"
-    text = roster.read_text(encoding="utf-8")
-    assert text.count(header) == 1, text
-    rows = "| `alpha/` | The copied playbook | An edit by hand |\n"
-    rows += "| `playbooks.lock.json` | The digest of each copy | An edit by hand |\n"
-    roster.write_text(text.replace(header, header + rows), encoding="utf-8")
-    for target in ("check-playbook-copies", "check-all"):
-        checked = _make_in(dest, target)
-        assert checked.returncode == 0, checked.stdout + checked.stderr
-
-
 def test_generated_project_does_not_ship_keels_template_meta_tests(tmp_path, generate):
     """These copier tests are META-tests: they generate FROM this repo and assert on
     `copier.yml` and the `.jinja` twins, neither of which exists in a project
@@ -3032,6 +2956,12 @@ def test_the_ci_retirement_names_the_configured_adapters_and_marker():
 
 
 _JINJA_TAG_ANY = re.compile(r"\{%.*?%\}")
+_SHIPPED_WORKFLOWS = ("ci.yml", "pages.yml", "scheduled.yml")
+_WORKFLOW_GATES = (
+    "tests/integration/test_install_sources_gate.py",
+    "tests/integration/test_pip_cache_gate.py",
+    "tests/integration/test_toolchain_gate.py",
+)
 
 
 @pytest.mark.parametrize("answer", ["github", "gitlab", "both"])
@@ -3050,6 +2980,27 @@ def test_a_generated_project_ships_the_adapters_its_answer_chose(
     assert not (dest / ".gitlab-ci.yml.jinja").exists(), (
         "the twin was copied unrendered"
     )
+
+
+@pytest.mark.parametrize("answer", ["github", "gitlab", "both"])
+def test_a_project_ships_github_workflows_only_when_github_runs_them(
+    answer, tmp_path, generate
+):
+    """GitLab reads nothing under .github/, so a GitLab-only project ships no
+    workflow at all, and the gates that judge workflows pass there with
+    nothing skipped."""
+    dest = tmp_path / "proj"
+    generate(dest, project_name="demo_proj", frontend_stack="astro", ci_pipeline=answer)
+    shipped = {rel for rel in _tree_bytes(dest) if rel.startswith(".github/")}
+    if answer != "gitlab":
+        assert shipped == {".github/workflows/" + n for n in _SHIPPED_WORKFLOWS}
+        return
+    assert shipped == set()
+    ran = _project_tests(dest, _WORKFLOW_GATES)
+    assert ran.returncode == 0, ran.stdout[-4000:] + ran.stderr[-2000:]
+    outcomes = _TEST_OUTCOME.findall(ran.stdout)
+    assert {f for f, _t, _o in outcomes} == set(_WORKFLOW_GATES), outcomes
+    assert {o for _f, _t, o in outcomes} == {"PASSED"}, outcomes
 
 
 @pytest.mark.parametrize("answer", ["github", "gitlab", "both"])

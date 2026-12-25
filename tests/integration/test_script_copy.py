@@ -2,7 +2,7 @@
 title: Integration — copied recipes and scripts carry their dependencies
 kind: tests
 layer: n/a
-summary: Copied recipe text supplies literal Python and shell script paths and their transitive imports, including entries a recipe gains later; missing paths fail before copying and repeated copies change no bytes. tests/script_copy.py copy_with_imports copies the files a fixture lists into a scratch project together with every project module a listed Python file imports, followed to its end, so a script that starts importing a sibling never leaves a fixture's copy unable to start. Over synthetic trees: an import of a sibling, made at module level or inside a function, is carried and an unimported sibling is not; a module under scripts/jobs/ carries what it imports from scripts/; a tests/ helper carries its tests/ sibling; `from scripts import x` and `from scripts.x import y`, resolved against the repo root, are carried; an import of the project that no file holds raises naming the importer and the module, never a silent skip; an import cycle is read once per file; a standard-library or installed name is left out; a listed file that does not exist raises naming it before anything is written; and a second copy into the same destination changes no byte. Over keel's own tree, copying scripts/check_structure.py carries scripts/corpus_level.py, the module whose absence from every hand-kept list once stopped 96 fixtures with ModuleNotFoundError, and copying scripts/run_make_target.py carries scripts/resource_limits.py, which it imports as `from scripts import resource_limits`, and the copy starts. An AST scan follows test imports into helpers and repository-root provenance through assignments and function returns, retaining unresolved rooted sources, and recognizes shutil copies, os and Path links and subprocess cp/rsync argv; configured import layers define code roots. Entry rosters must route through the helper and their copied trees must resolve every project import. Direct copies have reasons in _COPY_EXEMPTIONS keyed by module, enclosing function and source expression; a stale or ambiguous site fails naming its key. Local helper calls bind positional and keyword parameter sources through helper chains with cycle termination; calls retain rooted arguments unless every suffix of a join on a pytest-owned scratch parameter is proven relative from literal bindings or a direct local literal-return function; all binding forms can void that proof; path operations resolve import origins instead of bare names. A cached repository scan feeds collection and guards pinned to test_launcher.py::_build and tests/script_copy.py, with bounded diagnostic samples and a scan-count regression.
+summary: Copied recipe text supplies literal Python and shell script paths and their transitive imports, including entries a recipe gains later; missing paths fail before copying and repeated copies change no bytes. tests/script_copy.py copy_with_imports copies the files a fixture lists into a scratch project together with every project module a listed Python file imports, followed to its end, so a script that starts importing a sibling never leaves a fixture's copy unable to start. Over synthetic trees: an import of a sibling, made at module level or inside a function, is carried and an unimported sibling is not; a module under scripts/jobs/ carries what it imports from scripts/; a tests/ helper carries its tests/ sibling; `from scripts import x` and `from scripts.x import y`, resolved against the repo root, are carried; an import of the project that no file holds raises naming the importer and the module, never a silent skip; an import cycle is read once per file; a standard-library or installed name is left out; a listed file that does not exist raises naming it before anything is written; and a second copy into the same destination changes no byte. Over keel's own tree, copying scripts/check_structure.py carries scripts/corpus_level.py, the module whose absence from every hand-kept list once stopped 96 fixtures with ModuleNotFoundError, and copying scripts/run_make_target.py carries scripts/resource_limits.py, which it imports as `from scripts import resource_limits`, and the copy starts. An AST scan follows test imports into helpers and repository-root provenance through assignments and function returns, retaining unresolved rooted sources, and recognizes shutil copies, os and Path links and subprocess cp/rsync argv; configured import layers define code roots. Entry rosters must route through the helper and their copied trees must resolve every project import. Direct copies have reasons in _COPY_EXEMPTIONS keyed by module, enclosing function and source expression; a stale or ambiguous site fails naming its key. Local helper calls bind positional and keyword parameter sources through helper chains with cycle termination; calls retain rooted arguments unless every suffix of a join on a pytest-owned scratch parameter is proven relative from literal bindings or a direct local literal-return function; all binding forms can void that proof; path operations resolve import origins instead of bare names. A cached repository scan feeds collection and guards pinned to test_launcher.py::_build and tests/script_copy.py, with bounded diagnostic samples and a scan-count regression. A helper's definitions, aliases and calls are read once per scan, however many callers it has.
 """
 
 import ast
@@ -1098,10 +1098,35 @@ def _replace_names(expr, bindings, seen=frozenset()):
     return Replace().visit(copy.deepcopy(expr))
 
 
+def _helper_facts(function, known):
+    """(definitions, import aliases, calls) of *function*'s own scope, computed
+    once per helper: *known* keeps them for one scan. A call is
+    (node, dotted callee parts, whether it is a path link method)."""
+    if function in known:
+        return known[function]
+    aliases, calls = {}, []
+    for node in source_tree.scope_nodes(function):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                aliases[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                aliases[alias.asname or alias.name] = node.module + "." + alias.name
+        elif isinstance(node, ast.Call):
+            link = isinstance(node.func, ast.Attribute) and node.func.attr in {
+                "symlink_to",
+                "hardlink_to",
+            }
+            calls.append((node, ast.unparse(node.func).split("."), link))
+    known[function] = _definitions(function), aliases, calls
+    return known[function]
+
+
 def _local_copy_arguments(
-    callee, call, definitions, aliases, imports, root, rel, seen=frozenset()
+    callee, call, definitions, aliases, imports, root, rel, known, seen=frozenset()
 ):
-    """Propagate a local helper's parameter sources to each calling site."""
+    """Propagate a local helper's parameter sources to each calling site;
+    *known* holds the scan's `_helper_facts`."""
 
     class Bind(ast.NodeTransformer):
         def __init__(self, arguments):
@@ -1138,31 +1163,16 @@ def _local_copy_arguments(
         ):
             if default is not None:
                 bound.setdefault(param.arg, [default])
-        local = _definitions(function)
+        local, own_aliases, calls = _helper_facts(function, known)
         # Parameters shadow module bindings, including same-named functions.
         names = {p.arg for p in [*parameters, *function.args.kwonlyargs]}
         environment = dict(definitions, **local)
         for name in names:
             environment.pop(name, None)
-        local_aliases = dict(aliases)
-        for node in source_tree.scope_nodes(function):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    local_aliases[alias.asname or alias.name] = alias.name
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                for alias in node.names:
-                    local_aliases[alias.asname or alias.name] = (
-                        node.module + "." + alias.name
-                    )
-        for node in source_tree.scope_nodes(function):
-            if not isinstance(node, ast.Call):
-                continue
-            parts = ast.unparse(node.func).split(".")
+        local_aliases = dict(aliases, **own_aliases)
+        for node, parts, link in calls:
             target = ".".join([local_aliases.get(parts[0], parts[0]), *parts[1:]])
-            if isinstance(node.func, ast.Attribute) and node.func.attr in {
-                "symlink_to",
-                "hardlink_to",
-            }:
+            if link:
                 target = "Path." + node.func.attr
             copies = [
                 (target, source, roster)
@@ -1181,6 +1191,7 @@ def _local_copy_arguments(
                     imports,
                     root,
                     rel,
+                    known,
                     seen | {id(function)},
                 )
             )
@@ -1205,7 +1216,7 @@ def _local_copy_arguments(
 
 def _copy_sites(root=_ROOT, modules=None):
     """Discover source copies throughout the test modules' helper import graph."""
-    sites = []
+    sites, known = [], {}
     for rel in _consumer_modules(root) if modules is None else modules:
         path = root / rel
         if path == Path(__file__):
@@ -1311,7 +1322,7 @@ def _copy_sites(root=_ROOT, modules=None):
                 copies.extend(
                     (sink, source, roster, True)
                     for sink, source, roster in _local_copy_arguments(
-                        callee, node, definitions, aliases, imports, root, rel
+                        callee, node, definitions, aliases, imports, root, rel, known
                     )
                 )
                 for sink, source, roster, propagated in copies:
@@ -1616,6 +1627,32 @@ def _assert_helpers(modules):
 def test_copy_discovery_scans_helper_modules():
     _, modules = _repository_scan()
     _assert_helpers(modules)
+
+
+def test_a_helper_is_read_once_for_all_its_callers(tmp_path, monkeypatch):
+    _tree(
+        tmp_path,
+        {
+            "tests/integration/test_two_callers.py": (
+                "import shutil\nfrom pathlib import Path\n"
+                "ROOT = Path(__file__).resolve().parents[2]\n"
+                "def carry(source, dest):\n    shutil.copy2(source, dest)\n"
+                "def test_a(tmp_path):\n    carry(ROOT / 'scripts/a.py', tmp_path)\n"
+                "def test_b(tmp_path):\n    carry(ROOT / 'scripts/b.py', tmp_path)\n"
+            )
+        },
+    )
+    read, real = [], _definitions
+
+    def counted(scope):
+        if getattr(scope, "name", "") == "carry":
+            read.append(scope)
+        return real(scope)
+
+    monkeypatch.setitem(globals(), "_definitions", counted)
+    assert len(_copy_sites(tmp_path)) == 2
+    # Once for the helper's own scope and once for both of its callers.
+    assert len(read) == 2
 
 
 def test_repository_discovery_runs_once():

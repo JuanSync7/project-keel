@@ -47,7 +47,6 @@
       "evals/README.md",
       "mcp/README.md",
       "models/README.md",
-      "playbooks/README.md",
       "scripts/README.md",
       "scripts/jobs/README.md"
     ]
@@ -101,7 +100,8 @@
       "K-0028-one-way-to-name-a-document-format-version.md",
       "K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md",
       "K-0030-excluded-trees-leave-a-git-ignored-tree-out-of-every-walk.md",
-      "K-0031-a-packaged-copy-of-the-child-environment-helper.md"
+      "K-0031-a-packaged-copy-of-the-child-environment-helper.md",
+      "K-0032-playbooks-come-from-agent-kit-not-the-vault.md"
     ]
   },
   "refactor": {
@@ -260,7 +260,6 @@
     "effect_proof_timeout_seconds": 1800,
     "effect_proof_timeouts": {},
     "effect_proof_skip": {
-      "check-playbook-copies": "red by design in a tree that has pinned no playbook (the no-pin refusal is its contract); tests/unit/scripts/test_playbook_copies.py proves a check leaves the tree byte for byte as it found it, and tests/integration/test_playbook_copies_rung.py proves the pinned run",
       "test-changed": "reruns a cached selection or the whole suite on a cold cache, which holds this sweep; tests/integration/test_changed_tests_loop.py proves the recipe on two synthetic tests",
       "fe-installed": "a fresh clone has no frontend install, which is red by design; tests/integration/test_setup_and_doctor.py proves both answers through make doctor, which writes no byte",
       "doctor": "a fresh clone has no commit hook, recorded scanner or frontend install, which is red by design; tests/integration/test_setup_and_doctor.py proves it writes no byte and is clean after make setup",
@@ -888,7 +887,6 @@
       "scripts/jobs/build_corpus.py": {"reason": "matches path, list, owner, heading, acronym, word and sentence tokens in prose without a document-wide parser", "sites": 10},
       "tests/integration/test_config_default_lines_docs.py": {"reason": "matches inline code spans in default-notice prose without rendering Markdown", "sites": 1},
       "tests/integration/test_isolation_gate.py": {"reason": "matches worker creation counts in unstructured nested pytest output", "sites": 1},
-      "tests/integration/test_playbook_docs.py": {"reason": "matches documented make invocations and target declaration lines without executing make", "sites": 3},
 {%- if false %}
       "tests/integration/test_copier_test_recipe.py": {"reason": "matches generated pytest recipe lines and worker flags without executing make", "sites": 4},
 {%- endif %}
@@ -932,18 +930,17 @@
       "src/backend/showcase/_content.py": {"reason": "matches Markdown block and inline token boundaries for a source-preserving content reader", "sites": 23},
 {%- endif %}
       "tests/integration/test_work_trailers.py": {"reason": "matches commit trailer keys and values, including configured work keys, in a project-specific line grammar", "sites": 4},
-      "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 121},
+      "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 86},
+      "scripts/markdown_reader.py": {"reason": "matches CommonMark block, span, heading and link tokens in a source-preserving reader that keeps line numbers", "sites": 35},
       "scripts/assemble_fragments.py": {"reason": "matches fragment names, release tokens, Markdown rows and freshness stamps while preserving source layout", "sites": 17},
       "tests/integration/test_gate_evidence_record.py": {"reason": "matches documented verify goal lists and recipe references in prose without rendering Markdown or executing make", "sites": 12},
-      "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, Markdown boundary and path tokens in source-preserving document review", "sites": 19},
+      "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, prose opener and path tokens in source-preserving document review", "sites": 10},
       "tests/ci_adapters.py": {"reason": "matches action pins, version comments, environment prefixes and YAML boolean spellings in workflow source without executing it", "sites": 9},
       "tests/makefile_judge.py": {"reason": "matches make and shell token boundaries for static recipe analysis without executing either language", "sites": 54},
       "tests/integration/test_exit_codes_through_make.py": {"reason": "matches make error lines and prose claims about status propagation without executing their text", "sites": 3},
-      "tests/integration/test_reference_drift.py": {"reason": "matches make, environment, condition and catalogue token spellings in source without executing their languages", "sites": 28},
+      "tests/integration/test_reference_drift.py": {"reason": "matches make, environment, condition and catalogue token spellings in source without executing their languages", "sites": 26},
       "tests/integration/test_exit_gate.py": {"reason": "matches shell escape, assignment, exit and function token spellings for static analysis without executing scripts", "sites": 16},
       "tests/integration/test_frontend_lockfile_gate.py": {"reason": "matches the sorted FE_APPS declaration spelling in make source without executing it", "sites": 2},
-      "scripts/playbook_copies.py": {"reason": "matches playbook identifier and digest field spellings, lexical checks beyond JSON decoding", "sites": 2},
-      "scripts/playbook_lock.py": {"reason": "matches playbook identifier and digest field spellings, lexical checks beyond JSON decoding", "sites": 2},
       "scripts/jobs/conflict_guard.py": {"reason": "matches conflict-refusal diagnostics and their file-and-line items, a bootstrap text protocol", "sites": 4},
       "scripts/check_practices.py": {"reason": "matches practice-ok directive text inside tokenized source comments, a project-specific grammar", "sites": 1},
       "scripts/preflight.py": {"reason": "matches error prefixes in unstructured Node probe diagnostics", "sites": 1},
@@ -995,7 +992,6 @@
       "tests/unit/scripts/test_run_date.py": {"reason": "matches numeric timezone-offset spelling in Git timestamp metadata, a token constraint beyond date parsing", "sites": 1},
       "tests/unit/scripts/test_atomic_write.py": {"reason": "matches private atomic temporary filename components, a project-specific naming grammar", "sites": 1},
       "scripts/traceability.py": {"reason": "matches requirement prefixes, heading closers and setext underlines in a source-preserving requirement reader", "sites": 4},
-      "scripts/jobs/restamp_docs.py": {"reason": "matches decimal epoch spelling before integer conversion to refuse signs and whitespace", "sites": 1},
       "tests/live_server.py": {"reason": "matches module:attribute application names before dynamic import, a token grammar beyond argument parsing", "sites": 1},
       "tests/integration/test_aad_conformance.py": {"reason": "matches served agent slug spelling, a lexical constraint beyond JSON decoding", "sites": 1},
       "tests/unit/scripts/test_traceability.py": {"reason": "matches setext underline lines in heading fixtures to exclude them from paragraph assertions without rendering Markdown", "sites": 1}
@@ -1038,13 +1034,6 @@
       "unreleased": "[Unreleased]",
       "release_pattern": "\\[([0-9]+\\.[0-9]+\\.[0-9]+)\\] — [0-9]{4}-[0-9]{2}-[0-9]{2}"
     }
-  },
-  "playbook_copies": {
-    "_comment": "Byte-exact copies of vault playbooks, each folder pinned to a vault manifest digest and held to a lock file by scripts/playbook_copies.py. copies_dir holds one folder per playbook id, lock is written only by the sync, and pins maps each playbook id to {digest, files}. Empty pins fail make check-playbook-copies, because a check of nothing is not a pass. Read through scripts/config_loader.py (scripts/playbook_lock.py).",
-
-    "copies_dir": "playbooks",
-    "lock": "playbooks/playbooks.lock.json",
-    "pins": {}
   },
   "tool_spec": {
     "_comment": "The one file that owns a tool spec's own frontmatter keys: which keys an agents/**/*.tool.md adds to a governed document, which are required, and the tool_effect vocabulary. scripts/check_structure.py check_F reads it through scripts/config_loader.py and holds every tool spec to it; a missing, unreadable or malformed file is an error naming this key, never a fall back to a built-in list. schema is a repo-relative path to a JSON Schema.",

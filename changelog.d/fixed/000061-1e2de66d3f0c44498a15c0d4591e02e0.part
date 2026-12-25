@@ -1,6 +1,5 @@
-- **`make gate-baseline` and the playbook sync work in a checkout on NFS.** Both lock
-  the project folder so that two runs cannot lose each other's work, and NFS
-  refuses that lock on a folder: the first ended in a traceback, the second
-  refused every run. Where the file system has no such lock they now say so in one
-  line on stderr and go on, through `scripts/atomic_write.py` `lock_folder`. A lock
+- **`make gate-baseline` works in a checkout on NFS.** It locks the project
+  folder so that two runs cannot lose each other's work, and NFS refuses that
+  lock on a folder, which ended the run in a traceback. Where the file system has
+  no such lock it now says so in one line on stderr and goes on, through `scripts/atomic_write.py` `lock_folder`. A lock
   another run holds is still honoured.

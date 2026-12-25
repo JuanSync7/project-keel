@@ -725,6 +725,10 @@ def test_update_moves_a_project_between_ci_adapters(ci_rechosen):
         assert faults == [], (stage, faults)
         assert sorted(files) == adapters, (stage, sorted(files))
         assert rc == 0, (stage, out)
+    scheduled = ".github/workflows/scheduled.yml"
+    assert " D %s\n" % scheduled in stages["to gitlab"][2], stages["to gitlab"][2]
+    # git names an untracked folder whole: GitLab's project tracked none of it.
+    assert "?? .github/\n" in stages["back to github"][2], stages["back to github"][2]
     for stage in ("to gitlab", "back to github"):
         assert stages[stage][2], "%s changed nothing in the tree" % stage
 

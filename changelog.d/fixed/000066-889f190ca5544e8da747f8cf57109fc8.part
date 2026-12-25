@@ -1,0 +1,4 @@
+- **The help check says when it reads a `grep` only in part.** `check_P` passed a
+  `help` recipe whose `grep` had a flag after its pattern (`grep -E 'p' -v`), or
+  piped into a later `grep` with a long flag or an unquoted pattern, though such a
+  recipe can hide annotated targets. It now warns that parity is unverified.

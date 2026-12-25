@@ -2,7 +2,7 @@
 title: Integration — a project that edited its manifest's last value updates into a template that adds a block
 kind: tests
 layer: n/a
-summary: A real `copier update` of the REAL template, measured on config/project.json. An older template is a clone with the `playbook_copies` block cut out, a project is generated from it, the project edits the last scalar of whichever block is last in its rendered manifest, and the template then gets the block back. The update must exit 0, leave nothing unmerged and no conflict marker, keep the project's value and carry the block. A block appended after the last one rewrites that block's closing line, which the project's own edit touches too, so the position of a new block is what this test holds; it names no commit and no key. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: A real `copier update` of the REAL template, measured on config/project.json. An older template is a clone with the `tool_spec` block cut out, a project is generated from it, the project edits the last scalar of whichever block is last in its rendered manifest, and the template then gets the block back. The update must exit 0, leave nothing unmerged and no conflict marker, keep the project's value and carry the block. A block appended after the last one rewrites that block's closing line, which the project's own edit touches too, so the position of a new block is what this test holds; it names no commit and no key. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
 """
 
 import json
@@ -38,7 +38,7 @@ pytestmark = [
     ),
 ]
 
-_BLOCK = "playbook_copies"
+_BLOCK = "tool_spec"
 _MANIFESTS = ("config/project.json.jinja", "config/project.json")
 # Spelled as repetitions so this file holds no marker text: the leftover-marker
 # tree scans read it too.

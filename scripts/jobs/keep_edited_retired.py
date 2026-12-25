@@ -333,7 +333,7 @@ def _one_stamp(*texts):
         except UnicodeDecodeError:  # noqa: DROP001 -- no stamp to read; the merge judges the bytes whole
             return texts
         span = review_docs.updated_span(text)
-        if span is None or not review_docs.ISO_DATE.match(text[span[0] : span[1]]):
+        if span is None or not config_loader.is_iso_date(text[span[0] : span[1]]):
             return texts
         parts.append((text[: span[0]], text[span[0] : span[1]], text[span[1] :]))
     latest = max(value for _head, value, _tail in parts)

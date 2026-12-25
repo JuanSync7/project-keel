@@ -1,0 +1,3 @@
+- **An impossible `updated:` date is refused.** `2026-02-31` and a date in
+  non-ASCII digits passed `make doc-review` as fresh stamps, and
+  `make restamp-docs` compared with them; both now name the document.

@@ -1,0 +1,4 @@
+- **check_Q reads an anchor on a link to a folder.** `docs/#gone` and
+  `../#gone` passed whatever the anchor was; both are now read in the folder's
+  `README.md`, as `docs/README.md#gone` already was, so a project with such a
+  dead anchor gets a new error naming the file and line.

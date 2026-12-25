@@ -9,7 +9,7 @@ owner: TBD
 summary: Per-feature technical design, task decomposition, code contracts.
 id: docs-design-readme
 created: 2026-06-17
-updated: 2026-12-23
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -20,7 +20,7 @@ Per-feature technical design, task decomposition, code contracts.
 
 | Document | Purpose |
 |---|---|
-| [Agent and playbook contract](agent-and-playbook-contract.md) | Agent files, runtime guarantees, tool bindings and locked playbook copies; operational procedures remain in the linked guides. |
+| [Agent and playbook contract](agent-and-playbook-contract.md) | Agent files, runtime guarantees, tool bindings and where playbooks come from; operational procedures remain in the linked guides. |
 
 ## Document skeleton
 

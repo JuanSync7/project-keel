@@ -163,18 +163,19 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
   whose `__all__` is one literal list or tuple of strings, each name listed once
-  and either bound by a plain top-level statement (an import, def, class or
-  assignment with a value) or supplied by a sibling module file (`<name>.py`)
+  and either bound by an import, def, class or assignment with a value, in the
+  module body or in an if, try or with block there, or supplied by a sibling module file (`<name>.py`)
   or package (`<name>/__init__.py`). The judge reads the syntax tree and sibling
   paths; a comment or a string that holds the word does not pass. A name the
   judge cannot show bound is a finding that says "cannot be judged" and names
   the fix (bind it by a plain top-level statement, or remove it
   from `__all__`), never a pass and never a claim that it is unbound: with no
-  sibling to supply it, one bound only inside an if, try, loop, with or match,
-  or by a walrus, or the target of a del or
-  of `except ... as`, or any name not plainly bound when the module holds a star
-  import or a module `__getattr__`, which can add a name but never remove one, so
-  a plainly bound name stays bound beside them. An arbitrary namespace edit can
+  sibling to supply it, one bound only by a loop, a match, a with target or a
+  walrus, or the target of a del or of `except ... as`. An optional import, a
+  version switch and `if TYPE_CHECKING:` therefore pass, and so does every
+  listed name in a module with a module-level `__getattr__` (lazy exports). A
+  name only a star import may supply is a WARN that says it cannot be judged.
+  An arbitrary namespace edit can
   remove a name: any reference to `exec`, `eval`, `globals`, `vars` or `locals`
   at any depth (a def or class body too, since a called function runs at
   import), and a store, delete or method call, a `setattr` or a `delattr` on
@@ -193,6 +194,11 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   module's. Comments and string contents are not name occurrences.
   Check E reads the same accepted assignment. `scripts/standard_checks.py` runs
   the same rule on any repository.
+  Under every other code root (`CODE_ROOTS` in `scripts/check_structure.py`)
+  an `__init__.py` that holds a statement beyond a docstring is judged by the
+  same rule as a WARN. There an empty one, a docstring alone and a directory
+  with no `__init__.py` pass, because script folders and test trees export
+  nothing.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
   subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`
@@ -321,11 +327,16 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `tokenize` comment tokens and `^\s*#\s*ruff:\s*noqa` on comment-only lines;
   strings and comments after code do not count.
   Every `[[tool.mypy.overrides]]` relaxation of a flag the ruleset declares — `strict`,
-  the twelve components `--strict` expands to, `warn_unreachable` — or of
-  `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module.
-  The bound is deliberate and worth knowing: keys outside that set
-  (`ignore_missing_imports`, `disable_error_code`, `follow_imports`) scope
-  imports or diagnostics rather than strictness, and check_M does not read them.
+  the components `--strict` expands to, `warn_unreachable` — or of
+  `ignore_errors` must be declared in `rulesets.mypy.overrides` for that module,
+  and the same relaxation in `[tool.mypy]` itself is refused. mypy's inverted
+  names (`allow_untyped_defs`, `implicit_reexport`) are read as the flag they
+  invert. While `strict` is declared, the settings that weaken it from outside
+  `--strict` count too: a skipped or silent `follow_imports`, a non-empty
+  `disable_error_code` and the rest of `_MYPY_STRICT_RELAXATIONS` in
+  `scripts/check_structure.py`. The bound is deliberate and worth knowing:
+  check_M accepts `ignore_missing_imports`, which both shipped `pyproject.toml`
+  files use for runtime-only imports.
 - **N. Template twin parity** — keel is a copier template, and every `*.jinja`
   twin must be declared in `config/project.json` `template.twins` with its kind:
   `parity` (reproduces keel's own file except where templated), `divergence`
@@ -384,7 +395,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   read; `.jinja` twins are not read for links (their rendered links are the
   generation tests' business). A dangling symlink is no file: it is one error naming
   it, and a link to it fails; checks R, T and V count only files that exist. Link targets may be percent-encoded or
-  `<angle-bracketed>`; anchors follow GitHub's slug rule on the heading *as
+  `<angle-bracketed>`; an anchor on a link to a folder is one of its README.md;
+  anchors follow GitHub's slug rule on the heading *as
   rendered* (code spans kept, link text kept, emphasis markers dropped;
   lowercase; drop all but word characters, spaces and hyphens; spaces to
   hyphens; repeats numbered `-1`, `-2`), plus setext headings and explicit
@@ -1963,37 +1975,6 @@ reports through `--report NAME=FILE` and never runs npm.
 
 ---
 
-## Playbook copies
-
-`playbooks/` holds byte-exact copies of vault playbooks. Nothing in the project
-edits them: `scripts/playbook_copies.py sync` writes them and the lock
-`playbooks/playbooks.lock.json`, and `check` compares them with it.
-
-- **Pin.** A project pins a playbook in `config/project.json`
-  `playbook_copies.pins`, by id, with the vault digest and the file names to
-  copy. `copies_dir` and `lock` name where copies and lock live.
-- **Sync.** `make sync-playbook-copies VAULT=<vault checkout> PLAYBOOK=<id>` is
-  a `[write]` target with no default for either variable. It copies only the
-  pinned files, refuses a vault file that is not the pinned bytes before it
-  writes any, and a second run with the copies right changes no byte.
-- **Check.** `make check-playbook-copies` is `[local]`, reads no vault and
-  fails when a recorded file differs, is missing or is not pinned, and when no
-  pin is configured at all. `make check-all` does not run it yet: the target
-  joins `check-all` with the first pinned playbook, because a project that has
-  not pinned one is red under it; a project that keeps no copies then removes
-  the target from its own `check-all`.
-- **What a recorded copy is excused from.** The skip is keyed to the lock's
-  records, never to the `playbooks/` prefix. The exit-code gate, the
-  import-layer gate, `restamp_docs` and `stamp_docs` leave a recorded file
-  alone, because rewriting it would break the byte-exact contract. Every other
-  gate still reads it, `check_X` (a child process gets an allowlisted
-  environment) included, and a file under `playbooks/` the lock does not record
-  is judged like any other file. A lock that cannot be read refuses the
-  rewriters and the two gates rather than skipping nothing.
-- **The roster.** `playbooks/README.md` lists its members for check_S. After
-  the first sync the lock and each copy folder are members, so the README gains
-  a row for each in the same change.
-
 ## How the hooks are wired
 
 ### Pre-commit (event trigger)
@@ -2130,7 +2111,8 @@ adapter on a GitLab runner.
 ### Scheduled (time trigger)
 
 The nightly job is the deterministic documentation review: the cadence lives
-in `ops/scheduled/` (cron/systemd) and `.github/workflows/scheduled.yml` (CI),
+in `ops/scheduled/` (cron/systemd) and `.github/workflows/scheduled.yml`
+(GitHub; a project that chose GitLab alone does not get it),
 each calling `scripts/jobs/review_docs.py --json` and keeping the report — the
 *doer* in `scripts/jobs/`, the *schedule* in `ops/` (CONVENTIONS §7). A
 schedule runs the doer, never the doc-review agent: a nightly judgment has no

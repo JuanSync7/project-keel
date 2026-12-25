@@ -888,7 +888,7 @@ after `!` is the negated status.
 The table below is written by hand and says when each script returns each
 code. In the template checkout, `tests/integration/test_exit_gate.py`
 compares its Script column in both directions with non-test Python files
-that define an entry block, excluding recorded playbook copies. Missing,
+that define an entry block. Missing,
 stale and duplicate script rows fail. That completeness check skips in a
 generated project, where copier may omit template scripts and the project
 may add its own. The test does not compare the When column with the code.
@@ -947,7 +947,6 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/long_scripts.py` | 0: at least one recorded run was judged and none is over `launcher.long_after_seconds` and unlisted. 1: a key is proposed, each one `propose:` stdout line. 13 (`NOTHING_JUDGED`): no recorded run carried a duration, so nothing was judged. 14 (`CONFIG`): a bad `launcher` block. 2: refused: a durations file reached through a symlink, one git would list, a git that failed, or a file that is unreadable, not JSON or not a JSON object |
 | `scripts/make_help.py` | 0: help is rendered from the annotated targets. 2: the requested area or effect, or a makefile input, cannot be used |
 | `scripts/new_test.py` | 0: help is printed or a failing mirror test is created. 1: the source or destination cannot be accessed or written. 2: SOURCE is invalid, a link escapes the source or test tree, the mirror test already exists, pytest would not collect the mirror, a collection directory cannot be listed, or a collected test has the same pytest import name; edit an existing mirror or rename the colliding test or source module before retrying |
-| `scripts/playbook_copies.py` | 0: the requested check, sync, accept or status operation succeeds. 1: the locked-copy check finds problems. 2: the root, operation inputs or filesystem access is refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents the operation |
 | `scripts/preflight.py` | 0: required local installs and the journey browser are available. 2: a local install or browser cannot be checked or is absent, Node times out or cannot start, or the manifest holds a merge-conflict hunk. 14: project settings are refused |
 | `scripts/project_python.py` | A successful exec replaces this process with the project interpreter, which supplies the status. 2: no script or usable work tree, git cannot identify the main checkout, no project venv exists, exec fails, or the manifest holds a merge-conflict hunk. 14: the child environment is refused |
 | `scripts/query_corpus.py` | 0: the query completes, including an empty result or --list-tags. 2: the checkout, corpus or query is refused, or visibility settings hold a merge-conflict hunk. 14: other visibility-setting refusals prevent the query |
@@ -1072,7 +1071,10 @@ apply report, or a missing or mistyped consumed field, raises
 unexplained missing `applied` verdict stops with the chunk and a warning that the tree may
 be unrestored; inspect the tree and retained journal before retrying.
 An ordinary refusal after the startup journal check that leaves no edit in the tree carries `applied: false`;
-both brains skip that chunk and log its error. Lock or journal conflicts stop
+both brains skip that chunk and log its error. The verdict
+is about this run only: a second refactor that starts while the first waits for its
+spec on stdin may have edits in the tree, and the next call then meets its lock or
+journal. Lock or journal conflicts stop
 for inspection or retry before the unrestored-warning check. Incomplete replay
 or restoration withholds the verdict, including an error with a retained journal.
 The refusal names the input or tool and gives the repair or retry command.

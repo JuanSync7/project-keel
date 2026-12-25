@@ -151,11 +151,13 @@ def test_a_decorator_waiver_does_not_waive_the_function_header() -> None:
     ]
 
 
-@pytest.mark.parametrize("value", ["False", "None", "flag"])
-def test_attrs_frozen_requires_a_true_override(value: str) -> None:
+@pytest.mark.parametrize(
+    "argument", ["frozen=False", "frozen=None", "frozen=flag", "**options"]
+)
+def test_attrs_frozen_requires_a_true_override(argument: str) -> None:
     source = (
-        "from attrs import frozen\n@frozen(frozen=%s)\n"
-        "class Config:  # practice: frozen-config\n    value: int\n" % value
+        "from attrs import frozen\n@frozen(%s)\n"
+        "class Config:  # practice: frozen-config\n    value: int\n" % argument
     )
     assert cs._frozen_config_violations(
         ast.parse(source), source, "practice: frozen-config", set()

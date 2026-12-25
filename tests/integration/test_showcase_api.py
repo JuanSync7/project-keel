@@ -337,6 +337,22 @@ def test_llms_txt_response_declares_plain_text() -> None:
     assert endpoint().headers["content-type"] == "text/plain; charset=utf-8"
 
 
+def test_every_get_route_answers_a_media_type_its_contract_declares():
+    """The published OpenAPI document names the content type a client gets."""
+    paths = {p: ops["get"] for p, ops in app.openapi()["paths"].items() if "get" in ops}
+    assert {"/llms.txt", "/llms-full.txt", "/api/wiki/node"} <= set(paths)
+    wrong = []
+    for path, operation in sorted(paths.items()):
+        needed = {p["name"] for p in operation.get("parameters", ()) if p["required"]}
+        answer = client.get(path, params=dict.fromkeys(needed, "conventions"))
+        assert answer.status_code == 200, (path, answer.status_code)
+        media = answer.headers["content-type"].split(";")[0]
+        declared = set(operation["responses"]["200"]["content"])
+        if declared != {media}:
+            wrong.append((path, media, sorted(declared)))
+    assert wrong == []
+
+
 def test_llms_full_txt_inlines_documents():
     r = client.get("/llms-full.txt")
     assert r.status_code == 200

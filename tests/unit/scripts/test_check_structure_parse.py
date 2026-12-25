@@ -66,6 +66,28 @@ def test_a_syntax_error_is_an_error_from_any_check_that_reads_it(repo, check):
     assert cs.warnings == [], cs.warnings
 
 
+@pytest.mark.parametrize("refusal", [RecursionError, MemoryError])
+@pytest.mark.parametrize("spec", [_PAST, _FUTURE])
+def test_a_file_too_deep_for_the_parser_is_one_error(repo, monkeypatch, refusal, spec):
+    """The parser's depth limits raise neither SyntaxError nor ValueError, and
+    say nothing about the interpreter's age, so no floor defers them."""
+    _floor(repo, spec)
+    _write(repo, "src/pkg/deep.py", "x = 1\n")
+    parse = cs._tree_of
+
+    def limited(text, filename="<unknown>"):
+        if text == "x = 1\n":
+            raise refusal("too deep")
+        return parse(text, filename)
+
+    monkeypatch.setattr(cs, "_tree_of", limited)
+    for check in (cs.check_D, cs.check_E, cs.check_J, cs.check_X):
+        check()
+    (error,) = _mine("src/pkg/deep.py")
+    assert "too deep" in error
+    assert not cs._PARSE_DEFERRED
+
+
 def test_the_frozen_config_and_tensor_checks_report_it_too(repo, monkeypatch):
     _floor(repo, _PAST)
     (repo / "config" / "practices.json").write_text(

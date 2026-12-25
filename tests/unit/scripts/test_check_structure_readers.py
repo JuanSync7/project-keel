@@ -68,6 +68,40 @@ def test_help_refuses_unmodelled_grep_flags(flag, monkeypatch):
     assert len(warnings) == 1 and "unverified" in warnings[0]
 
 
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        "grep -E '^.*:.*## ' -v $(MAKEFILE_LIST)",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) -c",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) --max-count=1",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) | grep -v 'hidden' -c",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) | grep --count '##'",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) | grep nothing",
+    ],
+)
+def test_help_refuses_a_grep_it_reads_only_in_part(recipe):
+    """grep takes an option after its pattern too, and a later grep with a long
+    option or an unquoted pattern still changes what the help lists."""
+    errors, warnings = cs._help_parity_findings(
+        [("Makefile", "help:\n\t%s\nx: ## x\n" % recipe)]
+    )
+    assert errors == []
+    assert len(warnings) == 1 and "unverified" in warnings[0], warnings
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        "grep -E '^.*:.*## ' -- $(MAKEFILE_LIST) 2>/dev/null",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) | grep -v 'hidden'; printf -- '-c'",
+        "grep -E '^.*:.*## |grep' $(MAKEFILE_LIST) | sort -u",
+    ],
+)
+def test_help_reads_a_grep_beside_other_commands_options(recipe):
+    makefile = "help:\n\t%s\nx: ## x\n" % recipe
+    assert cs._help_parity_findings([("Makefile", makefile)]) == ([], [])
+
+
 @pytest.mark.parametrize("flag", ["c", "q", "L", "x"])
 def test_help_refuses_unmodelled_exclusion_flags(flag):
     errors, warnings = cs._help_parity_findings(
@@ -265,6 +299,23 @@ def test_setext_underlines_cannot_cross_container_boundaries(text):
     anchor = text.splitlines()[0].split()[-1].lower()
     errors = _links("[go](#%s)\n\n%s\n" % (anchor, text))
     assert len(errors) == 1 and "matches no heading" in errors[0]
+
+
+@pytest.mark.parametrize("path", ["docs/", "docs", "./docs/", "docs/README.md"])
+def test_an_anchor_on_a_folder_link_is_read_in_its_readme(path):
+    files = {"index.md": "[go](%s#setup) [bad](%s#gone)" % (path, path)}
+    files["docs/README.md"] = "# Setup"
+    errors = cs._crossref_findings(files, set(files) | {"docs"})
+    assert (
+        len(errors) == 1
+        and "'#gone' matches no heading of docs/README.md" in (errors[0])
+    )
+
+
+def test_an_anchor_on_a_link_to_the_root_is_read_in_the_root_readme():
+    files = {"docs/a.md": "[go](../#setup) [bad](/#gone)", "README.md": "# Setup"}
+    errors = cs._crossref_findings(files, set(files) | {"docs"})
+    assert len(errors) == 1 and "'#gone' matches no heading of README.md" in errors[0]
 
 
 def test_code_spans_cannot_join_separate_link_tokens():

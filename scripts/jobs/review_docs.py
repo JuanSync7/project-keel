@@ -3,7 +3,7 @@
 title: review_docs — the deterministic documentation review
 kind: script
 layer: n/a
-summary: The deterministic documentation review, the doc reviewer's first tool. Reports documentation facts a rule can decide but check_structure does not gate. Freshness (gated elsewhere): a governed document's `updated:` is never earlier than the author date (`%as`) of its last commit, and a document modified in the working tree carries today's date or later; this is the judge, and scripts/jobs/restamp_docs.py is the writer that clears a finding, reading the stamp through the same `updated_span` grammar. Report tier (always exit 0) under `make advise`; `--strict` exits 1 on stale stamps, which is how tests/integration/test_doc_freshness.py turns the same rule into a gate. Today is `--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of (the variable config/project.json `evidence.run_date.env` names, set by scripts/gate_evidence.py and checked by scripts/run_date.py against the clock and `evidence.run_date.max_age_days`), else the local clock, through `resolve_today`, the one clock the writer also reads; a malformed or refused source exits 2, a config/project.json the run date cannot use for a reason other than a conflict an update left exits 14 (ExitCode.CONFIG) with the loader's line, and neither is replaced by the clock. Document walks derive skipped directory names from scripts/corpus_level.py `WALK_SKIP_DIRS`, also leaving out `wiki` and hidden directories. A document under the declared `tests.cache_dir` the gate's walk leaves out has no record (scripts/corpus_level.py `is_left_out`), and a manifest that cannot be read raises config_loader.ConfigError from `collect` for the caller's main to report. Changed paths come from `modified_paths`, which reads `git --no-optional-locks status` and strips the root's prefix: read-only against the repository it judges (`git diff HEAD` and plain `git status` rewrite .git/index, measured), and a root below the repository top is judged on its own documents. Freshness listings, status and log go through scripts/git_tree.py `read_only_git`; `git_argv` is the compatibility wrapper over its `read_only_argv`, which switches off each command a repository's own config can make a read run (fsmonitor, every configured clean/smudge/process filter driver, the `log.showSignature` verifier), so judging another project's tree runs none of them; freshness collection checks head_commit, compares the git top-level with repository_directory, then lists files; it lists filter drivers once per invocation and retains those overrides on every read including `git log`; when git will not list the filter drivers the call is not made. Also the advisories that stay advisory: a backticked repository path that resolves to nothing (most are bare basenames used as nouns, hence never a gate), and a thought in a shipped document (any Markdown file or `.md.jinja` twin outside config/project.json `doc_drift.history_paths`: a paragraph, list item, heading, quote, table cell or sentence, fences left out, the period after a step's number quoted or parenthesised in prose, the "2." of `("2. Now run X")`, ends no sentence, and a heading's or a table cell's own number, as in `## 3. Removed checks`, is not its first word) that opens with a `change_comments.phrases` phrase as a whole word, read through scripts/config_loader.py; a past participle or "now" at an opener is as often a present claim as a report, so it is an `OPENER` line `--strict` never fails on, and with no config/project.json in the judged tree it is a stated "unchecked" (JSON null), never a clean count. Every git call takes its allowlist from this checkout's own config/project.json (scripts/child_env.py), so a checkout without a usable one exits 14 (ExitCode.CONFIG) naming that file before any git runs. A manifest or an opener list the loader refuses exits 14 (ExitCode.CONFIG), and one an update left holding a merge-conflict hunk exits 2, with `--today` or without it, by scripts/config_loader.py `is_conflict`. The fence grammar is check_structure's, copied (importing it would put check_structure in the closure of the jobs that import this module) and pinned equal by tests/unit/scripts/test_review_docs.py. And, with --json, every roster row, for the agent to judge. No model, no network; git is the only tool it shells to, and no git is a stated skip, while a git that fails inside a repository (a corrupt index, a directory git refuses as unsafe) exits 2 (ExitCode.USAGE) naming git's own message, never the skip.
+summary: The deterministic documentation review, the doc reviewer's first tool. Reports documentation facts a rule can decide but check_structure does not gate. Freshness (gated elsewhere): a governed document's `updated:` is never earlier than the author date (`%as`) of its last commit, and a document modified in the working tree carries today's date or later; this is the judge, and scripts/jobs/restamp_docs.py is the writer that clears a finding, reading the stamp through the same `updated_span` grammar. Report tier (always exit 0) under `make advise`; `--strict` exits 1 on stale stamps, which is how tests/integration/test_doc_freshness.py turns the same rule into a gate. Today is `--today`, else SOURCE_DATE_EPOCH read in UTC, else the date of the gate run this process is part of (the variable config/project.json `evidence.run_date.env` names, set by scripts/gate_evidence.py and checked by scripts/run_date.py against the clock and `evidence.run_date.max_age_days`), else the local clock, through `resolve_today`, the one clock the writer also reads; a malformed or refused source exits 2, a config/project.json the run date cannot use for a reason other than a conflict an update left exits 14 (ExitCode.CONFIG) with the loader's line, and neither is replaced by the clock. Document walks derive skipped directory names from scripts/corpus_level.py `WALK_SKIP_DIRS`, also leaving out `wiki` and hidden directories. A document under the declared `tests.cache_dir` the gate's walk leaves out has no record (scripts/corpus_level.py `is_left_out`), and a manifest that cannot be read raises config_loader.ConfigError from `collect` for the caller's main to report. Changed paths come from `modified_paths`, which reads `git --no-optional-locks status` and strips the root's prefix: read-only against the repository it judges (`git diff HEAD` and plain `git status` rewrite .git/index, measured), and a root below the repository top is judged on its own documents. Freshness listings, status and log go through scripts/git_tree.py `read_only_git`; `git_argv` is the compatibility wrapper over its `read_only_argv`, which switches off each command a repository's own config can make a read run (fsmonitor, every configured clean/smudge/process filter driver, the `log.showSignature` verifier), so judging another project's tree runs none of them; freshness collection checks head_commit, compares the git top-level with repository_directory, then lists files; it lists filter drivers once per invocation and retains those overrides on every read including `git log`; when git will not list the filter drivers the call is not made. Also the advisories that stay advisory: a backticked repository path that resolves to nothing (most are bare basenames used as nouns, hence never a gate), and a thought in a shipped document (any Markdown file or `.md.jinja` twin outside config/project.json `doc_drift.history_paths`: a paragraph, list item, heading, quote, table cell or sentence, fences left out, the period after a step's number quoted or parenthesised in prose, the "2." of `("2. Now run X")`, ends no sentence, and a heading's or a table cell's own number, as in `## 3. Removed checks`, is not its first word) that opens with a `change_comments.phrases` phrase as a whole word, read through scripts/config_loader.py; a past participle or "now" at an opener is as often a present claim as a report, so it is an `OPENER` line `--strict` never fails on, and with no config/project.json in the judged tree it is a stated "unchecked" (JSON null), never a clean count. Every git call takes its allowlist from this checkout's own config/project.json (scripts/child_env.py), so a checkout without a usable one exits 14 (ExitCode.CONFIG) naming that file before any git runs. A manifest or an opener list the loader refuses exits 14 (ExitCode.CONFIG), and one an update left holding a merge-conflict hunk exits 2, with `--today` or without it, by scripts/config_loader.py `is_conflict`. Fences, HTML blocks and comments are left out by scripts/markdown_reader.py, the grammar check_structure reads through too; check_structure itself is not imported, since that would add its reads to the conflict guard of each job that imports this module. And, with --json, every roster row, for the agent to judge. No model, no network; git is the only tool it shells to, and no git is a stated skip, while a git that fails inside a repository (a corrupt index, a directory git refuses as unsafe) exits 2 (ExitCode.USAGE) naming git's own message, never the skip.
 """
 
 # 3.6-safe on purpose: `make advise` runs this under $(PY), but the rule it
@@ -16,7 +16,6 @@ import os
 import re
 import shutil
 import sys
-from typing import Tuple
 
 _SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SCRIPTS not in sys.path:
@@ -27,10 +26,10 @@ import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 import git_tree  # noqa: E402
-import markdown_html_data  # noqa: E402
 import run_date  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
+from markdown_reader import INLINE_CODE, unfenced_lines  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 # Every file this judge reads is found at run time (the Markdown walk); the
@@ -39,7 +38,6 @@ PROJECT_PATHS_NOT_READ = (("README.md", "a worklist basename, not a fixed read")
 # `[ \t]*`, not `\s*`: `\s` spans the newline, so an empty `updated:` read the
 # NEXT line's first token as its date.
 _UPDATED = re.compile(r"^updated:[ \t]*(\S+)", re.MULTILINE)
-ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _EPOCH = re.compile(r"^[0-9]+$")
 
 
@@ -80,14 +78,11 @@ def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today
     comes from the process and `run_date.today` reads its declared variable
     through the config loader."""
     if argv_today is not None:
-        if not ISO_DATE.fullmatch(argv_today):
-            raise DateSourceError("--today %r is not an ISO date" % argv_today)
-        try:
-            return datetime.datetime.strptime(argv_today, "%Y-%m-%d").date()
-        except ValueError as exc:
+        if not config_loader.is_iso_date(argv_today):
             raise DateSourceError(
-                "--today %r is not a calendar date" % argv_today
-            ) from exc
+                "--today %r is not a calendar date written YYYY-MM-DD" % argv_today
+            )
+        return datetime.datetime.strptime(argv_today, "%Y-%m-%d").date()
     raw = (
         os.environ.get("SOURCE_DATE_EPOCH")
         if environ is None
@@ -395,7 +390,7 @@ def stale_findings(records, today):
                 }
             )
             continue
-        if not ISO_DATE.fullmatch(updated):
+        if not config_loader.is_iso_date(updated):
             findings.append(
                 {
                     "path": relpath,
@@ -488,12 +483,6 @@ def unresolved_mentions(root):
     return out
 
 
-# check_structure's fence grammar, copied rather than imported: restamp_docs
-# and declare_no_app import this module, and conflict_guard refuses a job over
-# every read of each module it imports, so importing check_structure would stop
-# them over a conflicted Makefile. tests/unit/scripts/test_review_docs.py pins
-# the syntax trees and outputs equal on tree documents and regression texts.
-INLINE_CODE = re.compile(r"(`+)(.+?)\1")
 _TWIN = ".jinja"
 _OPENER_KEYS = (("change_comments", "phrases"), ("doc_drift", "history_paths"))
 # What opens a block of prose: a list item (a task box included), an ordered
@@ -519,272 +508,6 @@ _OPENING_MARKUP = "*_[(\"' "
 # A code span stands in as a word, so "`x` changed" opens with `x`, not with
 # "changed".
 _SPAN_WORD = "CODE"
-
-
-# CommonMark 6.6 permits > inside quoted values; a whole tag ends type 7's start.
-# Type-1 open names are excluded even when self-closing; closing names qualify.
-HTML_BLOCK_TYPE_7 = re.compile(
-    r"^ {0,3}(?:"
-    r"<(?!(?:script|pre|style|textarea)(?:[ \t\f\r/>]))[a-z][a-z0-9-]*"
-    r"(?:[ \t\f\r]+[a-z_:][a-z0-9_.:-]*"
-    r"(?:[ \t\f\r]*=[ \t\f\r]*(?:[^ \t\f\r\"'=<>`]+|\"[^\"]*\"|'[^']*'))?)*"
-    r"[ \t\f\r]*/?>|</[a-z][a-z0-9-]*[ \t\f\r]*>)[ \t]*$",
-    re.IGNORECASE | re.ASCII,
-)
-HTML_BLOCK_TYPE_6_TAGS = markdown_html_data.HTML_BLOCK_TYPE_6_TAGS
-
-
-def unfenced_lines(text):
-    """The document's lines with fenced code and HTML blocks of types 1 to 7
-    blanked, preserving line numbers and prose prefixes. CommonMark containers
-    set fence content columns and end their blocks; only paragraph text may
-    continue lazily. Complete inline comments are blanked within one paragraph."""
-
-    def scan(text):
-        """Return (lines, 1-based EOF opener or 0), blanking fences, HTML 1-7 and inline comments within one cmark-gfm paragraph. Does not model inline code spans hiding a comment opener."""
-
-        def leading(line):
-            """The number of leading spaces in a tab-expanded line."""
-            return len(line) - len(line.lstrip(" "))
-
-        def quote_prefix(line):
-            """The width of a blockquote prefix, or zero."""
-            indent = leading(line)
-            if indent <= 3 and line[indent : indent + 1] == ">":
-                end = indent + 1
-                return end + (line[end : end + 1] == " ")
-            return 0
-
-        def list_prefix(line):
-            """(content column, first number) for an item, or (0, None)."""
-            indent = leading(line)
-            if indent > 3 or not line[indent:]:
-                return 0, None
-            end, first = indent + 1, None
-            if line[indent] not in "-+*":
-                end = indent
-                while end < len(line) and "0" <= line[end] <= "9":
-                    end += 1
-                # CommonMark limits ordered markers to nine digits; treating a
-                # longer number as a marker would give prose a false content column.
-                if not 1 <= end - indent <= 9 or line[end : end + 1] not in (".", ")"):
-                    return 0, None
-                first = int(line[indent:end])
-                end += 1
-            if line[end:] and line[end] != " ":
-                return 0, None
-            padding = leading(line[end:])
-            if not line[end:].strip(" ") or padding > 4:
-                padding = 1
-            return end + padding, first
-
-        def thematic(line):
-            """Whether a line is a thematic break."""
-            body = line.replace(" ", "")
-            return len(body) >= 3 and body[0] in "-*_" and body == body[0] * len(body)
-
-        def heading(line):
-            """Whether a line starts an ATX heading."""
-            end = 0
-            while end < len(line) and line[end] == "#":
-                end += 1
-            return 1 <= end <= 6 and (end == len(line) or line[end] == " ")
-
-        def fence_run(line):
-            """A fence run and its suffix, or an empty run."""
-            indent = leading(line)
-            body = line[indent:]
-            if indent > 3 or not body or body[0] not in "`~":
-                return "", ""
-            end = 0
-            while end < len(body) and body[end] == body[0]:
-                end += 1
-            return (body[:end], body[end:]) if end >= 3 else ("", "")
-
-        def html_end(line, *, interrupt=False):
-            """HTML terminators, ("",) for blank-ended types 6/7, or ()."""
-            if leading(line) > 3:
-                return ()
-            body = line.lstrip(" ")
-            tags = ("script", "pre", "style", "textarea")
-            lower = body.lower()
-            for tag in tags:
-                start = "<" + tag
-                if lower.startswith(start) and (
-                    len(body) == len(start) or body[len(start)] in " >"
-                ):
-                    return tuple("</" + name + ">" for name in tags)
-            if body.startswith("<!--"):
-                return ("-->",)
-            if body.startswith("<?"):
-                return ("?>",)
-            if body.startswith("<![CDATA["):
-                return ("]]>",)
-            if body.startswith("<!") and (
-                "A" <= body[2:3] <= "Z" or "a" <= body[2:3] <= "z"
-            ):
-                return (">",)
-            tag_match = re.match(r"</?([A-Za-z][A-Za-z0-9-]*)(?=[ \t\f\r>]|/>|$)", body)
-            if tag_match and tag_match.group(1).lower() in HTML_BLOCK_TYPE_6_TAGS:
-                return ("",)
-            if not interrupt and HTML_BLOCK_TYPE_7.fullmatch(line):
-                return ("",)
-            return ()
-
-        def interrupts(line):
-            """Whether a line can interrupt a paragraph in a missing container."""
-            # Indented text continues a paragraph, even when its text resembles a
-            # block start; otherwise a lazy line would wrongly end its container.
-            if leading(line) > 3:
-                return False
-            body = line.lstrip(" ")
-            run, suffix = fence_run(line)
-            column, _first = list_prefix(line)
-            # CommonMark's empty-item and start-at-one limits apply only when the
-            # paragraph is the last open container. A missing item or quote ends
-            # before a new list starts, whatever its first number or content.
-            return bool(
-                (run and (run[0] != "`" or "`" not in suffix))
-                or heading(body)
-                or thematic(body)
-                or quote_prefix(line)
-                or html_end(line, interrupt=True)
-                or column
-            )
-
-        # Columns are relative to the parent: dropping a quote or item must also
-        # drop its descendants, even when their absolute indentation still fits.
-        containers = []
-        boundaries = [0]
-        out, fence, opened, paragraph = [], "", 0, False
-        html: Tuple[str, ...] = ()
-        for number, raw in enumerate(text.split("\n"), 1):
-            line = raw.expandtabs(4).rstrip("\r")
-            matched = 0
-            for index, (kind, column, empty) in enumerate(containers):
-                if empty and not line.strip(" "):
-                    break
-                width = quote_prefix(line) if kind == "quote" else column
-                if kind == "item" and not line.strip(" "):
-                    width = min(leading(line), column)
-                # An item's full content column is required: accepting partial
-                # indentation would attach an outside block to the wrong item.
-                elif not width or (kind == "item" and leading(line) < column):
-                    break
-                containers[index] = (kind, column, False)
-                line = line[width:]
-                matched += 1
-            if matched < len(containers):
-                # Only paragraph text can omit a container's prefix. In particular,
-                # fence content and HTML never borrow paragraph laziness.
-                if paragraph and line.strip(" ") and not interrupts(line):
-                    out.append(raw)
-                    continue
-                boundaries.append(len(out))
-                containers = containers[:matched]
-                fence, opened, html, paragraph = "", 0, (), False
-
-            if fence:
-                boundaries.append(len(out))
-                run, suffix = fence_run(line)
-                if (
-                    run
-                    and run[0] == fence[0]
-                    and len(run) >= len(fence)
-                    and not suffix.strip(" ")
-                ):
-                    fence, opened = "", 0
-                out.append("")
-                continue
-            # A blank belongs to the following block, unlike a marker end line.
-            if html == ("",) and not line.strip(" "):
-                html = ()
-            if html:
-                boundaries.append(len(out))
-                # Type-1 end tags are case-insensitive HTML, unlike the literal
-                # terminators of types 2 to 5; each still hides its entire end line.
-                if html != ("",) and any(
-                    end in line.lower() if end.startswith("</") else end in line
-                    for end in html
-                ):
-                    html = ()
-                out.append("")
-                continue
-
-            while True:
-                width = quote_prefix(line)
-                if width:
-                    containers.append(("quote", width, False))
-                else:
-                    width, first = list_prefix(line)
-                    # Thematic breaks win over item markers; otherwise spaced
-                    # dashes would create containers and change later indentation.
-                    if thematic(line.lstrip(" ")) or (
-                        paragraph
-                        and (first not in (None, 1) or not line[width:].strip(" "))
-                    ):
-                        width = 0
-                    if not width:
-                        break
-                    containers.append(("item", width, not line[width:].strip(" ")))
-                boundaries.append(len(out))
-                line = line[width:]
-                paragraph = False
-
-            html = html_end(line, interrupt=paragraph)
-            if html:
-                boundaries.append(len(out))
-                # HTML blocks can end on their start line, so a complete comment
-                # must hide that line's trailing text without consuming later prose.
-                if html != ("",) and any(
-                    end in line.lower() if end.startswith("</") else end in line
-                    for end in html
-                ):
-                    html = ()
-                out.append("")
-                paragraph = False
-                continue
-            run, suffix = fence_run(line)
-            if run and (run[0] != "`" or "`" not in suffix):
-                boundaries.append(len(out))
-                fence, opened, paragraph = run, number, False
-                out.append("")
-                continue
-            body = line.lstrip(" ")
-            continues = bool(body) and not (
-                (leading(line) <= 3 and (heading(body) or thematic(body)))
-                or (not paragraph and leading(line) >= 4)
-                # Setext underlines end a paragraph, including the one- and
-                # two-dash forms that cannot be thematic breaks or list items.
-                or (
-                    paragraph
-                    and leading(line) <= 3
-                    and re.fullmatch(r"(?:=+|-+) *", body)
-                )
-            )
-            if not paragraph or not continues:
-                boundaries.append(len(out))
-            paragraph = continues
-            out.append(raw)
-        # Block precedence keeps comment markers in code from consuming prose.
-        # An inline comment must close within its paragraph: block and container
-        # boundaries end that scope, while lazy continuation lines stay inside it.
-        boundaries.append(len(out))
-        prose = []
-        for index, start in enumerate(boundaries[:-1]):
-            end = boundaries[index + 1]
-            if start == end:
-                continue
-            paragraph_text = re.sub(
-                r"<!--.*?-->",
-                lambda match: "\n" * match.group().count("\n"),
-                "\n".join(out[start:end]),
-                flags=re.DOTALL,
-            )
-            prose.extend(paragraph_text.split("\n"))
-        return prose, opened
-
-    return scan(text)[0]
 
 
 def thought_openers(text):

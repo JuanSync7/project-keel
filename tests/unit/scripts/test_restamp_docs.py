@@ -7,7 +7,6 @@ summary: The pure half of scripts/jobs/restamp_docs.py, pinned: only the ten dat
 
 import datetime
 import difflib
-import json
 import os
 import shutil
 import subprocess
@@ -34,90 +33,6 @@ import hermetic_git  # noqa: E402
 pytestmark = pytest.mark.unit
 
 TODAY = datetime.date(2026, 9, 2)
-
-
-@pytest.mark.parametrize("mode", ["write", "check", "pending"])
-@pytest.mark.parametrize("change", ["manifest", "lock"])
-def test_one_recorded_copy_snapshot_serves_the_entire_run(
-    tmp_path, monkeypatch, mode, change
-):
-    """A lock or manifest changed after its first read cannot change which
-    template twin the same run protects."""
-    folder = tmp_path / "docs" / "book"
-    folder.mkdir(parents=True)
-    plain = folder / "a.md"
-    twin = folder / "a.md.jinja"
-    plain.write_text(_doc("2026-01-01"), encoding="utf-8")
-    twin.write_text(_doc("2026-01-01"), encoding="utf-8")
-    config = tmp_path / "config"
-    config.mkdir()
-    manifest = config / "project.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "playbook_copies": {
-                    "copies_dir": "docs",
-                    "lock": "config/lock.json",
-                    "pins": {},
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
-    lock = config / "lock.json"
-    held = "docs/book/a.md.jinja"
-    lock.write_text(
-        json.dumps(
-            {
-                "schema": "keel-playbook-copies/1",
-                "playbooks": {"book": {"digest": "a" * 64, "files": {held: "b" * 64}}},
-            }
-        ),
-        encoding="utf-8",
-    )
-    before = twin.read_bytes()
-    reads = []
-    real_read = restamp_docs.recorded_copies
-
-    def read(root):
-        result = real_read(root)
-        reads.append(result)
-        if change == "manifest":
-            manifest.write_text(
-                json.dumps(
-                    {
-                        "playbook_copies": {
-                            "copies_dir": "docs",
-                            "lock": "config/empty.json",
-                            "pins": {},
-                        }
-                    }
-                ),
-                encoding="utf-8",
-            )
-        else:
-            lock.write_text(
-                json.dumps({"schema": "keel-playbook-copies/1", "playbooks": {}}),
-                encoding="utf-8",
-            )
-        return result
-
-    monkeypatch.setattr(restamp_docs, "recorded_copies", read)
-    monkeypatch.setattr(restamp_docs, "_inside_work_tree", lambda root: False)
-    if mode == "pending":
-        assert restamp_docs.pending(str(tmp_path), TODAY) == [
-            ("docs/book/a.md", "2026-01-01", TODAY.isoformat())
-        ]
-    else:
-        flags = ["--check"] if mode == "check" else []
-        status = restamp_docs.main(
-            ["--root", str(tmp_path), "--today", TODAY.isoformat(), *flags]
-        )
-        assert status == (ExitCode.FAILED if flags else ExitCode.OK)
-    assert twin.read_bytes() == before
-    assert reads == [{held}]
-    expected = TODAY.isoformat() if mode == "write" else "2026-01-01"
-    assert plain.read_text(encoding="utf-8") == _doc(expected)
 
 
 def _doc(stamp: str, newline: str = "\n", tail: str = "") -> str:
@@ -182,6 +97,18 @@ def test_a_non_date_stamp_is_a_loud_error_not_a_rewrite(tmp_path, capsys):
     assert bad.read_bytes() == bad_before
     assert "updated: 2026-09-02" in good.read_text(encoding="utf-8")
     assert "bad.md" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    ["2026-02-31", "2026-1-1", "\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12"],
+    ids=["impossible", "short", "fullwidth"],
+)
+def test_a_stamp_no_calendar_holds_is_refused_by_the_writer(stamp):
+    with pytest.raises(restamp_docs.RestampError):
+        restamp_docs.restamp_text(_doc(stamp), TODAY)
+    with pytest.raises(restamp_docs.RestampError, match="calendar date"):
+        restamp_docs.target_date(TODAY, stamp)
 
 
 def test_docs_without_frontmatter_or_without_updated_are_left_alone():

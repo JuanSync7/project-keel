@@ -1,0 +1,2 @@
+- A Python file nested too deeply for the parser is one error that names the file. It stopped each check
+  that reads Python, which hid their findings on every other file.

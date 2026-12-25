@@ -19,7 +19,8 @@
   [settings reference](settings.md); `—` means the feature reads none.
 - **Ships.** `always` means every generated project receives the feature.
   `when <question>[=<value>]` names the copier answer that keeps it, and
-  `when <question>!=<value>` the one answer that drops it.
+  `when <question>!=<value>` the one answer that drops it; ` and ` joins two
+  that must both hold.
   `keel maintainers only` means only the template checkout has it. A feature
   that does not ship always is cited by a code span, never a link, so the
   link cannot dangle in a project without it.

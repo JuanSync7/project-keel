@@ -127,7 +127,8 @@ class TableConfigError(TableError):
 
 def _parse(path, relpath):
     try:
-        with open(path, encoding="utf-8") as fh:
+        # utf-8-sig: Python runs a file with a byte-order mark, ast.parse refuses it.
+        with open(path, encoding="utf-8-sig") as fh:
             return ast.parse(fh.read(), filename=relpath)
     except (OSError, ValueError, SyntaxError) as exc:
         raise TableError(

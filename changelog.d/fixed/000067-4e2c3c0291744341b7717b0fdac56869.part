@@ -1,0 +1,4 @@
+- **The corpus keeps a link that wraps over a line end.** `build_corpus.py`
+  read links a line at a time, so a link whose text, address or title wrapped
+  was checked by check_Q and left no edge. It now reads paragraphs, as check_Q
+  does; the next `make site-data` adds the missing edges.
