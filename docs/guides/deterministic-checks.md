@@ -193,6 +193,11 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   module's. Comments and string contents are not name occurrences.
   Check E reads the same accepted assignment. `scripts/standard_checks.py` runs
   the same rule on any repository.
+  Under every other code root (`CODE_ROOTS` in `scripts/check_structure.py`)
+  an `__init__.py` that holds a statement beyond a docstring is judged by the
+  same rule as a WARN. There an empty one, a docstring alone and a directory
+  with no `__init__.py` pass, because script folders and test trees export
+  nothing.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
   subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`

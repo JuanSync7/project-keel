@@ -33,7 +33,7 @@ Transport exposure follows [the agent-surface guide](../guides/agent-surface.md)
 
 | File in `agents/<name>/` | Responsibility | Enforcement and limit |
 |---|---|---|
-| `__init__.py` | Re-export the public entrypoint through `__all__`. | CONVENTIONS §13 requires this layout; review holds its presence and re-exports here, because `scripts/check_structure.py` `check_C` scans only `src/`. `check_D` rejects cross-package imports of private modules in its code roots. |
+| `__init__.py` | Re-export the public entrypoint through `__all__`. | CONVENTIONS §13 requires this layout; review holds its presence, because `scripts/check_structure.py` `check_C` requires one only under `src/`. Here `check_C` warns when a present file breaks the `__all__` rule. `check_D` rejects cross-package imports of private modules in its code roots. |
 | `_brain.py` | Hold policy and coordinate domain work through `src/`. | `agents/AGENTS.md` states this boundary; no gate proves the separation of reasoning from domain logic. `check_O` holds Python module headers in its code roots. |
 | `prompt.md` | Hold the agent's system prompt. | CONVENTIONS §13 requires the file; no gate requires its presence or proves that the brain loads it. It carries no frontmatter, so `is_governed` in `scripts/corpus_level.py` leaves it out of `check_A`. |
 | `tools.md` | Declare links to the shared cards the agent uses. | `check_G` requires each manifest tool to exist and name the agent in `Used by`. In reverse, each card's named agent must have a manifest listing that card, so a missing manifest fails this direction. An agent named by no card can omit the manifest without failing this check; presence remains a CONVENTIONS §13 review obligation. |

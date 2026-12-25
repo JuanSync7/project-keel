@@ -1158,6 +1158,7 @@ version rather than a bare commit:
   stderr. Then run `git rm -r playbooks`, or keep the directory by adding
   `playbooks` to `structure.extra_toplevel`; no gate skips a copy now, so the
   exit-code and import-layer gates judge it like your own code.
+- `check_C` reads every `__init__.py` under the code roots outside `src/` too (`tests`, `api`, `models`, `mcp`, `agents`, `demo`, `scripts`, `runtimes`, `evals`) and warns when one breaks the `__all__` rule. The exit status is unchanged. There an `__init__.py` that is empty or holds only a docstring is not judged, and none is required; under `src/` both stay errors. Fix a warning by writing `__all__` once as one literal list of the names the module binds.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

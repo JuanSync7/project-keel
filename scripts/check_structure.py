@@ -25,7 +25,9 @@ Checks:
      (the same function scripts/standard_checks.py runs on any repository).
      Assign __all__ once at module level (plain or annotated, with a value).
      Any other occurrence at any depth is an ERR; check_E refuses that
-     export declaration
+     export declaration. An __init__.py under any other CODE_ROOTS directory
+     is judged by the same rule as a WARN; one that holds no statement but a
+     docstring is not judged there, and no __init__.py is required
   D. The __init__ boundary: no absolute import of another package's _private module,
      no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a
      private submodule from outside pkg. A .py file any check cannot parse is
@@ -1362,38 +1364,50 @@ def _is_name(node, name):
     return isinstance(node, ast.Name) and node.id == name
 
 
-def check_C():
-    srcroot = os.path.join(ROOT, "src")
-    if not os.path.isdir(srcroot):
+def _package_init_findings(init, report):
+    """Pass each package-boundary finding of the __init__.py at *init* to
+    *report* (err or warn). A file that does not parse is _parse_python's error."""
+    parsed = _parse_python(init)
+    if parsed is None:
+        return  # _parse_python has said why: an unreadable or unparseable file
+    text, tree = parsed
+    if report is not err and not tree.body[1 if ast.get_docstring(tree) else 0 :]:
+        return  # outside src/ an empty __init__.py is a marker with no API
+    _, refused_line = _all_assignment(tree)
+    if refused_line is not None:
+        report(
+            "%s:%d: check_C cannot judge exports: __all__ must occur exactly "
+            "once, as one plain top-level assignment -- write the whole list "
+            "as one assignment" % (rel(init), refused_line)
+        )
         return
-    for dirpath, _, filenames in walk(srcroot):
-        if not any(f.endswith(".py") for f in filenames):
+    try:
+        found = standard_checks.judge_init(text, os.path.dirname(init))
+    except SyntaxError as e:
+        _python_parse_failure(init, e)
+        return
+    for line, message in found:
+        report("%s:%d: %s" % (rel(init), line, message))
+
+
+def check_C():
+    """ERROR for a src/ directory of Python that is no package, or whose
+    __init__.py breaks the __all__ rule. The other code roots hold plain script
+    folders and test trees, so there a missing or empty __init__.py is lawful
+    and a broken rule is a WARN."""
+    for croot in CODE_ROOTS:
+        base = os.path.join(ROOT, croot)
+        if not os.path.isdir(base):
             continue
-        if "__init__.py" not in filenames:
-            err(
-                "%s/: has .py files but no __init__.py (package boundary)"
-                % rel(dirpath)
-            )
-            continue
-        init = os.path.join(dirpath, "__init__.py")
-        parsed = _parse_python(init)
-        if parsed is None:
-            continue  # _parse_python has said why: an unreadable or unparseable file
-        _, refused_line = _all_assignment(parsed[1])
-        if refused_line is not None:
-            err(
-                "%s:%d: check_C cannot judge exports: __all__ must occur exactly "
-                "once, as one plain top-level assignment -- write the whole list "
-                "as one assignment" % (rel(init), refused_line)
-            )
-            continue
-        try:
-            found = standard_checks.judge_init(parsed[0], dirpath)
-        except SyntaxError as e:
-            _python_parse_failure(init, e)
-            continue
-        for line, message in found:
-            err("%s:%d: %s" % (rel(init), line, message))
+        report = err if croot == "src" else warn
+        for dirpath, _, filenames in walk(base):
+            if "__init__.py" in filenames:
+                _package_init_findings(os.path.join(dirpath, "__init__.py"), report)
+            elif croot == "src" and any(f.endswith(".py") for f in filenames):
+                err(
+                    "%s/: has .py files but no __init__.py (package boundary)"
+                    % rel(dirpath)
+                )
 
 
 def _private_segment(dotted):
