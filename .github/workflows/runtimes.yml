@@ -21,6 +21,8 @@ concurrency:
 jobs:
   langgraph:
     runs-on: ubuntu-24.04
+    # Ends a hung step; a good run takes a few minutes.
+    timeout-minutes: 30
     env:
       # A missing engine fails the run here instead of skipping its cases
       # (tests/optional_deps.py).

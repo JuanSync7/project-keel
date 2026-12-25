@@ -36,9 +36,8 @@ from runtimes import (  # noqa: E402
 )
 from scripts.child_env import build_child_env  # noqa: E402
 
-import process_state  # noqa: E402
-
 import optional_deps  # noqa: E402
+import process_state  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
