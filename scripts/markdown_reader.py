@@ -1,6 +1,6 @@
 """
 title: markdown_reader — how the gates read a Markdown document
-summary: The one Markdown grammar the gate scripts share, by CommonMark containers and GitHub's anchors. It gives a document's lines with fences, HTML blocks of types 1 to 7 and closed inline comments blanked, its paragraphs, code spans, headings, anchors, numbered sections and link targets. Text goes in and values come out; it opens no file and reports no finding. scripts/check_structure.py judges what it returns and re-exports its names. Not for tables, tool-spec sections or `§N` citations, which are check_structure's own.
+summary: The one Markdown grammar the gate scripts share, by CommonMark containers and GitHub's anchors. It gives a document's lines with fences, HTML blocks of types 1 to 7 and closed inline comments blanked, its paragraphs, code spans, headings, anchors, numbered sections and link targets. Text goes in and values come out; it opens no file and reports no finding. scripts/check_structure.py judges what it returns and hands on its names, and scripts/jobs/review_docs.py reads prose through it: importing this module puts no check_structure read in a copier job's conflict guard. Not for tables, tool-spec sections or `§N` citations, which are check_structure's own.
 """
 
 # 3.6-safe and stdlib-only: the pre-commit hook runs check_structure, which
@@ -40,7 +40,7 @@ def _once(derive, *key):
     return _RUN_MEMO[slot]
 
 
-_INLINE_CODE = re.compile(r"(`+)(.+?)\1")
+INLINE_CODE = re.compile(r"(`+)(.+?)\1")
 _MD_LINK = re.compile(
     r"!?\[[^\]]*\]\(\s*(?:<([^>]*)>|((?:[^()\s]|\([^()\s]*\))*))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?\s*\)"
 )
@@ -323,21 +323,21 @@ def _fence_scan(text):
     return prose, opened
 
 
-def _unfenced_lines(text):
+def unfenced_lines(text):
     """The document's lines with container-aware fences, HTML blocks of types
     1 to 7 and closed inline comments blanked, numbering kept (_fence_scan)."""
     return list(_once(_fence_scan, text)[0])
 
 
 def _prose_lines(text):
-    """_unfenced_lines with inline code spans blanked too — what a renderer
+    """unfenced_lines with inline code spans blanked too — what a renderer
     would treat as prose, so a link written inside backticks is not a link."""
     return list(_once(_read_prose, text))
 
 
 def _read_prose(text):
     """_prose_lines' answer, from the text."""
-    lines = _unfenced_lines(text)
+    lines = unfenced_lines(text)
     out = []
     at = 0
     # A span may wrap onto the next line, so spans are read on the paragraph
@@ -629,7 +629,7 @@ def _heading_slug(heading):
         spans.append(m.group(2))
         return "\x00%d\x00" % (len(spans) - 1)
 
-    t = _INLINE_CODE.sub(keep, t)
+    t = INLINE_CODE.sub(keep, t)
     t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
     t = t.replace("*", "")
     t = re.sub(r"(?<!\w)_+(\S(?:.*?\S)?)_+(?!\w)", r"\1", t)
@@ -853,7 +853,7 @@ def _anchors(text):
     """Every anchor a renderer would emit for `text`: ATX and setext headings
     (repeats numbered -1, -2) plus explicit `<a id=...>` / `<a name=...>`."""
     counts, anchors = {}, set()
-    lines = _unfenced_lines(text)
+    lines = unfenced_lines(text)
     for _line, _depth, heading in _markdown_headings(lines):
         slug = _heading_slug(heading)
         n = counts.get(slug, 0)
@@ -862,7 +862,7 @@ def _anchors(text):
     # The shared prose scanner must hide HTML blocks. Prefix tag openers for
     # this anchor-only scan so they cannot open blocks, while comment openers
     # and fence/container syntax retain their original meaning.
-    anchor_lines = _unfenced_lines(re.sub(r"<(?!!--)", "\x00<", text))
+    anchor_lines = unfenced_lines(re.sub(r"<(?!!--)", "\x00<", text))
     for line in anchor_lines[_frontmatter_end(anchor_lines) :]:
         anchors.update(_HTML_ANCHOR.findall(line))
     return anchors
@@ -871,7 +871,7 @@ def _anchors(text):
 def _numbered_sections(text, relpath="<document>"):
     """(section numbers, findings) for numbered headings outside fenced code."""
     found, findings = set(), []
-    for lineno, line in enumerate(_unfenced_lines(text), 1):
+    for lineno, line in enumerate(unfenced_lines(text), 1):
         m = _NUMBERED_HEADING.match(line)
         if m:
             if _ASCII_NUMBER.fullmatch(m.group(1)):

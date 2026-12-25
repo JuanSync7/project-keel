@@ -1162,10 +1162,13 @@ version rather than a bare commit:
   Fences, HTML blocks, paragraphs, code spans, headings, anchors, numbered
   sections and link targets left `scripts/check_structure.py`, which imports them
   and hands on every old name, so a project check or script that reads one from
-  `check_structure` needs no change. No finding changes. A script that replaces
-  such a name on `check_structure` to change how the reader itself works must
-  replace it on `markdown_reader`. A project that copies `check_structure.py`
-  alone to run it elsewhere copies the new file too.
+  `check_structure` needs no change. `scripts/jobs/review_docs.py` reads prose
+  through the module too, in place of its own copy. No finding changes. A script
+  that replaces such a name on `check_structure` to change how the reader itself
+  works must replace it on `markdown_reader`. A project that copies
+  `check_structure.py` alone to run it elsewhere copies the new file too. If you
+  edited the Markdown part of `check_structure.py`, the update leaves a conflict
+  there: take keel's side and make your edit in `markdown_reader.py`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

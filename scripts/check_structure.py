@@ -262,7 +262,6 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _BACKTICK_RUN,
     _BLOCK_INDENT,
     _HTML_ANCHOR,
-    _INLINE_CODE,
     _ITEM_START,
     _LINK_DEFINITION,
     _LIST_MARKER,
@@ -292,11 +291,12 @@ from markdown_reader import (  # noqa: E402,F401 - re-exported for its older imp
     _read_prose,
     _reference_definition_lines,
     _resolve_link,
-    _unfenced_lines,
     blank_code_spans,
     code_spans,
     markdown_paragraphs,
 )
+from markdown_reader import INLINE_CODE as _INLINE_CODE  # noqa: E402,F401
+from markdown_reader import unfenced_lines as _unfenced_lines  # noqa: E402
 
 # Run as a script this module is `__main__`; a project check's `import
 # check_structure` must get THIS module (its live ROOT and helpers), not load a

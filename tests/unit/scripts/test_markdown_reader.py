@@ -45,7 +45,10 @@ def test_check_structure_hands_on_every_name_as_the_same_object():
     assert "_fence_scan" in names, "the reader's own names were not found"
     assert not names & _defined("check_structure.py")
     for name in sorted(names):
-        assert getattr(cs, name) is getattr(markdown_reader, name), name
+        # A name review_docs reads too is public here and kept its old,
+        # underscored spelling on check_structure.
+        old = "_" + name if name in ("INLINE_CODE", "unfenced_lines") else name
+        assert getattr(cs, old) is getattr(markdown_reader, name), name
 
 
 def test_the_reader_reaches_no_check_structure():
