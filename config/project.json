@@ -1274,7 +1274,7 @@
       "tests/integration/test_practice_refactor.py": {"reason": "matches path field lines in free-form refactor prompts without a structured prompt parser", "sites": 2},
       "tests/integration/test_shell_style_sample.py": {"reason": "matches the fenced shell example in guide source without rendering Markdown", "sites": 3},
       "tests/integration/test_copier_shipping.py": {"reason": "matches collection counts in unstructured nested pytest output", "sites": 2},
-      "tests/integration/test_gate_scope.py": {"reason": "matches dependency, recipe, configuration and documentation spellings for static gate assertions without executing them", "sites": 36},
+      "tests/integration/test_gate_scope.py": {"reason": "matches dependency, recipe, configuration and documentation spellings for static gate assertions without executing them", "sites": 32},
       "tests/integration/test_canary_wiring.py": {"reason": "matches canary commands, answer fields, guide sections and diagnostic placeholders in source text without executing them", "sites": 19},
       "tests/integration/test_changelog_fragments.py": {"reason": "matches work-id prefixes in changelog prose to assert their absence without rendering Markdown", "sites": 1},
       "scripts/commit_subject.py": {"reason": "matches configured commit-subject tokens and delimiters, a project-specific text grammar", "sites": 3},

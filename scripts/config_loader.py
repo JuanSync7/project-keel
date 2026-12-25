@@ -22,6 +22,7 @@ import ntpath
 import os
 import posixpath
 import re
+import string
 import sys
 import threading
 import urllib.parse
@@ -455,11 +456,14 @@ def _port(value: Any) -> bool:
     return bool(1 <= value <= 65535)
 
 
+_HOST_CHARACTERS = frozenset(string.ascii_letters + string.digits + "._-")
+
+
 def _bind_host(value: Any) -> bool:
     # A colon belongs to an IPv6 address only, so a port, a URL scheme or a
     # `unix:` target written into the host is refused here by its key.
     if ":" not in value:
-        return re.match(r"[A-Za-z0-9._-]+\Z", value) is not None
+        return value != "" and set(value) <= _HOST_CHARACTERS
     try:
         ipaddress.IPv6Address(value)
     except ValueError:  # noqa: DROP001 -- the refusal is this check's answer

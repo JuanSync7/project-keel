@@ -11,7 +11,6 @@ import collections
 import contextlib
 import io
 import os
-import re
 import subprocess
 import sys
 
@@ -52,12 +51,19 @@ ROOT = os.path.dirname(_SCRIPTS)
 VENV = ".venv"
 OK, WARNING, PROBLEM = "ok", "warning", "problem"
 _ROW = "%-8s %-22s %s\n"
-_MAKE_ERROR = re.compile(r"make(\[\d+\])?: \*\*\* ")
 _FIRST_COMMIT = 'git add -A && git commit -m "chore: generate project"'
 
 # state: OK, WARNING or PROBLEM; detail: one line, naming the fix for a problem;
 # code: the ExitCode the verdict came with.
 Item = collections.namedtuple("Item", ("name", "state", "detail", "code"))
+
+
+def _is_make_error(line):
+    """Whether *line* is make's own `make: *** ` or `make[<level>]: *** `."""
+    who, stars, _rest = line.partition(": *** ")
+    level = who[len("make[") : -1]
+    nested = who == "make[%s]" % level and level.isdecimal()
+    return bool(stars) and (who == "make" or nested)
 
 
 def _last_line(text):
@@ -66,7 +72,7 @@ def _last_line(text):
     lines = [
         line.strip()
         for line in text.splitlines()
-        if line.strip() and not _MAKE_ERROR.match(line)
+        if line.strip() and not _is_make_error(line)
     ]
     return lines[-1] if lines else ""
 

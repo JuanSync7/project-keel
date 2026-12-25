@@ -766,18 +766,24 @@ def test_the_browser_cache_location_reaches_every_verify_goal(monkeypatch):
 _PROJECT_PYTHON = "scripts/project_python.py"
 
 
+def _python3_hook_commands(text):
+    """The words of each `entry: python3 <script> [args]` line of *text*, from
+    `python3` on."""
+    key = "entry:"
+    lines = [line.strip() for line in text.splitlines()]
+    commands = [line[len(key) :].split() for line in lines if line.startswith(key)]
+    return [words for words in commands if words[:1] == ["python3"] and words[1:]]
+
+
 def _precommit_python3_entries():
     """Every `entry: python3 <script>` in .pre-commit-config.yaml, derived from the
     file. Stdlib line-scanning on purpose: pyyaml is only a transitive `template`
     extra, so a yaml import would make this test SKIP in the dependency-free
     configuration it most needs to run in."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text()
-    # `(\S+)` then STOP: several entries carry arguments (`... --check`), so
-    # anchoring the match to end-of-line would silently find only the argument-less
-    # one and hand the callers a vacuous green.
     out = []
-    for words in re.findall(r"^\s*entry:\s*python3\s+(.+?)\s*$", text, re.MULTILINE):
-        first, *rest = words.split()
+    # `rest` holds the arguments several entries carry (`... --check`).
+    for _python3, first, *rest in _python3_hook_commands(text):
         # A script behind the launcher runs in the venv, but it reads its refusal
         # of an old interpreter from itself, so it is held to the old syntax too.
         out += [first] + (rest[:1] if first == _PROJECT_PYTHON else [])
@@ -1147,8 +1153,8 @@ def _precommit_python3_commands():
     One run through _PROJECT_PYTHON reads as the command it launches."""
     text = (_ROOT / ".pre-commit-config.yaml").read_text()
     return [
-        " ".join(m.split()).replace("python3 %s " % _PROJECT_PYTHON, "python3 ", 1)
-        for m in re.findall(r"^\s*entry:\s*(python3\s+\S.*?)\s*$", text, re.MULTILINE)
+        " ".join(words).replace("python3 %s " % _PROJECT_PYTHON, "python3 ", 1)
+        for words in _python3_hook_commands(text)
     ]
 
 
@@ -1267,7 +1273,7 @@ def _hooks_needing_the_venv(text):
     without it: a bare `python3` runs them with whatever the host has."""
     return [
         script
-        for script in re.findall(r"^\s*entry:\s*python3\s+(\S+)", text, re.MULTILINE)
+        for _python3, script, *_rest in _python3_hook_commands(text)
         if script != _PROJECT_PYTHON and not _old_python_safe(_ROOT / script)
     ]
 
@@ -1974,7 +1980,10 @@ def test_the_silent_skip_scan_actually_reaches_the_suite():
 
 def _normal(name):
     """A distribution or module name in the one spelling the two share."""
-    return re.sub(r"[-_.]+", "_", name).lower()
+    name = name.replace("-", "_").replace(".", "_")
+    while "__" in name:
+        name = name.replace("__", "_")
+    return name.lower()
 
 
 def _third_party_imports(root):
