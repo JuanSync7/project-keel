@@ -2009,7 +2009,7 @@ def _third_party_imports(root):
     """`{(file, top-level module)}` for every import, at any depth, of a module
     that is neither stdlib nor the project's own, under the code roots. A
     transport's directory is left out: its packages belong to the extra
-    `transports.extras` names, which tests/unit/scripts/test_check_venv.py holds."""
+    `transports.extras` names, which tests/integration/test_transport_requirements_gate.py holds."""
     key = ("transports", "available")
     available = config_loader.resolve(
         config_loader.read(str(root)),

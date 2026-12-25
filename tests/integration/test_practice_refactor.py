@@ -1057,7 +1057,7 @@ def test_cli_entrypoint_reports_an_unavailable_model_as_a_skip(monkeypatch, caps
     from models import ModelUnavailable
 
     # Approved, so the absent model is what this case reaches; the cap itself
-    # is tests/unit/scripts/test_agent_spend_cap.py.
+    # is tests/integration/test_agent_spend_cap_gate.py.
     monkeypatch.setattr(model_budget, "cap", lambda root: 8)
 
     def no_model(*args, **kwargs):

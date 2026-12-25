@@ -973,7 +973,7 @@ def test_the_cli_and_hook_report_the_review_and_skip_an_absent_model(
     from models import ModelUnavailable
 
     # Approved, so the absent model is what this case reaches; the cap itself
-    # is tests/unit/scripts/test_agent_spend_cap.py.
+    # is tests/integration/test_agent_spend_cap_gate.py.
     monkeypatch.setattr(model_budget, "cap", lambda root: 8)
 
     def no_model(**kwargs):

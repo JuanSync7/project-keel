@@ -56,7 +56,7 @@ dev = [
 # The REST transport's runtime packages (api/rest_fastapi). A deployment that
 # serves the API without the gate's tools installs this extra alone;
 # api/rest_fastapi/requirements.txt lists the same requirements for an install
-# outside the project, and tests/unit/scripts/test_check_venv.py holds the two equal.
+# outside the project, and tests/integration/test_transport_requirements_gate.py holds the two equal.
 transport = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.32",
@@ -66,7 +66,7 @@ transport = [
 # names this extra in config/project.json transports.extras, so make check-venv
 # judges it and tests/optional_deps.py owes it; api/grpc/requirements.txt lists
 # the same requirements for an install outside the project, and
-# tests/unit/scripts/test_check_venv.py holds the two equal.
+# tests/integration/test_transport_requirements_gate.py holds the two equal.
 grpc = [
   "grpcio>=1.68",
   "grpcio-tools>=1.68",
