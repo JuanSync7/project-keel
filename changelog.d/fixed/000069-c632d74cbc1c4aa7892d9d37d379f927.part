@@ -1,0 +1,1 @@
+- The project audit matches findings across moved locations inside checker messages while retaining occurrence counts and nonlocation numbers, and replaces invalid bytes in child text output without changing the child's verdict.

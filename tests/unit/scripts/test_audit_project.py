@@ -45,6 +45,122 @@ def _judged(afters, choices=None, stderr=""):
     return judged
 
 
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (
+            "docs/plan.md:12: CMP-1.S1 is also declared at line 8",
+            "docs/plan.md:14: CMP-1.S1 is also declared at line 10",
+        ),
+        (
+            "docs/plan.md:12: the heading at line 8 scoping this Slice table names 2 campaigns",
+            "docs/plan.md:14: the heading at line 10 scoping this Slice table names 2 campaigns",
+        ),
+        (
+            "a.md:2: CMP-1.S1 sits under CMP-2 (line 1)",
+            "a.md:4: CMP-1.S1 sits under CMP-2 (line 3)",
+        ),
+        (
+            "Makefile:2: two recipes (first at Makefile:1)",
+            "Makefile:4: two recipes (first at Makefile:3)",
+        ),
+        (
+            "a.md:2: CMP-1 is also declared at docs/other.md:8; once only",
+            "a.md:4: CMP-1 is also declared at docs/other.md:10; once only",
+        ),
+        ("line 2: invalid declaration", "line 4: invalid declaration"),
+        (
+            "a.py:2: SyntaxError at line 3: invalid syntax",
+            "a.py:4: SyntaxError at line 5: invalid syntax",
+        ),
+        (
+            "target: [read] at Makefile:2 and [tree] at rules/build.mk:3 -- once only",
+            "target: [read] at Makefile:4 and [tree] at rules/build.mk:5 -- once only",
+        ),
+        ("a.py:2: see scripts/check.py:3", "a.py:4: see scripts/check.py:5"),
+    ],
+)
+def test_finding_key_discounts_only_locations(before: str, after: str) -> None:
+    assert ap._finding_key(("Z", "error", before)) == ap._finding_key(
+        ("Z", "error", after)
+    )
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (
+            "holds 2 merge-conflict marker line(s)",
+            "holds 3 merge-conflict marker line(s)",
+        ),
+        (
+            "the heading at line 8 names 2 campaigns",
+            "the heading at line 10 names 3 campaigns",
+        ),
+        ("limit 16", "limit 32"),
+        ("version 3.11", "version 3.14"),
+        ("version:3", "version:4"),
+        ("section 8", "section 10"),
+        ("CMP-1.S1 is also declared at line 8", "CMP-1.S2 is also declared at line 10"),
+        ("K-0011", "K-0012"),
+        ("a.md:8", "b.md:10"),
+        ("at line 3.11", "at line 3.14"),
+        ("at line 8th", "at line 10th"),
+        ("deadline 8", "deadline 10"),
+    ],
+)
+def test_finding_key_preserves_nonlocation_numbers(before: str, after: str) -> None:
+    assert ap._finding_key(
+        ("Z", "error", "docs/plan.md:12: " + before)
+    ) != ap._finding_key(("Z", "error", "docs/plan.md:14: " + after))
+
+
+@pytest.mark.parametrize("status", [0, 7])
+def test_child_output_replaces_invalid_utf8(tmp_path: Path, status: int) -> None:
+    argv = [
+        sys.executable,
+        "-c",
+        "import os; os.write(1, b'out\\xff'); os.write(2, b'err\\xff'); raise SystemExit("
+        + str(status)
+        + ")",
+    ]
+    proc = ap._run_child(argv, str(tmp_path), {})
+    assert (proc.returncode, proc.stdout, proc.stderr) == (
+        status,
+        "out\ufffd",
+        "err\ufffd",
+    )
+    if status:
+        with pytest.raises(ap.AuditError, match="exit 7.*err\ufffd"):
+            ap._child(argv, str(tmp_path), {}, str(tmp_path), "child")
+    else:
+        assert ap._child(argv, str(tmp_path), {}, str(tmp_path), "child") == "out\ufffd"
+
+
+@pytest.mark.parametrize(
+    "binary,nul_paths", [(False, False), (False, True), (True, False), (True, True)]
+)
+def test_git_output_replaces_invalid_utf8(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, binary: bool, nul_paths: bool
+) -> None:
+    monkeypatch.setattr(
+        ap.review_docs,
+        "git_argv",
+        lambda *args: [
+            sys.executable,
+            "-c",
+            "import os; os.write(1, b'out\\xff'); os.write(2, b'err\\xff')",
+        ],
+    )
+    status, out, err = ap._git(
+        str(tmp_path), *(["-z"] if nul_paths else []), binary=binary
+    )
+    expected = (
+        b"out\xff" if binary else os.fsdecode(b"out\xff") if nul_paths else "out\ufffd"
+    )
+    assert (status, out, err) == (0, expected, "err\ufffd")
+
+
 @pytest.mark.parametrize("reader_kind", ["worktree", "git"])
 @pytest.mark.parametrize(
     "rel", ["copier.yml", "config/project.json.jinja", "config/project.json"]
@@ -1246,6 +1362,36 @@ def test_a_pass_over_zero_files_fails(
 @pytest.mark.parametrize(
     "before,afters,expected",
     [
+        (
+            [
+                "a.md:12: CMP-1.S1 is also declared at line 8",
+                "a.md:3: CMP-1.S1 is also declared at line 1",
+            ],
+            [["a.md:3: CMP-1.S1 is also declared at line 1"]],
+            [
+                ("a.md:3: CMP-1.S1 is also declared at line 1", False, False),
+                ("a.md:12: CMP-1.S1 is also declared at line 8", False, True),
+            ],
+        ),
+        (
+            ["a.md:12: CMP-1.S1 is also declared at line 8"] * 2,
+            [
+                ["a.md:14: CMP-1.S1 is also declared at line 10"],
+                ["a.md:16: CMP-1.S1 is also declared at line 12"],
+            ],
+            [
+                ("a.md:14: CMP-1.S1 is also declared at line 10", False, False),
+                ("a.md:12: CMP-1.S1 is also declared at line 8", False, True),
+            ],
+        ),
+        (
+            ["a.md:12: heading at line 8 names 2 campaigns"],
+            [["a.md:14: heading at line 10 names 3 campaigns"]],
+            [
+                ("a.md:12: heading at line 8 names 2 campaigns", False, True),
+                ("a.md:14: heading at line 10 names 3 campaigns", False, False),
+            ],
+        ),
         (
             ["a.py:3: same", "a.py:12: same"],
             [["a.py:3: same"]],

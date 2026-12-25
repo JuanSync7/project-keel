@@ -1319,7 +1319,7 @@
       "tests/unit/scripts/test_check_w.py": {"reason": "matches encoded makefile suffixes and exemption diagnostics in fixture text without parsing make", "sites": 2},
       "tests/e2e/test_showcase_journey.py": {"reason": "matches search-word tokens in corpus prose using the endpoint's lexical grammar", "sites": 1},
       "tests/integration/test_copier_audit.py": {"reason": "matches diff3 conflict hunk boundaries in update output, a source-text protocol", "sites": 1},
-      "scripts/audit_project.py": {"reason": "matches rendered line endings, diagnostic line numbers and bare TOML key spelling while preserving authored layout", "sites": 3},
+      "scripts/audit_project.py": {"reason": "matches rendered line endings and bare TOML key spelling while preserving authored layout", "sites": 2},
       "tests/integration/test_copier_finish_update.py": {"reason": "matches task lines, ANSI escapes and scratch-path suffixes in unstructured updater logs", "sites": 3},
       "tests/unit/scripts/test_gate_evidence.py": {"reason": "matches goal names with the configured JSON Schema regex itself, testing the declared engine contract", "sites": 1},
       "tests/unit/scripts/test_check_structure_readers.py": {"reason": "matches make rule, recursive command and continuation tokens with an independent source scanner instead of executing make", "sites": 4},

@@ -177,16 +177,22 @@ def _git(cwd, *args, binary=False):
         argv = review_docs.git_argv(cwd, *args)
     except review_docs.GitConfigError as exc:
         return 128, b"" if binary else "", "cannot list filter drivers: %s" % exc
+    # A NUL-separated listing carries file names, which must round-trip to the
+    # file system: replacing an undecodable byte would name another file.
+    paths = "-z" in args and not binary
+    text = not (binary or paths)
     proc = subprocess.run(
         argv,
         cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        universal_newlines=not binary,
+        universal_newlines=text,
+        errors="replace" if text else None,
         env=child_env.build_child_env(),
     )
-    err = proc.stderr.decode("utf-8", "replace") if binary else proc.stderr
-    return proc.returncode, proc.stdout, err
+    err = proc.stderr if text else proc.stderr.decode("utf-8", "replace")
+    out = os.fsdecode(proc.stdout) if paths else proc.stdout
+    return proc.returncode, out, err
 
 
 def resolve_commit(commit):
@@ -886,6 +892,7 @@ def _run_child(argv, cwd, extra):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         universal_newlines=True,
+        errors="replace",
         env=child_env.build_child_env(extra=extra),
     )
 
@@ -1470,10 +1477,62 @@ def _judged_as_it_stands(dest, manifest, theirs, commit, groups, not_checked):
         groups["config"].extend(_config_changes(rel, None, ours, t))
 
 
+def _location_number(message: str, start: int, end: int) -> bool:
+    """Whether a digit run occupies a diagnostic source-location position."""
+    if end < len(message):
+        following = message[end]
+        if not (following.isspace() or following in ":;,.)]}'\"`"):
+            return False
+        # A dotted version is one value, even beside location-like words.
+        if following == "." and end + 1 < len(message) and message[end + 1].isalnum():
+            return False
+    prefix = message[:start]
+    if prefix.endswith("(line ") or prefix == "line ":
+        return True
+    if prefix.endswith("at line "):
+        before = prefix[: -len("at line ")]
+        if not before or before[-1].isspace() or before[-1] == "(":
+            return True
+    if not prefix.endswith(":"):
+        return False
+    path_end = len(prefix) - 1
+    path_start = path_end
+    while path_start and not (
+        message[path_start - 1].isspace()
+        or message[path_start - 1] in "()[]{}<>`'\",;:"
+    ):
+        path_start -= 1
+    path = message[path_start:path_end]
+    if not path:
+        return False
+    # Bare words such as value:3 are data; extensionless paths are locations
+    # at the diagnostic's start or following the checker's explicit 'at'.
+    return (
+        (path_start == 0 and end < len(message) and message[end] == ":")
+        or message[:path_start].endswith("at ")
+        or "/" in path
+        or "." in path
+    )
+
+
 def _finding_key(item: tuple[str, str, str]) -> tuple[str, str, str]:
-    """A check finding's identity without its leading source line number."""
+    """A finding's identity with source-location numbers discounted."""
     letter, tier, message = item
-    return letter, tier, re.sub(r"^([^:\n]+):[0-9]+(?=:)", r"\1", message, count=1)
+    parts = []
+    copied = 0
+    pos = 0
+    while pos < len(message):
+        if message[pos] not in "0123456789":
+            pos += 1
+            continue
+        start = pos
+        while pos < len(message) and message[pos] in "0123456789":
+            pos += 1
+        if _location_number(message, start, pos):
+            parts.extend((message[copied:start], "<line>"))
+            copied = pos
+    parts.append(message[copied:])
+    return letter, tier, "".join(parts)
 
 
 def _report_conflicts(groups, conflicts, *, partial=False):
@@ -1558,8 +1617,8 @@ def _judged_after_update(
                 f["unjudged"] = UNJUDGED_CONFLICT
             return f
 
-        # Repeated diagnostics are separate debts even when their leading
-        # source lines normalize to the same identity.
+        # Repeated diagnostics are separate debts even when their source
+        # locations normalize to the same identity.
         exact_after: Counter[tuple[str, str, str]] = Counter()
         for record in pred.judged.findings:
             item = record.item
