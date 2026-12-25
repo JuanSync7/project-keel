@@ -589,7 +589,8 @@ def comment_starts(root, relpath):
         )
         if opens:
             out.append((lineno, text))
-        previous = (lineno, body)
+        if not trailing:
+            previous = (lineno, body)
     return out
 
 

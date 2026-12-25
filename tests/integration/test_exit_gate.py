@@ -58,12 +58,101 @@ _BUILTINS_GLOBAL = "__builtins__"
 # (module, function): the one call that, handed SystemExit, asserts on an exit
 # instead of causing one.
 _EXPECTING_CALL = ("pytest", "raises")
-# `report(code, what, on, next_step)` and `fail(...)`: the parts after the code.
-_MESSAGE_PARTS = ("what", "on", "next_step")
-_MESSAGE_CALLS = ("report", "fail")
+
+
+def _helper_contract(tree):
+    """Message arguments and transitive message/ending helpers in the helper AST."""
+    functions = {
+        node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
+    }
+    assert "_require_parts" in functions, "exit helper has no message validator"
+    parts = tuple(arg.arg for arg in functions["_require_parts"].args.args)
+    assert parts, "exit helper validates no message part -- zero items"
+    calls = {
+        name: {
+            ast.unparse(node.func)
+            for node in et.own_nodes(function)
+            if isinstance(node, ast.Call)
+        }
+        for name, function in functions.items()
+    }
+
+    def reaching(target):
+        reached = {target}
+        while True:
+            expanded = reached | {
+                name for name, callees in calls.items() if callees & reached
+            }
+            if expanded == reached:
+                return reached & functions.keys()
+            reached = expanded
+
+    messages = tuple(
+        sorted(
+            name
+            for name in reaching("_require_parts")
+            if name != "_require_parts"
+            and set(parts) <= {arg.arg for arg in functions[name].args.args}
+        )
+    )
+    endings = tuple(sorted(reaching("sys.exit")))
+    assert messages and endings, (
+        "exit helper has no message or ending helper -- zero items"
+    )
+    return parts, messages, endings
+
+
+_MESSAGE_PARTS, _MESSAGE_CALLS, _ENDING_CALLS = _helper_contract(
+    st.parse(_ROOT, et.HELPER)
+)
 _FINISH = "finish"
 # The helper is one module under one import name; this is the other spelling.
 _SECOND_NAME = "scripts." + et.HELPER_MODULE
+
+
+def test_helper_contract_follows_new_helpers_and_message_arguments():
+    tree = ast.parse(
+        "import sys\n"
+        "def _require_parts(problem, source, remedy):\n    pass\n"
+        "def report(code, problem, source, remedy):\n    _require_parts(problem, source, remedy)\n"
+        "def finish(result):\n    sys.exit(result)\n"
+        "def fail(code, problem, source, remedy):\n    finish(report(code, problem, source, remedy))\n"
+        "def fatal(code, problem, source, remedy):\n    fail(code, problem, source, remedy)\n"
+        "def ordinary():\n    def nested():\n        sys.exit(1)\n    return nested\n"
+    )
+    parts, messages, endings = _helper_contract(tree)
+    assert parts == ("problem", "source", "remedy")
+    assert set(messages) == {"report", "fail", "fatal"}
+    assert set(endings) == {"finish", "fail", "fatal"}
+
+
+@pytest.mark.parametrize(
+    "source, message",
+    [
+        ("", "no message validator"),
+        ("def _require_parts():\n    pass\n", "validates no message part"),
+        (
+            "def _require_parts(what):\n    pass\ndef finish(result):\n    sys.exit(result)\n",
+            "no message or ending helper",
+        ),
+        (
+            "def _require_parts(what):\n    pass\ndef report(what):\n    _require_parts(what)\n",
+            "no message or ending helper",
+        ),
+    ],
+)
+def test_an_incomplete_helper_contract_is_not_an_empty_inventory(source, message):
+    with pytest.raises(AssertionError, match=message):
+        _helper_contract(ast.parse(source))
+
+
+def test_an_accepted_child_variant_cannot_collapse_to_the_plain_fork():
+    with pytest.raises(AssertionError, match="variant.*plain fork"):
+        _check_accepted_children({"os.fork": _FORKED, "variant": _FORKED})
+
+
+def test_distinct_accepted_child_sources_are_allowed():
+    _check_accepted_children({"os.fork": _FORKED, "variant": _REPORTER})
 
 
 def _builtins_names(tree):
@@ -842,9 +931,6 @@ def helper_findings(root):
     return {"files": len(files), "entries": entries, "findings": findings}
 
 
-# The helper calls that end the process. `passthrough` only marks a wrapped
-# tool's status for `finish` and returns it, so a module may call it anywhere.
-_ENDING_CALLS = ("fail", "finish")
 _TESTS = "tests/"
 
 
@@ -2562,6 +2648,18 @@ _ACCEPTED_CHILDREN.update(
     ("the parent test %r with the child in else" % test, _child_on_else(test))
     for test in _PARENT_TESTS
 )
+
+
+def _check_accepted_children(rows):
+    """Refuse a variant whose edit disappeared and left the plain fork."""
+    assert rows, "no accepted child source -- zero items"
+    for name, source in rows.items():
+        assert name == "os.fork" or source != _FORKED, (
+            "%s collapsed to the plain fork" % name
+        )
+
+
+_check_accepted_children(_ACCEPTED_CHILDREN)
 
 
 @pytest.mark.parametrize("name", sorted(_ACCEPTED_CHILDREN))

@@ -20,6 +20,16 @@ import source_tree as st
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("trailing", ["noqa: E402", "a trailing explanation"])
+def test_trailing_comment_does_not_continue_an_own_line_thought(tmp_path, trailing):
+    source = "import os  # %s\n# an independent thought\n# continued here\n" % trailing
+    (tmp_path / "mod.py").write_text(source, encoding="utf-8")
+    assert st.comment_starts(tmp_path, "mod.py") == [
+        (1, "# " + trailing),
+        (2, "# an independent thought"),
+    ]
+
+
 @pytest.mark.parametrize(
     "values",
     [

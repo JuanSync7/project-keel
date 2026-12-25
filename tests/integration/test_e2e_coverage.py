@@ -863,9 +863,13 @@ def _judged(root, transports):
 
 def _enabled():
     try:
-        return _judged(_ROOT, load_config(_ROOT)[1])
+        judged = _judged(_ROOT, load_config(_ROOT)[1])
     except GateError:  # noqa: DROP001 -- the placeholder names the missing block, so the parametrized test fails on it
         return ["<config/project.json has no e2e block>"]
+    # An empty parameter list stops the whole collection.
+    return judged or [
+        pytest.param("none", marks=pytest.mark.skip(reason="no transport is enabled"))
+    ]
 
 
 # ---------------------------------------------------------------------- gates

@@ -8,6 +8,7 @@ summary: Each corpus job receives the configured child timeout; either job timin
 import json
 import os
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -19,6 +20,58 @@ from child_env import build_child_env
 pytestmark = pytest.mark.unit
 
 _CONFTEST = Path(__file__).resolve().parents[1] / "conftest.py"
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ["pyproject.toml"]
+    + (
+        ["pyproject.toml.jinja"]
+        if (_CONFTEST.parents[1] / "copier.yml").is_file()
+        else []
+    ),
+)
+def test_empty_parameter_table_refuses_collection_beside_a_live_test(
+    fixtures, tmp_path, filename
+):
+    text = (_CONFTEST.parents[1] / filename).read_text(encoding="utf-8")
+    section = text.split("[tool.pytest.ini_options]\n", 1)[1].split("\n[", 1)[0]
+    config = tmp_path / "pyproject.toml"
+    config.write_text("[tool.pytest.ini_options]\n" + section, encoding="utf-8")
+    source = tmp_path / "test_empty.py"
+    source.write_text(
+        "import pytest\n@pytest.mark.parametrize('row', [])\n"
+        "def test_empty(row):\n    assert row\n"
+        "def test_live():\n    assert 1 + 1 == 2\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-c",
+            str(config),
+            str(source),
+        ],
+        cwd=tmp_path,
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=fixtures.config_loader.resolve(
+            fixtures.config_loader.read(fixtures._ROOT),
+            fixtures.config_loader.rows(("tests", "child_timeout_seconds")),
+            fixtures.config_loader.CONFIG_FILE,
+        )[("tests", "child_timeout_seconds")],
+    )
+    assert result.returncode == pytest.ExitCode.INTERRUPTED, (
+        result.stdout + result.stderr
+    )
+    assert "Empty parameter set" in result.stdout
 
 
 @pytest.fixture

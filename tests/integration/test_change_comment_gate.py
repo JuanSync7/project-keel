@@ -2,7 +2,7 @@
 title: Integration — a comment explains the code, it does not report a change
 kind: tests
 layer: n/a
-summary: A tree-wide heuristic gate over every Python file tests/source_tree.py `python_files` lists. It reads the comments that open a thought (`comment_starts`: through tokenize, so a `#` inside a string is never one; a trailing comment, the first line of a run, or a line after one that ends a sentence) and fails one whose text, lowercased, starts with a phrase in config/project.json `change_comments.phrases` followed by a character that is not a letter or digit, or by its end: `# now uses X` and `# Fixed the off-by-one` report what changed, which the commit message carries, and leave the reader without the reason the code is so (docs/guides/python-style.md section 2). The match is by whole words, so `# nowhere else` is no finding. A comment opening with one of `change_comments.directives` is an instruction to a tool and is skipped. The lists are read from the config, never typed here; an empty or malformed list, a walk with no Python file, and a walk with no comment are each a failure, never a pass. It cannot see a phrase in mid-sentence or a change reported in other words. Not a check_* letter: the letters A to Z are taken.
+summary: Judges thought-opening Python comments through tests/source_tree.py and fails a configured change phrase at a whole-word boundary. Letters, digits, underscores and hyphens continue a word. Word directives require the same boundary; punctuation directives keep their tool syntax. Missing or malformed lists, zero Python files and zero comments fail loudly. Comments come from tokenize, so a # inside a string is excluded. A trailing comment, the first own-line comment in a run and a line after sentence-ending punctuation open thoughts; a trailing directive cannot hide the next own-line comment. The lists come from config/project.json change_comments.phrases and change_comments.directives. Continuation lines and mid-sentence change reports remain outside this heuristic. The gate enforces the comment discipline in docs/guides/python-style.md section 2; it judges no documentation prose.
 """
 
 import json
@@ -50,17 +50,28 @@ def read_lists(root):
     return out[0], out[1]
 
 
+def _opens_with(body, phrase):
+    """Whether *phrase* ends before a word or identifier continues."""
+    if not body.startswith(phrase):
+        return False
+    rest = body[len(phrase) :]
+    return not rest or not (rest[0].isalnum() or rest[0] in "_-")
+
+
 def opening_phrase(text, phrases, directives):
     """The phrase *text*, a comment, opens with as a whole word, else None.
     A comment that opens with a directive is never matched."""
     body = text.lstrip("#").lstrip().lower()
-    if body.startswith(directives):
+    if any(
+        body.startswith(directive)
+        if not directive[-1].isalnum()
+        else _opens_with(body, directive)
+        for directive in directives
+    ):
         return None
     for phrase in phrases:
-        if body.startswith(phrase):
-            rest = body[len(phrase) :]
-            if not rest or not rest[0].isalnum():
-                return phrase
+        if _opens_with(body, phrase):
+            return phrase
     return None
 
 
@@ -122,6 +133,7 @@ def _project(tmp_path, text, lists=None):
         ("# New: a second reader\n", 1, "new:"),
         ("# now\n", 1, "now"),
         ("# The reader is shared.\n# Now the cache holds it.\n", 2, "now"),
+        ("import os  # noqa: E402\n# now uses the cache\n", 2, "now"),
     ],
     ids=[
         "own line",
@@ -130,6 +142,7 @@ def _project(tmp_path, text, lists=None):
         "phrase with punctuation",
         "phrase alone",
         "after a sentence ends",
+        "after a trailing directive",
     ],
 )
 def test_a_comment_that_opens_with_a_change_phrase_is_a_finding(
@@ -152,6 +165,9 @@ def test_a_comment_that_opens_with_a_change_phrase_is_a_finding(
         "#!/usr/bin/env python3\n# the entry\n",
         "x = []  # type: list\n",
         "# fixedpoint: a second run changes nothing\n",
+        "# fixed_point: a second run changes nothing\n",
+        "# fixed-point: a second run changes nothing\n",
+        "# now-playing selects the track\n",
     ],
     ids=[
         "not a whole word",
@@ -160,6 +176,9 @@ def test_a_comment_that_opens_with_a_change_phrase_is_a_finding(
         "a shebang",
         "a type comment",
         "longer word",
+        "identifier",
+        "hyphenated term",
+        "hyphenated identifier",
     ],
 )
 def test_a_comment_that_explains_is_no_finding(tmp_path, text):
@@ -175,6 +194,9 @@ def test_a_comment_that_explains_is_no_finding(tmp_path, text):
         {"phrases": ["now", " "], "directives": ["!"]},
         {"phrases": ["now"]},
         {"phrases": "now", "directives": ["!"]},
+        {"phrases": ["now"], "directives": []},
+        {"phrases": ["now"], "directives": [""]},
+        {"phrases": ["now"], "directives": [" "]},
     ],
 )
 def test_a_malformed_block_is_an_error_not_a_pass(tmp_path, lists):
@@ -186,12 +208,25 @@ def test_a_malformed_block_is_an_error_not_a_pass(tmp_path, lists):
 
 
 def test_a_tree_with_no_comment_is_an_error_not_a_pass(tmp_path):
-    with pytest.raises(st.SourceTreeError, match="zero items"):
+    with pytest.raises(st.SourceTreeError) as caught:
         change_findings(_project(tmp_path, "x = 1\n"))
+    assert str(caught.value) == "%s/proj: no comment to judge -- zero items" % tmp_path
 
 
 def test_a_tree_with_no_python_file_is_an_error_not_a_pass(tmp_path):
     root = _project(tmp_path, "")
     (root / "src" / "mod.py").unlink()
-    with pytest.raises(st.SourceTreeError, match="zero items"):
+    with pytest.raises(st.SourceTreeError) as caught:
         change_findings(root)
+    assert str(caught.value) == "%s: no Python file to judge -- zero items" % root
+
+
+@pytest.mark.parametrize("directive", ["pragma", "noqa", "region"])
+def test_a_directive_prefix_does_not_hide_a_different_word(directive):
+    word = directive + "tic"
+    assert opening_phrase("# " + word, (word,), (directive,)) == word
+
+
+@pytest.mark.parametrize("suffix", ["", ": details", " details"])
+def test_a_whole_directive_is_skipped(suffix):
+    assert opening_phrase("# pragma" + suffix, ("pragma",), ("pragma",)) is None
