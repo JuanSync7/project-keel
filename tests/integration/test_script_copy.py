@@ -364,12 +364,12 @@ _COPY_EXEMPTIONS = {
         "str(_ROOT / 'scripts')",
     ): "Interpreter-floor checks exercise every needy recipe, including optional jobs.",
     (
-        "integration/test_ci_pipeline_gate.py",
+        "integration/test_ci_pipeline_gate_proof.py",
         "_copy",
         "str(source)",
     ): "Copies the judged CI adapter files, YAML that imports nothing, to their configured paths; the adapter set is read from the project, so no static roster names it.",
     (
-        "integration/test_ci_pipeline_gate.py",
+        "integration/test_ci_pipeline_gate_proof.py",
         "test_gitlab_cases_run_in_a_gitlab_only_project",
         "source",
     ): "The child pytest imports from the repository through PYTHONPATH (src, the root, tests); the copy supplies only the module location its _ROOT derives from and the two docs its wording check reads.",
@@ -524,7 +524,7 @@ _COPY_EXEMPTIONS = {
         "repo / _EVIDENCE['dir']",
     ): "The scratch base comes from an unpacked helper return, beyond structural scratch proof. The copied evidence symlink is refusal input; copy_with_imports builds a runnable tree of regular files and would erase the symlink condition the gate must refuse.",
     (
-        "integration/test_ci_pipeline_gate.py",
+        "integration/test_ci_pipeline_gate_proof.py",
         "_copy",
         "str(_ROOT / ci_adapters.CONFIG)",
     ): "The configured manifest is pipeline gate input data, not a Python entry with imports.",

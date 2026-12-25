@@ -20,7 +20,7 @@ from test_work_trailers_proof import _run as toy_git
 import optional_deps
 
 optional_deps.importorskip("copier", extra="template")
-pytest_plugins = ("test_work_trailers",)
+pytest_plugins = ("test_work_trailers_proof",)
 pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 # CHANGELOG.md as written by hand before CMP-11.S3, cut after its 0.3.0

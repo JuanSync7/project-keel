@@ -21,7 +21,7 @@ from test_work_trailers_proof import _run as toy_git
 
 import optional_deps
 
-pytest_plugins = ("test_work_trailers",)
+pytest_plugins = ("test_work_trailers_proof",)
 pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 
