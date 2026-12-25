@@ -1,0 +1,5 @@
+- **The LangGraph engine runs every plan the in-process engine runs.** An edge
+  to or from a step that does not exist, two steps with one name and a plan
+  that starts at `END` stopped it before the first step. It now runs the first
+  step of a name, ignores an edge no run follows, and raises `KeyError` only in
+  the run that takes an edge to no step.

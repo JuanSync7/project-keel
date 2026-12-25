@@ -527,6 +527,53 @@ def test_an_edge_to_no_step_is_the_same_error(engine):
         _go(engine, plan)
 
 
+def _step(name, value=None):
+    return Step(name, READ_ONLY, lambda s: {"ran": s.get("ran", []) + [value or name]})
+
+
+@pytest.mark.parametrize(
+    "steps, edges",
+    [
+        ((_step("a"),), (Edge("a", "gone", when=lambda s: False),)),
+        ((_step("a"), _step("b")), (Edge("b", "gone"),)),
+        ((_step("a"),), (Edge("a", END), Edge("a", "gone"))),
+        ((_step("a"),), (Edge("gone", "a"),)),
+        ((_step("a"),), (Edge("a", END), Edge(END, "a"))),
+        ((_step("a"), _step("a", "second")), ()),
+        ((_step("a"),), (Edge("a", ""),)),
+    ],
+    ids=[
+        "to-no-step-untaken",
+        "to-no-step-unreached",
+        "to-no-step-after-the-end",
+        "from-no-step",
+        "from-the-end",
+        "two-steps-of-one-name",
+        "to-an-empty-name",
+    ],
+)
+def test_wiring_the_run_never_reaches_does_not_stop_it(engine, steps, edges):
+    res = _go(engine, Plan("p", "a", steps, edges))
+    assert (res.status, res.state) == (COMPLETED, {"ran": ["a"]})
+    assert [t.step for t in res.trace] == ["a"]
+
+
+def test_an_edge_to_no_step_fails_after_the_step_before_it(engine):
+    ran = []
+    plan = Plan(
+        "p", "a", (Step("a", READ_ONLY, lambda s: ran.append(1)),), (Edge("a", "gone"),)
+    )
+    with pytest.raises(KeyError, match="gone"):
+        _go(engine, plan)
+    assert ran == [1]
+
+
+@pytest.mark.parametrize("entry", [END, ""])
+def test_a_plan_that_starts_at_the_end_runs_no_step(engine, entry):
+    res = _go(engine, Plan("p", entry, (_step("a"),), ()), state={"x": 1})
+    assert (res.status, res.state, res.trace) == (COMPLETED, {"x": 1}, ())
+
+
 # --- the saved position -------------------------------------------------------
 
 

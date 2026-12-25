@@ -175,15 +175,17 @@ class LangGraphRuntime(Runtime):
             # A completed effect is durable even if choosing its successor fails.
             plan.step(entry)
             entry = plan.next_from(entry, bag0)
-            if entry == END:
-                checkpointer.clear(run_key)
-                return RunResult(
-                    state=bag0,
-                    trace=tuple(TraceEntry(*r) for r in trace0),
-                    status=COMPLETED,
+            if entry != END:
+                checkpointer.save(
+                    run_key, {"cursor": entry, "state": bag0, "trace": trace0}
                 )
-            checkpointer.save(
-                run_key, {"cursor": entry, "state": bag0, "trace": trace0}
+        if _ends(entry):
+            if checkpointer is not None:
+                checkpointer.clear(run_key)
+            return RunResult(
+                state=bag0,
+                trace=tuple(TraceEntry(*r) for r in trace0),
+                status=COMPLETED,
             )
         bag0["_trace"] = trace0
         bag0["_execute"] = execute
@@ -193,8 +195,10 @@ class LangGraphRuntime(Runtime):
         # User names remain in state, traces and checkpoints; graph identifiers
         # occupy their own namespace so library syntax and helper nodes cannot
         # collide with any plan step.
-        node_names = {step.name: "_step_%d" % i for i, step in enumerate(plan.steps)}
-        for step in plan.steps:
+        # Of two steps with one name the first runs, as Plan.step finds it.
+        steps = {step.name: step for step in reversed(plan.steps)}
+        node_names = {name: "_step_%d" % i for i, name in enumerate(steps)}
+        for step in steps.values():
             if step.fan_out is None:
                 builder.add_node(
                     node_names[step.name],
@@ -547,8 +551,17 @@ def _checkpoint_after(
     return nxt
 
 
+def _ends(name):
+    """Whether *name* ends the run where a step's name would go: END, and the
+    empty name, at which the in-process walk stops too."""
+    return not name or name == END
+
+
 def _wire(builder, plan, node_names):
     """Translate plan edges into LangGraph (conditional) edges, by source.
+
+    An edge from no step is never followed. An edge to no step is an error only
+    in the run that takes it, as in the in-process engine: the router raises it.
 
     A fan-out step's outgoing edges are re-homed onto its private gather node, so
     routing after the fan-out sees the collected results.
@@ -558,29 +571,39 @@ def _wire(builder, plan, node_names):
     fan_names = {s.name for s in plan.steps if s.fan_out is not None}
     by_src = OrderedDict()
     for edge in plan.edges:
+        if edge.src not in node_names:
+            continue
         src = node_names[edge.src]
         if edge.src in fan_names:
             src += "__gather"
         by_src.setdefault(src, []).append(edge)
     for src, edges in by_src.items():
-        if len(edges) == 1 and edges[0].when is None:
-            dst = edges[0].dst
-            builder.add_edge(src, LG_END if dst == END else node_names[dst])
+        targets = _dest_map(edges, LG_END, node_names)
+        if len(edges) == 1 and edges[0].when is None and edges[0].dst in targets:
+            builder.add_edge(src, targets[edges[0].dst])
         else:
-            builder.add_conditional_edges(
-                src, _router, _dest_map(edges, LG_END, node_names)
-            )
+            builder.add_conditional_edges(src, _router(plan), targets)
 
 
-def _router(state):
+def _router(plan):
     """Reuse the successor already chosen for the current step result."""
-    return state["next_step"]
+
+    def route(state):
+        name = state["next_step"]
+        if not _ends(name):
+            plan.step(name)  # raises the reference engine's KeyError
+        return name
+
+    return route
 
 
 def _dest_map(edges, lg_end, node_names):
-    """Map each possible router result (incl. END) to its LangGraph target."""
+    """Map each router result that names a step or the end to its target."""
     dest = {}
     for edge in edges:
-        dest[edge.dst] = lg_end if edge.dst == END else node_names[edge.dst]
+        if _ends(edge.dst):
+            dest[edge.dst] = lg_end
+        elif edge.dst in node_names:
+            dest[edge.dst] = node_names[edge.dst]
     dest[END] = lg_end  # fallback when no edge matched
     return dest
