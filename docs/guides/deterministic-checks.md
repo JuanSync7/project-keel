@@ -163,18 +163,19 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   "The project's own checks").
 - **C. Package boundary** — every `src/` dir with `.py` has an `__init__.py`
   whose `__all__` is one literal list or tuple of strings, each name listed once
-  and either bound by a plain top-level statement (an import, def, class or
-  assignment with a value) or supplied by a sibling module file (`<name>.py`)
+  and either bound by an import, def, class or assignment with a value, in the
+  module body or in an if, try or with block there, or supplied by a sibling module file (`<name>.py`)
   or package (`<name>/__init__.py`). The judge reads the syntax tree and sibling
   paths; a comment or a string that holds the word does not pass. A name the
   judge cannot show bound is a finding that says "cannot be judged" and names
   the fix (bind it by a plain top-level statement, or remove it
   from `__all__`), never a pass and never a claim that it is unbound: with no
-  sibling to supply it, one bound only inside an if, try, loop, with or match,
-  or by a walrus, or the target of a del or
-  of `except ... as`, or any name not plainly bound when the module holds a star
-  import or a module `__getattr__`, which can add a name but never remove one, so
-  a plainly bound name stays bound beside them. An arbitrary namespace edit can
+  sibling to supply it, one bound only by a loop, a match, a with target or a
+  walrus, or the target of a del or of `except ... as`. An optional import, a
+  version switch and `if TYPE_CHECKING:` therefore pass, and so does every
+  listed name in a module with a module-level `__getattr__` (lazy exports). A
+  name only a star import may supply is a WARN that says it cannot be judged.
+  An arbitrary namespace edit can
   remove a name: any reference to `exec`, `eval`, `globals`, `vars` or `locals`
   at any depth (a def or class body too, since a called function runs at
   import), and a store, delete or method call, a `setattr` or a `delattr` on
@@ -193,6 +194,11 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   module's. Comments and string contents are not name occurrences.
   Check E reads the same accepted assignment. `scripts/standard_checks.py` runs
   the same rule on any repository.
+  Under every other code root (`CODE_ROOTS` in `scripts/check_structure.py`)
+  an `__init__.py` that holds a statement beyond a docstring is judged by the
+  same rule as a WARN. There an empty one, a docstring alone and a directory
+  with no `__init__.py` pass, because script folders and test trees export
+  nothing.
 - **D. `__init__` is the API** — no absolute import of another package's
   `_private` module, and no `from pkg import _sub` of a private submodule or
   subpackage from outside `pkg/`, including attribute chains such as `pkg._sub`

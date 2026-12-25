@@ -2,7 +2,7 @@
 title: Unit — check_structure check_C (package boundary and __all__)
 kind: tests
 layer: n/a
-summary: check_C requires a package boundary and one direct top-level __all__ assignment. The whole-module AST rejects any other occurrence with a cannot-judge diagnostic and its line, including nested uses and annotation-only declarations. Comments and string contents are not occurrences. Interpreter deferrals name check_C and remain warnings.
+summary: check_C requires a package boundary and one direct top-level __all__ assignment. Outside src/ the same rule only warns, and an absent or empty __init__.py is lawful. The whole-module AST rejects any other occurrence with a cannot-judge diagnostic and its line, including nested uses and annotation-only declarations. Comments and string contents are not occurrences. Interpreter deferrals name check_C and remain warnings.
 """
 
 import sys
@@ -209,3 +209,51 @@ def test_a_single_occurrence_outside_a_plain_assignment_cannot_be_judged(
     assert (
         "__all__ must occur exactly once, as one plain top-level assignment" in errs[0]
     )
+
+
+def _outside_src(tmp_path, root, init_text):
+    """(tier, message) of each check_C finding for <root>/pkg/__init__.py."""
+    package = tmp_path / root / "pkg"
+    package.mkdir(parents=True)
+    (package / "mod.py").write_text("X = 1\n", encoding="utf-8")
+    if init_text is not None:
+        (package / "__init__.py").write_text(init_text, encoding="utf-8")
+    found = cs.run_checks(str(tmp_path), project_checks=False)
+    return [(tier, message) for _letter, tier, message in found]
+
+
+@pytest.mark.parametrize("root", [r for r in cs.CODE_ROOTS if r != "src"])
+@pytest.mark.parametrize(
+    "init_text, phrase",
+    [
+        ("from .mod import X\n# __all__ = ['X']\n", "defines no __all__"),
+        ("__all__ = ['ghost']\n", "'ghost', which this module does not bind"),
+        ("__all__ = []\n__all__ += ['X']\n", "check_C cannot judge exports"),
+        ("__all__ = sorted(['X'])\n", "not a list or tuple literal"),
+    ],
+    ids=["comment", "unbound", "changed", "computed"],
+)
+def test_a_code_root_outside_src_is_judged_as_a_warning(
+    tmp_path, root, init_text, phrase
+):
+    [(tier, message)] = _outside_src(tmp_path, root, init_text)
+    assert tier == "warning", message
+    assert "%s/pkg/__init__.py:" % root in message and phrase in message, message
+
+
+@pytest.mark.parametrize(
+    "init_text",
+    [None, "", "# marker\n", '"""Tests."""\n', "from .mod import X\n__all__ = ['X']\n"],
+    ids=["no-init", "empty", "comment-only", "docstring-only", "clean"],
+)
+def test_a_code_root_outside_src_needs_no_init_and_may_leave_it_empty(
+    tmp_path, init_text
+):
+    assert _outside_src(tmp_path, "tests", init_text) == []
+
+
+@pytest.mark.parametrize("init_text", ["", '"""A package."""\n'])
+def test_an_empty_src_init_is_still_an_error(tmp_path, init_text):
+    [message] = _judge(tmp_path, init_text)
+    assert "defines no __all__" in message, message
+    assert cs.errors == [message]
