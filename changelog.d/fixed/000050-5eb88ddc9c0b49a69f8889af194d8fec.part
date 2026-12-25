@@ -9,6 +9,5 @@
   of a tool status remains accepted. Signal replay requires this process's
   pid and an enclosing required parameter or a loop over nonliteral signals;
   tests may also use an imported named signal other than SIGKILL.
-  The app runner reports its own fallback statuses as members, and the playbook
-  CLI raises its existing missing-subcommand refusal directly.
+  The app runner reports its own fallback statuses as members.
   Uncaught exceptions remain outside the static scan.

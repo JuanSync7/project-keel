@@ -701,7 +701,7 @@ def _two_stamps():
 @pytest.mark.parametrize("finish", [None, _FINISH_PY], ids=["plain", "under-update"])
 @pytest.mark.parametrize(
     "case",
-    ["manifest", "unstampable", "check", "root", "lock", "escape", "no-document"],
+    ["manifest", "unstampable", "check", "root", "escape", "no-document"],
 )
 def test_a_refusal_names_the_finish_command_under_an_update(
     tmp_path, capsys, monkeypatch, case, finish
@@ -717,15 +717,10 @@ def test_a_refusal_names_the_finish_command_under_an_update(
         )
     if case == "manifest":
         _write(tmp_path, "config/project.json", "{not json")
-    if case in ("lock", "escape"):
-        cause = (
-            stamp_docs.playbook_lock.LockUnreadable("unreadable")
-            if case == "lock"
-            else stamp_docs.PathEscape("escapes")
-        )
+    if case == "escape":
 
         def refuse(*_args, **_kwargs):
-            raise cause
+            raise stamp_docs.PathEscape("escapes")
 
         monkeypatch.setattr(stamp_docs, "_plan", refuse)
     flags = ["--check"] if case == "check" else []

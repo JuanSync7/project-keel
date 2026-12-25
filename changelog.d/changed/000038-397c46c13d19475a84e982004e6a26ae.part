@@ -1,0 +1,13 @@
+- **keel no longer reads playbooks from the private vault.** `playbooks/`,
+  `make sync-playbook-copies`, `make check-playbook-copies`,
+  `scripts/playbook_copies.py`, `scripts/playbook_lock.py` and the
+  `playbook_copies` block of `config/project.json` are removed, in keel and in a
+  generated project; the public repository `JuanSync7/agent-kit` is the one source
+  once it has a release (ADR K-0032). No release shipped the reader, so only a
+  project generated from an unreleased commit has it. With no pin, an update
+  removes it and there is nothing to do. With a pin, the update stops on a conflict
+  in `config/project.json`: delete the `playbook_copies` block, then run the command
+  the message prints. Your copies and `playbooks.lock.json` stay, each named on
+  stderr. Then run `git rm -r playbooks`, or keep the directory by adding
+  `playbooks` to `structure.extra_toplevel`; no gate skips a copy now, so the
+  exit-code and import-layer gates judge it like your own code.

@@ -349,7 +349,6 @@ whose record is judged only by the defence-record gate.
 | `ops`          | ops | deploy, IaC, runbooks, dashboards | app code |
 | `models`       | model | model backends the app/agents run on (adapters + registry, e.g. Claude Code headless) | domain logic (that's `src/`) |
 | `runtimes`     | package | agent control-flow engines: a neutral `Plan` + `Runtime` (adapters + registry, e.g. LangGraph) | domain/business logic (that's `src/`) |
-| `playbooks`    | doc | byte-exact copies of vault playbooks and their lock, written only by `scripts/playbook_copies.py` (ADR K-0029) | hand edits, code, or a copy that is not under the lock |
 | `agents/tools` | tool | shared, thin `*.tool.md` tool-use specs (markdown adapters over `scripts/`) | tool logic (stays in `scripts/`) |
 
 Note: `scripts/` holds library modules by exception: every scripts module

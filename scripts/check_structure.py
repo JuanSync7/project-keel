@@ -357,7 +357,6 @@ TAXONOMY = [
     "ops",
     "models",
     "runtimes",
-    "playbooks",
 ]
 REQUIRED_TOPLEVEL = ["src", "tests", "docs"]
 CODE_ROOTS = [

@@ -3,20 +3,23 @@ schema: keel-doc/1
 title: "ADR-K-0029: a vault playbook copy is skipped by four jobs, keyed to the lock that records it and never to its folder"
 kind: adr
 layer: n/a
-status: accepted
+status: superseded
+superseded_by: docs-adr-0032-playbooks-come-from-agent-kit-not-the-vault
 owner: TBD
 tags: [adr, gate, template, vault, playbooks]
 summary: "keel holds byte-exact copies of vault playbooks under playbooks/, recorded in playbooks/playbooks.lock.json. Four jobs skip a path only when that lock records it: the exit-code gate, the import-layer gate, restamp_docs and stamp_docs. The gates whose file selection was read still judge a copy their walk reaches, and the code-root gates never read playbooks/, so the copy inventory is what finds an unrecorded file there. An unreadable lock stops the two rewriters. The CONVENTIONS section 9 question, and whether a copied check script may ship to a generated project, are left to the owner."
 id: docs-adr-0029-playbook-copies-are-skipped-by-lock-record-not-by-path
 created: 2026-11-25
-updated: 2026-12-22
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0029: a vault playbook copy is skipped by four jobs, keyed to the lock that records it and never to its folder
 
-**Status:** accepted 2026-12-08 by the maintainer. The two questions under "Open
+**Status:** superseded 2026-12-25 by [ADR-K-0032](K-0032-playbooks-come-from-agent-kit-not-the-vault.md),
+which removes the copies, the lock and the four skips this ADR describes.
+Accepted 2026-12-08 by the maintainer. The two questions under "Open
 question for the owner" stay open, and a later ADR records their answers.
 It edits no other ADR. It reads its block through the one
 loader of [ADR-K-0022](K-0022-one-config-loader.md) and labels its make targets

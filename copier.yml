@@ -616,6 +616,12 @@ _migrations:
   # merely stop shipping. Named exactly — `docs/design/` itself must survive.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "docs/design/keel-hardening-plan.md", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
+  # The vault playbook reader is retired (docs/adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md).
+  # copier deletes the template's own files under `playbooks/`; a project that
+  # synced a copy still has it and its lock, which no template held. The job keeps
+  # and names each, and puts the directory's labels back beside them.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "playbooks", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' }}"
   # Not answer-driven: `layers.app` arrived in config/project.json with a value
   # (src/app) that a project which deleted src/app, as the template's README then
   # advised, does not have, and check_H errors on it. The job acts only when the

@@ -586,20 +586,6 @@ def test_check_x_scans_writer_roots_and_skips_tests(repo):
     ), cs.errors
 
 
-def test_check_x_still_reports_a_copy_the_playbook_lock_records(repo):
-    """The lock excuses a copy from the exit and layer gates, never from the
-    child-environment rule: a copy that starts a child bare is still red."""
-    sys.path.insert(0, str(_ROOT / "tests"))
-    import source_tree
-
-    _manifest(repo, _GOOD_MANIFEST)
-    bare = "import subprocess\nsubprocess.run(['true'])\n"
-    _module(repo, "playbooks/demo/run.py", bare)
-    source_tree.record_copies(repo, ["playbooks/demo/run.py"])
-    cs.check_X()
-    assert [e.split(":")[0] for e in cs.errors] == ["playbooks/demo/run.py"], cs.errors
-
-
 def test_check_x_scans_every_top_level_code_home_and_skips_tests(repo):
     """evals/ (the model and agent harness), ops/, a declared extra top-level
     directory and a root-level module are code that can start a child too."""
@@ -635,10 +621,10 @@ def test_check_x_does_not_read_through_a_symlinked_top_level_dir(
 # (scripts/check_structure.py _spawn_roots and walk), plus the paths it reaches.
 _REACH = [
     "run.py",
-    "playbooks/alpha/run.py",
+    "evals/alpha/run.py",
     "ops/copies/alpha/run.py",
-    "playbooks/alpha/.hidden/run.py",
-    "playbooks/.hidden/alpha/run.py",
+    "evals/alpha/.hidden/run.py",
+    "evals/.hidden/alpha/run.py",
     ".copies/alpha/run.py",
     ".hidden/run.py",
     "tests/copies/alpha/run.py",
@@ -647,22 +633,22 @@ _REACH = [
     "dist/run.py",
     "node_modules/alpha/run.py",
     "__pycache__/run.py",
-    "playbooks/alpha/dist/run.py",
-    "playbooks/build/alpha/run.py",
-    "playbooks/alpha/node_modules/run.py",
-    "playbooks/alpha/.venv/run.py",
-    "playbooks/alpha/venv/run.py",
-    "playbooks/alpha/htmlcov/run.py",
-    "playbooks/alpha/.git/run.py",
-    "playbooks/alpha/Build/run.py",
-    "playbooks/alpha/tests/run.py",
+    "evals/alpha/dist/run.py",
+    "evals/build/alpha/run.py",
+    "evals/alpha/node_modules/run.py",
+    "evals/alpha/.venv/run.py",
+    "evals/alpha/venv/run.py",
+    "evals/alpha/htmlcov/run.py",
+    "evals/alpha/.git/run.py",
+    "evals/alpha/Build/run.py",
+    "evals/alpha/tests/run.py",
 ]
 
 
 @pytest.mark.parametrize("relpath", _REACH)
 def test_the_left_out_predicate_agrees_with_what_check_x_reports(repo, relpath):
-    """The predicate scripts/playbook_copies.py refuses a recorded path by is
-    judged against the gate itself: it names a folder exactly when check_X, run
+    """The predicate that places check_X's roots is judged against the gate
+    itself: it names a folder exactly when check_X, run
     on a tree holding a bare spawn at that path, does not report the file."""
     _manifest(repo, _GOOD_MANIFEST)
     _module(repo, relpath, "import subprocess\nsubprocess.run(['true'])\n")

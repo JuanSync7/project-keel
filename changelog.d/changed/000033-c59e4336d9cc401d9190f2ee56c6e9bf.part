@@ -1,4 +1,4 @@
-- BREAKING: JSON read through the configuration loader, playbook lock reader,
+- BREAKING: JSON read through the configuration loader,
   project audit and no-app migration, project identity, showcase JSON files,
   practice-refactor model replies, tool reports (`tool_reports.py`), regex-child
   replies (`bounded_match.py`), refactor journals (`apply_refactor.py`), query

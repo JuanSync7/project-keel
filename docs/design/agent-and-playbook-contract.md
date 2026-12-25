@@ -6,7 +6,7 @@ layer: cross-cutting
 status: stable
 owner: TBD
 tags: [agents, tools, runtimes, models, playbooks]
-summary: The implementation boundaries and enforced guarantees for agents, tool cards, runtime adapters and playbook copies.
+summary: The implementation boundaries and enforced guarantees for agents, tool cards, runtime adapters and playbooks.
 id: docs-design-agent-and-playbook-contract
 created: 2026-12-23
 updated: 2026-12-25
@@ -17,12 +17,12 @@ canonical: true
 # Agent and playbook contract
 
 This document defines the implementation boundaries a contributor needs when
-adding an agent, tool card, runtime adapter or playbook copy.
+adding an agent, tool card, runtime adapter or playbook.
 It distinguishes executable guarantees from authoring rules that require review.
 The decisions belong to [the runtime ADR](../adr/keel/K-0003-agent-control-flow-runtime.md),
 [the agent-surface ADR](../adr/keel/K-0002-agent-surface-and-discovery.md),
 [the edit-boundary ADR](../adr/keel/K-0026-agent-edits-cannot-reach-the-judge.md)
-and [the playbook-lock ADR](../adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md).
+and [the playbook-source ADR](../adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md).
 
 ## Agent files and boundaries
 
@@ -254,37 +254,17 @@ registered engines, rather than proving every possible adapter equivalent.
 Follow [the runtime overview](../../runtimes/README.md) for engine selection
 and [the model overview](../../models/README.md) for backend selection.
 
-## Playbooks and locked copies
+## Playbooks
 
-For `scripts/playbook_copies.py`, a playbook is a vault file bundle described
-by `card.json` and `playbook.json`; a copy selects pinned files from that bundle.
-Pins live in `config/project.json` under `playbook_copies` and are read by
-`scripts/playbook_copies.py` when invoked with `--config`.
-`scripts/playbook_copies.py` checks the source card's publication and reveal
-list, the manifest's file table digest and each selected file's hash before sync.
-The sync writes copied bytes and a canonical lock with per-file hashes.
-It holds an exclusive advisory lock on the project root during publication;
-where the file system has no lock for a directory (NFS), it says so and goes on.
-`tests/unit/scripts/test_playbook_copies.py` exercises sync and checking.
+keel ships no playbook and no tool that copies one.
+[ADR-K-0032](../adr/keel/K-0032-playbooks-come-from-agent-kit-not-the-vault.md) names the public
+repository `JuanSync7/agent-kit` as the one source, and its own tool as the copier.
+keel adds the first pinned item once that repository has a release.
 
-`playbook_copies.check` compares configured pins, lock membership and copied bytes
-without accessing the vault.
-`playbook_copies.inventory` reports unrecorded entries under the copies directory.
-`tests/integration/test_playbook_inventory_gate.py` runs inventory on the tree.
-No `verify` gate runs `check-playbook-copies`: the `Makefile` leaves that byte
-comparison as an explicit target, separate from the inventory gate.
-`scripts/playbook_lock.py` supplies the shared strict lock reader.
-`tests/integration/test_playbook_lock_gate.py` exercises its refusals across readers.
-The [playbook directory](../../playbooks/README.md) gives the sync procedure;
-the [playbook-lock ADR](../adr/keel/K-0029-playbook-copies-are-skipped-by-lock-record-not-by-path.md)
-defines which checks skip recorded copies.
-
-A locked copy does not register an executable agent or attach itself to a plan.
-The runtime executes `Step` callables; the copy tool copies and checks files.
+A playbook does not register an executable agent or attach itself to a plan.
+The runtime executes `Step` callables.
 Connecting a playbook's instructions to agent policy is an author's responsibility,
 with no gate proving that the agent follows those instructions.
-The lock proves agreement with recorded hashes, not the correctness or safety
-of the instructions, nor their continued agreement with a remote source.
 
 ## Corrections log
 
