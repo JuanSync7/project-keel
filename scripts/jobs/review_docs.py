@@ -164,9 +164,12 @@ def git_output(root, *args, filter_drivers=None):
 
 
 def printable(path):
-    """*path* for a line of output: a byte that is not UTF-8 is written as an
-    escape, since stdout refuses the surrogate os.fsdecode holds it as."""
-    return path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+    """*path* for a line of stdout: a byte that is not UTF-8, and a character
+    stdout's encoding lacks (an ASCII locale), are written as escapes, since
+    stdout would raise UnicodeEncodeError for either."""
+    text = path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    return text.encode(encoding, "backslashreplace").decode(encoding)
 
 
 def updated_fault(text):
@@ -808,7 +811,7 @@ def _main(argv=None):
         for p, n, m in mentions:
             print(
                 "MENTION %s:%d: `%s` resolves to nothing (advisory)"
-                % (printable(p), n, m)
+                % (printable(p), n, printable(m))
             )
         for p, n, ph in openers or ():
             print(

@@ -25,6 +25,7 @@ import git_tree  # noqa: E402
 import keep_edited_retired  # noqa: E402
 import resolve_stamp_conflicts  # noqa: E402
 import review_docs  # noqa: E402
+from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
@@ -1383,3 +1384,55 @@ def test_every_malformed_stamp_is_a_finding_and_none_hides_another(repo):
     faults = {f["path"]: f["reason"] for f in findings if f["updated"] is None}
     assert set(faults) == {"a.md", "b.md"}
     assert all("duplicate" in reason for reason in faults.values())
+
+
+@pytest.mark.parametrize(
+    "locale",
+    [{"LC_ALL": "C", "PYTHONUTF8": "0"}, {"PYTHONIOENCODING": "ascii"}],
+    ids=["c-locale", "ascii-stream"],
+)
+@pytest.mark.parametrize(
+    "script, flags",
+    [("restamp_docs", ["--check"]), ("stamp_docs", ["--check"]), ("review_docs", [])],
+)
+def test_a_name_stdout_cannot_encode_is_listed_escaped(
+    tmp_path, monkeypatch, locale, script, flags
+):
+    """A document name outside the stream's encoding is printed with escapes,
+    never a UnicodeEncodeError."""
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    for key, value in hermetic_git.git_env_vars(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    stamped = "---\nschema: keel-doc/1\ncreated: 2026-01-01\nupdated: 2026-01-01\n---\n"
+    # One stale stamped page and one with no stamp: each script lists one.
+    pages = {
+        "docs/" + chr(233) + ".md": stamped,
+        "docs/n" + chr(233) + "w.md": stamped.replace("schema: keel-doc/1\n", ""),
+    }
+    for rel, text in pages.items():
+        (repo / rel).write_text(text, encoding="utf-8")
+    for argv in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+        subprocess.run(
+            ["git", *argv], cwd=repo, check=True, env=build_child_env(), timeout=60
+        )
+    for rel in pages:
+        with open(repo / rel, "a", encoding="utf-8") as handle:
+            handle.write("more\n")
+
+    ran = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(_ROOT / "scripts" / "jobs" / (script + ".py")),
+            "--root",
+            str(repo),
+            *flags,
+        ],
+        capture_output=True,
+        env=build_child_env(extra=locale),
+        timeout=120,
+    )
+
+    assert b"Traceback" not in ran.stderr, ran.stderr
+    assert b"\\xe9" in ran.stdout or chr(233).encode("utf-8") in ran.stdout

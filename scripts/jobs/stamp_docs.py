@@ -316,7 +316,7 @@ def main(argv=None):
         rows, unwritten = _write_rows(rows)
     if args.check or not args.quiet:
         for rel, _real, _new in rows:
-            print(rel)
+            print(review_docs.printable(rel))
     if not any_governed:
         return report(
             ExitCode.FAILED,
