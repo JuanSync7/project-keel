@@ -2,7 +2,7 @@
 title: record_gate_baseline — write a generated project's gate baseline from what the checks see
 kind: script
 layer: n/a
-summary: `make gate-baseline`, run in a generated project once after `copier update`. It runs the gate test of every check scripts/expiring_tier_data.py `CHECKS` registers under pytest, as a child process with an allowlisted environment (scripts/child_env.py `build_child_env`) killed after config/project.json `tests.child_timeout_seconds`, with tests/conftest.py's `--expiring-tier-record` option, so each check's findings come from the gate itself and never from a second reading of the tree. Each finding becomes its identity (scripts/expiring_tier.py `identity`), and the file config/project.json `expiring_tier.baseline` names is rewritten as `{"checks": {<check id>: [<identity>, ...]}, "commit": <_commit>}`, every registered check present and a retired one dropped. When the file already records the commit .copier-answers.yml `_commit` names, the new record may only shrink: an entry over the old count is refused by name and nothing is written, because the file grows only when an update brought new keel code. With no baseline file it first asks git (scripts/git_tree.py `tracked` and `in_head`): a baseline the index or HEAD still holds was deleted, and rewriting it would lift the only-shrinks rule, so the writer refuses and says to restore it with `git checkout -- <file>`; with no git to ask it refuses too, failing closed, because it cannot tell a first baseline from a deleted one. Exit 0 when it wrote the file or found it current; 1 (FAILED) for refused growth or a deleted committed baseline; 2 (USAGE) in the template repository, which holds copier.yml and has no tier, when .copier-answers.yml has no single `_commit`, or when git cannot answer for a first write; 13 (NOTHING_JUDGED) when the run wrote no record or left out a registered check, so a gate test that stopped before it judged never records an empty baseline; 14 (CONFIG) for an `expiring_tier` block or a baseline scripts/expiring_tier.py refuses; any other pytest status is handed through. A project with findings to record fails those gate tests, so their output is held back and shown only when the run's record cannot be used; the success line counts what the file records. It does not stop a hand edit of the file, which review holds (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
+summary: `make gate-baseline`, run in a generated project once after `copier update`. It runs the gate test of every check scripts/expiring_tier_data.py `CHECKS` registers under pytest, in a session scripts/resource_limits.py `start_child` opens (allowlisted env), ended whole at exit or at config/project.json `tests.child_timeout_seconds`, with tests/conftest.py's `--expiring-tier-record` option, so each check's findings come from the gate itself and never from a second reading of the tree. Each finding becomes its identity (scripts/expiring_tier.py `identity`), and the file config/project.json `expiring_tier.baseline` names is rewritten as `{"checks": {<check id>: [<identity>, ...]}, "commit": <_commit>}`, every registered check present and a retired one dropped. When the file already records the commit .copier-answers.yml `_commit` names, the new record may only shrink: an entry over the old count is refused by name and nothing is written, because the file grows only when an update brought new keel code. With no baseline file it first asks git (scripts/git_tree.py `tracked` and `in_head`): a baseline the index or HEAD still holds was deleted, and rewriting it would lift the only-shrinks rule, so the writer refuses and says to restore it with `git checkout -- <file>`; with no git to ask it refuses too, failing closed, because it cannot tell a first baseline from a deleted one. Exit 0 when it wrote the file or found it current; 1 (FAILED) for refused growth or a deleted committed baseline; 2 (USAGE) in the template repository, which holds copier.yml and has no tier, when .copier-answers.yml has no single `_commit`, or when git cannot answer for a first write; 13 (NOTHING_JUDGED) when the run wrote no record or left out a registered check, so a gate test that stopped before it judged never records an empty baseline; 14 (CONFIG) for an `expiring_tier` block or a baseline scripts/expiring_tier.py refuses; any other pytest status is handed through. A project with findings to record fails those gate tests, so their output is held back and shown only when the run's record cannot be used; the success line counts what the file records. It does not stop a hand edit of the file, which review holds (docs/adr/keel/K-0027-a-project-s-own-code-warns-until-a-hard-date.md).
 The baseline is published through scripts/atomic_write.py `write_if_changed`, so a kill or a full disk mid-write leaves the earlier file whole and a rerun can repair or shrink it. The configured baseline is confined to the project root; the config loader refuses an absolute value. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
@@ -16,13 +16,15 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_SCRIPTS)
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
 
-import child_env  # noqa: E402
 import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
 import expiring_tier_data  # noqa: E402
@@ -30,6 +32,7 @@ import git_tree  # noqa: E402
 from atomic_write import lock_folder, write_if_changed  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
+from scripts import resource_limits  # noqa: E402
 
 __all__ = [
     "ANSWERS",
@@ -49,6 +52,8 @@ _TOOL = "record_gate_baseline"
 # pytest's own statuses for a run that judged: every test passed, or some
 # failed, which is what a project with unrecorded findings gives.
 _JUDGED = (0, 1)
+# How long the ended run's output is still read, for a writer outside its session.
+_DRAIN_S = 2.0
 
 
 class BaselineError(Exception):
@@ -151,16 +156,29 @@ def run_checks(root, record_path):
         "--expiring-tier-record",
         record_path,
     ] + [expiring_tier_data.CHECKS[c] for c in sorted(expiring_tier_data.CHECKS)]
-    with open(_log(record_path), "wb") as log:
-        done = subprocess.run(
-            argv,
-            cwd=root,
-            env=child_env.build_child_env(root=root),
-            timeout=timeout,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
-    return done.returncode
+    deadline = time.monotonic() + timeout
+    # Grace 0: a gate test that traps SIGTERM would outlast the time limit.
+    session = resource_limits.ChildSession(0)
+    with resource_limits.supervised(session):
+        try:
+            child = resource_limits.start_child(
+                session, argv, root, None, subprocess.STDOUT, root=root
+            )
+            assert child.stdout is not None  # start_child always pipes it
+            reader = resource_limits.PipeReader(child.stdout)
+            status = session.wait_exit(deadline)
+            # What the tests started and left goes with the run, however it ended.
+            if status is None or session.settled()[0]:
+                session.kill()
+            session.wait_exit(float("inf"))
+            with open(_log(record_path), "wb") as log:
+                log.write(reader.finish(_DRAIN_S))
+        except BaseException:
+            session.kill()
+            raise
+    if status is None:
+        raise subprocess.TimeoutExpired(argv, timeout)
+    return status
 
 
 def _summary(policy, doc):

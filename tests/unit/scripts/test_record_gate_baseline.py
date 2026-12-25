@@ -16,6 +16,7 @@ import select
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -184,6 +185,64 @@ def test_main_writes_the_baseline_and_a_second_run_writes_the_same_bytes(tmp_pat
     assert (root / _BASELINE).read_bytes() == first
 
 
+@pytest.mark.skipif(not os.path.isdir("/proc"), reason="needs /proc to list members")
+@pytest.mark.parametrize("hangs", [True, False])
+def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hangs):
+    root = _project(tmp_path)
+    config = root / "config/project.json"
+    settings = json.loads(config.read_text())
+    settings["tests"] = {"child_timeout_seconds": 5 if hangs else 60}
+    settings["child_env"] = rgb.config_loader.read(str(_ROOT))["child_env"]
+    config.write_text(json.dumps(settings))
+    (root / "conftest.py").write_text(
+        "def pytest_addoption(parser):\n"
+        "    parser.addoption('--expiring-tier-record')\n"
+    )
+    (root / "test_leaves_a_child.py").write_text(
+        "import os, subprocess, sys, time\n"
+        "sys.path.insert(0, %r)\n"
+        "from child_env import build_child_env\n"
+        "def test_leaves_a_child():\n"
+        "    child = subprocess.Popen(\n"
+        "        [sys.executable, '-c', 'import time; time.sleep(40)'],\n"
+        "        env=build_child_env(root=%r))\n"
+        "    print('left', child.pid, flush=True)\n"
+        "    if %r:\n"
+        "        time.sleep(40)\n" % (str(_ROOT / "scripts"), str(_ROOT), hangs)
+    )
+    monkeypatch.setattr(
+        rgb.expiring_tier_data, "CHECKS", {"fixture": "test_leaves_a_child.py"}
+    )
+    # -s makes the grandchild inherit the run's stdout, not pytest's capture file.
+    (root / "pytest.ini").write_text("[pytest]\naddopts = -s\n")
+    record = tmp_path / "record.json"
+    started = time.monotonic()
+    if hangs:
+        with pytest.raises(subprocess.TimeoutExpired):
+            rgb.run_checks(str(root), str(record))
+    else:
+        assert rgb.run_checks(str(root), str(record)) == 0
+    assert time.monotonic() - started < 30
+    log = Path(str(record) + ".log").read_text()
+    left = int(log.split("left ", 1)[1].split()[0])
+    # A killed orphan is a zombie until its new parent reaps it.
+    end = time.monotonic() + 5
+    while _runs(left) and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not _runs(left)
+
+
+def _runs(pid):
+    try:
+        stat = Path("/proc/%d/stat" % pid).read_text()
+    except (
+        FileNotFoundError,
+        ProcessLookupError,
+    ):  # noqa: DROP001 -- a pid with no /proc entry has ended, the answer asked for
+        return False
+    return stat.rsplit(") ", 1)[1][0] != "Z"
+
+
 def test_main_refuses_growth_at_the_same_commit_and_leaves_the_file(tmp_path):
     root = _project(tmp_path)
     assert _main(root, _runner(_record([_A]))) == 0
@@ -246,7 +305,7 @@ def _pytest_that(monkeypatch, tmp_path, status, record):
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        rgb.child_env,
+        rgb.resource_limits,
         "build_child_env",
         lambda **_kw: {"PYTHONPATH": str(fake), "PATH": os.environ["PATH"]},
     )
