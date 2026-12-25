@@ -151,9 +151,13 @@ _UNWINDLESS = tuple(
 # The watcher: a second process per child session that blocks reading a pipe
 # only this process holds the write end of. The runner ends it before a
 # normal end, so end of file means the runner died without unwinding (SIGKILL,
-# os._exit), and the watcher then sends SIGKILL to the child's group and to
-# every other group listed in its session. 3.6-safe and stdlib-only, as it
-# runs under this interpreter with -I -S.
+# os._exit), and the watcher then sends SIGKILL to the child's group, whatever
+# the listing says, and to every other group listed in its session. 3.6-safe
+# and stdlib-only, as it runs under this interpreter with -I -S. /proc is read
+# as bytes: a process's name need not be text.
+# The most listings one signalling takes to find groups made while it signals,
+# so a session that keeps making them cannot hold it.
+_RELIST_ROUNDS = 8
 _WATCHER = r"""
 import os, signal, sys
 sid = int(sys.argv[1])
@@ -173,24 +177,32 @@ def listed():
         if not name.isdigit():
             continue
         try:
-            with open("/proc/%s/stat" % name) as fh:
-                fields = fh.read().rsplit(")", 1)[1].split()
+            with open("/proc/%s/stat" % name, "rb") as fh:
+                fields = fh.read().rsplit(b")", 1)[1].split()
             if int(fields[3]) == sid:
                 groups.add(int(fields[2]))
         except (OSError, IndexError, ValueError):
             continue
     return groups
-for group in sorted((listed() or set()) | set([sid])):
-    # A group listed earlier may have ended and its id been reused, so look
-    # again. This narrows the window and does not close it.
-    now = listed()
-    if now is not None and group not in now:
-        continue
+def kill(group):
     try:
         os.killpg(group, signal.SIGKILL)
     except OSError:
         pass
-"""
+kill(sid)
+seen = set([sid])
+for _ in range(RELIST_ROUNDS):
+    unseen = (listed() or set()) - seen
+    if not unseen:
+        break
+    for group in sorted(unseen):
+        # A group listed earlier may have ended and its id been reused, so look
+        # again. This narrows the window and does not close it.
+        now = listed()
+        if now is None or group in now:
+            kill(group)
+    seen |= unseen
+""".replace("RELIST_ROUNDS", str(_RELIST_ROUNDS))
 
 # Popen returns before a watcher can be started. The target must not execute
 # in that interval: only the runner holds the gate's write end, so its death
@@ -266,12 +278,12 @@ def session_members(sid: int) -> Optional[List[Tuple[int, int, str]]]:
         if not name.isdigit():
             continue
         try:
-            with open("/proc/%s/stat" % name) as fh:
+            with open("/proc/%s/stat" % name, "rb") as fh:
                 # The command name in parentheses may hold spaces or `)`, so
                 # the fields are counted after the last `)`: state, ppid,
                 # pgrp, session (stat fields 3 to 6).
-                fields = fh.read().rsplit(")", 1)[1].split()
-            if int(fields[3]) != sid or fields[0] == "Z":
+                fields = fh.read().rsplit(b")", 1)[1].split()
+            if int(fields[3]) != sid or fields[0] == b"Z":
                 continue
             pgrp = int(fields[2])
             command = _command(int(name))
@@ -282,11 +294,13 @@ def session_members(sid: int) -> Optional[List[Tuple[int, int, str]]]:
 
 
 def _command(pid: int) -> str:
-    """*pid*'s argv joined by spaces, `?` when it has none. Raises OSError
-    once the process has gone."""
+    """*pid*'s argv joined by spaces, its empty arguments left out; `?` stands
+    for an empty or absent first one, so no argument reads as the program.
+    Raises OSError once the process has gone."""
     with open("/proc/%d/cmdline" % pid, "rb") as fh:
-        argv = fh.read().split(b"\0")
-    return " ".join(a.decode("utf-8", "replace") for a in argv if a) or "?"
+        first, *rest = fh.read().split(b"\0")
+    words = [a.decode("utf-8", "replace") for a in rest if a]
+    return " ".join([first.decode("utf-8", "replace") or "?"] + words)
 
 
 def pipe_holders(inode: int) -> Optional[List[Tuple[int, str]]]:
@@ -463,28 +477,35 @@ class ChildSession:
 
     def signal(self, sig: int) -> None:
         """*sig* to the child's group, then to each other group a session
-        member was listed in and is still listed in. A group id stays taken
+        member is listed in, listing again until no unseen group remains, at
+        most _RELIST_ROUNDS times. A group id stays taken
         while any member holds it, so a listed group cannot pass to an
         unrelated process unless all of it exits and the id is handed out
         again before the signal is sent.
         Nothing is sent once the child has been reaped, by its runner or
         another waiter (held is false): its id, the one the session listing
         is keyed on, is then free to pass to a process the runner did not
-        start, so no listing by it can be trusted. Off POSIX there are no
+        start, so no listing by it can be trusted; held is asked again before
+        each signal. Off POSIX there are no
         groups, and *sig* goes to the child alone."""
         if self.proc is None or not self.held():
             return
         if not hasattr(os, "killpg"):
             self.proc.send_signal(sig)
             return
-        groups = {g for _p, g, _c in self._listed() or ()}
         _signal_group(self.proc.pid, sig)
-        groups.discard(self.proc.pid)
-        for pgid in sorted(groups):
-            # A listed group may have ended and its id been reused, so look
-            # again. This narrows the window and does not close it.
-            if any(group == pgid for _p, group, _c in self._listed() or ()):
-                _signal_group(pgid, sig)
+        seen = {self.proc.pid}
+        for _ in range(_RELIST_ROUNDS):
+            unseen = {g for _p, g, _c in self._listed() or ()} - seen
+            if not unseen:
+                return
+            for pgid in sorted(unseen):
+                # A listed group may have ended and its id been reused, so look
+                # again. This narrows the window and does not close it.
+                again = self._listed() or ()
+                if any(group == pgid for _p, group, _c in again) and self.held():
+                    _signal_group(pgid, sig)
+            seen |= unseen
 
     def kill(self) -> None:
         """SIGKILL to every group in the session (see signal)."""

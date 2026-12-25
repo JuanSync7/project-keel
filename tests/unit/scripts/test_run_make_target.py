@@ -2,7 +2,7 @@
 title: Unit — run_make_target (the read-only gate runner)
 kind: tests
 layer: n/a
-summary: run_target runs a make target only when its effect label, closed over its prerequisites, falls inside config/project.json `make_targets.gate_effects`; it refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable, a variable outside `make_targets.gate_vars` (make's control variables, the guard and the unattended variables among them), a value that is not one path-like word, a tree without git and a project without the policy, all without calling the runner. It passes the gate-runner variable last, so the Makefile's WRITE_GUARD refuses whatever the caller supplied, and fails a green run that changed the tree, naming the paths. A `make_targets.gate_vars` value found in the runner's own environment is forwarded on make's command line under the same one-word rule, an explicit one wins, and a bad one is refused before make runs. make and git get the allowlisted environment from scripts/child_env.py, never the runner's own. An allowlist that cannot be built, or that would copy a gate variable carrying a credential, is a refusal before anything runs and before any message could quote the value; a gate value, explicit or forwarded, that carries a credential is refused by name even when opted in, and no refusal quotes a value; and a ChildEnvError during the run or a tree that cannot be re-read afterwards is red, never a traceback. The runner and the snapshot are injected for those cases, so no make or git process runs in them. The default runner's own cases put a fake `make` (a short Python script) first on PATH that starts a grandchild, and prove that a timeout, a KeyboardInterrupt and a SIGTERM to the runner end the whole group, that an ignored SIGTERM is followed by SIGKILL after the grace, that a SIGTERM handler gets that grace, and that a process left behind after make exits is ended, named by pid and command, and turns a green make red while a failing make keeps its own status; each polls with a bound and kills only the pids it started. Further cases prove that the stop and the leak count reach every process in make's session, a process that left make's group for one of its own (GNU `timeout`) included; that output a process outside the session still holds makes the run red, naming it, without signalling it; that no signal goes to an id once make is reaped (an os.killpg recorder, in a child interpreter where a SIGTERM is sent at the moment under test) and that make stays unreaped while its leftovers are signalled; that a Ctrl-C or SIGTERM landing inside Popen still ends make, with the Ctrl-C child explicitly installing Python's interrupt handler so an inherited ignored SIGINT cannot swallow the injection; that a background job ending just after make is not a leak; that under an ignored SIGCHLD a stop just after make exits signals only held ids, a green make keeps its status, a leftover is ended, and the caller's SIGCHLD is put back, while off the main thread the run is refused before make starts; that a make another waiter reaped is red at once, a stop after that reap sends nothing, and its leftovers are named as not ended (settled first), or said to be unlisted and possibly still running without /proc; that output held by holders the runner cannot list is still an unlisted escape; that a SIGTERM after a timed-out make is reaped sends nothing; and that a runner killed with SIGKILL leaves none of make's tree running, through the watcher scripts/resource_limits.py starts beside make. The time limit and grace come from config/project.json `make_targets` through scripts/config_loader.py, the loader's default when the key is absent, a bad value or one past its row's upper bound is CONFIG or a refusal naming the key, `--timeout` overrides the configured limit within the same bound, and the configured grace outlasts `e2e.server.stop_timeout_s`. A policy refusal it passes on keeps configured text holding an `@` hidden. A `PY` is also judged as an interpreter: the real probe runs in the last cases, and a program that is not a Python (`/usr/bin/true`, a name nothing answers to, a script that never answers), a Python below the `requires-python` floor and a script that reports an executable other than itself are each refused before make with ExitCode.CONFIG from the command line and no value quoted, while a link to a real Python is accepted and a gate variable other than `PY` is not probed; every other case replaces the probe, since its PY names no file.
+summary: run_target runs a make target only when its effect label, closed over its prerequisites, falls inside config/project.json `make_targets.gate_effects`; it refuses an unknown, unlabelled or wider target, an extra argument that is not a NAME=VALUE variable, a variable outside `make_targets.gate_vars` (make's control variables, the guard and the unattended variables among them), a value that is not one path-like word, a tree without git and a project without the policy, all without calling the runner. It passes the gate-runner variable last, so the Makefile's WRITE_GUARD refuses whatever the caller supplied, and fails a green run that changed the tree, naming the paths. A `make_targets.gate_vars` value found in the runner's own environment is forwarded on make's command line under the same one-word rule, an explicit one wins, and a bad one is refused before make runs. make and git get the allowlisted environment from scripts/child_env.py, never the runner's own. An allowlist that cannot be built, or that would copy a gate variable carrying a credential, is a refusal before anything runs and before any message could quote the value; a gate value, explicit or forwarded, that carries a credential is refused by name even when opted in, and no refusal quotes a value; and a ChildEnvError during the run or a tree that cannot be re-read afterwards is red, never a traceback. The runner and the snapshot are injected for those cases, so no make or git process runs in them. The default runner's own cases put a fake `make` (a short Python script) first on PATH that starts a grandchild, and prove that a timeout, a KeyboardInterrupt and a SIGTERM to the runner end the whole group, that an ignored SIGTERM is followed by SIGKILL after the grace, that a SIGTERM handler gets that grace, and that a process left behind after make exits is ended, named by pid and program, and turns a green make red while a failing make keeps its own status; each polls with a bound and kills only the pids it started. Further cases prove that the stop and the leak count reach every process in make's session, a process that left make's group for one of its own (GNU `timeout`) included; that output a process outside the session still holds makes the run red, naming it, without signalling it; that no signal goes to an id once make is reaped (an os.killpg recorder, in a child interpreter where a SIGTERM is sent at the moment under test) and that make stays unreaped while its leftovers are signalled; that a Ctrl-C or SIGTERM landing inside Popen still ends make, with the Ctrl-C child explicitly installing Python's interrupt handler so an inherited ignored SIGINT cannot swallow the injection; that a background job ending just after make is not a leak; that under an ignored SIGCHLD a stop just after make exits signals only held ids, a green make keeps its status, a leftover is ended, and the caller's SIGCHLD is put back, while off the main thread the run is refused before make starts; that a make another waiter reaped is red at once, a stop after that reap sends nothing, and its leftovers are named as not ended (settled first), or said to be unlisted and possibly still running without /proc; that output held by holders the runner cannot list is still an unlisted escape; that a SIGTERM after a timed-out make is reaped sends nothing; and that a runner killed with SIGKILL leaves none of make's tree running, through the watcher scripts/resource_limits.py starts beside make. The time limit and grace come from config/project.json `make_targets` through scripts/config_loader.py, the loader's default when the key is absent, a bad value or one past its row's upper bound is CONFIG or a refusal naming the key, `--timeout` overrides the configured limit within the same bound, and the configured grace outlasts `e2e.server.stop_timeout_s`. A policy refusal it passes on keeps configured text holding an `@` hidden. A `PY` is also judged as an interpreter: the real probe runs in the last cases, and a program that is not a Python (`/usr/bin/true`, a name nothing answers to, a script that never answers), a Python below the `requires-python` floor and a script that reports an executable other than itself are each refused before make with ExitCode.CONFIG from the command line and no value quoted, while a link to a real Python is accepted and a gate variable other than `PY` is not probed; every other case replaces the probe, since its PY names no file.
 """
 
 import base64
@@ -1110,7 +1110,7 @@ def test_a_process_left_running_after_make_exits_is_ended_and_turns_the_gate_red
     assert res["ok"] is False, res
     leaked = res["leaked"]
     assert len(leaked) == 1 and leaked[0].startswith("%d " % pids[1]), leaked
-    assert "-c" in leaked[0], leaked
+    assert "-c" not in leaked[0], leaked
     assert "leaked" in res["output"] and str(pids[1]) in res["output"], res["output"]
 
 
@@ -1250,6 +1250,49 @@ def _leaks(status):
     return runner
 
 
+_SECRET_ARGS = [(4242, "/usr/bin/tool --token=FAKEsecret")]
+_LEFT_PROCESSES = {
+    "leaked": lambda: rmt.LeftRunning(0, "", _SECRET_ARGS),
+    "leaked-unended": lambda: rmt.LeftRunning(0, "", _SECRET_ARGS, ended=False),
+    "held": lambda: rmt.OutputHeld(0, "", _SECRET_ARGS),
+    "reaped": lambda: rmt.MakeReaped(
+        "", _SECRET_ARGS, listed=True, holders=_SECRET_ARGS
+    ),
+    "timed-out": lambda: rmt.TimedOut(["make"], 5, "", _SECRET_ARGS),
+}
+
+
+@pytest.mark.parametrize("left", sorted(_LEFT_PROCESSES))
+def test_a_left_process_is_named_by_pid_and_program_alone(proj, left):
+    def runner(cmd, cwd, timeout):
+        left_behind = _LEFT_PROCESSES[left]()
+        raise left_behind
+
+    result = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, timeout=5, grace=1, snapshot=lambda _: {}
+    )
+
+    assert "FAKEsecret" not in str(result), result
+    assert "4242 tool" in str(result["output"]), result
+
+
+@pytest.mark.parametrize("left", sorted(_LEFT_PROCESSES))
+def test_a_probe_names_a_left_process_by_program_alone(
+    proj, real_probe, monkeypatch, left
+):
+    def runner(*args, **kwargs):
+        left_behind = _LEFT_PROCESSES[left]()
+        raise left_behind
+
+    monkeypatch.setattr(rmt, "_default_runner", runner)
+
+    with pytest.raises(ValueError) as refused:
+        rmt._probe_python("/candidate", str(proj), grace=1)
+
+    said = str(refused.value)
+    assert "4242 tool" in said and "FAKEsecret" not in said, said
+
+
 @pytest.mark.parametrize("leftovers", [[], [(4242, "worker")]])
 def test_unended_leftovers_explain_both_missing_host_capabilities(
     proj: Path, leftovers: list[tuple[int, str]]
@@ -1287,7 +1330,7 @@ def test_the_cli_fails_a_green_target_that_leaked_a_process(proj, monkeypatch, c
     assert code == rmt.ExitCode.FAILED
     assert "made it" in captured.out
     last = captured.err.strip().splitlines()[-1]
-    assert "leaked" in last and "4242 python -c sleep" in last, last
+    assert "leaked" in last and "4242 python" in last, last
     assert "stop every process it starts" in last, last
 
 
@@ -1572,7 +1615,7 @@ def test_a_process_outside_makes_session_holding_its_output_turns_the_run_red(tr
     assert res["returncode"] == 0 and res["leaked"] == [], res
     assert res["ok"] is False, res
     assert [p.split()[0] for p in res["escaped"]] == [str(pids[1])], res
-    assert "-c" in res["escaped"][0], res
+    assert "-c" not in res["escaped"][0], res
     assert str(pids[1]) in res["output"] and "kill" in res["output"], res["output"]
 
 
@@ -1589,7 +1632,7 @@ def test_the_cli_fails_a_run_whose_output_a_process_outside_the_session_holds(
     assert code == rmt.ExitCode.FAILED
     assert "made it" in captured.out and "-> FAIL" in captured.out, captured.out
     last = captured.err.strip().splitlines()[-1]
-    assert "4243 python -c sleep" in last and "kill 4243" in last, last
+    assert "4243 python" in last and "kill 4243" in last, last
 
 
 def test_a_run_that_leaks_nothing_names_no_escape(proj):
@@ -2169,7 +2212,7 @@ def test_a_leftover_of_a_reaped_make_is_named_as_not_ended(proj):
         snapshot=_snaps({}, {}),
     )
     assert res["ok"] is False and res["returncode"] is None, res
-    assert res["leaked"] == ["4244 python -c sleep"], res
+    assert res["leaked"] == ["4244 python"], res
     assert "not ended" in res["output"] and "4244" in res["output"], res["output"]
     assert "were ended" not in res["output"], res["output"]
 

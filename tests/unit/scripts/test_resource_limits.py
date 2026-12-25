@@ -1539,6 +1539,18 @@ def test_a_group_that_left_the_session_since_the_listing_is_not_signalled(monkey
         ([[(101, 100), (102, 300)], [(101, 100)], [(101, 100)]], [100]),
         # Without /proc there is nothing to check: the child's group, as ever.
         ([None], [100]),
+        # The session's own group is signalled whatever a listing says of it.
+        ([[]], [100]),
+        ([[(101, 100), (102, 200)], None], [100, 200]),
+        # A group made after the first listing is found by the next one.
+        (
+            [
+                [(101, 100), (102, 200)],
+                [(101, 100), (102, 200)],
+                [(102, 200), (103, 300)],
+            ],
+            [100, 200, 300],
+        ),
     ],
 )
 def test_the_watcher_signals_only_a_group_still_in_its_session(
@@ -1554,9 +1566,10 @@ def test_the_watcher_signals_only_a_group_still_in_its_session(
         now.update((str(pid), group) for pid, group in rows)
         return list(now)
 
-    def stat(path):
+    def stat(path, mode):
+        assert mode == "rb"
         group = now[path.split("/")[2]]
-        return io.StringIO("1 (x) S 1 %d 100 0" % group)
+        return io.BytesIO(b"1 (\xff) S 1 %d 100 0" % group)
 
     fake = types.ModuleType("os")
     fake.read = lambda fd, n: b""
@@ -1568,3 +1581,98 @@ def test_the_watcher_signals_only_a_group_still_in_its_session(
     exec(resource_limits._WATCHER, {"open": stat})
 
     assert sent == killed
+
+
+def _sent_by_signal(monkeypatch, listed, held=lambda: True):
+    """The groups ChildSession.signal signals for a session led by pid 100
+    whose listing is `listed(sent)`."""
+    session = resource_limits.ChildSession(0)
+    session.proc = types.SimpleNamespace(pid=100)
+    sent = []
+    monkeypatch.setattr(session, "held", held)
+    monkeypatch.setattr(session, "_listed", lambda: [(g, g, "x") for g in listed(sent)])
+    monkeypatch.setattr(resource_limits, "_signal_group", lambda g, s: sent.append(g))
+    session.signal(signal.SIGTERM)
+    return sent
+
+
+def test_a_child_reaped_between_two_signals_stops_the_rest(monkeypatch):
+    answers = [True]
+
+    def held():
+        return answers.pop() if answers else False
+
+    assert _sent_by_signal(monkeypatch, lambda sent: [200, 300], held) == [100]
+
+
+def test_a_group_made_while_signalling_is_signalled_too(monkeypatch):
+    def listed(sent):
+        return [200, 300] if 200 in sent else [200] if sent else []
+
+    assert _sent_by_signal(monkeypatch, listed) == [100, 200, 300]
+
+
+def test_a_session_that_keeps_making_groups_is_listed_a_fixed_number_of_times(
+    monkeypatch,
+):
+    sent = _sent_by_signal(monkeypatch, lambda sent: [200 + len(sent)])
+
+    assert len(sent) == 1 + resource_limits._RELIST_ROUNDS
+
+
+@contextlib.contextmanager
+def _session_named_in_bytes():
+    """A sleeping session leader whose process name is not UTF-8."""
+    body = (
+        "import time\n"
+        "open('/proc/self/comm', 'wb').write(b'a\\xff\\xfe')\n"
+        "print('ready', flush=True)\n"
+        "time.sleep(30)\n"
+    )
+    child = subprocess.Popen(
+        [_PY, "-c", body], stdout=subprocess.PIPE, start_new_session=True
+    )
+    try:
+        assert child.stdout.readline() == b"ready\n"
+        yield child
+    finally:
+        child.kill()
+        child.wait()
+        child.stdout.close()
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="no /proc")
+def test_a_process_named_in_no_text_is_still_a_member():
+    with _session_named_in_bytes() as child:
+        members = resource_limits.session_members(child.pid)
+        assert [pid for pid, _group, _command in members] == [child.pid]
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="no /proc")
+def test_the_watcher_ends_a_process_named_in_no_text():
+    with _session_named_in_bytes() as child:
+        subprocess.run(
+            [_PY, "-I", "-S", "-c", resource_limits._WATCHER, str(child.pid)],
+            input=b"",
+            env={"LC_ALL": "C"},
+            timeout=30,
+            check=True,
+        )
+        assert child.wait(timeout=10) == -signal.SIGKILL
+
+
+@pytest.mark.parametrize(
+    "raw, program",
+    [
+        (b"\x00--token=FAKEval\x00", "?"),
+        (b"", "?"),
+        (b"/bin/tool\x00\x00x\x00", "tool"),
+    ],
+)
+def test_an_empty_first_argument_does_not_promote_the_next_to_the_program(
+    monkeypatch, raw, program
+):
+    monkeypatch.setattr(
+        resource_limits, "open", lambda *args: io.BytesIO(raw), raising=False
+    )
+    assert resource_limits.program_name(resource_limits._command(1)) == program
