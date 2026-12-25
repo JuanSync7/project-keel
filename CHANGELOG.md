@@ -1119,6 +1119,14 @@ version rather than a bare commit:
   `updated: 9999-99-99` passed. The error names the file, the key and the value.
   A project whose document holds a placeholder, a quoted date or a trailing
   comment there turns red until it writes the date.
+- **`copier update` merges an edit into a file keel renamed**
+  (`scripts/jobs/keep_edited_retired.py --carry`). An edited `AGENT.md` used
+  to replace the new `AGENTS.md`, which dropped what the template had changed
+  there. The project's edit and the template's change now both arrive, and a
+  line both changed is left as a conflict. A new migration
+  (`--list-carried`, which writes nothing) names each carried file again near
+  the end of the update, and `make audit-project` calls such a file carried,
+  not deleted, and lists its conflict.
 - **The `langgraph` extra asks for LangGraph 0.2.54 or newer.** It allowed
   0.2.0, where a fan-out could not be imported; until 0.2.54 no paused or
   crashed run could be resumed, because LangGraph refused the graph.
@@ -1840,6 +1848,10 @@ version rather than a bare commit:
 - Share atomic publication across the five Copier document and restoration jobs through `scripts/atomic_write.py`: preserve target or saved Git modes, flush and fsync before replacement, and report a leftover temporary with an `OSError` as cause when cleanup also fails, while other exceptions propagate unchanged. Known-mode temporaries start at 0600 and receive the final mode after flushing, preserving setgid; their basename-prefixed names fit 255 bytes. Rewrite jobs refuse missing targets. Restoration still refuses occupied paths; unchanged-content publication remains a fixed point.
 - Structure gates recognize make/gmake paths without treating printed arguments as calls, derive setext anchors from complete paragraphs, share one declared pyproject.toml floor reader across parse checks, optional-import checks and the interpreter guard, and read child-helper search-root defaults through the config loader. Regression tables cover block boundaries, floor-reader parity and default announcements. Missing or unreadable floors retain syntax errors; only the guard applies its 3.10 minimum. Oversized integer conversions return no readable floor. Setext scanning distinguishes complete reference definitions from prose, including wrapped definitions, and tracks tables with matching header and delimiter cell counts until a blank line or new block, including rows without pipes. Noninitial ordered markers stay in setext paragraphs. Manifest-reader coverage proves the interpreter guard reads no manifest.
 - The gate runner explains why processes may remain running without `os.waitid` or `/proc`, and names the interpreter-floor reader when refusing an older Python, including its fallback floor.
+- **`make gate-baseline` no longer prints a failure when it worked.** It
+  showed the failing gate tests whose findings it had just recorded, then
+  exited 0. It now prints one line with the number recorded, and shows
+  pytest's output only when the run could not be used.
 - Freshness checks HEAD and repository identity before listing documents, refuses a corrupt nested repository instead of judging its parent, and shares its read-only git runner and filter overrides through `scripts/git_tree.py`. Requirement coverage comes from `make trace` and `.evidence/traceability/matrix.json`; the freshness gate refuses the retired hand register. Read-only git preserves global ignores and filesystem path bytes; its compatibility wrapper keeps the missing-git OSError contract. A restored hand register uses the expiring tier for recorded project findings.
 - `.env.example` names the variables `scripts/config_loader.py` reads, and
   `tests/integration/test_config_default_lines_docs.py` holds it to them. It
@@ -1847,6 +1859,9 @@ version rather than a bare commit:
   others, and said "Copy to .env" where nothing in the template loads a
   `.env`; it now says how to load one. A project's file may name its own
   variables too, and fails only for one the loader reads and it leaves out.
+- **A commit says what its hooks did not check.** The hooks check no types
+  and run no tests, so a commit they passed could fail `make verify` with no
+  warning. The new `not-checked` hook runs nothing; its line says so.
 - **Run-date environment reads** — `scripts/run_date.py` reads the declared process variable through `scripts/config_loader.py` when no mapping is supplied, using the caller's checkout root. Empty supplied dates are refused on both paths through the loader's opt-in `keep_empty=True`; existing loader callers retain their empty-as-unset behaviour. Loader refusals direct the remedy to the diagnostic for the key at fault, and `for_run` refuses a missing policy with `RunDateConfigError`. Stale manifest-difference pointers for the removed auditor and canary generic entries are deleted. The gate driver, the dependency audit and the canary report that remedy as their next step, the driver with the config exit code. Explicit mappings keep precedence and each answer reads the clock at most once. Eight process-environment handoffs are removed; the generic config-read waiver ceiling falls from 13 files to 6.
 - **The adoption guide says that test file names are unique across `tests/`.** Two
   test files with one base name in different directories stop the whole suite at

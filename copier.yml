@@ -545,14 +545,13 @@ _migrations:
   # frontmatter `updated:` value, and HEAD's git mode match what keel
   # rendered at `--from` (a `.jinja` twin rendered with `--answers` read from
   # HEAD), else keeps it and says why on stderr. `--carry AGENT.md:AGENTS.md`
-  # moves an edited AGENT.md it kept to AGENTS.md beside it (the rename of the
-  # agent-rules file), so the project's rules edit follows the new name, only
-  # where the project's HEAD held no entry of any kind at that AGENTS.md, the
-  # AGENT.md's directory is not reached through a link and the AGENTS.md on disk
-  # differs, in nothing but the frontmatter `updated:` value, from what the
-  # template being applied renders there or from the AGENT.md (the restamp moves
-  # that value; the only bytes of that AGENTS.md the carry removes that neither
-  # of the two holds are that value); any other kept AGENT.md
+  # (the rename of the agent-rules file) merges an edited AGENT.md into the
+  # AGENTS.md beside it: the template at `--from` is the base, so the project's
+  # rules edit and what the template changed since both arrive, a line both
+  # changed left as a conflict like any other. Only where the project's HEAD
+  # held no entry of any kind at that AGENTS.md, the AGENT.md's directory is not
+  # reached through a link and the AGENTS.md on disk is what the template being
+  # applied renders there or a text a carry left; any other kept AGENT.md
   # stays and is named with its own AGENTS.md path and the hand step.
   # One run judges every file once,
   # so the file copier deleted and the file the answer retires get one verdict.
@@ -625,6 +624,13 @@ _migrations:
   # no composition root needs. A project that declared `layers.app` itself is
   # left to check_H. A list, so no shell. Before the restamp, which stays LAST.
   - command: ["{{ _copier_python }}", "scripts/jobs/declare_no_app.py", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' }}"
+  # Read-only: name each file the first entry carried to a new name, and whether
+  # it holds a conflict, once more. The first entry said it above the lines of
+  # every later one, and git status shows a carry only as one file deleted and
+  # another untracked. After the retirements and before the resolver, which
+  # names every other conflict, so the two lists end the update's output.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--carry", "AGENT.md:AGENTS.md", "--list-carried", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
   # Stamp the format version into every governed document that has none: the
   # project's own documents, which the template's render does not carry, and an

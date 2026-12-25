@@ -2,7 +2,7 @@
 title: Unit — the gate baseline is recorded from what the checks see, and grows only when the update moved
 kind: tests
 layer: n/a
-summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_path, with the pytest run replaced by a runner that writes a chosen record, so findings need no pytest child. A real second process holds the project-directory lock until a condition releases it to publish a smaller baseline; a waiting writer then rereads and refuses growth, with bounded waits and no fixed sleep. `answers_commit` reads the one top-level `_commit` line of .copier-answers.yml, quoted or not, and refuses a file with none, two or an empty one. `next_baseline` turns each recorded line into its identity, keeps every registered check and drops a retired one; with no old file, or an old one stamped with another commit, it may grow; stamped with the same commit it refuses each entry over the old count and names `_commit`, and it may shrink. `render` is canonical JSON, so a second run writes the same bytes. `main` refuses the template repository and a missing answers file (USAGE), a bad `expiring_tier` (CONFIG), a record that lacks a registered check (NOTHING_JUDGED), refused growth (FAILED, file untouched), and hands a pytest status other than 0 or 1 through. Two byte-identical findings are both recorded, and the gate then warns on both. With no baseline file, one git still holds (deleted with `rm` or `git rm --cached`, asked of a real repository) is refused naming `git checkout -- <file>`, and with no git to ask a first write is refused (USAGE).
+summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_path, with the pytest run replaced by a runner that writes a chosen record, so findings need no pytest child. A real second process holds the project-directory lock until a condition releases it to publish a smaller baseline; a waiting writer then rereads and refuses growth, with bounded waits and no fixed sleep. `answers_commit` reads the one top-level `_commit` line of .copier-answers.yml, quoted or not, and refuses a file with none, two or an empty one. `next_baseline` turns each recorded line into its identity, keeps every registered check and drops a retired one; with no old file, or an old one stamped with another commit, it may grow; stamped with the same commit it refuses each entry over the old count and names `_commit`, and it may shrink. `render` is canonical JSON, so a second run writes the same bytes. `main` refuses the template repository and a missing answers file (USAGE), a bad `expiring_tier` (CONFIG), a record that lacks a registered check (NOTHING_JUDGED), refused growth (FAILED, file untouched), and hands a pytest status other than 0 or 1 through. A recording that worked never prints the gate tests' failures, which are what it recorded, and one that did not shows them (through a stand-in pytest child). Two byte-identical findings are both recorded, and the gate then warns on both. With no baseline file, one git still holds (deleted with `rm` or `git rm --cached`, asked of a real repository) is refused naming `git checkout -- <file>`, and with no git to ask a first write is refused (USAGE).
 @covers scripts/record_gate_baseline.py
 """
 
@@ -201,6 +201,62 @@ def test_a_pytest_status_other_than_pass_or_fail_is_handed_through(tmp_path, sta
     code = _main(root, _runner(_record([_A]), status))
     assert int(code) == status
     assert not (root / _BASELINE).exists()
+
+
+def _pytest_that(monkeypatch, tmp_path, status, record):
+    """Make run_checks' child print a failure, write *record* and end *status*."""
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    (fake / "pytest.py").write_text(
+        "import json, sys\n"
+        "print('1 failed in 0.1s')\n"
+        "record = json.loads(%r)\n"
+        "path = sys.argv[sys.argv.index('--expiring-tier-record') + 1]\n"
+        "if record is not None:\n"
+        "    open(path, 'w').write(json.dumps(record))\n"
+        "sys.exit(%d)\n" % (json.dumps(record), status),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        rgb.child_env,
+        "build_child_env",
+        lambda **_kw: {"PYTHONPATH": str(fake), "PATH": os.environ["PATH"]},
+    )
+
+
+@pytest.mark.parametrize("lines", [[_A, _B], []], ids=["findings", "none"])
+def test_a_recording_that_worked_never_prints_the_failure_it_recorded(
+    tmp_path, monkeypatch, capfd, lines
+):
+    root = _project(tmp_path)
+    _with_timeout(root)
+    _pytest_that(monkeypatch, tmp_path, 1 if lines else 0, _record(lines))
+
+    status = rgb.main([], root=str(root), known=lambda *_a: False)
+
+    out, err = capfd.readouterr()
+    assert status == ExitCode.OK and err == "", err
+    assert "failed" not in out, out
+    assert ("2 finding(s) recorded" if lines else "no finding to record") in out
+
+
+@pytest.mark.parametrize("status, record", [(3, None), (1, {}), (0, None)])
+def test_a_recording_that_did_not_work_shows_what_pytest_said(
+    tmp_path, monkeypatch, capfd, status, record
+):
+    root = _project(tmp_path)
+    _with_timeout(root)
+    _pytest_that(monkeypatch, tmp_path, status, record)
+
+    assert rgb.main([], root=str(root), known=lambda *_a: False) != ExitCode.OK
+    assert "1 failed in 0.1s" in capfd.readouterr().err
+
+
+def _with_timeout(root):
+    path = root / "config" / "project.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["tests"] = {"child_timeout_seconds": 60}
+    path.write_text(json.dumps(manifest), encoding="utf-8")
 
 
 def test_two_identical_findings_are_both_recorded_and_then_warn(tmp_path):

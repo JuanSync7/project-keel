@@ -2,7 +2,7 @@
 title: Integration — keep_edited_retired restores a retired file the project edited
 kind: tests
 layer: n/a
-summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` moves a kept OLD to NEW, keeping OLD's mode, only when the job judged OLD edited and retired, OLD's directory is not reached through a link, NEW is a regular file on disk and HEAD holds no entry of any kind at NEW (a file, a link, a submodule or a directory), and NEW differs, in nothing but the frontmatter `updated:` value, from what the template being applied (the --template checkout's HEAD) renders there or from OLD (copier's restamp moves that value; the only bytes of NEW a carry removes that neither of the two holds are that value; a rerun after a carry still carries; a NEW that differs from OLD in any other byte keeps its bytes and is refused when it is untracked and differs from that render in any other byte, when the template holds no file for it, and when its `.jinja` twin will not render); a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link, an OLD in a directory reached through a link (a committed file behind that link is never replaced) and an OLD the job could not judge each stay at OLD, and the `kept` line names the destination's own relative path (a/AGENTS.md for a/AGENT.md, never the root file's name) twice and the hand step, and exit 0; a project root reached through a link still carries; a second run changes no byte. A `--prune PATH` removes a file under it only when bytes (discounting `updated:`) and HEAD's git mode match what the template at --from would render (a `.jinja` twin with `--answers` takes precedence over its plain sibling), then the directories that leaves empty; files with differing bytes or mode and ones the template did not hold stay, each named once with the reason and `git rm`; old exclusions are not evaluated, so an identical project-made file is removed too; a link is kept and never followed, a second run changes no byte, an unresolvable ref removes nothing and exits 2, a path outside the project exits 2, and an empty value prunes nothing.
+summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` merges an edited OLD into NEW, the template's text at --from as the base, keeping OLD's mode: edits on different lines both arrive, a line both changed is a conflict in NEW between copier's markers, a run stopped before the write is done by the next one, a conflict a person resolved is never undone, and `--list-carried` names each carried file and changes nothing. It does so only when the job judged OLD edited and retired, OLD's directory is not reached through a link, NEW is a regular file on disk and HEAD holds no entry of any kind at NEW (a file, a link, a submodule or a directory), and NEW is, but for the frontmatter `updated:` value, what the template being applied (the --template checkout's HEAD) renders there, the merge or OLD (the last two a carry already done, left as it is); a NEW that is anything else keeps its bytes and is refused, as is one the template holds no file for and one whose `.jinja` twin will not render; a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link, an OLD in a directory reached through a link (a committed file behind that link is never replaced) and an OLD the job could not judge each stay at OLD, and the `kept` line names the destination's own relative path (a/AGENTS.md for a/AGENT.md, never the root file's name) twice and the hand step, and exit 0; a project root reached through a link still carries; a second run changes no byte. A `--prune PATH` removes a file under it only when bytes (discounting `updated:`) and HEAD's git mode match what the template at --from would render (a `.jinja` twin with `--answers` takes precedence over its plain sibling), then the directories that leaves empty; files with differing bytes or mode and ones the template did not hold stay, each named once with the reason and `git rm`; old exclusions are not evaluated, so an identical project-made file is removed too; a link is kept and never followed, a second run changes no byte, an unresolvable ref removes nothing and exits 2, a path outside the project exits 2, and an empty value prunes nothing.
 """
 
 import os
@@ -428,8 +428,8 @@ def test_an_empty_retire_retires_nothing_and_a_malformed_one_exits_2(tmp_path):
     assert (project / "ci.yml").exists()
 
 
-_RULES_V1 = "# Rules\n\nCLAUDE.md is a symlink to it.\n"
-_RULES_V2 = "# Rules\n\nCLAUDE.md imports it.\n"
+_RULES_V1 = "# Rules\n\nCLAUDE.md is a symlink to it.\n\nKeep it short.\n"
+_RULES_V2 = "# Rules\n\nCLAUDE.md imports it.\n\nKeep it short.\n"
 
 
 def _rename_setup(tmp_path, v1=_RULES_V1, v2=_RULES_V2, ours=_RULES_V1 + "Ours.\n"):
@@ -479,9 +479,10 @@ def test_an_edited_rules_file_is_carried_to_its_new_name_and_a_rerun_changes_not
     r = _carry(project, env, template, "AGENT.md:AGENTS.md")
 
     assert r.returncode == 0, r.stdout + r.stderr
-    assert (project / "a/AGENTS.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V2 + "Ours.\n"
     assert not (project / "a/AGENT.md").exists()
     assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
+    assert "no line conflicts" in r.stderr, r.stderr
     # Left as keel rendered it: the template's new file stands, nothing said.
     assert (project / "b/AGENTS.md").read_text() == _RULES_V2
     assert not (project / "b/AGENT.md").exists()
@@ -491,6 +492,104 @@ def test_an_edited_rules_file_is_carried_to_its_new_name_and_a_rerun_changes_not
     again = _carry(project, env, template, "AGENT.md:AGENTS.md", quiet=True)
     assert again.returncode == 0, again.stdout + again.stderr
     assert _state(project) == first, "a second run changed the tree"
+
+
+def _list_carried(project, env, template):
+    argv = ["--template", str(template), "--from", "v1", "--list-carried"]
+    return _guard(project, env, *argv, "--carry", "AGENT.md:AGENTS.md")
+
+
+def test_a_line_both_changed_is_a_conflict_in_the_new_file_and_a_rerun_keeps_it(
+    tmp_path,
+):
+    """Neither side's text is dropped, the person is told where to resolve it,
+    and the last word of the update names it again."""
+    ours = _RULES_V1.replace("is a symlink to it", "is ours")
+    template, project, env = _rename_setup(tmp_path, ours=ours)
+
+    r = _carry(project, env, template, "AGENT.md:AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "a/AGENTS.md").read_text().splitlines() == [
+        "# Rules",
+        "",
+        "<" * 7 + " before updating",
+        "CLAUDE.md is ours.",
+        "=" * 7,
+        "CLAUDE.md imports it.",
+        ">" * 7 + " after updating",
+        "",
+        "Keep it short.",
+    ]
+    assert not (project / "a/AGENT.md").exists()
+    assert "resolve each conflict in a/AGENTS.md" in r.stderr, r.stderr
+    first = _state(project)
+    again = _carry(project, env, template, "AGENT.md:AGENTS.md")
+    assert again.returncode == 0 and _state(project) == first, again.stderr
+    listed = _list_carried(project, env, template)
+    assert listed.returncode == 0 and listed.stdout == "", listed.stderr
+    assert listed.stderr == (
+        "this update carried a/AGENT.md to a/AGENTS.md: it holds a conflict; "
+        "resolve it before you commit\n"
+    )
+    assert _state(project) == first, "the list wrote something"
+
+
+@pytest.mark.parametrize("side", ["ours", "both"])
+def test_a_rerun_never_undoes_a_conflict_the_person_resolved(tmp_path, side):
+    """The update can stop at a later migration, so a finish replays the carry
+    over a file whose conflict is resolved: that text stays."""
+    ours = _RULES_V1.replace("is a symlink to it", "is ours")
+    template, project, env = _rename_setup(tmp_path, ours=ours)
+    _carry(project, env, template, "AGENT.md:AGENTS.md")
+    resolved = ours if side == "ours" else _RULES_V2 + "CLAUDE.md is ours.\n"
+    (project / "a/AGENTS.md").write_text(resolved, encoding="utf-8")
+
+    r = _carry(project, env, template, "AGENT.md:AGENTS.md")
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "a/AGENTS.md").read_text() == resolved
+    if side == "both":
+        # Nothing on disk says this text is a person's merge and not a file of
+        # their own, so the old one comes back beside it, named.
+        assert (project / "a/AGENT.md").read_text() == ours
+        assert "if it already holds your merge of the two" in r.stderr, r.stderr
+
+
+def test_a_carry_that_stopped_is_done_by_a_second_run(tmp_path):
+    """A run killed before it writes the new name leaves no half state a second
+    run takes for done: the old file is not back on disk alone."""
+    template, project, env = _rename_setup(tmp_path)
+    killer = (
+        "import os, runpy, sys\n"
+        "real = os.replace\n"
+        "def replace(src, dst):\n"
+        "    if str(dst).endswith('AGENTS.md'):\n"
+        "        os._exit(9)\n"
+        "    real(src, dst)\n"
+        "os.replace = replace\n"
+        "sys.argv = sys.argv[1:]\n"
+        "sys.path.insert(0, os.path.dirname(sys.argv[0]))\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+    argv = ["--template", str(template), "--from", "v1"]
+    argv += ["--carry", "AGENT.md:AGENTS.md"]
+    stopped = subprocess.run(
+        [sys.executable, "-c", killer, str(_GUARD)] + argv,
+        cwd=str(project),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert stopped.returncode == 9, stopped.stderr
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V2
+
+    r = _guard(project, env, *argv)
+
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V2 + "Ours.\n"
+    assert not (project / "a/AGENT.md").exists()
+    assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
 
 
 def test_without_carry_an_edited_rules_file_stays_at_its_old_name(tmp_path):
@@ -614,7 +713,7 @@ def test_an_executable_old_file_stays_executable_after_the_carry(tmp_path):
     r = _carry(project, env, template, "AGENT.md:AGENTS.md")
 
     assert r.returncode == 0, r.stdout + r.stderr
-    assert (project / "a/AGENTS.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V2 + "Ours.\n"
     assert os.stat(str(project / "a/AGENTS.md")).st_mode & 0o111 == 0o111
     assert not os.path.lexists(str(project / "a/AGENT.md"))
 
@@ -708,7 +807,7 @@ def test_a_project_root_reached_through_a_link_still_carries(tmp_path):
     r = _carry(door, env, template, "AGENT.md:AGENTS.md")
 
     assert r.returncode == 0, r.stdout + r.stderr
-    assert (project / "a/AGENTS.md").read_text() == _RULES_V1 + "Ours.\n"
+    assert (project / "a/AGENTS.md").read_text() == _RULES_V2 + "Ours.\n"
     assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
 
 
@@ -798,7 +897,9 @@ def test_a_new_that_differs_from_the_template_only_in_its_stamp_is_carried(tmp_p
     r = _carry(project, env, template, "AGENT.md:AGENTS.md")
 
     assert r.returncode == 0, r.stdout + r.stderr
-    assert (project / "a/AGENTS.md").read_text() == ours
+    assert (project / "a/AGENTS.md").read_text() == v2.replace(
+        "owner: TBD", "owner: us"
+    )
     assert not (project / "a/AGENT.md").exists()
     assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
 
@@ -820,15 +921,14 @@ def test_a_new_that_differs_from_the_template_in_one_other_byte_is_refused(tmp_p
 
 def test_a_rerun_carries_when_new_holds_the_old_text_with_a_moved_stamp(tmp_path):
     template, project, env, v2, ours = _stamped_setup(tmp_path)
-    (project / "a/AGENTS.md").write_text(
-        ours.replace("2026-01-01", "2026-08-08"), encoding="utf-8"
-    )
+    restamped = ours.replace("2026-01-01", "2026-08-08")
+    (project / "a/AGENTS.md").write_text(restamped, encoding="utf-8")
 
     r = _carry(project, env, template, "AGENT.md:AGENTS.md")
 
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (project / "a/AGENT.md").exists()
-    assert (project / "a/AGENTS.md").read_text() == ours
+    assert (project / "a/AGENTS.md").read_text() == restamped
     assert "carried a/AGENT.md to a/AGENTS.md" in r.stderr, r.stderr
 
 

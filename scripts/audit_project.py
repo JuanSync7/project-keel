@@ -3,7 +3,7 @@
 title: audit_project — another keel project judged by this template's current gates
 kind: script
 layer: n/a
-summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is checked for every combination of independent per-hunk project/template choices (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding every combination has is owed, one only some have depends on how the hunks are resolved and is not judged, with present/absent hunk-choice examples, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations). The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; the base's `_exclude` matcher is built once from the validated answers and matches each destination path independently before consulting blobs or twins, and `keep_edited_retired.is_edited` discounts only a governed frontmatter `updated:` value when judging edits; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST; only documents the writer accepts are promised a restamp, and refused documents name its repair. A git command that fails in the template checkout or where DEST is in a repository (a corrupt index, a directory git refuses as unsafe, a config git cannot read, an object store it cannot read, a bare repository with no work tree) is a refusal, exit 2, that names the directory and the repair; the "not checked" section holds only what is legitimately absent, git not installed or DEST in no repository, never a failure. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is, 13 when no file was seen or conflict-resolution trees exceed `audit.max_judged_trees` (NOTHING_JUDGED), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
+summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is checked for every combination of independent per-hunk project/template choices (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding every combination has is owed, one only some have depends on how the hunks are resolved and is not judged, with present/absent hunk-choice examples, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations) and, as an `info`, each edited file the update carries to a new name (that job's `carried_files`), whose conflict hunk is a conflict like any other. The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; the base's `_exclude` matcher is built once from the validated answers and matches each destination path independently before consulting blobs or twins, and `keep_edited_retired.is_edited` discounts only a governed frontmatter `updated:` value when judging edits; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST; only documents the writer accepts are promised a restamp, and refused documents name its repair. A git command that fails in the template checkout or where DEST is in a repository (a corrupt index, a directory git refuses as unsafe, a config git cannot read, an object store it cannot read, a bare repository with no work tree) is a refusal, exit 2, that names the directory and the repair; the "not checked" section holds only what is legitimately absent, git not installed or DEST in no repository, never a failure. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is, 13 when no file was seen or conflict-resolution trees exceed `audit.max_judged_trees` (NOTHING_JUDGED), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
 A prediction failure emits a partial report with the failed step and earlier evidence, including known conflicts and unjudged pre-update findings; it exits 2, makes no post-update verdict, and is never an accepted report. Independent per-hunk combinations are deduplicated and bounded by config/project.json audit.max_judged_trees (default 16, positive integer); above the cap no post-update tree is judged and the partial report exits 13, naming the hunks, cap, key and manual-resolution remedy. Judging retains only a running intersection and report evidence.
 Copied destinations and conflict rewrites are confined to the copy root before writes. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import copy
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -792,7 +793,11 @@ def update_refusal(dest):
 
 # The scratch root is valid only during the prediction's lifetime. Judgement
 # retains the intersection and report examples, never every run's findings.
-Prediction = namedtuple("Prediction", "root before judged conflicts configs refused")
+Prediction = namedtuple(
+    "Prediction",
+    "root before judged conflicts configs refused carried",
+    defaults=((),),
+)
 
 
 @dataclass
@@ -967,12 +972,10 @@ def owed_refusal(stderr, judged, jobs):
     return {"job": job, "owed": owed, "rerun": FINISH_RERUN}
 
 
-def migration_jobs(snap, yaml):
-    """The job each `_migrations` entry of the template at *snap* runs, in
-    copier's order: the stem of the script a command hands its interpreter
-    (`[python, scripts/jobs/x.py, ...]` -> "x"), None for a command that runs
-    no script (an `rm`). None when copier.yml cannot be read as a list of
-    migrations."""
+def _migration_commands(snap, yaml):
+    """The words of each `_migrations` command of the template at *snap*, in
+    copier's order, unrendered. None when copier.yml cannot be read as a list
+    of migrations."""
     try:
         with open(os.path.join(snap, "copier.yml"), encoding="utf-8") as fh:
             data = yaml.safe_load(fh)
@@ -983,15 +986,29 @@ def migration_jobs(snap, yaml):
     entries = data.get("_migrations") if isinstance(data, dict) else None
     if not isinstance(entries, list):
         return None
-    jobs = []
+    commands = []
     for entry in entries:
         command = entry.get("command") if isinstance(entry, dict) else None
         if isinstance(command, str):
-            words = shlex.split(command)
+            commands.append(shlex.split(command))
         elif isinstance(command, list):
-            words = [str(word) for word in command]
+            commands.append([str(word) for word in command])
         else:
             return None
+    return commands
+
+
+def migration_jobs(snap, yaml):
+    """The job each `_migrations` entry of the template at *snap* runs, in
+    copier's order: the stem of the script a command hands its interpreter
+    (`[python, scripts/jobs/x.py, ...]` -> "x"), None for a command that runs
+    no script (an `rm`). None when copier.yml cannot be read as a list of
+    migrations."""
+    commands = _migration_commands(snap, yaml)
+    if commands is None:
+        return None
+    jobs = []
+    for words in commands:
         script = words[1] if len(words) > 1 else ""
         jobs.append(
             os.path.splitext(os.path.basename(script))[0]
@@ -999,6 +1016,31 @@ def migration_jobs(snap, yaml):
             else None
         )
     return jobs
+
+
+def carry_pairs(snap, yaml):
+    """{old name: new name} of every `--carry OLD:NEW` the template's migrations
+    pass, the files an update moves rather than deletes; {} when there is none
+    or copier.yml cannot be read as a list of migrations."""
+    found = {}
+    for words in _migration_commands(snap, yaml) or ():
+        for flag, value in itertools.pairwise(words):
+            if flag == "--carry" and ":" in value:
+                old, new = value.split(":", 1)
+                found[old] = new
+    return found
+
+
+def _carried(root, snap, base, yaml):
+    """keep_edited_retired.carried_files of the updated copy at *root*: what the
+    guard migration carried, by its own rule."""
+    pairs = carry_pairs(snap, yaml)
+    if not pairs:
+        return []
+    try:
+        return keep_edited_retired.carried_files(root, snap, base, pairs, ANSWERS)
+    except (keep_edited_retired.GuardError, git_tree.PathEscape) as exc:
+        raise AuditError("reading what the update carried: %s" % exc) from exc
 
 
 def jobs_not_run(jobs, refused_job):
@@ -1313,6 +1355,13 @@ def predict(dest, yaml, scratch, today, not_checked):
         conflicts = sorted(
             {entry.split("\t", 1)[1] for entry in out.split("\0") if "\t" in entry}
         )
+        # A carry's conflict is in a file HEAD does not hold, so git lists no
+        # unmerged stage for it; its hunk is a conflict like any other.
+        step = "reading what the update carried"
+        carried = _carried(root, snap, str(answers.get("_commit")), yaml)
+        conflicts = sorted(
+            {new for _old, new, held in carried if held} | set(conflicts)
+        )
         failed = update.returncode != 0
         refused = migration_refusal(update.stderr, conflicts) if failed else None
         # Never a conflicted file put back to DEST's bytes beside the update's
@@ -1351,7 +1400,7 @@ def predict(dest, yaml, scratch, today, not_checked):
             rel.replace(os.sep, "/"): _read_dest_json(root, rel)
             for rel in check_structure.JSON_CONFIGS
         }
-        return Prediction(root, before, judged, conflicts, configs, refused)
+        return Prediction(root, before, judged, conflicts, configs, refused, carried)
 
     except (AuditError, OSError) as exc:
         error = (
@@ -1568,7 +1617,9 @@ def _judged_after_update(
             groups["config"].extend(
                 _config_changes(rel, bases.get(rel) or {}, ours, predicted)
             )
-        groups["retired"].extend(_retired(dest, base_sha, tree, pred.root))
+        groups["retired"].extend(
+            _retired(dest, base_sha, tree, pred.root, pred.carried)
+        )
         if pred.refused is None:
             return []
         refused = pred.refused
@@ -1606,16 +1657,18 @@ def _dest_bytes(dest, rel):
         return fh.read()
 
 
-def _retired(dest, base_sha, tree, after_root):
-    """A finding per DEST file the predicted update deletes that the project
-    edited, judged by the guard migration's own rule
+def _retired(dest, base_sha, tree, after_root, moved=()):
+    """A finding per DEST file the predicted update takes away that the
+    project edited: an `info` for one it carried to a new name (*moved*), and
+    any other judged by the guard migration's own rule
     (keep_edited_retired.is_edited) against the template's blob at `_commit`.
     The prediction runs the same update, guard included, so a file still
     deleted after it is one the real update deletes: a later `rm` migration
     removed it, or copier ran no migration."""
-    found = []
+    found = [_carried_finding(*entry) for entry in moved]
+    carried = {old for old, _new, _held in moved} | {ANSWERS}
     for rel in _dest_paths(dest):
-        if rel == ANSWERS or os.path.lexists(os.path.join(after_root, rel)):
+        if rel in carried or os.path.lexists(os.path.join(after_root, rel)):
             continue
         ours = _dest_bytes(dest, rel)
         if ours is None:
@@ -1641,6 +1694,16 @@ def _retired(dest, base_sha, tree, after_root):
                 }
             )
     return found
+
+
+def _carried_finding(old, new, held):
+    """What the update does to *old*, an edited file it carries to *new*."""
+    return {
+        "tier": "info",
+        "path": old,
+        "message": "the update carries %s, which the project edited, to %s and "
+        "merges the two%s" % (old, new, "; it leaves a conflict there" if held else ""),
+    }
 
 
 def _toml_setting(parts):

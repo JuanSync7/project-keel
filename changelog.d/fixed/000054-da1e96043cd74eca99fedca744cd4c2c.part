@@ -1,0 +1,4 @@
+- **`make gate-baseline` no longer prints a failure when it worked.** It
+  showed the failing gate tests whose findings it had just recorded, then
+  exited 0. It now prints one line with the number recorded, and shows
+  pytest's output only when the run could not be used.
