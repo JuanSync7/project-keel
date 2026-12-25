@@ -732,22 +732,46 @@ def _bare_url(value: Any) -> Optional[urllib.parse.SplitResult]:
 _ORIGIN_SCHEMES = {"http": 80, "https": 443}
 
 
+def _origin_host(host: str) -> Optional[str]:
+    # *host* as a browser writes it in an origin, or None when it sends no such
+    # host. An IPv6 address is compressed and in brackets.
+    if any(char in "%,;" for char in host):
+        return None
+    if ":" not in host:
+        return host
+    try:
+        address = ipaddress.IPv6Address(host)
+    except ValueError:  # noqa: DROP001 -- not an address, so no browser sends it
+        return None
+    mapped = address.ipv4_mapped
+    if mapped is None:
+        return "[%s]" % address.compressed
+    # Browsers write the mapped form in hex; Python 3.13 compresses it dotted.
+    return "[::ffff:%x:%x]" % divmod(int(mapped), 0x10000)
+
+
 def _is_origin(value: str) -> bool:
     # The one text a browser sends as an Origin header, since the server
     # compares the two exactly: a scheme and a lower-case host, and a port only
-    # when it is not the scheme's own. A path, a trailing slash, a capital or
-    # a wildcard inside the host would match no request in silence.
+    # when it is not the scheme's own. A path, a trailing slash, a capital, a
+    # wildcard inside the host, a zero-padded port or a long form of an IPv6
+    # address would match no request in silence.
     parts = _bare_url(value)
     if parts is None or not parts.hostname or "*" in value:
         return False
     if parts.scheme not in _ORIGIN_SCHEMES or parts.path:
         return False
+    host = _origin_host(parts.hostname)
+    if host is None or parts.port == _ORIGIN_SCHEMES[parts.scheme]:
+        return False
+    sent = "%s://%s" % (parts.scheme, host)
+    if parts.port is not None:
+        sent += ":%d" % parts.port
     return (
-        value == value.lower()
+        value == sent
+        and value == value.lower()
         # str.isascii is 3.7+, and a commit hook runs this file under 3.6.
         and all(ord(char) < 128 for char in value)
-        and not value.endswith(":")
-        and parts.port != _ORIGIN_SCHEMES[parts.scheme]
     )
 
 

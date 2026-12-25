@@ -105,6 +105,14 @@ def test_every_origin_is_a_choice_the_project_writes(client):
         ["*", "https://site.example"],
         ["https://site.example", "https://site.example"],
         [""],
+        ["http://localhost:08080"],
+        ["http://localhost:0005173"],
+        ["http://[0:0:0:0:0:0:0:1]:5173"],
+        ["http://[2001:0db8::1]"],
+        ["http://[::ffff:127.0.0.1]"],
+        ["https://site%2eexample"],
+        ["https://a,site.example"],
+        ["https://a;site.example"],
         None,
     ],
 )
@@ -113,6 +121,21 @@ def test_an_entry_no_browser_sends_as_an_origin_is_refused(client, origins):
     blocked with nothing saying why."""
     with pytest.raises(config_loader.ConfigError, match=r"transports\.rest\.cors_"):
         client({"rest": {"cors_origins": origins}})
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost:8080",
+        "https://site.example:8443",
+        "http://[::1]:4321",
+        "https://[2001:db8::1]",
+        "http://[::ffff:7f00:1]",
+    ],
+)
+def test_an_origin_as_a_browser_serializes_it_is_admitted(client, origin):
+    served = client({"rest": {"cors_origins": [origin]}})
+    assert _get(served, origin) == origin
 
 
 def test_the_shipped_list_admits_the_docs_dev_server_and_no_other_host():

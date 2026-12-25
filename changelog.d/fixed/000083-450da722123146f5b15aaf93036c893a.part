@@ -1,0 +1,1 @@
+- Refuse a `transports.rest.cors_origins` entry that differs from the origin a browser sends: a zero-padded port, an IPv6 address not compressed, or `%`, `,` or `;` in the host.
