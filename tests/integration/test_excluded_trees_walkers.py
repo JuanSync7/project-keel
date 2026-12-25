@@ -767,11 +767,6 @@ _INVENTORY = {
         "not-source",
         "_walk_files lists every entry under one path an answer retires; prune compares bytes and HEAD git mode against the template render without evaluating old exclusions, keeping and naming differing files rather than leaving them out",
     ),
-    "scripts/jobs/rebuild_index.py": (
-        (("build_index", "os.walk(root)"),),
-        "reader",
-        "build_index asks left_out_trees once and skips what it names",
-    ),
     "scripts/jobs/review_docs.py": (
         (("_walked", "os.walk(root)"),),
         "reader",

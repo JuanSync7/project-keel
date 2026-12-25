@@ -54,7 +54,9 @@ def test_explicit_outside_root(escaped, monkeypatch):
     )
 
 
-def test_a_write_that_fails_leaves_the_earlier_index_whole(tmp_path, monkeypatch):
+def test_a_write_that_fails_leaves_the_earlier_index_whole(
+    tmp_path, monkeypatch, capsys
+):
     root = tmp_path / "project"
     root.mkdir()
     (root / "INDEX.md").write_bytes(b"the earlier index\n")
@@ -63,8 +65,9 @@ def test_a_write_that_fails_leaves_the_earlier_index_whole(tmp_path, monkeypatch
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(os, "fsync", full)
-    with pytest.raises(OSError, match="No space left on device"):
-        job.main(["--root", str(root), "--out", "INDEX.md"])
+    assert job.main(["--root", str(root), "--out", "INDEX.md"]) == ExitCode.FAILED
+    error = capsys.readouterr().err
+    assert "INDEX.md" in error and "No space left on device" in error
     assert (root / "INDEX.md").read_bytes() == b"the earlier index\n"
     assert sorted(p.name for p in root.iterdir()) == ["INDEX.md"]
 
@@ -133,3 +136,53 @@ def test_prefix_opener_is_not_index_frontmatter(tmp_path, opener):
     path = tmp_path / "README.md"
     path.write_text(opener + "\ntitle: wrong\n---\n")
     assert job._title_of(str(path)) != "wrong"
+
+
+def test_title_fallback_is_relative_to_selected_root(tmp_path):
+    path = tmp_path / "sub" / "README.md"
+    path.parent.mkdir()
+    path.write_text("# No frontmatter\n")
+    assert " — sub/README.md\n" in job.build_index(str(tmp_path))
+
+
+@pytest.mark.parametrize("folder", ["node_modules/pkg", "build", "dist", ".hidden"])
+def test_index_uses_shared_walk_exclusions(tmp_path, folder):
+    path = tmp_path / folder / "README.md"
+    path.parent.mkdir(parents=True)
+    path.write_text("---\ntitle: Excluded\n---\n")
+    assert "Excluded" not in job.build_index(str(tmp_path))
+
+
+@pytest.mark.parametrize("title", ['"Quoted"', "'Quoted'"])
+def test_bom_and_quoted_titles(tmp_path, title):
+    (tmp_path / "README.md").write_text("\ufeff---\ntitle: " + title + "\n---\n")
+    assert " — Quoted\n" in job.build_index(str(tmp_path))
+
+
+@pytest.mark.parametrize("broken", ["encoding", "dangling"])
+def test_unreadable_readme_is_a_named_refusal(tmp_path, capsys, broken):
+    path = tmp_path / "README.md"
+    if broken == "encoding":
+        path.write_bytes(b"\xff")
+    else:
+        path.symlink_to("absent.md")
+    assert (
+        job.main(["--root", str(tmp_path), "--out", "wiki/INDEX.md"]) == ExitCode.USAGE
+    )
+    assert "README.md" in capsys.readouterr().err
+    assert not (tmp_path / "wiki").exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can list chmod 000 directories")
+def test_unlistable_directory_refuses_index_before_publication(tmp_path, capsys):
+    blocked = tmp_path / "locked"
+    blocked.mkdir()
+    (blocked / "README.md").write_text("# Locked\n")
+    blocked.chmod(0)
+    try:
+        result = job.main(["--root", str(tmp_path), "--out", "wiki/INDEX.md"])
+    finally:
+        blocked.chmod(0o700)
+    assert result == ExitCode.USAGE
+    assert "locked" in capsys.readouterr().err
+    assert not (tmp_path / "wiki").exists()

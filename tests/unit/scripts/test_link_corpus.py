@@ -77,8 +77,7 @@ def test_readers_see_only_complete_replacements(tmp_path, monkeypatch, interrupt
 
     monkeypatch.setattr(os, "replace", publish)
     if interrupt:
-        with pytest.raises(InterruptedError, match="before publication"):
-            job.main(["--corpus", str(path)])
+        assert job.main(["--corpus", str(path)]) == ExitCode.FAILED
         assert path.read_bytes() == before
     else:
         assert job.main(["--corpus", str(path)]) == ExitCode.OK
@@ -99,3 +98,75 @@ def test_a_corpus_that_is_a_link_to_a_file_of_the_project_is_refused_not_written
     rc = job.main(["--corpus", "corpus.json"])
     assert kept.read_bytes() == b'{"nodes": []}'
     assert rc == ExitCode.USAGE
+
+
+def test_negative_limit_is_refused_without_mutation():
+    corpus = {"nodes": [{"node_id": "a", "tags": ["x"]}]}
+    before = json.dumps(corpus)
+    with pytest.raises(ValueError, match="max_links"):
+        job.link_corpus(corpus, max_links=-1)
+    assert json.dumps(corpus) == before
+
+
+def test_negative_cli_limit_is_usage(tmp_path, capsys):
+    assert (
+        job.main(["--corpus", str(tmp_path / "absent"), "--max-links", "-1"])
+        == ExitCode.USAGE
+    )
+    assert "max-links" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "payload", [b"{broken", b"[]", b'{"nodes": null}', b'{"nodes": [5]}', b"\xff"]
+)
+def test_broken_corpus_is_a_named_refusal(tmp_path, capsys, payload):
+    path = tmp_path / "corpus.json"
+    path.write_bytes(payload)
+    assert job.main(["--corpus", str(path)]) == ExitCode.USAGE
+    assert "corpus.json" in capsys.readouterr().err
+    assert path.read_bytes() == payload
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write a read-only directory")
+def test_a_read_only_corpus_directory_is_a_named_failure(tmp_path, capsys):
+    folder = tmp_path / "wiki"
+    folder.mkdir()
+    path = folder / "corpus.json"
+    path.write_bytes(b'{"nodes": []}')
+    folder.chmod(0o500)
+    try:
+        result = job.main(["--corpus", str(path)])
+    finally:
+        folder.chmod(0o700)
+    assert result == ExitCode.FAILED
+    assert "corpus.json" in capsys.readouterr().err
+    assert path.read_bytes() == b'{"nodes": []}'
+    assert [p.name for p in folder.iterdir()] == ["corpus.json"]
+
+
+def test_dangling_corpus_is_refused(tmp_path):
+    path = tmp_path / "corpus.json"
+    path.symlink_to("absent.json")
+    assert job.main(["--corpus", str(path)]) == ExitCode.USAGE
+
+
+@pytest.mark.parametrize("limit", [0, 1, 2, 8])
+def test_nonnegative_limits_bound_keywords_and_preserve_authored_edges(limit):
+    corpus = {
+        "nodes": [
+            {
+                "node_id": str(index),
+                "tags": ["topic"],
+                "links": [{"to": str((index + 1) % 6), "kind": "link"}],
+            }
+            for index in range(6)
+        ]
+    }
+    job.link_corpus(corpus, max_links=limit)
+    for node in corpus["nodes"]:
+        assert node["links"][0]["kind"] == "link"
+        keywords = [edge for edge in node["links"] if edge["kind"] == "keyword"]
+        assert len(keywords) == min(limit, len(corpus["nodes"]) - 1)
+    linked = json.dumps(corpus, sort_keys=True)
+    job.link_corpus(corpus, max_links=limit)
+    assert json.dumps(corpus, sort_keys=True) == linked

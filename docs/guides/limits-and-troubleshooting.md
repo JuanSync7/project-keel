@@ -960,11 +960,11 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/jobs/build_llms_txt.py` | 0: the agent text is written, or the showcase domain is absent. 1: the domain is present but fails to import. 2: the root or output path is refused, or visibility settings hold a merge-conflict hunk. 14: visibility settings or the corpus cannot be judged |
 | `scripts/jobs/check_corpus.py` | 0: the corpus is well-formed and its build is reproducible. 1: it is not, and each error is printed |
 | `scripts/jobs/declare_no_app.py` | 0: the migration succeeds or no migration is needed. 1: an edit is needed but the manifest cannot be written, or a runner target name holds a make expansion and has to be declared by hand, or the smoke test that names the marker cannot be parsed. 2: the root, git history or confined manifest path is refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents migration |
-| `scripts/jobs/export_showcase_static.py` | 0: static data is written, the showcase domain is absent, or no frontend is declared. 1: the domain is present but fails to import. 2: the root or explicit output is refused, or consumed configuration holds a merge-conflict hunk. 14: manifest settings, a configured output path or the corpus cannot be judged |
+| `scripts/jobs/export_showcase_static.py` | 0: static data is written, the showcase domain is absent, or no frontend is declared. 1: the domain is present but fails to import. 2: the root or explicit output is refused, the corpus is missing or cannot be read, or consumed configuration holds a merge-conflict hunk. 14: manifest settings, a configured output path or the corpus's JSON or shape cannot be judged |
 | `scripts/jobs/finish_update.py` | 0: the remaining migrations finish, or --dry-run prints their commands. 2: update inputs or a migration are refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents finishing |
 | `scripts/jobs/keep_edited_retired.py` | 0: every judged file is kept, retired, carried or pruned as required. 2: inputs are refused, a restore, carry or prune fails, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents judging |
-| `scripts/jobs/link_corpus.py` | 0: link edges are written or no corpus exists. 2: the corpus output escapes its authorized root |
-| `scripts/jobs/rebuild_index.py` | 0: the index is written. 2: the root or output path is refused, or consumed configuration holds a merge-conflict hunk. 14: consumed configuration is refused before indexing |
+| `scripts/jobs/link_corpus.py` | 0: link edges are written or no corpus exists. 1: the linked corpus cannot be published. 2: `--max-links` is negative, the corpus escapes its authorized root, or it is unreadable or malformed |
+| `scripts/jobs/rebuild_index.py` | 0: the index is written. 1: the index cannot be published. 2: the root or output path is refused, an index source is unreadable, or consumed configuration holds a merge-conflict hunk. 14: consumed configuration is refused before indexing |
 | `scripts/jobs/resolve_stamp_conflicts.py` | 0: stamp-only conflicts are resolved and other conflicts are left for a person. 2: the root or conflict input is refused, a resolution cannot be written, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents resolution |
 | `scripts/jobs/restamp_docs.py` | 0: no restamp is needed, or every needed restamp is written. 1: --check finds stale or unreadable stamps, or a document cannot be restamped. 2: the root, date, repository or other input is refused, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents restamping |
 | `scripts/jobs/review_docs.py` | 0: freshness holds, or no git repository is present. 1: a governed document changed without its updated stamp. 2: the root, date or git read is refused, or consumed configuration holds a merge-conflict hunk. 14: another manifest or change-opener setting refusal prevents review |
@@ -1138,8 +1138,10 @@ The same `config_loader.check_json_depth` walk checks decoded JSON in these read
 | `scripts/run_make_target.py` | Interpreter probe reply | `ValueError` for no readable version and executable; interpreter refusal at exit 14 (`CONFIG`) |
 
 These readers also catch decoder `RecursionError` in the same refusal path.
-`record_gate_baseline.py`, `jobs/link_corpus.py` and `jobs/export_showcase_static.py`
-have no existing malformed-JSON refusal path and do not yet apply this rule.
+`record_gate_baseline.py` has no existing malformed-JSON refusal path and does
+not yet apply this rule. `jobs/link_corpus.py` refuses malformed JSON and decoder
+`RecursionError` at exit 2 (`USAGE`), and `jobs/export_showcase_static.py` refuses
+malformed JSON at exit 14 (`CONFIG`); neither runs the depth walk itself.
 
 `scripts/jobs/declare_no_app.py` refuses a manifest edit it cannot decode,
 including excessive nesting and an app-object text match that is not JSON,

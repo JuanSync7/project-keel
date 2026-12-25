@@ -488,3 +488,22 @@ def test_an_output_that_is_a_link_to_a_file_of_the_project_is_refused_not_writte
     result = export.main(["--root", str(tmp_path), "--out-dir", "site"])
     assert kept.read_bytes() == b"a file of the project that a link names"
     assert result == ExitCode.USAGE
+
+
+@pytest.mark.parametrize("payload", [None, b"{broken", b"[]", b"\xff"])
+def test_unusable_corpus_preserves_existing_snapshot(tmp_path, capsys, payload):
+    _project(tmp_path)
+    corpus = tmp_path / "wiki/corpus.json"
+    if payload is None:
+        corpus.unlink()
+    else:
+        corpus.write_bytes(payload)
+    out = tmp_path / "site"
+    out.mkdir()
+    sentinel = out / "llms.txt"
+    sentinel.write_bytes(b"earlier snapshot")
+    result = export.main(["--root", str(tmp_path), "--out-dir", "site"])
+    assert result in (ExitCode.USAGE, ExitCode.CONFIG)
+    assert "corpus" in capsys.readouterr().err
+    assert list(out.iterdir()) == [sentinel]
+    assert sentinel.read_bytes() == b"earlier snapshot"

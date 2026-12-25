@@ -341,3 +341,22 @@ def test_a_boolean_is_not_a_numeric_link_score():
     corpus = _one_edge("link")
     corpus["nodes"][0]["links"][0]["score"] = True
     assert any("score" in finding for finding in cc.validate(corpus))
+
+
+def test_empty_corpus_is_invalid():
+    assert cc.validate({"schema_version": 1, "nodes": []})
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_empty_tree_cannot_pass(tmp_path, existing, capsys):
+    args = ["--root", str(tmp_path)]
+    if existing:
+        _write_local(tmp_path, {"schema_version": 1, "nodes": []})
+        args += ["--corpus", "wiki/corpus.json"]
+    assert cc.main(args) == ExitCode.FAILED
+    assert "nodes" in capsys.readouterr().err
+
+
+def test_negative_link_limit_is_refused_before_build(tmp_path, capsys):
+    assert cc.main(["--root", str(tmp_path), "--max-links", "-1"]) == ExitCode.USAGE
+    assert "max-links" in capsys.readouterr().err

@@ -3,7 +3,7 @@
 title: Link corpus job
 kind: script
 layer: n/a
-summary: Deterministic: add keyword/entity link edges to wiki/corpus.json, published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time.
+summary: Negative limits and unreadable or malformed inputs exit USAGE before publication; a failed publication exits FAILED. Deterministic: add keyword/entity link edges to wiki/corpus.json, published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
@@ -20,13 +20,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from atomic_write import write_if_changed  # noqa: E402
+from corpus_level import shape_fault  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
 
+DEFAULT_MAX_LINKS = 8
 DEFAULT_CORPUS = os.path.join("wiki", "corpus.json")
 
 
-def link_corpus(corpus: dict, max_links: int = 8, min_score: float = 0.12) -> dict:
+def link_corpus(
+    corpus: dict, max_links: int = DEFAULT_MAX_LINKS, min_score: float = 0.12
+) -> dict:
     """Add deterministic keyword/entity link edges (returns the same corpus).
 
     Two nodes link when they share tags/entities (e.g. both mention "AXI").
@@ -37,7 +41,12 @@ def link_corpus(corpus: dict, max_links: int = 8, min_score: float = 0.12) -> di
     mention) are kept as they are — this job owns one kind of edge, not the
     list.
     """
-    nodes = corpus.get("nodes", [])
+    if max_links < 0:
+        raise ValueError("max_links must be nonnegative")
+    fault = shape_fault(corpus)
+    if fault:
+        raise ValueError(fault)
+    nodes = corpus["nodes"]
     tagsets = {n["node_id"]: set(n.get("tags", [])) for n in nodes}
     # invert: tag -> node_ids that carry it
     by_tag = {}
@@ -90,8 +99,20 @@ def main(argv=None) -> int:
         default=DEFAULT_CORPUS,
         help="corpus path (default: wiki/corpus.json)",
     )
-    ap.add_argument("--max-links", type=int, default=8, help="max edges per node")
+    ap.add_argument(
+        "--max-links",
+        type=int,
+        default=DEFAULT_MAX_LINKS,
+        help="max edges per node (nonnegative)",
+    )
     args = ap.parse_args(argv)
+    if args.max_links < 0:
+        return report(
+            ExitCode.USAGE,
+            "link_corpus: --max-links is negative",
+            "--max-links",
+            "pass a nonnegative integer",
+        )
     path = (
         args.corpus if os.path.isabs(args.corpus) else os.path.join(ROOT, args.corpus)
     )
@@ -108,13 +129,28 @@ def main(argv=None) -> int:
     if not os.path.exists(path):
         print("no corpus at %s; run build_corpus.py first (skipping)." % args.corpus)
         return ExitCode.OK
-    with open(path, encoding="utf-8") as fh:
-        corpus = json.load(fh)
-    link_corpus(corpus, max_links=args.max_links)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    write_if_changed(
-        path, (json.dumps(corpus, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    )
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            corpus = json.load(fh)
+        link_corpus(corpus, max_links=args.max_links)
+    except (OSError, ValueError, RecursionError) as exc:
+        return report(
+            ExitCode.USAGE,
+            "link_corpus: corpus could not be read or linked",
+            "%s (%s)" % (args.corpus, exc),
+            "repair the corpus or rebuild it with scripts/jobs/build_corpus.py",
+        )
+    try:
+        write_if_changed(
+            path, (json.dumps(corpus, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        )
+    except OSError as exc:
+        return report(
+            ExitCode.FAILED,
+            "link_corpus: the corpus could not be published",
+            "%s (%s)" % (args.corpus, exc),
+            "restore output directory access and free space, then rerun",
+        )
     edges = sum(len(n.get("links", [])) for n in corpus.get("nodes", []))
     print(
         "linked %s: %d edges across %d nodes"

@@ -3,7 +3,7 @@
 title: Check corpus job
 kind: script
 layer: n/a
-summary: Deterministic: validate wiki/corpus.json integrity and that build is reproducible. An unlistable visibility-chain directory or an unreadable corpus source exits CONFIG naming that directory or source.
+summary: Empty corpora fail validation; negative link limits exit USAGE. Deterministic: validate wiki/corpus.json integrity and that build is reproducible. An unlistable visibility-chain directory or an unreadable corpus source exits CONFIG naming that directory or source.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from check_structure import VISIBILITY_ORDER  # noqa: E402
 from corpus_level import ChainWalkRefused, shape_fault  # noqa: E402
 from corpus_vocabulary import OWNER_SOURCES  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
-from link_corpus import link_corpus  # noqa: E402
+from link_corpus import DEFAULT_MAX_LINKS, link_corpus  # noqa: E402
 
 # Allowed enum values for the corpus contract (CONVENTIONS section 11/12).
 KINDS = {"doc", "section", "module", "symbol"}
@@ -128,6 +128,8 @@ def validate(corpus: dict) -> list:
     nodes = corpus.get("nodes")
     if not isinstance(nodes, list):
         return errs + ["'nodes' missing or not a list"]
+    if not nodes:
+        return errs + ["'nodes' is empty; no corpus nodes were judged"]
 
     # Retrieval's shared shape check runs before hashing ids, sorting tags or
     # following edges, so malformed JSON fields become findings, not crashes.
@@ -282,8 +284,20 @@ def main(argv=None) -> int:
         help="validate this existing corpus file instead of a fresh "
         "build; also warns if it is stale vs a fresh build",
     )
-    ap.add_argument("--max-links", type=int, default=8, help="max edges per node")
+    ap.add_argument(
+        "--max-links",
+        type=int,
+        default=DEFAULT_MAX_LINKS,
+        help="max edges per node (nonnegative)",
+    )
     args = ap.parse_args(argv)
+    if args.max_links < 0:
+        return report(
+            ExitCode.USAGE,
+            "check_corpus: --max-links is negative",
+            "--max-links",
+            "pass a nonnegative integer",
+        )
     if not os.path.isdir(args.root):
         return report(
             ExitCode.USAGE,
