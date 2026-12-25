@@ -408,6 +408,26 @@ def test_a_pass_deletes_the_project_and_a_fail_keeps_and_names_it(root, capsys):
     assert "alpha-fresh" in captured.err
 
 
+def test_a_failure_shows_the_end_of_its_log_on_stderr(root, capsys):
+    """A scheduled run's kept folder is gone with its machine, so the cause has
+    to be in the job's own output."""
+    _config(root)
+
+    def make(args, cwd, log):
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write("an early line\n" + "noise\n" * 200)
+            fh.write("FAILED tests/x.py::test_the_cause\n")
+        return (1 if args[-1] == "verify" else 0), log
+
+    rc = canary.main(
+        ["--set", "alpha", "--path", "fresh"], runner=_runner(make=make, removed=[])
+    )
+    err = capsys.readouterr().err
+    assert rc == ExitCode.FAILED
+    assert "FAILED tests/x.py::test_the_cause" in err
+    assert "an early line" not in err
+
+
 def test_every_set_runs_after_a_red_one_and_the_run_exits_failure(root, capsys):
     _config(root)
     make = FakeTool(red={("alpha-fresh", "verify"): 1, ("alpha-update", "verify"): 1})

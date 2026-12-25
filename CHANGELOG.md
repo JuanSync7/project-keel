@@ -1952,6 +1952,11 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- **A red scheduled canary says why.** The workflow's upload found no file: the
+  kept projects sit in the hidden folder `.canary`, and `upload-artifact` skips
+  hidden folders unless told otherwise. It now takes them, and `make canary`
+  prints the last 60 lines of a failed project's log on stderr, so the cause is
+  in the job's own output too.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

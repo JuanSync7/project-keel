@@ -66,4 +66,7 @@ jobs:
             !.canary/**/node_modules/
             !.canary/**/.venv/
             !.canary/*/cache/
+            !.canary/*/tmp/
+          # The action skips hidden folders by default, and the scratch root is one.
+          include-hidden-files: true
           if-no-files-found: warn
