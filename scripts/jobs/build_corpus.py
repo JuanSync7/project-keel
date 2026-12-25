@@ -79,7 +79,6 @@ _SYMBOL_OWNER_RE = re.compile(r"(?m)^\s*owner:\s*([A-Za-z0-9._@-]+)\s*$")
 _HEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
 _ACRONYM_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,})\b")  # AXI, DMA, RAG, ...
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{2,}")
-_HEADER_LINE = re.compile(r"[a-z_]+:(\s|$)")
 _STOP = {
     "the",
     "and",
@@ -268,12 +267,25 @@ def _first_sentence(text: str) -> str:
     return (m.group(1) if m else text)[:240]
 
 
+def _is_header_line(line: str) -> bool:
+    """True for `key: value` or `key:`, the key in lower-case letters and `_`."""
+    key, colon, value = line.partition(":")
+    letters = key.replace("_", "a")
+    return bool(
+        colon
+        and letters.isascii()
+        and letters.isalpha()
+        and letters.islower()
+        and (not value or value[0].isspace())
+    )
+
+
 def _docstring_body(doc: str) -> str:
     """The prose of module docstring *doc*: all of it below the `key: value`
     lines it opens with, on one line. Whole, not an excerpt: a summary moved
     down here is searched as far as it goes."""
     lines = doc.splitlines()
-    while lines and _HEADER_LINE.match(lines[0]):
+    while lines and _is_header_line(lines[0]):
         del lines[0]
     return " ".join(" ".join(lines).split())
 

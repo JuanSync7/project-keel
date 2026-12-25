@@ -339,9 +339,7 @@ def _replace_row(text, path, new_row):
 # --- the gate -------------------------------------------------------------
 
 
-_TEMPLATE_TEST = re.compile(
-    r"^(?:rerun_proof: |\s*\"enforced_by\": \")template-test:([\w./-]+)", re.MULTILINE
-)
+_TEMPLATE_TEST_OWNERS = ("rerun_proof: ", '"enforced_by": "')
 
 
 def _template_tests(sources):
@@ -349,8 +347,12 @@ def _template_tests(sources):
     script header's `rerun_proof:` and each practice's `enforced_by`."""
     named: dict[str, set[str]] = {}
     for path, text in sources.items():
-        for test in _TEMPLATE_TEST.findall(text):
-            named.setdefault(test, set()).add(path)
+        for line in text.splitlines():
+            for key in _TEMPLATE_TEST_OWNERS:
+                found = line.lstrip().partition(key + "template-test:")
+                if found[1] and not found[0]:
+                    test = found[2].partition('"')[0].strip()
+                    named.setdefault(test, set()).add(path)
     return named
 
 

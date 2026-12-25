@@ -1147,7 +1147,7 @@ def test_an_unshipped_directory_keeps_the_projects_files_and_names_only_an_edite
         if rel.startswith("d/") and body is not None
     }
     assert left == {"d/edited.txt": b"ours\n", "d/sub/mine.txt": b"ours\n"}, left
-    (line,) = r.stderr.strip().splitlines()
+    (line,) = exit_line.read(r.stderr).before.splitlines()
     assert line.startswith("kept d/edited.txt: you changed it"), line
     assert "git rm d/edited.txt" in line and "generate-and-upgrade.md" in line, line
 
@@ -1159,7 +1159,8 @@ def test_a_file_copied_back_after_it_stopped_shipping_is_never_removed(tmp_path)
     _excluding(template, env, "v2", "other", "d")
     before = _state(project)
     r = _unshipped(project, env, template, "v2")
-    assert (r.returncode, r.stderr) == (0, ""), r.stdout + r.stderr
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert exit_line.read(r.stderr).before == "", r.stderr
     assert _state(project) == before
 
 
