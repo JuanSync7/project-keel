@@ -166,7 +166,14 @@ class ChainWalkRefused(OSError):
 
 
 # The node fields retrieval and showcase exports read, by their shared shape.
-_TEXT_FIELDS = ("title", "summary", "text_excerpt", "kind", "summary_source")
+_TEXT_FIELDS = (
+    "title",
+    "summary",
+    "text_excerpt",
+    "body",
+    "kind",
+    "summary_source",
+)
 _TEXT_OR_NULL_FIELDS = ("path", "parent", "owner", "owner_source", "anchor")
 _STRING_LIST_FIELDS = ("tags", "children")
 

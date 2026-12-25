@@ -79,6 +79,7 @@ _SYMBOL_OWNER_RE = re.compile(r"(?m)^\s*owner:\s*([A-Za-z0-9._@-]+)\s*$")
 _HEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
 _ACRONYM_RE = re.compile(r"\b([A-Z][A-Z0-9]{1,})\b")  # AXI, DMA, RAG, ...
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{2,}")
+_HEADER_LINE = re.compile(r"[a-z_]+:(\s|$)")
 _STOP = {
     "the",
     "and",
@@ -265,6 +266,16 @@ def _first_sentence(text: str) -> str:
         return ""
     m = re.match(r"(.+?[.!?])(\s|$)", text)
     return (m.group(1) if m else text)[:240]
+
+
+def _docstring_body(doc: str) -> str:
+    """The prose of module docstring *doc*: all of it below the `key: value`
+    lines it opens with, on one line. Whole, not an excerpt: a summary moved
+    down here is searched as far as it goes."""
+    lines = doc.splitlines()
+    while lines and _HEADER_LINE.match(lines[0]):
+        del lines[0]
+    return " ".join(" ".join(lines).split())
 
 
 # --------------------------------------------------------------------------- #
@@ -672,6 +683,7 @@ def _module_and_symbols(path: str, root: str, walked: dict, nodes: list, default
             "summary": summary,
             "summary_source": "authored" if summary else "",
             "text_excerpt": " ".join(doc.split())[:400],
+            "body": _docstring_body(doc),
             "owner": mod_res[0],
             "owner_source": mod_res[1],
             "owner_origin": mod_res[2],

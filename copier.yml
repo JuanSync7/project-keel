@@ -156,6 +156,10 @@ _exclude:
   # Never shipped, so no `_migrations` removal.
   - ".github/workflows/runtimes.yml"
   - "tests/integration/test_runtimes_workflow.py"
+  # The questions corpus search must answer name keel's own documents, and a
+  # project's added documents may rightly rank above them. Never shipped, so no
+  # `_migrations` removal.
+  - "tests/integration/test_corpus_ranking.py"
   # Answer-driven pruning: keep only the chosen frontend stack (the two reference
   # apps are self-contained under src/frontend/<stack>/, so pruning one is clean).
   - "{% if frontend_stack != 'react-vite' %}src/frontend/react-vite{% endif %}"

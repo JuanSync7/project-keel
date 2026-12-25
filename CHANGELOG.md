@@ -1181,6 +1181,15 @@ version rather than a bare commit:
   `TypeError` that says what to add: `config=config_loader, levels=corpus_level`,
   both from `from scripts import config_loader, corpus_level`. Your own code under
   `src/` may still import a shared script; no gate changed for it (issue #84).
+- **Corpus search reads the whole docstring of a module.** `scripts/query_corpus.py`
+  searched a module's title, tags, summary and first 400 characters, so moving a long
+  `summary:` line into the docstring made the module harder to find. A module node now
+  carries `body`, its docstring below the header, which search counts below the title
+  and summary and does not print. Words that only ask (`where`, `how`, `is`) no longer
+  count, equal scores put the shorter description first, and a file under `tests/`
+  scores half unless the question asks for tests. **Run `make site-data` once after
+  updating**: until then search uses the old excerpt, and `make check-corpus` names
+  the stale corpus if you have one (issue #87).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

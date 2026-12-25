@@ -44,6 +44,15 @@ _SUFFIXES = (
     "s",
 )
 
+# Words that ask a question and say nothing of its subject. Counted, they rank a
+# node by how much prose it has.
+_QUESTION_WORDS = frozenset(
+    _WORD_RE.findall(
+        "an and are as at be by can do does for from has have how in is it its may my"
+        " of on or that the this to up was what when where which who why will with"
+    )
+)
+
 
 def _stem(word: str) -> str:
     for suffix in _SUFFIXES:
@@ -61,6 +70,15 @@ def _tokens(text: str) -> set:
         if w.isupper():
             out.add(w)  # keep acronyms (AXI) matchable verbatim
     return out
+
+
+def _question_tokens(question: str) -> set:
+    """The tokens of the words of *question* that name its subject; of all its
+    words when none does."""
+    subject = [
+        w for w in _WORD_RE.findall(question) if w.lower() not in _QUESTION_WORDS
+    ]
+    return _tokens(" ".join(subject)) or _tokens(question)
 
 
 def served_now(corpus: dict, served: Collection[str], root: str) -> tuple[dict, int]:
@@ -102,8 +120,8 @@ def query(
     *served* as it stands on disk now (config_loader.is_served_now).
 
     Deterministic retrieval: score each node by stemmed query-token overlap
-    with its tags/title/summary (weight 2) and with its body excerpt (weight 1,
-    so a body-only match never outranks a summary match), then pull in each
+    with its tags/title/summary (weight 2) and with its body (weight 1, so a
+    body-only match never outranks a summary match), then pull in each
     hit's parent and linked nodes so the caller gets a connected neighbourhood
     (tree + links) to reason over. A node at any other level, a corpus row
     with no `visibility` field included, is cut before scoring, so it is neither a hit nor a
@@ -117,8 +135,17 @@ def query(
 def rank(nodes: dict, question: str, max_nodes: int = 8) -> list:
     """Up to max_nodes of *nodes* (served nodes keyed by id) for the question,
     best first, by query's scoring and neighbour expansion, each with every
-    id outside *nodes* cut from its links, children and parent."""
-    q = _tokens(question)
+    id outside *nodes* cut from its links, children and parent.
+
+    A module's body is its whole docstring below the header (`body`), any other
+    node's is its `text_excerpt`. Of two nodes with one score, the one with the
+    shorter title, summary and tags goes first: it says the same in fewer words.
+    A node under tests/ scores half unless the question asks for tests, because
+    a test is described in the words of what it tests. A node is scored on its
+    own text alone, so nothing cut from *nodes* can move one that is served.
+    `body` is read here and not returned: `path` names the file that holds it."""
+    q = _question_tokens(question)
+    wants_tests = _stem("test") in q
     if not q:
         return []
     scored = []
@@ -128,14 +155,16 @@ def rank(nodes: dict, question: str, max_nodes: int = 8) -> list:
             | _tokens(n.get("title", ""))
             | _tokens(n.get("summary", ""))
         )
-        body = _tokens(n.get("text_excerpt", "")) - core
+        body = _tokens(n.get("body", n.get("text_excerpt", ""))) - core
         overlap = 2 * len(q & core) + len(q & body)
+        if (n.get("path") or "").startswith("tests/") and not wants_tests:
+            overlap /= 2
         if overlap:
-            scored.append((overlap, nid))
-    scored.sort(key=lambda s: (-s[0], s[1]))
+            scored.append((-overlap, len(core), nid))
+    scored.sort()
     chosen, order = set(), []
     # Pass 1: guarantee every genuine keyword hit (best-first) before any filler.
-    for _, nid in scored:
+    for _, _, nid in scored:
         if len(order) >= max_nodes:
             break
         if nid not in chosen:
@@ -143,7 +172,7 @@ def rank(nodes: dict, question: str, max_nodes: int = 8) -> list:
             order.append(nid)
     # Pass 2: expand the neighbourhood (parent + links) to fill the remainder,
     # so a top hit's zero-overlap neighbours never starve a real lower-ranked hit.
-    for _, nid in scored:
+    for _, _, nid in scored:
         if len(order) >= max_nodes:
             break
         for related in [nodes[nid].get("parent")] + [
@@ -154,7 +183,8 @@ def rank(nodes: dict, question: str, max_nodes: int = 8) -> list:
                 order.append(related)
                 if len(order) >= max_nodes:
                     break
-    return [config_loader.cut_hidden(nodes[nid], nodes) for nid in order[:max_nodes]]
+    hits = [config_loader.cut_hidden(nodes[nid], nodes) for nid in order[:max_nodes]]
+    return [{k: v for k, v in hit.items() if k != "body"} for hit in hits]
 
 
 def main(argv=None) -> int:
