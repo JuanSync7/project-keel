@@ -17,6 +17,7 @@ import threading
 import time
 import types
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import create_autospec
 
 import pytest
@@ -388,6 +389,296 @@ def test_start_child_stdout_none_is_the_callers_own_stdout(capfd):
         finally:
             session.kill()
     assert capfd.readouterr().out == "mine\n"
+
+
+@pytest.fixture()
+def tracked_bootstrap(monkeypatch):
+    session = resource_limits.ChildSession(0)
+    watchers = []
+    watch = resource_limits._watch
+
+    def track_watch(pid):
+        watcher = watch(pid)
+        watchers.append(watcher)
+        return watcher
+
+    monkeypatch.setattr(resource_limits, "ChildSession", lambda grace: session)
+    monkeypatch.setattr(resource_limits, "_watch", track_watch)
+    return session, watchers
+
+
+def assert_bootstrap_released(tracked_bootstrap, descriptors):
+    session, watchers = tracked_bootstrap
+    assert session.proc is not None
+    assert session.proc.returncode == -signal.SIGKILL
+    assert session.proc.stdout.closed
+    assert session.proc.stderr.closed
+    assert len(watchers) == 1
+    watcher = watchers[0]
+    assert watcher.returncode is not None
+    assert watcher.stdin.closed
+    for proc in (session.proc, watcher):
+        with pytest.raises(ChildProcessError):
+            os.waitpid(proc.pid, os.WNOHANG)
+    assert set(os.listdir("/proc/self/fd")) == descriptors
+
+
+@pytest.mark.parametrize("payload_in", ["argv", "env"])
+def test_bootstrap_payload_obeys_caller_deadline(
+    monkeypatch, tracked_bootstrap, payload_in
+):
+    monkeypatch.setattr(resource_limits, "_GATED_EXEC", "import time; time.sleep(60)")
+    command = ["/bin/true"]
+    payload = "x" * (96 * 1024)
+    if payload_in == "argv":
+        command.append(payload)
+    else:
+        environment = resource_limits.build_child_env()
+        environment["HOME"] = payload
+        monkeypatch.setattr(
+            resource_limits, "build_child_env", lambda **kwargs: environment
+        )
+    descriptors = set(os.listdir("/proc/self/fd"))
+    started = time.monotonic()
+    with pytest.raises(resource_limits.ChildTimedOut, match="within 0.15 seconds"):
+        resource_limits.run_bounded(command, timeout=0.15, max_output_bytes=1024)
+    assert time.monotonic() - started < 20
+    assert_bootstrap_released(tracked_bootstrap, descriptors)
+
+
+@pytest.mark.parametrize("stall_at", ["startup", "exec"])
+def test_bootstrap_timeout_kills_and_reaps_real_child(
+    monkeypatch, tracked_bootstrap, stall_at
+):
+    bootstrap = resource_limits._GATED_EXEC
+    delay = "import time; time.sleep(60)\n"
+    if stall_at == "startup":
+        bootstrap = delay + bootstrap
+    else:
+        marker = 'os.write(errors, b"exec\\n")\n'
+        assert marker in bootstrap
+        bootstrap = bootstrap.replace(marker, marker + delay)
+    monkeypatch.setattr(resource_limits, "_GATED_EXEC", bootstrap)
+    descriptors = set(os.listdir("/proc/self/fd"))
+    started = time.monotonic()
+    with pytest.raises(resource_limits.ChildTimedOut, match="within 0.15 seconds"):
+        resource_limits.run_bounded(["/bin/true"], timeout=0.15, max_output_bytes=1024)
+    assert time.monotonic() - started < 20
+    assert_bootstrap_released(tracked_bootstrap, descriptors)
+
+
+def test_bootstrap_large_payload_without_deadline_finishes_a_slow_reader(
+    monkeypatch, tracked_bootstrap
+):
+    slow_read = """ready = bytearray()
+    while True:
+        chunk = stream.read(1024)
+        if not chunk:
+            break
+        ready.extend(chunk)
+        time.sleep(0.002)"""
+    bootstrap = resource_limits._GATED_EXEC
+    assert "ready = stream.read()" in bootstrap
+    monkeypatch.setattr(
+        resource_limits,
+        "_GATED_EXEC",
+        "import time\n" + bootstrap.replace("ready = stream.read()", slow_read),
+    )
+    monkeypatch.setattr(resource_limits, "_DRAIN_S", 0.01)
+    session, watchers = tracked_bootstrap
+    descriptors = set(os.listdir("/proc/self/fd"))
+    with resource_limits.supervised(session):
+        try:
+            proc = resource_limits.start_child(
+                session,
+                [_PY, "-c", "import sys; print(len(sys.argv[1]))", "x" * 65536],
+                None,
+                subprocess.DEVNULL,
+                subprocess.PIPE,
+            )
+            output, errors = proc.communicate(timeout=30)
+            assert (proc.returncode, output, errors) == (0, b"65536\n", b"")
+        finally:
+            session.kill()
+    assert watchers[0].returncode is not None
+    assert set(os.listdir("/proc/self/fd")) == descriptors
+
+
+def test_bootstrap_large_payload_broken_pipe_is_a_start_failure(
+    monkeypatch, tracked_bootstrap
+):
+    monkeypatch.setattr(resource_limits, "_GATED_EXEC", "import time; time.sleep(0.05)")
+    descriptors = set(os.listdir("/proc/self/fd"))
+    with pytest.raises(RuntimeError, match="child bootstrap died before exec"):
+        resource_limits.run_bounded(
+            ["/bin/true", "x" * (256 * 1024)],
+            timeout=30,
+            max_output_bytes=1024,
+        )
+    session, watchers = tracked_bootstrap
+    assert session.proc.returncode is not None
+    assert session.proc.stdout.closed
+    assert session.proc.stderr.closed
+    for proc in (session.proc, watchers[0]):
+        assert proc.returncode is not None
+        with pytest.raises(ChildProcessError):
+            os.waitpid(proc.pid, os.WNOHANG)
+    assert set(os.listdir("/proc/self/fd")) == descriptors
+
+
+@pytest.mark.parametrize("delay_at", ["startup", "exec"])
+def test_bootstrap_startup_can_outlast_the_diagnostic_drain(monkeypatch, delay_at):
+    delay = "import time; time.sleep(0.06)\n"
+    bootstrap = resource_limits._GATED_EXEC
+    if delay_at == "startup":
+        bootstrap = delay + bootstrap
+    else:
+        marker = 'os.write(errors, b"exec\\n")\n'
+        assert marker in bootstrap
+        bootstrap = bootstrap.replace(marker, marker + delay)
+    monkeypatch.setattr(resource_limits, "_GATED_EXEC", bootstrap)
+    monkeypatch.setattr(resource_limits, "_DRAIN_S", 0.01)
+    result = resource_limits.run_bounded(
+        ["/bin/true"], timeout=30, max_output_bytes=1024
+    )
+    assert result.returncode == 0
+
+
+@pytest.fixture()
+def bootstrap_channel(monkeypatch):
+    now = [0.0]
+    chunks = []
+    stream = SimpleNamespace(fileno=lambda: 123)
+
+    def ready(descriptor, *, for_write, wait):
+        assert descriptor == 123 and not for_write
+        now[0] += wait
+        return bool(chunks)
+
+    def read(descriptor, size):
+        assert descriptor == 123
+        chunk = chunks.pop(0)
+        assert len(chunk) <= size
+        return chunk
+
+    monkeypatch.setattr(
+        resource_limits, "time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+    monkeypatch.setattr(resource_limits, "_ready", ready)
+    monkeypatch.setattr(os, "read", read)
+    return now, chunks, stream
+
+
+@pytest.mark.parametrize("mode", ["held", "trickle"])
+@pytest.mark.parametrize("fragmented", [False, True])
+def test_bootstrap_error_pipe_has_a_deadline(
+    monkeypatch, bootstrap_channel, mode, fragmented
+):
+    now, chunks, stream = bootstrap_channel
+    prefix = b"exec\nDIAGNOSTIC-START"
+    chunks.extend([b"ex", b"ec\n", b"DIAGNOSTIC-START"] if fragmented else [prefix])
+    if mode == "trickle":
+        chunks.extend([b"x"] * 60)
+    monkeypatch.setattr(resource_limits, "_DRAIN_S", 0.2)
+    with pytest.raises(RuntimeError, match="truncated") as refused:
+        resource_limits._exec_error(stream)
+    reads_before_diagnostic = 3 if fragmented else 1
+    assert now[0] == pytest.approx(
+        reads_before_diagnostic * resource_limits._POLL_S + 0.2
+    )
+    assert prefix.decode() in str(refused.value)
+
+
+@pytest.mark.parametrize("prefix", [b"", b"ex", b"exec\n", b"exec\nDIAGNOSTIC"])
+def test_bootstrap_caller_deadline_is_a_timeout(monkeypatch, bootstrap_channel, prefix):
+    _now, chunks, stream = bootstrap_channel
+    if prefix:
+        chunks.append(prefix)
+    monkeypatch.setattr(resource_limits, "_DRAIN_S", 2.0)
+    with pytest.raises(resource_limits.ChildTimedOut, match="deadline"):
+        resource_limits._exec_error(stream, deadline=0.15)
+
+
+def test_bootstrap_without_caller_deadline_waits_for_exec(
+    monkeypatch, bootstrap_channel
+):
+    _now, chunks, stream = bootstrap_channel
+    chunks.extend([b"e", b"x", b"e", b"c", b"\n", b""])
+    monkeypatch.setattr(resource_limits, "_POLL_S", 1.0)
+    assert resource_limits._exec_error(stream) == b"exec\n"
+
+
+def test_bootstrap_timeout_names_the_caller_limit_and_key(monkeypatch):
+    monkeypatch.setattr(
+        resource_limits, "time", SimpleNamespace(monotonic=lambda: 10.0)
+    )
+
+    def expire(*args, **kwargs):
+        assert kwargs["deadline"] == 40.0
+        raise resource_limits.ChildTimedOut(
+            "child bootstrap passed the caller's deadline"
+        )
+
+    monkeypatch.setattr(resource_limits, "start_child", expire)
+    with pytest.raises(resource_limits.ChildTimedOut) as refused:
+        resource_limits.run_bounded(
+            ["/bin/true"],
+            timeout=30,
+            max_output_bytes=1024,
+            timeout_source="caller timeout policy",
+        )
+    assert "true did not finish within 30 seconds" in str(refused.value)
+    assert "caller timeout policy" in str(refused.value)
+    assert "truncated" not in str(refused.value)
+
+
+def test_bootstrap_error_pipe_caps_bytes_and_keeps_the_start(monkeypatch):
+    prefix = b"exec\nDIAGNOSTIC-START:"
+    bootstrap = """
+import os, sys
+gate, errors = map(int, sys.argv[1:])
+with os.fdopen(gate, "rb") as stream:
+    stream.read()
+with os.fdopen(errors, "wb") as stream:
+    stream.write(%r + b"x" * %d + b"DIAGNOSTIC-END")
+""" % (prefix, resource_limits._CHUNK * 3)
+    monkeypatch.setattr(resource_limits, "_GATED_EXEC", bootstrap)
+    with pytest.raises(RuntimeError, match="truncated") as refused:
+        resource_limits.run_bounded(["/bin/true"], timeout=30, max_output_bytes=1024)
+    message = str(refused.value)
+    assert prefix.decode() in message
+    assert "DIAGNOSTIC-END" not in message
+    assert len(message) < resource_limits._CHUNK + 200
+
+
+@pytest.mark.parametrize("extra", [-1, 0, 1])
+def test_bootstrap_error_pipe_byte_boundary(monkeypatch, extra):
+    message = "denied:" + "x" * (
+        resource_limits._CHUNK - len(b'exec\n[13, "denied:"]') + extra
+    )
+    error = b"exec\n" + json.dumps([13, message]).encode()
+    assert len(error) == resource_limits._CHUNK + extra
+    bootstrap = """
+import os, sys
+gate, errors = map(int, sys.argv[1:])
+with os.fdopen(gate, "rb") as stream:
+    stream.read()
+with os.fdopen(errors, "wb") as stream:
+    stream.write(%r)
+""" % (error,)
+    monkeypatch.setattr(resource_limits, "_GATED_EXEC", bootstrap)
+    if extra > 0:
+        with pytest.raises(RuntimeError, match="truncated"):
+            resource_limits.run_bounded(
+                ["/bin/true"], timeout=30, max_output_bytes=1024
+            )
+    else:
+        with pytest.raises(PermissionError) as refused:
+            resource_limits.run_bounded(
+                ["/bin/true"], timeout=30, max_output_bytes=1024
+            )
+        assert refused.value.errno == 13
+        assert refused.value.strerror == message
 
 
 @pytest.mark.parametrize("suffix", ["\u00e9", "\u4e2d", "\udcff"])

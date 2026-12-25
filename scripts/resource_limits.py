@@ -120,7 +120,9 @@ _CHUNK = 65536
 # its limit plus this window and the settle. A constant, not a config key: it
 # bounds a read of output already written, which no project has a reason to
 # tune, and a caller with a policy of its own (the make runner's stop grace)
-# passes its own wait to PipeReader.finish.
+# passes its own wait to PipeReader.finish. Bootstrap diagnostics use the same
+# window after bytes follow the exec marker: interpreter startup and exec can
+# take longer on a loaded host, so only the caller's deadline bounds that wait.
 _DRAIN_S = 2.0
 
 # How often a wait looks again: for a pipe thread, at its stop flag, so the
@@ -783,6 +785,72 @@ def _control_pipe(stack: contextlib.ExitStack) -> Tuple[IO[bytes], IO[bytes]]:
     return streams[0], streams[1]
 
 
+def _send_bootstrap(
+    stream: IO[bytes], payload: bytes, deadline: Optional[float]
+) -> None:
+    """Deliver the bootstrap payload under the caller's absolute deadline."""
+    descriptor = stream.fileno()
+    # Readiness promises room for some bytes, not the entire argv and env.
+    # A nonblocking write keeps a full pipe inside the caller's time limit.
+    os.set_blocking(descriptor, False)
+    pending = memoryview(payload)
+    while pending:
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            raise ChildTimedOut("child bootstrap passed the caller's deadline")
+        wait = _POLL_S if deadline is None else min(_POLL_S, deadline - now)
+        if not _ready(descriptor, for_write=True, wait=wait):
+            continue
+        try:
+            pending = pending[os.write(descriptor, pending) :]
+        except BlockingIOError:  # noqa: DROP001 -- readiness can change before the write; retry under the same deadline
+            continue
+
+
+def _exec_error(stream: IO[bytes], deadline: Optional[float] = None) -> bytes:
+    """Wait for exec under the caller deadline, then bound diagnostic draining.
+
+    Diagnostic bytes after the marker start one drain window. A held or flooding
+    diagnostic is refused with its prefix and truncation reason. The caller's
+    deadline takes precedence and raises ChildTimedOut, even during draining.
+    """
+    drain_by = None  # type: Optional[float]
+    error = bytearray()
+    descriptor = stream.fileno()
+    while True:
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            raise ChildTimedOut("child bootstrap passed the caller's deadline")
+        wait = _POLL_S
+        if deadline is not None:
+            wait = min(wait, deadline - now)
+        if drain_by is not None:
+            if now >= drain_by:
+                reason = "after %s seconds" % _DRAIN_S
+                break
+            wait = min(wait, drain_by - now)
+        if not _ready(descriptor, for_write=False, wait=wait):
+            continue
+        # One extra byte distinguishes an exact-cap message from truncation;
+        # the deadline is checked even when a writer keeps the pipe ready.
+        chunk = os.read(descriptor, min(_CHUNK, _CHUNK + 1 - len(error)))
+        now = time.monotonic()
+        if deadline is not None and now >= deadline:
+            raise ChildTimedOut("child bootstrap passed the caller's deadline")
+        if not chunk:
+            return bytes(error)
+        error.extend(chunk)
+        if drain_by is None and error.startswith(b"exec\n") and len(error) > 5:
+            drain_by = now + _DRAIN_S
+        if len(error) > _CHUNK:
+            reason = "at %d bytes" % _CHUNK
+            break
+    raise RuntimeError(
+        "child bootstrap exec-error channel truncated %s: %s"
+        % (reason, error[:_CHUNK].decode("utf-8", "replace"))
+    )
+
+
 def start_child(
     session: ChildSession,
     argv: Sequence[str],
@@ -792,6 +860,7 @@ def start_child(
     credentials_for: Optional[str] = None,
     root: Optional[str] = None,
     stdout: Any = subprocess.PIPE,
+    deadline: Optional[float] = None,
 ) -> "subprocess.Popen[bytes]":
     """Start *argv* as *session*'s child, inside supervised(session): with the
     allowlisted environment (plus *credentials_for*'s credential names, read
@@ -807,7 +876,13 @@ def start_child(
     by the caller's teardown. EOF on the exec-error channel before the
     about-to-exec marker, or a caught non-OSError at exec, raises RuntimeError,
     rather than returning a bootstrap failure as the target's status; EOF after
-    the marker acknowledges exec (the header names its uncatchable-death gap)."""
+    the marker acknowledges exec (the header names its uncatchable-death gap).
+    The error channel gets at most _CHUNK bytes. Diagnostic bytes after the
+    marker start a _DRAIN_S window; truncation raises RuntimeError retaining
+    the diagnostic's start. The optional absolute monotonic *deadline* bounds
+    payload delivery and the wait for exec and diagnostics, raising
+    ChildTimedOut on expiry.
+    Without it, startup and exec have no time limit."""
     with _deferred_while_starting(session):
         command = list(argv)
         if not command:
@@ -862,7 +937,8 @@ def start_child(
                 # The isolated bootstrap can have a different filesystem codec.
                 # Latin-1 wraps bytes losslessly; exec never re-encodes text.
                 try:
-                    gate_writer.write(
+                    _send_bootstrap(
+                        gate_writer,
                         json.dumps(
                             [
                                 [os.fsencode(arg).decode("latin-1") for arg in argv],
@@ -873,12 +949,13 @@ def start_child(
                                     for key, value in environment.items()
                                 },
                             ]
-                        ).encode("ascii")
+                        ).encode("ascii"),
+                        deadline,
                     )
                     gate_writer.close()
                 except BrokenPipeError:
                     raise RuntimeError("child bootstrap died before exec") from None
-                error = error_reader.read()
+                error = _exec_error(error_reader, deadline)
                 if not error.startswith(b"exec\n") or error[5:] == b"bootstrap\n":
                     raise RuntimeError("child bootstrap died before exec")
                 if error[5:]:
@@ -1034,6 +1111,10 @@ def run_bounded(
     _byte_cap(max_output_bytes)
     program = os.path.basename(argv[0]) if argv else "?"
     deadline = time.monotonic() + timeout
+    timeout_message = (
+        "%s did not finish within %s seconds, so its session was ended%s"
+        % (program, timeout, _set_by(timeout_source))
+    )
     # Grace 0: the limit has already passed when an end is called for, and a
     # child that traps SIGTERM would keep the caller waiting past it.
     session = ChildSession(0)
@@ -1050,6 +1131,7 @@ def run_bounded(
                 subprocess.PIPE,
                 credentials_for=credentials_for,
                 root=root,
+                deadline=deadline,
             )
             # Both are pipes: PIPE was asked for each, so neither is None.
             assert proc.stdout is not None and proc.stderr is not None
@@ -1091,6 +1173,9 @@ def run_bounded(
                         name,
                         _named(reader.holders) or "a process /proc could not list",
                     )
+        except ChildTimedOut as exc:
+            session.kill()
+            raise ChildTimedOut(timeout_message) from exc
         except BaseException:
             session.kill()
             raise
@@ -1107,10 +1192,7 @@ def run_bounded(
                 % (program, max_output_bytes, name, _set_by(output_source))
             )
     if timed_out:
-        raise ChildTimedOut(
-            "%s did not finish within %s seconds, so its session was ended%s"
-            % (program, timeout, _set_by(timeout_source))
-        )
+        raise ChildTimedOut(timeout_message)
     if writer is not None and writer.error is not None:
         raise writer.error
     assert session.proc is not None

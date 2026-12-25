@@ -241,6 +241,12 @@ def _schema_fault(tool: str, schema: Any) -> Optional[str]:
     required = schema.get("required", [])
     if not isinstance(required, list) or not all(isinstance(r, str) for r in required):
         return _cannot_judge(tool, top, "required")
+    for declared in required:
+        if declared not in properties:
+            return (
+                "tool %s: required parameter %s is not declared in properties; "
+                "declare the parameter or remove it from required" % (tool, declared)
+            )
     # `0 in (True, False)` is True in Python: only a real boolean is a boolean.
     if not isinstance(schema.get("additionalProperties", True), bool):
         return _cannot_judge(tool, top, "additionalProperties")

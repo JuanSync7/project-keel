@@ -288,6 +288,37 @@ _SCHEMA = {
 _SECRET = "SECRET-VALUE-9f3"
 
 
+@pytest.mark.parametrize("properties", [None, {}, {"known": {"type": "string"}}])
+@pytest.mark.parametrize("additional", [None, True, False])
+def test_required_parameters_must_be_declared_at_registration(properties, additional):
+    schema = {"type": "object", "required": ["missing_parameter"]}
+    if properties is not None:
+        schema["properties"] = properties
+        schema["required"] = [*properties, "missing_parameter"]
+    if additional is not None:
+        schema["additionalProperties"] = additional
+    tool = p.Tool("declaration_probe", "a probe", schema, lambda args: "ran")
+    with pytest.raises(p.InvalidSchema) as refused:
+        p.ToolServer("probe", (tool,))
+    message = str(refused.value)
+    assert "declaration_probe" in message
+    assert "missing_parameter" in message
+    assert "required" in message and "properties" in message
+
+
+def test_required_parameter_added_after_registration_refuses_the_call():
+    schema = {"type": "object", "properties": {"known": {"type": "string"}}}
+    ran = []
+    tool = p.Tool("declaration_probe", "a probe", schema, lambda args: ran.append(args))
+    server = p.ToolServer("probe", (tool,))
+    schema["required"] = ["missing_parameter"]
+    result = server.call_tool("declaration_probe", {"missing_parameter": "value"})
+    assert result["isError"] is True
+    message = result["content"][0]["text"]
+    assert "declaration_probe" in message and "missing_parameter" in message
+    assert ran == []
+
+
 @pytest.fixture()
 def probe():
     ran = []
