@@ -200,6 +200,33 @@ def test_an_uncovered_high_finding_fails(project, capsys):
     assert "1 dependency audit failure(s)" in err
 
 
+def test_a_reports_names_and_titles_are_redacted_and_matched_raw(project, capsys):
+    kept = "abcdefgh1234567890xyz-kit"
+    doc = _audit(
+        (_HIGH, kept, "high"),
+        (_LOW, "pwd=Plum", "low"),
+        (_PARSER, "zod", "critical"),
+    )
+    titles = {
+        kept: "password: " + _WORD_VALUE,
+        "pwd=Plum": "see https://ann:Fig@host.example/yew",
+        "zod": "Qz " * 400,
+    }
+    for package, title in titles.items():
+        doc["vulnerabilities"][package]["via"][0]["title"] = title
+    accepted = {"astro": {_HIGH: _row(kept)}}
+    code, out, err = _judged(project, capsys, doc, accepted)
+    said = out + err
+    assert code is ExitCode.FAILED
+    # The row still covers the package it names: matching reads the raw name.
+    assert "astro: accepted %s <hidden> (high)" % _HIGH in out
+    assert "stale" not in said and "1 dependency audit failure(s)" in err
+    assert "%s pwd=<hidden> (low)" % _LOW in out
+    for raw in (_WORD_VALUE, "Plum", "Fig", "yew", "Qz " * 200):
+        assert raw not in said, raw
+    assert "<cut to 500 characters>" in err
+
+
 def test_an_uncovered_critical_finding_fails(project, capsys):
     doc = _audit(("GHSA-26w7-cxv4-gfx2", "astro", "critical"))
     code, _, err = _judged(project, capsys, doc, {})
@@ -1008,14 +1035,83 @@ def test_a_part_run_into_another_word_hides_nothing(key):
         ("otp " + _WORD_VALUE, "otp " + _WORD_VALUE),
         ("otp.example.com:443 refused", "otp.example.com:<hidden>"),
         ("at session.js:12 boom", "at session.js:<hidden>"),
-        ("db_pwd_2024_production_primary: " + _WORD_VALUE, "<hidden>: " + _WORD_VALUE),
-        ("db_pwd_2024_production_primary=" + _WORD_VALUE, "<hidden>"),
-        ('db_pwd_2024_production_primary="alpha bravo"', '<hidden>"alpha bravo"'),
-        ("db_pwd_2024_production_primary=alpha!bravo", "<hidden>!bravo"),
+        (
+            "ENOTFOUND db_pwd_2024_production_primary: " + _WORD_VALUE,
+            "ENOTFOUND <hidden> " + _WORD_VALUE,
+        ),
     ],
 )
 def test_a_declared_cost_of_the_key_name_parts_reads_as_stated(said, shown):
     assert audit_dependencies._redacted(said) == shown
+
+
+_LONG_TAIL = "_2024_production_primary"
+
+
+# A name the token-run rule hides is still judged by its parts, so its value
+# goes with it.
+@pytest.mark.parametrize(
+    "name",
+    ["db_" + word + _LONG_TAIL for word in _PART_WORDS]
+    + ["db_pwd.abcdefgh1234567890xyz", "abcdefgh1234567890xyz.db_pwd"]
+    + ["//db_pwd" + _LONG_TAIL],
+)
+@pytest.mark.parametrize(
+    "stated",
+    [
+        ": Qzxwv meadow",
+        "=Qzxwv",
+        " = Qzxwv",
+        " is: Qzxwv",
+        '="Qzxwv meadow"',
+        "=Qzxwv!meadow",
+        "': Qzxwv",
+    ],
+)
+def test_a_key_part_in_a_name_the_token_rule_hides_hides_its_value(name, stated):
+    shown = audit_dependencies._shown("npm error " + name + stated, 4096)
+    assert "Qzxwv" not in shown and "meadow" not in shown, shown
+    assert shown.startswith("npm error ") and "<hidden>" in shown
+
+
+@pytest.mark.parametrize(
+    "said, shown",
+    [
+        ("db_pwd_2024_production_primary: Plum meadow", "<hidden>: <hidden>"),
+        ("db_pwd_2024_production_primary=Plum", "<hidden>"),
+        ('db_pwd_2024_production_primary="Plum meadow"', "<hidden>"),
+        ("db_pwd_2024_production_primary=Plum!meadow", "<hidden>"),
+        # A name the token rule hides takes the rest of the line: a value cut
+        # at the next `name=` would leave `Fig` with no name to be judged by.
+        ("db_pwd_2024_production_primary=; otp: Fig.= ", "<hidden>"),
+        ("db_pwd_2024_production_primary: Plum b=Yew", "<hidden>: <hidden>"),
+        # A run that takes the separator keeps it hidden.
+        (
+            "db_pwd_2024_production_primary.=abcdefgh1234567890xyz",
+            "<hidden>.<hidden>",
+        ),
+        (
+            "db_pwd_2024_production_primaryx1is =abcdefgh1234567890xyz",
+            "<hidden> <hidden>",
+        ),
+        # Each assignment of a line is hidden on its own.
+        (
+            "a_pwd=Plum b_pwd=Fig c_pwd=Yew",
+            "a_pwd=<hidden> b_pwd=<hidden> c_pwd=<hidden>",
+        ),
+        # The token rule takes the next assignment's name and its `=`, so the
+        # value before it runs on to what is left.
+        ("pwd=abc next_abcdefghij1234567890=zzz", "pwd=<hidden>"),
+        # A bare host is judged by the path that follows it, a part before the
+        # port included.
+        (
+            "session.1b2c3d4e-0000-4abc-8def-123456789abc.invalid:8443/x",
+            "<hidden>:8443/<path hidden>",
+        ),
+    ],
+)
+def test_a_line_with_key_parts_and_token_runs_reads(said, shown):
+    assert audit_dependencies._shown(said, 4096) == shown
 
 
 @pytest.mark.parametrize(

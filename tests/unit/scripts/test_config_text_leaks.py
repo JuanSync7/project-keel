@@ -554,7 +554,7 @@ def test_gate_evidence_hides_the_configured_text_of_a_goal_that_left_processes(
             return 0
 
         def settled(self):
-            return True, [(7, "make JUNIT_XML=" + _AT), (8, "sleep 9")]
+            return True, [(7, "/opt/%s --flag" % _AT), (8, "sleep 9")]
 
         def held(self):
             return True
@@ -579,7 +579,7 @@ def test_gate_evidence_hides_the_configured_text_of_a_goal_that_left_processes(
     )
 
     assert goal["result"] == "fail"
-    _hides(capsys.readouterr().err, "`check` left processes", "8 sleep 9")
+    _hides(capsys.readouterr().err, "`check` left processes", "8 sleep)")
 
 
 # --- scripts/shell_gate.py, scan_secrets.py, install_scanner.py -------------

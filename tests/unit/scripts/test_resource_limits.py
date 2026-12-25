@@ -6,6 +6,7 @@ summary: scripts/resource_limits.py `run_bounded` starts a child through the chi
 """
 
 import contextlib
+import io
 import json
 import os
 import shutil
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 from unittest.mock import create_autospec
 
@@ -1511,3 +1513,58 @@ def test_pipe_readiness_accepts_a_descriptor_above_selects_limit(
         os.close(high)
         os.close(read_fd)
         os.close(write_fd)
+
+
+def test_a_group_that_left_the_session_since_the_listing_is_not_signalled(monkeypatch):
+    listings = [[(101, 200, "a"), (102, 300, "b")]]
+    later = [(101, 200, "a")]
+    session = resource_limits.ChildSession(0)
+    session.proc = types.SimpleNamespace(pid=100)
+    monkeypatch.setattr(session, "held", lambda: True)
+    monkeypatch.setattr(
+        session, "_listed", lambda: listings.pop() if listings else later
+    )
+    sent = []
+    monkeypatch.setattr(resource_limits, "_signal_group", lambda g, s: sent.append(g))
+
+    session.signal(signal.SIGTERM)
+
+    assert sent == [100, 200]
+
+
+@pytest.mark.parametrize(
+    "scans, killed",
+    [
+        # Group 300 is gone at the second look, so only the others are signalled.
+        ([[(101, 100), (102, 300)], [(101, 100)], [(101, 100)]], [100]),
+        # Without /proc there is nothing to check: the child's group, as ever.
+        ([None], [100]),
+    ],
+)
+def test_the_watcher_signals_only_a_group_still_in_its_session(
+    monkeypatch, scans, killed
+):
+    seen, sent, now = list(scans), [], {}
+
+    def listdir(path):
+        rows = seen.pop(0) if len(seen) > 1 else seen[0]
+        if rows is None:
+            raise OSError("no /proc")
+        now.clear()
+        now.update((str(pid), group) for pid, group in rows)
+        return list(now)
+
+    def stat(path):
+        group = now[path.split("/")[2]]
+        return io.StringIO("1 (x) S 1 %d 100 0" % group)
+
+    fake = types.ModuleType("os")
+    fake.read = lambda fd, n: b""
+    fake.listdir = listdir
+    fake.killpg = lambda group, sig: sent.append(group)
+    monkeypatch.setitem(sys.modules, "os", fake)
+    monkeypatch.setattr(sys, "argv", ["watcher", "100"])
+
+    exec(resource_limits._WATCHER, {"open": stat})
+
+    assert sent == killed

@@ -596,25 +596,48 @@ def _holds_part(line, start, end):
     )
 
 
-def _part_values_shown(line):
+def _part_values_shown(line, runs=None):
     """*line* with the value hidden after each name that holds a key part and
     is followed by an assignment, as a secret word's assigned value is. A name
-    is a whole run of letters, digits, `_`, `.` and `-`, so each is read once."""
-    shown, at, start = [], 0, 0
+    is a whole run of letters, digits, `_`, `.` and `-`, so each is read once.
+    With *runs*, the spans rule (d) is about to hide, only a name one of them
+    reaches is judged, and the rest of the line after it is hidden, from the
+    run's start where the run goes past the name. Ending the value sooner can
+    cut off a name the second pass would have judged."""
+    shown, at, start, run = [], 0, 0, 0
     while start < len(line):
         end = start
         while end < len(line) and (line[end].isalnum() or line[end] in "_.-"):
             end += 1
         if end > start and _holds_part(line, start, end):
+            name_end, reached = end, None
+            if runs is not None:
+                while run < len(runs) and runs[run][1] <= start:
+                    run += 1
+                while run < len(runs) and runs[run][0] < name_end:
+                    reached = runs[run]
+                    if reached[1] >= name_end:
+                        break
+                    run += 1
             # One closing quote, as _KEY takes after a secret word's key.
             after = line[end + 1 : end + 2]
             if line[end : end + 1] in ('"', "'") and not (
                 after.isalnum() or after == "_"
             ):
                 end += 1
-            if assigned := _ASSIGNMENT.match(line, end):
-                shown.append(line[at:end])
-                at = end = _assignment_shown(line, end, assigned.end(), shown)
+            judged = runs is None or reached is not None
+            if judged and (assigned := _ASSIGNMENT.match(line, end)):
+                if reached is None:
+                    shown.append(line[at:end])
+                    at = end = _assignment_shown(line, end, assigned.end(), shown)
+                else:
+                    kept = assigned.end()
+                    # A run that takes the separator keeps it hidden.
+                    past = (
+                        first for first, last in runs[run : run + 2] if last > name_end
+                    )
+                    kept = min(kept, next(past, kept))
+                    return line[:kept] + _HIDDEN if kept < len(line) else line
         start = max(end, start + 1)
     return "".join(shown) + line[at:]
 
@@ -823,9 +846,19 @@ def _redacted(line):
     line = _BARE_USERINFO.sub(_HIDDEN + "@", line)
     line = _BARE_USER.sub(_HIDDEN + "@", line)
     line = _BARE_URL.sub(r"\1/" + _PATH_HIDDEN, line)
+    # A key part is judged twice. Before rule (d), for a name (d) is about to
+    # hide, which would leave its value with no name to be judged by. A host
+    # is left to (d), whose judgment reads the text after it.
+    runs = [
+        run.span()
+        for run in _TOKEN_RUN.finditer(line)
+        if not any(run.groups()) and _run_shown(run) != run[0]
+    ]
+    line = _part_values_shown(line, runs)
     line = _TOKEN_RUN.sub(_token_shown, line)
     # Last, on what the rules above left, so a key part hides more of a line
-    # and reveals nothing they hid.
+    # and reveals nothing they hid. One pass before (d) cannot do both: there
+    # the next assignment's name may still hide a value's end.
     return _part_values_shown(line)
 
 
@@ -1108,8 +1141,10 @@ def _findings(doc, where, refuse=_Unusable):
     return sorted(found)
 
 
-def _judge(apps, reports, accepted, fail_at, max_review_days, today):
-    """(failure lines, listed lines) of every app's findings and every row."""
+def _judge(apps, reports, accepted, fail_at, max_review_days, today, limit):
+    """(failure lines, listed lines) of every app's findings and every row. A
+    package name and a title are the report's text, so each is bounded to
+    *limit* and redacted where its line is written; matching reads them raw."""
     floor = config_loader.AUDIT_SEVERITIES.index(fail_at)
     failures, listed = [], []
     for name in apps:
@@ -1118,13 +1153,14 @@ def _judge(apps, reports, accepted, fail_at, max_review_days, today):
         for advisory, package, severity, title in reports[name]:
             held.add((advisory, package))
             row = rows.get(advisory)
+            named, about = _shown(package, limit), _shown(title, limit)
             if row is not None and row["package"] == package:
                 listed.append(
                     "%s: accepted %s %s (%s) until %s: %s"
                     % (
                         name,
                         advisory,
-                        package,
+                        named,
                         severity,
                         row["review_by"],
                         row["reason"],
@@ -1133,13 +1169,12 @@ def _judge(apps, reports, accepted, fail_at, max_review_days, today):
             elif config_loader.AUDIT_SEVERITIES.index(severity) >= floor:
                 failures.append(
                     "%s: %s %s (%s) is at or above fail_at %s and no accepted row "
-                    "covers it: %s"
-                    % (name, advisory, package, severity, fail_at, title)
+                    "covers it: %s" % (name, advisory, named, severity, fail_at, about)
                 )
             else:
                 listed.append(
                     "%s: %s %s (%s) is below fail_at %s, so it is listed, not "
-                    "failed: %s" % (name, advisory, package, severity, fail_at, title)
+                    "failed: %s" % (name, advisory, named, severity, fail_at, about)
                 )
         for advisory, row in sorted(rows.items()):
             review_by = datetime.date.fromisoformat(row["review_by"])
@@ -1205,6 +1240,7 @@ def _run(root, args, settings, today, run_audit):
         settings["fail_at"],
         settings["max_review_days"],
         today,
+        settings["max_shown_chars"],
     )
     for line in listed:
         sys.stdout.write(line + "\n")

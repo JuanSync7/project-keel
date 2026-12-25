@@ -1781,7 +1781,9 @@ diagnostic: the `error` object's `message` or `summary`, else the top-level
 `message` npm 11 writes, with `error` left blank, when the registry cannot be
 reached or refuses the request (a 401 adds `statusCode`, `uri` and `headers`
 beside it), else npm's last stderr line other than its `A complete log of
-this run can be found in:` pointer. That diagnostic is first cut to
+this run can be found in:` pointer. A report's package name and advisory title
+are each cut and redacted the same way where a finding's line is written, and
+rows are matched on the raw name. That diagnostic is first cut to
 `dependency_audit.max_shown_chars` characters (500 by default); the word the
 cut lands in is dropped, because a token's fragment can be too short for the
 last rule below, and the line ends `<cut to N characters>`. The next step is
@@ -1855,19 +1857,19 @@ authenticate`) stays readable.
   `SESSION-ID:`, `passPhrase=`, `DBPwd=` and `sessionIdentifier=` hide, while
   `passed:`, `bypass=`, `SIGKILL:` and `DBpwd=` read as written. The data
   module's `KEY_PART_WORDS` is the list. This rule runs after every other rule
-  here, on what they left, so it hides more and shows nothing they hid. The
-  costs:
+  here, on what they left, so it hides more and shows nothing they hid. It also
+  runs just before the last rule below, for a name that rule is about to hide:
+  the rest of the line after such a name's assignment is hidden
+  (`<hidden>: <hidden>`). The costs:
   - A value with no `=` or `:` before it (`otp <value>`) is shown.
   - A name that runs a part into another word without such a change of case
     (`userpass=`, `DBpwd=`) shows its value unless it holds a secret word.
   - A host or file name holding a part before a port or line number
     (`otp.example.com:443`, `session.js:12`) loses the rest of its line.
-  - A name the last rule below already hid, 20 or more token characters mixing
-    letters and digits, is not seen, so a value after its `:` or spaced `=`
-    is shown (`<hidden>: <value>`). Written as `name=value` with no space,
-    the name and the token characters joined to it are hidden, and a quoted
-    value, or the rest of a value from its first other character, is shown
-    (`<hidden>"<value>"`).
+  - After an assigned name the last rule hides, everything later on the line
+    is lost, another assignment included.
+  - A name that rule hides as a host, such as the operand after `ENOTFOUND`,
+    is not judged before it, so a value after its `:` is shown.
 - **A secret word** (`auth`, `token`, `password`, `passwd`, `secret`, `key`,
   `credential` or `cookie`, in any case, inside a longer key too) hides the
   value after it, by how the value is stated. After `=` or `:`, up to two

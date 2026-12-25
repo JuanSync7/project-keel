@@ -5,6 +5,7 @@ layer: n/a
 summary: The driver's parts and its fail-closed main. junit_counts classifies each testcase once (error before failure before skipped) and ignores the suite attributes; a missing report is null, never 0; an unreadable or unparseable report counts as one error; zero tests and an all-skipped suite are red; a failed or errored test is red even when every goal exited 0; every project-check stem check_structure runs is a checks key the schema admits; render is canonical. run_goals runs each goal in order with the allowlisted environment and the outer make's flags and command-line variables as argv, stops at the first failure unless MAKEFLAGS carries k, and make_mode reads only MAKEFLAGS' single-letter word. main passes a failing goal's code through, never returns 0 when the writer crashes, refuses zero goals, a record path git does not ignore and a bad evidence block with exit 2, leaves a red placeholder when interrupted, writes nothing on a dry run, and strips the absolute root from check messages. The writer and git_tree parse and import at the old-python floor.
 """
 
+import contextlib
 import datetime
 import json
 import os
@@ -54,6 +55,43 @@ def test_record_publication_leaves_a_fixed_temp_sibling_untouched(
     after = target.stat()
     assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
     assert set(tmp_path.iterdir()) == {target, sibling, unrelated}
+
+
+class _LeftBehind:
+    """A session whose goal exited 0 and left one process running. Nothing is
+    started and nothing is signalled."""
+
+    def __init__(self, grace):
+        self.left = [(4242, "/opt/tools/bin/worker --prompt Plum meadow")]
+
+    def wait_exit(self, timeout):
+        return 0
+
+    def settled(self):
+        return True, self.left
+
+    def held(self):
+        return True
+
+    def end(self):
+        pass
+
+
+def test_a_leftover_process_is_named_by_pid_and_program_only(
+    tmp_path, monkeypatch, capsys
+):
+    limits = ge.resource_limits
+    monkeypatch.setattr(limits, "ChildSession", _LeftBehind)
+    monkeypatch.setattr(limits, "supervised", lambda s: contextlib.nullcontext())
+    monkeypatch.setattr(limits, "start_child", lambda *args, **kwargs: None)
+
+    done = ge._supervised(["make", "lint"], "lint", str(tmp_path), None, 0)
+
+    err = capsys.readouterr().err
+    assert done.returncode == int(ge.ExitCode.FAILED)
+    assert "left processes running (4242 worker), which were ended" in err
+    for argument in ("--prompt", "Plum", "meadow", "/opt/tools"):
+        assert argument not in err
 
 
 _SCHEMA_REL = "config/evidence/gate-record.schema.json"

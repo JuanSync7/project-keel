@@ -79,6 +79,7 @@ __all__ = [
     "ShutdownRequested",
     "cap_memory",
     "pipe_holders",
+    "program_name",
     "run_bounded",
     "run_tool",
     "serve_limits",
@@ -162,22 +163,29 @@ except OSError:
     told = b""
 if told:
     sys.exit(0)
-groups = set([sid])
-try:
-    names = os.listdir("/proc")
-except OSError:
-    names = []
-for name in names:
-    if not name.isdigit():
-        continue
+def listed():
     try:
-        with open("/proc/%s/stat" % name) as fh:
-            fields = fh.read().rsplit(")", 1)[1].split()
-        if int(fields[3]) == sid:
-            groups.add(int(fields[2]))
-    except (OSError, IndexError, ValueError):
+        names = os.listdir("/proc")
+    except OSError:
+        return None
+    groups = set()
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % name) as fh:
+                fields = fh.read().rsplit(")", 1)[1].split()
+            if int(fields[3]) == sid:
+                groups.add(int(fields[2]))
+        except (OSError, IndexError, ValueError):
+            continue
+    return groups
+for group in sorted((listed() or set()) | set([sid])):
+    # A group listed earlier may have ended and its id been reused, so look
+    # again. This narrows the window and does not close it.
+    now = listed()
+    if now is not None and group not in now:
         continue
-for group in sorted(groups):
     try:
         os.killpg(group, signal.SIGKILL)
     except OSError:
@@ -316,7 +324,8 @@ def _signal_group(pgid: int, sig: int) -> None:
         os.killpg(pgid, sig)
 
 
-def _program(command: str) -> str:
+def program_name(command: str) -> str:
+    """*command*'s program by its file name, to name a process in a message."""
     # The file name only: the arguments may carry a prompt or a credential.
     return os.path.basename(command.split(" ", 1)[0]) or "?"
 
@@ -454,9 +463,10 @@ class ChildSession:
 
     def signal(self, sig: int) -> None:
         """*sig* to the child's group, then to each other group a session
-        member was listed in. A group id stays taken while any member holds
-        it, so a listed group cannot pass to an unrelated process unless all
-        of it exits and the id is handed out again before the signal is sent.
+        member was listed in and is still listed in. A group id stays taken
+        while any member holds it, so a listed group cannot pass to an
+        unrelated process unless all of it exits and the id is handed out
+        again before the signal is sent.
         Nothing is sent once the child has been reaped, by its runner or
         another waiter (held is false): its id, the one the session listing
         is keyed on, is then free to pass to a process the runner did not
@@ -471,7 +481,10 @@ class ChildSession:
         _signal_group(self.proc.pid, sig)
         groups.discard(self.proc.pid)
         for pgid in sorted(groups):
-            _signal_group(pgid, sig)
+            # A listed group may have ended and its id been reused, so look
+            # again. This narrows the window and does not close it.
+            if any(group == pgid for _p, group, _c in self._listed() or ()):
+                _signal_group(pgid, sig)
 
     def kill(self) -> None:
         """SIGKILL to every group in the session (see signal)."""
@@ -967,7 +980,7 @@ def _byte_cap(value: object) -> None:
 
 
 def _named(found: Sequence[Tuple[int, str]]) -> str:
-    return ", ".join("%d (%s)" % (pid, _program(command)) for pid, command in found)
+    return ", ".join("%d (%s)" % (pid, program_name(command)) for pid, command in found)
 
 
 def run_bounded(

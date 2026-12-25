@@ -268,7 +268,8 @@ def _supervised(argv, goal, root, extra, grace):
             % (
                 _shown(goal),
                 "; ".join(
-                    "%d %s" % (pid, _shown(command)) for pid, command in leftovers
+                    "%d %s" % (pid, _shown(resource_limits.program_name(command)))
+                    for pid, command in leftovers
                 )
                 or "unlisted",
                 "were ended" if ended else "may still run",
