@@ -206,7 +206,7 @@ def test_review_reads_the_configured_style_guide(tmp_path, monkeypatch, written)
             seen.append(kwargs["identity"])
             raise RuntimeError("identity captured")
 
-    monkeypatch.setattr("agents.gated_edits.get_runtime", lambda *a, **k: Runtime())
+    monkeypatch.setattr("agents.gated_edits.runtime_for", lambda *a, **k: Runtime())
     with pytest.raises(RuntimeError, match="identity captured"):
         review(root=str(tmp_path))
     assert seen[0]["policy/style.md"] == hashlib.sha256(target.read_bytes()).hexdigest()

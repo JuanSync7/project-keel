@@ -1,0 +1,3 @@
+- **An agent runs under the step cap of the checkout it works on.** Given another
+  root, the agents took `runtimes.max_steps` from the checkout their code sits
+  in. A root with no `config/project.json` still takes this one's.

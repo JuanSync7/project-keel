@@ -184,6 +184,18 @@ def test_a_non_date_stamp_is_a_loud_error_not_a_rewrite(tmp_path, capsys):
     assert "bad.md" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "stamp",
+    ["2026-02-31", "2026-1-1", "\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12"],
+    ids=["impossible", "short", "fullwidth"],
+)
+def test_a_stamp_no_calendar_holds_is_refused_by_the_writer(stamp):
+    with pytest.raises(restamp_docs.RestampError):
+        restamp_docs.restamp_text(_doc(stamp), TODAY)
+    with pytest.raises(restamp_docs.RestampError, match="calendar date"):
+        restamp_docs.target_date(TODAY, stamp)
+
+
 def test_docs_without_frontmatter_or_without_updated_are_left_alone():
     assert restamp_docs.restamp_text("# Plain\n\nupdated: 2026-01-01\n", TODAY) is None
     assert restamp_docs.restamp_text("---\ntitle: x\n---\n# x\n", TODAY) is None

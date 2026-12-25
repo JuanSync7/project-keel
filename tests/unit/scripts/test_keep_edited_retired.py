@@ -1114,3 +1114,13 @@ def test_prune_removes_a_top_level_directory_holding_only_removable_labels(
 def test_duplicate_updated_is_compared_whole():
     text = _DOC.replace("---\n", "---\nupdated: 2020-01-01\n", 1)
     assert ker.is_edited(_b(text), _b(text.replace("2020-01-01", "2021-01-01")))
+
+
+def test_a_carry_never_spreads_a_stamp_no_calendar_holds():
+    """The latest stamp goes into every side of the merge, so an impossible one
+    would replace the two real dates beside it."""
+    real = b"---\nupdated: 2026-01-01\n---\n"
+    later = b"---\nupdated: 2026-01-02\n---\n"
+    impossible = b"---\nupdated: 2026-02-31\n---\n"
+    assert ker._one_stamp(real, later) == (later, later)
+    assert ker._one_stamp(real, impossible) == (real, impossible)
