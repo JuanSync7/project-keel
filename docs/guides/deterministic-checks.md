@@ -389,7 +389,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   read; `.jinja` twins are not read for links (their rendered links are the
   generation tests' business). A dangling symlink is no file: it is one error naming
   it, and a link to it fails; checks R, T and V count only files that exist. Link targets may be percent-encoded or
-  `<angle-bracketed>`; anchors follow GitHub's slug rule on the heading *as
+  `<angle-bracketed>`; an anchor on a link to a folder is one of its README.md;
+  anchors follow GitHub's slug rule on the heading *as
   rendered* (code spans kept, link text kept, emphasis markers dropped;
   lowercase; drop all but word characters, spaces and hyphens; spaces to
   hyphens; repeats numbered `-1`, `-2`), plus setext headings and explicit

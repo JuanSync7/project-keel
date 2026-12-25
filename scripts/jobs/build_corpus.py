@@ -39,6 +39,7 @@ from check_structure import (  # noqa: E402
     _URL_SCHEME,
     CODE_ROOTS,
     _heading_slug,
+    _link_document,
     _markdown_headings,
     _prose_lines,
     _resolve_link,
@@ -280,8 +281,11 @@ def _raw_references(text: str, rel: str) -> list:
     code; a citation is read everywhere, as the gate reads it."""
     refs = []
     base = os.path.dirname(rel).replace(os.sep, "/")
-    for line in _prose_lines(text):
-        for m in _MD_LINK.finditer(line):
+    # A link may wrap onto the next line, so links are read on the paragraph,
+    # as check_Q reads them.
+    prose = [(rel, i, line) for i, line in enumerate(_prose_lines(text), 1)]
+    for _rel, _first, paragraph, _starts in markdown_paragraphs(prose):
+        for m in _MD_LINK.finditer(paragraph):
             target = m.group(1) if m.group(1) is not None else m.group(2)
             if _URL_SCHEME.match(target):
                 continue
@@ -329,9 +333,7 @@ def _attach_reference_edges(nodes: list, refs: list, by_rendered: dict) -> None:
                 numbered.setdefault((n["path"], int(m.group(1))), n["node_id"])
 
     def node_at(path):
-        return by_path.get(path) or by_path.get(
-            (path + "/" if path else "") + "README.md"
-        )
+        return by_path.get(_link_document(path, by_path))
 
     edges = {}
     for source_id, kind, via, spec in refs:
@@ -340,8 +342,7 @@ def _attach_reference_edges(nodes: list, refs: list, by_rendered: dict) -> None:
             doc, fragment = spec
             target = node_at(doc)
             if target and fragment:
-                if doc not in by_path:
-                    doc = (doc + "/" if doc else "") + "README.md"
+                doc = _link_document(doc, by_path)
                 target = (
                     by_rendered.get((doc, fragment))
                     or by_anchor.get((doc, fragment))

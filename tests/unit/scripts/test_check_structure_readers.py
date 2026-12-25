@@ -301,6 +301,23 @@ def test_setext_underlines_cannot_cross_container_boundaries(text):
     assert len(errors) == 1 and "matches no heading" in errors[0]
 
 
+@pytest.mark.parametrize("path", ["docs/", "docs", "./docs/", "docs/README.md"])
+def test_an_anchor_on_a_folder_link_is_read_in_its_readme(path):
+    files = {"index.md": "[go](%s#setup) [bad](%s#gone)" % (path, path)}
+    files["docs/README.md"] = "# Setup"
+    errors = cs._crossref_findings(files, set(files) | {"docs"})
+    assert (
+        len(errors) == 1
+        and "'#gone' matches no heading of docs/README.md" in (errors[0])
+    )
+
+
+def test_an_anchor_on_a_link_to_the_root_is_read_in_the_root_readme():
+    files = {"docs/a.md": "[go](../#setup) [bad](/#gone)", "README.md": "# Setup"}
+    errors = cs._crossref_findings(files, set(files) | {"docs"})
+    assert len(errors) == 1 and "'#gone' matches no heading of README.md" in errors[0]
+
+
 def test_code_spans_cannot_join_separate_link_tokens():
     assert _links("[a]`c`(missing.md)") == []
 

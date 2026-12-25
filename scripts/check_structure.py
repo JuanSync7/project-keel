@@ -6064,6 +6064,14 @@ def _resolve_link(base, path):
     return "" if resolved == "." else resolved
 
 
+def _link_document(path, documents):
+    """The document a link to the root-relative `path` opens: the folder's
+    README.md where `path` names a folder ('' is the root) whose README.md is
+    in `documents`, else `path` itself."""
+    readme = posixpath.join(path, "README.md")
+    return readme if path not in documents and readme in documents else path
+
+
 def _link_findings(relpath, text, files, tree, anchors_of=None):
     errs = []
     base = posixpath.dirname(relpath)
@@ -6110,6 +6118,7 @@ def _link_findings(relpath, text, files, tree, anchors_of=None):
                         % (relpath, lineno, target, doc)
                     )
                     continue
+                doc = _link_document(doc, files)
             if fragment and doc.endswith(".md") and doc in files:
                 anchors = anchors_of(doc)
                 if unquote(fragment) not in anchors:

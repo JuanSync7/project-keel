@@ -1952,6 +1952,10 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- **check_Q reads an anchor on a link to a folder.** `docs/#gone` and
+  `../#gone` passed whatever the anchor was; both are now read in the folder's
+  `README.md`, as `docs/README.md#gone` already was, so a project with such a
+  dead anchor gets a new error naming the file and line.
 - **An agent runs under the step cap of the checkout it works on.** Given another
   root, the agents took `runtimes.max_steps` from the checkout their code sits
   in. A root with no `config/project.json` still takes this one's.
@@ -1977,6 +1981,10 @@ version rather than a bare commit:
 - **The shell gate steps over `env --argv0`.** A script that opens with
   `#!/usr/bin/env -S -a name bash` was read as a script of `name` and skipped;
   it is now judged as the shell script it is.
+- **The corpus keeps a link that wraps over a line end.** `build_corpus.py`
+  read links a line at a time, so a link whose text, address or title wrapped
+  was checked by check_Q and left no edge. It now reads paragraphs, as check_Q
+  does; the next `make site-data` adds the missing edges.
 - **The LangGraph engine runs every plan the in-process engine runs.** An edge
   to or from a step that does not exist, two steps with one name and a plan
   that starts at `END` stopped it before the first step. It now runs the first

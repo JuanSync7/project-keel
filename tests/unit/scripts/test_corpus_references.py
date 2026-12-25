@@ -100,6 +100,27 @@ def test_a_link_becomes_a_link_edge_from_the_writing_node_to_the_doc(repo):
     assert ("guide", "docs/guide.md") in _edges(nodes["conventions"], "link")
 
 
+@pytest.mark.parametrize(
+    "link",
+    [
+        "[the\nguide](guide.md)",
+        "[guide](\nguide.md)",
+        "[guide](guide.md\n'title')",
+        "> [the\n> guide](guide.md)",
+        "- [the\n  guide](guide.md)",
+    ],
+)
+def test_a_link_wrapped_over_a_line_end_is_a_link_edge(link):
+    assert bc._raw_references("Intro\n\n" + link + "\n", "a.md") == [
+        ("link", "guide.md", ("guide.md", ""))
+    ]
+
+
+@pytest.mark.parametrize("text", ["[a\n\nb](guide.md)", "[a]`c`(guide.md)"])
+def test_text_a_reader_does_not_see_as_a_link_is_no_edge(text):
+    assert bc._raw_references(text, "a.md") == []
+
+
 def test_a_link_with_an_anchor_targets_the_section_node(repo):
     nodes = _nodes(repo)
     sec = nodes["conventions#2-taxonomy"]
