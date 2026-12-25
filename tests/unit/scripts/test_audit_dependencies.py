@@ -1037,7 +1037,7 @@ def test_a_part_run_into_another_word_hides_nothing(key):
         ("at session.js:12 boom", "at session.js:<hidden>"),
         (
             "ENOTFOUND db_pwd_2024_production_primary: " + _WORD_VALUE,
-            "ENOTFOUND <hidden> " + _WORD_VALUE,
+            "ENOTFOUND <hidden>",
         ),
     ],
 )
@@ -1092,26 +1092,58 @@ def test_a_key_part_in_a_name_the_token_rule_hides_hides_its_value(name, stated)
         ),
         (
             "db_pwd_2024_production_primaryx1is =abcdefgh1234567890xyz",
-            "<hidden> <hidden>",
+            "<hidden>",
         ),
-        # Each assignment of a line is hidden on its own.
-        (
-            "a_pwd=Plum b_pwd=Fig c_pwd=Yew",
-            "a_pwd=<hidden> b_pwd=<hidden> c_pwd=<hidden>",
-        ),
-        # The token rule takes the next assignment's name and its `=`, so the
-        # value before it runs on to what is left.
+        # The first assignment to such a name takes the rest of the line.
+        ("a_pwd=Plum b_pwd=Fig c_pwd=Yew", "a_pwd=<hidden>"),
         ("pwd=abc next_abcdefghij1234567890=zzz", "pwd=<hidden>"),
-        # A bare host is judged by the path that follows it, a part before the
-        # port included.
+        # A host that holds a part and has a port reads as an assignment.
         (
             "session.1b2c3d4e-0000-4abc-8def-123456789abc.invalid:8443/x",
-            "<hidden>:8443/<path hidden>",
+            "<hidden>",
         ),
     ],
 )
 def test_a_line_with_key_parts_and_token_runs_reads(said, shown):
     assert audit_dependencies._shown(said, 4096) == shown
+
+
+# A name holding a secret word or a key part and then an assignment hides
+# everything after the assignment, however the name is written and whatever
+# the rules below make of the name.
+@pytest.mark.parametrize(
+    "said",
+    [
+        "session =a123456789012345678 myvalue",
+        "SECRET_" + "a" * 65 + "=myvalue",
+        "http://a_pwd_1 = myvalue",
+        "ENOTFOUND db_pwd_2024_production_primary: myvalue",
+        "token=abc next_name=myvalue",
+        "http://user_token:myvalue@host.example/x",
+        "http://myvalue:a_key=zz@host.example/x",
+        "Authorization: Bearer myvalue",
+        '"pwd" =   myvalue',
+        # A long run another rule hides leaves its tail as a name of its own.
+    ],
+)
+def test_nothing_after_a_secret_names_assignment_is_shown(said):
+    shown = audit_dependencies._redacted(said)
+    assert "myvalue" not in shown and "<hidden>" in shown, shown
+
+
+# A rule that hides a long run can leave the run's tail standing as a name.
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("password " + "a" * 300 + "otp : go now", "password <hidden>otp : <hidden>"),
+        (
+            "1" + "a" * 255 + "session. Bearer,was " + "a" * 300 + "otp =a was",
+            "<hidden>. Bearer,was <hidden>otp =<hidden>",
+        ),
+    ],
+)
+def test_an_assignment_a_rewrite_leaves_standing_ends_the_line(said, shown):
+    assert audit_dependencies._redacted(said) == shown
 
 
 @pytest.mark.parametrize(
@@ -1353,13 +1385,13 @@ def test_a_url_in_a_clause_ends_where_the_url_does_and_keeps_a_named_host(form, 
         ("password <hidden> and {v}", "password <hidden> and <hidden>"),
         ("token Bearer {w} {v}", "token Bearer <hidden>"),
         ("password bearer {v} {v}", "password bearer <hidden>"),
-        ("Authorization: Bearer {w} {v}", "Authorization: Bearer <hidden>"),
+        ("Authorization: Bearer {w} {v}", "Authorization: <hidden>"),
         ("token <hidden>{v}", "token <hidden>"),
         ("Bearer {w} {v}", "Bearer <hidden>"),
         ("auth=<hidden> {v}", "auth=<hidden>"),
         (
             'WWW-Authenticate: Basic realm="Nexus" {v}',
-            'WWW-Authenticate: Basic realm="Nexus" <hidden>',
+            "WWW-Authenticate: <hidden>",
         ),
     ],
     ids=[
@@ -1461,8 +1493,8 @@ _QUOTED_EXAMPLES = [
         'realm="password <hidden>',
     ),
     (_NEED + 'Basic realm="password %s"' % _VALUE, 'realm="password <value>"'),
-    (_NEED + 'Basic realm="password: %s"' % _VALUE, 'realm="password: <value>"'),
-    (_NEED + 'Basic realm="password=%s"' % _VALUE, 'realm="password=<value>"'),
+    (_NEED + 'Basic realm="password: %s"' % _VALUE, 'realm="password: <hidden>'),
+    (_NEED + 'Basic realm="password=%s"' % _VALUE, 'realm="password=<hidden>'),
     (_NEED + "Basic realm=" + "ab12" * 70, "Basic <hidden><hidden>"),
 ]
 
@@ -1489,11 +1521,11 @@ def test_section_16_quotes_what_the_code_prints(line, quoted):
     assert "`%s`" % quoted in text, quoted
 
 
-# Only the last rule reaches inside a kept realm: a run of 20 or more mixed
-# token characters there is hidden, the `=` form's value included.
-def test_the_long_run_rule_reaches_inside_a_kept_realm():
+# The assignment rule reaches inside a kept realm: the value of the `=` form
+# and the quote after it are hidden.
+def test_the_assignment_rule_reaches_inside_a_kept_realm():
     line = _NEED + 'Basic realm="password=%s"' % (_VALUE * 4)
-    assert audit_dependencies._redacted(line) == _NEED + 'Basic realm="<hidden>"'
+    assert audit_dependencies._redacted(line) == _NEED + 'Basic realm="<hidden>'
 
 
 def test_a_realm_after_a_secret_word_alone_is_hidden():
@@ -1756,11 +1788,9 @@ def test_a_value_that_is_no_plain_word_is_still_hidden(text, shown):
     assert audit_dependencies._redacted(text) == shown
 
 
-# After `=` or `:` a value runs to the line's end or to the next `name=`
-# after a space, and all of it is hidden: a passphrase has spaces in it, and
-# a quote, comma, `;` or `name:` can sit inside one. A `name=` after `; ` or
-# `, ` is a cookie's next pair, so it is hidden too. A quoted value hides at
-# least to its closing quote.
+# After `=` or `:` a value runs to the line's end, and all of it is hidden: a
+# passphrase has spaces in it, and a quote, comma, `;`, `name:` or another
+# assignment can sit inside one.
 @pytest.mark.parametrize(
     "text, shown",
     [
@@ -1768,16 +1798,16 @@ def test_a_value_that_is_no_plain_word_is_still_hidden(text, shown):
         ("npm error token: correct horse battery", "npm error token: <hidden>"),
         ("password=my secret phrase, then npm stopped", "password=<hidden>"),
         ("password=my secret; retry", "password=<hidden>"),
-        ("password=my secret user=bob", "password=<hidden> user=bob"),
+        ("password=my secret user=bob", "password=<hidden>"),
         ("password=my secret username: bob", "password=<hidden>"),
-        ("password=my secret token=other words", "password=<hidden> token=<hidden>"),
+        ("password=my secret token=other words", "password=<hidden>"),
         ('password=my secret "quoted"', "password=<hidden>"),
         ("password=pa'ss word", "password=<hidden>"),
         ("password=ab," + _VALUE, "password=<hidden>"),
         ("password=abc %s:x" % _VALUE, "password=<hidden>"),
         ("cookie=a=b; " + _VALUE, "cookie=<hidden>"),
         ("cookie=a=b; session=FAKEval", "cookie=<hidden>"),
-        ('password="a b" user=bob', "password=<hidden> user=bob"),
+        ('password="a b" user=bob', "password=<hidden>"),
         ('password="a user=b" c', "password=<hidden>"),
         # Prose keeps the word after its value: only an assignment runs on.
         (
@@ -1804,7 +1834,7 @@ def test_a_value_that_is_no_plain_word_is_still_hidden(text, shown):
         "prose",
     ],
 )
-def test_an_assigned_value_runs_to_the_line_end_or_the_next_key(text, shown):
+def test_an_assigned_value_runs_to_the_line_end(text, shown):
     assert audit_dependencies._redacted(text) == shown
 
 
@@ -2328,6 +2358,10 @@ _TIMED_REDACTION = (
         ("pass", 12500, True),
         # One name with a case change to try at every other character.
         ("aB", 25000, True),
+        # The secret name search reads each name once, at 64K characters.
+        ("SECRET_", 9400, True),
+        ("pwd ", 16400, True),
+        ('"password":', 6000, False),
     ],
     ids=[
         "a",
@@ -2363,6 +2397,9 @@ _TIMED_REDACTION = (
         "realm-open",
         "part-50k",
         "edges-50k",
+        "secret-names-64k",
+        "part-names-64k",
+        "quoted-names-64k",
     ],
 )
 def test_a_hostile_line_is_redacted_within_a_second(unit, times, unchanged):

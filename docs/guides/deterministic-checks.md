@@ -1825,7 +1825,8 @@ authenticate`) stays readable.
   no part of it. After any other `://` the userinfo and path are hidden the
   same way and the name before it stays.
 - **An `Authorization`, `Bearer` or `Basic` scheme** keeps its name and its
-  `realm="..."` and loses its value. `Bearer` and `Basic` are then keys as a
+  `realm="..."` and loses its value, unless it follows a secret name's `=` or
+  `:`, where the rule over them all hides it too. `Bearer` and `Basic` are then keys as a
   secret word is, so the words after the hidden value are judged by the next
   rule: `Bearer <value> <value>` shows neither. A `realm=` parameter right
   after `Bearer` or `Basic`, quoted or not and up to 256 characters, is kept
@@ -1838,12 +1839,13 @@ authenticate`) stays readable.
   is kept and the clause after it is judged, so a quoted word there is hidden
   to its closing quote (`realm=<hidden>`) and a secret word opening it starts
   its own clause (`realm="password <hidden>`). Inside a kept realm no secret
-  word is read, in prose, after `:` or after `=`: `realm="password <value>"`,
-  `realm="password: <value>"` and `realm="password=<value>"` show the value.
-  Only the last rule below reaches inside a kept realm, so a run of 20 or more
-  token characters there that mixes letters and digits is hidden, and an
-  unquoted realm of that shape longer than 256 characters is hidden whole
-  (`Basic <hidden><hidden>`).
+  word opens a clause, so `realm="password <value>"` shows the value. A name
+  and its `=` or `:` there is read by the rule over them all, two bullets
+  below, so those forms read `realm="password: <hidden>` and
+  `realm="password=<hidden>`. Otherwise only the last rule below reaches inside
+  a kept realm, so a run of 20 or more token characters there that mixes
+  letters and digits is hidden, and an unquoted realm of that shape longer
+  than 256 characters is hidden whole (`Basic <hidden><hidden>`).
 - **A key name part** (`jsessionid`, `otp`, `pass`, `passcode`,
   `passphrase`, `phpsessid`, `pwd`, `sessid`, `session`, `sessionid` or
   `sig`, in any case) hides only a value assigned to it: after `=` or `:`,
@@ -1856,32 +1858,34 @@ authenticate`) stays readable.
   lower-case or the letter after the capital is lower-case. So `db_pwd=`,
   `SESSION-ID:`, `passPhrase=`, `DBPwd=` and `sessionIdentifier=` hide, while
   `passed:`, `bypass=`, `SIGKILL:` and `DBpwd=` read as written. The data
-  module's `KEY_PART_WORDS` is the list. This rule runs after every other rule
-  here, on what they left, so it hides more and shows nothing they hid. It also
-  runs just before the last rule below, for a name that rule is about to hide:
-  the rest of the line after such a name's assignment is hidden
-  (`<hidden>: <hidden>`). The costs:
+  module's `KEY_PART_WORDS` is the list. The costs:
   - A value with no `=` or `:` before it (`otp <value>`) is shown.
   - A name that runs a part into another word without such a change of case
     (`userpass=`, `DBpwd=`) shows its value unless it holds a secret word.
   - A host or file name holding a part before a port or line number
     (`otp.example.com:443`, `session.js:12`) loses the rest of its line.
-  - After an assigned name the last rule hides, everything later on the line
-    is lost, another assignment included.
-  - A name that rule hides as a host, such as the operand after `ENOTFOUND`,
-    is not judged before it, so a value after its `:` is shown.
+- **Over them all, a secret name's assignment ends the line.** The first name,
+  a run of letters, digits, `_`, `.` and `-` of any length, that holds a
+  secret word (the next bullet lists them) or a key name part, and is followed
+  by `=` or `:` as above, hides everything after that assignment. It is read
+  on the line as written, before any rule rewrites it, so
+  `ENOTFOUND db_pwd_2024_production_primary: <value>` shows neither the name
+  nor the value. The rewritten line is read the same way, since a rule that
+  hides part of a long name can leave its tail standing as one. What comes before the assignment is shown only as far as the
+  other rules show it both on the whole line and on the line cut there. The
+  costs are that later text on the line is lost, another assignment and the
+  cause included, and that `Authorization: Bearer <value>` reads
+  `Authorization: <hidden>`, its scheme and realm lost with the value.
 - **A secret word** (`auth`, `token`, `password`, `passwd`, `secret`, `key`,
   `credential` or `cookie`, in any case, inside a longer key too) hides the
   value after it, by how the value is stated. After `=` or `:`, up to two
   linking words before it allowed, the value is an assignment and is hidden
-  whatever it is: a value another rule already hid, or a scheme name with
-  its `realm=` parameter, is kept, and the rest of the value is still hidden
-  (`auth=<hidden> <value>` reads `auth=<hidden>`). It runs to the end of the
-  line or to the next `name=` after
-  a space, through any quote, comma, `;` or `name:` inside it, because a
-  passphrase has spaces and any of those can sit in one; a `name=` after `; `
-  or `, ` is a cookie's next pair and is hidden with it, and a quoted value is
-  hidden at least to its closing quote. After whitespace or any mark
+  whatever it is, and after a secret word the rule above hides the rest of the
+  line whole. After `Bearer:` or `Basic:` a value another rule already hid, or
+  a scheme name with its `realm=` parameter, is kept and the rest of the value
+  is still hidden. That value runs to the line's end or to the next `name=`
+  after a space, through any quote, comma, `;` or `name:` inside it, and a
+  quoted value is hidden at least to its closing quote. After whitespace or any mark
   (`password,`, `password's`, `[token]:`, `(password)`, `password/`, a dash)
   the secret word is prose. The clause after it runs to the end of its
   sentence or of the line. A sentence ends at `!`, `?` or a period, with any

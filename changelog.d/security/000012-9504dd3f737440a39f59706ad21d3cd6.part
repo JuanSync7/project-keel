@@ -3,4 +3,5 @@
   `sig` or another part listed in `scripts/audit_dependencies_data.py`
   `KEY_PART_WORDS` is hidden where that word is a whole part of the name
   (`db_pwd=`, `SESSION-ID:`, `passPhrase=`), while `passed:`, `bypass=` and
-  a part followed by a bare space read as written.
+  a part followed by a bare space read as written. Once such a name, or one holding a
+  secret word, is followed by `=` or `:`, nothing later on the line is shown.

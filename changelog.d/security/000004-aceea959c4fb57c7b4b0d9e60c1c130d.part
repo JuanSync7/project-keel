@@ -18,10 +18,8 @@
   `https`, `socks`, `socks4`, `socks4a`, `socks5`, `socks5h`, `git`,
   `git+http`, `git+https`, `git+ssh`, `git+file`, `ssh` and `file`); after any
   other `://` the userinfo and path are hidden as well. A secret word's value
-  is hidden after `=` or `:` whatever it is, to the end of the line or the
-  next `name=`, so cause text after it on that line goes too; a `<hidden>`
-  another rule wrote, or a scheme name, at the value's start is kept and the
-  rest is still hidden. `Bearer` and `Basic` are keys as a secret word is, so
+  is hidden after `=` or `:` whatever it is, to the end of the line, so
+  cause text after it on that line goes too. `Bearer` and `Basic` are keys as a secret word is, so
   the words after the value the scheme rule hid are judged too, and a
   `realm=` right after either is kept as written, so npm's `Unable to
   authenticate, need: Basic realm="..."` keeps the registry's realm. In prose the
