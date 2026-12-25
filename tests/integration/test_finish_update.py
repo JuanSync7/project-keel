@@ -469,7 +469,7 @@ def test_an_unusable_supervisor_module_is_refused_in_one_line(tmp_path, fault):
     assert r.returncode == 2, r.stdout + r.stderr
     assert "Traceback" not in r.stderr, r.stderr
     assert "resource_limits" in r.stderr, r.stderr
-    line = [s for s in r.stderr.splitlines() if s.startswith("finish_update: ")]
+    line = [s for s in r.stderr.splitlines() if ": finish_update: " in s]
     assert len(line) == 1, r.stderr
     if fault == "conflicted":
         found = conflict_guard.read_refusals(r.stderr)

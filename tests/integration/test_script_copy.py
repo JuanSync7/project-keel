@@ -2730,14 +2730,6 @@ def _conftest_entries(tmp_path, roster, body):
     return _site_entries(tmp_path, "tests/conftest.py", node, "here")
 
 
-    if held:
-        entries = _site_entries(tmp_path, "tests/conftest.py", node, "here")
-        assert entries == ["a.py"]
-    else:
-        with pytest.raises(AssertionError, match="move the helper to its own module"):
-            _site_entries(tmp_path, "tests/conftest.py", node, "here")
-
-
 def test_only_this_checkout_s_imports_are_remembered(tmp_path, monkeypatch):
     """The checkout's scripts are parsed once however often they are copied. A scratch
     root is read again on every call, so an import added between two is followed."""

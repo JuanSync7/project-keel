@@ -101,7 +101,10 @@ def test_git_argv_reports_a_git_that_cannot_be_started_as_an_oserror(
             lambda root: finish_update._read_git(root, "status"),
             finish_update.FinishError,
         ),
-        (lambda root: keep_edited_retired._git(root, "status"), OSError),
+        (
+            lambda root: keep_edited_retired._git(root, "status"),
+            keep_edited_retired.GuardError,
+        ),
         (lambda root: declare_no_app._git(root, "status"), OSError),
         (lambda root: resolve_stamp_conflicts._git(root, ["status"]), OSError),
     ],
