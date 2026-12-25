@@ -64,6 +64,7 @@ __all__ = [
     "is_import_stub",
     "is_leave_out_dir",
     "is_left_out",
+    "known_doc_stamps",
     "leave_out_from_record",
     "leave_out_record",
     "opens_frontmatter",
@@ -369,6 +370,11 @@ def walk_markdown(
 def doc_stamp() -> str:
     """The stamp a document written to the newest known format carries."""
     return "%s/%d" % (DOC_FORMAT_FAMILY, max(DOC_FORMAT_VERSIONS))
+
+
+def known_doc_stamps() -> Tuple[str, ...]:
+    """Every stamp a governed document may carry, the oldest first."""
+    return tuple("%s/%d" % (DOC_FORMAT_FAMILY, n) for n in DOC_FORMAT_VERSIONS)
 
 
 # The module-docstring keys the corpus reads; any other `key:` line is prose.

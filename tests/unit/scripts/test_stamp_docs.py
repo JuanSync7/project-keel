@@ -2,7 +2,7 @@
 title: Unit — stamp_docs (the writer of the frontmatter format stamp)
 kind: tests
 layer: n/a
-summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-doc/1` as the first frontmatter key, in the document's own line ending, changes no other byte, leaves a document that already carries it alone, refuses one that carries another value (reported, never overwritten), and writes nothing into a text with no frontmatter, one whose block never closes or one that starts with a BOM (the gate reports the mark; a property test holds the job's stamping to the gate's reader over openers, line endings, a BOM and unterminated shapes). A run stamps the documents check_A governs, selected by scripts/corpus_level.py `is_governed` (the parity test sets the run beside check_A's own judged set on one tree), and a governed document's `.md.jinja` twin with it; leaves an ungoverned Markdown file byte for byte; stamps a link and its target once and keeps the link a link; skips a document that holds a conflict hunk; exits 1 and names the file when a stamp holds another value while the rest are still stamped; a second run changes no byte; `--check` lists and writes nothing; a link that leaves the root exits 2 before any write; and a root with no governed document fails.
+summary: scripts/jobs/stamp_docs.py pinned. `stamp_text` inserts `schema: keel-doc/1` as the first frontmatter key, in the document's own line ending, changes no other byte, leaves a document that already carries it, or an older version the gate knows, alone, refuses one that carries another value (reported, never overwritten), and writes nothing into a text with no frontmatter, one whose block never closes or one that starts with a BOM (the gate reports the mark; a property test holds the job's stamping to the gate's reader over openers, line endings, a BOM and unterminated shapes). A run stamps the documents check_A governs, selected by scripts/corpus_level.py `is_governed` (the parity test sets the run beside check_A's own judged set on one tree), and a governed document's `.md.jinja` twin with it; leaves an ungoverned Markdown file byte for byte; stamps a link and its target once and keeps the link a link; skips a document that holds a conflict hunk; exits 1 and names the file when a stamp holds another value while the rest are still stamped; a second run changes no byte; `--check` lists and writes nothing; a link that leaves the root exits 2 before any write; and a root with no governed document fails.
 """
 
 import os
@@ -193,6 +193,28 @@ def test_a_document_with_another_value_is_refused_not_overwritten(other):
     with pytest.raises(stamp_docs.ForeignStamp) as caught:
         stamp_docs.stamp_text(text, STAMP)
     assert other in str(caught.value)
+
+
+def test_a_document_in_an_older_known_version_is_left_alone(tmp_path, monkeypatch):
+    """A file moves to a new version when it is next edited (ADR-K-0028), so the
+    release that adds version 2 neither rewrites nor refuses a project's version 1
+    documents, and the gate reads both."""
+    monkeypatch.setattr(corpus_level, "DOC_FORMAT_VERSIONS", (1, 2))
+    monkeypatch.setattr(cs, "KNOWN_DOC_VERSIONS", (1, 2))
+    monkeypatch.setattr(cs, "errors", [])
+    old = _write(
+        tmp_path, "README.md", _FM.replace("title", "schema: keel-doc/1\ntitle")
+    )
+    new = _write(tmp_path, "docs/new.md", _FM)
+    before = old.read_bytes()
+
+    assert _run(tmp_path) == ExitCode.OK
+
+    assert old.read_bytes() == before
+    assert _second_line(new) == "schema: keel-doc/2"
+    for doc in (old, new):
+        cs._check_doc_stamp(str(doc), cs.parse_frontmatter(str(doc)))
+    assert cs.errors == []
 
 
 def test_an_indented_or_body_schema_line_is_not_the_key():

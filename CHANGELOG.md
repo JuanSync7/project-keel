@@ -1991,6 +1991,7 @@ version rather than a bare commit:
   the run that takes an edge to no step.
 - A Python file nested too deeply for the parser is one error that names the file. It stopped each check
   that reads Python, which hid their findings on every other file.
+- `scripts/jobs/stamp_docs.py` leaves a document alone when its `schema:` line names an older version `check_A` still knows. It refused every such document, so the first release to add a second document version would have failed the update of every project, against ADR-K-0028's rule that a file moves when it is next edited.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
