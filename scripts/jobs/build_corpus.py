@@ -824,7 +824,8 @@ def _keep_generated(corpus: dict, out: str) -> None:
     """Keep generated summaries of unchanged nodes from a readable old output.
 
     Unknown or previously stricter visibility cannot authorize reuse at the
-    rebuilt level. Authored summaries always win, and only summaries transfer:
+    rebuilt level, and a blank summary is a gap, never kept. Authored
+    summaries always win, and only summaries transfer:
     every other field comes from the current source tree.
     """
     try:
@@ -843,6 +844,7 @@ def _keep_generated(corpus: dict, out: str) -> None:
             or old is None
             or old.get("summary_source") != "generated"
             or not isinstance(old.get("summary"), str)
+            or not old["summary"].strip()
             or any(
                 old.get(key) != node[key] for key in ("path", "title", "text_excerpt")
             )

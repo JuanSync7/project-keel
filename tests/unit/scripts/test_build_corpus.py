@@ -20,10 +20,7 @@ from exit_codes import ExitCode  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("reply", ["Generated summary.", ""])
-def test_fill_rebuild_fill_keeps_unchanged_generated_summaries(
-    tmp_path, monkeypatch, reply
-):
+def test_fill_rebuild_fill_keeps_unchanged_generated_summaries(tmp_path, monkeypatch):
     from agents.index_enforcer import enforce
     from models import ModelBackend
     from runtimes import MemoryCheckpointer
@@ -39,7 +36,7 @@ def test_fill_rebuild_fill_keeps_unchanged_generated_summaries(
 
         def run(self, prompt, **opts):
             prompts.append(prompt)
-            return reply
+            return "Generated summary."
 
     def run(args):
         if args[0] == "scripts/jobs/build_corpus.py":
@@ -83,6 +80,19 @@ def generated_output(tmp_path):
         node.update(summary="Generated summary.", summary_source="generated")
     output.write_text(json.dumps(generated))
     return args, output, fresh, generated
+
+
+@pytest.mark.parametrize("blank", ["", " \n\t"])
+def test_a_blank_generated_summary_is_not_carried_so_its_gap_is_listed(
+    generated_output, blank
+):
+    """An earlier index enforcer stored a blank reply as a generated summary."""
+    args, output, fresh, generated = generated_output
+    for node in generated["nodes"]:
+        node["summary"] = blank
+    output.write_text(json.dumps(generated))
+    assert job.main(args) == ExitCode.OK
+    assert json.loads(output.read_text()) == fresh
 
 
 @pytest.mark.parametrize("field", ["node_id", "path", "title", "text_excerpt"])

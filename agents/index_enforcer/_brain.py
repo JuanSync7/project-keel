@@ -2,7 +2,7 @@
 title: Index enforcer brain
 layer: backend
 public_api: no
-summary: Plan: gate -> build -> link -> report -> (durable fill loop) -> commit; run on a neutral Runtime. A filling run needs its approved count of model calls: every fill goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved run is also continued only under the root it was started for: the snapshot records the root with the execute and fix_gaps flags, and a resume under another raises runtimes.ResumeRefused naming the field before any step, in either runtime. Every tool child runs through scripts/resource_limits.py run_tool, held to config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. The fill sends only gaps at a level in config/project.json corpus.served_visibilities as the file under the run's root states it on disk now (scripts/config_loader.py is_served_now over scripts/corpus_level.py stated_now), on a fresh run and on a resumed one, so a hidden gap, a file made stricter since the corpus was built and a file whose level cannot be read are reported and never filled, and a resumed run's approved count (models.approve_resume) counts only the gaps it would fill. A saved run is resumed only with the execute and fix_gaps it was started with, else models.RunNotApproved (models.approve_same_flags) before any step with the snapshot kept: a resume routes by the snapshot's flags and serves this call's levels. A nonzero build_corpus.py or link_corpus.py status raises the same ToolReportUnreadable before report and fill. The commit writes into the corpus under the run's root as it is on disk at commit time, never over it: each summary the run generated is copied onto the node with the same node_id only while that node is still a served gap with the same path and text_excerpt, so a corpus built after a crash survives a resume, an authored summary is never touched, a node or edge is never added or removed, and the report's gaps_filled counts only the summaries written. The corpus is published through scripts/atomic_write.py, so a commit cut short leaves the earlier file whole for the resume. A corpus absent at commit raises ToolReportUnreadable before any write, so the snapshot is kept for a resume after a rebuild. A failed owner status or an unreadable owner list raises scripts/tool_reports.py ToolReportUnreadable before fill or commit; a nonzero structure status without ERROR lines raises the same error before build. An absent, unreadable or malformed corpus raises ToolReportUnreadable before the owner report: node and gap counts are unknown, never zero. IncompleteReply records the declined (node id, path) once in durable state and continues to the next gap; a resume excludes those declined nodes from approval and selection. Visibility-refused gaps are remembered for this invocation, while eligible gaps are checked again before sending and committing.
+summary: Plan: gate -> build -> link -> report -> (durable fill loop) -> commit; run on a neutral Runtime. A filling run needs its approved count of model calls: every fill goes through one run's models.ModelMeter, and a resumed run is first checked against the approved model and count (models.approve_resume). A saved run is also continued only under the root it was started for: the snapshot records the root with the execute and fix_gaps flags, and a resume under another raises runtimes.ResumeRefused naming the field before any step, in either runtime. Every tool child runs through scripts/resource_limits.py run_tool, held to config/project.json `agents.tool_timeout_seconds` and `agents.tool_max_output_bytes`: past either its session is ended and the step raises ChildTimedOut or ChildOutputTooLarge naming the key. The fill sends only gaps at a level in config/project.json corpus.served_visibilities as the file under the run's root states it on disk now (scripts/config_loader.py is_served_now over scripts/corpus_level.py stated_now), on a fresh run and on a resumed one, so a hidden gap, a file made stricter since the corpus was built and a file whose level cannot be read are reported and never filled, and a resumed run's approved count (models.approve_resume) counts only the gaps it would fill. A saved run is resumed only with the execute and fix_gaps it was started with, else models.RunNotApproved (models.approve_same_flags) before any step with the snapshot kept: a resume routes by the snapshot's flags and serves this call's levels. A nonzero build_corpus.py or link_corpus.py status raises the same ToolReportUnreadable before report and fill. The commit writes into the corpus under the run's root as it is on disk at commit time, never over it: each summary the run generated is copied onto the node with the same node_id only while that node is still a served gap with the same path and text_excerpt, so a corpus built after a crash survives a resume, an authored summary is never touched, a node or edge is never added or removed, and the report's gaps_filled counts only the summaries written. The corpus is published through scripts/atomic_write.py, so a commit cut short leaves the earlier file whole for the resume. A corpus absent at commit raises ToolReportUnreadable before any write, so the snapshot is kept for a resume after a rebuild. A failed owner status or an unreadable owner list raises scripts/tool_reports.py ToolReportUnreadable before fill or commit; a nonzero structure status without ERROR lines raises the same error before build. An absent, unreadable or malformed corpus raises ToolReportUnreadable before the owner report: node and gap counts are unknown, never zero. IncompleteReply records the declined (node id, path) once in durable state and continues to the next gap; a resume excludes those declined nodes from approval and selection. Visibility-refused gaps are remembered for this invocation, while eligible gaps are checked again before sending and committing. A blank reply raises SummaryRefused and is never stored, so its gap is asked again on the next run.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_index_enforcer_durability.py
@@ -39,7 +39,7 @@ from scripts import config_loader, corpus_level, tool_reports
 from scripts.atomic_write import write_if_changed
 from scripts.resource_limits import run_tool
 
-__all__ = ["enforce", "summarize_gap", "EnforceReport"]
+__all__ = ["enforce", "summarize_gap", "EnforceReport", "SummaryRefused"]
 
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CORPUS = os.path.join("wiki", "corpus.json")
@@ -60,6 +60,14 @@ class EnforceReport:
     gaps_filled: int
     dry_run: bool
     declined: tuple = ()  # (node id, path) pairs the model declined
+
+
+class SummaryRefused(RuntimeError):
+    """A reply that is no summary, as report()'s three parts."""
+
+    def __init__(self, what, on, next_step):
+        super().__init__("%s: %s; %s" % (what, on, next_step))
+        self.parts = (what, on, next_step)
 
 
 def _run(args):
@@ -129,8 +137,17 @@ def _gap_prompt(node):
 def summarize_gap(node: dict, *, backend: ModelBackend) -> str:
     """The agent's one model call: a one-sentence summary of a corpus *node*
     (its title, path and text excerpt) from *backend*, stripped. The plan's
-    fill step and the eval harness (evals/_doers.py) both call it."""
-    return backend.run(_gap_prompt(node)).strip()
+    fill step and the eval harness (evals/_doers.py) both call it. A blank
+    reply raises SummaryRefused: stored, it would hide the gap from every
+    report, across rebuilds too."""
+    summary = backend.run(_gap_prompt(node)).strip()
+    if not summary:
+        raise SummaryRefused(
+            "the model answered a summary gap with nothing",
+            "%s (%s)" % (node.get("node_id", ""), node.get("path", "")),
+            "rerun to ask again from the kept snapshot, or author the summary",
+        )
+    return summary
 
 
 def _ungapped(corpus):

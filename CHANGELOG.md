@@ -1910,6 +1910,10 @@ version rather than a bare commit:
 - **`scripts/apply_refactor.py` refuses a spec whose edits a file already
   holds.** An insertion keeps its own anchor, so applying it twice inserted it
   twice. An empty `find` and one whose matches overlap are refused too.
+- **A gap fill no longer stores a blank reply as a finished summary.**
+  `agents/index_enforcer` raises `SummaryRefused`, names the gap and keeps the
+  snapshot, so the next run asks for that gap again. A rebuild drops a
+  blank summary an earlier version stored, so its gap is listed again.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

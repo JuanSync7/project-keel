@@ -16,7 +16,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
-from agents.index_enforcer import enforce  # noqa: E402
+from agents.index_enforcer import SummaryRefused, enforce  # noqa: E402
 from models import CallCapReached, RunNotApproved  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
@@ -801,3 +801,29 @@ def test_a_second_fill_is_refused_while_the_first_runs(tmp_path, monkeypatch):
     assert "another run" in refusals[0][0]
     assert report.gaps_filled == 3 and len(calls) == 3
     assert not _snapshot(tmp_path).exists()
+
+
+@pytest.mark.parametrize("reply", ["", "  \n\t "])
+def test_a_blank_reply_is_no_summary_and_resumes_at_its_gap(
+    tmp_path, monkeypatch, counted, reply
+):
+    """Stored as "generated", a blank summary hid the gap from
+    every report. The run stops instead, with the fills before it kept."""
+    prompts, _ = counted
+    answers = ["GEN", reply]
+
+    class Blank:
+        name = "fake"
+
+        def run(self, prompt):
+            prompts.append(prompt)
+            return answers.pop(0) if answers else "GEN"
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Blank())
+    with pytest.raises(SummaryRefused, match="docs/n2.md") as caught:
+        _fill(tmp_path, max_model_calls=3)
+    assert all(part.strip() for part in caught.value.parts)
+    assert "summary_source" not in _stored(tmp_path)["n2"]
+
+    assert _fill(tmp_path, max_model_calls=2).gaps_filled == 3
+    assert len(prompts) == 4 and _stored(tmp_path)["n2"]["summary"] == "GEN"

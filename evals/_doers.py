@@ -118,7 +118,8 @@ DOERS: Mapping[str, Doer] = MappingProxyType(
 
 
 class _Capture(ModelBackend):
-    """Records each prompt it is sent and answers with nothing."""
+    """Records each prompt it is sent and answers with a placeholder: a doer may
+    refuse a blank reply, and only the prompt is wanted here."""
 
     name = "capture"
 
@@ -127,7 +128,7 @@ class _Capture(ModelBackend):
 
     def run(self, prompt: str, **opts: object) -> str:
         self.prompts.append(prompt)
-        return ""
+        return "-"
 
 
 def prompt_sha256(doer: str, text: str, doers: Mapping[str, Doer] = DOERS) -> str:

@@ -1,0 +1,4 @@
+- **A gap fill no longer stores a blank reply as a finished summary.**
+  `agents/index_enforcer` raises `SummaryRefused`, names the gap and keeps the
+  snapshot, so the next run asks for that gap again. A rebuild drops a
+  blank summary an earlier version stored, so its gap is listed again.
