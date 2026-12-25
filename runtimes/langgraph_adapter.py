@@ -27,8 +27,10 @@ from .contracts import (
     PAUSED,
     WRITES,
     Pause,
+    ResumeRefused,
     RunResult,
     Runtime,
+    StepCapReached,
     TraceEntry,
 )
 
@@ -115,11 +117,7 @@ class LangGraphRuntime(Runtime):
         """Count a Plan visit before its effects, independently of helper nodes."""
         steps = holder.get("steps", 0)
         if steps >= self.max_steps:
-            raise RuntimeError(
-                "plan %r exceeded %d steps (cyclic plan with no exit?); "
-                "raise config/project.json `runtimes.max_steps` if the plan "
-                "is meant to run longer" % (plan.name, self.max_steps)
-            )
+            raise StepCapReached(plan.name, self.max_steps)
         holder["steps"] = steps + 1
 
     def run(
@@ -150,7 +148,11 @@ class LangGraphRuntime(Runtime):
                 raise RuntimeError("resume requires a checkpointer")
             snap = checkpointer.load(run_key)
             if snap is None:
-                raise RuntimeError("no checkpoint to resume for run_key %r" % run_key)
+                raise ResumeRefused(
+                    "no checkpoint to resume",
+                    "run_key %r" % run_key,
+                    "start the run without resume",
+                )
             check_resume(snap, identity, checkpointer.where(run_key))
             check_result_saved(snap, checkpointer.where(run_key), plan.name)
             bag0 = dict(snap["state"])

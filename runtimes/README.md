@@ -190,6 +190,8 @@ with instructions to remove the checkpoint to start afresh.
 created exclusively with mode `0600` and `O_NOFOLLOW`, then replaced atomically.
 Both engines check `max_steps` before each Plan step; a cap of one permits
 exactly one step, including its effects and checkpoint.
+The step past the cap raises `StepCapReached`.
+A resume with no checkpoint raises `ResumeRefused`.
 The constructor argument overrides `config/project.json` `runtimes.max_steps`;
 both engines share its reader and validator in `runtimes/_inprocess.py`.
 An invalid argument raises `ValueError`; invalid configuration raises

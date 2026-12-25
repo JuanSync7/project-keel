@@ -31,6 +31,7 @@ from runtimes import (
     ResumeRefused,
     Runtime,
     Step,
+    StepCapReached,
     get_runtime,
     interrupt,
 )
@@ -643,6 +644,31 @@ def test_step_cap_restarts_on_resume(engine: Runtime, cap: int) -> None:
     result = runtime.run(plan, checkpointer=cp, identity={}, resume="yes")
     assert result.status == COMPLETED and result.state == {"n": 1, "answer": "yes"}
     assert len(result.trace) == 2
+
+
+def test_the_step_cap_is_a_typed_error(engine: Runtime) -> None:
+    plan = Plan(
+        "spin",
+        "spin",
+        (Step("spin", READ_ONLY, lambda s: {}),),
+        (Edge("spin", "spin"),),
+    )
+    with pytest.raises(StepCapReached) as raised:
+        get_runtime(engine.name, max_steps=1).run(plan)
+    what, on, next_step = raised.value.parts
+    assert "exceeded 1 steps" in what and "spin" in on
+    assert "runtimes.max_steps" in next_step
+    assert isinstance(raised.value, RuntimeError)
+
+
+def test_resuming_a_run_with_no_checkpoint_is_refused(engine: Runtime) -> None:
+    plan = Plan("one", "only", (Step("only", READ_ONLY, lambda s: {}),), ())
+    cp = cast(Callable[[], Checkpointer], MemoryCheckpointer)()
+    with pytest.raises(ResumeRefused) as raised:
+        engine.run(plan, checkpointer=cp, identity={}, run_key="gone", resume="yes")
+    what, on, next_step = raised.value.parts
+    assert "no checkpoint to resume" in what and "gone" in on
+    assert "without resume" in next_step
 
 
 @pytest.mark.parametrize("bad", [0, -1, "10", 2.5, True, False, [], {}])

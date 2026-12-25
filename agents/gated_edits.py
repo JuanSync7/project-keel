@@ -34,6 +34,7 @@ from scripts.resource_limits import run_tool
 from backend.util import JsonTooDeep, check_json_depth
 
 __all__ = [
+    "ApplyStopped",
     "JsonTooDeep",
     "apply",
     "baseline",
@@ -53,6 +54,15 @@ _CKPT_DIR = os.path.join("wiki", ".runtime")  # gitignored; durable run snapshot
 _GATE_TOOL = "scripts/run_make_target.py"
 _APPLY_TOOL = "scripts/apply_refactor.py"
 _LOG = logging.getLogger(__name__)
+
+
+class ApplyStopped(RuntimeError):
+    """An apply after which no later chunk is safe, with the exit helper's
+    three parts."""
+
+    def __init__(self, message: str, what: str, on: str, next_step: str) -> None:
+        super().__init__(message)
+        self.parts = (what, on, next_step)
 
 
 def run_doer(
@@ -141,8 +151,8 @@ def _landed_files(
     state: State, run: Run, spec: Mapping[str, Any], path: str, chunk_id: str
 ) -> list[str] | None:
     """The files *spec* changed with the gate green, or None when it was
-    refused or rolled back and the tree is as it was. Raises RuntimeError when
-    the tree may not be, or another refactor holds the journal."""
+    refused or rolled back and the tree is as it was. Raises ApplyStopped when
+    the tree may not be or another refactor holds the journal."""
     # --allow binds the apply to the chunk the model was shown, so the reply's
     # edits[].file cannot reach any other file; an empty one binds to no file.
     rc, out, err = run(
@@ -175,26 +185,33 @@ def _landed_files(
     for name, kind in (("journal_conflict", bool), ("lock_busy", bool), ("error", str)):
         if name in res:
             field(name, kind)
-    recovered_paths = field("recovered", list, str)
+    # Logged before any stop below: these files changed whatever happens next.
+    for recovered in field("recovered", list, str):
+        _LOG.info("Recovered refactor target: %s", recovered)
     if res.get("journal_conflict") or res.get("lock_busy"):
-        raise RuntimeError(
-            "apply_refactor journal conflict or lock busy: %s"
-            % res.get(
-                "error", "inspect the configured journal and lock before retrying"
-            )
+        why = res.get("error") or (
+            "inspect the configured journal and lock before retrying"
+        )
+        raise ApplyStopped(
+            "apply_refactor journal conflict or lock busy: %s" % why,
+            "apply_refactor stopped on a journal conflict or a busy lock",
+            "chunk %s: %s" % (chunk_id, res.get("error") or "no error text"),
+            "inspect the configured journal and lock, then rerun",
         )
     # Missing verdicts include failed restores: no later chunk is safe.
     if "applied" not in res or (
         isinstance(res.get("error"), str) and res["error"].startswith("RollbackError:")
     ):
-        raise RuntimeError(
+        why = res.get("error") or "missing applied verdict"
+        next_step = "inspect the tree and retained journal before retrying"
+        raise ApplyStopped(
             "apply_refactor stopped on chunk %s: tree may be unrestored; "
-            "inspect the tree and retained journal before retrying: %s"
-            % (chunk_id, res.get("error", "missing applied verdict"))
+            "%s: %s" % (chunk_id, next_step, why),
+            "apply_refactor stopped; the tree may be unrestored",
+            "chunk %s: %s" % (chunk_id, why),
+            next_step,
         )
     landed = field("applied", bool)
-    for recovered in recovered_paths:
-        _LOG.info("Recovered refactor target: %s", recovered)
     if landed:
         files: list[str] = field("files", list, str)
         return files

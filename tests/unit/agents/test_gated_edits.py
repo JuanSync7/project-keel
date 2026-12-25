@@ -126,6 +126,28 @@ def test_apply_records_the_files_or_the_skipped_chunk(landed):
     assert declined["skipped"] == ("one",) and calls == []
 
 
+@pytest.mark.parametrize(
+    "stop",
+    [
+        {"lock_busy": True},
+        {"journal_conflict": True},
+        {"error": "RollbackError: could not restore a.md"},
+    ],
+)
+def test_a_stopped_apply_still_logs_the_files_recovery_changed(stop, caplog):
+    state = {
+        "root": "/r",
+        "gate": "check",
+        "chunks": [{"id": "one", "path": "a.md"}],
+        "cursor": 0,
+        "spec": {"edits": [1]},
+    }
+    run, _calls = _applying({"recovered": ["earlier.md"], **stop})
+    with caplog.at_level("INFO"), pytest.raises(gated_edits.ApplyStopped):
+        gated_edits.apply(state, run, landed="applied", chunk_key="id")
+    assert "Recovered refactor target: earlier.md" in caplog.messages
+
+
 def _resume(store, proposed, check_saved):
     def propose(state):
         proposed.append(state["chunks"][state["cursor"]]["id"])

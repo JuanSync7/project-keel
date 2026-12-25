@@ -32,6 +32,7 @@ __all__ = [
     "Pause",
     "ResumeRefused",
     "RunBusy",
+    "StepCapReached",
     "interrupt",
 ]
 
@@ -433,6 +434,24 @@ class RunBusy(ResumeRefused):
 
     A ResumeRefused with the same ``parts``: raised before any step, with the
     snapshot kept for the run that is working from it."""
+
+
+class StepCapReached(RuntimeError):
+    """A run that takes more steps than `runtimes.max_steps`, with the exit
+    helper's three parts."""
+
+    def __init__(self, plan: str, cap: int) -> None:
+        what = "the run exceeded %d steps (cyclic plan with no exit?)" % cap
+        on = "plan %r" % plan
+        next_step = (
+            "raise config/project.json `runtimes.max_steps` if the plan "
+            "is meant to run longer"
+        )
+        super().__init__(
+            "plan %r exceeded %d steps (cyclic plan with no exit?); %s"
+            % (plan, cap, next_step)
+        )
+        self.parts = (what, on, next_step)
 
 
 class Pause(Exception):

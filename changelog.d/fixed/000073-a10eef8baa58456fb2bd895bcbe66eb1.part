@@ -1,0 +1,7 @@
+- **A stopped agent loop is reported, not a traceback.** A journal conflict, a
+  busy lock, a tree that may be unrestored or a run past `runtimes.max_steps`
+  ends `scripts/doc_review.py`, `scripts/refactor_practice.py` and
+  `scripts/hooks/on_stop_doc_review.py` at exit 1 in three parts. Both runtimes
+  raise `StepCapReached` for the cap and `ResumeRefused` for a resume with no
+  checkpoint. `scripts/cdmon_sync.py` and the three commands declare
+  `effect: writes` and `rerun: unsafe`.
