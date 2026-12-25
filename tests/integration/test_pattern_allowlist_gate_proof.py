@@ -5,7 +5,7 @@ layer: n/a
 summary: Proves that the gate on regular expressions catches each planted fault: every way a file can come to use one, and an allowed count that grows, shrinks or goes stale.
 
 The gate itself, test_pattern_allowlist_gate.py, ships to projects; its proof stays in
-the template (ADR K-0033).
+the template (ADR K-0033). It also holds the counts keel ships to its own files.
 """
 
 import json
@@ -30,6 +30,44 @@ from test_pattern_allowlist_gate import (  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize(
+    "partial",
+    [
+        {"showcase": True, "frontend_stack": "astro"},
+        {"showcase": True, "frontend_stack": "react-vite"},
+        {"showcase": False, "frontend_stack": "react-vite"},
+        {"showcase": False, "frontend_stack": "none"},
+    ],
+)
+@pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="not a copier template — this is a generated project",
+)
+def test_template_records_exactly_the_shipped_exceptions(
+    partial: dict[str, object],
+) -> None:
+    import jinja2
+    from test_doc_drift import copier_inventory
+    from test_reference_drift import complete_answers, copier_questions, excluded
+
+    inventory = copier_inventory(_ROOT)
+    questions = copier_questions(_ROOT)
+    answers = complete_answers(questions, partial)
+    source = (_ROOT / "config/project.json.jinja").read_text(encoding="utf-8")
+    rendered = json.loads(
+        jinja2.Environment(undefined=jinja2.StrictUndefined)
+        .from_string(source)
+        .render(**answers)
+    )
+    original = config_loader.read(str(_ROOT))["pattern_allowlist"]["allowed"]
+    expected = {
+        path: entry
+        for path, entry in original.items()
+        if not excluded(path, inventory["exclude_conditions"], answers)
+    }
+    assert rendered["pattern_allowlist"]["allowed"] == expected
 
 
 def pattern_findings(root: Path) -> list[str]:

@@ -2007,11 +2007,6 @@ def test_a_generated_project_accepts_what_keel_accepts_beside_a_report(
 _EXIT_GATE = "tests/integration/test_exit_gate.py"
 _EXIT_GATE_TEST = "test_no_process_in_the_tree_ends_outside_the_helper"
 _EXIT_HELPER = "scripts/exit_codes.py"
-# The guide's Script/When table lists keel's own entry scripts, so a generated
-# project, which prunes some and adds its own, skips the one test that reads it.
-_EXIT_TEMPLATE_ONLY_TEST = (
-    "test_the_script_when_table_names_every_script_entry_and_only_those"
-)
 _EXIT_ENUM = "ExitCode"
 
 
@@ -2068,9 +2063,8 @@ def test_a_generated_project_ends_every_process_through_the_exit_helper(
     tmp_path, answers, generate
 ):
     """The exit helper held downstream: every answer set ships the helper, the
-    generator and the gate test; the gate file passes there, skipping only
-    the template's own Script/When table, and `make check-exit-codes` finds the
-    shipped table current. A
+    generator and the gate test; the gate file passes there with nothing
+    skipped, and `make check-exit-codes` finds the shipped table current. A
     project script that ends on `sys.exit(main())` then fails the gate test
     naming its line. A member added to the enum fails `make check-exit-codes`
     naming it, `make exit-codes` writes its row, and a second run leaves the
@@ -2086,9 +2080,10 @@ def test_a_generated_project_ends_every_process_through_the_exit_helper(
     ran = _exit_gate(dest)
     assert ran.returncode == 0, ran.stdout[-6000:] + ran.stderr[-2000:]
     outcomes = _TEST_OUTCOME.findall(ran.stdout)
-    assert {test for _file, test, outcome in outcomes if outcome != "PASSED"} == {
-        _EXIT_TEMPLATE_ONLY_TEST
-    }, ran.stdout[-6000:]
+    assert outcomes, "the project's exit gate ran no test -- zero items"
+    assert {outcome for _file, _test, outcome in outcomes} == {"PASSED"}, ran.stdout[
+        -6000:
+    ]
     assert "%s PASSED" % _EXIT_GATE_TEST in ran.stdout, ran.stdout[-6000:]
     current = _make_in(dest, "check-exit-codes")
     assert current.returncode == 0, current.stdout[-3000:] + current.stderr[-3000:]
@@ -2221,9 +2216,7 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]
     outcomes = _TEST_OUTCOME.findall(ran.stdout)
     assert outcomes, "the project's exit-code tests ran no test -- zero items"
-    assert {test for _file, test, outcome in outcomes if outcome != "PASSED"} == {
-        _EXIT_TEMPLATE_ONLY_TEST
-    }, outcomes
+    assert {outcome for _file, _test, outcome in outcomes} == {"PASSED"}, outcomes
     assert {path for path, _test, _outcome in outcomes} == set(_EXIT_CODE_TESTS)
     cases = [test for _file, test, _outcome in outcomes if _EXIT_CLI_CASE in test]
     # Each of the two scripts at success, a usage refusal and its own red fact.
@@ -3991,9 +3984,6 @@ _DOC_DRIFT = (
     "tests/integration/test_doc_drift.py",
     "tests/integration/test_reference_drift.py",
 )
-# The same reason every template-only test states, the drift files' included.
-_TEMPLATE_ONLY_REASON = pytestmark[1].kwargs["reason"]
-_SKIPPED = re.compile(r"\b(\d+) skipped\b")
 _COLLECTED = re.compile(r"\b(\d+) tests? collected\b")
 
 
@@ -4041,8 +4031,8 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
 ):
     """The doc-drift gate ships, runs, and still bites in a generated project.
 
-    Every collected test either passes or skips, and every skip is a
-    template-only test naming why; a project's own drift then reds the run,
+    Every collected test passes and none skips, because the tests only the
+    template can run stay in it; a project's own drift then reds the run,
     in its prose, its settings reference and its feature catalogue alike. The
     expected counts come from the project's own collection, not from here."""
     dest = tmp_path / "proj"
@@ -4060,20 +4050,10 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
     passed = (
         int(_PASSED.search(run.stdout).group(1)) if _PASSED.search(run.stdout) else 0
     )
-    skipped = (
-        int(_SKIPPED.search(run.stdout).group(1)) if _SKIPPED.search(run.stdout) else 0
-    )
     assert passed >= 1, (
         "the doc-drift run passed zero tests in a generated project:\n" + out
     )
-    assert skipped >= 1, (
-        "no template-only test skipped in a generated project, so the copier.yml "
-        "tests no longer tell a project from the template:\n" + out
-    )
-    assert passed + skipped == total, (passed, skipped, total, out)
-    skip_lines = [ln for ln in run.stdout.splitlines() if ln.startswith("SKIPPED")]
-    assert skip_lines, out
-    assert all(_TEMPLATE_ONLY_REASON in ln for ln in skip_lines), skip_lines
+    assert passed == total, (passed, total, out)
 
     contributing = dest / "CONTRIBUTING.md"
     contributing.write_text(

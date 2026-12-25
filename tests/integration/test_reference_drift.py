@@ -2,20 +2,14 @@
 title: Integration — the settings reference and the feature catalogue list what the code holds
 kind: tests
 layer: n/a
-summary: Holds the settings reference and the feature catalogue to the code: every config key, copier question, make variable, environment variable, command-line flag and shipped feature has exactly one true row. A project that adds a setting or a script learns here that its row is missing.
+summary: Holds the settings reference and the feature catalogue to the code: every config key, make variable, environment variable, command-line flag and shipped feature has exactly one true row. A project that adds a setting or a script learns here that its row is missing.
 
 config/project.json `doc_drift` names both documents. Every expected set is derived from
 the code, never typed here, and a section that judges zero items fails. A test that
 judges a table also plants one fault in it and expects exactly one more finding.
 
 In a generated project the feature rows need only cover what the project has. A row for
-a feature it lacks must say in its Ships cell which answer brings it. Tests that read
-copier.yml skip there, with a stated reason.
-
-In the template, each Default cell is also compared with the value the file holds, or
-with its twin rendered under copier's default answers. The rendered project.json is
-judged under every answer set copier.yml allows, and each Ships cell against
-copier.yml's excludes.
+a feature it lacks must say in its Ships cell which answer brings it.
 
 The CONVENTIONS section 2 note on scripts cites `derived_features` and states no count,
 so it cannot drift from the set. The cases that plant each fault are in
@@ -25,7 +19,6 @@ test_reference_drift_proof.py, which stays in the template.
 import ast
 import fnmatch
 import importlib
-import itertools
 import json
 import posixpath
 import re
@@ -46,10 +39,7 @@ sys.path.insert(0, str(_ROOT / "tests"))
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
 from test_doc_drift import (  # noqa: E402
-    _TEMPLATE_ONLY,
-    _TWIN_SUFFIX,
     DocDriftConfigError,
-    _span_names,
     copier_inventory,
     entry_policy,
     load_manifest,
@@ -71,7 +61,6 @@ _COLUMNS = (
     "Not for",
     "Ships",
 )
-_COPIER_HEADING = "copier questions"
 _MAKE_HEADING = "Make variables"
 _ENV_HEADING = "Environment variables"
 _CLI_HEADING = "Command-line flags"
@@ -112,13 +101,10 @@ _REGISTRIES = (
 _DEFAULT_KEY = "default"
 # The copier.yml question keys the answer sets read.
 _CHOICES_KEY = "choices"
-_WHEN_KEY = "when"
 _TYPE_KEY = "type"
 _BOOL_TYPE = "bool"
 _MULTISELECT_KEY = "multiselect"
 _VALIDATOR_KEY = "validator"
-_MANIFEST_TWIN = "config/project.json.jinja"
-_MISSING = object()
 # A suffix keeps its historical spelling; its documented unit follows the
 # reader's binary multiplier rather than the decimal-looking key name.
 _SIZE_UNITS = {
@@ -450,10 +436,6 @@ def _choice_values(spec):
     return list(choices or [])
 
 
-def _is_computed(spec):
-    return isinstance(spec, dict) and spec.get(_WHEN_KEY) is False
-
-
 @bounded_cache.bounded(str(_ROOT))
 def _compiled(source):
     """The jinja text *source*, compiled once: the answer sets render the same
@@ -467,22 +449,6 @@ def _is_bool(spec):
 
 def _is_multiselect(spec):
     return isinstance(spec, dict) and bool(spec.get(_MULTISELECT_KEY))
-
-
-def question_domain(spec):
-    """The answers to try for one question, one per effect a gate can see:
-    both values of a yes/no question, each choice of a select, and for a
-    multiselect no choice, each choice alone and every choice; a free-text
-    question keeps its default."""
-    choices = _choice_values(spec)
-    if _is_bool(spec):
-        return [True, False]
-    if _is_multiselect(spec):
-        every = [list(choices)] if len(choices) > 1 else []
-        return [[]] + [[c] for c in choices] + every
-    if choices:
-        return list(choices)
-    return [spec.get(_DEFAULT_KEY) if isinstance(spec, dict) else spec]
 
 
 def complete_answers(questions, partial):
@@ -507,28 +473,6 @@ def answers_valid(questions, answers):
         if validator and _compiled(validator).render(**answers).strip():
             return False
     return True
-
-
-def answer_sets(questions):
-    """Every combination of the asked questions' domains that copier.yml's
-    validators accept, each completed over the defaults: the answers a
-    generated project can hold, read from copier.yml, never typed here."""
-    asked = [
-        (name, question_domain(spec))
-        for name, spec in questions.items()
-        if not _is_computed(spec)
-    ]
-    names = [name for name, _domain in asked]
-    found = []
-    for combo in itertools.product(*[domain for _name, domain in asked]):
-        answers = complete_answers(questions, dict(zip(names, combo, strict=True)))
-        if answers_valid(questions, answers):
-            found.append(answers)
-    if not found:
-        raise DocDriftConfigError(
-            "copier.yml: no combination of its answers passes its validators"
-        )
-    return found
 
 
 def excluded(path, exclude_conditions, answers):
@@ -654,13 +598,6 @@ def ships_value_findings(doc, heading, rows, questions, ships_under):
     return findings
 
 
-# --- copier questions -----------------------------------------------------
-
-
-def _literal_text(value):
-    return value if isinstance(value, str) else json.dumps(value)
-
-
 def copier_questions(root):
     """{question: its copier.yml mapping}, or None outside the template."""
     path = Path(root) / "copier.yml"
@@ -675,57 +612,6 @@ def copier_questions(root):
 
 def _names(question, condition):
     return bool(re.search(r"\b%s\b" % re.escape(question), condition))
-
-
-def question_prunes(name, inventory):
-    """Every path `_exclude` prunes, or a `_migrations` entry removes, under a
-    condition that names the question *name*."""
-    prunes = {
-        p for p, c in inventory["exclude_conditions"].items() if c and _names(name, c)
-    }
-    prunes |= {
-        p for p, c in inventory["migration_conditions"].items() if _names(name, c)
-    }
-    return prunes
-
-
-def copier_findings(doc, rows, questions, inventory):
-    """The rows are copier.yml's questions; a literal default is the Default
-    cell's code span; each row names, as a code span, every path `_exclude`
-    prunes and every path a `_migrations` entry removes under a condition on
-    that question."""
-    findings = []
-    if not questions:
-        return ["%s: copier.yml asks zero questions" % doc]
-    keyed = {row["key"]: row for row in rows}
-    findings += [
-        "%s: `## %s` has no row for the question `%s`" % (doc, _COPIER_HEADING, name)
-        for name in sorted(set(questions) - set(keyed))
-    ]
-    findings += [
-        "%s: `## %s` row `%s` is not a copier.yml question"
-        % (doc, _COPIER_HEADING, name)
-        for name in sorted(set(keyed) - set(questions))
-    ]
-    for name in sorted(set(keyed) & set(questions)):
-        row, spec = keyed[name], questions[name]
-        default = spec.get(_DEFAULT_KEY) if isinstance(spec, dict) else None
-        if not (isinstance(default, str) and _JINJA_EXPR in default):
-            want = _literal_text(default)
-            if _default_span(row) != want:
-                findings.append(
-                    "%s: `## %s` row `%s` states Default %r; copier.yml's is `%s`"
-                    % (doc, _COPIER_HEADING, name, row["Default"], want)
-                )
-        named = set()
-        for cell in row.values():
-            named |= _span_names(cell)
-        findings += [
-            "%s: `## %s` row `%s` does not name `%s`, which its answer prunes"
-            % (doc, _COPIER_HEADING, name, path)
-            for path in sorted(question_prunes(name, inventory) - named)
-        ]
-    return findings
 
 
 # --- make variables -------------------------------------------------------
@@ -1460,36 +1346,6 @@ def ships_grammar_findings(doc, rows, questions):
     return findings
 
 
-def _relative_links(text):
-    for line in cs._prose_lines(text):
-        for m in cs._MD_LINK.finditer(line):
-            target = (m.group(1) or m.group(2) or "").strip()
-            if (
-                target
-                and not cs._URL_SCHEME.match(target)
-                and not target.startswith("#")
-            ):
-                yield target
-
-
-def excluded_link_findings(doc, text, exclude_conditions):
-    """No relative link lands on a path copier.yml `_exclude`s under any
-    answer: the catalogue ships to every project, and such a link would not
-    resolve in the projects that lack the path (cite it as a code span)."""
-    findings = []
-    for target in _relative_links(text):
-        rel_path = posixpath.normpath(
-            posixpath.join(posixpath.dirname(doc), target.split("#", 1)[0])
-        )
-        covering = sorted(e for e in exclude_conditions if _covers(e, rel_path))
-        if covering:
-            findings.append(
-                "%s: links to %s, which copier.yml excludes (%s); cite it as a code span"
-                % (doc, target, ", ".join(covering))
-            )
-    return findings
-
-
 def settings_link_findings(doc, rows, settings_rel, anchors):
     """A Settings cell that is not empty links into the settings reference,
     and every link it holds lands on one of that document's headings."""
@@ -1588,289 +1444,6 @@ def test_settings_rows_cover_every_json_key_path(settings, sections, inventory):
             doc, heading, rows, paths, _is_template(inventory)
         )
     assert not findings, "\n".join(findings)
-
-
-def _render_manifest(answers, source):
-    """*source*, the manifest's jinja twin, rendered under *answers* and
-    parsed; a name the answers do not define raises (StrictUndefined)."""
-    return json.loads(_compiled(source).render(**answers))
-
-
-@bounded_cache.bounded(str(_ROOT))
-def _rendered_paths(answers_json, source):
-    """The key paths of *source* rendered under the answers *answers_json*
-    holds. Cached: the twins below judge the same renders again."""
-    return frozenset(json_key_paths(_render_manifest(json.loads(answers_json), source)))
-
-
-def _paths_under(answers, source):
-    return _rendered_paths(json.dumps(answers, sort_keys=True), source)
-
-
-def _twin_source():
-    return (_ROOT / _MANIFEST_TWIN).read_text(encoding="utf-8")
-
-
-def manifest_renders(questions, source):
-    """[(answers, key paths)] of *source* rendered under every answer set
-    copier.yml allows (`answer_sets`)."""
-    return [
-        (answers, _paths_under(answers, source)) for answers in answer_sets(questions)
-    ]
-
-
-def rendered_findings(doc, heading, rows, questions, source):
-    """Against *source* rendered under every answer set copier.yml allows:
-    each path some render holds matches exactly one row; a row matching no
-    rendered path ships to keel maintainers only, and a row that does not
-    says so; a row matching a path of every render (not necessarily the same
-    path: an open map may be empty in one and keyed in another) ships always;
-    any other ships `when ...`, with a claim that holds for the render under each answer
-    it names and excludes (`ships_value_findings`)."""
-    renders = manifest_renders(questions, source)
-    full = set().union(*(paths for _answers, paths in renders))
-    minimal = set.intersection(*(set(paths) for _answers, paths in renders))
-    if not minimal < full:
-        return [
-            "%s: `## %s`: no answer renders a key of its own -- zero items"
-            % (doc, heading)
-        ]
-    findings = json_row_findings(doc, heading, rows, full, exhaustive=False)
-    claimed = []
-    for row in rows:
-        segs = row_segments(row["key"])
-        covered = {p for p in full if row_covers(segs, p)}
-        in_full = bool(covered)
-        # Per render, not over the intersection: an open map empty under one
-        # answer (`e2e.exempt`) and keyed under another holds no path common
-        # to both, yet its `<name>` row matches a path of every render.
-        in_minimal = all(not covered.isdisjoint(paths) for _answers, paths in renders)
-        want = _ALWAYS if in_minimal else (_WHEN if in_full else _MAINTAINERS)
-        cell = _ships(row)
-        if (want == _WHEN and not cell.startswith(_WHEN)) or (
-            want != _WHEN and cell != want
-        ):
-            findings.append(
-                "%s: `## %s` row `%s` says Ships %r; the rendered twin ships it %s"
-                % (doc, heading, row["key"], row["Ships"], want.strip())
-            )
-        elif want == _WHEN:
-            claimed.append(row)
-
-    def ships_under(row, answers):
-        segs = row_segments(row["key"])
-        return any(row_covers(segs, p) for p in _paths_under(answers, source))
-
-    return findings + ships_value_findings(
-        doc, heading, claimed, questions, ships_under
-    )
-
-
-def _gated_plant(source, questions):
-    """*source* with one key no row names, gated on a choice added to the
-    last multiselect question of *questions*: (planted source, questions with
-    that choice)."""
-    name = [n for n, spec in questions.items() if _is_multiselect(spec)][-1]
-    choice = "%s_planted" % _choice_values(questions[name])[-1]
-    planted = dict(questions)
-    planted[name] = dict(
-        questions[name], **{_CHOICES_KEY: [*_choice_values(questions[name]), choice]}
-    )
-    gate = '{%% if "%s" in %s %%}"%s_undocumented": 1,{%% endif %%}' % (
-        choice,
-        name,
-        choice,
-    )
-    # After the opening brace's line: straight after the brace, `{{%` would
-    # open a jinja expression.
-    opening = source.index("\n", source.index("{")) + 1
-    return source[:opening] + gate + source[opening:], planted
-
-
-def test_settings_rows_cover_the_rendered_project_json(settings, sections, inventory):
-    questions = copier_questions(_ROOT)
-    if questions is None or not _is_template(inventory):
-        pytest.skip(_TEMPLATE_ONLY)
-    doc, _text = settings
-    heading = _MANIFEST_TWIN[: -len(_TWIN_SUFFIX)]
-    source = _twin_source()
-    rows, findings = section_rows(doc, sections, heading)
-    findings += rendered_findings(doc, heading, rows, questions, source)
-    assert not findings, "\n".join(findings)
-    # Twins: one row each of `when`, `always` and maintainers-only, given the
-    # wrong Ships word.
-    for word, wrong in (
-        (_WHEN, _ALWAYS),
-        (_ALWAYS, _WHEN + "x"),
-        (_MAINTAINERS, _ALWAYS),
-    ):
-        victim = next(r for r in rows if _ships(r).startswith(word))
-        flipped = [dict(r, Ships=wrong) if r is victim else r for r in rows]
-        found = rendered_findings(doc, heading, flipped, questions, source)
-        assert len(found) == 1, (word, found)
-    # Twin: a `when` row whose claim names the excluded answer instead.
-    victim = next(r for r in rows if _ships(r).startswith(_WHEN))
-    name, _ships_under, other = ships_claim(victim["Ships"], questions)
-    value = other[0][name]
-    wrong = "when `%s` is `%s`" % (name, value) if isinstance(value, str) else None
-    if wrong is None:
-        wrong = "when `%s` is %s" % (name, json.dumps(value))
-    flipped = [dict(r, Ships=wrong) if r is victim else r for r in rows]
-    found = rendered_findings(doc, heading, flipped, questions, source)
-    assert len(found) == 1, found
-    # Twin: a key gated on a choice copier.yml newly offers is judged, because
-    # the answer sets come from copier.yml; a name no answer defines raises.
-    planted, more = _gated_plant(source, questions)
-    found = rendered_findings(doc, heading, rows, more, planted)
-    assert len(found) == 1, found
-    jinja2 = optional_deps.importorskip("jinja2", extra="template")
-    with pytest.raises(jinja2.UndefinedError):
-        rendered_findings(
-            doc, heading, rows, questions, "{% if unasked %}{% endif %}" + source
-        )
-
-
-def _leaf(sources, segments):
-    """The value at *segments* in the first of *sources* that holds it, or
-    _MISSING."""
-    for data in sources:
-        node = data
-        for seg in segments:
-            if not isinstance(node, dict) or seg not in node:
-                node = _MISSING
-                break
-            node = node[seg]
-        if node is not _MISSING:
-            return node
-    return _MISSING
-
-
-def _json_span(span):
-    """*span* parsed as a JSON list or object, else None."""
-    try:
-        value = json.loads(span)
-    except ValueError:  # noqa: DROP001 -- None when the span is not a JSON list or object, as documented
-        return None
-    return value if isinstance(value, (dict, list)) else None
-
-
-def json_default_findings(doc, heading, rows, sources):
-    """Each row naming one literal key path states the value the first of
-    *sources* holding that path has there: a scalar as one of the Default
-    cell's code spans (a string bare, anything else as JSON), and a list or
-    object as the cell's first code span when that span is JSON. A row with a
-    `<name>` or `[]` segment names many values and is not judged; a section
-    with no judged row is a finding (zero items)."""
-    findings, judged = [], 0
-    for row in rows:
-        segs = row_segments(row["key"])
-        if any(_WILDCARD.match(s) or s == _LIST_ELEMENT for s in segs):
-            continue
-        value = _leaf(sources, segs)
-        if value is _MISSING:
-            continue
-        if isinstance(value, (dict, list)):
-            stated = _json_span(_default_span(row) or "")
-            if stated is None:
-                continue
-            judged += 1
-            if stated != value:
-                findings.append(
-                    "%s: `## %s` row `%s` states Default %r; the file holds `%s`"
-                    % (doc, heading, row["key"], row["Default"], json.dumps(value))
-                )
-            continue
-        judged += 1
-        want = value if isinstance(value, str) else json.dumps(value)
-        if want not in _span_names(row["Default"]):
-            findings.append(
-                "%s: `## %s` row `%s` states Default %r; the file holds `%s`"
-                % (doc, heading, row["key"], row["Default"], want)
-            )
-    if not judged:
-        findings.append(
-            "%s: `## %s` judges no Default against the file -- zero items"
-            % (doc, heading)
-        )
-    return findings
-
-
-def default_sources(heading, questions):
-    """What a JSON config holds by default: its jinja twin rendered with
-    copier.yml's default answers when it has one, then the file itself (a
-    key only another answer renders keeps keel's value)."""
-    sources = []
-    twin = _ROOT / (heading + _TWIN_SUFFIX)
-    if twin.is_file():
-        sources.append(
-            _render_manifest(
-                complete_answers(questions, {}), twin.read_text(encoding="utf-8")
-            )
-        )
-    sources.append(json.loads((_ROOT / heading).read_text(encoding="utf-8")))
-    return sources
-
-
-def test_json_rows_state_the_default_value(settings, sections, inventory):
-    questions = copier_questions(_ROOT)
-    if questions is None or not _is_template(inventory):
-        # A project's own values are its choices; the reference states keel's
-        # defaults, which only the template's files and copier.yml hold.
-        pytest.skip(_TEMPLATE_ONLY)
-    doc, _text = settings
-    findings, scalar, compound = [], None, None
-    for heading in json_configs():
-        rows, errs = section_rows(doc, sections, heading)
-        sources = default_sources(heading, questions)
-        findings += errs + json_default_findings(doc, heading, rows, sources)
-        for row in rows:
-            segs = row_segments(row["key"])
-            value = _leaf(sources, segs)
-            if any(_WILDCARD.match(s) or s == _LIST_ELEMENT for s in segs):
-                continue
-            if scalar is None and isinstance(value, (int, str)):
-                scalar = (heading, rows, sources, row)
-            if compound is None and _json_span(_default_span(row) or "") is not None:
-                compound = (heading, rows, sources, row)
-    assert not findings, "\n".join(findings)
-    assert scalar and compound, "no scalar or JSON Default to plant -- zero items"
-    # Twins: a scalar Default and a JSON Default each stating another value.
-    for (heading, rows, sources, victim), wrong in (
-        (scalar, "`%s_changed`" % _default_span(scalar[3])),
-        (compound, "`%s`" % json.dumps([_default_span(compound[3])])),
-    ):
-        broken = [dict(r, Default=wrong) if r is victim else r for r in rows]
-        found = json_default_findings(doc, heading, broken, sources)
-        assert len(found) == 1, found
-
-
-# --- copier questions -----------------------------------------------------
-
-
-def test_settings_rows_list_every_copier_question(settings, sections, inventory):
-    questions = copier_questions(_ROOT)
-    if questions is None or not _is_template(inventory):
-        pytest.skip(_TEMPLATE_ONLY)
-    doc, _text = settings
-    rows, findings = section_rows(doc, sections, _COPIER_HEADING)
-    findings += copier_findings(doc, rows, questions, inventory)
-    assert not findings, "\n".join(findings)
-    dropped = [r for r in rows if r["key"] != sorted(questions)[-1]]
-    assert len(copier_findings(doc, dropped, questions, inventory)) == 1
-    unasked = "%s_unasked" % sorted(questions)[0]
-    assert unasked not in questions
-    extra = dict(rows[0], key=unasked)
-    assert len(copier_findings(doc, [*rows, extra], questions, inventory)) == 1
-    # Twin: a row that stops naming one path its answer prunes.
-    pruning = [q for q in sorted(questions) if question_prunes(q, inventory)]
-    assert pruning, "no question prunes a path -- zero items"
-    name = pruning[0]
-    span = "`%s`" % sorted(question_prunes(name, inventory))[0]
-    unnamed = [
-        {c: v.replace(span, "") for c, v in r.items()} if r["key"] == name else r
-        for r in rows
-    ]
-    assert len(copier_findings(doc, unnamed, questions, inventory)) == 1
 
 
 # --- make variables -------------------------------------------------------
@@ -2261,65 +1834,6 @@ def test_every_ships_cell_is_well_formed(features):
             for r in rows
         ]
         assert len(ships_grammar_findings(doc, wrong, questions)) == 1
-
-
-def test_feature_ships_match_copier_excludes(features, derived, inventory):
-    if not _is_template(inventory):
-        pytest.skip(_TEMPLATE_ONLY)
-    doc, text = features
-    readers, _labels, _counts = derived
-    rows, findings = _feature_rows(features)
-    conditions = inventory["exclude_conditions"]
-    questions = copier_questions(_ROOT)
-    for section in sorted({r["section"] for r in rows}):
-        findings += ships_findings(
-            doc,
-            section,
-            [r for r in rows if r["section"] == section],
-            readers,
-            conditions,
-            questions,
-        )
-    findings += excluded_link_findings(doc, text, conditions)
-    assert not findings, "\n".join(findings)
-    _assert_ships_twin(doc, rows[0]["section"], rows, readers, inventory)
-    # Twin: a derived row whose `when` names another answer than the one that
-    # ships it, which the question does offer.
-    victim = next(
-        r
-        for r in rows
-        if r["key"] in readers
-        and _ships(r).startswith(_WHEN)
-        and " and " not in _ships(r)
-        and _SHIPS_CLAUSE.match(_ships(r)).group(4)
-    )
-    name, _yes, other = ships_claim(victim["Ships"], questions)
-    value = other[0][name]
-    named = value[0] if isinstance(value, list) else value
-    wrong = [
-        dict(r, Ships="%s%s=%s" % (_WHEN, name, str(named).lower()))
-        if r is victim
-        else r
-        for r in rows
-    ]
-    found = ships_findings(
-        doc, victim["section"], wrong, readers, conditions, questions
-    )
-    assert len(found) == 1, found
-    # Twin: a row pruned by two questions names both, each with its answer.
-    both = next(r for r in rows if r["key"] in readers and " and " in _ships(r))
-    first, _joined, second = _ships(both).partition(" and ")
-    for claim in (first, _WHEN + second, _ships(both).replace("!=", "=")):
-        wrong = [dict(r, Ships=claim) if r is both else r for r in rows]
-        found = ships_findings(
-            doc, both["section"], wrong, readers, conditions, questions
-        )
-        assert len(found) == 1, (claim, found)
-    pruned = sorted(e for e in conditions if (_ROOT / e).is_file())[0]
-    planted = text + "\n[pruned](%s)\n" % posixpath.relpath(
-        pruned, posixpath.dirname(doc)
-    )
-    assert len(excluded_link_findings(doc, planted, conditions)) == 1
 
 
 def test_every_settings_link_lands_on_a_heading(features, settings):

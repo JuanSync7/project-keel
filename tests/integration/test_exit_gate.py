@@ -38,8 +38,7 @@ shell tools only, never these findings.
 
 Findings go to scripts/expiring_tier.py as `exit-helper` and `exit-shared-module`: red
 in the template, a warning in a generated project while its baseline records them.
-`exit-held-status` only ever warns, because the rule still flags ordinary scripts. The
-hand-written Script/When table is compared with the entry scripts in the template only.
+`exit-held-status` only ever warns, because the rule still flags ordinary scripts.
 test_exit_gate_proof.py plants each fault and stays in the template.
 """
 
@@ -2095,46 +2094,6 @@ def exit_helper_red(python_findings, shell, root):
     rest = sorted((collections.Counter(shell["findings"]) - held).elements())
     red = expiring_tier.apply("exit-held-status", shell["held_status"], root)
     return red + expiring_tier.apply("exit-helper", python_findings + rest, root)
-
-
-# --- the tree itself -------------------------------------------------------------
-
-
-def script_table_findings(text, scripts):
-    """Membership differences between the Script/When table and entry scripts."""
-    table = cs._pipe_table(text, ("Script", "When"))
-    if table is None:
-        return ["no Script/When table was judged -- zero items"]
-    named = [row[0].strip("`") for row in table[1]]
-    if not scripts:
-        return ["no script entry block was judged -- zero items"]
-    findings = [
-        "missing Script/When row: " + path for path in set(scripts) - set(named)
-    ]
-    findings.extend(
-        "stale Script/When row: " + path for path in set(named) - set(scripts)
-    )
-    findings.extend(
-        "duplicate Script/When row: " + path
-        for path, count in collections.Counter(named).items()
-        if count > 1
-    )
-    return sorted(findings)
-
-
-def test_the_script_when_table_names_every_script_entry_and_only_those():
-    if not (_ROOT / "copier.yml").is_file():
-        pytest.skip("not a copier template — this is a generated project")
-    guide, _target = et.load_policy(str(_ROOT))
-    scripts = [
-        path
-        for path in st.python_files(_ROOT)
-        if not path.startswith("tests/") and et.entry_blocks(st.parse(_ROOT, path))
-    ]
-    findings = script_table_findings(
-        (_ROOT / guide).read_text(encoding="utf-8"), scripts
-    )
-    assert not findings, "\n".join(findings)
 
 
 def test_no_process_in_the_tree_ends_outside_the_helper():

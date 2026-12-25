@@ -17,11 +17,11 @@ from urllib.parse import unquote
 import corpus_level
 import pytest
 from test_doc_drift import (
-    _TEMPLATE_ONLY,
     _git_listed,
     _unconditional_exclusions,
     cs,
 )
+from test_doc_drift_proof import _TEMPLATE_ONLY
 
 _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -262,7 +262,8 @@ def test_every_shipped_document_is_reachable_from_the_root_readme():
 
 def test_document_index_twin_links_survive_each_copier_answer_set():
     from test_copier_shipping import copier_rules, shipped_paths
-    from test_reference_drift import _jinja, answer_sets, copier_questions
+    from test_reference_drift import _jinja, copier_questions
+    from test_reference_drift_proof import answer_sets
 
     files = _git_listed(_ROOT)
     assert files, "zero template sources"

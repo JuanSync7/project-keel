@@ -1258,6 +1258,11 @@ version rather than a bare commit:
   entry point wrote in its copy, and `tests/integration/test_empty_selection.py` finds
   the scripts its scratch projects need once and starts two pytest runs once instead of
   once per case. Each still judges what it judged (issue #74).
+- **A project's gate tests no longer carry tests only the template can run.** Thirteen
+  tests that read `copier.yml` or a `.jinja` twin skipped in every project. They are
+  in `test_<name>_proof.py` with the checker code only they use, so a minimal project
+  loses about 1,170 more lines. **On update**, an edit to one of them conflicts as the
+  upgrade guide says (issue #74, ADR-K-0033).
 - **A module's `summary:` is one or two plain sentences, at most 300 characters.** Every
   Python module outside `tests/` was rewritten to that. The other facts moved into
   paragraphs below the header, where `scripts/query_corpus.py` still finds them. `check_O`

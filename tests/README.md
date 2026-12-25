@@ -342,8 +342,9 @@ It ships unchanged, has no renderer calls and therefore stays outside
 `tests.ship_set`; `test_doc_freshness.py` judges dates instead.
 
 A gate that judges a project's files ships as `test_<name>.py`. The cases that
-plant a fault to prove it go in `test_<name>_proof.py`, which imports the gate and
-which `copier.yml` `_exclude` leaves out by that name
+plant a fault to prove it go in `test_<name>_proof.py`, with any test that can run
+only where `copier.yml` is. That file imports the gate, and `copier.yml` `_exclude`
+leaves it out by that name
 (`tests/integration/test_copier_unshipped_tests.py`).
 
 The document-kind gate, `tests/integration/test_document_kinds_gate.py`, judges

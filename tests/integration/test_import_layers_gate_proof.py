@@ -5,7 +5,8 @@ layer: n/a
 summary: Proves that the gate on import layers catches each planted fault: a lower layer that imports a higher one, a file that belongs to no layer, a stale entry and a script loaded under two names.
 
 The gate itself, test_import_layers_gate.py, ships to projects; its proof stays in the
-template (ADR K-0033).
+template (ADR K-0033). It also fails a file keel ships under src/ that imports from
+scripts/.
 """
 
 import json
@@ -21,12 +22,40 @@ from test_import_layers_gate import (  # noqa: E402
     _FIX,
     dual_import_findings,
     layer_findings,
-    src_to_scripts,
 )
 
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+
+def src_to_scripts(root):
+    """`file:line: imports scripts/x.py` for each import a file under src/ makes
+    of one under scripts/. The layer order alone allows it, because the shared
+    scripts sit in the bottom layer, yet only src/ is packaged: such an import
+    works in the checkout and fails once the project is installed."""
+    edges = st.import_edges(
+        root, st.python_files(root), st.import_layers(root)["search_roots"]
+    )
+    return [
+        "%s:%d: imports %s, which no installed project has; take it as an argument"
+        % edge
+        for edge in sorted(edges, key=lambda e: e[:2])
+        if edge[0].startswith("src/") and edge[2].startswith("scripts/")
+    ]
+
+
+# A generated project may run its own src/ only from the checkout, where the
+# import works and the layer order it owns allows it, so the rule binds the
+# src/ keel ships and never fails a project's own code.
+@pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="not a copier template -- this is a generated project",
+)
+def test_the_src_keel_ships_imports_nothing_from_scripts():
+    findings = src_to_scripts(_ROOT)
+    assert not findings, "\n".join(findings)
+
 
 _BLOCK = st.LAYERS_BLOCK
 

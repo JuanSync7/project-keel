@@ -19,7 +19,7 @@ canonical: true
 
 A keel project is made by `copier` from the keel template and kept current by
 `copier update`. This guide covers both, in the order you meet them.
-`tests/integration/test_doc_drift.py` holds the template's source guide to
+`tests/integration/test_doc_drift_proof.py` holds the template's source guide to
 `copier.yml`: its exclusion table names every `_exclude` entry; its update checklist gives every
 `_tasks` and every `_migrations` entry a row of its own, in the order copier
 runs them, with each script's exit codes; and the copier version floor below is
@@ -155,7 +155,7 @@ when the answer matches it.
 `tests/integration/test_copier_shipping.py` holds the template's source table
 to what copier does. It judges every file git tracks, and every untracked file git does not
 ignore, with copier's own path matcher under each answer set
-`tests/integration/test_reference_drift.py` enumerates: both values of a yes/no
+`tests/integration/test_reference_drift_proof.py` enumerates: both values of a yes/no
 question, each choice of a select, no choice, each choice alone and every
 choice of a multiselect, and the default of a free-text question, kept where
 `copier.yml`'s validators accept the combination. A file left out of a project
@@ -203,7 +203,7 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_child_process_environment.py` `tests/integration/test_hermetic_git_clone.py` `tests/integration/test_isolation_gate.py` `tests/integration/test_live_server.py` `tests/integration/test_live_server_launcher.py` `tests/integration/test_makefile_copy.py` `tests/integration/test_scratch_root_gate.py` `tests/integration/test_script_copy.py` | never | the tests of keel's test helpers and of its pytest guards; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_atomic_write_gate.py` `tests/integration/test_doc_index.py` `tests/integration/test_edit_policy_docs.py` `tests/integration/test_isolation_docs.py` `tests/integration/test_shell_style_sample.py` | never | hold keel's own documents and writers to keel's own code; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_idempotence_keel.py` | never | the second runs of keel's own writers; `tests/integration/test_idempotence.py` arrives, for yours |
-| `tests/integration/test_*_proof.py` | never | the planted faults that prove a gate which arrives: `test_<name>.py` judges your files, and `test_<name>_proof.py` proves that gate in keel's suite |
+| `tests/integration/test_*_proof.py` | never | the planted faults that prove a gate which arrives: `test_<name>.py` judges your files, and `test_<name>_proof.py` proves that gate in keel's suite, with the tests that read what only the template has |
 | `tests/copier_collection.py` `tests/doc_stamps.py` `tests/fixtures/isolation` `tests/requirement_fixture.py` `tests/root_config_cli.py` | never | read only by tests that stay in the template |
 | `scripts/audit_project.py` | never | runs from a template checkout only |
 | `scripts/canary.py` | never | renders the template checkout, so it runs from one only |
@@ -419,7 +419,8 @@ with the others, such as `tests/root_config_cli.py`; copy that as shown below.
 
 A gate that judges your files arrives without the cases that prove it.
 `test_<name>.py` holds the tests over your tree, and keel's
-`test_<name>_proof.py` plants each fault that test must catch. The update that
+`test_<name>_proof.py` plants each fault that test must catch, and holds the tests
+that read `copier.yml` or a `.jinja` twin, which a project has not. The update that
 splits a gate takes those cases out of your copy when you changed none of them.
 A change you made to a test that stayed merges. A change to a case that left, or a
 test you added at the end of the file, is one conflict: your side holds the old
