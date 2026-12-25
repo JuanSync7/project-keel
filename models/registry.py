@@ -2,17 +2,19 @@
 title: Model registry
 layer: backend
 public_api: yes
-summary: name -> backend, plus the default. choose_model is the one rule a name resolves by (absent or empty is DEFAULT_MODEL, and the choice says it defaulted, so a caller can tell its user which model runs and why); get_model builds the chosen backend with config/project.json `models.options` for it (options.py), a caller's own argument winning. Add a provider here.
+summary: name -> backend, plus the default. choose_model is the one rule a name resolves by (absent or empty is DEFAULT_MODEL, and the choice says it defaulted, so a caller can tell its user which model runs and why); get_model builds the chosen backend with config/project.json `models.options` for it (options.py), a caller's own argument winning, and binds its timeout and reply cap to an optional root during construction and each call. Add a provider here.
 """
 
 from __future__ import annotations
 
 import inspect
+import os
 from typing import NamedTuple
 
 from .claude_code_headless import ClaudeCodeHeadless
 from .contracts import ModelBackend
 from .fake import FakeModel
+from .limits import using_root
 from .openai_compatible import OpenAICompatible
 from .options import configured_options
 
@@ -52,12 +54,38 @@ def choose_model(name: str | None = None) -> ModelChoice:
     return ModelChoice(DEFAULT_MODEL, defaulted=True)
 
 
-def get_model(name: str | None = None, **kwargs) -> ModelBackend:
+class _RootedModel(ModelBackend):
+    """A backend whose construction and calls share one checkout's limits."""
+
+    def __init__(self, inner: ModelBackend, root: str) -> None:
+        self.inner = inner
+        self.name = inner.name
+        self.root = root
+
+    def run(self, prompt: str, **opts: object) -> str:
+        with using_root(self.root):
+            return self.inner.run(prompt, **opts)
+
+
+def get_model(
+    name: str | None = None, *, root: str | None = None, **kwargs
+) -> ModelBackend:
     """Return a model backend by name (defaults to DEFAULT_MODEL), built with
     the config's `models.options` for it and then *kwargs*, which win one by
-    one. A refused option is a config_loader.ConfigError."""
+    one. A refused option is a config_loader.ConfigError.
+
+    *root* binds its request timeout and reply cap during construction and
+    every call; `models.options` is read from this checkout either way.
+    """
     key = choose_model(name).name
     if key not in _REGISTRY:
         raise KeyError(f"unknown model {key!r}; have {list_models()}")
     accepted = {n: inspect.signature(f).parameters for n, f in _REGISTRY.items()}
-    return _REGISTRY[key](**{**configured_options(key, accepted), **kwargs})
+    chosen = {**configured_options(key, accepted), **kwargs}
+    if root is None:
+        return _REGISTRY[key](**chosen)
+    # Keep a relative root tied to the caller, even if a backend changes cwd.
+    root = os.path.abspath(root)
+    with using_root(root):
+        backend = _REGISTRY[key](**chosen)
+    return _RootedModel(backend, root)

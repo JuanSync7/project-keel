@@ -18,6 +18,7 @@ import os
 import shutil
 import sys
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO = os.path.dirname(_HERE)
@@ -43,6 +44,12 @@ from evals import (  # noqa: E402
     replay,
     run_live,
 )
+from models import using_root  # noqa: E402
+
+if TYPE_CHECKING or __package__:
+    from .module_identity import register_module
+else:
+    from module_identity import register_module
 
 # The live run's candidate lines go here, under evals.report_dir, so they share
 # its ignore rule; the directory is rebuilt whole each live run.
@@ -239,7 +246,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     try:
-        return _run(root, cfg, mode)
+        with using_root(root):
+            return _run(root, cfg, mode)
     except BrokenPipeError:
         # The reader of stdout went away: no report file is at fault.
         raise
@@ -421,6 +429,8 @@ def _run(root: str, cfg: EvalConfig, mode: str) -> int:
         "read the report's detail, correct what it names and run it again",
     )
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     exit_codes.finish(main())

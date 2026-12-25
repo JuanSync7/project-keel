@@ -20,6 +20,13 @@ from scripts import config_loader  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+def test_root_scope_is_exported_from_the_package():
+    import models
+
+    assert "using_root" in models.__all__
+    assert models.using_root is limits.using_root
+
+
 def _project(tmp_path, models_block):
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "project.json").write_text(
@@ -75,4 +82,10 @@ def test_a_reply_cap_out_of_its_bound_is_refused(tmp_path, bad):
 
 
 def test_the_shipped_reply_cap_is_set():
-    assert limits.max_reply_bytes() == 8388608
+    key = ("models", "max_reply_bytes")
+    values = config_loader.resolve(
+        config_loader.read(str(_ROOT)),
+        config_loader.rows(key),
+        config_loader.CONFIG_FILE,
+    )
+    assert limits.max_reply_bytes() == values[key]

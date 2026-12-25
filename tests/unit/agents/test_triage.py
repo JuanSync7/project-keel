@@ -16,6 +16,7 @@ sys.path.insert(0, str(_ROOT))
 from agents.triage import triage  # noqa: E402
 from models import (  # noqa: E402
     CallCapReached,
+    IncompleteReply,
     ModelBackend,
     get_model,
     registry,
@@ -37,6 +38,31 @@ class _Seen(ModelBackend):
             raise AssertionError("the dry run called the backend")
         self.prompts.append(prompt)
         return self.reply
+
+
+@pytest.mark.parametrize("reply", ["", " ", "\t\r\n", "\u2003\u00a0"])
+def test_blank_reply_is_an_incomplete_answer(reply):
+    seen = _Seen(reply=reply)
+    with pytest.raises(IncompleteReply, match="triage reply is blank"):
+        triage("disk full on /var", execute=True, backend=seen)
+    assert len(seen.prompts) == 1
+
+
+def test_nonblank_reply_keeps_its_original_bytes():
+    reply = " \n summary\t\n"
+    assert triage("payload", execute=True, backend=_Seen(reply=reply)) == reply
+
+
+def test_recorded_prompt_bytes_are_preserved():
+    seen = _Seen()
+    triage("disk full on /var\nusage: 100%", execute=True, backend=seen)
+    assert seen.prompts == [
+        "You are a triage assistant. Given the event payload below, produce a 3-line\n"
+        "summary: (1) what happened, (2) likely cause, (3) suggested next action.\n"
+        "\n"
+        "--- payload ---\n"
+        "disk full on /var\nusage: 100%\n"
+    ]
 
 
 def test_triage_runs_on_an_injected_backend():

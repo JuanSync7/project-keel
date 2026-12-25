@@ -37,6 +37,7 @@ from models import (  # noqa: E402
     ModelStartError,
     ModelUnavailable,
     RunNotApproved,
+    using_root,
 )
 from runtimes import ResumeRefused  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
@@ -152,16 +153,17 @@ def main(argv=None):
             sys.stderr.write(chosen + "\n")
 
     try:
-        report = refactor(
-            args.practice,
-            execute=args.execute,
-            model=args.model,
-            gate=args.gate,
-            max_nodes=args.max_nodes,
-            root=root,
-            runtime=args.runtime,
-            max_model_calls=args.max_nodes if args.execute else None,
-        )
+        with using_root(root):
+            report = refactor(
+                args.practice,
+                execute=args.execute,
+                model=args.model,
+                gate=args.gate,
+                max_nodes=args.max_nodes,
+                root=root,
+                runtime=args.runtime,
+                max_model_calls=args.max_nodes if args.execute else None,
+            )
     except (RunNotApproved, ResumeRefused, WalkRefused) as exc:
         what, on, next_step = exc.parts
         return exit_codes.report(

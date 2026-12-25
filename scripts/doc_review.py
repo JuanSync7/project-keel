@@ -34,6 +34,7 @@ from models import (  # noqa: E402
     ModelStartError,
     ModelUnavailable,
     RunNotApproved,
+    using_root,
 )
 from runtimes import ResumeRefused  # noqa: E402
 from scripts.resource_limits import (  # noqa: E402
@@ -140,14 +141,15 @@ def main(argv=None):
         if chosen is not None:
             sys.stderr.write(chosen + "\n")
     try:
-        report = review(
-            execute=args.execute,
-            model=args.model,
-            gate=args.gate,
-            max_chunks=args.max_chunks,
-            root=root,
-            max_model_calls=args.max_chunks if args.execute else None,
-        )
+        with using_root(root):
+            report = review(
+                execute=args.execute,
+                model=args.model,
+                gate=args.gate,
+                max_chunks=args.max_chunks,
+                root=root,
+                max_model_calls=args.max_chunks if args.execute else None,
+            )
     except (RunNotApproved, ResumeRefused, RulesRefused) as exc:
         what, on, next_step = exc.parts
         return exit_codes.report(

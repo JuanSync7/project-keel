@@ -21,6 +21,7 @@ from .budget import (
     check_session_total,
 )
 from .contracts import IncompleteReply, ModelBackend, ModelStartError, ModelUnavailable
+from .limits import using_root
 from .redaction import HIDDEN, RedactedText, declared_secrets, redact
 from .registry import ModelChoice, choose_model, get_model, list_models
 
@@ -50,4 +51,5 @@ __all__ = [
     "get_model",
     "list_models",
     "redact",
+    "using_root",
 ]

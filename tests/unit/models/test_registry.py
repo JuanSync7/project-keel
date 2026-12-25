@@ -6,6 +6,7 @@ summary: Every registered ModelBackend conforms to the contract, the HTTP adapte
 """
 
 import inspect
+import json
 import sys
 import urllib.parse
 from pathlib import Path
@@ -19,6 +20,102 @@ from models import ModelBackend, choose_model, get_model, list_models  # noqa: E
 from models.registry import DEFAULT_MODEL  # noqa: E402
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture
+def caller_reply_cap(tmp_path):
+    from models import using_root
+
+    root = tmp_path / "caller"
+    (root / "config").mkdir(parents=True)
+    (root / "config/project.json").write_text(
+        json.dumps({"models": {"max_reply_bytes": 37}}), encoding="utf-8"
+    )
+    with using_root(str(root)):
+        yield 37
+
+
+def test_registry_binds_limits_during_construction_and_each_call(
+    tmp_path, monkeypatch, caller_reply_cap
+):
+    from models import limits, registry
+    from scripts import config_loader
+
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "project.json").write_text(
+        json.dumps(
+            {"models": {"timeout_seconds": {"probe": 2.5}, "max_reply_bytes": 9}}
+        ),
+        encoding="utf-8",
+    )
+
+    class Probe(ModelBackend):
+        name = "probe"
+
+        def __init__(self):
+            self.initial = (limits.timeout_seconds(self.name), limits.max_reply_bytes())
+
+        def run(self, prompt, **opts):
+            if prompt == "fail":
+                raise RuntimeError("model failed")
+            return json.dumps(
+                (
+                    self.initial,
+                    limits.timeout_seconds(self.name),
+                    limits.max_reply_bytes(),
+                )
+            )
+
+    monkeypatch.setitem(registry._REGISTRY, "probe", Probe)
+    backend = get_model("probe", root=str(tmp_path))
+    assert backend.name == "probe"
+    assert json.loads(backend.run("payload")) == [[2.5, 9], 2.5, 9]
+    assert limits.max_reply_bytes() == caller_reply_cap, "the caller's root leaked"
+    with pytest.raises(RuntimeError, match="model failed"):
+        backend.run("fail")
+    assert limits.max_reply_bytes() == caller_reply_cap
+    with pytest.raises(config_loader.ConfigAbsent):
+        get_model("probe", root=str(tmp_path / "absent"))
+    assert limits.max_reply_bytes() == caller_reply_cap
+
+
+def test_rooted_models_keep_independent_limits_and_restore_after_failure(
+    tmp_path, monkeypatch, caller_reply_cap
+):
+    from models import limits, registry
+    from scripts import config_loader
+
+    class CapProbe(ModelBackend):
+        name = "cap-probe"
+
+        def run(self, prompt, **opts):
+            return str(limits.max_reply_bytes())
+
+    monkeypatch.setitem(registry._REGISTRY, "cap-probe", CapProbe)
+    roots = [tmp_path / "first", tmp_path / "second"]
+    backends = []
+    for root, cap in zip(roots, (11, 23), strict=True):
+        (root / "config").mkdir(parents=True)
+        (root / "config/project.json").write_text(
+            json.dumps({"models": {"max_reply_bytes": cap}}), encoding="utf-8"
+        )
+        backends.append(get_model("cap-probe", root=str(root)))
+
+    with limits.using_root(str(roots[1])):
+        assert limits.max_reply_bytes() == 23
+        assert limits.max_reply_bytes(str(roots[0])) == 11
+        assert backends[0].run("p") == "11"
+        assert limits.max_reply_bytes() == 23
+    assert backends[1].run("p") == "23"
+    assert limits.max_reply_bytes() == caller_reply_cap
+
+    with (
+        pytest.raises(config_loader.ConfigAbsent),
+        limits.using_root(str(tmp_path / "absent")),
+    ):
+        limits.max_reply_bytes()
+    assert limits.max_reply_bytes() == caller_reply_cap
 
 
 def test_registry_lists_the_default_and_more():

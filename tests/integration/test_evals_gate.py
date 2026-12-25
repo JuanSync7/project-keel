@@ -207,9 +207,11 @@ def _fail_first(repo):
     path = _example(repo)
     cases = _cases(path)
     scorer = SCORERS[cases[0]["scorer"]["name"]]
-    assert scorer.score("", cases[0]["scorer"]["params"])[0] is False
-    cases[0]["recorded"]["response"] = ""
-    cases[0]["recorded"]["sha256"] = _sha("")
+    # Not blank: an agent refuses a blank reply before a scorer sees it.
+    wrong = "-"
+    assert scorer.score(wrong, cases[0]["scorer"]["params"])[0] is False
+    cases[0]["recorded"]["response"] = wrong
+    cases[0]["recorded"]["sha256"] = _sha(wrong)
     _write_cases(path, cases)
     return cases[0]["id"]
 

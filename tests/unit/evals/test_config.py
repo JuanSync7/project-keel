@@ -66,6 +66,18 @@ def test_the_shipped_shape_parses():
     assert _parse(_with("live.model", "fake")).live_model == "fake"
 
 
+@pytest.mark.parametrize("root", ["another-checkout", "", None, 7])
+def test_model_options_cannot_rebind_the_checkout(root):
+    with pytest.raises(ConfigError) as caught:
+        _parse(_with("live.model_options", {"root": root}))
+    assert "config/project.json" in str(caught.value)
+    assert "evals.live.model_options" in str(caught.value)
+    assert "root" in str(caught.value)
+    assert caught.value.in_config is True
+    assert caught.value.lines == [str(caught.value)]
+    assert caught.value.report_dir == _BLOCK["report_dir"]
+
+
 @pytest.mark.parametrize(
     "path, value, key",
     [

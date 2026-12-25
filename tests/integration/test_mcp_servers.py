@@ -139,11 +139,11 @@ def test_qa_unreadable_retrieval_is_a_tool_error(tmp_path, monkeypatch, out):
     """An unreadable query report reaches MCP without building a backend."""
     built = []
 
-    def factory(name):
+    def factory(name, **kwargs):
         built.append(name)
         return _Counted(name)
 
-    monkeypatch.setattr(qa_server, "get_model", factory)
+    monkeypatch.setattr("agents.wiki_navigator._brain.get_model", factory)
     monkeypatch.setattr(_Counted, "prompts", [])
     monkeypatch.setattr(
         "agents.wiki_navigator._brain._run",

@@ -29,7 +29,6 @@ from models import (  # noqa: E402
     approved_cap,
     approved_session_cap,
     check_session_total,
-    get_model,
 )
 from protocol import InvalidSchema, Tool, ToolServer, run_stdio_server  # noqa: E402
 from scripts import config_loader, corpus_level  # noqa: E402
@@ -117,7 +116,8 @@ def build_qa_server(
     ``max_session_model_calls`` is the total the server's questions may make
     together (0, the default, admits no question that may make a call).
     ``limits_root`` is the checkout whose config bounds each question's
-    retrieval child (default: this one), made absolute when the server is built. The
+    retrieval child (default: this one) and model calls (default: the corpus
+    checkout), made absolute when the server is built. The
     single tool delegates to ``wiki_navigator.answer`` and surfaces its
     citations — no retrieval or synthesis logic lives here.
     """
@@ -146,7 +146,7 @@ def build_qa_server(
                 model=model,
                 corpus=corpus,
                 max_model_calls=max_model_calls,
-                backend_factory=session.counted(get_model),
+                backend_factory_wrapper=session.counted,
                 limits_root=limits,
             )
         except CallCapReached as exc:

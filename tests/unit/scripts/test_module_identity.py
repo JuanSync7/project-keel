@@ -23,6 +23,7 @@ _MODULES = (
     "doc_review",
     "pytest_markers",
     "refactor_practice",
+    "run_evals",
 )
 
 

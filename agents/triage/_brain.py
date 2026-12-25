@@ -2,12 +2,12 @@
 title: Triage brain
 layer: backend
 public_api: no
-summary: Builds a triage prompt and (only when authorized) runs it on a model, held to the approved count of model calls (models.CountedModel) when it builds the backend itself.
+summary: Builds a triage prompt and (only when authorized) runs it on a model, held to the approved count of model calls (models.CountedModel) when it builds the backend itself. Blank replies raise models.IncompleteReply.
 """
 
 from __future__ import annotations
 
-from models import CountedModel, ModelBackend, get_model
+from models import CountedModel, IncompleteReply, ModelBackend, get_model
 
 __all__ = ["triage"]
 
@@ -59,4 +59,7 @@ def triage(
     chosen = backend or get_model(model)
     if max_model_calls is not None:
         chosen = CountedModel(chosen, max_model_calls)
-    return chosen.run(prompt)
+    reply = chosen.run(prompt)
+    if not reply.strip():
+        raise IncompleteReply("triage reply is blank")  # practice-ok: models' own type
+    return reply
