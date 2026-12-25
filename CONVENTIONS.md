@@ -687,7 +687,8 @@ starts with `build_child_env`, so a farm job receives the allowlist, the
 `models.credential_env` names of the model adapter the launch key's
 `launcher.credentials` entry names, and the adapter's rendered env; a launch
 whose environment holds a credential name that entry does not list is refused.
-Each run is recorded whole in the git-ignored `launcher.durations_file`, and
+Each run is recorded in the git-ignored `launcher.durations_file`; a farm
+submission that ran records no duration and keeps an earlier measured record.
 `make long-scripts` (`scripts/long_scripts.py`, read-only) proposes the keys
 whose last run was long and that `launcher.long_scripts` does not list. It is
 defence in depth for shared compute, not a scheduler. The decision is

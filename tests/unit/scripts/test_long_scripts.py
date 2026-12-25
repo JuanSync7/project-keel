@@ -132,6 +132,19 @@ def test_proposals_are_unlisted_keys_over_the_threshold_and_zero_records_is_not_
     assert (mixed.verdict, mixed.judged, len(mixed.unjudged)) == ("none", 1, 3)
 
 
+@pytest.mark.parametrize("outcome", ["succeeded", "failed", "interrupted"])
+def test_a_run_with_no_measured_duration_is_not_called_malformed(outcome):
+    ((_key, why),) = long_scripts.judge(
+        _cfg(), {"make x": _record(outcome, None)}
+    ).unjudged
+    assert outcome in why and "no measured duration" in why, why
+    # A broken entry that also lacks a duration keeps the malformed reason.
+    ((_key, why),) = long_scripts.judge(
+        _cfg(), {"make x": {"outcome": outcome, "seconds": None}}
+    ).unjudged
+    assert why == "not a well-formed run record"
+
+
 @pytest.mark.parametrize("extra", [0, 1])
 def test_long_scripts_json_depth_boundary(tmp_path, monkeypatch, capsys, extra):
     from exit_codes import ExitCode

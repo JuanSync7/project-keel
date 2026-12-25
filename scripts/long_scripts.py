@@ -55,6 +55,15 @@ def _unjudged_reason(record):
         "no-capacity",
     ):
         return "outcome %s carries no duration" % record["outcome"]
+    # Well formed but for the measurement, by launch.py's own reader.
+    if (
+        isinstance(record, dict)
+        and record.get("seconds", 0) is None
+        and recorded_seconds(dict(record, seconds=0)) is not None
+    ):
+        return (
+            "outcome %s carries no measured duration (a farm run)" % record["outcome"]
+        )
     return "not a well-formed run record"
 
 

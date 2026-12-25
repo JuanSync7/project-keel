@@ -230,7 +230,10 @@ The shipped adapter is `none`, so on a shared host a long script runs here at
 the lower priority until a project names a farm. `--dry-run` prints the line and
 runs nothing. Exit 12 (`NO_CAPACITY`) means the farm did not start the command
 in time and this host was busy, so nothing ran; it is not the gate's verdict.
-The launcher records each run's whole seconds, including partial runs.
+The launcher records each run's whole seconds, including partial runs, except
+for a farm submission that ran: its elapsed time includes the wait for an
+allocation, so it records no duration and keeps an earlier measured record whole.
+After exit 12 only a measured duration over `launcher.long_after_seconds` is kept.
 `make long-scripts` proposes the scripts that took longer than `launcher.long_after_seconds` and are not yet
 listed (`CONVENTIONS.md` §7, "Where a long script runs").
 A command that cannot start restores the
