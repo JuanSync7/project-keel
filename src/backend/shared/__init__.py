@@ -20,6 +20,8 @@ class IdentityUnreadable(ValueError):
 
 
 _MANIFEST = ("config", "project.json")
+# What reading an absent or malformed manifest raises.
+_UNREADABLE = (OSError, ValueError)
 
 
 def display_title(name: str) -> str:
@@ -58,7 +60,7 @@ def project_identity(root: str) -> tuple[str, str]:
         raise IdentityUnreadable(
             "config/project.json is nested too deeply; repair the manifest"
         ) from exc
-    except (OSError, ValueError):  # noqa: DROP001 -- an unnamed manifest falls back to the directory name, as documented
+    except _UNREADABLE:  # noqa: DROP001 -- an unnamed manifest falls back to the directory name, as documented
         data = {}
     if not isinstance(data, dict):
         raise IdentityUnreadable(

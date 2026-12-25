@@ -325,6 +325,11 @@ def test_keels_run_make_target_carries_resource_limits_and_starts(tmp_path):
 # data. Function and source anchors survive line movement; duplicate sites fail.
 _COPY_EXEMPTIONS = {
     (
+        "integration/test_template_python_floor.py",
+        "test_shipped_python_passes_ruff_at_a_new_floor",
+        "str(_ROOT / name)",
+    ): "The copies are linted, never run, and must be exactly the shipped files. copy_with_imports would add each file's imports, so a file the template leaves out would be linted too and the count under test would be wrong.",
+    (
         "integration/test_copier_generator_contract.py",
         "test_runtime_collection_rejects_a_real_module_bypass",
         "_ROOT / 'tests'",
@@ -1370,6 +1375,7 @@ def _repository_scan():
 # Generated projects have no copier.yml, so this allowance must ship as literals.
 # test_copier_shipping holds both directions to unconditional Copier exclusions.
 _TEMPLATE_ONLY_COPY_PATTERNS = (
+    "tests/integration/test_template_python_floor.py",
     "tests/integration/test_copier_*.py",
     "tests/unit/scripts/test_audit_project.py",
     "tests/integration/test_changelog_fragments.py",

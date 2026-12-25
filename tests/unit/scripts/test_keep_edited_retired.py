@@ -72,9 +72,9 @@ def test_a_body_without_frontmatter_is_compared_whole():
 
 def test_parent_escape(escaped, monkeypatch):
     root, outside = escaped
-    sentinel = outside / "adapter.yml"
+    witness = outside / "adapter.yml"
     before = b"unedited adapter\n"
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     monkeypatch.setattr(ker, "deleted_paths", lambda root: [])
     monkeypatch.setattr(ker, "_resolve", lambda *args: "base")
     monkeypatch.setattr(ker, "_tree", lambda *args, **kwargs: {})
@@ -82,16 +82,16 @@ def test_parent_escape(escaped, monkeypatch):
     monkeypatch.setattr(ker, "_keel_render", lambda *args: (before, None))
     with pytest.raises(ker.PathEscape, match="path leaves its root"):
         ker.judge(str(root), str(root), "base", retire={"linked/adapter.yml": "ci"})
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
 
 
 def test_restoration_parent_escape(escaped):
     root, outside = escaped
-    sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"unchanged")
+    witness = outside / "sentinel"
+    witness.write_bytes(b"unchanged")
     with pytest.raises(ker.PathEscape, match="path leaves its root"):
         ker._restore(str(root), "linked/restored.md", "100644", b"restored")
-    assert sentinel.read_bytes() == b"unchanged"
+    assert witness.read_bytes() == b"unchanged"
     assert not (outside / "restored.md").exists()
 
 

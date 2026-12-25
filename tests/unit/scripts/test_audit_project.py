@@ -2882,24 +2882,24 @@ def test_dest_code_is_never_imported_or_run(tmp_path, template, capsys):
     (`.git/hooks`, a `core.hooksPath`) or the commands its git config names."""
     sha = _template_commits(template, {"config/project.json.jinja": _TWIN}, {})
     dest = _generated(tmp_path, template, sha)
-    sentinel = tmp_path / "sentinel"
+    witness = tmp_path / "sentinel"
     (dest / "scripts").mkdir()
     for name in ("check_structure.py", "child_env.py", "review_docs.py"):
         (dest / "scripts" / name).write_text(
             "raise SystemExit('DEST code was imported')\n"
         )
     (dest / "Makefile").write_text(
-        _GUARD + "x: ## [local] X\n\ttouch %s.make\n" % sentinel
+        _GUARD + "x: ## [local] X\n\ttouch %s.make\n" % witness
     )
     _commit_dest(dest)
     hook = tmp_path / "fsmonitor.sh"
-    hook.write_text("#!/bin/sh\ntouch %s.fsmonitor\nexit 1\n" % sentinel)
+    hook.write_text("#!/bin/sh\ntouch %s.fsmonitor\nexit 1\n" % witness)
     hook.chmod(0o755)
     _git(dest, "config", "core.fsmonitor", str(hook))
     # A clean filter DEST's config names, selected by its own attributes: git
     # status re-hashes a stat-dirty file through it unless the audit stops it.
     clean = tmp_path / "clean.sh"
-    clean.write_text("#!/bin/sh\ntouch %s.filter\ncat\n" % sentinel)
+    clean.write_text("#!/bin/sh\ntouch %s.filter\ncat\n" % witness)
     clean.chmod(0o755)
     _git(dest, "config", "filter.probe.clean", str(clean))
     (dest / ".git" / "info").mkdir(exist_ok=True)
@@ -2910,7 +2910,7 @@ def test_dest_code_is_never_imported_or_run(tmp_path, template, capsys):
         hooks.mkdir(exist_ok=True)
         for name in ("pre-commit", "post-commit", "post-checkout"):
             path = hooks / name
-            path.write_text("#!/bin/sh\ntouch %s.hook\n" % sentinel)
+            path.write_text("#!/bin/sh\ntouch %s.hook\n" % witness)
             path.chmod(0o755)
     _git(dest, "config", "core.hooksPath", str(tmp_path / "hooks"))
     readme = dest / "docs" / "README.md"
@@ -2948,10 +2948,10 @@ def test_audit_never_runs_dest_project_checks(tmp_path, template, capsys, with_b
     else:
         dest = _dest(tmp_path, template, manifest=manifest)
     _label(dest, "checks")
-    sentinel = tmp_path / "sentinel"
+    witness = tmp_path / "sentinel"
     (dest / "checks" / "x.py").write_text(
         "open(%r, 'w').close()\n\ndef check(root):\n    return [('error', 'x')]\n"
-        % str(sentinel),
+        % str(witness),
         encoding="utf-8",
     )
     _commit_dest(dest)
@@ -2960,7 +2960,7 @@ def test_audit_never_runs_dest_project_checks(tmp_path, template, capsys, with_b
 
     assert code in (0, 1), err
     report = json.loads(out)
-    assert not sentinel.exists()
+    assert not witness.exists()
     assert not [g for g in report["groups"] if g.startswith("project:")]
     items = [i["item"] for i in report["not_checked"]]
     assert any("structure.project_checks" in item for item in items), items
@@ -3124,11 +3124,11 @@ def test_external_output_preserved(tmp_path, monkeypatch, operation):
     root.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "a.txt"
-    sentinel.write_bytes(
+    witness = outside / "a.txt"
+    witness.write_bytes(
         b"<<<<<<< before updating\nours\n=======\ntheirs\n>>>>>>> after updating\n"
     )
-    before = sentinel.read_bytes()
+    before = witness.read_bytes()
     (root / "link").symlink_to(outside, target_is_directory=True)
     src = tmp_path / "source"
     (src / "link").mkdir(parents=True)
@@ -3142,7 +3142,7 @@ def test_external_output_preserved(tmp_path, monkeypatch, operation):
             ap._judge_resolutions(str(root), ["link/a.txt"])
     except ap.AuditError as exc:
         caught = exc
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert caught is not None
 
 

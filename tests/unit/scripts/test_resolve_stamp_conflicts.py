@@ -452,8 +452,8 @@ def test_parent_escape(escaped, monkeypatch, first):
         + ">" * 7
         + " theirs\n---\n"
     ).encode()
-    sentinel = outside / "z.md"
-    sentinel.write_bytes(before)
+    witness = outside / "z.md"
+    witness.write_bytes(before)
     paths = ["linked/z.md"]
     if first:
         (root / "a.md").write_bytes(before)
@@ -467,7 +467,7 @@ def test_parent_escape(escaped, monkeypatch, first):
     )
     monkeypatch.setattr(rsc, "_git", lambda *args: b"")
     rc = rsc.main(["--root", str(root)])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     if first:
         assert (root / "a.md").read_bytes() == before
     assert rc == ExitCode.USAGE

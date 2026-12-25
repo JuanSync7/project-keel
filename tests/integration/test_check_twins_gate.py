@@ -14,6 +14,9 @@ from scripts import config_loader
 pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 
+# What reading and parsing a twin can raise.
+_UNRESOLVABLE = (OSError, UnicodeError, SyntaxError)
+
 
 def _read_rows(root):
     path = root / "scripts/checks_data.py"
@@ -50,7 +53,7 @@ def _twin_exists(root, twin):
     try:
         source = (root / path).read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
-    except (OSError, UnicodeError, SyntaxError):  # noqa: DROP001 -- an unreadable twin fails resolution and is reported by the caller
+    except _UNRESOLVABLE:  # noqa: DROP001 -- an unreadable twin fails resolution and is reported by the caller
         return False
     return any(
         isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))

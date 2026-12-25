@@ -824,16 +824,16 @@ def test_conflicted_manifest_exits_2_cleanly(tmp_path, check):
 
 def test_parent_escape(escaped, monkeypatch):
     root, outside = escaped
-    sentinel = outside / "a.md"
+    witness = outside / "a.md"
     before = b"---\nupdated: 2020-01-01\n---\n"
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     monkeypatch.setattr(
         restamp_docs,
         "worklist",
         lambda *args, **kwargs: [("linked/a.md", datetime.date(2026, 11, 7))],
     )
     rc = restamp_docs.main(["--root", str(root), "--today", "2026-11-07"])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert rc == ExitCode.USAGE
 
 

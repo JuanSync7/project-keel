@@ -210,10 +210,10 @@ def test_a_linked_module_is_refused_before_its_top_level_runs(tmp_path, linked):
     (app_dir / "app.py").write_text(source, encoding="utf-8")
     (app_dir / "pkg" / "app.py").write_text(source, encoding="utf-8")
     (app_dir / "pkg" / "sub" / "app.py").write_text(source, encoding="utf-8")
-    sentinel = tmp_path / "executed"
+    witness = tmp_path / "executed"
     outside = tmp_path / "outside.py"
     outside.write_text(
-        "from pathlib import Path\nPath(%r).write_text('executed')\n" % str(sentinel)
+        "from pathlib import Path\nPath(%r).write_text('executed')\n" % str(witness)
         + source,
         encoding="utf-8",
     )
@@ -225,4 +225,4 @@ def test_a_linked_module_is_refused_before_its_top_level_runs(tmp_path, linked):
         live_server.app_routes(
             str(_ROOT), str(app_dir), module + ":app", timeout, kind="fastapi-openapi"
         )
-    assert not sentinel.exists(), "external module executed before refusal"
+    assert not witness.exists(), "external module executed before refusal"

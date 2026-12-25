@@ -49,6 +49,9 @@ _FIX = (
     "`# noqa: %s -- <why the error may be dropped>`"
 )
 
+# What ast.literal_eval raises for an expression that is not a literal.
+_NOT_LITERAL = (ValueError, TypeError)
+
 
 def _type_names(node):
     """The names an `except` clause's type expression catches."""
@@ -341,7 +344,7 @@ def _truthy_literal(node):
     """True when a literal expression has a truthy value; unknowns stay unknown."""
     try:
         return bool(ast.literal_eval(node))
-    except (ValueError, TypeError):  # noqa: DROP001 -- dynamic expressions do not prove an error is dropped
+    except _NOT_LITERAL:  # noqa: DROP001 -- dynamic expressions do not prove an error is dropped
         return False
 
 

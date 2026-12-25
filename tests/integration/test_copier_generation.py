@@ -88,12 +88,14 @@ _TWIN_ANSWERS_BLOCK = (
 )
 
 # The ONLY licensed differences between pyproject.toml and its .jinja twin: the three
-# fields that are answers rather than policy, and the `dev` extra's reference to
+# fields that are answers rather than policy, ruff's per-file target (below), and the `dev` extra's reference to
 # the project's own `transport` extra, which names the project and, when the project
 # answers gRPC, its `grpc` extra too: every install command a project ships names
 # `dev`, so the `dev` closure is how those commands reach the extras the gate judges
 # (test_shipped_install_command_reaches_every_extra_check_venv_judges). Everything else in that file shapes the
-# gate and must be identical, so it is pinned as text below. A Jinja string
+# gate and must be identical, so it is pinned as text below. The one other
+# difference is ruff's `per-file-target-version`, which only a floor of 3.14 or
+# higher gets: keel's own floor is lower, so keel's file sets none. A Jinja string
 # literal inside a TOML string is single-quoted: a double quote ends the TOML
 # string, and the unrendered template must still parse as TOML
 # (test_requirement_traceability reads its pytest ini from it).
@@ -104,6 +106,23 @@ _PYPROJECT_ANSWER_FIELDS = (
     ),
     ('name = "project_keel"', 'name = "{{ project_slug }}"'),
     ('requires-python = ">=3.10"', 'requires-python = "{{ backend_python }}"'),
+    (
+        "# the demo IS stdout\n",
+        "# the demo IS stdout"
+        "{% set ns = namespace(cap=false) %}"
+        "{% for raw in backend_python.split(',') %}"
+        "{% set clause = raw | trim(' ') %}"
+        "{% if clause[:1] in ['>', '~', '='] %}"
+        "{% set parts = clause.lstrip('>~= ').split('.') %}"
+        "{% if [parts[0] | int, (parts[1:2] or ['0'])[0] | int] >= [3, 14] %}"
+        "{% set ns.cap = true %}{% endif %}{% endif %}{% endfor %}"
+        "{% if ns.cap %}\n\n"
+        "[tool.ruff.per-file-target-version] # {{ backend_python }}: "
+        "ruff's py314 format drops the parentheses of `except (A, B):`, "
+        "which scripts/ keeps for older floors\n"
+        '"scripts/**" = "py313"'
+        " # every other file follows requires-python{% endif %}\n",
+    ),
     (
         '"project_keel[transport]",',
         "\"{{ project_slug }}[transport{% if 'grpc' in transports %},grpc{% endif %}]\",",

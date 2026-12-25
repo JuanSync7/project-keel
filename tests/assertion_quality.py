@@ -118,6 +118,9 @@ _COMPARE: Dict[type[ast.cmpop], Callable[[Any, Any], bool]] = {
     ast.NotIn: lambda left, right: left not in right,
 }
 
+# What evaluating a literal expression can raise.
+_EVALUATION_ERRORS = (ValueError, TypeError, ArithmeticError)
+
 
 class Finding(NamedTuple):
     """One test function the judge fails."""
@@ -637,7 +640,7 @@ def _constant_value(expr: ast.expr) -> object:
         return _UNKNOWN
     try:
         return _literal(expr)
-    except (ValueError, TypeError, ArithmeticError):
+    except _EVALUATION_ERRORS:
         # An expression that would raise is a failing check, not a tautology.
         return _UNKNOWN
 

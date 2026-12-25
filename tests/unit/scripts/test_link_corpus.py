@@ -23,11 +23,11 @@ pytestmark = pytest.mark.unit
 def test_external_output_preserved(escaped, monkeypatch):
     root, outside = escaped
     monkeypatch.setattr(job, "ROOT", str(root))
-    sentinel = outside / "corpus.json"
+    witness = outside / "corpus.json"
     before = b'{"nodes": []}'
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     rc = job.main(["--corpus", "linked/corpus.json"])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert rc == ExitCode.USAGE
 
 

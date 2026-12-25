@@ -395,7 +395,7 @@ def _wait_ready(proc, log, probe_url, config, ready_timeout_s):
                     return
         except urllib.error.HTTPError as exc:
             exc.close()  # answering, not ready: keep polling until the deadline
-        except (urllib.error.URLError, OSError):  # noqa: DROP001 -- not listening yet: keep polling until the deadline
+        except OSError:  # noqa: DROP001 -- not listening yet: keep polling until the deadline
             pass
         time.sleep(min(config["probe_interval_s"], max(remaining, 0)))
 

@@ -22,11 +22,11 @@ pytestmark = pytest.mark.unit
 def test_external_output_preserved(escaped, monkeypatch):
     root, outside = escaped
     monkeypatch.chdir(root)
-    sentinel = outside / "INDEX.md"
+    witness = outside / "INDEX.md"
     before = b"external sentinel"
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     rc = job.main(["--root", str(root), "--out", "linked/INDEX.md"])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert rc == ExitCode.USAGE
 
 

@@ -209,10 +209,10 @@ def test_confined_path_refuses_escape(tmp_path, spelling):
     root.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"external sentinel\n")
+    witness = outside / "sentinel"
+    witness.write_bytes(b"external sentinel\n")
     (root / "link").symlink_to(outside, target_is_directory=True)
-    (root / "target").symlink_to(sentinel)
+    (root / "target").symlink_to(witness)
     (root / "loop").symlink_to("loop")
     paths = {
         "dotdot": "../outside/sentinel",
@@ -224,7 +224,7 @@ def test_confined_path_refuses_escape(tmp_path, spelling):
     }
     with pytest.raises(git_tree.PathEscape):
         git_tree.confined_path(str(root), paths[spelling])
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
 
 
 @pytest.mark.parametrize(
@@ -254,8 +254,8 @@ def test_confined_path_refuses_unreadable_parent(tmp_path, monkeypatch):
     root.mkdir()
     blocked = root / "blocked"
     blocked.mkdir()
-    sentinel = tmp_path / "sentinel"
-    sentinel.write_bytes(b"external sentinel\n")
+    witness = tmp_path / "sentinel"
+    witness.write_bytes(b"external sentinel\n")
     original = git_tree.os.lstat
 
     def unreadable(path):
@@ -266,7 +266,7 @@ def test_confined_path_refuses_unreadable_parent(tmp_path, monkeypatch):
     monkeypatch.setattr(git_tree.os, "lstat", unreadable)
     with pytest.raises(git_tree.PathEscape, match="unreadable parent"):
         git_tree.confined_path(str(root), "blocked/new")
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
 
 
 def test_confined_entry_keeps_the_leaf_lexical_and_resolves_its_parent(tmp_path):

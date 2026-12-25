@@ -24,6 +24,11 @@ from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
+# What resolving a link can raise.
+_UNRESOLVED = (OSError, RuntimeError)
+# What reading a document can raise.
+_UNREADABLE = (OSError, UnicodeError)
+
 
 def _findings(root: Path) -> list[str]:
     """Bindings for every governed path; no inventory is a failure."""
@@ -45,7 +50,7 @@ def _findings(root: Path) -> list[str]:
         display = config_loader.shown(path, bare=True)
         try:
             inside = full.resolve().is_relative_to(root.resolve())
-        except (OSError, RuntimeError):
+        except _UNRESOLVED:
             findings.append("%s:1: link that resolves to nothing; repair it" % display)
             continue
         if not inside:
@@ -55,7 +60,7 @@ def _findings(root: Path) -> list[str]:
             continue
         try:
             text = full.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
+        except _UNREADABLE:
             findings.append(
                 "%s:1: unreadable document; restore readable UTF-8" % display
             )

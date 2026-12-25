@@ -24,6 +24,11 @@ from document_kinds_data import DOCUMENT_KINDS  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
+# What resolving a link can raise.
+_UNRESOLVED = (OSError, RuntimeError)
+# What reading a document can raise.
+_UNREADABLE = (OSError, UnicodeError)
+
 
 def _groups(kind: str) -> list[tuple[str, ...]]:
     """The kind's headings in order; the names inside one group take any order."""
@@ -67,7 +72,7 @@ def _findings(root: Path) -> list[str]:
         display = config_loader.shown(path, bare=True)
         try:
             inside = full.resolve().is_relative_to(root.resolve())
-        except (OSError, RuntimeError):
+        except _UNRESOLVED:
             findings.append(
                 "%s:1: heading-contract — repair the link; it resolves to nothing"
                 % display
@@ -81,7 +86,7 @@ def _findings(root: Path) -> list[str]:
             continue
         try:
             text = full.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
+        except _UNREADABLE:
             findings.append("%s:1: heading-contract — restore readable UTF-8" % display)
             continue
         front, _ = corpus_level.split_frontmatter(text)

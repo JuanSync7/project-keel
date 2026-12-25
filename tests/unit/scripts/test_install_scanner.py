@@ -162,18 +162,18 @@ def test_install_escape(project, tmp_path, destination):
     outside = tmp_path / "outside"
     outside.mkdir()
     if destination == "name":
-        sentinel = outside / _CFG["rev"] / _NAME
-        sentinel.parent.mkdir()
+        witness = outside / _CFG["rev"] / _NAME
+        witness.parent.mkdir()
         project.tools.mkdir()
         (project.tools / _NAME).symlink_to(outside, target_is_directory=True)
     else:
-        sentinel = outside / "archive.tar.gz"
+        witness = outside / "archive.tar.gz"
         project.program().parent.mkdir(parents=True)
-        (project.program().parent / "scanner_testos.tar.gz").symlink_to(sentinel)
-    sentinel.write_bytes(b"external sentinel\n")
-    before = sentinel.read_bytes()
+        (project.program().parent / "scanner_testos.tar.gz").symlink_to(witness)
+    witness.write_bytes(b"external sentinel\n")
+    before = witness.read_bytes()
     result = project.run()
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert result == ExitCode.CONFIG
     assert not (project.root / _RECORD).exists()
 
@@ -184,12 +184,12 @@ def test_record_escape_no_git(project, tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(project.root.parent))
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "scanner.json"
-    sentinel.write_bytes(b"external sentinel\n")
+    witness = outside / "scanner.json"
+    witness.write_bytes(b"external sentinel\n")
     (project.root / "records").symlink_to(outside, target_is_directory=True)
     project.scanner(record_file="records/scanner.json")
     result = project.run()
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
     assert result == ExitCode.CONFIG
     assert not project.tools.exists()
 
@@ -576,8 +576,8 @@ def test_install_uses_resolved_destinations(project, monkeypatch):
     link.symlink_to(real, target_is_directory=True)
     outside = project.root.parent / "outside"
     (outside / _CFG["rev"]).mkdir(parents=True)
-    sentinel = outside / _CFG["rev"] / _NAME
-    sentinel.write_bytes(b"external sentinel")
+    witness = outside / _CFG["rev"] / _NAME
+    witness.write_bytes(b"external sentinel")
     original = install_scanner.git_tree.confined_path
 
     def checked(boundary, path):
@@ -589,7 +589,7 @@ def test_install_uses_resolved_destinations(project, monkeypatch):
 
     monkeypatch.setattr(install_scanner.git_tree, "confined_path", checked)
     assert project.run() == ExitCode.OK
-    assert sentinel.read_bytes() == b"external sentinel"
+    assert witness.read_bytes() == b"external sentinel"
     assert (real / _CFG["rev"] / _NAME).is_file()
 
 

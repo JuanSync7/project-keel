@@ -310,9 +310,9 @@ def test_scoped_path_rule_restores_on_failure(tmp_path):
 def test_path_loaded_rest_ignores_cached_bare_app(monkeypatch, cached):
     if not (_ROOT / "api/rest_fastapi/app.py").is_file():
         pytest.skip("REST not shipped")
-    sentinel = types.ModuleType("app")
+    witness = types.ModuleType("app")
     if cached:
-        monkeypatch.setitem(sys.modules, "app", sentinel)
+        monkeypatch.setitem(sys.modules, "app", witness)
     else:
         monkeypatch.delitem(sys.modules, "app", raising=False)
     rule = runpy.run_path(str(_ROOT / "scripts/import_paths.py"))
@@ -320,7 +320,7 @@ def test_path_loaded_rest_ignores_cached_bare_app(monkeypatch, cached):
         str(_ROOT / "api/rest_fastapi/app.py"), "_keel_order_test_app"
     )
     assert "/health" in module.app.openapi()["paths"]
-    assert sys.modules.get("app") is (sentinel if cached else None)
+    assert sys.modules.get("app") is (witness if cached else None)
 
 
 @pytest.mark.parametrize(

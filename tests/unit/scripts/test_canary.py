@@ -762,13 +762,13 @@ def test_external_output_preserved(root, tmp_path, entry):
     run.mkdir(parents=True)
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"sentinel")
+    witness = outside / "sentinel"
+    witness.write_bytes(b"sentinel")
     if entry == "run":
         run.rmdir()
         run.symlink_to(outside, target_is_directory=True)
     else:
-        target = outside if entry == "alpha-fresh" else sentinel
+        target = outside if entry == "alpha-fresh" else witness
         (run / entry).symlink_to(target, target_is_directory=entry == "alpha-fresh")
     caught = None
     code = None
@@ -776,7 +776,7 @@ def test_external_output_preserved(root, tmp_path, entry):
         code = canary.main(["--path", "fresh"], runner=_runner())
     except OSError as exc:
         caught = exc
-    assert sentinel.read_bytes() == b"sentinel"
+    assert witness.read_bytes() == b"sentinel"
     assert code == ExitCode.CONFIG, caught
     link = run / entry if entry != "run" else run
     assert link.is_symlink()
@@ -795,8 +795,8 @@ def test_cleanup_external_output_preserved(root, tmp_path, monkeypatch):
     _config(root)
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"sentinel")
+    witness = outside / "sentinel"
+    witness.write_bytes(b"sentinel")
     original = canary.snapshot_working_tree
 
     def snapshot(template, scratch, extra, **kwargs):
@@ -811,7 +811,7 @@ def test_cleanup_external_output_preserved(root, tmp_path, monkeypatch):
         code = canary.main(["--path", "fresh"], runner=_runner())
     except OSError as exc:
         caught = exc
-    assert sentinel.read_bytes() == b"sentinel"
+    assert witness.read_bytes() == b"sentinel"
     assert code == ExitCode.CONFIG, caught
 
 

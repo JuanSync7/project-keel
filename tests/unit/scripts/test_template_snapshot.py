@@ -266,16 +266,16 @@ def test_external_output_preserved(tmp_path, name):
     scratch.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "sentinel"
-    sentinel.write_bytes(b"sentinel")
-    target = outside if name == "tmp" else sentinel
+    witness = outside / "sentinel"
+    witness.write_bytes(b"sentinel")
+    target = outside if name == "tmp" else witness
     (scratch / name).symlink_to(target, target_is_directory=name == "tmp")
     caught = None
     try:
         ts.scratch_env(str(scratch), _DAY)
     except (ts.SnapshotError, OSError) as exc:
         caught = exc
-    assert sentinel.read_bytes() == b"sentinel"
+    assert witness.read_bytes() == b"sentinel"
     assert isinstance(caught, ts.SnapshotError)
     if name != "gitconfig":
         assert not (scratch / "gitconfig").exists()
@@ -288,8 +288,8 @@ def test_escape_aborts_run_before_any_write(template, tmp_path, monkeypatch):
     snap.mkdir()
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "kept.md"
-    sentinel.write_bytes(b"sentinel")
+    witness = outside / "kept.md"
+    witness.write_bytes(b"sentinel")
     (snap / "docs").symlink_to(outside, target_is_directory=True)
     earlier = snap / "a.txt"
     earlier.write_bytes(b"before")
@@ -304,7 +304,7 @@ def test_escape_aborts_run_before_any_write(template, tmp_path, monkeypatch):
         ts.snapshot_working_tree(str(template), str(scratch), {})
     except ts.SnapshotError as exc:
         caught = exc
-    assert sentinel.read_bytes() == b"sentinel"
+    assert witness.read_bytes() == b"sentinel"
     assert earlier.read_bytes() == b"before"
     assert caught is not None
 
@@ -465,8 +465,8 @@ def test_staged_directory_link_preserves_the_victim_in_a_real_snapshot(
     scratch.mkdir()
     victim = (tmp_path if outside_snapshot else scratch) / "victim"
     victim.mkdir()
-    sentinel = victim / "kept.md"
-    sentinel.write_bytes(b"victim\n")
+    witness = victim / "kept.md"
+    witness.write_bytes(b"victim\n")
     target = str(victim) if outside_snapshot else "../victim"
     if not outside_snapshot:
         source = tmp_path / "victim"
@@ -479,7 +479,7 @@ def test_staged_directory_link_preserves_the_victim_in_a_real_snapshot(
     snap, _ = ts.snapshot_working_tree(
         str(template), str(scratch), ts.scratch_env(str(scratch), _DAY)
     )
-    assert sentinel.read_bytes() == b"victim\n"
+    assert witness.read_bytes() == b"victim\n"
     assert (Path(snap) / "docs").is_symlink()
     assert os.readlink(Path(snap) / "docs") == target
     assert _git(template, "status", "--porcelain=v1", "-uall") == before

@@ -384,9 +384,9 @@ def test_external_output_preserved(tmp_path):
     root = _project(tmp_path)
     outside = tmp_path / "outside"
     outside.mkdir()
-    sentinel = outside / "baseline.json"
-    sentinel.write_text(rgb.render({"checks": _record(), "commit": "old"}))
-    before = sentinel.read_bytes()
+    witness = outside / "baseline.json"
+    witness.write_text(rgb.render({"checks": _record(), "commit": "old"}))
+    before = witness.read_bytes()
     (root / "linked").symlink_to(outside, target_is_directory=True)
     config = root / "config/project.json"
     doc = json.loads(config.read_text())
@@ -399,7 +399,7 @@ def test_external_output_preserved(tmp_path):
         return _runner(_record([_A]))(*args)
 
     code = _main(root, run)
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert code == ExitCode.CONFIG
     assert calls == []
 

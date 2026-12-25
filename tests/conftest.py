@@ -86,6 +86,9 @@ hermetic_git.drop_config_injection(os.environ, _ROOT)
 _ISOLATION = isolation_guard.load_policy(_ROOT)
 isolation_guard.install(_ISOLATION)
 
+# What ends the guarded phase and passes straight to pytest.
+_SESSION_STOPS = (KeyboardInterrupt, isolation_guard.IsolationError)
+
 
 @pytest.fixture(scope="session", autouse=True)
 def child_scratch():
@@ -195,7 +198,7 @@ def _judged(item, phase):
     )
     try:
         result = yield
-    except (KeyboardInterrupt, isolation_guard.IsolationError):
+    except _SESSION_STOPS:
         isolation_guard.end()
         raise
     except BaseException as exc:

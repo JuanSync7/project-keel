@@ -271,9 +271,9 @@ def test_manifest_escape(tmp_path, spelling):
     root = tmp_path / "project"
     _project(root)
     outside = tmp_path / "outside"
-    sentinel = outside / "astro/public/api/overview.json"
-    sentinel.parent.mkdir(parents=True)
-    sentinel.write_bytes(b"external sentinel\n")
+    witness = outside / "astro/public/api/overview.json"
+    witness.parent.mkdir(parents=True)
+    witness.write_bytes(b"external sentinel\n")
     frontend = "../outside"
     if spelling == "parent-link":
         (root / "frontend").symlink_to(outside, target_is_directory=True)
@@ -287,13 +287,13 @@ def test_manifest_escape(tmp_path, spelling):
             if spelling == "leaf-link"
             else api.parent / "llms-full.txt"
         )
-        leaf.symlink_to(sentinel)
+        leaf.symlink_to(witness)
     config = root / "config/project.json"
     config.write_text(
         json.dumps({"layers": {"frontend": {"root": frontend, "stack": "astro"}}})
     )
     result = export.main(["--root", str(root)])
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
     assert result == ExitCode.CONFIG
     assert not (root / "frontend/astro/public/llms.txt").exists()
 
@@ -309,24 +309,24 @@ def test_explicit_out_outside_root_is_unchanged(tmp_path):
 def test_relative_out_escape(tmp_path):
     root = tmp_path / "project"
     _project(root)
-    sentinel = tmp_path / "outside/api/overview.json"
-    sentinel.parent.mkdir(parents=True)
-    sentinel.write_bytes(b"external sentinel\n")
+    witness = tmp_path / "outside/api/overview.json"
+    witness.parent.mkdir(parents=True)
+    witness.write_bytes(b"external sentinel\n")
     result = export.main(["--root", str(root), "--out-dir", "../outside"])
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
     assert result == ExitCode.USAGE
 
 
 def test_relative_root_and_out_escape(tmp_path, monkeypatch):
     root = tmp_path / "project"
     _project(root)
-    sentinel = tmp_path / "outside/api/overview.json"
-    sentinel.parent.mkdir(parents=True)
-    sentinel.write_bytes(b"external sentinel\n")
-    (root / "site").symlink_to(sentinel.parents[1], target_is_directory=True)
+    witness = tmp_path / "outside/api/overview.json"
+    witness.parent.mkdir(parents=True)
+    witness.write_bytes(b"external sentinel\n")
+    (root / "site").symlink_to(witness.parents[1], target_is_directory=True)
     monkeypatch.chdir(tmp_path)
     result = export.main(["--root", "project", "--out-dir", "site"])
-    assert sentinel.read_bytes() == b"external sentinel\n"
+    assert witness.read_bytes() == b"external sentinel\n"
     assert result == ExitCode.USAGE
 
 
@@ -350,8 +350,8 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
     outside.mkdir()
     link = out / "api"
     link.symlink_to(real, target_is_directory=True)
-    sentinel = outside / "overview.json"
-    sentinel.write_bytes(b"external sentinel")
+    witness = outside / "overview.json"
+    witness.write_bytes(b"external sentinel")
     original = export.confined_entry
 
     def checked(boundary, path, **kwargs):
@@ -363,7 +363,7 @@ def test_export_uses_resolved_destinations(tmp_path, monkeypatch):
 
     monkeypatch.setattr(export, "confined_entry", checked)
     assert export.main(["--root", str(tmp_path), "--out-dir", str(out)]) == ExitCode.OK
-    assert sentinel.read_bytes() == b"external sentinel"
+    assert witness.read_bytes() == b"external sentinel"
     assert (real / "overview.json").is_file()
 
 

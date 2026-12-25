@@ -328,17 +328,17 @@ def test_needs_settling_only_for_an_introduced_and_absent_root(tmp_path):
 def test_external_output_preserved(escaped, monkeypatch):
     root, outside = escaped
     (root / "config").symlink_to(outside, target_is_directory=True)
-    sentinel = outside / "project.json"
+    witness = outside / "project.json"
     before = json.dumps(
         {
             "layers": {"app": {"path": "src/app"}},
             "make_targets": {"empty_test_selections": {}, "effect_proof_skip": {}},
         }
     ).encode()
-    sentinel.write_bytes(before)
+    witness.write_bytes(before)
     monkeypatch.setattr(dna, "head_manifest", lambda root: {})
     rc = dna.main(["--root", str(root)])
-    assert sentinel.read_bytes() == before
+    assert witness.read_bytes() == before
     assert rc == ExitCode.USAGE
 
 

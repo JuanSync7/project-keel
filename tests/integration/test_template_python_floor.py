@@ -1,18 +1,32 @@
 """
 title: Template Python release floor
-summary: Backend ranges and toolchain releases respect the template's Python floor, including exclusions and broad ranges.
+summary: Backend ranges and toolchain releases respect the template's Python floor, including exclusions and broad ranges. At a 3.14 floor, generated ruff pins py313 for scripts/ alone and the shipped Python stays format clean.
 """
 
+import json
+import shutil
+import subprocess
+import sys
 from itertools import product
 from pathlib import Path
 
+import optional_import
 import pytest
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
 import optional_deps
 
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+
 _ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_ROOT / "scripts"))
+
+from child_env import build_child_env  # noqa: E402
+
 _TEMPLATE_ONLY = not (_ROOT / "copier.yml").is_file()
 pytestmark = [
     pytest.mark.integration,
@@ -116,6 +130,123 @@ def test_backend_question_requires_a_possible_release_at_or_above_the_floor(
     assert (verdict == "") == accepted, (floor, verdict)
     if not accepted:
         assert "3.10" in verdict
+
+
+def _rendered_pyproject(floor):
+    """The text a generated project's pyproject.toml gets for *floor*."""
+    sandbox = optional_deps.importorskip("jinja2.sandbox", extra="template")
+    return (
+        sandbox.SandboxedEnvironment(keep_trailing_newline=True)
+        .from_string((_ROOT / "pyproject.toml.jinja").read_text(encoding="utf-8"))
+        .render(
+            backend_python=floor,
+            project_slug="demo",
+            project_title="Demo",
+            transports=[],
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "floor",
+    [
+        ">=3.10",
+        ">=3",
+        "<3.14",
+        ">=3.13",
+        ">3.13.5",
+        ">=3.10,<4",
+        "!=3.13.*,>=3.10",
+        ">=3.14",
+        ">= 3.14",
+        ">3.14,<4",
+        "~=3.14",
+        "==3.14.*",
+        "==3.14.1",
+        ">=3.10,>=3.15",
+        ">=3.14,>=3.10",
+        ">=4",
+        "==4.*",
+        "<=3.20,!=3.14",
+    ],
+)
+def test_generated_ruff_caps_only_the_scripts_folder(floor, tmp_path):
+    """ruff takes its target from requires-python, and its py314 style drops the
+    parentheses of `except (A, B):`, which scripts/ keeps for older floors. A
+    floor of 3.14 or higher therefore pins py313 for that folder alone; the
+    project's own target stays the one ruff reads from the floor."""
+    ruff = tomllib.loads(_rendered_pyproject(floor))["tool"]["ruff"]
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nrequires-python = %s\n" % json.dumps(floor), encoding="utf-8"
+    )
+    lowest = optional_import.required_min(str(tmp_path))
+    capped = lowest is not None and lowest >= (3, 14)
+    assert "target-version" not in ruff
+    assert ruff.get("per-file-target-version") == (
+        {"scripts/**": "py313"} if capped else None
+    )
+
+
+def _shipped_python_files():
+    """The tracked Python files copier.yml does not leave out of every project."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    pathspec = optional_deps.importorskip("pathspec", extra="template")
+    questions = yaml.safe_load((_ROOT / "copier.yml").read_text(encoding="utf-8"))
+    # pathspec 1.0 renamed the dialect and deprecates the older name.
+    dialect = (
+        "gitignore"
+        if int(pathspec.__version__.split(".")[0]) >= 1
+        else ("gitwildmatch")
+    )
+    always = pathspec.PathSpec.from_lines(
+        dialect, [line for line in questions["_exclude"] if "{%" not in line]
+    )
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", "*.py"],
+        cwd=str(_ROOT),
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout.split("\0")
+    return [name for name in listed if name and not always.match_file(name)]
+
+
+@pytest.mark.parametrize("floor", [">=3.14", ">=3.15"])
+def test_shipped_python_passes_ruff_at_a_new_floor(tmp_path, floor):
+    """A generated project with a 3.14 or 3.15 floor passes its lint and format
+    checks: each shipped file is formatted the same under the floor's target, or
+    sits under the per-file py313 target. The project's own files outside
+    scripts/ keep the 3.14 syntax."""
+    shipped = _shipped_python_files()
+    assert "scripts/check_structure.py" in shipped
+    assert "tests/conftest.py" in shipped
+    for name in shipped:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(_ROOT / name), str(tmp_path / name))
+    (tmp_path / "pyproject.toml").write_text(
+        _rendered_pyproject(floor), encoding="utf-8"
+    )
+    # A t-string is a syntax error below py314.
+    (tmp_path / "src" / "own_module.py").write_text(
+        'NAME = "demo"\nGREETING = t"{NAME}"\n', encoding="utf-8"
+    )
+    # The lint reports syntax the target lacks; the format check does not.
+    for command in (["format", "--check", "."], ["check", "."]):
+        result = subprocess.run(
+            [sys.executable, "-m", "ruff", *command, "--no-cache"],
+            cwd=str(tmp_path),
+            env=build_child_env(),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        if command[0] == "format":
+            # A run that skips a file passes too, so the count is part of it.
+            judged = "%d files already formatted" % (len(shipped) + 1)
+            assert judged in result.stdout, result.stdout
 
 
 def test_template_floor_regressions_are_excluded_from_generated_projects():
