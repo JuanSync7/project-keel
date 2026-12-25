@@ -2,7 +2,11 @@
 title: Child process deadlines — the configured timeout, and a pipe read held to one
 kind: tests
 layer: n/a
-summary: read_child reads bytes directly from an untouched child pipe until a newline or EOF, with a monotonic deadline covering the whole read. Silence and a partial line time out even while the child or an inheriting descendant keeps the pipe open. child_timeout is the seconds config/project.json `tests.child_timeout_seconds` lets a child this suite starts run. It writes nothing.
+summary: Reads a child process's output with a time limit, so a test cannot hang on a child that stays silent or prints half a line. The limit is config/project.json `tests.child_timeout_seconds`.
+
+The limit covers the whole read. It holds even when a descendant of the child keeps the
+pipe open. The pipe must not have been read before, because the bytes are taken from it
+directly.
 """
 
 import os

@@ -1,6 +1,10 @@
 """
 title: Exit line — a child's stderr split at the last line that says how it ended
-summary: read(stderr) splits what a process wrote into the text before its last line and that line's parts, `<prog>: exit <code> <NAME>: <meaning>` as scripts/exit_codes.py and scripts/exit_codes.sh print it, and fails when the last line is anything else, when NAME is not the code's own in ExitCode, or when the meaning is blank. A test that compares a child's stderr compares `before` or `meaning` with what it expects, so no comparison has to allow for a line it did not name. The shape is written here a second time on purpose: a helper that printed another one would fail. tests/unit/test_exit_line.py holds each refusal.
+summary: Splits a child process's error output into its message and the last line that says how it ended, `<prog>: exit <code> <NAME>: <meaning>`. A test uses it to compare a message without allowing for that line, and fails when the line is wrong.
+
+The shape is written here a second time on purpose: if scripts/exit_codes.py or
+exit_codes.sh printed another one, this would fail. tests/unit/test_exit_line.py holds
+each refusal.
 """
 
 import collections

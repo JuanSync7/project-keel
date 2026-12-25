@@ -2,7 +2,11 @@
 title: Unit — the check_structure state guard puts back what run_checks rebinds
 kind: tests
 layer: n/a
-summary: tests/gate_state.py. `rebound_names` reads ROOT, the config memo and the reported sets from scripts/check_structure.py's run_checks, and refuses a module with no run_checks, one whose source cannot be read, or one that declares no global; a run_checks over a temporary tree followed by `restore` leaves ROOT, the config memo and the profile registry reader as they were, and an in-place append to a saved list is undone.
+summary: Tests the helper that puts scripts/check_structure.py back as it was after a test ran it on another folder, so one test cannot affect the next.
+
+The names to restore are read from `run_checks` itself. A module without it, one whose
+source cannot be read, or one that declares no global is refused. An in-place change to
+a saved list is undone too.
 """
 
 import importlib.util
