@@ -739,7 +739,8 @@ def _is_origin(value: str) -> bool:
         return False
     return (
         value == value.lower()
-        and value.isascii()
+        # str.isascii is 3.7+, and a commit hook runs this file under 3.6.
+        and all(ord(char) < 128 for char in value)
         and not value.endswith(":")
         and parts.port != _ORIGIN_SCHEMES[parts.scheme]
     )

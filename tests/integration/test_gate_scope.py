@@ -45,6 +45,14 @@ PRECOMMIT_PYTHON_FLOOR = (3, 6)
 
 # PEP 585 generics: illegal in an EVALUATED annotation below 3.9.
 _PEP585_BUILTINS = frozenset(["list", "dict", "tuple", "set", "frozenset", "type"])
+# Methods an old str, bytes or date lacks, by the release that added each. They
+# parse anywhere and fail only when the line runs.
+_NEWER_METHODS = {
+    "isascii": "3.7+",
+    "fromisoformat": "3.7+",
+    "removeprefix": "3.9+",
+    "removesuffix": "3.9+",
+}
 
 
 def _make_n(target, *overrides):
@@ -812,7 +820,7 @@ def test_a_commit_says_what_its_hooks_do_not_check():
 def _too_new_syntax(path: Path) -> list[str]:
     """Constructs in `path` that a `python3` at PRECOMMIT_PYTHON_FLOOR cannot run.
 
-    Note `ast.parse(..., feature_version=(3, 6))` accepts BOTH hazards below, so it
+    Note `ast.parse(..., feature_version=(3, 6))` accepts every hazard below, so it
     is a false green; these are explicit walks. Annotations are checked because
     forbidding `from __future__ import annotations` means every annotation is
     EVALUATED at def time — deleting the future import alone leaves
@@ -832,6 +840,11 @@ def _too_new_syntax(path: Path) -> list[str]:
             )
         if isinstance(node, ast.NamedExpr):
             bad.append("%s:%d: walrus operator (3.8+)" % (path.name, node.lineno))
+        if isinstance(node, ast.Attribute) and node.attr in _NEWER_METHODS:
+            bad.append(
+                "%s:%d: method .%s (%s)"
+                % (path.name, node.lineno, node.attr, _NEWER_METHODS[node.attr])
+            )
 
     annotations = []
     for node in ast.walk(tree):
