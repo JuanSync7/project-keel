@@ -141,7 +141,7 @@ that parses stdout read what they read before. A wrapped tool's status is named
 its own `EXIT` trap starts the action with the line; the gate fails any other
 `EXIT` trap in the main shell:
 
-```sh
+```text
 trap 'exit_line "$?"; rm -f "$tmp"' EXIT
 ```
 
