@@ -162,7 +162,102 @@ def test_acronyms_still_match_verbatim(tmp_path):
     assert _ids(tmp_path, corpus, "AXI") == ["bus"]
 
 
+# ---- a module's docstring body ----------------------------------------------
+
+
+def test_a_word_only_in_the_body_finds_the_module_and_the_body_is_not_returned(
+    tmp_path,
+):
+    long = dict(_node("mod", summary="Short.", excerpt="Short."), body="x zebra")
+    (hit,) = qc.query(
+        _on_disk(tmp_path, {"nodes": [long]}),
+        "zebra",
+        served=_SERVED,
+        root=str(tmp_path),
+    )
+    assert hit["node_id"] == "mod" and "body" not in hit
+
+
+def test_a_corpus_built_before_the_body_field_is_searched_by_its_excerpt(tmp_path):
+    corpus = {"nodes": [_node("old", summary="Short.", excerpt="the zebra")]}
+    assert _ids(tmp_path, corpus, "zebra") == ["old"]
+
+
+def test_words_that_only_ask_do_not_rank_a_node(tmp_path):
+    prose = _node("prose", summary="What it is, how it does this and where to.")
+    corpus = {"nodes": [prose, _node("zebra", summary="The zebra.")]}
+    assert _ids(tmp_path, corpus, "where is the zebra and how does it do") == ["zebra"]
+    # A question of nothing else still asks for something.
+    assert _ids(tmp_path, corpus, "how does it") == ["prose"]
+
+
+def test_of_two_equal_scores_the_shorter_description_goes_first(tmp_path):
+    corpus = {
+        "nodes": [
+            _node("a-long", summary="The zebra, a horse, and many other animals."),
+            _node("b-short", summary="The zebra."),
+        ]
+    }
+    assert _ids(tmp_path, corpus, "zebra") == ["b-short", "a-long"]
+
+
+def test_a_test_ranks_below_what_it_tests_unless_tests_are_asked_for():
+    code = dict(_node("code", summary="Feeds the zebra."), path="src/zebra.py")
+    test = dict(_node("test", summary="Test: zebra feeds."), path="tests/test_z.py")
+    nodes = {"code": code, "test": test}
+    assert [n["node_id"] for n in qc.rank(nodes, "zebra feeds")] == ["code", "test"]
+    asked = qc.rank(nodes, "tests of the zebra")
+    assert [n["node_id"] for n in asked] == ["test", "code"]
+
+
 # ---- visibility: a node outside corpus.served_visibilities is absent ---------
+
+
+@pytest.mark.parametrize("how", ["built-hidden", *reclassify.HOWS])
+def test_a_hidden_docstring_body_neither_appears_nor_moves_a_served_hit(
+    tmp_path, monkeypatch, capsys, how
+):
+    """Through the real build and the CLI: a module whose level is hidden when
+    the corpus is built, or whose file is hidden afterwards, matches the
+    question best by its body, and the answer is the one given without it."""
+    sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+    import build_corpus as bc
+
+    def module(name, level, body):
+        path = tmp_path / "src" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            '"""\ntitle: %s\nsummary: A module.\nvisibility: %s\n\n%s\n"""\n'
+            % (name, level, body),
+            encoding="utf-8",
+        )
+        return path
+
+    def answer():
+        assert qc.main(["zebra quagga okapi", "--root", str(tmp_path)]) == 0
+        return capsys.readouterr().out
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text("{}", encoding="utf-8")
+    module("one.py", "public", "The zebra and the quagga.")
+    module("two.py", "public", "The zebra.")
+    path = _corpus_file(tmp_path)
+    path.write_text(json.dumps(bc.build_corpus(str(tmp_path))), encoding="utf-8")
+    without = answer()
+    assert [n["path"] for n in json.loads(without)] == ["src/one.py", "src/two.py"]
+
+    level = "confidential" if how == "built-hidden" else "public"
+    hush = module(
+        "hush/plan.py", level, "The zebra, the quagga and the okapi. HUSHWORD."
+    )
+    corpus = bc.build_corpus(str(tmp_path))
+    # The corpus holds the hidden body, so the reader is what keeps it back.
+    assert "HUSHWORD" in json.dumps(corpus)
+    path.write_text(json.dumps(corpus), encoding="utf-8")
+    if how != "built-hidden":
+        assert "src/hush/plan.py" in answer()
+        reclassify.reclassify(hush, how)
+    assert answer() == without
 
 
 def _hidden_corpus():
