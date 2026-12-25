@@ -151,7 +151,9 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
   launches of one key at once keep the later one's entry, with no lock. The
   decision line and the record show the command's arguments: a value that an
   option, an assignment, a header or a URL's user part names as a secret reads
-  `<hidden>`, so commands that differ only there share one record. A secret
+  `<hidden>`, so commands that differ only there share one record; a number of
+  at most five digits after an option such as `--key` or `--max-tokens` is
+  kept. A secret
   given as a bare word or to a one-letter option (`-p VALUE`, `-pVALUE`) cannot
   be recognised, so pass it in a file. A
   farm job's seconds include its time in the queue. With the `slurm` adapter,

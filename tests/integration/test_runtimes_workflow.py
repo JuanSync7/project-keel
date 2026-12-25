@@ -5,7 +5,6 @@ layer: n/a
 summary: .github/workflows/runtimes.yml runs on every push and pull request with ci.yml's read-only token and concurrency group, declares the langgraph surface required so a missing engine fails instead of skipping, and runs tests/unit/runtimes on the oldest release pyproject.toml's `langgraph` extra allows and again after an upgrade to the newest; every test path it names exists, every test module that guards an import of langgraph is one it runs, and none guards it with a bare pytest.importorskip, which would skip there. The base pipeline (config/project.json `ci_pipeline.steps`) never installs LangGraph.
 """
 
-import re
 import sys
 from pathlib import Path
 
@@ -51,10 +50,15 @@ def test_the_job_has_the_base_workflows_token_and_cancels_its_own_stale_runs():
 
 def test_the_suite_runs_on_the_floor_of_the_extra_and_then_on_the_newest():
     project = (_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    floor = re.search(
-        r'^langgraph = \["langgraph>=([0-9.]+)"\]$', project, re.MULTILINE
+    before, after = 'langgraph = ["langgraph>=', '"]'
+    floors = [
+        line[len(before) : -len(after)]
+        for line in project.splitlines()
+        if line.startswith(before) and line.endswith(after)
+    ]
+    assert len(floors) == 1 and floors[0].replace(".", "").isdigit(), (
+        "pyproject.toml's langgraph extra is no longer one `>=` floor"
     )
-    assert floor, "pyproject.toml's langgraph extra is no longer one `>=` floor"
     kept = [
         run
         for run in _runs()
@@ -62,7 +66,7 @@ def test_the_suite_runs_on_the_floor_of_the_extra_and_then_on_the_newest():
     ]
     oldest, first, newest, second = kept
     assert optional_deps.SURFACES["langgraph"].split()[-1] in oldest
-    assert '"langgraph==%s"' % floor.group(1) in oldest
+    assert '"langgraph==%s"' % floors[0] in oldest
     assert "pip install --upgrade langgraph " in newest
     assert "pytest" in first and first == second
 
