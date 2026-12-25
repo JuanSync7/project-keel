@@ -855,6 +855,27 @@ def test_complete_finish_reasons_are_accepted(monkeypatch, reason):
     assert backend.run("q") == "done"
 
 
+@pytest.mark.parametrize("cap", [10**15, sys.maxsize])
+def test_a_large_reply_cap_reads_a_reply_that_names_no_length(monkeypatch, cap):
+    """The cap bounds what is held; it is not a buffer to allocate first."""
+    import http.client
+    import io
+
+    from models import openai_compatible as mod
+
+    # Longer than one read, so the pieces are joined.
+    reply = b'{"text": "' + b"x" * 200_000 + b'"}'
+
+    class Socket:
+        def makefile(self, mode):
+            return io.BufferedReader(io.BytesIO(b"HTTP/1.1 200 OK\r\n\r\n" + reply))
+
+    response = http.client.HTTPResponse(Socket())
+    response.begin()
+    monkeypatch.setattr(mod, "_urlopen", lambda *args: response)
+    assert mod._post_json(_URL, {}, {}, 1.0, cap) == {"text": "x" * 200_000}
+
+
 def test_short_http_body_is_refused_even_when_received_json_is_complete(monkeypatch):
     import http.client
     import io

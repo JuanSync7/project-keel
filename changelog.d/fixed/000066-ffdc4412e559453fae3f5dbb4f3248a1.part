@@ -1,0 +1,4 @@
+- **A large `models.max_reply_bytes` no longer fails the read.** The
+  `openai-compatible` adapter asked for the whole cap in one read, so a server
+  that sent no length ended the call in a `MemoryError`; it now reads in pieces
+  of 64 KiB. A cap past `sys.maxsize` is refused when the config is read.

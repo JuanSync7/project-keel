@@ -2021,7 +2021,10 @@ KEYS = tuple(
                 8388608,
                 "the bytes one model reply may hold, an HTTP body or a model "
                 "child's output stream, before the adapter refuses it unread",
-                accepts=(_at_least_one, "a value >= 1"),
+                accepts=(
+                    _one_to_most_bytes,
+                    "a value >= 1 and <= %s" % _MOST_BYTES_TEXT,
+                ),
             ),
             _row(
                 ("models", "options"),
