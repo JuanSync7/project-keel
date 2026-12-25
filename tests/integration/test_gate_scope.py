@@ -2630,24 +2630,67 @@ def test_this_checkouts_enabled_transports_make_their_surfaces_required(
 # pre-commit is held the same way: it builds the secret scanner, so the release
 # it resolves decides which build the history scan runs.
 _GATE_TOOLS = ("ruff", "mypy", "pre-commit")
-_DEV_EXTRA = re.compile(r"^dev\s*=\s*\[(?P<items>[^\]]*)\]", re.MULTILINE)
-_EXACT_PIN = re.compile(r'"(?P<name>[A-Za-z0-9_.-]+)==(?P<version>[0-9][^"]*)"')
-# Bounded and non-greedy: `rev:` is the FIRST one after the repo line, but comment
-# lines may sit between them, so this cannot demand the very next line.
-_PRECOMMIT_RUFF = re.compile(
-    r"ruff-pre-commit[\s\S]{0,400}?\n\s*rev:\s*v?(?P<rev>[0-9][^\s]*)"
-)
 
 
 def _dev_pins():
     """{name: version} for every EXACTLY pinned entry of the `dev` extra."""
-    text = (_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    m = _DEV_EXTRA.search(text)
-    assert m, "pyproject.toml has no `dev = [...]` extra — re-derive this check"
-    return {
-        p.group("name"): p.group("version")
-        for p in _EXACT_PIN.finditer(m.group("items"))
-    }
+    extras = check_venv.read_project(str(_ROOT))["optional-dependencies"]
+    assert "dev" in extras, "pyproject.toml has no `dev` extra — re-derive this check"
+    pins = {}
+    for text in extras["dev"]:
+        requirement = Requirement(text)
+        specifiers = list(requirement.specifier)
+        if (
+            requirement.marker is None  # a marker can leave the tool unpinned
+            and len(specifiers) == 1
+            and specifiers[0].operator == "=="
+            and not specifiers[0].version.endswith("*")
+        ):
+            pins[requirement.name] = specifiers[0].version
+    return pins
+
+
+def _ruff_hook_revs():
+    """The `rev`, without its `v`, of each pre-commit repository that is ruff's."""
+    import yaml  # pre-commit, in the `dev` extra, brings it: absent fails, not skips
+
+    text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    return [
+        str(repo.get("rev", "")).removeprefix("v")
+        for repo in yaml.safe_load(text)["repos"]
+        if repo["repo"].rstrip("/").removesuffix(".git").endswith("/ruff-pre-commit")
+    ]
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        '# "mypy==2.1.0",\n"mypy>=1",',
+        '"mypy>=1",  # was "mypy==2.1.0"',
+        '"mypy==2.*",',
+        '"mypy==2.1.0,<3",',
+        '"mypy==2.1.0; python_version < \'3\'", "mypy>=1",',
+    ],
+    ids=["commented line", "trailing comment", "wildcard", "range", "marker"],
+)
+def test_a_pin_is_read_only_from_a_requirement(tmp_path, monkeypatch, items):
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "x"\n[project.optional-dependencies]\ndev = [\n'
+        '"ruff==1.0",\n%s\n]\n' % items
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert _dev_pins() == {"ruff": "1.0"}
+
+
+@pytest.mark.parametrize("ending", ["", "/", ".git", ".git/"])
+def test_the_hook_rev_is_read_from_the_ruff_repository(tmp_path, monkeypatch, ending):
+    (tmp_path / ".pre-commit-config.yaml").write_text(
+        "repos:\n# ruff-pre-commit\n- repo: https://example.invalid/other\n"
+        "  rev: v9\n- repo: https://example.invalid/ruff-pre-commit%s\n  rev: v1.0\n"
+        % ending
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert _ruff_hook_revs() == ["1.0"]
 
 
 def test_the_tools_that_decide_the_gate_are_pinned_exactly():
@@ -2670,12 +2713,11 @@ def test_pre_commit_runs_the_same_ruff_as_the_gate():
     reporting the other's output as a defect."""
     pins = _dev_pins()
     assert "ruff" in pins, "pin ruff in the `dev` extra first"
-    text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
-    m = _PRECOMMIT_RUFF.search(text)
-    assert m, ".pre-commit-config.yaml no longer pins ruff-pre-commit by rev"
-    assert m.group("rev") == pins["ruff"], (
+    revs = _ruff_hook_revs()
+    assert revs, ".pre-commit-config.yaml no longer pins ruff-pre-commit by rev"
+    assert revs == [pins["ruff"]], (
         "pre-commit runs ruff %s while the gate runs %s — the same file can be "
-        "clean for one and dirty for the other" % (m.group("rev"), pins["ruff"])
+        "clean for one and dirty for the other" % (revs, pins["ruff"])
     )
 
 
