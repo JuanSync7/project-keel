@@ -111,6 +111,96 @@ def test_ordinary_assembly_is_a_fixed_point(tmp_path):
     assert af.main([*args, "--check"]) == ExitCode.OK
 
 
+@pytest.mark.parametrize("check", [False, True])
+@pytest.mark.parametrize("changelog_enabled", [False, True])
+@pytest.mark.parametrize(
+    "protected",
+    ["docs/internals/CHANGELOG.md", "config/project.json", "config/practices.json"],
+)
+@pytest.mark.parametrize("alias", ["plain", "dot", "parent", "link", "linked_input"])
+def test_protected_outputs_are_refused_explicitly_before_any_write(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    protected: str,
+    alias: str,
+    *,
+    check: bool,
+    changelog_enabled: bool,
+) -> None:
+    output = {
+        "plain": protected,
+        "dot": "./" + protected,
+        "parent": "docs/../" + protected,
+        "link": "docs/reference/alias.md",
+        "linked_input": protected,
+    }[alias]
+    _project(tmp_path, output)
+    manifest_path = tmp_path / "config/project.json"
+    manifest = json.loads(manifest_path.read_text())
+    if changelog_enabled:
+        manifest["changelog_fragments"] = {
+            "folder": "changelog.d",
+            "categories": ["fixed"],
+            "unsectioned": "general",
+        }
+        for name in ("general", "fixed"):
+            (tmp_path / "changelog.d" / name).mkdir(parents=True)
+    manifest_path.write_text(json.dumps(manifest))
+    (tmp_path / "config/practices.json").write_text("{}\n")
+    (tmp_path / "docs/internals").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "docs/internals/CHANGELOG.md").write_text(
+        "---\nupdated: 2020-01-01\n---\n# Changelog\n\n"
+        "## [Unreleased]\n\n## [1.0.0] — 2020-01-01\n\n- Released.\n"
+    )
+    target = tmp_path / protected
+    if alias == "link":
+        (tmp_path / output).symlink_to(target)
+    elif alias == "linked_input":
+        backing = tmp_path / "docs/reference/backing.md"
+        target.rename(backing)
+        target.symlink_to(backing)
+    before = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+
+    args = ["--root", str(tmp_path), *(["--check"] if check else [])]
+    assert af.main(args) == ExitCode.USAGE
+    error = capsys.readouterr().err
+    assert "protected file" in error
+    assert protected in error
+    assert {
+        path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()
+    } == before
+
+
+def test_a_link_loop_at_an_unused_changelog_does_not_stop_assembly(tmp_path, capsys):
+    _project(tmp_path, "docs/reference/example.md")
+    (tmp_path / "docs/internals").mkdir(parents=True)
+    (tmp_path / "docs/internals/CHANGELOG.md").symlink_to("CHANGELOG.md")
+    assert af.main(["--root", str(tmp_path)]) == ExitCode.OK, capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "protected", ["docs/internals/CHANGELOG.md", "config/practices.json"]
+)
+def test_absent_protected_output_is_not_created(tmp_path, capsys, protected):
+    _project(tmp_path, protected)
+    assert af.main(["--root", str(tmp_path)]) == ExitCode.USAGE
+    error = capsys.readouterr().err
+    assert "protected file" in error
+    assert protected in error
+    assert not (tmp_path / protected).exists()
+
+
+def test_the_changelog_protected_is_the_configured_one(tmp_path, capsys):
+    _project(tmp_path, "docs/history.md")
+    manifest_path = tmp_path / "config/project.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["changelog"] = {"path": "docs/history.md"}
+    manifest_path.write_text(json.dumps(manifest))
+    assert af.main(["--root", str(tmp_path)]) == ExitCode.USAGE
+    assert "protected file docs/history.md" in capsys.readouterr().err
+    assert not (tmp_path / "docs/history.md").exists()
+
+
 @pytest.mark.parametrize("count", [10, 40])
 def test_overlap_validation_resolves_paths_linearly(tmp_path, monkeypatch, count):
     folder = _project(tmp_path, "docs/reference/example.md")
@@ -213,7 +303,8 @@ def test_a_set_that_also_writes_the_changelog_is_refused(tmp_path, capsys, linke
     # The second run is the one that used to drop the released section.
     for _ in range(2):
         assert af.main(["--root", str(tmp_path)]) == ExitCode.USAGE
-        assert "duplicate output" in capsys.readouterr().err
+        error = capsys.readouterr().err
+        assert "protected file docs/internals/CHANGELOG.md" in error
         assert changelog.read_bytes() == before
 
 
