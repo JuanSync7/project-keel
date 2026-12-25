@@ -1163,6 +1163,7 @@ def _statement_commands(
                     prefix=entry.prefix + child.prefix,
                     redirected=entry.redirected or child.redirected,
                     wrapped=entry.wrapped or child.wrapped,
+                    compound=entry.compound or child.compound,
                     before=entry.before + child.before,
                     after=child.after + entry.after,
                     substituted=entry.substituted or child.substituted,
@@ -1178,6 +1179,7 @@ def _statement_commands(
                 prefix=entry.prefix + child.prefix,
                 redirected=entry.redirected or child.redirected,
                 wrapped=entry.wrapped or child.wrapped,
+                compound=entry.compound or child.compound,
             )
         producer = entry
         break

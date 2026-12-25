@@ -1337,3 +1337,20 @@ def test_a_non_ascii_interpreter_path_in_an_assignment_is_accepted(
 def test_a_make_call_behind_a_wrapper_keeps_the_wrappers_context(command: str) -> None:
     with pytest.raises(AssertionError, match="Unjudged make wrapper"):
         judge.make_hop(command)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "sh -c '__keel_make__ test' || true",
+        "false && sh -c '__keel_make__ test'",
+        "sh -c 'sh -c \"__keel_make__ test\"' || true",
+    ],
+)
+def test_a_make_call_in_a_shell_string_keeps_the_outer_list(command: str) -> None:
+    with pytest.raises(AssertionError, match="Unjudged make wrapper"):
+        judge.make_hop(command)
+
+
+def test_a_lone_make_call_in_a_shell_string_is_followed() -> None:
+    assert judge.make_hop("sh -c '__keel_make__ test'") == (["test"], [])
