@@ -779,14 +779,6 @@ _INVENTORY = {
         "not-source",
         "checks pytest's configured testpaths and norecursedirs against its import-name uniqueness rule; follows directory links with an ancestor real-path loop guard, because leaving out a collected test could hide a collision",
     ),
-    "scripts/playbook_copies.py": (
-        (
-            ("_unrecorded", "current.iterdir()"),
-            ("_walk_copies", "copies_path.iterdir()"),
-        ),
-        "not-source",
-        "_walk_copies lists the one named copies directory and, below it, each recorded copy, and checks every entry against the lock, so a stray is a fault and is never left out",
-    ),
     "scripts/resource_limits.py": (
         (
             ("pipe_holders", "os.listdir('/proc')"),
@@ -1225,16 +1217,6 @@ _INVENTORY = {
         ),
         "not-source",
         "snapshots a temporary directory",
-    ),
-    "tests/integration/test_playbook_copies_rung.py": (
-        (("_snapshot", "root.rglob('*')"),),
-        "not-source",
-        "snapshots a temporary tree",
-    ),
-    "tests/integration/test_playbook_lock_gate.py": (
-        (("_snapshot", "os.walk(str(root))"),),
-        "not-source",
-        "snapshots a temporary tree",
     ),
     "tests/integration/test_preflight.py": (
         (

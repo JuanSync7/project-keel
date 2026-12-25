@@ -31,8 +31,8 @@ pytestmark = pytest.mark.integration
 _KEY = ("pattern_allowlist", "allowed")
 # Measured from the reviewed starting inventory; deleting an exception lowers
 # these too. Hand edits to the policy or these bounds remain review's concern.
-_FILE_CEILING = 93
-_SITE_CEILING = 707
+_FILE_CEILING = 90
+_SITE_CEILING = 700
 
 Origins = dict[str, set[str]]
 

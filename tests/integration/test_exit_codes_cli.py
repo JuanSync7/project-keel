@@ -393,9 +393,6 @@ _ROOT_CONFIG_FIRST = [
     ("jobs/restamp_docs.py", []),
     ("jobs/stamp_docs.py", []),
     ("jobs/rebuild_index.py", []),
-    # The subcommand comes first and the root after it; "{root}" is where the
-    # case puts the invalid root.
-    ("playbook_copies.py", ["check", "--config", "--root", "{root}"]),
 ]
 
 
@@ -450,13 +447,8 @@ def test_config_first_cli_refuses_a_root_that_is_not_a_directory(
     root = tmp_path / "invalid-checkout"
     if kind == "file":
         root.write_text("not a directory", "utf-8")
-    argv = (
-        [str(root) if word == "{root}" else word for word in extra]
-        if "{root}" in extra
-        else ["--root", str(root), *extra]
-    )
     proc = subprocess.run(
-        [sys.executable, str(_ROOT / "scripts" / script), *argv],
+        [sys.executable, str(_ROOT / "scripts" / script), "--root", str(root), *extra],
         cwd=_ROOT,
         env=child_env.build_child_env(root=str(_ROOT)),
         capture_output=True,

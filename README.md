@@ -150,7 +150,6 @@ cannot run here, `make setup` leaves it and names the command that rebuilds it.
 ├── ops/            # deploy, IaC, runbooks, observability
 ├── models/         # model backends the agents/app run on (adapters + registry)
 ├── runtimes/       # agent control flow: a neutral Plan, engines as adapters
-├── playbooks/      # byte-exact copies of vault playbooks, written only by the sync
 ├── .github/        # CI definitions (workflows)
 ├── .claude/        # agent config shared with the team (settings, skills)
 ├── pyproject.toml  # Python src-layout packaging + tool config
