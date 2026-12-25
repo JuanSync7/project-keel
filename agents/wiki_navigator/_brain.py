@@ -12,8 +12,9 @@ import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 
+from agents.tree_runtime import runtime_for
 from models import ModelBackend, ModelMeter, get_model
-from runtimes import END, MODEL_CALL, READ_ONLY, Edge, Plan, Step, get_runtime
+from runtimes import END, MODEL_CALL, READ_ONLY, Edge, Plan, Step
 from scripts import config_loader, corpus_level, tool_reports
 from scripts.resource_limits import run_tool
 
@@ -276,7 +277,7 @@ def answer(
         "root": root,
     }
     meter = ModelMeter(model, max_model_calls or 0, backend_factory or get_model)
-    st = get_runtime(runtime).run(_plan(meter), init, execute=execute).state
+    st = runtime_for(runtime, root).run(_plan(meter), init, execute=execute).state
     citations = st.get("citations", ())
     if execute:
         return Answer(text=st["answer_text"], citations=citations, dry_run=False)

@@ -16,6 +16,7 @@ import os
 import sys
 from dataclasses import dataclass
 
+from agents.tree_runtime import runtime_for
 from models import (
     IncompleteReply,
     ModelBackend,
@@ -33,7 +34,6 @@ from runtimes import (
     FileCheckpointer,
     Plan,
     Step,
-    get_runtime,
 )
 from scripts import config_loader, corpus_level, tool_reports
 from scripts.atomic_write import write_if_changed
@@ -568,7 +568,7 @@ def enforce(
                 )
             kwargs["resume"] = None
         st = (
-            get_runtime(runtime)
+            runtime_for(runtime, root)
             .run(_plan(meter, served, walks, refused), init, **kwargs)
             .state
         )

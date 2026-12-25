@@ -15,6 +15,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from agents.tree_runtime import runtime_for
 from models import approve_resume
 from runtimes import (
     END,
@@ -26,7 +27,6 @@ from runtimes import (
     FileCheckpointer,
     Plan,
     Step,
-    get_runtime,
 )
 from scripts import tool_reports
 from scripts.resource_limits import run_tool
@@ -334,5 +334,7 @@ def run_loop(
                     cap=max_model_calls or 0,
                 )
             kwargs["resume"] = None
-        state: State = get_runtime(runtime).run(plan, init, **kwargs).state
+        state: State = (
+            runtime_for(runtime, init["root"]).run(plan, init, **kwargs).state
+        )
     return state

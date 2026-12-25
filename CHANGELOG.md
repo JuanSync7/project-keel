@@ -1952,6 +1952,9 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- **An agent runs under the step cap of the checkout it works on.** Given another
+  root, the agents took `runtimes.max_steps` from the checkout their code sits
+  in. A root with no `config/project.json` still takes this one's.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
