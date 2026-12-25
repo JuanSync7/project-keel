@@ -1072,7 +1072,10 @@ apply report, or a missing or mistyped consumed field, raises
 unexplained missing `applied` verdict stops with the chunk and a warning that the tree may
 be unrestored; inspect the tree and retained journal before retrying.
 An ordinary refusal after the startup journal check that leaves no edit in the tree carries `applied: false`;
-both brains skip that chunk and log its error. Lock or journal conflicts stop
+both brains skip that chunk and log its error. The verdict
+is about this run only: a second refactor that starts while the first waits for its
+spec on stdin may have edits in the tree, and the next call then meets its lock or
+journal. Lock or journal conflicts stop
 for inspection or retry before the unrestored-warning check. Incomplete replay
 or restoration withholds the verdict, including an error with a retained journal.
 The refusal names the input or tool and gives the repair or retry command.
