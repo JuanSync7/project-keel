@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from agents.tree_runtime import runtime_for
 from models import ModelBackend, ModelMeter, get_model
-from runtimes import END, MODEL_CALL, READ_ONLY, Edge, Plan, Step
+from runtimes import END, MODEL_CALL, READ_ONLY, Edge, Plan, Step, get_runtime
 from scripts import config_loader, corpus_level, tool_reports
 from scripts.resource_limits import run_tool
 
@@ -277,7 +277,13 @@ def answer(
         "root": root,
     }
     meter = ModelMeter(model, max_model_calls or 0, backend_factory or get_model)
-    st = runtime_for(runtime, root).run(_plan(meter), init, execute=execute).state
+    try:
+        engine = runtime_for(runtime, root)
+    except config_loader.ConfigUnreadable:
+        # The first step, the retrieval child, reads the same file and refuses it
+        # naming the checkout, which this error does not. Nothing here writes.
+        engine = get_runtime(runtime)
+    st = engine.run(_plan(meter), init, execute=execute).state
     citations = st.get("citations", ())
     if execute:
         return Answer(text=st["answer_text"], citations=citations, dry_run=False)

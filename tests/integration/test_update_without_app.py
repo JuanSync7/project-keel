@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+import exit_line
 import hermetic_git
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -110,7 +111,9 @@ def test_settles_an_introduced_root_and_reaches_a_fixed_point(project):
     assert sorted(settled["make_targets"]["effect_proof_skip"]) == ["new", "run"]
     once = _read(root)
     r = run()
-    assert r.returncode == 0 and r.stderr == "", r.stdout + r.stderr
+    assert r.returncode == 0 and exit_line.read(r.stderr).before == "", (
+        r.stdout + r.stderr
+    )
     assert _read(root) == once
 
 
@@ -155,7 +158,9 @@ def test_a_root_the_project_declared_itself_is_left_to_check_h(project):
         subprocess.run(["git"] + argv, cwd=str(root), env=env, check=True)
     before = _read(root)
     r = run()
-    assert r.returncode == 0 and r.stderr == "", r.stdout + r.stderr
+    assert r.returncode == 0 and exit_line.read(r.stderr).before == "", (
+        r.stdout + r.stderr
+    )
     assert _read(root) == before
 
 
@@ -189,7 +194,9 @@ def test_a_present_root_or_a_conflicted_manifest_is_untouched(project):
     (root / "src" / "app").mkdir(parents=True)
     before = _read(root)
     r = run()
-    assert r.returncode == 0 and r.stderr == "", r.stdout + r.stderr
+    assert r.returncode == 0 and exit_line.read(r.stderr).before == "", (
+        r.stdout + r.stderr
+    )
     assert _read(root) == before
     (root / "src" / "app").rmdir()
     # Built, not written out: a literal marker in this file reads as an

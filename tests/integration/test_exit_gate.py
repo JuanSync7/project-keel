@@ -2,7 +2,7 @@
 title: Integration — a process ends only through the exit helper, and the exit-code table is the enum
 kind: tests
 layer: n/a
-summary: Tree-wide gates over every Python file tests/source_tree.py `python_files` lists, and the first over every shell script too (the walk `check_structure.walk` uses), read from the syntax tree. The first fails an exit written anywhere but scripts/exit_codes.py (`sys.exit`, `os._exit` except as a call inside the child branch of a fork, any `.exit(...)` attribute such as argparse's, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those as an attribute of `builtins` or `__builtins__`, and an import that renames any of them), an entry block that hands `finish` nothing while its module imports the helper, or that calls a function of its module and drops the value it returns (an expression statement or assignment of the result of a status-returning function, in a module that binds the helper, to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), including annotated, unpacked, chained, attribute, subscript and augmented-assignment targets; binding an ordinary value counts as use), a return scripts/exit_code_table.py `read_script` cannot follow to an ExitCode member (a returned name bound by anything but a plain assignment included), a `report` or `fail` call missing one of its three message parts or holding a blank literal one, or handed a code that is not a failure member, a `passthrough` handed the script's own status (the entry function's result, directly or through a name, an int literal, a member, or a function of the module with any such return, including a mix with tool statuses, also under a sign, in an arithmetic or `and`/`or` of them, or through a builtin such as `int`), an entry line `finish(passthrough(...))`, and an import of the helper under a second name. The second fails an ExitCode member the generated table in the limits guide does not name and a table row no member backs (scripts/exit_code_table.py `table_findings`). The third fails a `fail` or `finish` call outside the entry block of a module another project module imports (an import from tests/ does not count, and scripts/exit_codes.py is the helper), because a shared module raises or returns and only an entry point ends the process; `passthrough` is no ending, it marks a status and returns it. config/project.json `import_layers.may_end_the_process` names a module that may, with a non-blank reason, and an entry naming no such module is a finding. A walk that finds no Python file, or no entry block, is a failure, never a pass. `os._exit` is accepted only as a call inside the child branch of a fork: in the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:` or `if 0 < pid:`, in the same function (or module body) as an earlier assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first name of a pair), with `pid` bound nowhere else there or in anything nested in it (a nested def with its own local or parameter named `pid` is refused on purpose), and `os` (`pty`) a name whose every binding is a plain `import os`, `import os as X` or `import os.sub` made in the module's own scope, in a module with no star import; the early-return form, the parent branch, a fork in another function, a `pid` bound twice, an `os._exit` in a nested def, lambda, class or helper, an `import os` made only inside a def or class, a bare reference, `from os import _exit` and every other exit form stay findings, and the argument of `os._exit` is not judged. It cannot see a bound status overwritten before `finish` reads the name; the assignment scan is not flow-sensitive. It refuses os.abort, os.kill/os.killpg targeting literal 0 or an imported os.getpid()/os.getpgrp() call (the replay exception accepts only os.kill(os.getpid(), ...), with a parameter without a default of the enclosing function or the target of an enclosing for loop whose iterable contains no integer literal or imported named signal; under tests/ the same process target also accepts an imported named signal other than SIGKILL; no group target is excused), getattr on os/sys/builtins with a literal exit name, and explicit parser.exit/parser.error calls on directly constructed parsers or their local subclasses. Standard ArgumentParser usage exits are accepted only while ExitCode.USAGE is 2; --help exits 0. Uncaught exceptions remain unseen: static syntax cannot decide whether arbitrary execution raises or whether a caller catches it. Dynamic getattr names, computed signal targets, parser receivers returned by factories or stored in attributes, .error() on a parser received as a parameter or self.error() in a subclass, modified argparse internals, a python -c string in a makefile, and statuses dropped through another callable (asyncio.run(main())) also remain unseen. A passthrough over a local function follows every return, plain assignment and conditional; a script-chosen integer on any path is refused, while helpers whose returns all read tool statuses pass. The first also reads every file scripts/shell_gate.py `classify` calls a shell script (with no repository yet, every one the structure walk reaches), less scripts/exit_codes.sh itself: a script must source that helper by a path ending in `/exit_codes.sh` and end through it, as `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` with a member other than OK and no blank part, or `exit_passthrough "$?"` for a wrapped tool's status, or of a name assigned as `name=$?` and otherwise only read as `$name` or `${name}` outside comments and quoted here-document bodies (any other occurrence, `let`, `(( ))`, `${name:=...}`, `printf -v`, `read`, `mapfile`, `for`, a word that only names it, is a finding at its own line), never a number or a member; a bare `exit 3`, `exit $?` or `exit` is a finding at its file and line, in a subshell, `$(...)`, backquotes or a process substitution `<(...)` or `>(...)` too, inside double quotes or a `${...}` as well (a quoted `}` closes no `${...}`), and so is a status the script renames: an `exit_passthrough` or `return` of anything else (`$((...))`, a positional, a name never assigned), and a `return` of a number or of nothing. A command name with no expansion has its quotes and backslashes removed and a `$'...'` decoded as bash decodes it, so `"exit"`, `\\exit`, `$'exit'`, `command exit` and `builtin exit` are `exit`; a command named by an expansion (`$x 3`, `"$cmd" 3`) and an `eval` are findings where the command could end the script (not inside `$(...)`, backquotes, a process substitution or `( ... )`, nor before a single `|` or `&`), because the gate cannot judge them; and an ending that needs the helper on a line before the one that sources it is a finding. Comments, quoted words, here-document bodies and a `case` subject or pattern are not commands, inside `$(...)` too, while a command in a clause body is judged; a file it cannot read to its end, such as one with an open quote or nested past `_SH_MAX_DEPTH` levels, is a finding, and a CRLF line end is the file's one finding, naming the carriage return. No shell script is a finding unless config/project.json `shell.no_scripts` gives the reason or `shell.enabled` (the copier answer `shell`) is false; every other finding holds whatever `shell.enabled` says, because it switches the shell tools only. It cannot see `set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname or brace expansion in a command name, or a script that falls off its end after some other ending. The first and third hand their findings to scripts/expiring_tier.py as the checks `exit-helper` and `exit-shared-module`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. The first's held-status findings are the exception: they go as `exit-held-status`, which scripts/expiring_tier_data.py `WARN_ONLY` lists, and warn and never fail, in the template too, because the rule still flags ordinary scripts. Catching SystemExit is not an exit and is not a finding: the exception itself, or a tuple holding it, as the type of an `except` clause or an argument of pytest's `raises`; anywhere deeper in those expressions, and in a `raises` that is not pytest's, it is one. In the template checkout only (copier.yml present), the hand-written Script/When table is compared in both directions with non-test Python entry scripts from that same walk; missing, stale or duplicate script rows fail. Not a check_* letter: the letters A to Z are taken.
+summary: Tree-wide gates over every Python file tests/source_tree.py `python_files` lists, and the first over every shell script too (the walk `check_structure.walk` uses), read from the syntax tree. The first fails an exit written anywhere but scripts/exit_codes.py (`sys.exit`, `os._exit` except as a call inside the child branch of a fork, any `.exit(...)` attribute such as argparse's, `raise SystemExit`, a SystemExit subclass, the builtins `exit` and `quit`, each of those as an attribute of `builtins` or `__builtins__`, and an import that renames any of them), an entry block that hands `finish` nothing while its module imports the helper, or that calls a function of its module and drops the value it returns (an expression statement or assignment of the result of a status-returning function, in a module that binds the helper, to a name `finish` is never handed directly (a result copied to a second name before `finish` is a drop, so the entry line is `finish(main())`), including annotated, unpacked, chained, attribute, subscript and augmented-assignment targets; binding an ordinary value counts as use), a return scripts/exit_code_table.py `read_script` cannot follow to an ExitCode member (a returned name bound by anything but a plain assignment included), a `report` or `fail` call missing one of its three message parts or holding a blank literal one, or handed a code that is not a failure member, a `passthrough` handed the script's own status (the entry function's result, directly or through a name, an int literal, a member, or a function of the module with any such return, including a mix with tool statuses, also under a sign, in an arithmetic or `and`/`or` of them, or through a builtin such as `int`), an entry line `finish(passthrough(...))`, and an import of the helper under a second name. The second fails an ExitCode member the generated table in the limits guide does not name and a table row no member backs (scripts/exit_code_table.py `table_findings`). The third fails a `fail` or `finish` call outside the entry block of a module another project module imports (an import from tests/ does not count, and scripts/exit_codes.py is the helper), because a shared module raises or returns and only an entry point ends the process; `passthrough` is no ending, it marks a status and returns it. config/project.json `import_layers.may_end_the_process` names a module that may, with a non-blank reason, and an entry naming no such module is a finding. A walk that finds no Python file, or no entry block, is a failure, never a pass. `os._exit` is accepted only as a call inside the child branch of a fork: in the body of `if pid == 0:`, `if 0 == pid:` or `if not pid:`, or in the non-empty `else` of `if pid:`, `if pid != 0:`, `if 0 != pid:`, `if pid > 0:` or `if 0 < pid:`, in the same function (or module body) as an earlier assignment of `os.fork()`, `os.forkpty()` or `pty.fork()` to `pid` (the first name of a pair), with `pid` bound nowhere else there or in anything nested in it (a nested def with its own local or parameter named `pid` is refused on purpose), and `os` (`pty`) a name whose every binding is a plain `import os`, `import os as X` or `import os.sub` made in the module's own scope, in a module with no star import; the early-return form, the parent branch, a fork in another function, a `pid` bound twice, an `os._exit` in a nested def, lambda, class or helper, an `import os` made only inside a def or class, a bare reference, `from os import _exit` and every other exit form stay findings, and the argument of `os._exit` is not judged. It cannot see a bound status overwritten before `finish` reads the name; the assignment scan is not flow-sensitive. It refuses os.abort, os.kill/os.killpg targeting literal 0 or an imported os.getpid()/os.getpgrp() call (the replay exception accepts only os.kill(os.getpid(), ...), with a parameter without a default of the enclosing function or the target of an enclosing for loop whose iterable contains no integer literal or imported named signal; under tests/ the same process target also accepts an imported named signal other than SIGKILL; no group target is excused), getattr on os/sys/builtins with a literal exit name, and explicit parser.exit/parser.error calls on directly constructed parsers or their local subclasses. Standard ArgumentParser usage exits are accepted only while ExitCode.USAGE is 2; --help exits 0. Uncaught exceptions remain unseen: static syntax cannot decide whether arbitrary execution raises or whether a caller catches it. Dynamic getattr names, computed signal targets, parser receivers returned by factories or stored in attributes, .error() on a parser received as a parameter or self.error() in a subclass, modified argparse internals, a python -c string in a makefile, and statuses dropped through another callable (asyncio.run(main())) also remain unseen. A passthrough over a local function follows every return, plain assignment and conditional; a script-chosen integer on any path is refused, while helpers whose returns all read tool statuses pass. The first also reads every file scripts/shell_gate.py `classify` calls a shell script (with no repository yet, every one the structure walk reaches), less scripts/exit_codes.sh itself: a script must source that helper by a path ending in `/exit_codes.sh` and end through it, as `exit "$EXIT_<NAME>"`, `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` with a member other than OK and no blank part, or `exit_passthrough "$?"` for a wrapped tool's status, or of a name assigned as `name=$?` and otherwise only read as `$name` or `${name}` outside comments and quoted here-document bodies (any other occurrence, `let`, `(( ))`, `${name:=...}`, `printf -v`, `read`, `mapfile`, `for`, a word that only names it, is a finding at its own line), never a number or a member; a `trap` in the main shell that takes EXIT from the helper is a finding unless its action starts with `exit_line "$?"`, because the helper prints the script's last line there; a bare `exit 3`, `exit $?` or `exit` is a finding at its file and line, in a subshell, `$(...)`, backquotes or a process substitution `<(...)` or `>(...)` too, inside double quotes or a `${...}` as well (a quoted `}` closes no `${...}`), and so is a status the script renames: an `exit_passthrough` or `return` of anything else (`$((...))`, a positional, a name never assigned), and a `return` of a number or of nothing. A command name with no expansion has its quotes and backslashes removed and a `$'...'` decoded as bash decodes it, so `"exit"`, `\\exit`, `$'exit'`, `command exit` and `builtin exit` are `exit`; a command named by an expansion (`$x 3`, `"$cmd" 3`) and an `eval` are findings where the command could end the script (not inside `$(...)`, backquotes, a process substitution or `( ... )`, nor before a single `|` or `&`), because the gate cannot judge them; and an ending that needs the helper on a line before the one that sources it is a finding. Comments, quoted words, here-document bodies and a `case` subject or pattern are not commands, inside `$(...)` too, while a command in a clause body is judged; a file it cannot read to its end, such as one with an open quote or nested past `_SH_MAX_DEPTH` levels, is a finding, and a CRLF line end is the file's one finding, naming the carriage return. No shell script is a finding unless config/project.json `shell.no_scripts` gives the reason or `shell.enabled` (the copier answer `shell`) is false; every other finding holds whatever `shell.enabled` says, because it switches the shell tools only. It cannot see `set -e`, what a `trap` runs, `exec`, `kill`, an `sh -c` string, a pathname or brace expansion in a command name, or a script that falls off its end after some other ending. The first and third hand their findings to scripts/expiring_tier.py as the checks `exit-helper` and `exit-shared-module`: in the template repository, which holds copier.yml, every finding is red; in a generated project a finding its `expiring_tier.baseline` records warns until `expiring_tier.expires`, and any other is red. The first's held-status findings are the exception: they go as `exit-held-status`, which scripts/expiring_tier_data.py `WARN_ONLY` lists, and warn and never fail, in the template too, because the rule still flags ordinary scripts. Catching SystemExit is not an exit and is not a finding: the exception itself, or a tuple holding it, as the type of an `except` clause or an argument of pytest's `raises`; anywhere deeper in those expressions, and in a `raises` that is not pytest's, it is one. In the template checkout only (copier.yml present), the hand-written Script/When table is compared in both directions with non-test Python entry scripts from that same walk; missing, stale or duplicate script rows fail. Not a check_* letter: the letters A to Z are taken.
 """
 
 import ast
@@ -910,6 +910,9 @@ _SH_EXIT, _SH_FAIL, _SH_PASS = "exit", "exit_fail", "exit_passthrough"
 _SH_ENDINGS = (_SH_EXIT, _SH_FAIL, _SH_PASS)
 _SH_RETURN = "return"
 _SH_EVAL = "eval"
+_SH_TRAP = "trap"
+# How the action of a script's own EXIT trap starts: the helper's line first.
+_SH_TRAP_LINE = 'exit_line "$?"'
 # The escapes bash decodes inside `$'...'`: a letter or quote, an octal,
 # `\xHH`, `\uHHHH`, `\UHHHHHHHH` and `\cX`.
 _SH_ANSI_C_ESCAPE = re.compile(
@@ -1832,6 +1835,36 @@ def _sh_unjudged(head, args, dynamic):
     )
 
 
+def _sh_trap_finding(args):
+    """The finding at a `trap` that takes the EXIT trap from the helper, which
+    prints the script's last line there, or None. A trap on another signal, a
+    query, and an action that starts with `exit_line "$?"` are none."""
+    said = " ".join([_SH_TRAP] + args)
+    if args and args[0] in ("-l", "-p", "-P"):
+        return None
+    args = args[1:] if args and args[0] == "--" else args
+    # One operand, or a number first, resets every signal it names.
+    resets = len(args) == 1 or bool(args and _SH_NUMBER.match(args[0]))
+    signals = [_sh_unquoted(word) for word in (args if resets else args[1:])]
+    if None in signals:
+        return (
+            "`%s` names a signal the gate cannot read, so it cannot judge whether it "
+            "takes the EXIT trap; write the signal's name" % said
+        )
+    if not {s.upper().replace("SIG", "", 1) for s in signals} & {"0", "EXIT"}:
+        return None
+    action = None if resets else _sh_unquoted(args[0])
+    if action is not None and action.startswith(_SH_TRAP_LINE):
+        after = action[len(_SH_TRAP_LINE) :].lstrip(" \t")
+        if not after or after[0] in ";\n":
+            return None
+    return (
+        "`%s` takes the EXIT trap %s prints the script's last line from; start its "
+        'action with the line, as trap \'exit_line "$?"; rm -f "$tmp"\' EXIT'
+        % (said, et.HELPER_SH)
+    )
+
+
 def _sh_held_status_findings(text, unread, bindings, marks, commands, relpath):
     """([finding], held) for the names an `exit_passthrough` or `return` of
     *commands* hands on: a finding at each line that uses one other than as
@@ -1919,6 +1952,12 @@ def shell_file_tiers(text, relpath, known, quiet):
             findings.append(
                 "%s:%d: %s" % (relpath, line, _sh_unjudged(head, args, dynamic))
             )
+        if main and head == _SH_TRAP:
+            finding = _sh_trap_finding(args)
+            if finding is not None:
+                findings.append("%s:%d: %s" % (relpath, line, finding))
+            elif any("exit_line" in word for word in args):
+                needs.append((line, " ".join([head] + args)))
         if head in _SH_SOURCE and args and sourced is None:
             target = args[0].replace('"', "").replace("'", "")
             if target.endswith("/" + _SH_HELPER_NAME):
@@ -3738,6 +3777,13 @@ def _sh_tree(
 _SH_PASSES = {
     "the good script": "",
     "a braced member": 'exit "${EXIT_USAGE}"\n',
+    "a trap on another signal": "trap 'rm -f x' INT TERM\n",
+    "a query of the traps": "trap -p EXIT\ntrap\n",
+    "an EXIT trap that says the line first": (
+        'trap \'exit_line "$?"; rm -f "$tmp"\' EXIT\n'
+    ),
+    "an EXIT trap of the line alone": "trap 'exit_line \"$?\"' 0\n",
+    "an EXIT trap in a subshell": "( trap 'rm -f x' EXIT; make )\n",
     "an unquoted member": "exit $EXIT_USAGE\n",
     "a wrapped status": 'shellcheck x.sh || exit_passthrough "$?"\n',
     "a comment": "# exit 3\n",
@@ -3843,6 +3889,7 @@ _SH_UNREAD_STRING = "runs a string the gate cannot read"
 # The fragment of the finding at a use of a handed-on name that is no plain read.
 _SH_CANNOT_SHOW = "so the gate cannot show it still holds that status"
 # (body placed on line 3, its finding's line, a fragment of the finding)
+_SH_TAKES_TRAP = "takes the EXIT trap"
 _SH_FINDINGS = {
     "a number": ("exit 3\n", 3, "`exit 3` writes a number"),
     "a quoted number": ('exit "3"\n', 3, "writes a number"),
@@ -3994,6 +4041,26 @@ _SH_FINDINGS = {
         "echo x >>(cat)\n",
         3,
         "a redirection names no target",
+    ),
+    "an EXIT trap": ("trap 'rm -f x' EXIT\n", 3, _SH_TAKES_TRAP),
+    "an EXIT trap by number": ("trap cleanup INT 0\n", 3, _SH_TAKES_TRAP),
+    "an EXIT trap by its long name": ("trap -- cleanup sigexit\n", 3, _SH_TAKES_TRAP),
+    "an EXIT trap reset": ("trap - EXIT\n", 3, _SH_TAKES_TRAP),
+    "an EXIT trap reset by number": ("trap 0\n", 3, _SH_TAKES_TRAP),
+    "an EXIT trap that says the line last": (
+        "trap 'rm -f x; exit_line \"$?\"' EXIT\n",
+        3,
+        _SH_TAKES_TRAP,
+    ),
+    "an EXIT trap that reads the status too early": (
+        'trap "exit_line "$?"" EXIT\n',
+        3,
+        _SH_TAKES_TRAP,
+    ),
+    "a trap on a signal an expansion names": (
+        "trap cleanup $sig\n",
+        3,
+        "names a signal the gate cannot read",
     ),
     "a command named by an expansion": ("x=exit; $x 3\n", 3, _SH_UNJUDGED_NAME),
     "a command named by a braced expansion": ("${x} 3\n", 3, _SH_UNJUDGED_NAME),

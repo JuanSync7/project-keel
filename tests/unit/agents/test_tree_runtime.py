@@ -2,7 +2,7 @@
 title: Unit — an agent's run is capped by the checkout it works on
 kind: tests
 layer: n/a
-summary: runtime_for reads runtimes.max_steps from the given root for both engines, takes this checkout's when the root has no manifest, and lets a refused manifest raise. Each agent that runs a Plan over a root is driven on a second checkout whose cap is one step, and must stop there.
+summary: runtime_for reads runtimes.max_steps from the given root for both engines, takes this checkout's when the root has no manifest, and lets a refused manifest raise. Each agent that runs a Plan over a root is driven on a second checkout whose cap is one step, and must stop there. The wiki navigator over a root whose manifest cannot be read refuses through its retrieval child, which names the checkout.
 @covers agents/tree_runtime.py
 """
 
@@ -54,6 +54,16 @@ def test_the_wiki_navigator_runs_under_its_roots_cap(tmp_path, monkeypatch):
     )
     with pytest.raises(RuntimeError, match=_CAPPED):
         answer("alpha", root=_checkout(tmp_path))
+
+
+def test_the_wiki_navigator_leaves_an_unreadable_manifest_to_its_retrieval(tmp_path):
+    root = _checkout(tmp_path, "{")
+    (tmp_path / "wiki").mkdir()
+    (tmp_path / "wiki" / "corpus.json").write_text('{"nodes": {}}', encoding="utf-8")
+    with pytest.raises(RuntimeError) as refused:
+        answer("alpha", root=root)
+    assert tmp_path.name in str(refused.value)
+    assert "cannot be read as JSON" in str(refused.value)
 
 
 def test_the_index_enforcer_runs_under_its_roots_cap(tmp_path, monkeypatch):

@@ -1210,7 +1210,7 @@ sees a blank literal, not a vague one, and `report` refuses a blank value at
 run time. It does not see an exit reached through `getattr`, `os.abort`,
 `os.kill` or an uncaught exception, argparse's own `--help` (exit 0) and
 usage (exit 2) exits, a `python -c` line in a makefile, or a shell
-`set -e`, `trap`, `exec`, `kill` or `sh -c` string, a pathname or brace
+`set -e`, what a `trap` runs, `exec`, `kill` or `sh -c` string, a pathname or brace
 expansion in a command name, or a shell script that falls off its end after
 some other ending. It does not see a held name spelled in pieces (`r""c`,
 `r\c`, `$'r\x63'`), a binding that runs after the ending though the text puts
