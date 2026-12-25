@@ -205,13 +205,12 @@ version rather than a bare commit:
 - **ADR-K-0027 is proposed.** A generated project's own gate finding warns
   until a hard date, from a record that only shrinks.
 
-- **ADR-K-0028, ADR-K-0029, ADR-K-0030 and ADR-K-0031 are accepted.** One
-  `family/n` value names a document's format version; a playbook copy is
-  skipped by its lock record, never by its folder; a declared git-ignored tree
+- **ADR-K-0028, ADR-K-0030 and ADR-K-0031 are accepted.** One
+  `family/n` value names a document's format version; a declared git-ignored tree
   is left out of every walk; and `src/` code reaches the child-process
   allowlist through a copy keel writes and verifies. ADR-K-0030 narrows
   ADR-K-0014's rule that no key waives a template check, to a tree git does
-  not carry. ADR-K-0029's two questions for the owner stay open.
+  not carry.
 ### Added
 - **Index and practice verdicts require readable tool reports (KEEL-ERR-2,
   CMP-17.S2).** Both agents preserve the shared `ToolReportUnreadable` for
@@ -637,7 +636,6 @@ version rather than a bare commit:
   quoting a refusal `plan_edits` raises.
 
 - The manual `pre-commit install` step installs the commit-msg subject hook alongside the pre-commit checks. The hook refuses subjects outside the declared grammar, exempts git merges and autosquash messages, and leaves Revert subjects subject to the policy.
-- Playbook copies: `playbooks/` holds byte-exact copies of pinned vault playbooks, `make sync-playbook-copies` writes them and the lock, and `make check-playbook-copies` reads no vault and fails a changed byte or a missing pin. The exit-code and import-layer gates and the two document rewriters skip a file the lock records; every other gate still judges it.
 - Every governed document carries `schema: keel-doc/1` as its first frontmatter key. `check_A` refuses a missing stamp, an unknown family and an unknown version with three distinct messages, and `scripts/jobs/stamp_docs.py` writes the stamp, as a copier migration and with a `--check` mode. A project that edited the first frontmatter key of a shipped document gets an ordinary conflict at the stamp line on its next update: the update names the file, and you resolve it by keeping both lines with the stamp first.
 - A tool spec's own frontmatter keys and its `tool_effect` vocabulary live in one owner file, `config/tool_spec/tool-spec.schema.json`, which `config/project.json` `tool_spec.schema` names and `check_F` reads through the config loader; the `TOOL_EFFECTS` list in `scripts/check_structure.py` is gone. A missing or malformed file is an error naming `tool_spec.schema`, and a tree with no `*.tool.md` needs none. A generated project's `tool_effect` words are the file's enum: to add a word, add it there and name it in a spec's `## Side effects` in upper case.
 - A gate holds each of the eight formats issue 39 names to one owner file or a written reason it has none. `config/project.json` `format_owners` lists them (`scripts/format_owners.py` `FORMATS` is the closed list) under `owners`, mapped to the config key that holds the file's path, or under `reasons`; `tests/integration/test_format_owners_gate.py` fails a format in both maps or neither, an id outside the list, a key that holds no repo-relative path, a file the config loader cannot read and two formats that share a file. The tool spec, the module header, the eval case and report, the gate record and the traceability matrix have owner files; document frontmatter and the agent surface carry a reason.
@@ -654,7 +652,7 @@ version rather than a bare commit:
   indented in a line, and a binary file pass. The grammar is
   `scripts/jobs/conflict_guard.py`'s, which gains `outer_marker_lines`.
 - `make setup` and `make doctor`, one command each for what the Quickstart listed as eight. `make doctor` prints one line per thing the machine needs, `ok`, `warning` or `problem` with its fix, through the existing checks. `make setup` creates `.venv`, installs the gate's packages, both commit hooks, the secret scanner and each frontend app's packages and browser, only where a check says one is missing, then runs the doctor. It never commits, never overwrites a `.venv` or another tool's hook, and a second run changes nothing. `make help` opens with the standard targets.
-- [Agent and playbook contract](docs/design/agent-and-playbook-contract.md) maps agent files, runtime guarantees, tool bindings and locked playbook copies to their enforcing mechanisms and limits.
+- [Agent and playbook contract](docs/design/agent-and-playbook-contract.md) maps agent files, runtime guarantees, and tool bindings to their enforcing mechanisms and limits.
 - **CI runs the LangGraph engine** (`.github/workflows/runtimes.yml`,
   template checkout only): the runtime tests on the oldest release the
   `langgraph` extra allows and on the newest, then the agents' own cases on that
@@ -1080,7 +1078,7 @@ version rather than a bare commit:
   check_M accepts a file-level `# ruff: noqa: CODE[, CODE...]` only when every
   code is declared for that path in `rulesets.ruff.per_file_ignores`; bare
   suppressions and comments outside this comma-separated grammar are refused.
-- BREAKING: JSON read through the configuration loader, playbook lock reader,
+- BREAKING: JSON read through the configuration loader,
   project audit and no-app migration, project identity, showcase JSON files,
   practice-refactor model replies, tool reports (`tool_reports.py`), regex-child
   replies (`bounded_match.py`), refactor journals (`apply_refactor.py`), query
@@ -1147,6 +1145,19 @@ version rather than a bare commit:
 - **A document's `summary:` is one sentence, with no length limit.**
   `CONVENTIONS.md` asked for at most 120 characters; no check held it and about 60
   shipped documents were longer.
+- **keel no longer reads playbooks from the private vault.** `playbooks/`,
+  `make sync-playbook-copies`, `make check-playbook-copies`,
+  `scripts/playbook_copies.py`, `scripts/playbook_lock.py` and the
+  `playbook_copies` block of `config/project.json` are removed, in keel and in a
+  generated project; the public repository `JuanSync7/agent-kit` is the one source
+  once it has a release (ADR K-0032). No release shipped the reader, so only a
+  project generated from an unreleased commit has it. With no pin, an update
+  removes it and there is nothing to do. With a pin, the update stops on a conflict
+  in `config/project.json`: delete the `playbook_copies` block, then run the command
+  the message prints. Your copies and `playbooks.lock.json` stay, each named on
+  stderr. Then run `git rm -r playbooks`, or keep the directory by adding
+  `playbooks` to `structure.extra_toplevel`; no gate skips a copy now, so the
+  exit-code and import-layer gates judge it like your own code.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1519,7 +1530,7 @@ version rather than a bare commit:
 - `scripts/check_structure.py` no longer stops at a check that raises: the crash is one error under that check's letter naming the exception and saying the check did not complete, the other checks still report, and the exit status is a failure. Two inputs that crashed a check are one error each: a non-string member of `tokens.stdlib_exception_modules` in `config/practices.json`, and a row of the checks catalogue whose Script cell is only whitespace in backticks. Write the member as a module name and the cell as the script path.
 - The end-to-end gate compares the (method, path) pairs the walk saw the app serve with the operations of the OpenAPI document it reads, for the REST app and for each app in `e2e.apps`. A route the app serves that its document leaves out, because the app customises or caches the document, and an operation the document lists that no route serves, are each a finding naming the route; before, only the document was read.
 - Requirement traceability credits no test disabled by source-visible unconditional skips or a first applicable unconditional `xfail` with a false literal `run`, including literal parameter cases and empty sets, augmented `pytestmark`, module-level `pytest.skip`, `unittest.skip` and earlier unrebound direct same-file bases through module import bindings; unittest class skips require TestCase. Conditional `skipif` and `xfail` alone still count; imported base skips remain a documented limit. The sample oracle records executed tests from real pytest; the live-tree oracle compares collection, including skips. Import aliases resolve through one reader; runtime mutations and unresolved bases remain explicit limits. Unreadable subtrees and unstatable or dangling candidate symlinks refuse spec and test scans. Marker discovery reads annotated module- and class-level `pytestmark` assignments with values. The traceability regression helper inserts a criterion at its owning requirement's last criterion, using the spec reader's locations. The showcase repository check fails when its known conventions node is absent.
-- The gate baseline writer, the index rebuild job, the static showcase export and the playbook copy sync publish each file through `scripts/atomic_write.py`, so a kill or a full disk mid-write leaves the earlier file whole instead of an empty or partial one that a rerun could not read.
+- The gate baseline writer, the index rebuild job and the static showcase export publish each file through `scripts/atomic_write.py`, so a kill or a full disk mid-write leaves the earlier file whole instead of an empty or partial one that a rerun could not read.
 - **BREAKING: checkout-config discovery uses counted excuses and a stricter callable grammar.** The helper refuses reader calls it cannot follow from a lambda, class or nested def even when another path reads the parsed root. It also refuses calls on call results, calls through lambda bindings and calls to functions returning a lambda or nested def, without requiring a known reader behind them. Rewrite these as plain calls where possible, or declare their scope in config/project.json `tests.root_config.excused` (`<file>:<function>`, or `<file>:<module>` outside every function) with an object holding exactly `reason` and `sites`. Migrate each string-only excuse to a non-blank reason explaining the root flow and a positive integer counting the scope's distinct unfollowed source calls. Counts below or above the observed count fail, and repeated discovery through several scripts counts each source call once. The config loader refuses malformed entries, and the gate fails stale excuses. Projects without excuses keep the empty default map.
 - `scripts/check_structure.py` reports a directory it cannot list as one error naming it, once per run, where it used to read it as empty and pass the files under it unjudged. Restore read access, or leave the directory out of the checkout.
 - The endpoint inventory enters app lifespan before walking routes or reading a declared app’s OpenAPI document, reports startup failures, refuses linked app modules and dotted parent packages outside their declared directory before importing them, and compares converter routes using the framework’s normalized paths. The development-loop guide states that paths answered by middleware are outside the inventory.
@@ -1597,16 +1608,6 @@ version rather than a bare commit:
   counts it as failed rather than kept while continuing the prune worklist.
   The summary includes the failure and exit 2 names the command that finishes
   the update after the read problem is repaired.
-- **Keep playbook copies within gate coverage.** Both playbook hash validators
-  require lowercase hex, so a correctly shaped hash has the same spelling as
-  the computed sha256. Sync refuses a copies directory that overlaps
-  `tests.cache_dir`, including a cache alias, before writing any file; check
-  reports the same overlap if the cache moves onto existing copies. Both
-  commands return CONFIG for malformed cache paths. Invalid lock and manifest
-  digests name the lowercase hex requirement and the repair step.
-  Sync publishes the lock through `scripts/atomic_write.py` with an exclusively
-  created sibling temporary file. An existing `<lock>.tmp` file or link stays
-  untouched, including on a second sync.
 - **The `dev` extra brings jinja2, so a fresh project's gate is green.** The
   README installs `.[dev]` only, and jinja2 came only with the `template` extra's
   copier, so six tests of `scripts/jobs/keep_edited_retired.py` failed in a
@@ -1661,7 +1662,7 @@ version rather than a bare commit:
   goes on stdin. Only a binary that is missing or not permitted is
   `ModelUnavailable`; any other failure to start is a `RuntimeError`.
 - Documentation matches the retained generated LLMS files, exported sibling modules and packages, nonzero schema check verdicts, GitHub workflow shape checks and diagnostics, and sanitized oversized-reply errors. The shell-style sample rejects unreadable CSV inputs with USAGE, reads assignment-shaped filenames through stdin and passes through awk failures; its integration test exercises the documented body under sh.
-- Test gates compare the CONVENTIONS taxonomy with the structure gate while accepting declared project directories, load copy-site namespaces by path, and refuse template clones that would omit non-ignored untracked files with the paths and both remedies. Clone replay preserves stale source indexes and the gate run's commit date. Regression coverage includes conflict-marked manifests and a generated project syncing pinned playbooks from an invented vault.
+- Test gates compare the CONVENTIONS taxonomy with the structure gate while accepting declared project directories, load copy-site namespaces by path, and refuse template clones that would omit non-ignored untracked files with the paths and both remedies. Clone replay preserves stale source indexes and the gate run's commit date. Regression coverage includes conflict-marked manifests.
 - Structure gates fail when tracked Ruff sources cannot be judged, recognise the first Ruff or flake8 directive after any `#` in an own-line comment, with declared codes and trailing reasons, treating `#` immediately after `noqa` as a blanket suppression, and diagnose inline make recipes independently of shell punctuation. Effect proof bounds use configurable default seconds and per-target overrides validated against `[local]` targets.
 - **Close gate-helper gaps in listing, environment, isolation and assertion checks.**
   The listing inventory pins each enclosing scope and call syntax, so a
@@ -1721,7 +1722,7 @@ version rather than a bare commit:
   `import_layers.order`; a project that edited that list adds the file there.
 - Corpus jobs ignore fenced section and owner examples, preserve underscores in path ids, inherit H2 owners into H3 sections, and resolve links in headings, repository-root directory links and percent-decoded fragments on directory READMEs. Section anchors avoid all previously used anchors, original titles retain owner comments, and heading markup cannot hide body references. Other path-id collisions refuse publication with both source paths. Sentence extraction stays linear without punctuation. Corpus validation reports malformed node and edge fields instead of raising TypeError. Rebuilt index links are relative to the resolved output folder and independent of symlinked root spellings; `--link-base` gives MCP previews and writes identical bytes.
 - The release canary installs each rendered project in its own `.venv` from that project’s gate and enabled transport extras before running make, using the project’s Python index; missing gRPC dependencies in the template interpreter cannot stop a skeleton at `check-venv`. A nonblocking per-run-id lock refuses concurrent replacement through cleanup while permitting sequential reruns; failing-workflow artifacts exclude re-creatable virtual environments.
-- **Update audits and recovery:** `scripts/audit_project.py` gives rendered twins precedence for retired files and preserves JSON type changes, including inside arrays. `scripts/jobs/finish_update.py` and `scripts/jobs/declare_no_app.py` read HEAD files relative to nested project roots. Recovery accepts linked worktrees and submodules as template sources, and app-runner discovery handles recipe separators, conditionals, inline commands and multiple targets. `scripts/playbook_copies.py` refuses a sync while another one holds the project root, so no lock entry is lost. `scripts/jobs/restamp_docs.py` states that its promise to keep stamps from moving backwards covers one run; overlapping runs can overwrite each other.
+- **Update audits and recovery:** `scripts/audit_project.py` gives rendered twins precedence for retired files and preserves JSON type changes, including inside arrays. `scripts/jobs/finish_update.py` and `scripts/jobs/declare_no_app.py` read HEAD files relative to nested project roots. Recovery accepts linked worktrees and submodules as template sources, and app-runner discovery handles recipe separators, conditionals, inline commands and multiple targets. `scripts/jobs/restamp_docs.py` states that its promise to keep stamps from moving backwards covers one run; overlapping runs can overwrite each other.
 - Gate readers recognize split-string shell shebangs, refuse shadowed exit helpers and ambiguous packaged-helper prefixes, and state unreadable-directory refusals. Changelog assembly preserves configured heading spelling and validates release headings. Export checks resolve imported system-module namespaces, baseline publication rereads under a lock, and environment checks follow transitive extras and reject invalid unbounded versions. Shell option values cannot masquerade as split options; exit helpers resolve enclosing scopes and refuse competing bindings even through passthrough. Unreadable scanner digests report an absent installation, unresolved attribute edits cannot certify exports, and invalid-version diagnostics name the comparison library.
 - Launcher startup errors restore duration records. Non-text farm adapters refuse cleanly. Completed and no-capacity records discard in-flight launch identifiers; placeholder preservation uses only the record read under lock. Pipe waits and final drains accept high descriptors through poll. Git metadata preserves filesystem bytes and trailing whitespace. Failed initial gate and eval publications invalidate stale green records; an unpublished gate record exits FAILED; unreadable or malformed test reports keep a gate red beside readable reports.
 - Python floor parsing selects the highest lower bound regardless of clause order
@@ -1784,8 +1785,7 @@ version rather than a bare commit:
   of a tool status remains accepted. Signal replay requires this process's
   pid and an enclosing required parameter or a loop over nonliteral signals;
   tests may also use an imported named signal other than SIGKILL.
-  The app runner reports its own fallback statuses as members, and the playbook
-  CLI raises its existing missing-subcommand refusal directly.
+  The app runner reports its own fallback statuses as members.
   Uncaught exceptions remain outside the static scan.
 - **`scripts/check_structure.py` takes about a fifth of the time it took.** Each
   check parsed every Python file for itself, one document's anchors were computed
@@ -1798,7 +1798,7 @@ version rather than a bare commit:
   365 MB on a small generated project against 70 MB before.
   `tests/unit/scripts/test_check_structure_once.py` holds it by counts, never by
   a clock.
-- **Document stamp and playbook scope claims:** CONVENTIONS section 1 states the adjacent-`updated:` conflict exception. Copier stamp regressions compare complete conflict bytes and all three index stage records with independent merge inputs. The scripts README and its template twin name the inventory’s root-only regular-file exemptions, refused label links and check_X’s repository-root `.py` case. K-0029 cross-references name symbols instead of moving line numbers; accepted decision text stays unchanged.
+- **Document stamp claims:** CONVENTIONS section 1 states the adjacent-`updated:` conflict exception. Copier stamp regressions compare complete conflict bytes and all three index stage records with independent merge inputs.
 - Development Makefile workflows sort frontend selection, read the REST port through the config loader, and refuse project generation inside a generated project. `make new-test SOURCE=src/<pkg>/<mod>.py` creates a failing mirror test without overwriting authored tests or introducing colliding pytest prepend import names across the configured collection paths, including directory links; pytest directory exclusions also refuse uncollectable mirrors and keep ignored tests out of collision checks. Collision guidance names what to rename before retrying. Template-only targets share local-folder and clone-first guidance. The old-interpreter gate accepts the generated-project `new` refusal and still requires the Python floor in the template. Development-port documentation names the config setting and explains the standalone Astro fallback, whose port is held to the loader default. The standalone gRPC `gen` target declares its tree effect; adding it to the effect walk remains open.
 - Skip dropped-result analysis for modules without an entry block; refuse fragment outputs that overlap their inputs, and a reference set that also writes CHANGELOG.md, which replaced the released sections on the second run; name unreadable packaged-helper folders with a read-access remedy. Prove baseline-lock contention with a real second process and condition-bounded waits.
 - Served documentation rewrites relative Markdown links to visible corpus documents as wiki URLs, preserving fragments and block-scoped code spans. Inline code, HTML comments, autolinks and raw tags follow first-opener precedence; links stay within blocks and unmatched closing labels take linear scanning work; a destination nested past 32 parentheses is not a link, as in cmark-gfm. Reference definitions require a block start and a valid destination with only an optional title; nested links preserve literal outer text. Both llms exports apply the requested base URL. OpenAPI publication is atomic and leaves identical output untouched; the llms.txt response declares UTF-8 plain text.
@@ -1917,11 +1917,10 @@ version rather than a bare commit:
   A failed write that leaves a temporary file behind names it. The new
   `tests/integration/test_atomic_write_gate.py` fails a new hand-written copy in
   the template; it does not judge a generated project's own code.
-- **`make gate-baseline` and the playbook sync work in a checkout on NFS.** Both lock
-  the project folder so that two runs cannot lose each other's work, and NFS
-  refuses that lock on a folder: the first ended in a traceback, the second
-  refused every run. Where the file system has no such lock they now say so in one
-  line on stderr and go on, through `scripts/atomic_write.py` `lock_folder`. A lock
+- **`make gate-baseline` works in a checkout on NFS.** It locks the project
+  folder so that two runs cannot lose each other's work, and NFS refuses that
+  lock on a folder, which ended the run in a traceback. Where the file system has
+  no such lock it now says so in one line on stderr and goes on, through `scripts/atomic_write.py` `lock_folder`. A lock
   another run holds is still honoured.
 - **The Astro site shows the project's own name.** Its header, page titles,
   description and footer said `project_keel` in every generated project. They read

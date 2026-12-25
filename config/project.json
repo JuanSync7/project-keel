@@ -1013,6 +1013,7 @@
       "tests/integration/test_copier_job_conflict_refusal.py",
       "tests/integration/test_copier_optional_surfaces.py",
       "tests/integration/test_copier_project_checks.py",
+      "tests/integration/test_copier_retired_playbooks.py",
       "tests/integration/test_copier_toolchain_answer.py",
       "tests/integration/test_copier_update.py",
       "tests/integration/test_reference_fragments.py",
