@@ -1,1 +1,1 @@
-| `practices[].status` | string | `on` or `deferred` | `on`, `deferred` | `scripts/check_practices.py` | `deferred` keeps an advisory from firing. | the tier: `practices[].tier` | always |
+| `practices[].status` | string | `on` or `deferred` | `on`, `deferred` | `scripts/check_practices.py` | Only exact `on` enables an advisory code detector; `deferred` keeps it off. Other advisory code statuses are refused with CONFIG. | the tier: `practices[].tier` | always |

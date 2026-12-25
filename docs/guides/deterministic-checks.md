@@ -92,8 +92,8 @@ everything and therefore expect the project interpreter.
 | Packaged child-environment copy | `scripts/child_env_copy.py --check` | error | ≥3.10 | The copy of the child-environment helper under `packaged_child_env.path` is the six files the writer would write: a file missing, edited, stale against the live helpers or the manifest, or an entry the writer did not write fails it, naming the file. No declared path is a stated pass. Reached from `check-all` via `make check-child-env-copy`; `make child-env-copy` writes it |
 | Accountability | `scripts/accountability_report.py` | report | ≥3.7 | Lists corpus nodes that resolve to no owner, and counts apart those on the default owner and those with a real owner (informational; rides `make advise`) |
 | Doc review | `scripts/jobs/review_docs.py` | report | any (git) | Freshness — every governed document's `updated:` is no earlier than the author date of its last commit, and a document modified in the working tree carries today's date (gated by `tests/integration/test_doc_freshness.py`, `--strict`) — and the advisory that stays advisory: backticked repository paths that resolve to nothing. No git is a stated skip. A failed git stops the gate with its status; a repository discovery mismatch stops it naming both directories. The fix it names is `make restamp-docs` (`scripts/jobs/restamp_docs.py`) |
-| Generic-solution advisor | `scripts/check_generic.py` | report | ≥3.10 | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — never fails the build |
-| Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — never fails the build (see [coding-practices](coding-practices.md)) |
+| Generic-solution advisor | `scripts/check_generic.py` | report | ≥3.10 | Distinctive literals asserted as golden in tests **and** hardcoded in `src/` logic (the "answer-key" overfit smell, §18). Advisory only — a finding never fails it; exit 13 when nothing parses, 14 on a config fault |
+| Coding-practices advisor | `scripts/check_practices.py` | report | 3.6-safe | Coding-practice smells (a provider constructed inline instead of injected, a ≥3-branch `isinstance` chain, a `# hot-path` class without `__slots__`, a resource acquired outside a `with`). Reads `config/practices.json`; advisory only — a finding never fails it; exit 13 when an active detector has no parsed file, 14 on a config fault (see [coding-practices](coding-practices.md)) |
 
 Judged errors exit **1 = FAILED** and a clean run exits **0 = OK**.
 The structure gate refuses a loader-refused project or practices file with
@@ -1014,9 +1014,11 @@ general case" discipline (CONVENTIONS §18). It flags an **answer key in source*
 a distinctive literal that a test asserts as its expected value (an `==` operand
 or `assertEqual` argument) **and** that is also hardcoded in non-data `src/`
 logic. It excludes data/registry modules (`*_data.py`, fixtures, `conftest.py`),
-literals named as `ALL_CAPS` constants, and trivial literals, honours a
-`# generic-ok: <reason>` pragma, and **always exits 0** — it draws attention, it
-never gates.
+a scalar literal named as an `ALL_CAPS` constant (a table under such a name is
+still judged), and trivial literals, and honours a `# generic-ok: <reason>`
+pragma. **A finding never fails it** — it draws attention, it never gates. It
+exits 13 (`NOTHING_JUDGED`) when no test file or no non-data `src/` file parses,
+and 14 (`CONFIG`) on a config fault.
 
 **When to run.** Under Python 3.10+, especially after making a failing
 eval/golden/case pass; advisory and outside `make verify`. Literal collection

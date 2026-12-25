@@ -187,9 +187,11 @@ _READERS = (
         "scan",
         (),
         (
-            0,
-            "generic-solution: no hardcoded answer keys found.  (advisory)\n",
+            13,
             "",
+            "generic-solution: no comparison judged; src: 0 parsed, 0 skipped; "
+            "tests: 0 parsed, 0 skipped: <root>; provide readable Python tests and "
+            "non-data src files, then rerun\n",
         ),
     ),
     (

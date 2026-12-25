@@ -3,7 +3,7 @@
 title: Coding-practices advisor
 kind: script
 layer: n/a
-summary: Read-only advisory. Flags coding-practice SMELLS - a concrete backend constructed inline instead of injected, a long isinstance chain that wants singledispatch, a hot-path class without __slots__, a resource acquired outside a context manager. Judgment calls that over/under-flag, so advisory only: a smell never fails the build. It reads config/practices.json and config/project.json `practices.profiles` through scripts/config_loader.py, and a config file it cannot use exits CONFIG (scripts/exit_codes.py) naming the file, rather than reporting no smells over an empty registry; `make advise` ignores its status. Stdlib only; runs on Python 3.6+.
+summary: Read-only advisory for inline providers, isinstance chains, hot-path classes without slots, and resource calls outside context managers. Reads config through config_loader and reports coverage. Findings never fail it. No active detector exits 0 and says so; an active one with no parsed file exits NOTHING_JUDGED; invalid status or config exits CONFIG. Stdlib only; runs on Python 3.6+.
 """
 
 import argparse
@@ -40,6 +40,17 @@ IGNORE_DIRS = {
 
 _PRAGMA_RE = re.compile(r"^#\s*practice-ok\b\s*:?\s*(.*)$")
 _HOTPATH_MARKER = "hot-path"
+# Standard-library adapters whose contract is to close the object handed to them.
+_CLOSING_ADAPTERS = ("closing", "aclosing")
+_TIERS = ("gate", "advisory", "doc")
+_THIS_SCRIPT = "script:scripts/check_practices.py"
+# The practices this script has a detector for.
+_DETECTORS = (
+    "dependency-injection",
+    "singledispatch-over-isinstance",
+    "slots-hot-path",
+    "resource-context-manager",
+)
 
 
 # --- io helpers (stdlib, 3.6-safe) --------------------------------------------
@@ -140,11 +151,35 @@ def profiles_on():
 
 
 def _callee_name(func):
+    """The last segment of the called name, whatever it is called on."""
     if isinstance(func, ast.Name):
         return func.id
     if isinstance(func, ast.Attribute):
         return func.attr
     return None
+
+
+def _dotted_name(func):
+    """The full written name, or None when the chain starts at a non-name."""
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        parent = _dotted_name(func.value)
+        return parent + "." + func.attr if parent else None
+    return None
+
+
+def _imported_names(tree):
+    """{local name: dotted name} for what the file's absolute imports bind to
+    another name than their own."""
+    names = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update({a.asname: a.name for a in node.names if a.asname})
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for alias in node.names:
+                names[alias.asname or alias.name] = node.module + "." + alias.name
+    return names
 
 
 def _is_true(node):
@@ -263,14 +298,42 @@ def find_hotpath_no_slots(tree, marker_lines):
     return out
 
 
+def _managed_ids(tree):
+    """Node ids of what a `with` closes: each context expression, and the
+    argument of a closing adapter used as one."""
+    ids = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.With, ast.AsyncWith)):
+            continue
+        for item in node.items:
+            expr = item.context_expr
+            ids.add(id(expr))
+            while (
+                isinstance(expr, ast.Call)
+                and _callee_name(expr.func) in _CLOSING_ADAPTERS
+                and expr.args
+            ):
+                expr = expr.args[0]
+                ids.add(id(expr))
+    return ids
+
+
 def find_acquire_no_cm(tree, acquire_names):
-    """A resource-acquiring call bound by a plain assignment (not a ``with``)."""
-    acq = {n.split(".")[-1] for n in (acquire_names or [])}
+    """Registered resource calls a `with` does not close. A bare token matches
+    the last segment of a call, a dotted token the full dotted name, as written
+    or as the file's imports spell it out."""
+    acq = set(acquire_names or [])
+    imported = _imported_names(tree)
+    managed = _managed_ids(tree)
     out = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-            name = _callee_name(node.value.func)
-            if name and name in acq:
+        if isinstance(node, ast.Call) and id(node) not in managed:
+            full = _dotted_name(node.func) or ""
+            first, dot, rest = full.partition(".")
+            origin = imported.get(first, first) + dot + rest
+            spellings = (full, origin, _callee_name(node.func))
+            name = next((n for n in spellings if n in acq), None)
+            if name:
                 out.append(
                     {
                         "kind": "resource-context-manager",
@@ -285,24 +348,52 @@ def find_acquire_no_cm(tree, acquire_names):
 # --- scan ---------------------------------------------------------------------
 
 
+def _registry_fault(practices):
+    """What makes the registry's practice list unusable, or None. A practice
+    that cannot be read must not pass for one the project deferred."""
+    if not isinstance(practices, list):
+        return "practices must be a list"
+    for place, p in enumerate(practices):
+        if not isinstance(p, dict) or not isinstance(p.get("id"), str):
+            return "practices[%d] must be an object with a string id" % place
+        if p.get("tier") not in _TIERS:
+            return "practice %r: tier must be one of %s" % (p["id"], ", ".join(_TIERS))
+        if _THIS_SCRIPT in (p.get("enforced_by") or []) and p["id"] not in _DETECTORS:
+            return "practice %r names %s, which has no detector of that id" % (
+                p["id"],
+                _THIS_SCRIPT,
+            )
+    return None
+
+
 def _enabled(registry):
     """{practice_id: status_string} for the advisory practices in the registry."""
+    practices = registry.get("practices")
+    fault = _registry_fault(practices)
+    if fault:
+        raise config_loader.WrongValue(
+            config_loader.PRACTICES_FILE, ["config/practices.json: " + fault]
+        )
     status = {}
-    for p in registry.get("practices") or []:
+    for p in practices:
         # A docs-subject practice is prose, not an AST smell: review_docs reads it.
-        if (
-            isinstance(p, dict)
-            and p.get("tier") == "advisory"
-            and p.get("subject", "code") == "code"
-        ):
-            status[p.get("id")] = str(p.get("status", ""))
+        if p["tier"] == "advisory" and p.get("subject", "code") == "code":
+            value = p.get("status")
+            if value not in ("on", "deferred"):
+                raise config_loader.WrongValue(
+                    config_loader.PRACTICES_FILE,
+                    [
+                        "config/practices.json: advisory practice status must be on or deferred"
+                    ],
+                )
+            status[p["id"]] = value
     return status
 
 
-def scan(registry, on_profiles):
+def scan(registry, on_profiles, *, counts=None):
     """Walk SCAN_ROOTS and return (findings, empty_pragmas).
 
-    A practice runs only when its registry status starts with 'on'; a domain
+    A practice runs only when its registry status is 'on'; a domain
     practice additionally requires its profile to be enabled."""
     tokens = registry.get("tokens") or {}
     providers = tokens.get("provider_constructors") or []
@@ -310,7 +401,7 @@ def scan(registry, on_profiles):
     status = _enabled(registry)
 
     def on(pid):
-        return status.get(pid, "").startswith("on")
+        return status.get(pid) == "on"
 
     cm = next(
         (
@@ -321,6 +412,20 @@ def scan(registry, on_profiles):
         {},
     )
     cm_active = on("resource-context-manager") and cm.get("profile") in on_profiles
+    counts = {} if counts is None else counts
+    counts.update(
+        parsed=0,
+        skipped=0,
+        practices=sum(
+            on(pid)
+            for pid in (
+                "dependency-injection",
+                "singledispatch-over-isinstance",
+                "slots-hot-path",
+            )
+        )
+        + int(cm_active),
+    )
 
     findings, empty_pragmas = [], []
     for base_name in SCAN_ROOTS:
@@ -330,10 +435,13 @@ def scan(registry, on_profiles):
         for path in _py_files(base):
             text = _read(path)
             if text is None:
+                counts["skipped"] += 1
                 continue
             tree = _parse(text)
             if tree is None:
+                counts["skipped"] += 1
                 continue
+            counts["parsed"] += 1
             rel, pragma = _rel(path), _pragma_lines(text)
             for ln, reason in pragma.items():
                 if reason == "":
@@ -369,13 +477,14 @@ def scan(registry, on_profiles):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Advisory: flag coding-practice smells (DI-inline, isinstance "
-        "chains, hot-path without __slots__, ...). Never fails the build."
+        "chains, hot-path without __slots__, ...). Findings never fail it."
     )
     ap.add_argument("--json", action="store_true", help="emit active findings as JSON")
     args = ap.parse_args(argv)
-
+    counts = {}
     try:
         registry, profiles = load_registry(), profiles_on()
+        findings, empty_pragmas = scan(registry, profiles, counts=counts)
     except config_loader.ConfigError as exc:
         return report(
             ExitCode.USAGE if config_loader.is_conflict(exc) else ExitCode.CONFIG,
@@ -383,8 +492,29 @@ def main(argv=None):
             str(exc),
             "correct the config file it names, then run `make advise` again",
         )
-    findings, empty_pragmas = scan(registry, profiles)
     active = [f for f in findings if not f["suppressed"]]
+    if not counts["practices"]:
+        # Deferring every practice is the project's own choice, not a failed run.
+        if args.json:
+            print("[]")
+        print(
+            "coding-practices: no advisory detector is active, so nothing was judged",
+            file=sys.stderr if args.json else sys.stdout,
+        )
+        return ExitCode.OK
+    coverage = "%d parsed, %d skipped; %d practices" % (
+        counts["parsed"],
+        counts["skipped"],
+        counts["practices"],
+    )
+    if not counts["parsed"]:
+        return report(
+            ExitCode.NOTHING_JUDGED,
+            "coding-practices: nothing judged; " + coverage,
+            ROOT,
+            "provide readable Python files under src/ or agents/, then rerun",
+        )
+    print("coding-practices: " + coverage, file=sys.stderr if args.json else sys.stdout)
 
     if args.json:
         json.dump(active, sys.stdout, indent=2, sort_keys=True)
@@ -400,7 +530,7 @@ def main(argv=None):
 
     print(
         "coding-practices: scanning for practice smells "
-        "(advisory; never fails the build)"
+        "(advisory; findings never fail it)"
     )
     for f in sorted(active, key=lambda x: (x["kind"], x["loc"])):
         print("  [%s] %s" % (f["kind"], f["loc"]))

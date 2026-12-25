@@ -259,10 +259,13 @@ wolf trains people to ignore the whole check suite.
 Suppress a deliberate literal with a `# generic-ok: <reason>` trailing comment
 (an empty reason is itself reported, so a suppression always carries its
 justification). Data/registry modules (`*_data.py`, fixtures, `conftest.py`) and
-any literal named as an `ALL_CAPS` constant are excluded wholesale. It matches
-only literal, top-level or one-level-nested `==`/`assertEqual` operands — goldens
-built by f-string or concatenation, nested deeper, or passed as keyword arguments
-are not detected (acceptable false negatives for a precision-first advisor).
+a scalar literal named as an `ALL_CAPS` constant are excluded; a table under such
+a name is not. It reads literals, at any depth of a display or behind a
+module-level name, from `==`/`assertEqual` operands, mock called-with arguments,
+and the `parametrize` values of a parameter the test compares that way. A value
+built by f-string, concatenation or a call, or compared inside a helper the test
+calls, is not detected (acceptable false negatives for a precision-first
+advisor).
 
 One honest false-positive class: an exact **error/message string** pinned by an
 `==` assertion *and* raised verbatim in `src/` will flag. That is usually a real
@@ -274,8 +277,10 @@ wording is a deliberate contract, `# generic-ok: <reason>` says so.
 > property of the input space, not of the source text. `check_generic.py`
 > (`make advise`) flags exactly one smell — an answer-key literal that is both a
 > test's expected value and hardcoded in non-data `src/` logic — and nothing more.
-> It excludes data registries, `ALL_CAPS`-named constants, and trivial literals,
-> honours `# generic-ok: <reason>`, and **always exits 0**. Read a clean run as "no obvious answer keys",
+> It excludes data registries, `ALL_CAPS`-named scalar constants, and trivial
+> literals, and honours `# generic-ok: <reason>`. **A finding never fails it**; it
+> exits 13 when no test file or no non-data `src/` file parses, and 14 on a config
+> fault. Read a clean run as "no obvious answer keys",
 > never as "this is generic". The real gate is `make verify` plus tests that
 > sample the whole class, and review.
 

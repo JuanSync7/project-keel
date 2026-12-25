@@ -1411,8 +1411,11 @@ gate `report`) flags the highest-confidence smell — a distinctive literal that
 test asserts as an expected value (an `==` operand or `assertEqual` argument)
 **and** that also appears hardcoded in non-data `src/` logic (an "answer key in
 source"). It excludes data/registry modules (`*_data.py`, fixtures, `conftest`),
-literals named as `ALL_CAPS` constants, and trivial literals, honours a
-`# generic-ok: <reason>` pragma, and **always exits 0**. It is catalogued with gate `report` in §6's suite and in
+a scalar literal named as an `ALL_CAPS` constant (a table under such a name is
+still judged), and trivial literals, and honours a `# generic-ok: <reason>`
+pragma. **A finding never fails it**; it exits 13 (`NOTHING_JUDGED`) when no test
+file or no non-data `src/` file parses, and 14 (`CONFIG`) on a config fault. It
+is catalogued with gate `report` in §6's suite and in
 `docs/guides/deterministic-checks.md`.
 
 This is a convention an agent follows, not gated by a structural check: the
@@ -1428,7 +1431,9 @@ A sibling advisory, `scripts/check_practices.py` (also `make advise`, gate
 `report`), applies the same *advisory, never gates* discipline to coding-practice
 smells — a provider constructed inline instead of injected, a long `isinstance`
 chain, a `# hot-path` class without `__slots__` — honouring a `# practice-ok:
-<reason>` pragma and always exiting 0. Which practices are *gates* (ride
+<reason>` pragma. A finding never fails it. With no active detector it says so
+and exits 0; with one active and no parsed file it exits 13, and on a config
+fault 14. Which practices are *gates* (ride
 `make verify`) versus *advisories*, and the universal-vs-domain split, live in
 `docs/guides/coding-practices.md`, sourced from the `config/practices.json`
 registry.
