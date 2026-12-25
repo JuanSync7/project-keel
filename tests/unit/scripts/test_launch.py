@@ -367,6 +367,102 @@ def test_script_key_drops_assignments_and_absolute_paths():
     assert key(["A=1"], _ROOT_DIR) == "A=1"
 
 
+# Built at run time: no word of this file reads as a credential to a scanner.
+_VALUE = "SYNTH-" + "123456"
+_RECORD = {"outcome": "failed", "seconds": 1, "status": 1, "where": "farm"}
+_SECRET_FORMS = [
+    (["tool", "--token", _VALUE], "tool --token <hidden>"),
+    (["tool", "-password", _VALUE, "x"], "tool -password <hidden> x"),
+    (["tool", "--api-key", "/home/me/" + _VALUE], "tool --api-key <hidden>"),
+    (["tool", "--authToken", _VALUE], "tool --authToken <hidden>"),
+    (["tool", "--token2", _VALUE], "tool --token2 <hidden>"),
+    (["tool", "--token", "A=1", _VALUE], "tool --token <hidden>"),
+    (["tool", "--client_secret=" + _VALUE, "x"], "tool --client_secret=<hidden> x"),
+    (["tool", "--credentials", _VALUE], "tool --credentials <hidden>"),
+    (["tool", "api-key=" + _VALUE], "tool api-key=<hidden>"),
+    (["tool", "db.password=" + _VALUE], "tool db.password=<hidden>"),
+    (
+        ["tool", "https://h/x?a=1&token=" + _VALUE],
+        "tool https://h/x?a=1&token=<hidden>",
+    ),
+    (["tool", "https://user:%s@h/x" % _VALUE], "tool <hidden>"),
+    (["tool", "user:%s@h:80" % _VALUE], "tool <hidden>"),
+    (["tool", "--index-url=https://user:%s@h/x" % _VALUE], "tool --index-url"),
+    (
+        ["curl", "-H", "Authorization: Bearer " + _VALUE],
+        "curl -H Authorization:<hidden>",
+    ),
+    (["curl", "-HAuthorization: Bearer a=" + _VALUE], "curl -HAuthorization:<hidden>"),
+    (["curl", "-H", "X-Api-Key:" + _VALUE], "curl -H X-Api-Key:<hidden>"),
+    (["curl", "-H", "X-Api-Key:", _VALUE], "curl -H X-Api-Key: <hidden>"),
+    (["curl", "--header=X-Api-Key:" + _VALUE], "curl --header"),
+    (["curl", "-d", '{"token": "%s"}' % _VALUE], 'curl -d {"token":<hidden>'),
+    (["curl", "-d", '{"token":"%s"}' % _VALUE], 'curl -d {"token":<hidden>'),
+    (["sh", "-c", "tool --token %s x" % _VALUE], "sh -c tool --token <hidden>"),
+    (["sh", "-c", "cd x; TOKEN=%s tool" % _VALUE], "sh -c cd x; TOKEN=<hidden>"),
+    (
+        ["sh", "-c", "curl -H 'X-Api-Key:%s' h" % _VALUE],
+        "sh -c curl -H 'X-Api-Key:<hidden>",
+    ),
+    (["tool", "Bearer " + _VALUE], "tool Bearer <hidden>"),
+    (["tool", "Bearer", _VALUE], "tool Bearer <hidden>"),
+]
+
+
+@pytest.mark.parametrize("argv, expected", _SECRET_FORMS)
+def test_script_key_hides_a_value_named_as_a_secret(argv, expected):
+    key = launch.script_key(argv, _ROOT_DIR)
+    assert key == expected
+    assert _VALUE not in key
+    # What it wrote is not hidden again, so a recorded entry is kept.
+    assert launch.hidden_key(key) == key
+    assert key in json.loads(launch.durations_text({key: _RECORD}, "other", None))
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["pytest", "tests/test_token.py::test_key", "-k", "secret"],
+        ["pytest", "test_token.py::test_key"],
+        ["npm", "run", "token:refresh"],
+        ["tool", "--no-auth", "path"],
+        ["tool", "--token", "--verbose"],
+        ["tool", "--keyword", "word", "--monkey", "1", "--author", "me"],
+        ["make", "basic", "tests"],
+        ["python3", "-c", "import sys; sys.exit(3)"],
+    ],
+)
+def test_script_key_keeps_a_word_that_names_no_secret_value(argv):
+    key = " ".join(argv)
+    assert launch.script_key(argv, _ROOT_DIR) == launch.hidden_key(key) == key
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "tool --token " + _VALUE,
+        "curl -H Authorization: Bearer " + _VALUE,
+        "curl https://user:%s@h/x" % _VALUE,
+        'curl -d {"token": "%s"}' % _VALUE,
+    ],
+)
+def test_a_write_drops_a_record_whose_key_shows_a_secret(old):
+    text = launch.durations_text({old: _RECORD, "make x": _RECORD}, "make y", _RECORD)
+    assert sorted(json.loads(text)) == ["make x", "make y"]
+
+
+def test_a_configured_key_that_shows_a_secret_is_refused_without_printing_it():
+    manifest = _manifest()
+    size = manifest["launcher"]["default_size"]
+    manifest["launcher"]["long_scripts"] = {"tool --token " + _VALUE: size}
+    with pytest.raises(launch.LauncherConfigError) as refused:
+        launch.load_launcher_config(manifest)
+    text = str(refused.value) + refused.value.fix
+    assert "tool --token <hidden>" in text and _VALUE not in text
+    manifest["launcher"]["long_scripts"] = {"tool --token <hidden>": size}
+    assert "tool --token <hidden>" in launch.load_launcher_config(manifest).long_scripts
+
+
 @pytest.mark.parametrize(
     "current", [None, _record("succeeded", 1), _record("succeeded", 900)]
 )

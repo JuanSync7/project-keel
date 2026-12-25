@@ -3,7 +3,7 @@
 title: launch — decide where a long script runs, and say why in one line
 kind: script
 layer: n/a
-summary: The one place that decides where a long script runs, and the one that runs it, called as `launch.py [--root DIR] [--dry-run] -- <command>...`. It works out three facts from what is true now and fails closed toward the least shared harm. The host kind is `own` only when this host's lower-cased name matches an fnmatch pattern in the git-ignored file config/project.json `launcher.own_hosts_file` names; an absent, unreadable, malformed, empty or unmatched file means `shared`, and a set `inside_env` variable of the active farm adapter means `in-farm-job`. The script length comes from the launch key, argv with variable assignments and absolute paths removed: `long-listed` when `launcher.long_scripts` lists it, `long-recorded` when its last recorded run in `launcher.durations_file` took more than `launcher.long_after_seconds`, `short` only when its last run succeeded within that, and `unknown` otherwise, which counts as long. The farm is the `launcher.farm.adapters` entry `launcher.farm.adapter` names, behind the Farm interface: kind `none` (NoFarm) is no farm and is never asked to submit, and kind `argv` (ArgvFarm) submits through a config argv with the config env it renders. A farm job, an own host or a short script runs here; a long or unknown script on a shared host runs here limited (os.nice of `launcher.limited.niceness`, nothing else) when it is `launcher.local_only` or there is no farm, and goes to the farm otherwise. The command starts with `build_child_env` (scripts/child_env.py), given the model adapter `launcher.credentials` names for the launch key and, for a farm submission only, the adapter's rendered env; a launch whose environment would hold a credential name that key's `launcher.credentials` entry does not list is refused before anything runs. After a farm submission the status passes through, the command re-runs here limited when the farm did not allocate and the host is spare (max(load1, load5) per cpu at most `launcher.spare.max_load_per_cpu`; an unknown load is not spare), stops with ExitCode.NO_CAPACITY and runs nothing when it is not, and ends with exit 2 when the farm refused. Every decision is one stderr line naming the decision and its three reasons, never a host name or an absolute path; a fallback adds a second. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a config block that load_launcher_config rejects is CONFIG. Either farm status equal to an ExitCode member is a CONFIG refusal naming its key, value and member. It refuses with exit 2 a state path reached through a symlink (scripts/git_tree.py `through_symlink`), a state path git would list, and a git that ran and failed. `--dry-run` prints the decision and runs and writes nothing. A refusal it builds from configured text, a value, a list member, a key name or a state path, and a credential variable's name, shows it through scripts/config_loader.py `refusal_value` with the manifest's own child_env.credential_value_patterns, so a credential reads as its length, text holding an `@` is hidden, and a harmless member beside it still shows. A run writes the durations file whole as canonical JSON, with one entry per launch key and atomic replacement. Before startup it writes an incomplete entry with a unique launch_id and no duration, unless the previous measured duration is over launcher.long_after_seconds. After a run it records the outcome, whole seconds, status and location. Ctrl-C records interrupted; a negative child returncode, timeout status 124 and shell signal statuses 128 or above use run_outcome. These partial runs restore the previous entry only when its measured duration is over launcher.long_after_seconds and longer than the partial run, and only while this launch owns the placeholder. A killed launcher leaves the prior duration over the threshold or an incomplete entry with no duration. A refused submission or an unstartable command also restores the previous entry. A farm that did not start the command on a host with no spare compute records no-capacity, preserving an earlier measured duration over launcher.long_after_seconds so long_scripts.py still sees it. Stdlib-only and 3.6-safe, because its shebang runs it under the host python3. It is defence in depth for shared compute, not a scheduler: it neither queues, retries nor caps CPU or memory (docs/adr/keel/K-0020-shared-compute-launcher.md). load_launcher_config checks the load threshold range before math.isfinite, so an integer too large for float conversion is a named CONFIG refusal.
+summary: The one place that decides where a long script runs, and the one that runs it, called as `launch.py [--root DIR] [--dry-run] -- <command>...`. It works out three facts from what is true now and fails closed toward the least shared harm. The host kind is `own` only when this host's lower-cased name matches an fnmatch pattern in the git-ignored file config/project.json `launcher.own_hosts_file` names; an absent, unreadable, malformed, empty or unmatched file means `shared`, and a set `inside_env` variable of the active farm adapter means `in-farm-job`. The script length comes from the launch key, argv with variable assignments and absolute paths removed and a value an option, an assignment or a header names as a secret replaced by `<hidden>`: `long-listed` when `launcher.long_scripts` lists it, `long-recorded` when its last recorded run in `launcher.durations_file` took more than `launcher.long_after_seconds`, `short` only when its last run succeeded within that, and `unknown` otherwise, which counts as long. The farm is the `launcher.farm.adapters` entry `launcher.farm.adapter` names, behind the Farm interface: kind `none` (NoFarm) is no farm and is never asked to submit, and kind `argv` (ArgvFarm) submits through a config argv with the config env it renders. A farm job, an own host or a short script runs here; a long or unknown script on a shared host runs here limited (os.nice of `launcher.limited.niceness`, nothing else) when it is `launcher.local_only` or there is no farm, and goes to the farm otherwise. The command starts with `build_child_env` (scripts/child_env.py), given the model adapter `launcher.credentials` names for the launch key and, for a farm submission only, the adapter's rendered env; a launch whose environment would hold a credential name that key's `launcher.credentials` entry does not list is refused before anything runs. After a farm submission the status passes through, the command re-runs here limited when the farm did not allocate and the host is spare (max(load1, load5) per cpu at most `launcher.spare.max_load_per_cpu`; an unknown load is not spare), stops with ExitCode.NO_CAPACITY and runs nothing when it is not, and ends with exit 2 when the farm refused. Every decision is one stderr line naming the decision and its three reasons, never a host name or an absolute path; a fallback adds a second. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a config block that load_launcher_config rejects is CONFIG. Either farm status equal to an ExitCode member is a CONFIG refusal naming its key, value and member. It refuses with exit 2 a state path reached through a symlink (scripts/git_tree.py `through_symlink`), a state path git would list, and a git that ran and failed. `--dry-run` prints the decision and runs and writes nothing. A refusal it builds from configured text, a value, a list member, a key name or a state path, and a credential variable's name, shows it through scripts/config_loader.py `refusal_value` with the manifest's own child_env.credential_value_patterns, so a credential reads as its length, text holding an `@` is hidden, and a harmless member beside it still shows. A run writes the durations file whole as canonical JSON, with one entry per launch key and atomic replacement, and drops an entry whose key shows such a secret. Before startup it writes an incomplete entry with a unique launch_id and no duration, unless the previous measured duration is over launcher.long_after_seconds. After a run it records the outcome, whole seconds, status and location. Ctrl-C records interrupted; a negative child returncode, timeout status 124 and shell signal statuses 128 or above use run_outcome. These partial runs restore the previous entry only when its measured duration is over launcher.long_after_seconds and longer than the partial run, and only while this launch owns the placeholder. A killed launcher leaves the prior duration over the threshold or an incomplete entry with no duration. A refused submission or an unstartable command also restores the previous entry. A farm that did not start the command on a host with no spare compute records no-capacity, preserving an earlier measured duration over launcher.long_after_seconds so long_scripts.py still sees it. Stdlib-only and 3.6-safe, because its shebang runs it under the host python3. It is defence in depth for shared compute, not a scheduler: it neither queues, retries nor caps CPU or memory (docs/adr/keel/K-0020-shared-compute-launcher.md). load_launcher_config checks the load threshold range before math.isfinite, so an integer too large for float conversion is a named CONFIG refusal.
 Each duration update holds an exclusive flock across the read and atomic
 replacement, using a persistent lock in `.launch/` named by the resolved record
 path digest. The lock gets the state-path ignore and symlink checks, requires no
@@ -70,6 +70,7 @@ __all__ = [
     "command_for",
     "decide",
     "durations_text",
+    "hidden_key",
     "explain",
     "host_kind",
     "load_launcher_config",
@@ -165,6 +166,31 @@ _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\Z")
 # A make or shell variable assignment as one argv word: dropped from the launch
 # key, so a PY path or a secret passed as NAME=VALUE never reaches the state file.
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# What stands in a launch key for a value that an option, an assignment or a
+# header names as a secret.
+_HIDDEN = "<hidden>"
+# The parts of a name (`--api-key`, `authToken`, `client.secret`) that say its
+# value is a secret; closing digits and a plural `s` are dropped before the
+# look-up.
+_SECRET_PARTS = frozenset(
+    (
+        "accesskey",
+        "apikey",
+        "auth",
+        "authorization",
+        "bearer",
+        "cookie",
+        "credential",
+        "key",
+        "passphrase",
+        "passwd",
+        "password",
+        "pwd",
+        "secret",
+        "token",
+    )
+)
+_HEADER_OPTIONS = ("-H", "--header")
 # An adapter name is printed in the one-line explanation, so it is one plain word.
 _ADAPTER_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
 # Control characters would break the one stderr line apart.
@@ -355,7 +381,9 @@ def _keyed(value, path, entry, loaded=None):
         _refuse_key(path, "is not a JSON object", "write it as one")
     out = {}
     for key in sorted(value):
-        where = _key(path, key, loaded=loaded)
+        # The refusal of a key that shows a secret names it with the secret hidden.
+        named = hidden_key(key) if isinstance(key, str) else key
+        where = _key(path, named, loaded=loaded)
         _launch_key(key, where, loaded=loaded)
         out[key] = entry(value[key], where, loaded=loaded)
     return out
@@ -625,14 +653,124 @@ def load_launcher_config(manifest):
 # --- the facts ------------------------------------------------------------------
 
 
-def _key_word(word, root):
+def _name_parts(name):
+    """The words *name* is made of, lower-cased: split at every character that
+    is no letter or digit and where a capital starts a word (`authToken`,
+    `APIKey`)."""
+    parts = [""]
+    for i, char in enumerate(name):
+        if not char.isalnum():
+            parts.append("")
+            continue
+        if (
+            char.isupper()
+            and parts[-1]
+            and (not name[i - 1].isupper() or name[i + 1 : i + 2].islower())
+        ):
+            parts.append("")
+        parts[-1] += char.lower()
+    return parts
+
+
+def _names_secret(name):
+    """True when a part of *name* says its value is a secret."""
+    for part in _name_parts(name):
+        part = part.rstrip("0123456789")
+        if part in _SECRET_PARTS or (part.endswith("s") and part[:-1] in _SECRET_PARTS):
+            return True
+    return False
+
+
+def _names_next(name, value):
+    """True when *name*, a space and *value* give a secret: an option that names
+    one (`--no-auth` takes no value, and neither does an option another option
+    follows) or an authentication scheme."""
+    if name.startswith("-"):
+        return (
+            not value.startswith("-")
+            and not name.lower().startswith("--no-")
+            and _names_secret(name)
+        )
+    return name == "Basic" or name.lower() == "bearer"
+
+
+def _secret_at(text, first):
+    """Where the first value that *text* names as a secret starts, at *first* or
+    after it, or None. A name is joined to its value by `=`, by a `:` that a
+    space or a quote follows (a header, a JSON member) or that stands in the word
+    after a header option, or by a space after an option or an authentication
+    scheme. Each character is read a fixed number of times."""
+    at, size, header = 0, len(text), False
+    while at < size:
+        start = at
+        while at < size and (text[at].isalnum() or text[at] in "_.-"):
+            at += 1
+        if at == start:
+            at += 1
+            continue
+        name, in_header = text[start:at], header
+        header = name in _HEADER_OPTIONS
+        while at < size and text[at] in "\"']\\":
+            at += 1
+        value = at
+        while value < size and text[value].isspace():
+            value += 1
+        after = text[at + 1 : at + 2]
+        if text[value : value + 1] == "=":
+            value += 1
+            secret = _names_secret(name)
+        elif text[at : at + 1] == ":" and (
+            after.isspace() or after in ("'", '"', "\\") or (after and in_header)
+        ):
+            value = at + 1
+            secret = _names_secret(name)
+        elif at < value < size:
+            secret = _names_next(name, text[value])
+        else:
+            continue
+        if secret and value >= first:
+            return value
+        at = value
+    return None
+
+
+def _hide(word, before):
+    """*word* with the value of a secret it names replaced by `<hidden>`, to
+    the word's end; *before* is the key word it follows, or "". A secret that
+    nothing names, a bare word or the value of a one-letter option, cannot be
+    told from any other word and is kept."""
+    # A user part in a URL's authority, or a whole `user:password@host:port`.
+    if child_env.carries_credential("", word):
+        return _HIDDEN
+    lead = "".join(before.split()[-1:])
+    at = _secret_at(lead + " " + word, len(lead))
+    if at is None:
+        return word
+    return word[: max(0, at - len(lead) - 1)] + _HIDDEN
+
+
+def hidden_key(key):
+    """The launch key *key*, as an earlier version recorded it or a person wrote
+    it, with every value it names as a secret replaced by `<hidden>`. A key
+    script_key made comes back unchanged."""
+    words = key.split(" ")
+    out, before = words[:1], ""
+    for word in words[1:]:
+        out.append(_hide(word, before))
+        before = word if word.strip() else before
+    return " ".join(out)
+
+
+def _key_word(word, root, before):
     if word.startswith("-") and "=" in word:
         # `--basetemp=/tmp/x`: the option names what was asked, the value is
         # where, and a where may be a home path.
-        return word.split("=", 1)[0]
+        option = word.split("=", 1)[0]
+        hidden = _hide(option + "=", before)
+        return option if hidden == option + "=" else hidden
     if os.path.isabs(word):
-        return _relative(word, root)
-    return word
+        word = _relative(word, root)
+    return _hide(word, before)
 
 
 def _relative(word, root):
@@ -650,14 +788,17 @@ def script_key(argv, root):
     """The launch key of *argv*: the program's basename, then each later word
     except a NAME=VALUE assignment, an `-opt=value` cut to `-opt`, and an
     absolute path made relative to *root* (its basename when outside), joined
-    by single spaces. `['make', 'PY=.venv/bin/python', 'check-all']` is
-    `make check-all`."""
+    by single spaces. A value that an option, an assignment or a header names
+    as a secret is `<hidden>`, because the key is printed and recorded.
+    `['make', 'PY=.venv/bin/python', 'check-all']` is `make check-all`."""
     words = []
+    before = ""
     for i, word in enumerate(argv):
         if i == 0:
             words.append(os.path.basename(word) or word)
         elif not _ASSIGNMENT.match(word):
-            words.append(_key_word(word, root))
+            words.append(_key_word(word, root, before))
+            before = words[-1] if words[-1].strip() else before
     return " ".join(words)
 
 
@@ -985,8 +1126,8 @@ def run_where(where, host):
 
 def durations_text(durations, key, record):
     """The whole durations file after *key*'s entry becomes *record*: every
-    other well-formed entry kept, a malformed one dropped, *key* dropped when
-    *record* is None, as canonical JSON (sorted keys, two-space indent, one
+    other well-formed entry kept, a malformed one and one whose key shows a
+    secret (an earlier version's) dropped, *key* dropped when *record* is None, as canonical JSON (sorted keys, two-space indent, one
     final newline). *durations* None (unreadable) keeps nothing. Raises
     ValueError for a *record* that is not well formed."""
     if record is not None and not _valid_record(record):
@@ -996,7 +1137,7 @@ def durations_text(durations, key, record):
     kept = {
         k: v
         for k, v in (durations or {}).items()
-        if isinstance(k, str) and k != key and _valid_record(v)
+        if isinstance(k, str) and k != key and _valid_record(v) and hidden_key(k) == k
     }
     if record is not None:
         kept[key] = record

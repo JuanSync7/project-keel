@@ -806,6 +806,27 @@ def test_oversized_load_is_config_before_a_command_runs(
     assert not (tmp_path / _LAUNCHER["durations_file"]).exists()
 
 
+def test_a_secret_argument_is_in_neither_the_output_nor_the_record(tmp_path):
+    repo, env = _build(tmp_path)
+    value = "SYNTH-" + "123456"
+    record = {"outcome": "succeeded", "seconds": 9999, "status": 0, "where": "own-host"}
+    path = repo / _LAUNCHER["durations_file"]
+    path.parent.mkdir()
+    path.write_text(json.dumps({"tool --token " + value: record}), encoding="utf-8")
+    proposed = _long(repo, env)
+    assert "tool --token <hidden>" in proposed.stdout, proposed
+    assert value not in proposed.stdout + proposed.stderr
+
+    command = ("python3", "-c", "import sys", "--token", value, "api-key=" + value)
+    run = _launch(repo, env, command=command)
+    assert run.returncode == 0, run
+    text = path.read_text(encoding="utf-8")
+    for shown in (run.stdout, run.stderr, text):
+        assert value not in shown, shown
+    key = "python3 -c import sys --token <hidden> api-key=<hidden>"
+    assert list(_durations(repo)) == [key]
+
+
 def test_a_bad_block_and_a_missing_command_are_refused(tmp_path):
     repo, env = _build(tmp_path)
     _refused(_launch(repo, env, "--dry-run", command=()), "no command after `--`")

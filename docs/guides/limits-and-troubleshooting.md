@@ -148,7 +148,12 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
 - **The launcher is not a scheduler.** `scripts/launch.py` lowers a long
   script's CPU priority on a shared host; it caps neither CPU nor memory, and
   it neither queues nor retries. Its run record is last writer wins: two
-  launches of one key at once keep the later one's entry, with no lock. A
+  launches of one key at once keep the later one's entry, with no lock. The
+  decision line and the record show the command's arguments: a value that an
+  option, an assignment, a header or a URL's user part names as a secret reads
+  `<hidden>`, so commands that differ only there share one record. A secret
+  given as a bare word or to a one-letter option (`-p VALUE`, `-pVALUE`) cannot
+  be recognised, so pass it in a file. A
   farm job's seconds include its time in the queue. With the `slurm` adapter,
   a command that itself exits 251 or 252 is read as the farm's own status
   (`launcher.farm.adapters.slurm.not_allocated_status`, `farm_error_status`),

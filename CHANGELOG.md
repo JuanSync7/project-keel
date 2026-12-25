@@ -2221,6 +2221,12 @@ version rather than a bare commit:
   its loopback address. An https request still uses `https_proxy`, tunnelled.
 - Config loader type refusals omit values; bound refusals hide configured credential-pattern matches and text longer than 256 characters, reporting length while retaining key and accepted-value guidance. Loader and child-environment policy diagnostics screen whitespace- and punctuation-delimited tokens and assignment suffixes; valid pattern labels always identify their entries, while values that unusable redaction patterns cannot judge stay hidden.
 - Config refusals hide a credential that sits beside a dot or a slash, or inside a path segment, not only one that stands alone. The launcher and the model adapter's key-name refusal screen the values they show the same way.
+- **The launcher neither prints nor records a secret an argument names.** The
+  value after `--token`, in `api-key=...`, in an `Authorization:` header or in
+  a URL's user part reads `<hidden>` in the launch key, and a record an earlier
+  version wrote with one is dropped at the next launch. A configured launch key
+  that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
+  in its place.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

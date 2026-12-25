@@ -1,0 +1,6 @@
+- **The launcher neither prints nor records a secret an argument names.** The
+  value after `--token`, in `api-key=...`, in an `Authorization:` header or in
+  a URL's user part reads `<hidden>` in the launch key, and a record an earlier
+  version wrote with one is dropped at the next launch. A configured launch key
+  that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
+  in its place.
