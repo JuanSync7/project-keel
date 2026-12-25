@@ -422,6 +422,8 @@ def test_frontmatter_keys_is_none_without_a_closed_block(text, expected):
         ("docs", "any.md", None, True),
         ("test-docs", "any.md", {}, True),
         ("docs", "any.md.jinja", {"kind": "rules"}, False),
+        ("docs", "CHANGELOG.md", None, False),
+        ("docs", "CHANGELOG.md", {"kind": "doc"}, True),
         ("agents", "x.tool.md", None, True),
         ("src", "x.tool.md", None, False),
         ("src", "notes.md", None, False),

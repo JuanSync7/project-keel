@@ -8,5 +8,5 @@
   weekly. A generated project's `make canary` names the template checkout and
   exits 2. docs/guides/generate-and-upgrade.md says how to read a canary
   line and rerun a kept project, and
-  [ADR-K-0023](docs/adr/keel/K-0023-canary-gates-a-release-not-a-commit.md),
+  [ADR-K-0023](../adr/keel/K-0023-canary-gates-a-release-not-a-commit.md),
   proposed, records that a red canary blocks a release push and nothing else.

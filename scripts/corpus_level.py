@@ -540,12 +540,16 @@ def is_import_stub(name: str) -> bool:
     return name == IMPORT_STUB_NAME
 
 
+_CHANGELOG_NAME = "CHANGELOG.md"
+
+
 def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
     """True when check_A judges the file *name* under the top-level directory
     *top* ("" at the root; the first segment of its relative path otherwise):
     a README.md or AGENTS.md anywhere (never the CLAUDE.md import file, which
-    is_import_stub names), any `.md` under docs/ or
-    test-docs/, an `agents/` tool spec, and any other `.md` or `.md.jinja`
+    is_import_stub names), any `.md` under docs/ or test-docs/ but a
+    CHANGELOG.md, whose text is the project's own history, an `agents/` tool
+    spec, and any other `.md` or `.md.jinja`
     whose frontmatter *fm* (None when it has no closed block) says `kind: doc`
     or carries a `form` key. The one place the rule is written: check_A and the
     stamp writer both ask it. Pure."""
@@ -553,7 +557,11 @@ def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
         return False
     if name in ("README.md", "AGENTS.md"):
         return True
-    if top in ("docs", "test-docs") and name.endswith(".md"):
+    if (
+        top in ("docs", "test-docs")
+        and name.endswith(".md")
+        and name != _CHANGELOG_NAME
+    ):
         return True
     if top == "agents" and name.endswith(".tool.md"):
         return True

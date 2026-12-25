@@ -1401,7 +1401,8 @@ def test_template_revision_refuses_git_failure(template, monkeypatch, operation)
 
 
 @pytest.mark.parametrize(
-    "rel", ["scripts/README.md", "scripts/README.md.jinja", "CHANGELOG.md"]
+    "rel",
+    ["scripts/README.md", "scripts/README.md.jinja", "docs/internals/CHANGELOG.md"],
 )
 def test_head_commit_documentation_names_every_none_case(rel):
     text = (_ROOT / rel).read_text(encoding="utf-8")
@@ -2876,6 +2877,40 @@ def test_retired_group_flags_only_an_edited_copy_the_update_deletes(
     assert (code, report["exit"]) == (1, 1), err
     _c, text, _e = _run([str(dest), "--today", TODAY], capsys)
     assert "the update deletes docs/edited.md, which the project edited" in text
+
+
+@pytest.mark.parametrize("edited", [False, True], ids=["as-rendered", "edited"])
+def test_a_deleted_twin_is_judged_by_its_render_with_the_computed_answers(
+    tmp_path, monkeypatch, edited
+):
+    """copier records no `when: false` answer, so the twin renders only once
+    `project_title` is computed from the answers that are recorded."""
+    blobs = {
+        "copier.yml": b"project_title:\n  when: false\n"
+        b"  default: '{{ project_name | title }}'\n",
+        "LOG.md.jinja": b"# {{ project_title }}\n",
+    }
+    monkeypatch.setattr(ap, "TEMPLATE", str(tmp_path / "template"))
+    template = tmp_path / "template"
+    template.mkdir()
+    for name, data in blobs.items():
+        (template / name).write_bytes(data)
+    _git(template, "init", "-q")
+    _git(template, "add", "-A")
+    _git(template, "commit", "-q", "-m", "base")
+    sha = _git(template, "rev-parse", "HEAD").strip()
+    dest, after = tmp_path / "dest", tmp_path / "after"
+    dest.mkdir()
+    after.mkdir()
+    (dest / "LOG.md").write_text("# Acme\n" + ("Ours.\n" if edited else ""))
+    monkeypatch.setattr(ap, "_dest_paths", lambda root: ["LOG.md"])
+    tree = {"LOG.md.jinja": "blob", "copier.yml": "blob"}
+    found = ap._retired(
+        str(dest), sha, tree, str(after), answers={"project_name": "acme"}
+    )
+    assert [(f["tier"], f["path"]) for f in found] == (
+        [("error", "LOG.md")] if edited else []
+    )
 
 
 def _retired_group(dest, capsys):

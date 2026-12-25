@@ -167,7 +167,8 @@ def test_reference_and_changelog_outputs_cannot_overlap_sources(
 ):
     output = "docs/reference/example.md"
     folder = _project(tmp_path, output)
-    changelog = tmp_path / "CHANGELOG.md"
+    changelog = tmp_path / "docs/internals/CHANGELOG.md"
+    changelog.parent.mkdir(parents=True, exist_ok=True)
     if changelog_output:
         changelog.symlink_to(folder / "head.part")
     else:
@@ -191,9 +192,10 @@ def test_reference_and_changelog_outputs_cannot_overlap_sources(
 
 @pytest.mark.parametrize("linked", [False, True])
 def test_a_set_that_also_writes_the_changelog_is_refused(tmp_path, capsys, linked):
-    output = "docs/reference/example.md" if linked else "CHANGELOG.md"
+    output = "docs/reference/example.md" if linked else "docs/internals/CHANGELOG.md"
     _project(tmp_path, output)
-    changelog = tmp_path / "CHANGELOG.md"
+    changelog = tmp_path / "docs/internals/CHANGELOG.md"
+    changelog.parent.mkdir(parents=True, exist_ok=True)
     changelog.write_text("# Changelog\n\n## [1.0.0]\n\n- Released.\n")
     if linked:
         (tmp_path / output).symlink_to(changelog)

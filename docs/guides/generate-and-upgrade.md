@@ -183,7 +183,7 @@ exactly the files this judgment says arrive.
 | `.svn` | never | another tool's metadata |
 | `.venv` | never | the template's own interpreter |
 | `/tmp` | never | a person's scratch at the root, ignored by `.gitignore`; the entry keeps a force-added file out of every generated project, and a `tmp` directory deeper in the tree still ships |
-| `docs/internals` | never | one exclusion omits the template's own plans and run records, which name campaigns a new project does not declare |
+| `docs/internals/**` | never, but the changelog | one exclusion omits the template's own plans and run records, which name campaigns a new project does not declare; its second line, a negation, lets the project's own changelog arrive there |
 | `changelog.d` | never | keel-only unreleased entries; generated projects edit their own changelog by hand |
 | `docs/reference/settings.d` | never | keel-only settings sources; generated projects edit the assembled `settings.md` by hand |
 | `docs/reference/features.d` | never | keel-only feature sources; generated projects edit the assembled `features.md` by hand |
@@ -242,7 +242,7 @@ each twin to its plain file:
 - `pyproject.toml`, `config/project.json`, `README.md`,
   `docs/guides/README.md`, `scripts/jobs/README.md` and `scripts/README.md`
   differ from keel's only in templated lines;
-- `.gitignore` and `CHANGELOG.md` differ by design;
+- `.gitignore` and `docs/internals/CHANGELOG.md` differ by design;
 - `.copier-answers.yml` is generated: it records your answers and the template
   commit, and `copier update` reads it.
 
@@ -400,6 +400,27 @@ From a template checkout, `make audit-project DEST=<your project>` previews an
 update: it runs a real `copier update` on a scratch copy of the project, judges
 the result, never writes the project, and names each edited file the update
 would delete. Inside a project, `make audit-project` prints that command.
+
+### Your changelog moves to `docs/internals/`
+
+The update moves `CHANGELOG.md` from the repository root to
+`docs/internals/CHANGELOG.md`, the path `config/project.json` `changelog.path`
+names. One you never edited is replaced by the new render there. One you
+edited is moved with every line you wrote as you wrote it, and stderr names
+both paths; a line both you and the template changed is left as a conflict.
+Commit the removal and the new file together, so git follows the rename.
+
+Three things are left for you, and check_Q names each with its file and line:
+
+- a relative link inside your changelog now starts from `docs/internals/`,
+  because the move changes no byte of yours;
+- a link to `CHANGELOG.md` in a document of your own names the old path;
+- a list item above the changelog's preamble belongs under `[Unreleased]`.
+
+A project that already holds its own `docs/internals/CHANGELOG.md` keeps both
+texts: the root file stays, and stderr says to merge the two by hand. A root
+`CHANGELOG.md` then fails check_Q until it is gone
+(`tests/integration/test_copier_changelog_move.py` in the template).
 
 ### Your own scripts end through the exit helper
 
@@ -850,7 +871,7 @@ after a failed child listing is reported too.
 | Step | When | Effect | Exit | Recovery |
 |------|------|--------|------|----------|
 | task: `scripts/jobs/restamp_docs.py` | every generation and every update | stamps with the day the `updated:` of every document git would commit (every document where there is no git), in each copy copier renders | 0, 1, 2, 14 | `make restamp-docs`; on 14, repair config/project.json and rerun |
-| `scripts/jobs/keep_edited_retired.py` | every update | keeps an edited copy of a template file the update retires, and names it on stderr; when the template renamed the file (`--carry AGENT.md:AGENTS.md`), merges your edit into the new file instead, with the version you generated from as the base, leaves a conflict on a line both changed, and names both files; when `ci_pipeline` declines an adapter (`.github/workflows/ci.yml` for `gitlab`, `.gitlab-ci.yml` for `github`), removes it only when its bytes and HEAD's git mode match what keel would render (discounting the frontmatter `updated:` value), and otherwise keeps it and names it on stderr with what to do; each `--prune` row below is judged the same way: a path's file is removed only when its bytes and HEAD's git mode match what the template would render (discounting `updated:`), and every other readable file stays, named on stderr; file-read or directory listing errors are failures, exit 2, naming the path and the finish-update command, with the unreadable file left in place | 0, 2, 14 | on 2, resolve each file it names, then run the command it prints, which finishes the update; `git checkout -- <path>` brings back an adapter it removed; on 14, repair config/project.json and rerun |
+| `scripts/jobs/keep_edited_retired.py` | every update | keeps an edited copy of a template file the update retires, and names it on stderr; when the template renamed the file (`--carry AGENT.md:AGENTS.md`) or moved it (`--carry CHANGELOG.md:docs/internals/CHANGELOG.md`), merges your edit into the new file instead, with the version you generated from as the base, leaves a conflict on a line both changed, and names both files; when `ci_pipeline` declines an adapter (`.github/workflows/ci.yml` for `gitlab`, `.gitlab-ci.yml` for `github`), removes it only when its bytes and HEAD's git mode match what keel would render (discounting the frontmatter `updated:` value), and otherwise keeps it and names it on stderr with what to do; each `--prune` row below is judged the same way: a path's file is removed only when its bytes and HEAD's git mode match what the template would render (discounting `updated:`), and every other readable file stays, named on stderr; file-read or directory listing errors are failures, exit 2, naming the path and the finish-update command, with the unreadable file left in place | 0, 2, 14 | on 2, resolve each file it names, then run the command it prints, which finishes the update; `git checkout -- <path>` brings back an adapter it removed; on 14, repair config/project.json and rerun |
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend/react-vite` | `frontend_stack` is not `react-vite` | removes the stack's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend/react-vite` |
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend/astro` | `frontend_stack` is not `astro` | removes the stack's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend/astro` |
 | `scripts/jobs/keep_edited_retired.py --prune src/frontend` | `frontend_stack` is `none` | removes the frontend's files matching the template render in bytes and HEAD git mode and keeps and names any other readable file; read errors fail with exit 2 | 0, 2, 14 | `git checkout -- src/frontend` |
@@ -867,7 +888,7 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune docs/design/keel-hardening-plan.md` | every update | removes the template's plan from a project that still has it at its original path, unless the project changed it, and names it if it keeps it | 0, 2, 14 | `git rm <path>` for a file it names |
 | `scripts/jobs/keep_edited_retired.py --prune playbooks` | every update | the template no longer ships `playbooks/`: keeps and names each playbook copy and lock a project synced there, and keeps the directory's labels beside them; a project with no copy has nothing left | 0, 2, 14 | `git rm -r playbooks`, or add `playbooks` to config/project.json `structure.extra_toplevel` to keep the directory |
 | `scripts/jobs/declare_no_app.py` | every update | when the update introduces `layers.app` for a composition root the project removed, sets it to `null` and declares the smoke marker and run target that need it | 0, 1, 2, 14 | on 1, make the edits its message names by hand; on 2 over a conflicted file, resolve each file it names, then run the command it prints, which finishes the update; on 2 otherwise, git could not read the pre-update manifest; on 14, repair config/project.json and rerun |
-| `scripts/jobs/keep_edited_retired.py --carry AGENT.md:AGENTS.md --list-carried` | every update | writes nothing; names on stderr each file the first row carried to its new name, and whether that file holds a conflict, so the names stand beside the conflicts the next rows list | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
+| `scripts/jobs/keep_edited_retired.py --carry AGENT.md:AGENTS.md --carry CHANGELOG.md:docs/internals/CHANGELOG.md --list-carried` | every update | writes nothing; names on stderr each file the first row carried to its new name, and whether that file holds a conflict, so the names stand beside the conflicts the next rows list | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (a `schema:` value check_A does not know, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/resolve_stamp_conflicts.py` | every update | settles a sole frontmatter date hunk to the later date, or inserts the template's leading schema line above the project's edited first key; rebuilt sides must match Git’s merge outputs from stages 2/1/3, retaining clean changes, and refusals are named on stderr | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/restamp_docs.py` | every update | restamps the documents the update changed | 0, 1, 2, 14 | on 1, fix each stamp it names, then `make restamp-docs`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
@@ -957,7 +978,7 @@ renders anything.
    `copier update --conflict inline` to the snapshot with the set's answers
    given again, committed, so a question the tag did not ask takes the set's
    answer and not its default. The previous release is the newest dated
-   `## [X.Y.Z]` heading of `CHANGELOG.md` whose tag exists and is a strict
+   `## [X.Y.Z]` heading of `docs/internals/CHANGELOG.md` whose tag exists and is a strict
    ancestor of `HEAD`, so a run on a commit that already carries the new tag
    updates from the release before it. With no such tag the
    canary exits 2 before it renders anything; `CANARY_FLAGS="--path fresh"`

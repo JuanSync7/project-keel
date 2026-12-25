@@ -62,7 +62,7 @@ A release follows [ADR-K-0016](docs/adr/keel/K-0016-release-order-tag-before-ver
 which replaces the order in decision 4 of
 [ADR-K-0009](docs/adr/keel/K-0009-release-identity-and-the-tag-ordering-rule.md).
 `tests/integration/test_release_identity.py` fails `make verify` while a dated
-version heading in `CHANGELOG.md` has no matching tag, so the tag comes first:
+version heading in `docs/internals/CHANGELOG.md` has no matching tag, so the tag comes first:
 
 1. In keel, run `python3 scripts/assemble_fragments.py --release <version> --date <YYYY-MM-DD>`
    to rotate the entry files into `## [<version>] — <YYYY-MM-DD>`, open an empty

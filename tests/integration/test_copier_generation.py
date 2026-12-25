@@ -429,13 +429,13 @@ def test_generated_project_commits_its_copier_answers(tmp_path, generate):
 
 
 def test_generated_project_starts_its_own_changelog(tmp_path, generate):
-    """CHANGELOG.md ships verbatim unless twinned, which hands the new project
+    """The changelog ships verbatim unless twinned, which hands the new project
     KEEL's release history — a dated `[0.1.0]` it never released, describing keel's
     `.gitignore.jinja` twin and `_min_copier_version` bump as if they were its own
     changes. A descendant starts empty, and records where it came from instead."""
     dest = tmp_path / "proj"
     generate(dest, project_name="Acme Widgets", frontend_stack="none")
-    text = (dest / "CHANGELOG.md").read_text()
+    text = (dest / "docs/internals/CHANGELOG.md").read_text()
 
     # Naming keel as the ORIGIN is wanted (that is the provenance story). What must
     # not leak is keel's release HISTORY and its internals-as-your-changes.
@@ -547,6 +547,8 @@ def test_cabinet_exclusion_omits_planted_descendants(clean_template, tmp_path):
     )
     omitted = [relative for relative in private if not (dest / relative).exists()]
     kept = [relative for relative in public if (dest / relative).is_file()]
+    # The cabinet's one shipped file is the project's own changelog.
+    assert [p.name for p in (dest / "docs/internals").iterdir()] == ["CHANGELOG.md"]
     assert len(omitted) == len(private) == 2, omitted
     assert len(kept) == len(public) == 2, kept
 
