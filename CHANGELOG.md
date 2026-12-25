@@ -1952,6 +1952,10 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- **check_Q reads an anchor on a link to a folder.** `docs/#gone` and
+  `../#gone` passed whatever the anchor was; both are now read in the folder's
+  `README.md`, as `docs/README.md#gone` already was, so a project with such a
+  dead anchor gets a new error naming the file and line.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

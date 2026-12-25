@@ -39,6 +39,7 @@ from check_structure import (  # noqa: E402
     _URL_SCHEME,
     CODE_ROOTS,
     _heading_slug,
+    _link_document,
     _markdown_headings,
     _prose_lines,
     _resolve_link,
@@ -329,9 +330,7 @@ def _attach_reference_edges(nodes: list, refs: list, by_rendered: dict) -> None:
                 numbered.setdefault((n["path"], int(m.group(1))), n["node_id"])
 
     def node_at(path):
-        return by_path.get(path) or by_path.get(
-            (path + "/" if path else "") + "README.md"
-        )
+        return by_path.get(_link_document(path, by_path))
 
     edges = {}
     for source_id, kind, via, spec in refs:
@@ -340,8 +339,7 @@ def _attach_reference_edges(nodes: list, refs: list, by_rendered: dict) -> None:
             doc, fragment = spec
             target = node_at(doc)
             if target and fragment:
-                if doc not in by_path:
-                    doc = (doc + "/" if doc else "") + "README.md"
+                doc = _link_document(doc, by_path)
                 target = (
                     by_rendered.get((doc, fragment))
                     or by_anchor.get((doc, fragment))
