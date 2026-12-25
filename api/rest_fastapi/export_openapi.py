@@ -45,13 +45,16 @@ _ROOT = os.path.dirname(os.path.dirname(_HERE))
 def _spec() -> dict:
     """Return the live OpenAPI document from the FastAPI app."""
     with _imports["project_imports"](_CODE_ROOT):
-        from backend.shared import IdentityUnreadable
-
         try:
             module = _imports["load_module"](
                 os.path.join(_HERE, "app.py"), "_keel_rest_app"
             )
-        except IdentityUnreadable as exc:
+        except ValueError as exc:
+            # Looked up, not imported: the app's own imports run first, so an
+            # interpreter too old for the backend reports the app's first gap.
+            shared = sys.modules.get("backend.shared")
+            if shared is None or not isinstance(exc, shared.IdentityUnreadable):
+                raise
             # Identity is read during app import, before its loader-backed settings.
             raise config_loader.ConfigUnreadable(
                 config_loader.CONFIG_FILE, [str(exc)]

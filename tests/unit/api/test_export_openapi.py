@@ -87,6 +87,23 @@ def test_an_unusable_project_identity_is_a_config_failure(
     assert not target.exists()
 
 
+def test_an_absent_app_dependency_is_unrun_where_the_backend_cannot_import(
+    monkeypatch, capsys
+):
+    # An interpreter below the declared floor can fail on the backend's own
+    # imports; the app's first import is fastapi's, and its absence is the gap.
+    monkeypatch.setitem(sys.modules, "backend.shared", None)
+    monkeypatch.setitem(sys.modules, "fastapi", None)
+    absent = ModuleNotFoundError("No module named 'fastapi'", name="fastapi")
+    monkeypatch.setitem(eo._imports, "load_module", lambda *_a: _raise(absent)())
+
+    eo.main(["--check"])
+
+    err = capsys.readouterr().err
+    assert "nothing was compared" in err, err
+    assert "fix the app" not in err, err
+
+
 # --- MUST-FAIL: the check ran and found the app broken ------------------------
 
 

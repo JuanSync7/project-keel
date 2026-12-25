@@ -71,7 +71,7 @@ class SummaryRefused(RuntimeError):
         self.parts = (what, on, next_step)
 
 
-def _run(args):
+def _run(args, *, root):
     """Invoke a repo script via its CLI (tools are consumed as CLIs, never imported).
 
     Uses the SAME interpreter running this agent (sys.executable), so the tools
@@ -79,8 +79,9 @@ def _run(args):
     Bounded by scripts/resource_limits.py run_tool: past config/project.json
     agents.tool_timeout_seconds or agents.tool_max_output_bytes the child's
     session is ended and ChildTimedOut or ChildOutputTooLarge names the key.
+    Both keys are read from *root*'s config (this checkout when None).
     """
-    proc = run_tool([sys.executable] + args, cwd=_REPO)
+    proc = run_tool([sys.executable] + args, cwd=_REPO, root=root)
     return proc.returncode, proc.stdout, proc.stderr
 
 
@@ -208,7 +209,9 @@ def _fillable(corpus, served, root, walks, refused):
 
 def _gate(state):
     """Read-only: capture structure findings; a crash without errors is unreadable."""
-    rc, out, err = _run(["scripts/check_structure.py", "--root", state["root"]])
+    rc, out, err = _run(
+        ["scripts/check_structure.py", "--root", state["root"]], root=state["root"]
+    )
     errors = tuple(ln[6:] for ln in out.splitlines() if ln.startswith("ERROR "))
     if rc != 0 and not errors:
         raise tool_reports.ToolReportUnreadable(
@@ -247,7 +250,8 @@ def _build(state):
             state["root"],
             "--out",
             os.path.join(state["root"], _CORPUS),
-        ]
+        ],
+        root=state["root"],
     )
     _require_ok("scripts/jobs/build_corpus.py", rc, err, state["root"])
     return {}  # no state update -- same empty-update form as _fill_one
@@ -261,7 +265,8 @@ def _link(state):
             "scripts/jobs/link_corpus.py",
             "--corpus",
             os.path.join(state["root"], _CORPUS),
-        ]
+        ],
+        root=state["root"],
     )
     _require_ok("scripts/jobs/link_corpus.py", rc, err, state["root"])
     return {}  # no state update -- same empty-update form as _fill_one
@@ -277,7 +282,8 @@ def _report(state):
     # not a re-implemented predicate here -- read-only, so safe in dry-run too.
     corpus_path = os.path.join(state["root"], _CORPUS)
     rc, ar_out, err = _run(
-        ["scripts/accountability_report.py", "--corpus", corpus_path, "--json"]
+        ["scripts/accountability_report.py", "--corpus", corpus_path, "--json"],
+        root=state["root"],
     )
     if rc != 0:
         raise tool_reports.ToolReportUnreadable(

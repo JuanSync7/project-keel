@@ -232,6 +232,59 @@ def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hang
     assert not _runs(left)
 
 
+def test_run_checks_returns_the_status_of_a_run_without_proc(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    _with_timeout(root)
+    _pytest_that(monkeypatch, tmp_path, 0, _record())
+    monkeypatch.setattr(rgb.resource_limits, "session_members", lambda _sid: None)
+
+    assert rgb.run_checks(str(root), str(tmp_path / "record.json")) == 0
+
+
+def test_a_start_up_past_the_time_limit_is_a_run_past_it(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path)
+    _with_timeout(root)
+    deadlines = []
+
+    def start_child(*_args, **kwargs):
+        deadlines.append(kwargs.get("deadline"))
+        raise rgb.resource_limits.ChildTimedOut("start-up passed the deadline")
+
+    monkeypatch.setattr(rgb.resource_limits, "start_child", start_child)
+    before = time.monotonic()
+
+    status = rgb.main([], root=str(root), known=lambda *_a: False)
+
+    assert status == ExitCode.FAILED
+    assert "ran past 60 seconds" in capsys.readouterr().err
+    assert len(deadlines) == 1
+    assert before + 60 <= deadlines[0] <= time.monotonic() + 60
+    assert not (root / _BASELINE).exists()
+
+
+def test_a_run_left_by_an_exception_finishes_its_reader_first(tmp_path, monkeypatch):
+    root = _project(tmp_path)
+    _with_timeout(root)
+    _pytest_that(monkeypatch, tmp_path, 0, _record())
+    closed_at_finish = []
+
+    class Reader(rgb.resource_limits.PipeReader):
+        def finish(self, wait):
+            closed_at_finish.append(self.stream.closed)
+            return super().finish(wait)
+
+    def interrupted(*_args):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(rgb.resource_limits, "PipeReader", Reader)
+    monkeypatch.setattr(rgb.resource_limits.ChildSession, "wait_exit", interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        rgb.run_checks(str(root), str(tmp_path / "record.json"))
+
+    assert closed_at_finish == [False]
+
+
 def _runs(pid):
     try:
         stat = Path("/proc/%d/stat" % pid).read_text()

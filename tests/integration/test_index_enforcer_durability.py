@@ -89,7 +89,7 @@ def _project(root, corpus):
     (root / "wiki" / "corpus.json").write_text(json.dumps(corpus))
 
 
-def _fake_run(args):
+def _fake_run(args, root):
     # clean gate + no-op build/link; accountability returns no owner gaps
     return (
         (0, "[]", "") if "accountability_report.py" in " ".join(args) else (0, "", "")
@@ -116,7 +116,7 @@ def test_unreadable_owner_report_fails(tmp_path, monkeypatch, execute, rc, out):
     before = (tmp_path / "wiki/corpus.json").read_bytes()
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args[0])
         if args[0] == "scripts/accountability_report.py":
             return rc, out, "owner diagnostic"
@@ -148,7 +148,7 @@ def test_structure_crash_stops_before_build_or_fill(tmp_path, monkeypatch, execu
     _project(tmp_path, _corpus())
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args[0])
         return 9, "WARN  interrupted", "gate diagnostic"
 
@@ -172,7 +172,7 @@ def test_structure_error_is_a_readable_negative_verdict(tmp_path, monkeypatch, e
     _project(tmp_path, _corpus())
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args[0])
         if args[0] == "scripts/check_structure.py":
             return 1, "ERROR broken convention\nWARN  advisory\n", ""
@@ -200,7 +200,7 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
     assert json.loads(captured.out) == [] and "no corpus" in captured.err
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args)
         if args[0] == "scripts/accountability_report.py":
             return status, captured.out, captured.err
@@ -540,11 +540,11 @@ def test_a_failed_build_or_link_fails_the_run_before_report_and_fill(
     before = (tmp_path / "wiki/corpus.json").read_bytes()
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args[0])
         if args[0] == tool:
             return 5, "", "tool diagnostic"
-        return _fake_run(args)
+        return _fake_run(args, root)
 
     monkeypatch.setattr(_BRAIN + "._run", run)
     monkeypatch.setattr(
@@ -747,12 +747,12 @@ def test_unsaved_build_reaches_engine_refusal_through_public_entry(
     cp = FileCheckpointer(str(tmp_path / "checkpoints"))
     calls = []
 
-    def run(args):
+    def run(args, root):
         calls.append(args[0])
-        return _fake_run(args)
+        return _fake_run(args, root)
 
     def unsaveable_build(state):
-        run(["build"])
+        run(["build"], state["root"])
         return {"bad_result": {1, 2}}
 
     monkeypatch.setattr(_BRAIN + "._run", run)

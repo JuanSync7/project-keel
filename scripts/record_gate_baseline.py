@@ -159,23 +159,40 @@ def run_checks(root, record_path):
     deadline = time.monotonic() + timeout
     # Grace 0: a gate test that traps SIGTERM would outlast the time limit.
     session = resource_limits.ChildSession(0)
+    reader = None
     with resource_limits.supervised(session):
         try:
             child = resource_limits.start_child(
-                session, argv, root, None, subprocess.STDOUT, root=root
+                session,
+                argv,
+                root,
+                None,
+                subprocess.STDOUT,
+                root=root,
+                deadline=deadline,
             )
             assert child.stdout is not None  # start_child always pipes it
             reader = resource_limits.PipeReader(child.stdout)
             status = session.wait_exit(deadline)
-            # What the tests started and left goes with the run, however it ended.
-            if status is None or session.settled()[0]:
+            if status is None:
                 session.kill()
-            session.wait_exit(float("inf"))
+                session.wait_exit(float("inf"))
+            # What the tests started and left goes with the run, however it
+            # ended. Without /proc, settled reaps the leader, so no wait follows.
+            if session.settled()[0]:
+                session.kill()
             with open(_log(record_path), "wb") as log:
                 log.write(reader.finish(_DRAIN_S))
+        except resource_limits.ChildTimedOut as exc:
+            session.kill()
+            raise subprocess.TimeoutExpired(argv, timeout) from exc
         except BaseException:
             session.kill()
             raise
+        finally:
+            # Ahead of supervised, which closes the pipe the reader reads.
+            if reader is not None:
+                reader.finish(0)
     if status is None:
         raise subprocess.TimeoutExpired(argv, timeout)
     return status
