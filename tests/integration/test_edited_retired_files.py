@@ -995,7 +995,7 @@ def test_a_pruned_directory_loses_only_the_files_the_template_rendered(tmp_path)
         if rel.startswith("d/") and body is not None
     )
     assert left == ["d/edited.txt", "d/sub/mine.txt"], left
-    lines = r.stderr.strip().splitlines()
+    lines = exit_line.read(r.stderr).before.splitlines()
     assert len(lines) == 2, r.stderr
     assert lines[0].startswith("kept d/edited.txt: the project edited it"), lines[0]
     assert lines[1].startswith("kept d/sub/mine.txt: "), lines[1]
@@ -1100,7 +1100,7 @@ def test_a_pruned_file_the_project_wrote_itself_is_kept_and_named(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert (project / "pages.yml").read_text() == "# ours\n"
     assert r.stderr.startswith("kept pages.yml: the project edited it"), r.stderr
-    assert len(r.stderr.strip().splitlines()) == 1, r.stderr
+    assert len(exit_line.read(r.stderr).before.splitlines()) == 1, r.stderr
 
 
 def test_a_pruned_file_as_the_template_rendered_it_is_removed(tmp_path):
