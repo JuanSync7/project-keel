@@ -1320,6 +1320,12 @@ def test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them(
             "%s was not pruned at generation" % meta.name
         )
         shutil.copy2(str(meta), str(dest / "tests" / "integration" / meta.name))
+    # The helpers they import stay in the template too (ADR K-0033). No release
+    # shipped a meta-test without its helpers, and the upgrade guide says to copy
+    # both, so the project under test holds both.
+    for helper in sorted((_ROOT / "tests").glob("*.py")):
+        if not (dest / "tests" / helper.name).exists():
+            shutil.copy2(str(helper), str(dest / "tests" / helper.name))
 
     env = dict(os.environ)
     env[optional_deps.ENV_VAR] = "template,dev,transport"  # as CI declares it
