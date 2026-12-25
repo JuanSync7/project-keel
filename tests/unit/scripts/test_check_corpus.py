@@ -230,6 +230,13 @@ def test_unreadable_local_corpus_fails_loudly(repo, capsys):
     assert "ERROR check_corpus" in capsys.readouterr().err
 
 
+def test_a_dangling_local_corpus_link_is_broken_not_absent(repo, capsys):
+    (repo / "wiki").mkdir()
+    (repo / "wiki" / "corpus.json").symlink_to("gone.json")
+    assert cc.main(["--root", str(repo)]) == 1
+    assert "corpus.json could not be read" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("payload", ["null", "[]", '{"nodes": 5}'])
 def test_corpus_mode_reports_rot_without_a_traceback(repo, payload, capsys):
     """--corpus is the manual-inspection twin of the gate and must take the same

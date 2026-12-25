@@ -397,10 +397,10 @@ def _check(args: argparse.Namespace) -> int:
     # Present-but-stale is an ERROR naming the repair; a check that writes is
     # not a check, so nothing here regenerates anything.
     local = os.path.join(args.root, "wiki", "corpus.json")
-    # Only a missing file is absent: a path that cannot be searched goes to the
-    # read below, which names why.
+    # Only a missing file is absent: a dangling link or a path that cannot be
+    # searched goes to the read below, which names why.
     try:
-        os.stat(local)
+        os.lstat(local)
         absent = False
     except FileNotFoundError:  # noqa: DROP001 -- absent is a reported state, printed below
         absent = True
