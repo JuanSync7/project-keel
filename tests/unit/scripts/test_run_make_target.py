@@ -251,6 +251,44 @@ def test_a_target_outside_the_gate_effects_is_refused_unrun(proj, target, expect
 
 
 @pytest.mark.parametrize(
+    "call",
+    [
+        "$(if 1,$(MAKE) fmt)",
+        "$(foreach x,1,$(MAKE) fmt;)",
+        "$(call run,$(MAKE) fmt)",
+        "timeout 5 make fmt",
+        "sudo make fmt",
+        "$(MAKE) -sC sub check",
+        "cd sub && $(MAKE) check",
+        "make -C sub",
+        "$(MAKE) f$(M)",
+    ],
+)
+def test_a_target_whose_make_call_leaves_its_label_is_refused_unrun(proj, call):
+    (proj / "Makefile").write_text(
+        "check: ## [local] says local\n\t%s\nfmt: ## [tree] f\n\tf\n" % call,
+        encoding="utf-8",
+    )
+    runner = _fake(0)
+    res = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert res["ok"] is False and res["refused"], res
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("rule", ["$(M): fmt", "$(NOTE)"])
+def test_a_rule_the_makefile_spells_through_a_variable_is_refused_unrun(proj, rule):
+    (proj / "Makefile").write_text(
+        "define NOTE\ncheck: fmt\nendef\n%s\n"
+        "check: ## [local] says local\n\tc\nfmt: ## [tree] f\n\tf\n" % rule,
+        encoding="utf-8",
+    )
+    runner = _fake(0)
+    res = rmt.run_target("check", cwd=str(proj), runner=runner, snapshot=_never)
+    assert res["ok"] is False and res["refused"], res
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize(
     "arg", ["-f", "--file=other.mk", "-C", "check", "1BAD=x", "-e", "PY=python3\n"]
 )
 def test_an_extra_argument_that_is_not_a_variable_is_refused(proj, arg):

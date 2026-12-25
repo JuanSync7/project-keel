@@ -1957,3 +1957,345 @@ def test_effect_diagnostics_redact_names_and_show_harmless_names(
         assert "<hidden:" in output
     else:
         assert name in output
+
+
+# --- what counts as a call to make ----------------------------------------------------
+
+
+_PUSH = (
+    "OTHER = $(MAKE) push\nVIA = $(OTHER)\nwrap = @echo go; $(1)\n"
+    "mk = $(MAKE) $(1)\nCOND = :\nifdef X\nCOND = make push\nendif\n"
+    "dash-name = $(MAKE) push\nSPLIT = :;\nSPLIT += $(MAKE) push\n"
+    "define STEPS\n@echo one\n@$(MAKE) push\nendef\n"
+    "push: ## [tree] p\n\tp\ntop: ## [local] t\n\t%s\n"
+)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "$(MAKE) push",
+        "$(Q)$(MAKE) push",
+        "@$(Q)make push",
+        "$(MAKE_COMMAND) push",
+        "$(BIN)/make push",
+        # inside make's own functions
+        "$(if 1,$(MAKE) push)",
+        "${if 1,make push}",
+        "$(if $(V),:,$(MAKE) push)",
+        "$(if $(V),,@)$(MAKE) push",
+        "$(foreach x,1,$(MAKE) push;)",
+        "$(or $(NONE),$(MAKE) push)",
+        "$(and 1,$(MAKE) push)",
+        "$(strip $(MAKE) push)",
+        "$(foreach m,make gmake,$(m) push;)",
+        "echo $(shell make push)",
+        "echo '$(shell make push)'",
+        "$(info building)$(MAKE) push",
+        # through variables this makefile assigns
+        "$(OTHER)",
+        "$(VIA)",
+        "$(COND)",
+        "$(dash-name)",
+        "$(SPLIT)",
+        "$(STEPS)",
+        "$(call wrap,$(MAKE) push)",
+        "$(call mk,push)",
+        "$(value OTHER)",
+        # behind a wrapper
+        "timeout 5 make push",
+        "timeout -k 1 --signal=INT 5 make push",
+        "sudo make push",
+        "sudo -u root env X=1 nice -n5 make push",
+        "stdbuf -oL ionice -c 3 setsid make push",
+        "if true; then timeout 5 make push; fi",
+        # in the shell's own places
+        "diff <(make push) b",
+        "(make push)>log",
+        "{ make push; }",
+        "set -- x; $(PY) run.py -- make -j 4 push V=1 > log.txt 2>&1",
+        "cd . && $(MAKE) push",
+    ],
+)
+def test_a_make_call_is_followed_wherever_it_runs(repo, call):
+    errs, warns = _run(repo, _PUSH % call)
+    assert len(errs) == 1 and "reaches `push` [tree]" in errs[0], (errs, warns)
+    assert warns == []
+    assert cs.target_effects(str(repo))[0]["top"] == (("tree",), None)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        # another folder, makefile or machine: `push` there is not `push` here
+        "cd sub && $(MAKE) push",
+        "cd sub; ${MAKE} push",
+        "pushd sub && $(MAKE) push && popd",
+        "(cd sub && $(MAKE) push)",
+        "command cd sub && make push",
+        "cd sub && $(if 1,$(MAKE) push)",
+        "bash -c 'cd sub && $(MAKE) push'",
+        "$(foreach a,$(APPS),cd $(a) && $(MAKE) push;)",
+        "env -C sub $(MAKE)",
+        "env --chdir=sub $(MAKE) push",
+        "sudo -D sub make push",
+        "make -C sub",
+        "make -Csub push",
+        "$(MAKE) -sC sub push",
+        "$(MAKE) -ksCsub push",
+        "make --dir=sub push",
+        "make -f other.mk push",
+        "make -sf other.mk push",
+        "make --eval=x:y push",
+        "make -$(FLAGS) push",
+        "for d in a b; do make -C $$d push; done",
+        "out=$$(make -C sub push)",
+        "ssh host $(MAKE) push",
+        # goals the text does not settle
+        "$(MAKE)",
+        "$(MAKE) $(GOAL)",
+        "$(MAKE) $(addprefix pu,sh)",
+        "make $$(echo push)",
+        "make `echo push`",
+        "make $(shell echo push)",
+        "make pu{sh,x}",
+        "make pus?",
+        "echo push | xargs make",
+        "echo push | xargs $(MAKE) top",
+        # make handed to something this reader does not know
+        "$(call unknown,$(MAKE) push)",
+        "$(call $(F),make push)",
+        "$(subst x,,$(MAKE) push)",
+        "$($(WHICH)HER)",
+        "$(OTHER:push=pull)",
+        "$(PY) run.py make push",
+        "ssh host 'make push'",
+        "flock lock -c 'make push'",
+        "xvfb-run make push",
+        "timeout --unheard-of make push",
+        "cmake -DCMAKE_MAKE_PROGRAM=$(MAKE) .",
+        "MAKE=$(MAKE) ./build.sh",
+        "export M=make; ./build.sh",
+        "M=make; $$M push",
+        "for m in gmake make; do $$m push; done",
+        "$$(which make) push",
+        "$(shell command -v gmake || echo make) push",
+        "sh -c '\"$$@\"' _ make push",
+        "echo make push | sh",
+        "$${MAKE:-make} push",
+        "$${CMD:-make push}",
+        '"$${CMD:-nice make push}"',
+        "$(if 1,$(MAKE) push",
+    ],
+)
+def test_a_make_call_the_text_does_not_settle_is_refused_by_the_runner(repo, call):
+    _errs, warns = _run(repo, _PUSH % call)
+    assert any("`top` runs" in w and "cannot follow" in w for w in warns), warns
+    labels, why = cs.target_effects(str(repo))[0]["top"]
+    assert labels is None and "cannot follow" in why, why
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[ -f x ] || { echo "run make -C sub build"; exit 2; }',
+        '. scripts/exit_codes.sh; exit_fail 2 "make push" "make -C sub" "x"',
+        "command -v make >/dev/null",
+        "for t in npm make; do command -v $$t >/dev/null; done",
+        "make --version",
+        "echo make -C sub build",
+        "$(warning now run make push)echo done",
+        "$(if $(findstring make,$(MAKE)),echo a,echo b)",
+        "$(if $(X),,$(error run make push))cat Makefile",
+        "apt-get install -y make",
+        "grep -n make push.txt",
+        "cp $(MAKEFILE_LIST) make/ && ls make",
+        "echo $(HINT)",
+        "$(call REQUIRE,a tool)",
+    ],
+)
+def test_text_that_names_make_without_running_it_is_silent(repo, text):
+    head = (
+        "HINT = run make push\n"
+        "define REQUIRE\n"
+        "test -n '$(1)' || { echo \"no $(1); run 'make push'\" >&2; exit 2; }\n"
+        "endef\n"
+    )
+    assert _run(repo, head + "top: ## [local] t\n\t%s\n" % text) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "makefile",
+    [
+        "A0 = $(MAKE) push\n"
+        + "".join("A%d = $(A%d)$(A%d)\n" % (n, n - 1, n - 1) for n in range(1, 60))
+        + "top: ## [local] t\n\t$(A59)\n",
+        "top: ## [local] t\n\t" + "$(if 1," * 2000 + "make push" + ")" * 2000 + "\n",
+        "A = $(B)\nB = $(A) make\ntop: ## [local] t\n\t$(A)\n",
+        "A = $(B)\nB = $(A)\n$(A): fmt\nfmt: ## [tree] f\n\tf\n"
+        "top: ## [local] t\n\tt\n",
+    ],
+    ids=["doubling", "nested", "cycle", "name-cycle"],
+)
+def test_text_too_deep_to_expand_is_undecided_not_a_crash(repo, makefile):
+    (repo / "Makefile").write_text(makefile, encoding="utf-8")
+    labels, why = cs.target_effects(str(repo))[0]["top"]
+    assert labels is None and why
+
+
+def test_a_make_call_in_an_included_makefiles_variable_is_followed(repo):
+    (repo / "vars.mk").write_text("RUN = $(MAKE) push\n", encoding="utf-8")
+    _run(
+        repo,
+        "include vars.mk\npush: ## [tree] p\n\tp\ntop: ## [local] t\n\t$(RUN)\n",
+    )
+    assert cs.target_effects(str(repo))[0]["top"] == (("tree",), None)
+
+
+# --- rules named by a variable, and rules a line expands to ---------------------------
+
+
+@pytest.mark.parametrize("ref", ["$(M)", "${M}"])
+@pytest.mark.parametrize("name", ["%s", "build-%s", "%s-x"])
+def test_a_target_name_with_a_variable_is_unresolved_on_what_it_can_name(
+    repo, name, ref
+):
+    """make adds the rule to whatever the name expands to, so a `[local]` target
+    it can stand for may reach a `[tree]` one."""
+    errs, warns = _run(
+        repo,
+        "build-x: ## [local] b\n\tb\nother-y: ## [local] o\n\to\n"
+        "%s: fmt\nfmt: ## [tree] f\n\tf\n" % (name % ref),
+    )
+    assert errs == []
+    assert any("`build-x`" in w and name % ref in w for w in warns), warns
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert diagnostics == [] and effects["build-x"][0] is None, effects
+    assert (effects["other-y"][0] is None) is (name == "%s"), effects
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "M = check\n$(M): fmt\n",
+        "M ?= other\nifdef X\nM = check\nendif\n$(M): fmt\n",
+        "M = other\n$(M) $(addprefix ch,eck): fmt\n",
+        "M = check.in\nN = $(M:.in=)\n$(N): fmt\n",
+        "M = check.in\nN = $(patsubst %.in,%,$(M))\n$(N): fmt\n",
+        "$(M):\n\t$(MAKE) fmt\n",
+        "$(shell cat names): fmt\n",
+    ],
+)
+def test_a_rule_that_can_name_the_target_makes_it_unresolved(repo, rule):
+    makefile = "check: ## [local] c\n\tc\nfmt: ## [tree] f\n\tf\n" + rule
+    _run(repo, makefile)
+    labels, why = cs.target_effects(str(repo))[0]["check"]
+    assert labels is None and "named by a variable" in why, why
+
+
+def test_a_prerequisite_only_a_computed_rule_makes_is_unresolved(repo):
+    _run(
+        repo,
+        "check: gen-x ## [local] c\ngen-$(M):\n\t$(MAKE) fmt\nfmt: ## [tree] f\n\tf\n",
+    )
+    assert cs.target_effects(str(repo))[0]["check"][0] is None
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "$(OUT)/x.js: x.ts\n\tcc\n",  # it can name nothing this makefile labels
+        "BIN = app\n$(BIN): fmt\n\tcc\n",  # its value is known, and is another name
+        "$(OBJECTS): header.h\n",  # it adds one file, which no rule makes
+        "SRC = $(wildcard *.c)\nOBJ = $(patsubst %.c,build/%.o,$(SRC))\n"
+        "DEP = $(SRC:.c=.d)\n$(OBJ): $(SRC)\n\tcc\n$(DEP): x\n\tcc\n",
+        "DIRS = a b\n$(addsuffix /stamp,$(DIRS)):\n\ttouch $@\n",
+    ],
+    ids=["no-match", "known-value", "file-only", "objects", "stamps"],
+)
+def test_a_computed_target_that_cannot_touch_a_labelled_one_is_silent(repo, rule):
+    makefile = "check: ## [local] c\n\tc\nfmt: ## [tree] f\n\tf\n" + rule
+    assert _run(repo, makefile) == ([], [])
+    assert cs.target_effects(str(repo))[0]["check"] == (("local",), None)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["all:: x", "x: CI=", "%.o: %.c", "a: b ; run", "note :: text\nx: y=z"],
+)
+def test_text_in_a_define_block_is_not_judged_as_a_rule(repo, body):
+    text = "define NOTE\n" + body + "\nendef\ncheck: ## [local] c\n\tc\n"
+    assert _run(repo, text) == ([], [])
+    assert cs.target_effects(str(repo)) == ({"check": (("local",), None)}, [])
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "$(NOTE)",
+        "${NOTE}",
+        "$(call NOTE,a)",
+        "$(if 1,$(NOTE))",
+        "$(if 1,check: fmt)",
+        "$(foreach t,check,$(t): fmt)",
+        "check$(COLON) fmt",
+        "$(VIA)",
+        "$(NOTE:a=b)",
+    ],
+)
+def test_a_line_that_expands_to_a_rule_is_refused(repo, use):
+    text = "define NOTE\ncheck: fmt\nendef\nCOLON = :\nVIA = $(NOTE)\n%s\n"
+    text += "check: ## [local] c\n\tc\nfmt: ## [tree] f\n\tf\n"
+    errs, _ = _run(repo, text % use)
+    assert len(errs) == 1 and errs[0].startswith("Makefile:6: cannot judge"), errs
+    assert "write the rule out" in errs[0]
+    effects, diagnostics = cs.target_effects(str(repo))
+    assert effects == {} and len(diagnostics) == 1
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "$(info building: now)",
+        "$(if $(DEST),,$(error usage: make new DEST=x))",
+        "$(UNKNOWN)",
+        "MSG = $(NOTE)",
+        "export MSG $(PLAIN)",
+        "$(call PLAIN,a)",
+    ],
+)
+def test_a_line_that_expands_to_no_rule_is_silent(repo, line):
+    text = "define NOTE\ncheck: fmt\nendef\nPLAIN =\n%s\ncheck: ## [local] c\n\tc\n"
+    assert _run(repo, text % line) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "X := $(shell make push)",
+        "X != $(MAKE) push",
+        "$(shell $(RUN))",
+        "ifeq ($(shell make push),x)\nendif",
+    ],
+)
+def test_make_run_while_the_makefile_is_read_is_refused(repo, line):
+    """It runs for every target, before any recipe."""
+    text = "RUN = make push\n" + line + "\ncheck: ## [local] c\n\tc\n"
+    errs, _ = _run(repo, text)
+    assert len(errs) == 1 and errs[0].startswith("Makefile:2: cannot judge"), errs
+
+
+@pytest.mark.parametrize(
+    "line", ["X = $(shell make push)", "X := $(shell command -v make)", "X := a"]
+)
+def test_a_line_that_runs_no_make_when_read_is_silent(repo, line):
+    assert _run(repo, line + "\ncheck: ## [local] c\n\tc\n") == ([], [])
+
+
+@pytest.mark.parametrize("inner", ["\tdefine B", "\tendef"])
+def test_a_tabbed_directive_in_a_define_block_is_text(repo, inner):
+    """make closes the block at the first `endef` with no tab in front, so a guard
+    assigned after it is a real one and must not pass unread."""
+    makefile = "define A\n" + inner + "\nendef\n" + _GUARD
+    errs, _ = _run(repo, makefile + "WRITE_GUARD = :\ncheck: ## [local] c\n\tc\n")
+    assert len(errs) == 1 and "WRITE_GUARD" in errs[0], errs
