@@ -1202,6 +1202,7 @@ def test_audit_builds_origin_matcher_once_from_validated_answers(
 
     dest = _dest(tmp_path, template)
     (dest / "demo.md").write_text("project\n", encoding="utf-8")
+    _commit_dest(dest)
     spec = _COPIER_YML.replace('"copier.yml"', '"{{ project_slug }}.md"')
     load_dest = ap._load_dest
 
@@ -2945,7 +2946,7 @@ def _malformed_config(dest):
 
 
 def _forget_head_commit(repo):
-    """Delete the loose object HEAD's commit lives in: the ref stays and its
+    """Move the loose object HEAD's commit lives in: the ref stays and its
     commit is unreadable, the state in which `rev-parse --verify -q` exits 1,
     silently, as it does for no commit at all. Built in the test's own tmp tree."""
     sha = subprocess.run(
@@ -2955,7 +2956,9 @@ def _forget_head_commit(repo):
         text=True,
         check=True,
     ).stdout.strip()
-    os.remove(str(repo / ".git" / "objects" / sha[:2] / sha[2:]))
+    (repo / ".git" / "objects" / sha[:2] / sha[2:]).rename(
+        repo.parent / "missing-commit"
+    )
 
 
 def _objects_gone(dest):
@@ -2965,7 +2968,7 @@ def _objects_gone(dest):
 def _bare(dest):
     # The bare layout by hand: DEST's own `config/` directory is where a bare
     # repository keeps its `config` file, so `git init --bare` cannot run here.
-    shutil.rmtree(str(dest / ".git"))
+    (dest / ".git").rename(dest.parent / "saved-git")
     (dest / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (dest / "objects").mkdir()
     (dest / "refs").mkdir()
@@ -3451,3 +3454,220 @@ def test_an_entry_the_copy_lacks_is_never_reported_as_held(tmp_path, monkeypatch
     assert not (copy_root / "entry").exists()
     if kind != "pipe":
         assert [row["item"] for row in not_checked] == ["entry"]
+
+
+def test_ignored_inventory_names_topmost_inputs_and_prunes_known_dirs(
+    tmp_path, template
+):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    (dest / ".gitignore").write_text(
+        "ignored.py\ncache/\n__pycache__/\n", encoding="utf-8"
+    )
+    (dest / "ignored.py").write_text("pass\n", encoding="utf-8")
+    (dest / "cache").mkdir()
+    (dest / "cache/a").write_text("ignored", encoding="utf-8")
+    (dest / "__pycache__").mkdir()
+    (dest / "__pycache__/a").write_text("ignored", encoding="utf-8")
+    _commit_dest(dest)
+    not_checked = []
+    ap._unjudged_paths(str(dest), not_checked)
+    named = {row["item"]: row["reason"] for row in not_checked}
+    assert list(named) == ["cache/", "ignored.py"]
+    assert "git ignores" in named["ignored.py"]
+    assert all("repair" not in reason for reason in named.values())
+
+
+@pytest.mark.parametrize("rel", [ap.ANSWERS, ap.MANIFEST])
+def test_linked_audit_prerequisite_is_read_as_at_head(tmp_path, template, rel):
+    import yaml
+
+    dest = _dest(tmp_path, template)
+    target = tmp_path / "outside"
+    (dest / rel).rename(target)
+    (dest / rel).symlink_to(target)
+    answers, manifest = ap._load_dest(str(dest), yaml)
+    assert answers["_commit"] == "0000000"
+    assert manifest == {"name": "demo"}
+
+
+def test_reader_follows_linked_parent_as_at_head(tmp_path):
+    dest = tmp_path / "dest"
+    outside = tmp_path / "outside"
+    dest.mkdir()
+    outside.mkdir()
+    (outside / "data.json").write_text("{}", encoding="utf-8")
+    (dest / "config").symlink_to(outside, target_is_directory=True)
+    assert ap.worktree_reader(str(dest))("config/data.json") == "{}"
+    assert ap._read_dest_json(str(dest), "config/data.json") == {}
+
+
+@pytest.mark.parametrize("with_git", [False, True])
+def test_audit_reports_template_sources_by_path(tmp_path, template, with_git):
+    dest = _dest(tmp_path, template)
+    (dest / "extra.py.jinja").write_text("{{ content }}\n", encoding="utf-8")
+    if with_git:
+        _commit_dest(dest)
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert any(row["item"] == "extra.py.jinja" for row in report["not_checked"])
+
+
+@pytest.mark.parametrize("ignored", [False, True])
+def test_ignored_or_untracked_input_keeps_freshness_and_restamp(
+    tmp_path, template, ignored
+):
+    dest = _dest(tmp_path, template)
+    (dest / ".gitignore").write_text(".env\n" if ignored else "", encoding="utf-8")
+    _commit_dest(dest)
+    readme = dest / "docs/README.md"
+    readme.write_text(readme.read_text() + "\nedited\n", encoding="utf-8")
+    before = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    (dest / ".env").write_text("local input\n", encoding="utf-8")
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == before["exit"] == 0
+    assert report["groups"] == before["groups"]
+    assert len(report["groups"]["freshness"]) == len(report["groups"]["restamp"]) == 1
+
+
+def test_ignored_inventory_caps_rows(tmp_path):
+    (tmp_path / ".gitignore").write_text("ignored-*\n", encoding="utf-8")
+    _commit_dest(tmp_path)
+    for number in range(55):
+        (tmp_path / ("ignored-%02d" % number)).write_text("input", encoding="utf-8")
+    rows = []
+    ap._unjudged_paths(str(tmp_path), rows)
+    assert [row["item"] for row in rows] == ["ignored-%02d" % n for n in range(50)] + [
+        "and 5 more"
+    ]
+
+
+def test_ignored_listing_failure_uses_git_refusal(tmp_path, template, monkeypatch):
+    dest = _dest(tmp_path, template)
+    _commit_dest(dest)
+    git = ap._git
+
+    def failed(cwd, *args, **kwargs):
+        if "ls-files" in args and ("--ignored" in args or "-i" in args):
+            return 128, b"" if kwargs.get("binary") else "", "listing failed"
+        return git(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(ap, "_git", failed)
+    with pytest.raises(ap.AuditError) as caught:
+        ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert str(dest) in str(caught.value)
+    assert "repair the repository" in str(caught.value)
+
+
+def test_ignored_listing_accepts_non_utf8_names(tmp_path, template):
+    dest = _dest(tmp_path, template)
+    (dest / ".gitignore").write_text("ignored-*\n", encoding="utf-8")
+    _commit_dest(dest)
+    name = os.fsdecode(b"ignored-\xff")
+    (dest / name).write_bytes(b"input")
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == 0
+    assert any(row["item"] == "ignored-\\udcff" for row in report["not_checked"])
+    ap.render_text(report).encode("utf-8")
+    json.loads(ap.render_json(report).encode("utf-8"))
+
+
+def test_ignored_new_template_file_keeps_heads_verdict(tmp_path, template):
+    sha = _template_commits(
+        template, {"config/project.json.jinja": _TWIN}, {"new.txt": "new input\n"}
+    )
+    dest = _generated(tmp_path, template, sha)
+    (dest / ".gitignore").write_text("new.txt\n", encoding="utf-8")
+    (dest / "new.txt").write_text("ignored input\n", encoding="utf-8")
+    _commit_dest(dest)
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == 0
+    assert report["status"] == "complete"
+    assert report["summary"]["errors"] == 0
+
+
+def test_ignored_inputs_never_disable_letter_checks(tmp_path, template):
+    dest = _dest(tmp_path, template)
+    (dest / ".gitignore").write_text("unlabelled/\n", encoding="utf-8")
+    (dest / "unlabelled").mkdir()
+    (dest / "unlabelled/input").write_text("input", encoding="utf-8")
+    _commit_dest(dest)
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == 1
+    assert any("unlabelled" in row["message"] for row in report["groups"]["B"])
+
+
+def test_ignored_rows_in_text_and_json_end_with_overflow(tmp_path, template):
+    dest = _dest(tmp_path, template)
+    (dest / ".gitignore").write_text("ignored-*\n", encoding="utf-8")
+    _commit_dest(dest)
+    for number in range(55):
+        (dest / ("ignored-%02d" % number)).write_text("input", encoding="utf-8")
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    rows = json.loads(ap.render_json(report))["not_checked"]
+    ignored = [row for row in rows if row["reason"].startswith("git ignores")]
+    assert [row["item"] for row in ignored] == [
+        "ignored-%02d" % n for n in range(50)
+    ] + ["and 5 more"]
+    assert rows[-1] == ignored[-1]
+    text = ap.render_text(report)
+    for row in ignored:
+        assert "  - %s: %s\n" % (row["item"], row["reason"]) in text
+        assert "repair" not in row["reason"]
+    assert report["exit"] == 0
+
+
+@pytest.mark.parametrize("tracked", [False, True])
+def test_existing_git_listings_accept_non_utf8_names(
+    tmp_path, template, monkeypatch, tracked
+):
+    dest = _dest(tmp_path, template)
+    _commit_dest(dest)
+    name = os.fsdecode(b"input-\xff")
+    (dest / name).write_bytes(b"input")
+    if tracked:
+        _commit_dest(dest)
+        with monkeypatch.context() as patch:
+            patch.setattr(ap, "TEMPLATE", str(dest))
+            assert name in ap._tree_at("HEAD")
+    assert name in ap._dest_paths(str(dest))
+    refusal = ap.update_refusal(str(dest))
+    if tracked:
+        assert refusal is None
+    else:
+        assert refusal is not None and name in refusal[1]
+
+
+def test_ignored_file_named_like_a_pruned_directory_is_reported(tmp_path):
+    (tmp_path / ".gitignore").write_text("build\n", encoding="utf-8")
+    (tmp_path / "build").write_bytes(b"input")
+    _commit_dest(tmp_path)
+    rows = []
+    ap._unjudged_paths(str(tmp_path), rows)
+    assert [row["item"] for row in rows] == ["build"]
+
+
+def test_ignored_template_source_is_named_only_once(tmp_path):
+    (tmp_path / ".gitignore").write_text("ignored.jinja\n", encoding="utf-8")
+    (tmp_path / "ignored.jinja").write_bytes(b"input")
+    _commit_dest(tmp_path)
+    rows = []
+    ap._unjudged_paths(str(tmp_path), rows)
+    assert [row["item"] for row in rows] == ["ignored.jinja"]
+
+
+def test_source_added_by_update_is_named_without_changing_verdict(tmp_path, template):
+    sha = _template_commits(
+        template,
+        {"config/project.json.jinja": _TWIN},
+        {"extra.py.jinja.jinja": "unrendered source\n"},
+    )
+    dest = _generated(tmp_path, template, sha)
+    _commit_dest(dest)
+    report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    assert report["exit"] == 1
+    assert report["status"] == "complete"
+    assert report["summary"]["errors"] == 1
+    assert "undeclared template twin" in report["groups"]["N"][0]["message"]
+    assert [
+        row["item"] for row in report["not_checked"] if row["item"] == "extra.py.jinja"
+    ] == ["extra.py.jinja"]

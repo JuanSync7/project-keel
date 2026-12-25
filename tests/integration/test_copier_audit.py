@@ -5,6 +5,7 @@ layer: n/a
 summary: `scripts/audit_project.py` run against projects copier generates from this template. The audit judges the tree a real `copier update` leaves, built in a scratch copy; the parity test runs that update itself, on an independent clone of each old project against `hermetic_git.clone_including_worktree`, and holds the audit's owed and warned letter findings equal to `check_structure.py --root` on the result; for a 7f0a68b project whose own `.PHONY` edit makes copier conflict on the Makefile, the result is resolved for every independent per-hunk combination from git's `merge-file` over copier's index stages within audit.max_judged_trees, identical trees once, and the audit's judged findings equal what every combination has outside the conflicted file, with nothing owed; for a 7f0a68b project that edited its own scripts/check_structure.py, copier conflicts on it and every migration still runs, because none reads it (the restamp, which once imported it for two constants, refused there); for one that edited its own scripts/jobs/review_docs.py, the first migration, which imports it, refuses in the real update and in the audit alike, which names the migration under not checked, exits on the findings (none owed) and never 2. The project these tests generate from the working tree comes from a clean clone of it with its uncommitted edits committed on top, so the audit always takes copier's 3-way path, which a dirty checkout never reaches; each test using it asserts the base resolved. A project generated from the working tree audits with no letter error, no config arrival and no conflict; the same project with four planted defects (an undeclared top-level directory, an unlabelled make target, a bare subprocess call, an unstamped doc edit) reports exactly those four under B, W, X and freshness, and its whole tree — `.git` included, bytes and modes, plus `.git/index`'s mtime — is identical after two audits whose JSON is byte-identical, with no `keel-audit-*` scratch left behind. A project generated at 7f0a68b, before the downstream-feedback campaign, owes nothing: every W/X error it has today is absent from the tree the update leaves, and the config keys the update brings are reported. A project generated at a70a7b5, before slice CMP-2.S1 moved git's repository variables out of `child_env.names`, owes no X error whether or not it added its own allowlist name, and the config group calls that list an update or a merge from copier's own merge. A project generated at 29e45f0, before slice CMP-2.S2, receives `child_env.credentialed_values` as an info arrival with the template default `{}` and the `audit` cap block with default 16, and owes no X error. A project generated at 7dbcc0c, before slice CMP-3.S4, that recorded its own `child_env.credentialed_values` and `prefixes` keeps both through a real update with nothing unmerged, and its audit owes no X error. A project generated at ef79551, before slice CMP-5.S2, receives the `audit` cap block, `evidence.run_date`, `models.allowed_hosts`, the `launcher` block CMP-5.S3 added after it and the three `make_targets.effect_proof_skip` entries for the frontend suites CMP-5.S4 made refuse an uninstalled app and the `import_layers` and `change_comments` blocks its tree-wide gate tests read and the `canary` and `toolchain` blocks the config loader declares as its only manifest arrivals and the `secrets` block the committed-secrets gate reads with the `make_targets.effect_proof_skip` entry for the `make secret-scan` a fresh clone cannot run and the `make_targets.effect_proof_skip.test-changed` entry for the cached failure loop and the `agents` and `rosters` blocks apply_refactor and check_S read and the `expiring_tier` and `install_sources` blocks the config loader declares and the run date's variable in `child_env.names`, owes no X error, and after a real update holds the template's run date block with its variable allowlisted; one that added its own name to `models.credential_env.openai-compatible` keeps it through a real update with nothing unmerged, and the host list arrives as the template ships it. The template checkout's index is never refreshed by an audit. A project that adds GIT_DIR to `child_env.names` owes one X error, and the update's first migration stops on the same fault: the audit names that migration under not checked and exits 1, never 2. A generated project's own `make audit-project` is a stub that names the template checkout, read with make's inherited variables dropped (K-0011). Keel-only: copier's `tests/integration/test_copier_*.py` glob prunes it.
 """
 
+import datetime
 import json
 import os
 import re
@@ -165,6 +166,56 @@ def _owed(report, group):
 
 def _letters(report):
     return report["summary"]["checks_run"]
+
+
+def test_cli_names_ignored_inputs_and_template_sources(tmp_path):
+    dest = tmp_path / "project"
+    (dest / "config").mkdir(parents=True)
+    (dest / "src").mkdir()
+    (dest / "config/project.json").write_text("{}\n", encoding="utf-8")
+    (dest / ".copier-answers.yml").write_text(
+        yaml.safe_dump({"_src_path": str(_ROOT), "_commit": "unresolvable"}),
+        encoding="utf-8",
+    )
+    (dest / ".gitignore").write_text("src/ignored.py\n", encoding="utf-8")
+    (dest / "src/ignored.py").write_text("pass\n", encoding="utf-8")
+    (dest / "src/source.py.jinja").write_text("{{ content }}\n", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "data.py").write_text("outside bytes\n", encoding="utf-8")
+    (dest / "src/link.py").symlink_to(outside / "data.py")
+    (dest / "src/linked").symlink_to(outside, target_is_directory=True)
+    env = dict(os.environ, **hermetic_git.git_env_vars(tmp_path))
+    _git(dest, "init", "-q", env=env)
+    _git(dest, "add", "-A", env=env)
+    _git(dest, "commit", "-q", "-m", "audit inputs", env=env)
+    sha = _git(dest, "rev-parse", "HEAD", env=env).strip()
+    _git(
+        dest,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        "160000," + sha + ",module",
+        env=env,
+    )
+    before = _tree(dest)
+    result = _audit(dest, datetime.date(2026, 12, 25), tmpdir=tmp_path)
+    assert result.returncode == 1, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    named = {row["item"]: row["reason"] for row in report["not_checked"]}
+    assert {
+        "src/ignored.py",
+        "src/source.py.jinja",
+    } <= named.keys()
+    assert all(
+        "not judged" in named[path]
+        for path in (
+            "src/ignored.py",
+            "src/source.py.jinja",
+        )
+    )
+    assert _tree(dest) == before
+    assert (outside / "data.py").read_text(encoding="utf-8") == "outside bytes\n"
 
 
 @pytest.fixture(scope="module")

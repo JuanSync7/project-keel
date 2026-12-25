@@ -715,10 +715,12 @@ _INVENTORY = {
     "scripts/audit_project.py": (
         (
             ("_dest_paths", "check_structure.walk(dest)"),
+            ("_template_sources", "os.walk(dest)"),
             ("audit", "check_structure.walk(dest)"),
         ),
         "reader",
-        "check_structure.walk, the shared walk, lists a destination checkout",
+        "check_structure.walk, the shared walk, lists a destination checkout, whose "
+        "template sources are named by a walk that prunes the same directories",
     ),
     "scripts/canary.py": (
         (("_marked", "os.walk(dest)"),),

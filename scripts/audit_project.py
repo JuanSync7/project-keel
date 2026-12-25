@@ -5,6 +5,7 @@ kind: script
 layer: n/a
 summary: The `drift` group reports DEST's recorded template commit, its commits behind this checkout (unknown when unresolved), and settings absent from DEST in configured pyproject.toml tables compared with the current template render. Missing settings warn because this pre-update comparison cannot establish work owed after update; present values remain project choices. Answers "what would this template's current gates say about DEST once `copier update` has landed?" by judging one consistent tree, the one the update leaves, never a mix of merged and unmerged files. It builds that tree in a scratch directory (`tempfile.TemporaryDirectory`, prefix `keel-audit-`, removed on every exit path): a clone of this checkout with its uncommitted edits committed on top (a snapshot, scripts/template_snapshot.py `snapshot_working_tree`, so the template's own index is never refreshed), a copy of DEST's files (the ones git does not ignore; a symlink leaving DEST is copied as its target's bytes, so nothing is written through it), and a real `copier update --trust --conflict inline` of the copy against the snapshot, run as a child process with an allowlisted environment and a hermetic git config. check_structure's letters (A..Z) run in-process on the copy before and after the update: a letter finding after the update is owed; one present only before is resolved by the update; a path copier leaves conflicted is reported in the `conflict` group, and the tree after the update is checked for every combination of independent per-hunk project/template choices (`resolve_conflict`, read from copier's own markers), so no check parses a marker and no conflicted file is put back to DEST's bytes beside the update's other files: a finding every combination has is owed, one only some have depends on how the hunks are resolved and is not judged, with present/absent hunk-choice examples, and a finding in a conflicted file is not judged. The `retired` group names each DEST file the update deletes that the project edited (an error, owed: the same `is_edited` rule scripts/jobs/keep_edited_retired.py applies; the prediction runs that guard migration as the real update does, so a file still deleted after it is one a later `rm` migration removes or one copier deleted without running migrations) and, as an `info`, each edited file the update carries to a new name (that job's `carried_files`), whose conflict hunk is a conflict like any other. The config group warns (`update-refused`) when the real update would refuse DEST: outside git, or with uncommitted changes, which it names. The config group names what the update did to each key of each JSON config (`classify`: arrives, updates, merges, removed-upstream) from the template's render at DEST's `_commit`, DEST's file and the predicted file. Every finding carries an origin evidence kind (template-unedited, template-edited, template-rendered, template-new, project, unknown) read from git at `_commit`; the base's `_exclude` matcher is built once from the validated answers and matches each destination path independently before consulting blobs or twins, and `keep_edited_retired.is_edited` discounts only a governed frontmatter `updated:` value when judging edits; a file that cannot be read is `unknown`. When `_commit` does not resolve here nothing is predicted: DEST is judged as it stands and the not-checked section says so. It adds the freshness judge (scripts/jobs/review_docs.py) and the restamp writer's `pending` list (scripts/jobs/restamp_docs.py) on DEST; only documents the writer accepts are promised a restamp, and refused documents name its repair. A git command that fails in the template checkout or where DEST is in a repository (a corrupt index, a directory git refuses as unsafe, a config git cannot read, an object store it cannot read, a bare repository with no work tree) is a refusal, exit 2, that names the directory and the repair; the "not checked" section holds only what is legitimately absent, git not installed or DEST in no repository, never a failure. A "not checked" section names every proof it does not run, including that the update's tasks run the project's merged restamp step inside the scratch copy. DEST and this checkout are never written: DEST is read with open() and ast and its git with name-level commands built by `review_docs.git_argv` that write nothing and switch off fsmonitor, signature verification and every filter driver its git config names; no make target, hook or module of DEST runs in this process, its own structure checks (`structure.project_checks`) included. Exit 0 when no letter or `retired` error is owed, 1 when one is, 13 when no file was seen or conflict-resolution trees exceed `audit.max_judged_trees` (NOTHING_JUDGED), 2 on a usage error, a refusal (DEST is not a keel project, or its answers are malformed), a template render error (including answers of the wrong type), a failed copier update (except an `after` migration the real update stops at too -- one refusing, through scripts/jobs/conflict_guard.py, over files the update itself leaves conflicted, or one copier names as the failed task (its argv carries `--finish-with`, which no `_tasks` entry passes) whose output holds verbatim the message of a letter error the audit judges owed (`owed_refusal`) -- which is named under not checked with its rerun, the tree copier leaves is judged, and when the restamp is among the migrations never reached the freshness and restamp groups name `make restamp-docs`) or a missing extra; 14 when audit configuration is refused. Keel-only: excluded from generated projects; a generated project's `make audit-project` stub points back at the template checkout.
 A prediction failure emits a partial report with the failed step and earlier evidence, including known conflicts and unjudged pre-update findings; it exits 2, makes no post-update verdict, and is never an accepted report. Independent per-hunk combinations are deduplicated and bounded by config/project.json audit.max_judged_trees (default 16, positive integer); above the cap no post-update tree is judged and the partial report exits 13, naming the hunks, cap, key and manual-resolution remedy. Judging retains only a running intersection and report evidence.
+The not-checked section names ignored inputs as top-most git directory or file entries, excluding the directory names the structural walk already prunes, capped at 50 rows plus an overflow count. It also names .jinja sources. These rows change no checks or exit codes.
 Copied destinations and conflict rewrites are confined to the copy root before writes. Checks judge paths at call time; a link swapped before the write is not caught.
 effect: writes
 rerun: fixed-point
@@ -77,6 +78,11 @@ SCRATCH_PREFIX = "keel-audit-"
 # The scratch tree's own name in a message, in place of its real path: the
 # path differs every run, and the report must not.
 SCRATCH_MASK = "<scratch>"
+IGNORED_INPUT_REASON = "git ignores this input: not copied; not judged"
+IGNORED_OVERFLOW_REASON = "git ignores additional inputs: not copied; not judged"
+# Rows of ignored inputs a report names before it counts the rest: a project can
+# ignore thousands, and the other not-checked rows must stay readable.
+IGNORED_ROWS_CAP = 50
 
 # What the audit does not prove, always printed: a cap or a skip that is not
 # named here is a silent one. (item, reason).
@@ -1096,6 +1102,77 @@ def _copy_path(root, rel):
         raise AuditError(str(exc)) from exc
 
 
+def _unjudged_paths(dest: str, not_checked: list[dict[str, str]]) -> None:
+    """Append ignored input and template source names without changing a verdict."""
+    ignored = []
+    if _git_refusal(dest) is None:
+        code, out, err = _git(
+            dest,
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+            binary=True,
+        )
+        if code != 0:
+            raise _git_failed(dest, "listing ignored DEST inputs", err.strip())
+        ignored = sorted(
+            os.fsdecode(path)
+            for path in out.split(b"\0")
+            if path
+            and not any(
+                part in check_structure.IGNORE_DIRS
+                for part in os.fsdecode(path).split("/")[:-1]
+            )
+        )
+        not_checked.extend(
+            {
+                "item": path.encode("utf-8", "backslashreplace").decode("utf-8"),
+                "reason": IGNORED_INPUT_REASON,
+            }
+            for path in ignored[:IGNORED_ROWS_CAP]
+        )
+        if len(ignored) > IGNORED_ROWS_CAP:
+            not_checked.append(
+                {
+                    "item": "and %d more" % (len(ignored) - IGNORED_ROWS_CAP),
+                    "reason": IGNORED_OVERFLOW_REASON,
+                }
+            )
+    _template_sources(dest, not_checked, ignored=frozenset(ignored))
+
+
+def _template_sources(
+    dest: str,
+    not_checked: list[dict[str, str]],
+    *,
+    ignored: frozenset[str] = frozenset(),
+) -> None:
+    """Name template sources present before or after the predicted update."""
+    for directory, dirs, files in os.walk(dest):
+        dirs[:] = sorted(
+            name
+            for name in dirs
+            if name not in check_structure.IGNORE_DIRS
+            and not os.path.lexists(os.path.join(directory, name, ".git"))
+            and os.path.relpath(os.path.join(directory, name), dest) + "/"
+            not in ignored
+        )
+        for name in sorted(files):
+            if name.endswith(".jinja"):
+                path = os.path.relpath(os.path.join(directory, name), dest)
+                if path in ignored:
+                    continue
+                row = {
+                    "item": path.encode("utf-8", "backslashreplace").decode("utf-8"),
+                    "reason": "template source (.jinja): not judged as a rendered file",
+                }
+                if row not in not_checked:
+                    not_checked.append(row)
+
+
 def _copy_entry(dest, rel, copy_root, not_checked):
     """Copy DEST's *rel* into *copy_root*, naming in *not_checked* what it
     leaves out. False when DEST holds *rel* and the copy does not.
@@ -1385,6 +1462,7 @@ def predict(dest, yaml, scratch, today, not_checked):
         # other files: a check that reads it and reports against another file
         # (W reads the Makefile, reports the manifest) would judge a mix again.
         step = "judging the updated tree"
+        _template_sources(root, not_checked)
         try:
             judged = _judge_resolutions(
                 root, conflicts, stderr=update.stderr, scratch=scratch
@@ -1904,6 +1982,7 @@ def audit(dest, today):
     yaml, _jinja2 = _extras()
     answers, manifest = _load_dest(dest, yaml)
     not_checked = [{"item": item, "reason": reason} for item, reason in NOT_CHECKED]
+    _unjudged_paths(dest, not_checked)
     groups = {g: [] for g in GROUPS}
 
     src = answers["_src_path"]
@@ -2023,7 +2102,14 @@ def audit(dest, today):
         "base": {"commit": commit, "resolved": base_sha},
         "today": today.isoformat(),
         "groups": groups,
-        "not_checked": sorted(not_checked, key=lambda i: (i["item"], i["reason"])),
+        "not_checked": sorted(
+            not_checked,
+            key=lambda i: (
+                i["reason"] == IGNORED_OVERFLOW_REASON,
+                i["item"],
+                i["reason"],
+            ),
+        ),
         "summary": {
             "checks_run": list(LETTERS) if failure is None else [],
             "files_seen": files_seen,
@@ -2259,6 +2345,11 @@ project's restamp step there, as the project's own update would.
 
 Without a base (DEST's _commit does not resolve here) nothing is predicted:
 DEST is judged as it stands, and the not-checked section says so.
+
+Ignored inputs are named in the not-checked section, as top-most directories
+or files from git, excluding directory names the structural walk prunes.
+At most 50 ignored inputs are named, followed by an overflow count.
+Template sources (.jinja) are also named. These rows change no checks or exits.
 
 An `after` migration that refuses over the conflicts the update leaves, or
 stops over an error the audit reports as owed, is what the real update will
