@@ -1511,41 +1511,14 @@ def _evaluate_roster(roster, namespace, where):
         ) from exc
 
 
-def _reads_without_handing_on(node, parent, rosters):
-    """Whether this load of a list name yields only copies of its entries: the
-    relpaths argument of a copy call, a loop or comprehension over it, a `+`
-    operand, or `*name` in a display."""
-    if node in rosters:
-        return True
-    if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
-        return parent.iter is node
-    if isinstance(parent, ast.BinOp):
-        return isinstance(parent.op, ast.Add)
-    return False
-
-
-def _relpaths_arguments(tree):
-    """The expression each `copy_with_imports` call in *tree* copies from."""
-    found = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            called = getattr(node.func, "attr", getattr(node.func, "id", None))
-            if called == "copy_with_imports":
-                found.update(node.args[2:3])
-                found.update(k.value for k in node.keywords if k.arg == "relpaths")
-    return found
-
-
-def _unread_uses(tree):
-    """(rebound, passed), each {name: first line}: the names bound any way but
-    by one plain module-level store, and the names loaded any way but the ones
-    `_reads_without_handing_on` names, which could change a list the reader
-    does not follow. No scope is resolved, so a same-named local counts too."""
+def _bound_again(tree):
+    """{name: first line} for the names bound any way but by one plain
+    module-level store. No scope is resolved, so a parameter or a local of the
+    same name counts too; a star import counts under "*", for every name."""
     parents = {
         child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)
     }
-    rosters = _relpaths_arguments(tree)
-    rebound, passed, stored = [], [], set()
+    rebound, stored = [], set()
     nodes = sorted(
         (n for n in ast.walk(tree) if hasattr(n, "lineno")),
         key=lambda n: (n.lineno, n.col_offset),
@@ -1553,60 +1526,56 @@ def _unread_uses(tree):
     for node in nodes:
         parent = parents[node]
         if isinstance(node, ast.Name):
-            if isinstance(node.ctx, ast.Store):
-                plain = (
-                    isinstance(parent, ast.Assign)
-                    and parent in tree.body
-                    and parent.targets == [node]
-                )
-                if not plain or node.id in stored:
-                    rebound.append((node.id, node.lineno))
-                stored.add(node.id)
-            elif isinstance(node.ctx, ast.Del):
+            plain = (
+                isinstance(parent, ast.Assign)
+                and parent in tree.body
+                and parent.targets == [node]
+                and node.id not in stored
+            )
+            if not isinstance(node.ctx, ast.Load) and not plain:
                 rebound.append((node.id, node.lineno))
-            elif isinstance(parent, ast.Starred):
-                display = (ast.List, ast.Tuple, ast.Set)
-                if not isinstance(parents[parent], display):
-                    passed.append((node.id, node.lineno))
-            elif not _reads_without_handing_on(node, parent, rosters):
-                passed.append((node.id, node.lineno))
+            if isinstance(node.ctx, ast.Store):
+                stored.add(node.id)
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
             rebound.extend(
                 (a.asname or a.name.split(".")[0], node.lineno) for a in node.names
             )
+        elif isinstance(node, ast.alias):
+            continue  # read above, where the name it binds is told from its source
         elif isinstance(node, ast.Global):
             rebound.extend((name, node.lineno) for name in node.names)
-        elif isinstance(getattr(node, "name", None), str):
-            rebound.append((node.name, node.lineno))  # def, class, except, match
-        elif getattr(node, "rest", None):
-            rebound.append((node.rest, node.lineno))
+        else:
+            # A parameter; a def, class, except or match name; a match rest.
+            rebound.extend(
+                (name, node.lineno)
+                for name in (getattr(node, f, None) for f in ("arg", "name", "rest"))
+                if isinstance(name, str) and not isinstance(node, ast.keyword)
+            )
     # Reversed, so the first line of each name is the one a dict keeps.
-    return dict(reversed(rebound)), dict(reversed(passed))
+    return dict(reversed(rebound))
 
 
 def _literal_names(path):
-    """(names, unread): the names *path* binds at module level to a literal,
-    read without running it, and for each one bound again, or list-like and
-    handed on, the line of that use. Those are left out of the names: the value
-    at the call may not be the literal."""
+    """(names, unread): the names *path* binds once, at module level, to a
+    literal that cannot change, read without running it; and for every other
+    literal name the line that makes its value at the call unknown."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    literals = {}
+    rebound = _bound_again(tree)
+    names, unread = {}, {}
     for node in tree.body:
-        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+        if not isinstance(node, ast.Assign):
+            continue
+        for target in (t for t in node.targets if isinstance(t, ast.Name)):
             try:
-                literals.setdefault(node.targets[0].id, ast.literal_eval(node.value))
+                value = ast.literal_eval(node.value)
             except ValueError:  # noqa: DROP001 -- not a literal, so the name stays unread and a call that uses it is refused
                 continue
-    rebound, passed = _unread_uses(tree)
-    unread = {}
-    for name, value in literals.items():
-        # A string or a tuple of strings cannot be changed through another name,
-        # only bound again.
-        lines = [rebound.get(name), None if _is_frozen(value) else passed.get(name)]
-        lines = [line for line in lines if line is not None]
-        if lines:
-            unread[name] = min(lines)
-    return {n: v for n, v in literals.items() if n not in unread}, unread
+            again = rebound.get(target.id, rebound.get("*"))
+            if again is not None or not _is_frozen(value):
+                unread.setdefault(target.id, again or node.lineno)
+            else:
+                names[target.id] = value
+    return names, unread
 
 
 def _is_frozen(value):
@@ -1629,9 +1598,9 @@ def _site_entries(root, rel, roster, where):
             for node in ast.walk(roster) if roster is not None else ():
                 if isinstance(node, ast.Name) and node.id in unread:
                     raise AssertionError(
-                        "%s: %s:%d: `%s` is bound to another name, passed on or "
-                        "used in another form the gate does not read there, so "
-                        "its value at the call is unknown."
+                        "%s: %s:%d: `%s` is a list or another value that can "
+                        "change, or its name is bound again there, so its value "
+                        "at the call is unknown: make it a tuple bound once."
                         % (where, root / rel, unread[node.id], node.id)
                     )
             entries = _evaluate_roster(roster, names, where)
@@ -1711,7 +1680,7 @@ def test_a_copy_site_loads_its_own_path_regardless_of_collection(
     _tree(
         root,
         {
-            rel: "ENTRIES = ['scripts/task.py']\n",
+            rel: "ENTRIES = ('scripts/task.py',)\n",
             "scripts/task.py": "VALUE = 1\n",
         },
     )
@@ -2690,7 +2659,7 @@ def test_gate_copy_carries_transitive_shell_gate_and_detects_an_incomplete_list(
     assert sorted(_bytes(tmp_path)) == copied
 
 
-_CONFTEST_HEAD = '_R = ["a.py"]\n'
+_CONFTEST_HEAD = '_R = ("a.py",)\n'
 
 
 @pytest.mark.parametrize(
@@ -2698,81 +2667,54 @@ _CONFTEST_HEAD = '_R = ["a.py"]\n'
     [
         ('["a.py"]', ""),
         ("_R", ""),
-        ("_R", "for _p in _R:\n    pass\n"),
-        ("_R", "_N = [p for p in _R]\n"),
-        ("_R", '_N = _R + ["b.py"]\n'),
-        ("_R", "_N = [*_R]\n"),
-        ("_R", '_T = ("a.py",)\n_U = _T\n'),
-        ("[p for p in _T]", '_T = ("a.py",)\n_U = _T\n'),
+        ("[p for p in _R]", "_U = _R\n"),
+        ("_R", "fill(_R, key=_R)\n"),
+        ("_R", "def build(d):\n    copy_with_imports(d, ROOT, relpaths=_R)\n"),
+        ("_R", "from elsewhere import _R as _OTHER\n"),
+        ("_R", "fill(_R=1)\n"),
     ],
 )
 def test_a_conftest_roster_is_read_without_running_the_conftest(tmp_path, roster, body):
-    assert _conftest_entries(tmp_path, roster, body) == ["a.py"]
+    assert list(_conftest_entries(tmp_path, roster, body)) == ["a.py"]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        "_A = _R\n_A.append('b.py')\n",
-        "_A: list = _R\n",
-        "if (_A := _R):\n    pass\n",
-        "_A, _B = _R, 1\n",
-        "_A = [_R]\n",
-        "fill(_R)\n",
-        "fill(key=_R)\n",
-        "fill(*_R)\n",
-        "def give():\n    return _R\n",
-        "_R.append('b.py')\n",
-        "_R[0] = 'b.py'\n",
-        "_R += ['b.py']\n",
-        "del _R\n",
-        "_R = ['b.py']\n",
-        "from elsewhere import _R\n",
-        "def grow():\n    global _R\n",
-        "_C = _S = ['a.py']\n_S.append('b.py')\n",
-    ],
-)
-def test_a_conftest_list_used_in_an_unread_way_is_refused_at_its_line(tmp_path, body):
-    last = 1 + body.rstrip("\n").count("\n") + 1
-    with pytest.raises(AssertionError, match="move the helper to its own module") as e:
-        _conftest_entries(tmp_path, "_C" if "_C" in body else "_R", body)
-    line = int(str(e.value).split("conftest.py:")[1].split(":")[0])
-    assert 2 <= line <= last, str(e.value)
+@pytest.mark.parametrize("value", ["['a.py']", "(['a.py'],)", "{'a.py': 1}"])
+def test_a_conftest_value_that_can_change_is_refused_at_its_line(tmp_path, value):
+    """Read or not, another name can change it, so how it is used is not judged."""
+    with pytest.raises(AssertionError, match="conftest.py:2:.*make it a tuple"):
+        _conftest_entries(tmp_path, "_L", "_L = %s\n" % value)
 
 
 @pytest.mark.parametrize(
     "rebind",
     [
-        "_T = ('b.py',)\n",
-        "_T += ('b.py',)\n",
-        "del _T\n",
-        "from elsewhere import _T\n",
-        "def grow():\n    global _T\n",
+        "_R = ('b.py',)\n",
+        "_R += ('b.py',)\n",
+        "_R: tuple = ('b.py',)\n",
+        "_R, _B = ('b.py',), 1\n",
+        "if (_R := ('b.py',)):\n    pass\n",
+        "for _R in ('b.py',):\n    pass\n",
+        "del _R\n",
+        "from elsewhere import _R\n",
+        "from elsewhere import _B as _R\n",
+        "from elsewhere import *\n",
+        "def _R():\n    pass\n",
+        "def build(d, _R):\n    pass\n",
+        "def build(d, *, _R=()):\n    pass\n",
+        "build = lambda _R: _R\n",
+        "def grow():\n    global _R\n",
     ],
 )
-def test_a_conftest_tuple_bound_again_is_refused(tmp_path, rebind):
-    with pytest.raises(AssertionError, match="conftest.py:3:|conftest.py:4:"):
-        _conftest_entries(tmp_path, "[p for p in _T]", '_T = ("a.py",)\n' + rebind)
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        "script_copy.copy_with_imports(d, r, _R)",
-        "script_copy.copy_with_imports(d, r, relpaths=_R)",
-        'script_copy.copy_with_imports(d, r, _R + ["a.py"])',
-    ],
-)
-def test_the_copy_call_that_passes_a_conftest_list_is_a_use_it_reads(tmp_path, call):
-    body = "def build(d, r):\n    %s\n" % call
-    assert set(_conftest_entries(tmp_path, "_R", body)) == {"a.py"}
+def test_a_conftest_name_bound_again_is_refused_at_its_line(tmp_path, rebind):
+    with pytest.raises(AssertionError, match="conftest.py:[23]:.*bound again"):
+        _conftest_entries(tmp_path, "[p for p in _R]", rebind)
 
 
 @pytest.mark.parametrize("name", ["conftest.py", "helper.py"])
 @pytest.mark.parametrize("roster", ["_E", "[]", "[p for p in _E]"])
 def test_a_copy_list_with_no_entries_fails(tmp_path, name, roster):
     (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / name).write_text("_E = []\n", encoding="utf-8")
+    (tmp_path / "tests" / name).write_text("_E = ()\n", encoding="utf-8")
     node = ast.parse(roster, mode="eval").body
     with pytest.raises(AssertionError, match="no entries"):
         _site_entries(tmp_path, "tests/" + name, node, "here")
