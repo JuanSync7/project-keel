@@ -1,0 +1,2 @@
+- Check K refuses `@frozen(**options)` as proof of a frozen config, because the options can hold
+  `frozen=False`.

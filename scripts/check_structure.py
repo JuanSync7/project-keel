@@ -3015,8 +3015,9 @@ def _is_attrs_frozen(node, binding):
     for dec in getattr(node, "decorator_list", []):
         base = dec.func if isinstance(dec, ast.Call) else dec
         if _from_origin(base, binding, _ATTRS_MODULES, ("frozen",)):
+            # kw.arg is None for `**options`, which can hold frozen=False.
             if not isinstance(dec, ast.Call) or not any(
-                kw.arg == "frozen" for kw in dec.keywords
+                kw.arg in (None, "frozen") for kw in dec.keywords
             ):
                 return True
             return _frozen_keyword(dec)
