@@ -2,7 +2,7 @@
 title: Integration — the canary's answer sets, launchers and one real render
 kind: tests
 layer: n/a
-summary: scripts/canary.py is held to the files around it. Each config/project.json `canary.answer_sets` set is an answer copier.yml accepts: every key is one of its questions, every value its type and within its choices (a multiselect a subset), and every copier.yml validator renders empty with the set over copier.yml's defaults; the canary's own copier.yml reader returns every asked question and no computed one; there are at least two sets with at least two distinct frontend stacks, every yes/no question answered both ways, and a set copier refuses (astro without the showcase) fails the same check. The canary is launched by its workflow (a schedule, a manual dispatch, full history for the tags, a `make canary` step), by a CONTRIBUTING.md Release step before the push, and by the farm through a `launcher.long_scripts` entry, never by `make verify`; the workflow's failure upload names only paths under `canary.scratch_root`, no step of it sets `KEEL_CANARY_SCRATCH`, it takes hidden folders (upload-artifact skips them by default, and the scratch root is one), and it warns when it finds no file, each shown failing on a planted copy; and copier.yml excludes the doer, the shared snapshot module and the workflow from generated projects. One set, `skeleton`, is then rendered and updated with the real copier and git and a make that always passes: two pass lines, the update path's answers record the snapshot's HEAD as `_commit`, and both projects are gone afterwards; without copier it skips, naming the extra. The guides are held to the canary: the step table of docs/guides/generate-and-upgrade.md names each step a line can report as failed and no other, found by failing each call into a project in turn until a run passes, its example lines have the fields a line has, and the symptom table of docs/guides/limits-and-troubleshooting.md quotes the words of every `report(...)` message scripts/canary.py holds. Excluded from generated projects with the doer.
+summary: scripts/canary.py is held to the files around it. Each config/project.json `canary.answer_sets` set is an answer copier.yml accepts: every key is one of its questions, every value its type and within its choices (a multiselect a subset), and every copier.yml validator renders empty with the set over copier.yml's defaults; the canary's own copier.yml reader returns every asked question and no computed one; there are at least two sets with at least two distinct frontend stacks, every yes/no question answered both ways, and a set copier refuses (astro without the showcase) fails the same check. The canary is launched by its workflow (a schedule, a manual dispatch, full history for the tags, a `make canary` step), by a CONTRIBUTING.md Release step before the push, and by the farm through a `launcher.long_scripts` entry, never by `make verify`; the workflow's failure upload names only paths under `canary.scratch_root`, no step of it sets `KEEL_CANARY_SCRATCH`, it takes hidden folders (upload-artifact skips them by default, and the scratch root is one), and it warns when it finds no file, each shown failing on a planted copy; and copier.yml excludes the doer, the shared snapshot module and the workflow from generated projects. One set, `skeleton`, is then rendered and updated with the real copier and git and a make that always passes: two pass lines, the update path's answers record the snapshot's HEAD as `_commit`, and both projects are gone afterwards; without copier it skips, naming the extra. The guides are held to the canary: the step table of docs/guides/generate-and-upgrade.md names each step a line can report as failed and no other, found by failing each call into a project in turn until a run passes, its example lines have the fields a line has, and the symptom table of docs/guides/limits-and-troubleshooting.md quotes the words of every `report(...)` message scripts/canary.py holds. The Quickstart is held to the release it generates: while the newest release tag's Makefile lacks a make target that a shell block of README.md or the generate guide runs, each `copier copy` command there carries `--vcs-ref HEAD`, and once the tag has them all none does. Excluded from generated projects with the doer.
 """
 
 import ast
@@ -489,3 +489,72 @@ def test_the_troubleshooting_guide_names_every_refusal_the_canary_prints():
     missing = [m for m in messages if m not in table]
     assert missing == [], "no symptom row quotes: %s" % missing
     assert "make canary" in table and "kept" in table
+
+
+_GENERATE = re.compile(r"^copier copy .*gh:JuanSync7/project-keel .*$", re.MULTILINE)
+_HEAD_FLAG = "--vcs-ref HEAD"
+
+
+def quickstart_faults(name, text, targets):
+    """One line per `copier copy` command of document *text* that renders a
+    release without a make target the document's own shell blocks run: *targets*
+    are the newest release tag's, which copier renders without `--vcs-ref HEAD`.
+    The flag is a fault too once that release has every target."""
+    commands = _GENERATE.findall(text)
+    if not commands:
+        return ["%s: no `copier copy` command to judge" % name]
+    blocks = "\n".join(
+        re.findall(r"^```bash\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
+    )
+    listed = set(re.findall(r"^make ([a-z][a-z0-9-]*)", blocks, re.MULTILINE))
+    missing = sorted(listed - targets)
+    if missing:
+        why = "add %s: the newest release has no make target %s" % (
+            _HEAD_FLAG,
+            ", ".join(missing),
+        )
+    else:
+        why = "drop %s: the newest release has every target listed" % _HEAD_FLAG
+    return [
+        "%s: `%s`: %s" % (name, command, why)
+        for command in commands
+        if (_HEAD_FLAG in command) != bool(missing)
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "README.md",
+        "README.md.jinja",
+        "docs/guides/generate-and-upgrade.md",
+        "docs/guides/generate-and-upgrade.md.jinja",
+    ],
+)
+def test_the_quickstart_generates_a_project_that_has_the_targets_it_lists(name):
+    tags = {
+        tuple(int(n) for n in tag[1:].split(".")): tag
+        for tag in _git_out(_ROOT, "tag", "--list").split()
+        if re.fullmatch(r"v\d+\.\d+\.\d+", tag)
+    }
+    if not tags:
+        pytest.skip("this checkout has no release tag, so none can be judged")
+    makefile = _git_out(_ROOT, "show", "%s:Makefile" % tags[max(tags)])
+    targets = set(re.findall(r"^([a-z][a-z0-9-]*):", makefile, re.MULTILINE))
+    assert "verify" in targets, sorted(targets)
+    text = (_ROOT / name).read_text(encoding="utf-8")
+    assert quickstart_faults(name, text, targets) == []
+
+
+def test_the_quickstart_judge_asks_for_the_flag_and_then_for_its_removal():
+    plain = (
+        "```bash\ncopier copy --trust gh:JuanSync7/project-keel p\nmake setup\n```\n"
+    )
+    flagged = plain.replace("--trust", "--trust " + _HEAD_FLAG)
+    assert quickstart_faults("doc", plain, {"setup"}) == []
+    assert quickstart_faults("doc", flagged, {"verify"}) == []
+    (fault,) = quickstart_faults("doc", plain, {"verify"})
+    assert "add --vcs-ref HEAD" in fault and "make target setup" in fault
+    (fault,) = quickstart_faults("doc", flagged, {"setup"})
+    assert "drop --vcs-ref HEAD" in fault
+    assert quickstart_faults("doc", "no command\n", {"setup"})

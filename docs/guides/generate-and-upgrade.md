@@ -35,7 +35,7 @@ renders anything.
 
 ```bash
 pipx install copier
-copier copy --trust gh:JuanSync7/project-keel my-project
+copier copy --trust --vcs-ref HEAD gh:JuanSync7/project-keel my-project
 ```
 
 copier asks for the project name, whether to keep the bundled showcase demo
@@ -50,7 +50,7 @@ optional transports (`grpc`, `edge_nginx`), the optional surfaces
 `--data name=value` answers one question on the command line:
 
 ```bash
-copier copy --trust --defaults --data project_name=my_service --data frontend_stack=none gh:JuanSync7/project-keel my-project
+copier copy --trust --vcs-ref HEAD --defaults --data project_name=my_service --data frontend_stack=none gh:JuanSync7/project-keel my-project
 ```
 
 `--trust` is required. The template runs a task as it renders: it stamps
@@ -59,6 +59,10 @@ own freshness gate on its first commit, and copier refuses a template that runs
 a task unless you pass `--trust`
 ([ADR-K-0010](../adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md)).
 copier accepts any git URL or local path in place of `gh:JuanSync7/project-keel`.
+
+`--vcs-ref HEAD` takes keel's current `main`. The newest release, v0.3.0, lacks
+`make setup` and other targets this guide runs; without the flag copier renders that
+release, and `copier update` needs the flag too until the next one is tagged.
 
 Commit the project, then run `make setup`: it installs what this machine is
 missing, the steps under "Set up a machine by hand", and ends with
@@ -976,7 +980,7 @@ step says what failed:
 | `verify` | the project's own `make verify` is red; every `pass` line names this step too |
 
 A passing project is deleted. A failing one is kept at
-`<scratch root>/<run>/<set>-<path>`, named on stderr with its log beside it,
+`<scratch root>/<run>/<set>-<path>`, named on stderr with the last 60 lines of its log, the whole log beside it,
 and the run exits 1 naming each kept project. Every set runs even after one
 fails. The scratch root is config/project.json `canary.scratch_root`, `.canary`
 in the checkout, which git ignores; `KEEL_CANARY_SCRATCH` moves it, for

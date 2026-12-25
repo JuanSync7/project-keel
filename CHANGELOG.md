@@ -1957,6 +1957,12 @@ version rather than a bare commit:
   hidden folders unless told otherwise. It now takes them, and `make canary`
   prints the last 60 lines of a failed project's log on stderr, so the cause is
   in the job's own output too.
+- **The Quickstart generates a project that has the commands it lists.** The
+  `copier copy` commands in the README and the generate guide rendered the
+  newest release, v0.3.0, which has no `make setup`. They now carry
+  `--vcs-ref HEAD`, and `tests/integration/test_canary_wiring.py` fails them
+  while the newest release lacks a listed make target and the flag is missing,
+  and again once a release has every target and the flag is still there.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
