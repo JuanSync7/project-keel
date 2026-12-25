@@ -11,33 +11,19 @@ import hashlib
 import json
 import logging
 import os
-import sys
 from collections.abc import Collection
 from dataclasses import dataclass
 
+from agents import gated_edits
 from models import (
     IncompleteReply,
     ModelBackend,
     ModelMeter,
-    approve_resume,
     approve_same_flags,
     get_model,
 )
-from runtimes import (
-    END,
-    MODEL_CALL,
-    READ_ONLY,
-    WRITES,
-    Edge,
-    FileCheckpointer,
-    Plan,
-    Step,
-    get_runtime,
-)
+from runtimes import READ_ONLY, Step
 from scripts import config_loader, corpus_level, tool_reports
-from scripts.resource_limits import run_tool
-
-from backend.util import JsonTooDeep, check_json_depth
 
 __all__ = ["refactor", "propose", "RefactorReport", "WalkRefused"]
 
@@ -55,7 +41,6 @@ _PRACTICES = os.path.join("config", "practices.json")
 _REGISTRY_REPAIR = (
     "config/practices.json needs a practices list of objects; repair the registry"
 )
-_CKPT_DIR = os.path.join("wiki", ".runtime")  # gitignored; durable refactor snapshots
 
 
 @dataclass(frozen=True)
@@ -80,22 +65,8 @@ class RefactorReport:
     declined: tuple = ()  # (chunk id, path) pairs the model declined
 
 
-def _run(args, stdin=None, *, root):
-    """Invoke a repo script via its CLI (tools are consumed as CLIs, never imported).
-
-    Uses the SAME interpreter running this agent (sys.executable), so the tools
-    run under a compatible Python rather than a hardcoded 'python3' on PATH.
-    ``stdin`` (when given) is piped to the child — the refactor spec goes to
-    apply_refactor this way.
-    Bounded by scripts/resource_limits.py run_tool: past config/project.json
-    agents.tool_timeout_seconds or agents.tool_max_output_bytes the child's
-    session is ended and ChildTimedOut or ChildOutputTooLarge names the key.
-    Both keys are read from *root*, the tree the tool acts on: the gate runner
-    reads its make_targets limit there, so the time limit is checked against
-    the limit that runner really uses, never this checkout's.
-    """
-    proc = run_tool([sys.executable] + args, cwd=_REPO, stdin_text=stdin, root=root)
-    return proc.returncode, proc.stdout, proc.stderr
+# The runner every step starts a doer through, looked up here at call time.
+_run = gated_edits.run_doer
 
 
 def _system_prompt():
@@ -187,43 +158,22 @@ def _propose_prompt(practice, pdef, node):
 
 
 def _parse_spec(reply, practice):
-    """Extract a bounded edit spec from the model reply, or None to decline.
-
-    Tolerates a ```json ...``` fence. Returns None on unparseable text, an
-    empty edit list or a reply that names a gate, so a chunk the model can't
-    safely edit is simply skipped — never a half-formed write.
-    More than 100 nested JSON containers raises WalkRefused with a bounded-reply remedy.
+    """A bounded edit spec from the model reply (gated_edits.parse_spec), or
+    None to decline, so a chunk the model can't safely edit is simply skipped —
+    never a half-formed write. A reply nested past the depth limit raises
+    WalkRefused with a bounded-reply remedy.
     """
-    text = reply.strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        lines = lines[1:] if lines and lines[0].startswith("```") else lines
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
     try:
-        data = json.loads(text)
-        check_json_depth(data)
-    except (RecursionError, JsonTooDeep) as exc:
+        spec = gated_edits.parse_spec(reply)
+    except gated_edits.JsonTooDeep as exc:
         raise WalkRefused(
             "model reply cannot be decoded",
             "the edit spec is nested too deeply",
             "retry with a bounded edit spec",
         ) from exc
-    except ValueError:  # noqa: DROP001 -- a reply that is not JSON declines the chunk, as documented
-        return None
-    if not isinstance(data, dict):
-        return None
-    edits = data.get("edits")
-    if not isinstance(edits, list) or not edits:
-        return None
-    # The gate is the run's (--gate), never the reply's: a reply that names one
-    # is trying to choose its own judge, so it is declined, fail-closed, rather
-    # than stripped and applied.
-    if "gate" in data:
-        return None
-    data.setdefault("practice", practice)
-    return data
+    if spec is not None:
+        spec.setdefault("practice", practice)
+    return spec
 
 
 def _served(nodes, served=None):
@@ -351,24 +301,9 @@ def _walk(state):
 
 
 def _baseline(state):
-    """Read-only: gate the tree green BEFORE refactoring (run_make_target).
-
-    A dirty tree yields a dirty refactor, so if the gate is already red the loop
-    predicate (`_wants_refactor`) short-circuits to END and nothing is attempted.
-    An unreadable object raises ToolReportUnreadable before any proposal.
-    """
-    rc, out, err = _run(
-        ["scripts/run_make_target.py", state["gate"], "--json", "--dir", state["root"]],
-        root=state["root"],
-    )
-    res = tool_reports.read_report(
-        "scripts/run_make_target.py", rc, out, err, state["root"], container=dict
-    )
-    return {
-        "baseline_green": tool_reports.require_field(
-            "scripts/run_make_target.py", res, "ok", bool, state["root"]
-        )
-    }
+    """Read-only: gate the tree green BEFORE refactoring. A dirty tree yields a
+    dirty refactor, so a red gate ends the run with nothing attempted."""
+    return gated_edits.baseline(state, _run)
 
 
 def _propose(state, meter):
@@ -395,161 +330,25 @@ def _propose(state, meter):
         backend=meter.backend(),
         served=config_loader.served_visibilities(state["root"]),
     )
-    declined = tuple(state.get("declined", ()))
-    if spec is None:
-        declined += ((node.get("node_id", ""), node["path"]),)
-    return {"spec": spec, "declined": declined}
+    return gated_edits.proposed(state, spec, chunk_key="node_id")
 
 
 def _apply(state):
-    """Writes: apply the proposed spec through the gated doer, advance the cursor.
-
-    apply_refactor recovers interrupted targets before applying this proposal;
-    a journal conflict or busy lock stops the loop, and recovery paths are logged.
-    A chunk lands in `refactored` only when the gate stays green; anything
-    else (no spec, an intact-tree refusal or gate-red) lands in `skipped`. An unreadable object raises
-    ToolReportUnreadable before the next chunk. The agent thus
-    cannot mark a chunk done unless it satisfies the very `make verify` it gates on.
-    """
-    node = state["chunks"][state["cursor"]]
-    refactored = list(state.get("refactored", ()))
-    skipped = list(state.get("skipped", ()))
-    spec = state.get("spec")
-    if spec:
-        # --allow binds the apply to the chunk the model was shown, so the
-        # reply's edits[].file cannot reach any other file; `propose` already
-        # declined a chunk with no path, and an empty one binds to no file.
-        rc, out, err = _run(
-            [
-                "scripts/apply_refactor.py",
-                "--spec",
-                "-",
-                "--root",
-                state["root"],
-                "--gate",
-                state["gate"],
-                "--allow",
-                node.get("path", ""),
-                "--json",
-            ],
-            stdin=json.dumps(spec),
-            root=state["root"],
-        )
-        res = tool_reports.read_report(
-            "scripts/apply_refactor.py", rc, out, err, state["root"], container=dict
-        )
-        for field, expected in (
-            ("journal_conflict", bool),
-            ("lock_busy", bool),
-            ("error", str),
-        ):
-            if field in res:
-                tool_reports.require_field(
-                    "scripts/apply_refactor.py", res, field, expected, state["root"]
-                )
-        recovered_paths = tool_reports.require_field(
-            "scripts/apply_refactor.py",
-            res,
-            "recovered",
-            list,
-            state["root"],
-            item_type=str,
-        )
-        if res.get("journal_conflict") or res.get("lock_busy"):
-            raise RuntimeError(
-                "apply_refactor journal conflict or lock busy: %s"
-                % res.get(
-                    "error", "inspect the configured journal and lock before retrying"
-                )
-            )
-        # Missing verdicts include failed restores: no later chunk is safe.
-        if "applied" not in res or (
-            isinstance(res.get("error"), str)
-            and res["error"].startswith("RollbackError:")
-        ):
-            raise RuntimeError(
-                "apply_refactor stopped on chunk %s: tree may be unrestored; "
-                "inspect the tree and retained journal before retrying: %s"
-                % (node.get("node_id", ""), res.get("error", "missing applied verdict"))
-            )
-        landed = tool_reports.require_field(
-            "scripts/apply_refactor.py", res, "applied", bool, state["root"]
-        )
-        for recovered in recovered_paths:
-            logging.getLogger(__name__).info("Recovered refactor target: %s", recovered)
-        if landed:
-            refactored.extend(
-                tool_reports.require_field(
-                    "scripts/apply_refactor.py",
-                    res,
-                    "files",
-                    list,
-                    state["root"],
-                    item_type=str,
-                )
-            )
-        else:
-            skipped.append(node.get("node_id", ""))
-            if "error" in res:
-                logging.getLogger(__name__).warning(
-                    "Skipped refactor chunk %s: %s",
-                    node.get("node_id", ""),
-                    res["error"],
-                )
-    else:
-        skipped.append(node.get("node_id", ""))
-    return {
-        "cursor": state["cursor"] + 1,
-        "spec": None,
-        "refactored": tuple(refactored),
-        "skipped": tuple(skipped),
-    }
-
-
-# --- the plan: control flow as data, with a durable per-chunk refactor loop -----
-
-
-def _remaining(state):
-    """True while a chunk in the walked neighbourhood is still unrefactored."""
-    return state.get("cursor", 0) < len(state.get("chunks", []))
-
-
-def _wants_refactor(state):
-    """True when authorized to refactor a green tree that has chunks to touch."""
-    return (
-        bool(state.get("execute"))
-        and bool(state.get("baseline_green"))
-        and _remaining(state)
-    )
-
-
-def _more(state):
-    """Loop guard: authorized and at least one chunk remains (one per step)."""
-    return bool(state.get("execute")) and _remaining(state)
+    """Writes: apply the proposed spec through the gated doer, advance the
+    cursor. The agent cannot mark a chunk done unless it satisfies the very
+    `make verify` it gates on."""
+    return gated_edits.apply(state, _run, landed="refactored", chunk_key="node_id")
 
 
 def _plan(meter):
     """The refactor plan, its model step bound to this run's counted backend:
     the backend is the run's own, never one a step builds from saved state."""
-    return Plan(
-        name="practice_refactor",
-        entry="walk",
-        steps=(
-            Step("walk", READ_ONLY, _walk),
-            Step("baseline", READ_ONLY, _baseline),
-            Step("propose", MODEL_CALL, lambda state: _propose(state, meter)),
-            Step("apply", WRITES, _apply),
-        ),
-        edges=(
-            Edge("walk", "baseline"),
-            Edge(
-                "baseline", "propose", when=_wants_refactor
-            ),  # green tree + work -> refactor
-            Edge("baseline", END),  # dry-run / red / nothing to do
-            Edge("propose", "apply"),
-            Edge("apply", "propose", when=_more),  # durable loop: one chunk/step
-            Edge("apply", END),
-        ),
+    return gated_edits.loop_plan(
+        "practice_refactor",
+        (Step("walk", READ_ONLY, _walk),),
+        baseline=_baseline,
+        propose=lambda state: _propose(state, meter),
+        apply=_apply,
     )
 
 
@@ -616,8 +415,6 @@ def refactor(
     root, _ = corpus_level.checkout(
         root, corpus, _REPO, name=config_loader.checkout_name
     )
-    if checkpointer is None and execute:
-        checkpointer = FileCheckpointer(os.path.join(root, _CKPT_DIR))
     init = {
         "practice": practice,
         "model": model,
@@ -639,35 +436,32 @@ def refactor(
         "max_nodes": max_nodes,
         "execute": execute,
     }
-    kwargs = {"execute": execute, "identity": identity}
-    if checkpointer is not None:
-        kwargs["checkpointer"] = checkpointer
-        kwargs["run_key"] = run_key
-        saved = checkpointer.load(run_key)
-        if saved is not None:  # a prior run crashed -> resume
-            left = dict(saved["state"])
-            if isinstance(left.get("root"), str) and left["root"]:
-                left["root"] = os.path.realpath(left["root"])
-            approve_same_flags(
-                where=checkpointer.where(run_key),
-                saved=left,
-                asked={
-                    "root": os.path.realpath(root),
-                    "gate": gate,
-                    "execute": execute,
-                },
-            )
-            if execute:
-                approve_resume(
-                    where=checkpointer.where(run_key),
-                    saved_model=left.get("model"),
-                    model=model,
-                    left=len(left.get("chunks", ())) - left.get("cursor", 0),
-                    cap=max_model_calls,
-                )
-            kwargs["resume"] = None
+
+    def check_saved(state, where):
+        left = dict(state)
+        if isinstance(left.get("root"), str) and left["root"]:
+            left["root"] = os.path.realpath(left["root"])
+        approve_same_flags(
+            where=where,
+            saved=left,
+            asked={
+                "root": os.path.realpath(root),
+                "gate": gate,
+                "execute": execute,
+            },
+        )
+
     meter = ModelMeter(model, max_model_calls or 0, get_model)
-    st = get_runtime(runtime).run(_plan(meter), init, **kwargs).state
+    st = gated_edits.run_loop(
+        _plan(meter),
+        init,
+        identity=identity,
+        runtime=runtime,
+        checkpointer=checkpointer,
+        run_key=run_key,
+        max_model_calls=max_model_calls,
+        check_saved=check_saved,
+    )
     return RefactorReport(
         declined=tuple(tuple(pair) for pair in st.get("declined", ())),
         practice=practice,

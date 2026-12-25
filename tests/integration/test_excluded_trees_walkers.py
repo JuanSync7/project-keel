@@ -831,6 +831,16 @@ _INVENTORY = {
         "reader",
         "agent_and_mcp_files filters the listing through source_tree.outside_left_out",
     ),
+    "tests/integration/test_atomic_write_gate.py": (
+        (
+            (
+                "test_two_runs_that_write_one_file_do_not_share_a_temporary",
+                "(tmp_path / 'out').iterdir()",
+            ),
+        ),
+        "not-source",
+        "lists the output directory the test made",
+    ),
     "tests/integration/test_canary_wiring.py": (
         (
             ("_canary_workflows", "_WORKFLOWS.glob('*.yml')"),

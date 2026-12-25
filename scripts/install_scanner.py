@@ -28,6 +28,7 @@ _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS not in sys.path:
     sys.path.insert(0, _SCRIPTS)
 
+import atomic_write  # noqa: E402
 import config_loader  # noqa: E402
 import git_tree  # noqa: E402
 import scan_secrets  # noqa: E402
@@ -231,18 +232,8 @@ def _extract(archive, name, dest, on):
 
 def _place(source, dest, mode):
     """Copy *source* into place at *dest* with *mode*: a whole file or none."""
-    folder = os.path.dirname(dest)
-    with _local(dest):
-        os.makedirs(folder, exist_ok=True)
-        handle, partial = tempfile.mkstemp(dir=folder, prefix=".partial-")
-        try:
-            with os.fdopen(handle, "wb") as fh, open(source, "rb") as src:
-                shutil.copyfileobj(src, fh)
-            os.chmod(partial, mode)
-            os.replace(partial, dest)
-        except BaseException:
-            os.unlink(partial)
-            raise
+    with _local(dest), open(source, "rb") as src:
+        atomic_write.write_atomic(dest, src.read(), mode=mode)
 
 
 def _install(url, asset, inst, name, program, kept):

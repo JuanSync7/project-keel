@@ -1,0 +1,6 @@
+- **The refactor gate runs on the gate runner's own make supervisor.**
+  `scripts/apply_refactor.py` held a copy of the supervised runner in
+  `scripts/run_make_target.py`, and the copy had missed a fix: it built make's
+  environment from the `child_env` policy of the checkout the script is in, not
+  of the project `--root` names. The runner takes a `before_exec` hook, through
+  which the refactor journal still records the process group before make starts.

@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-23
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -157,10 +157,11 @@ Seven rules, in the order they usually go wrong:
    timestamp in a generated artifact makes byte-identity impossible by
    construction. Where a date genuinely belongs in the output, take it as a flag
    with a default (`review_docs.py --today`) so a test can pin it.
-6. **Replace atomically where a partial file would be read.** Write a temporary
-   file and `os.replace` it, as `runtimes/_checkpoint.py` does; `os.replace` is
-   atomic on POSIX, so a reader sees the old bytes or the new ones and never
-   half of each.
+6. **Replace atomically where a partial file would be read.** Write it through
+   `scripts/atomic_write.py`, as `runtimes/_checkpoint.py` does; its
+   `os.replace` is atomic on POSIX, so a reader sees the old bytes or the new
+   ones and never half of each. A temporary name of your own, such as
+   `<path>.tmp`, is one that two runs share.
 7. **Put the output somewhere git has an opinion about** — tracked, or ignored.
    A default output path that is neither leaves a clean checkout dirty the first
    time anyone runs the doer, and a dirty tree is not cosmetic here: `make new`

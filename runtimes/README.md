@@ -10,7 +10,7 @@ tags: [runtime, orchestration, control-flow, agents]
 summary: Execute an agent's control flow as a neutral Plan — engines (in-process, LangGraph) are adapters behind one contract.
 id: runtimes-readme
 created: 2026-06-22
-updated: 2026-12-23
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -169,6 +169,15 @@ request, a snapshot that records none (one an earlier version wrote) and a
 resume that names none each raise `ResumeRefused` before any step, naming the
 differing field and the snapshot to remove; both engines apply the same check
 (`runtimes/_identity.py`), and the snapshot is kept.
+
+**A key belongs to one run at a time.** A caller that resumes enters
+`checkpointer.hold(run_key)` before it loads the snapshot and leaves it when the
+run ends, as the agents do. While one run holds the key of a
+`FileCheckpointer`, another raises `RunBusy`, a `ResumeRefused`, at once. The
+hold is a kernel lock on the empty `<key>.lock` file beside the snapshot, so it
+goes with the process: a crashed run blocks nobody, and the file itself stays.
+`MemoryCheckpointer`, which no other process can open, holds nothing. A
+checkpointer of your own that processes share should override `hold`.
 
 A runtime resume restores the snapshot's state and cursor. Agents validate the
 saved execution context before requesting a resume. Practice-refactor compares

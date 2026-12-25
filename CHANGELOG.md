@@ -1089,6 +1089,15 @@ version rather than a bare commit:
   output so freshness restamping and byte checks converge. See
   [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
   [documentation style](docs/guides/doc-style.md).
+- **The documentation reviewer and the practice refactorer run one edit loop.**
+  `agents/gated_edits.py` holds the baseline, propose, apply, rollback and
+  resume code that `agents/doc_reviewer/` and `agents/practice_refactor/` each
+  had a copy of. Both agents behave as they did, and a run saved before this
+  change resumes. A reply nested past the depth limit still skips the chunk in
+  the first and ends the run in the second.
+- **A document's `summary:` is one sentence, with no length limit.**
+  `CONVENTIONS.md` asked for at most 120 characters; no check held it and about 60
+  shipped documents were longer.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1822,6 +1831,26 @@ version rather than a bare commit:
 - **Retired-file summaries count each path once.** `scripts/jobs/keep_edited_retired.py` assigns each judged path one outcome: kept, left deleted or failed. A failed carry counts as failed even when its old copy remains on disk, so the three outcome counts sum to the distinct paths judged. Prune summaries also count a failed label removal or restoration once; multiple diagnostics for one path remain visible. Failure exit codes and disk operations are unchanged.
 - **Child environment checks add bound receivers and parent-to-extra parameter flow.** check_X preserves every direct spawn refusal and adds two expiring-tier rules: once-bound imported module/attribute receivers and literal dynamic imports, and visible parent-environment arguments reaching build_child_env(extra=...) through local undecorated functions. Iterative cached walks bound cycles; unusable tier configuration retains each finding, and an empty flow scan fails. Methods as forwarders, factories, computed names and cross-module values remain limits. Shell-spawn coverage confirms the existing REEXEC_LINE rule.
   **Child environment flow avoids false argument links and recursive attribute keys.** Only real, unrebound parameters link caller values; positional mapping stops at unpacking. Flat receiver keys tolerate deep attribute chains, and default dependency and parent-value walks are reused across callers. The guide preserves direct-rule refusals and states that parameters copied into locals are not followed.
+- **The last hand-written file replacements use the one atomic writer.**
+  `scripts/launch.py`, `scripts/scan_secrets.py`, `scripts/install_scanner.py`
+  and the file checkpointer in `runtimes/` each held a copy of what
+  `scripts/atomic_write.py` does. They call it now, with the mode each file had:
+  the run record, the scanner record and a snapshot stay private to their user.
+  A failed write that leaves a temporary file behind names it. The new
+  `tests/integration/test_atomic_write_gate.py` fails a new hand-written copy in
+  the template; it does not judge a generated project's own code.
+- **The refactor gate runs on the gate runner's own make supervisor.**
+  `scripts/apply_refactor.py` held a copy of the supervised runner in
+  `scripts/run_make_target.py`, and the copy had missed a fix: it built make's
+  environment from the `child_env` policy of the checkout the script is in, not
+  of the project `--root` names. The runner takes a `before_exec` hook, through
+  which the refactor journal still records the process group before make starts.
+- **A second agent run is refused while the first one works.** Two `--execute`
+  runs of the documentation reviewer, the practice refactorer or the index
+  enforcer on one root shared a snapshot, so the second resumed the first one's
+  work, made the same model calls and wrote beside it. A run holds its key
+  (`Checkpointer.hold`), and another exits 2 naming the snapshot and saying to
+  wait. The lock is the kernel's, so a crashed run never blocks the next.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

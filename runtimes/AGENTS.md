@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside runtimes/.
 id: runtimes-agent
 created: 2026-06-22
-updated: 2026-12-23
+updated: 2026-12-24
 visibility: internal
 canonical: true
 ---
@@ -24,4 +24,5 @@ These rules are **local and authoritative** for this directory. They inherit fro
 - A vendor/engine name (e.g. `langgraph`) appears **only inside its one adapter file** and its lazy registry thunk — never in `contracts.py`, `_inprocess.py`, `__init__.py`, or in `agents/`.
 - A new engine's dependency is an **optional extra** in `pyproject.toml`, imported lazily — the default install and the pre-commit/CI path stay dependency-free.
 - A resume is bound to the request that made the snapshot: an agent passes `identity=` (the fields of its own request, the root among them) to `Runtime.run`, and `runtimes/_identity.py` is the one place that refuses a resume under another request, a snapshot with no identity or a resume with none, as `ResumeRefused`, for every engine. An engine calls `stamp` and `check_resume` and never compares identities itself.
+- One run works from a checkpoint key at a time: an agent enters `Checkpointer.hold(run_key)` before it loads the snapshot and leaves it when the run ends (`agents/gated_edits.py` `run_loop`); a second run is refused as `RunBusy`. An engine never takes the hold itself.
 - A `Step.effect` reuses the `tool_effect` vocabulary (`read-only`/`writes`/`model-call`, CONVENTIONS §10); keep `_inprocess.py` pure stdlib so it parses/runs everywhere.

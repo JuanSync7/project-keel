@@ -770,3 +770,32 @@ def test_unsaved_build_reaches_engine_refusal_through_public_entry(
     ):
         enforce(**kwargs)
     assert calls == before
+
+
+def test_a_second_fill_is_refused_while_the_first_runs(tmp_path, monkeypatch):
+    """A second --execute read the first one's snapshot and paid for its fills
+    again. The first fill starts the second run here, so the two overlap."""
+    import runtimes
+
+    _project(tmp_path, _corpus())
+    calls, refusals = [], []
+
+    class Overlapping:
+        name = "fake"
+
+        def run(self, prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                try:
+                    _fill(tmp_path, max_model_calls=3)
+                except runtimes.ResumeRefused as exc:
+                    refusals.append(exc.parts)
+            return "GEN"
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Overlapping())
+    monkeypatch.setattr(_BRAIN + "._run", _fake_run)
+    report = _fill(tmp_path, max_model_calls=3)
+    assert [parts[1] for parts in refusals] == [str(_snapshot(tmp_path))]
+    assert "another run" in refusals[0][0]
+    assert report.gaps_filled == 3 and len(calls) == 3
+    assert not _snapshot(tmp_path).exists()
