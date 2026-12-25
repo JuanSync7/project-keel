@@ -1139,6 +1139,7 @@ def test_an_unshipped_directory_keeps_the_projects_files_and_names_only_an_edite
     files = dict(_RENDERED, **{"d/edited.txt": "ours\n", "d/sub/mine.txt": "ours\n"})
     template, project, env = _prune_setup(tmp_path, files)
     _excluding(template, env, "v2", "other")
+    _excluding(template, env, "v3", "other", "d")
     r = _unshipped(project, env, template, "v2")
     assert r.returncode == 0, r.stdout + r.stderr
     left = {
@@ -1157,11 +1158,38 @@ def test_a_file_copied_back_after_it_stopped_shipping_is_never_removed(tmp_path)
     template's is one the project copied back for itself."""
     template, project, env = _prune_setup(tmp_path, _RENDERED)
     _excluding(template, env, "v2", "other", "d")
+    _excluding(template, env, "v3", "d", "d/*.txt", "d/sub/b.txt")
     before = _state(project)
     r = _unshipped(project, env, template, "v2")
     assert r.returncode == 0, r.stdout + r.stderr
     assert exit_line.read(r.stderr).before == "", r.stderr
     assert _state(project) == before
+
+
+def test_only_what_the_applied_version_leaves_out_of_the_place_is_judged(tmp_path):
+    """copier.yml `_exclude` is the one list: the migration names the place. A
+    `*` stays inside one part, a file already left out at `--from` and one an
+    answer decides are passed over, and an entry outside the place is not this
+    run's."""
+    template, project, env = _prune_setup(
+        tmp_path, dict(_RENDERED, **{"pages.yml": _PRUNE_V1["pages.yml"]})
+    )
+    _excluding(template, env, "v2", "d/a.txt")
+    answered = "{% if x %}d/edited.txt{% endif %}"
+    _excluding(template, env, "v3", "d/a*.txt", "d/sub/b*", answered, "pages.yml")
+    r = _unshipped(project, env, template, "v2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert exit_line.read(r.stderr).before == "", r.stderr
+    assert not (project / "d/sub/b.txt").exists()
+    for rel in ("d/a.txt", "d/c.txt", "d/edited.txt", "pages.yml"):
+        assert (project / rel).is_file(), rel
+    _excluding(template, env, "v4", "d/a.txt", "d/*.txt")
+    r = _unshipped(project, env, template, "v3")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert exit_line.read(r.stderr).before == "", r.stderr
+    # a.txt had left at v3; c.txt renders from a twin.
+    left = [rel for rel, (_m, body) in _state(project).items() if body is not None]
+    assert [rel for rel in left if rel.startswith("d/")] == ["d/a.txt"]
 
 
 @pytest.mark.parametrize("body", [None, "- a list\n", "_exclude: [\n"])
