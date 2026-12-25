@@ -539,7 +539,8 @@ def _options_by_adapter(value: Any) -> bool:
 def _no_parent_part(value: Any) -> bool:
     # Absolute is allowed (a farm job's local disk); `..` never is, so a
     # relative value cannot climb out of the checkout it resolves against.
-    return ".." not in str(value).replace("\\", "/").split("/")
+    text = str(value)
+    return "\0" not in text and ".." not in text.replace("\\", "/").split("/")
 
 
 # CONVENTIONS §12's owner token: one word of letters, digits and `._@-`.
@@ -1554,7 +1555,7 @@ KEYS = tuple(
                 "checkout, git-ignored, or an absolute path off the system "
                 "temporary directory",
                 env="KEEL_CANARY_SCRATCH",
-                accepts=(_no_parent_part, "a path with no `..` part"),
+                accepts=(_no_parent_part, "a path with no `..` part and no NUL byte"),
             ),
             _row(
                 ("canary", "step_timeout_minutes"),
@@ -2178,7 +2179,10 @@ KEYS = tuple(
                 NONE,
                 "the per-user directory, outside the checkout, `make "
                 "secrets-install` installs the scanner under",
-                accepts=(_user_path, "an absolute path or one under `~/`, no `..`"),
+                accepts=(
+                    _user_path,
+                    "an absolute path or one under `~/`, no `..`, no NUL byte",
+                ),
             ),
             _row(
                 ("secrets", "scanner", "leak_exit_code"),
@@ -2622,7 +2626,7 @@ KEYS = tuple(
                 "where test scratch lives: an absolute path, `~` allowed, "
                 "outside the system temporary directory and the checkout",
                 env="KEEL_TEST_SCRATCH",
-                accepts=(_no_parent_part, "a path with no `..` part"),
+                accepts=(_no_parent_part, "a path with no `..` part and no NUL byte"),
             ),
             _row(
                 ("tests", "memory_scratch_root"),
@@ -2631,7 +2635,7 @@ KEYS = tuple(
                 "where test scratch lives when memory can hold it: an absolute "
                 "path in a memory-backed directory, `-<uid>` appended; null "
                 "leaves tests.scratch_root",
-                accepts=(_no_parent_part, "a path with no `..` part"),
+                accepts=(_no_parent_part, "a path with no `..` part and no NUL byte"),
             ),
             _row(
                 ("tests", "memory_scratch_min_free_mb"),

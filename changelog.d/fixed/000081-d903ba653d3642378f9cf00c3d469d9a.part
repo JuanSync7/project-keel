@@ -1,0 +1,2 @@
+- Refuse a NUL byte in the path settings that already refuse a `..` part, such as
+  `canary.scratch_root` and `tests.scratch_root`.

@@ -2443,3 +2443,14 @@ def test_repo_path_refuses_nul_but_keeps_other_controls(tmp_path):
 def test_read_wraps_a_direct_nul_path(tmp_path):
     with pytest.raises(ConfigUnreadable, match="cannot be read"):
         config_loader.read(str(tmp_path), "config/a\x00b.json")
+
+
+def test_no_path_setting_accepts_a_nul_byte():
+    checks = {config_loader._no_parent_part, config_loader._user_path}
+    rows = [r for r in KEYS if r.accepts and r.accepts[0] in checks]
+    assert rows, "no row uses a path check"
+    for row in rows:
+        check, text = row.accepts
+        assert check("/a/b"), row.path
+        assert not check("/a\0b"), row.path
+        assert "NUL" in text, row.path
