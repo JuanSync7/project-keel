@@ -2,7 +2,7 @@
 title: Integration — a tool card's flags are its script's flags
 kind: tests
 layer: n/a
-summary: Fails an agent's tool card (`*.tool.md`) whose Args table differs from the flags its script really takes, or from their defaults. An agent reads the card, so a missing flag or a removed default would mislead it.
+summary: Fails an agent's tool card (`*.tool.md`) whose Args table differs from the flags its script really takes, or from their defaults. A card that omits a flag an agent must pass, or still documents a removed default, is red.
 
 The flags are read from the script's syntax tree with test_reference_drift.py
 `cli_flags`, never typed here. A positional argument is matched by name whatever its

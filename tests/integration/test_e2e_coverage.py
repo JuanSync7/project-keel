@@ -4,9 +4,9 @@ kind: tests
 layer: n/a
 summary: Fails when an endpoint that the project serves (REST, MCP, gRPC or a declared app) is not named by an end-to-end test, or excused with a reason in config/project.json `e2e.exempt`. It is the gate behind CONVENTIONS section 17.
 
-The endpoints come from the running code, never from a list: the app's OpenAPI paths,
-each MCP server's tools asked over stdio, and the rpcs in each .proto file. A test names
-one with `@pytest.mark.<e2e.marker>("<id>")`.
+The endpoints come from the code, never from a list: the app's OpenAPI paths, each MCP
+server's tools asked over stdio, and the rpcs in each .proto file. A test names one with
+`@pytest.mark.<e2e.marker>("<id>")`.
 
 It fails closed. These are red: a route the OpenAPI document leaves out, a marker it
 cannot read, a marker on no test pytest is proven to collect, a marker whose tests are

@@ -11,7 +11,7 @@ NOTHING_JUDGED.
 
 The staged scan reads the index that GIT_INDEX_FILE names, because `git commit -a` fills
 that one. The history scan gets neither it nor GITLEAKS_CONFIG. A scanner config or
-ignore file in the tree stops the scan, since it could switch rules off.
+ignore file in the tree stops the scan, since it could change what is judged.
 
 Expected names, paths and statuses are read from config/project.json, never typed here.
 """

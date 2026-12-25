@@ -2,7 +2,7 @@
 title: Unit — credential redaction at the model adapter boundary
 kind: tests
 layer: backend
-summary: Tests that a credential's value is replaced by `<hidden>` in any text a model adapter returns, in its percent-encoded and base64 forms too. A credential too short to hide safely is refused by its variable name.
+summary: Tests that a credential's value is replaced by `<hidden>` in any text a model adapter returns, in its percent-encoded and base64 forms too. A credential shorter than eight characters is refused by its variable name.
 
 The longest secret is replaced first, so one value inside another leaves no remainder. A
 variable whose name ends in _DIR, _PATH or _FILE holds a path, so it may be short and is

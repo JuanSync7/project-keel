@@ -5,8 +5,7 @@ layer: n/a
 summary: Proves on the real tree that every Python module can be found by search: a fresh corpus build has one entry for each, with a written title and summary. It also fails a second, separate list of what to index.
 
 Such a list once hid the whole runtimes/ directory from every agent (ADR K-0008).
-build_corpus skips a module with no header, so without this test a dropped module would
-go unnoticed.
+build_corpus skips a module with no header.
 """
 
 import os

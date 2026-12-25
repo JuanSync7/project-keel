@@ -2,7 +2,7 @@
 title: Integration — a make target that selects tests fails when zero tests ran
 kind: tests
 layer: n/a
-summary: Proves that every make target that runs tests fails when no test ran, or when all of them were skipped. Otherwise a wrong marker or an empty folder would look like a pass.
+summary: Proves that every make target that runs tests fails when no test ran, or when all of them were skipped.
 
 `make_targets.empty_test_selections` lists a marker that may be empty, with a reason. It
 goes stale, and the run fails, once a test of that marker runs. A run narrowed by a path

@@ -2,7 +2,7 @@
 title: Integration — every shipped document has a reachable index link
 kind: tests
 layer: n/a
-summary: Fails a shipped document that cannot be reached by links from the root README, going through READMEs and index documents. A document nobody links to is one nobody finds.
+summary: Fails a shipped document that cannot be reached by links from the root README, going through READMEs and index documents.
 
 What ships is decided by copier's own matcher. A document and its template twin count
 once, and the one-line CLAUDE.md files are left out. A link in a code block, a plain

@@ -5,8 +5,9 @@ layer: n/a
 summary: Proves that a script which claims to be safe to run twice really is: it runs each one a second time and fails if anything changed. Add your own writer's case here, following the shipped example.
 
 The list comes from the scripts' own headers. A writer that says `rerun: fixed-point`
-and names this file as its `rerun_proof:` but has no case here fails, because a proof
-that covers nothing is worse than none. check_V can only prove that the claim was made.
+and names this file as its `rerun_proof:` but has no case here fails: the declaration
+exists to prevent a proof that silently covers nothing. check_V can only prove that the
+claim was made.
 
 The cases of keel's other writers are in test_idempotence_keel.py, which stays in the
 template (ADR K-0033).

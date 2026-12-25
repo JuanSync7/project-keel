@@ -2,7 +2,7 @@
 title: Integration — design and spec documents answer for the features they serve
 kind: tests
 layer: n/a
-summary: Fails a design or spec document that does not answer the questions a reviewer will ask about each feature it serves (rules DT-1 to DT-6). In a project the findings go through the expiring tier.
+summary: Fails a design or spec document whose defence record is missing or malformed (rules DT-1 to DT-6). The record asks a question about each feature and names the heading that answers it. In a project the findings go through the expiring tier.
 
 The gate reads structure only. Whether a question is good or an answer true is for `make
 doc-review` (DT-7). The cases that plant each fault are in

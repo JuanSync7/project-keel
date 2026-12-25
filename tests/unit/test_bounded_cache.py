@@ -2,7 +2,7 @@
 title: Unit — a cache holds at most the configured number of entries
 kind: tests
 layer: n/a
-summary: Tests the test suite's cache, which keeps at most `tests.cache_max_entries` results and drops the least recently used one, so a long run does not keep growing in memory.
+summary: Tests the test suite's cache, which keeps at most `tests.cache_max_entries` results and drops the least recently used one.
 
 A missing setting takes the default. Zero, a negative or a non-integer value is refused
 by key.

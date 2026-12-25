@@ -2,12 +2,11 @@
 title: Integration — copier generates a structurally valid, tailored project
 kind: tests
 layer: n/a
-summary: Generates new projects from the template and proves that each one works on arrival: it is tailored to the answers, ships only what those answers need, and passes its own gates and tests. Run it after any change to copier.yml or a `.jinja` file.
+summary: Generates new projects from the template and proves that each one works on arrival: it is tailored to the answers, ships only what those answers need, and passes its own gates and tests.
 
 The cases also plant faults in a generated project and expect its own gates to turn red:
 an undeclared directory, a bare subprocess call, a direct config read, a requirement
-with no test, a credential in an untracked file. The project must be able to defend
-itself without the template.
+with no test, a credential in an untracked file.
 
 It skips without the `template` extra. CI installs that extra and names it in
 KEEL_REQUIRED_EXTRAS, so there a missing copier fails.

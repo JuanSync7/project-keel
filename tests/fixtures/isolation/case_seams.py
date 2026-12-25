@@ -2,7 +2,7 @@
 title: Fixture — one test per further seam the guard judges, outside the temp roots and inside them
 kind: tests
 layer: n/a
-summary: Example tests for the isolation guard: each `test_outside_*` case changes something outside the scratch folders in an unusual way and must fail, and each `test_inside_*` case must pass.
+summary: Example tests for the isolation guard: each `test_outside_*` case changes something outside the scratch folders and must fail, and each `test_inside_*` case must pass.
 
 pytest does not collect this file here. tests/integration/test_isolation_gate.py copies
 it into a scratch project. The ways are a mode or time change, a time change through a

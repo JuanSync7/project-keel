@@ -2,7 +2,7 @@
 title: Test helper — read each CI adapter's steps and judge it against config/project.json ci_pipeline
 kind: tests
 layer: n/a
-summary: Reads the steps each CI file (GitHub, GitLab) runs and names every way they differ from the one list in config/project.json `ci_pipeline`. The CI gates use it so that no provider silently runs less than the configured checks. It writes nothing.
+summary: Reads the steps each CI file (GitHub, GitLab) runs and names every way they differ from the one list in config/project.json `ci_pipeline`. The CI gates use it. It writes nothing.
 
 parity_faults is the judge. For GitLab it guards whether keel's `test` job runs and
 exactly what it runs, never where it runs or what else the project runs:

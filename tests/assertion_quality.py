@@ -4,8 +4,7 @@ summary: Judges, without running it, whether a test function can fail: it report
 
 An assertion in a helper counts for the test that calls it, up to the configured depth
 and roots. `raises` and `warns` count only when entered as a context or given a
-callable. A comparison of two calls stays a real check, because their results can
-differ.
+callable. A comparison of two calls is a determinism check, never a tautology.
 
 A generator helper counts only when something iterates it, and a coroutine only when it
 is awaited or handed on. Putting a generator in a container, or passing it to a function

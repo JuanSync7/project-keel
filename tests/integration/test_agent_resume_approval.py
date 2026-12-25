@@ -2,7 +2,7 @@
 title: Integration — an agent run resumed from a saved snapshot is held to the approved model and count
 kind: tests
 layer: n/a
-summary: Proves that an agent run resumed from a saved snapshot stays within what was approved: the same model, the same request, and no more model calls than the count. Otherwise a resumed run could cost more than anyone agreed to.
+summary: Proves that an agent run resumed from a saved snapshot stays within what was approved: the same model, the same request, and no more model calls than the count.
 
 A refused resume is USAGE, makes no model call and keeps the snapshot, naming the file
 to remove. The registry default counts as a model of its own name.

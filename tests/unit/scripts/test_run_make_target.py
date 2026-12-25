@@ -2,13 +2,13 @@
 title: Unit — run_make_target (the read-only gate runner)
 kind: tests
 layer: n/a
-summary: Tests the command that runs a make target for an agent. It must refuse any target that may change files, any unlisted variable and any value carrying a credential, and it must leave no process behind when the target ends, times out or is interrupted.
+summary: Tests the command that runs a make target for an agent. It must refuse any target whose effect label is outside `make_targets.gate_effects`, any unlisted variable and any value carrying a credential, and it must leave no process behind when the target ends, times out or is interrupted.
 
 make, git and the tree snapshot are injected for the policy cases, so nothing really
 runs there. The cases about processes put a fake `make` first on PATH that starts a
 grandchild; each waits with a limit and kills only the pids it started.
 
-What the process cases hold, because each was easy to get wrong:
+What the process cases hold:
 
 - Every process in make's session is ended and counted, even one that moved to its own
   group, as GNU `timeout` does.

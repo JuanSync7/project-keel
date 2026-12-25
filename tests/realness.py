@@ -1,6 +1,6 @@
 """
 title: Realness — what a test function replaces of the dependency it drives
-summary: Judges how much of its real dependency a test replaces: it puts each test function in a tier from its imports and fixtures, without running it. tests/integration/test_realness_gate.py uses it to fail a mock-only test that config/project.json does not excuse.
+summary: Judges how much of its real dependency a test replaces: it puts each test function in a tier from its imports and fixtures, without running it. tests/integration/test_realness_gate.py uses it to fail a test in the `mock` tier that config/project.json does not excuse.
 
 The tiers are `mock` < `fake` < `in_process` < `real`, and a test gets the lowest among
 its signals. `unknown` means no signal: whatever the test touched ran unreplaced.

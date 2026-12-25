@@ -2,7 +2,7 @@
 title: Integration — each transport's requirements.txt lists the packages of its extra
 kind: tests
 layer: n/a
-summary: Holds each transport's requirements.txt equal to the extra in pyproject.toml that installs the same packages. One serves an install outside the project and the other serves the gate, so they must not drift.
+summary: Holds each transport's requirements.txt equal to the extra in pyproject.toml that installs the same packages. One serves an install outside the project and the other serves the gate.
 
 A transport whose file has no extra fails, because scripts/check_venv.py would never
 judge it. Zero files judged fails. The tests of check_venv.py itself stay in the

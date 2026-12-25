@@ -2,7 +2,7 @@
 title: Integration — the gate-scope readers catches each planted fault
 kind: tests
 layer: n/a
-summary: Proves that the gate on what the test gates cover catches each planted fault: code too new for the oldest Python, a test that skips in silence, and a package that is needed but not installed.
+summary: Proves that the gate on what the test gates cover catches each planted fault: code too new for the oldest Python, a test that skips in silence, and an imported package that installing `.[dev]` does not bring.
 
 The sources, Makefiles and requirements are made up. The gate itself,
 test_gate_scope.py, ships to projects; its proof stays in the template (ADR K-0033).

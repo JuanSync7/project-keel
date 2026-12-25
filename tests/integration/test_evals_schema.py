@@ -2,7 +2,7 @@
 title: Integration — the eval schemas and the parser agree
 kind: tests
 layer: n/a
-summary: Proves that the JSON schema for eval cases and the parser accept and refuse the same cases, and that a real report matches the report schema. A mismatch would let a case pass in an editor and fail in the gate, or the reverse.
+summary: Proves that the JSON schema for eval cases and the parser accept and refuse the same cases, and that a real report matches the report schema.
 @covers config/evals/eval-case.schema.json
 
 Two rules only the parser can hold: a response hash that does not match its text, and a
