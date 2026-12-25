@@ -2,7 +2,10 @@
 title: Integration — the documents say of the Makefile what the Makefile does
 kind: tests
 layer: n/a
-summary: Reads every Markdown document of the tree, a project's own included. A list of make targets a document gives as `make verify`'s goals names exactly the goals the Makefile's recipe runs, in its order, and a quote of the recipe line is the Makefile's line; a decided ADR keeps the recipe of its day. While the `test` recipe passes pytest-xdist `-n`, no document at the root or under docs/ or tests/ says in the present tense that the suite does not use it. A read that finds no list, no quote or no document fails, and each reader has a planted twin. Not a writer: it reads the tree.
+summary: Fails a document that misquotes the Makefile: a wrong list or order of the goals `make verify` runs, or a recipe line that no longer matches. It also fails a claim that the suite runs without parallel workers while the recipe uses them.
+
+It reads every Markdown document, a project's own included. A decided ADR is left out,
+because it keeps the recipe of its day. Finding no list, no quote or no document fails.
 """
 
 import re

@@ -2,7 +2,20 @@
 title: Integration — every [local] make target leaves the tree as it found it
 kind: tests
 layer: n/a
-summary: The runtime half of check_W. A label is a claim, and only running the target can test it, so this runs every make target whose label (closed over its prerequisites) is exactly [local] through scripts/run_make_target.py (in a generated project, every one that differs from what config/shipped-targets.json says keel shipped, and the few whose effect a config file decides), in a hermetic clone of the working tree, and fails any that is red, changes what git sees, or writes the fresh empty HOME it runs under; writes under the kept XDG dirs are not seen. Each target gets its own empty HOME in the test's scratch, outside the swept tree, so a verdict cannot depend on the dotfiles of the host or user that runs it; config/project.json `make_targets.effect_proof_kept_dirs` names the XDG base-dir variables kept beside it (the caller's absolute value, else HOME/<path> under the caller's HOME, else unset), so a tool's cache survives between targets. Before the first target the sweep checks that scripts/child_env.py hands the sandbox HOME and every kept value to the child, and raises if it does not. Each target gets the seconds in config/project.json `make_targets.effect_proof_timeouts` for its name, else `make_targets.effect_proof_timeout_seconds` (1800 by default), read and validated through config_loader. A target that cannot run unattended is skipped only by name and reason in config/project.json `make_targets.effect_proof_skip`, every skip is printed, a skip naming no [local] target is stale, and a sweep that ran nothing fails. Planted targets prove the sweep can fail: one edits a tracked file, one writes an untracked one, one writes its HOME, and one leaves a FIFO and one a socket there, which the HOME snapshot records by type without opening, so neither hangs nor crashes the sweep.
+summary: Runs every make target labelled [local] in a clone and fails one that errors, changes the tree or writes to its home directory. The label is a claim, and only running the target can test it. This is the runtime half of check_W.
+
+In a generated project it runs only the targets that differ from what keel shipped
+(config/shipped-targets.json), and the few whose effect a config file decides.
+
+Each target gets its own empty HOME outside the tree, so the verdict cannot depend on
+the dotfiles of whoever runs it. `make_targets.effect_proof_kept_dirs` names the XDG
+directories that are kept, so tool caches survive between targets. Writes under those
+are not seen.
+
+`make_targets.effect_proof_timeouts` sets a target's time limit.
+`make_targets.effect_proof_skip` names a target that cannot run unattended, with a
+reason. A sweep that ran nothing fails. The HOME snapshot records a FIFO or socket by
+type without opening it, so neither can hang the sweep.
 """
 
 import json

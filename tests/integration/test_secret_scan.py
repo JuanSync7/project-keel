@@ -2,7 +2,12 @@
 title: Integration — the secret scanner adapter against the real pinned scanner
 kind: tests
 layer: n/a
-summary: scripts/scan_secrets.py run against the scanner `make secrets-install` built and recorded in this checkout's config/project.json `secrets.scanner.record_file`, in a scratch repository that copies this checkout's config. A credential-shaped value, built at run time so no committed file holds one, is red in the staged scan and, once committed, in the history scan, and stays red after a later commit deletes it, because history keeps it; each finding prints its file, line and rule and the value appears on neither stream. A clean repository scans clean and is left as git lists it, so `make secret-scan` stays [local], an exclusion naming the finding's exact file and rule makes the scan pass, and one no finding uses is a config fault. A recorded scanner that is gone is BACKEND_ABSENT. The commit hook's own arguments, read from .pre-commit-config.yaml, run outside a commit with nothing staged (`pre-commit run --all-files`) judge every commit: clean on a clean history and red on a committed credential, never a pass or a refusal over zero files. tests/integration/test_committed_secrets_gate.py holds that hook's shape. With no recorded scanner the scanner cases skip, and fail where KEEL_REQUIRED_EXTRAS declares `secrets`.
+summary: Runs the real, installed secret scanner on a scratch repository: a staged or committed credential is found, is never printed, and is still found after a later commit deletes it, because history keeps it.
+
+The credential-shaped value is built at run time, so no committed file holds one. The
+commit hook's own arguments are tried outside a commit, where they must scan the whole
+history. Without an installed scanner it skips, and fails where KEEL_REQUIRED_EXTRAS
+declares `secrets`.
 """
 
 import json

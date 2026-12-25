@@ -2,7 +2,12 @@
 title: Integration — regular expression exceptions only shrink
 kind: tests
 layer: n/a
-summary: Counts source references to re through static imports, assignments and project re-exports under check_structure.CODE_ROOTS. Imports alone do not count; an attribute, flag, annotation or callable handoff counts once at its outermost reference. Exact reasoned site counts and file/site ceilings only shrink. Project findings use the expiring tier. Dynamic imports and runtime object mutation require review; ambiguous bindings are conservatively retained. The cases that plant each fault are in tests/integration/test_pattern_allowlist_gate_proof.py, which stays in the template.
+summary: Fails new uses of regular expressions: each file that uses `re` is listed in config/project.json `pattern_allowlist` with a reason and an exact count, and the counts may only go down. Parsers and string operations are preferred.
+
+An import alone does not count. A flag, an annotation or a function handed on counts
+once, and an ambiguous name is counted to be safe. Dynamic imports are for review. In a
+project the findings use the expiring tier. The cases that plant each fault are in
+test_pattern_allowlist_gate_proof.py, which stays in the template.
 
 Not counted: a compiled pattern imported from another file, self.rx.search
 after self.rx = re, and a global alias bound in another function.

@@ -2,7 +2,20 @@
 title: Integration — no error is swallowed without a stated reason
 kind: tests
 layer: n/a
-summary: A tree-wide gate over every Python file tests/source_tree.py `python_files` lists, read from the syntax tree. It fails a bare `except:`, and an `except` whose type is `Exception` or `BaseException` (alone, in a tuple, or as an attribute such as `builtins.Exception`) when the handler has no `raise` and its body only passes, continues, breaks, returns nothing or a fixed value (a literal or container of fixed values, an unshadowed builtin dict/list/set/tuple/str constructor over fixed inputs, a placeholder-free f-string, or a module-level name bound once to a fixed value), assigns a fixed value, or holds a bare constant: such a handler throws the failure away, so the caller reads it as a success. Either is allowed when a `# noqa: BLE001` or `# noqa: E722` suppression on a line of the `except` clause gives a reason after its codes, read by `noqa_reasons`, which takes codes separated by commas or spaces as ruff does, so a second code is never the reason. A second check fails every BLE001 or E722 suppression in the tree whose reason holds no letter or digit, because ruff honours a bare suppression and the reason is the one record of why the error may be dropped. A walk with no Python file, or with no `except` handler to judge, is a failure, never a pass. Two more checks run through scripts/expiring_tier.py, so keel is red at once and a generated project warns until config/project.json `expiring_tier.expires`: `dropped-error-narrow` fails an `except` of a narrower type whose body only passes, continues, breaks or holds a bare constant, or only returns or assigns a fixed value, `None` included, in place of the error (DROP001), and `dropped-error-call` fails a `contextlib.suppress(...)` call through an import, star import or local assignment alias (DROP002), a keyword asking a call to ignore errors (`ignore_errors` or `ignore_cleanup_errors`) given a truthy literal by name or through a literal `**` dict, and an error callback (`onerror` or `onexc`) whose lambda body only returns a fixed value (DROP003). Each is allowed with a `# noqa: DROPnnn -- <reason>` on a line the construct spans, and the blank-reason check covers those codes too; pyproject.toml lists the DROP codes under ruff's `external`, so ruff keeps their suppressions, and a test holds that list to the codes the gate owns. It cannot see a handler that does work but never looks at the error; ruff's BLE001 and E722 run beside it. Not a check_* letter: the letters A to Z are taken. The cases that plant each fault are in tests/integration/test_swallowed_error_gate_proof.py, which stays in the template.
+summary: Fails code that catches an error and throws it away without a stated reason, because the caller then reads a failure as a success. It covers bare and broad `except`, narrow handlers that only drop the error, and calls told to ignore errors.
+
+A suppression is accepted only with a reason after its codes: `BLE001` or `E722` for a
+broad handler, `DROP001` for a narrow one, `DROP002` for `contextlib.suppress`,
+`DROP003` for an ignore-errors argument or an error callback that returns a fixed value.
+ruff honours a suppression without a reason, so this gate is what asks for one.
+pyproject.toml lists the DROP codes as `external` so that ruff keeps them.
+
+The narrow and call checks run through scripts/expiring_tier.py: keel is red at once,
+and a generated project warns until `expiring_tier.expires`. A walk with no Python file
+or no handler to judge fails.
+
+It cannot see a handler that does some work but never looks at the error. The cases that
+plant each fault are in test_swallowed_error_gate_proof.py, which stays in the template.
 """
 
 import ast
