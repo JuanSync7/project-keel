@@ -23,6 +23,8 @@ import config_loader  # noqa: E402
 from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
+import script_copy  # noqa: E402
+
 pytestmark = pytest.mark.unit
 
 _MOD = (
@@ -382,3 +384,63 @@ def test_an_unsearchable_local_corpus_is_not_reported_absent(repo, capsys):
     assert result == ExitCode.FAILED
     assert "could not be read" in out.err
     assert "no local wiki/corpus.json" not in out.out
+
+
+@pytest.mark.parametrize(
+    "seed", [None, "0", "1"], ids=["random", "parent-0", "parent-1"]
+)
+@pytest.mark.parametrize("fault", ["order", "child-fails"])
+def test_the_second_build_runs_under_another_hash_seed(repo, tmp_path, seed, fault):
+    """A result that depends on hash order is the same twice in one process, so
+    only a build under another seed shows it."""
+    if seed is None and fault == "child-fails":
+        pytest.skip("the planted failure names the seed of the parent")
+    keel = tmp_path / "keel"
+    script_copy.copy_with_imports(
+        keel, _ROOT, ["scripts/jobs/check_corpus.py", "config/project.json"]
+    )
+    planted = {
+        "order": 'corpus["probe"] = list(set("abcdefghijklmnop"))',
+        "child-fails": (
+            'if os.environ.get("PYTHONHASHSEED") != %r:\n'
+            '        raise SystemExit("planted child fault")' % seed
+        ),
+    }[fault]
+    with open(keel / "scripts/jobs/build_corpus.py", "a", encoding="utf-8") as handle:
+        handle.write(
+            "\n\n_real_build = build_corpus\n\n\n"
+            "def build_corpus(root):\n"
+            "    corpus = _real_build(root)\n"
+            "    %s\n"
+            "    return corpus\n" % planted
+        )
+    env = build_child_env(extra={} if seed is None else {"PYTHONHASHSEED": seed})
+    if seed is None:
+        env.pop("PYTHONHASHSEED", None)
+
+    ran = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(keel / "scripts/jobs/check_corpus.py"),
+            "--root",
+            str(repo),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+
+    assert ran.returncode == ExitCode.FAILED, ran.stdout + ran.stderr
+    expected = {"order": "NOT deterministic", "child-fails": "planted child fault"}
+    assert expected[fault] in ran.stderr
+
+
+def test_a_refused_child_environment_is_a_config_exit(repo, capsys, monkeypatch):
+    def refuse(**_):
+        raise cc.ChildEnvError("planted refusal")
+
+    monkeypatch.setattr(cc, "build_child_env", refuse)
+    assert cc.main(["--root", str(repo)]) == ExitCode.CONFIG
+    assert "planted refusal" in capsys.readouterr().err

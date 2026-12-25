@@ -531,7 +531,9 @@ _READERS = (
             "site-data`\n"
             "check_corpus: fresh build valid + deterministic (1 nodes, 0 edges)\n",
             "[using default] accountability.default_owner = null  (not set; to change it, set "
-            "accountability.default_owner in config/project.json)\n",
+            "accountability.default_owner in config/project.json)\n"
+            "WARN  check_corpus: config/project.json is absent, so both builds ran "
+            "in this process and a result that follows hash order is not seen\n",
         ),
     ),
     ("scripts/jobs/declare_no_app.py", "manifest", (), (0, "", "")),

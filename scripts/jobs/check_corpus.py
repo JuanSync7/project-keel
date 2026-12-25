@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +24,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import config_loader  # noqa: E402
 from build_corpus import build_corpus, config_fault  # noqa: E402
 from check_structure import VISIBILITY_ORDER  # noqa: E402
+from child_env import ChildEnvError, build_child_env  # noqa: E402
 from corpus_level import ChainWalkRefused, shape_fault  # noqa: E402
 from corpus_vocabulary import OWNER_SOURCES  # noqa: E402
 from exit_codes import ExitCode, finish, path_argument, report  # noqa: E402
@@ -261,6 +263,33 @@ def _fresh(root: str, max_links: int) -> dict:
     return link_corpus(build_corpus(root), max_links=max_links)
 
 
+# The second build's program: scripts/jobs, the root and the link limit are argv.
+_SECOND_BUILD = (
+    "import sys; sys.path.insert(0, sys.argv[1]); import check_corpus as c; "
+    "sys.stdout.write(c._dumps(c._fresh(sys.argv[2], int(sys.argv[3]))))"
+)
+
+
+def _rebuilt(root: str, max_links: int) -> "subprocess.CompletedProcess[str] | None":
+    """A fresh build printed by a child under its own random PYTHONHASHSEED:
+    one process iterates a set in one order, so two builds inside it cannot
+    differ by it. None where config/project.json is absent, since no child may
+    start without its allowlist."""
+    try:
+        env = build_child_env(extra={"PYTHONHASHSEED": "random"})
+    except ChildEnvError as exc:
+        if isinstance(config_loader.refusal_cause(exc), config_loader.ConfigAbsent):
+            return None
+        raise
+    return subprocess.run(
+        [sys.executable, "-B", "-c", _SECOND_BUILD, _HERE, root, str(max_links)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+        env=env,
+    )
+
+
 def _invalid(what, count):
     """The line a red run ends on, after its ERROR lines."""
     return report(
@@ -308,6 +337,13 @@ def main(argv=None) -> int:
         )
     try:
         return _check(args)
+    except ChildEnvError as exc:
+        return report(
+            ExitCode.CONFIG,
+            "check_corpus: the second build's environment is refused",
+            str(exc),
+            "fix config/project.json child_env, then rerun",
+        )
     except ChainWalkRefused as exc:
         return report(
             ExitCode.CONFIG,
@@ -326,8 +362,9 @@ def main(argv=None) -> int:
 
 
 def _check(args: argparse.Namespace) -> int:
-    """Validate --corpus, or build fresh twice and validate and compare; a
-    refused config value raises config_loader.ConfigError to main."""
+    """Validate --corpus, or build fresh twice (the second in a child under
+    another hash seed) and validate and compare; a refused config value raises
+    config_loader.ConfigError to main."""
 
     # How many ERROR lines were written; the last line of a red run counts them.
     problems = 0
@@ -382,8 +419,24 @@ def _check(args: argparse.Namespace) -> int:
     for m in errs:
         sys.stderr.write("ERROR check_corpus: %s\n" % m)
     problems += len(errs)
-    second = _fresh(args.root, args.max_links)
-    if _dumps(first) != _dumps(second):
+    second = _rebuilt(args.root, args.max_links)
+    if second is None:
+        sys.stderr.write(
+            "WARN  check_corpus: config/project.json is absent, so both builds ran "
+            "in this process and a result that follows hash order is not seen\n"
+        )
+        if _dumps(first) != _dumps(_fresh(args.root, args.max_links)):
+            sys.stderr.write(
+                "ERROR check_corpus: build is NOT deterministic (two builds differ)\n"
+            )
+            problems += 1
+    elif second.returncode != 0:
+        sys.stderr.write(second.stderr)
+        sys.stderr.write(
+            "ERROR check_corpus: the second build failed, so determinism is unproven\n"
+        )
+        problems += 1
+    elif _dumps(first) != second.stdout:
         sys.stderr.write(
             "ERROR check_corpus: build is NOT deterministic (two builds differ)\n"
         )
