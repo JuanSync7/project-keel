@@ -99,7 +99,9 @@ Checks:
      and labels the result 'authored'; an undocumented module is silently
      DROPPED from the corpus entirely (ADR-K-0008). Every shell file under
      the same roots (scripts/shell_gate.py `kind`, minus shell.excluded_paths)
-     opens with a comment block carrying the same two lines (CONVENTIONS §1)
+     opens with a comment block carrying the same two lines (CONVENTIONS §1).
+     A module summary over SUMMARY_MAX characters is an error in the template
+     and a WARN in a generated project, whose code is its own
   P. Makefile help parity (ERR): every `## `-annotated target is one the
      `help` recipe's own grep pattern lists. The pattern is read out of the
      recipe, not restated here, so the check cannot agree with a wrong one;
@@ -4760,6 +4762,33 @@ def _module_header_findings(files, policy):
     return errs
 
 
+# One or two plain sentences: the text a corpus search returns and an agent reads
+# to choose a file.
+SUMMARY_MAX = 300
+
+
+def _long_summary_findings(files, policy):
+    """files: {relpath: source text} -> one string per module whose `summary:`,
+    read with *policy*, is over SUMMARY_MAX characters. Pure; the walk and the
+    tier are check_O's. A module with no header or no parse is not reported
+    here: _module_header_findings and check_D do that."""
+    found = []
+    for relpath in sorted(files):
+        try:
+            doc = ast.get_docstring(_tree_of(files[relpath], relpath))
+        except UNPARSEABLE:  # noqa: DROP001 -- check_D's _parse_python reports a parse failure over the same roots
+            continue
+        length = len(_module_meta(doc or "", policy).get("summary") or "")
+        if length > SUMMARY_MAX:
+            found.append(
+                "%s: module summary is %d characters, over the limit of %d -- say "
+                "in one or two sentences what the module does and who needs it, and "
+                "move the other facts into paragraphs below the header (see "
+                "docs/guides/python-style.md)" % (relpath, length, SUMMARY_MAX)
+            )
+    return found
+
+
 def _shell_header(text):
     """The header of a shell file: the comment block that opens it, after a
     `#!` first line when there is one, each line with its leading `#`
@@ -4861,7 +4890,8 @@ def check_O():
     and labels the result 'authored', and a module with no docstring at all is
     silently dropped from the corpus — an agent's map of the project is then
     confidently incomplete, at exit 0. A shell file is held to the same two
-    lines in its opening comment block (_shell_header). The keys its parser
+    lines in its opening comment block (_shell_header). A module summary over
+    SUMMARY_MAX is an error in the template and a WARN in a project. The keys its parser
     reads come from the module header owner file, `module_header.schema`, read
     once and only when the walk meets a module; an unusable one is a single
     error and nothing is judged."""
@@ -4896,6 +4926,16 @@ def check_O():
         return
     for e_ in _module_header_findings(files, policy):
         err(e_)
+    judged = {
+        path: text
+        for path, text in files.items()
+        if path.replace(os.sep, "/").split("/")[0] != "tests"
+    }
+    # A project's code is its own, so an update must not fail it for a long
+    # summary; copier.yml marks the template, whose modules are ours.
+    in_template = os.path.exists(os.path.join(ROOT, "copier.yml"))
+    for text in _long_summary_findings(judged, policy):
+        (err if in_template else warn)(text)
     texts = {}
     for relpath in sorted(shell):
         text = _read_text(os.path.join(ROOT, relpath), err)
