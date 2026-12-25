@@ -527,7 +527,7 @@ _READERS = (
             0,
             "check_corpus: no local wiki/corpus.json yet (generated view) -- agents build one with `make "
             "site-data`\n"
-            "check_corpus: fresh build valid + deterministic (0 nodes, 0 edges)\n",
+            "check_corpus: fresh build valid + deterministic (1 nodes, 0 edges)\n",
             "[using default] accountability.default_owner = null  (not set; to change it, set "
             "accountability.default_owner in config/project.json)\n",
         ),
@@ -1180,6 +1180,14 @@ def _prepare_reader(tmp_path, monkeypatch, module, route):
             else "review"
         )
         monkeypatch.setattr(reader, agent, read_at_agent_boundary)
+    if name == "check_corpus":
+        # An empty corpus fails on its own account, whatever the manifest says.
+        page = tmp_path / "docs" / "page.md"
+        page.parent.mkdir()
+        page.write_text(
+            "---\ntitle: Page\nkind: guide\nsummary: One page.\n---\n\nText.\n",
+            encoding="utf-8",
+        )
     if name == "cdmon_sync":
         # Pass the optional-tool checks so the environment read is reached.
         monkeypatch.setattr(reader.shutil, "which", lambda _name: "/unused/cdmon")
