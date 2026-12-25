@@ -518,7 +518,6 @@ def test_the_troubleshooting_guide_names_every_refusal_the_canary_prints():
     assert "make canary" in table and "kept" in table
 
 
-_GENERATE = re.compile(r"^copier copy .*gh:JuanSync7/project-keel .*$", re.MULTILINE)
 _HEAD_FLAG = "--vcs-ref HEAD"
 
 
@@ -527,13 +526,20 @@ def quickstart_faults(name, text, targets):
     release without a make target the document's own shell blocks run: *targets*
     are the newest release tag's, which copier renders without `--vcs-ref HEAD`.
     The flag is a fault too once that release has every target."""
-    commands = _GENERATE.findall(text)
+    lines = text.splitlines()
+    commands = [
+        line
+        for line in lines
+        if line.startswith("copier copy ") and " gh:JuanSync7/project-keel " in line
+    ]
     if not commands:
         return ["%s: no `copier copy` command to judge" % name]
-    blocks = "\n".join(
-        re.findall(r"^```bash\n(.*?)^```", text, re.MULTILINE | re.DOTALL)
-    )
-    listed = set(re.findall(r"^make ([a-z][a-z0-9-]*)", blocks, re.MULTILINE))
+    listed, shell = set(), False
+    for line in lines:
+        if line.startswith("```"):
+            shell = line == "```bash"
+        elif shell and line.startswith("make "):
+            listed.add(line.split()[1])
     missing = sorted(listed - targets)
     if missing:
         why = "add %s: the newest release has no make target %s" % (
@@ -559,15 +565,15 @@ def quickstart_faults(name, text, targets):
     ],
 )
 def test_the_quickstart_generates_a_project_that_has_the_targets_it_lists(name):
-    tags = {
-        tuple(int(n) for n in tag[1:].split(".")): tag
-        for tag in _git_out(_ROOT, "tag", "--list").split()
-        if re.fullmatch(r"v\d+\.\d+\.\d+", tag)
-    }
+    tags = {}
+    for tag in _git_out(_ROOT, "tag", "--list", "v*").split():
+        numbers = tag[1:].split(".")
+        if len(numbers) == 3 and all(n.isdecimal() for n in numbers):
+            tags[tuple(int(n) for n in numbers)] = tag
     if not tags:
         pytest.skip("this checkout has no release tag, so none can be judged")
     makefile = _git_out(_ROOT, "show", "%s:Makefile" % tags[max(tags)])
-    targets = set(re.findall(r"^([a-z][a-z0-9-]*):", makefile, re.MULTILINE))
+    targets = {line.partition(":")[0] for line in makefile.splitlines() if ":" in line}
     assert "verify" in targets, sorted(targets)
     text = (_ROOT / name).read_text(encoding="utf-8")
     assert quickstart_faults(name, text, targets) == []
