@@ -8,6 +8,7 @@ summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_pa
 
 import concurrent.futures
 import datetime
+import errno
 import fcntl
 import json
 import os
@@ -375,6 +376,22 @@ def test_overlapping_runner_cannot_restore_removed_findings(tmp_path):
     assert kept["checks"][_CHECK] == [_A_ID]
 
 
+@pytest.mark.parametrize("number", [errno.ENOLCK, errno.EBADF])
+def test_a_file_system_that_cannot_lock_a_folder_still_records(
+    tmp_path, monkeypatch, capsys, number
+):
+    def refuse(_fd, _operation):
+        raise OSError(number, os.strerror(number))
+
+    root = _project(tmp_path)
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    assert _main(root, _runner(_record([_A]))) == ExitCode.OK
+    kept = json.loads((root / _BASELINE).read_text())
+    assert kept["checks"][_CHECK] == [_A_ID]
+    said = [n for n in capsys.readouterr().err.split("\n") if "without the lock" in n]
+    assert len(said) == 1 and os.strerror(number) in said[0], said
+
+
 _LOCK_HOLDER = """
 import fcntl, os, select, sys
 sys.path.insert(0, sys.argv[1])
@@ -437,7 +454,7 @@ def test_a_second_process_holds_the_lock_until_its_shrink_is_published(
     try:
         assert select.select([holder.stdout], [], [], timeout)[0], "holder not ready"
         assert holder.stdout.readline() == "locked\n"
-        monkeypatch.setattr(rgb.fcntl, "flock", contended)
+        monkeypatch.setattr(fcntl, "flock", contended)
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
             pending = pool.submit(_main, root, _runner(_record([_A, _B])))
             try:

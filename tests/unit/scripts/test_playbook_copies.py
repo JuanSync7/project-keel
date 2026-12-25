@@ -7,6 +7,8 @@ summary: Invented vaults prove preflight refusals leave the tree unchanged, sync
 
 from __future__ import annotations
 
+import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -723,6 +725,21 @@ def test_an_overlapping_sync_is_refused_and_no_entry_is_lost(example, monkeypatc
         "beta",
         "gamma",
     }
+
+
+@pytest.mark.parametrize("number", [errno.ENOLCK, errno.EBADF])
+def test_a_file_system_that_cannot_lock_a_folder_still_syncs(
+    example, monkeypatch, capsys, number
+):
+    def refuse(_fd, _operation):
+        raise OSError(number, os.strerror(number))
+
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    example.sync()
+    assert set(json.loads(example.lock.read_bytes())["playbooks"]) == {"alpha"}
+    said = capsys.readouterr().err
+    assert said.count("\n") == 1, said
+    assert "without the lock" in said and os.strerror(number) in said
 
 
 def test_sync_second_run_changes_no_byte_or_file_timestamp(example):

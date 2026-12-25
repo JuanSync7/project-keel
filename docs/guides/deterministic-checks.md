@@ -567,9 +567,23 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `empty_test_selections` key that no recipe selects with `pytest -m <key>` is
   an error reading `stale:`; the recipes are parsed for that, never a list of
   tier names. With `area_dir` set, each `<area>.mk` is included, opens with one
-  `##@ <area>` header, and prefixes its public targets `<area>-`. A recursion it
-  cannot resolve (`$(MAKE) -C`, a variable target) is a WARN reading
-  *unverified*. Measured over keel's Makefile: 38 annotated targets, 33
+  `##@ <area>` header, and prefixes its public targets `<area>-`. A call to make
+  is a make program or variable standing where a command runs: at the front of a
+  command, behind a wrapper such as `timeout`, `sudo` or `env`, after a driver's
+  `--`, or in the text that make's functions (`$(if ...)`, `$(foreach ...)`,
+  `$(call ...)`, `$(shell ...)`), the makefiles' own variables and the shell's
+  substitutions leave there; both branches of a condition count. Its goals are
+  edges. Where make is named and the text does not settle whether or what it
+  runs, the call is a WARN reading *unverified* and the gate runner refuses the
+  target: another folder or makefile (`$(MAKE) -C`, `-sC`, a `cd` before it), a
+  goal the shell or a variable builds, make handed to a program the check does
+  not know (`$(PY) run.py make x`, or a quoted `"make x"`), or a rule named by a
+  variable that can stand for the target. `echo`, `printf`, `exit_fail` and the
+  other commands in `_RUNS_NO_ARGUMENT` and `_TAKES_DATA` take text, so a message
+  that names make belongs in one of them. A line that expands to a rule, and a
+  `$(shell ...)` that runs make while the makefile is read, are errors. It does
+  not see what a script file runs, a program name the shell joins from parts, or
+  a `cd` that an earlier recipe line leaves in force under `.ONESHELL`. Measured over keel's Makefile: 38 annotated targets, 33
   `[local]`, 5 carrying `tree`. The label is a static claim; the runtime half is
   `tests/integration/test_make_target_effects.py`, which runs every `[local]`
   target through `scripts/run_make_target.py` and fails one that changed the

@@ -9,7 +9,7 @@ tags: [agents, tools, runtimes, models, playbooks]
 summary: The implementation boundaries and enforced guarantees for agents, tool cards, runtime adapters and playbook copies.
 id: docs-design-agent-and-playbook-contract
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -263,7 +263,8 @@ Pins live in `config/project.json` under `playbook_copies` and are read by
 `scripts/playbook_copies.py` checks the source card's publication and reveal
 list, the manifest's file table digest and each selected file's hash before sync.
 The sync writes copied bytes and a canonical lock with per-file hashes.
-It holds an exclusive advisory lock on the project root during publication.
+It holds an exclusive advisory lock on the project root during publication;
+where the file system has no lock for a directory (NFS), it says so and goes on.
 `tests/unit/scripts/test_playbook_copies.py` exercises sync and checking.
 
 `playbook_copies.check` compares configured pins, lock membership and copied bytes

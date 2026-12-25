@@ -1878,6 +1878,19 @@ version rather than a bare commit:
 - **Retired-file summaries count each path once.** `scripts/jobs/keep_edited_retired.py` assigns each judged path one outcome: kept, left deleted or failed. A failed carry counts as failed even when its old copy remains on disk, so the three outcome counts sum to the distinct paths judged. Prune summaries also count a failed label removal or restoration once; multiple diagnostics for one path remain visible. Failure exit codes and disk operations are unchanged.
 - **Child environment checks add bound receivers and parent-to-extra parameter flow.** check_X preserves every direct spawn refusal and adds two expiring-tier rules: once-bound imported module/attribute receivers and literal dynamic imports, and visible parent-environment arguments reaching build_child_env(extra=...) through local undecorated functions. Iterative cached walks bound cycles; unusable tier configuration retains each finding, and an empty flow scan fails. Methods as forwarders, factories, computed names and cross-module values remain limits. Shell-spawn coverage confirms the existing REEXEC_LINE rule.
   **Child environment flow avoids false argument links and recursive attribute keys.** Only real, unrebound parameters link caller values; positional mapping stops at unpacking. Flat receiver keys tolerate deep attribute chains, and default dependency and parent-value walks are reused across callers. The guide preserves direct-rule refusals and states that parameters copied into locals are not followed.
+- **A `[local]` target can no longer reach a wider one through a make call the reader missed.**
+  check_W and `scripts/run_make_target.py` now read a call to make inside
+  `$(if ...)`, `$(foreach ...)`, `$(call ...)` and `$(shell ...)`, in a variable
+  the makefiles assign, and behind `timeout`, `sudo` and the other wrappers, and
+  follow its goals. `$(MAKE) -sC sub`, a goal the shell builds, make handed to a
+  program the check does not know, and a rule named by a variable that can stand
+  for the target (`$(M): fmt`) are unresolved: check_W warns and the gate runner
+  refuses the target. Two shapes are new check_W errors: a line that expands to a
+  rule, such as `$(NOTE)` for a `define` block holding one, and a `$(shell ...)`
+  that runs make while the makefile is read.
+  **Hand step for existing projects:** a recipe that passes the text of a make
+  command to a program of its own, such as `log "run make x"`, is refused by the
+  gate runner; print it with `echo` or `printf`.
 - **The README names the Node version by `toolchain.node_major`** in
   `config/project.json`. It named `.github/workflows/ci.yml`, which a project
   that answers `ci_pipeline=gitlab` does not have.
@@ -1889,6 +1902,12 @@ version rather than a bare commit:
   A failed write that leaves a temporary file behind names it. The new
   `tests/integration/test_atomic_write_gate.py` fails a new hand-written copy in
   the template; it does not judge a generated project's own code.
+- **`make gate-baseline` and the playbook sync work in a checkout on NFS.** Both lock
+  the project folder so that two runs cannot lose each other's work, and NFS
+  refuses that lock on a folder: the first ended in a traceback, the second
+  refused every run. Where the file system has no such lock they now say so in one
+  line on stderr and go on, through `scripts/atomic_write.py` `lock_folder`. A lock
+  another run holds is still honoured.
 - **The Astro site shows the project's own name.** Its header, page titles,
   description and footer said `project_keel` in every generated project. They read
   `name` from `config/project.json` at build time, through

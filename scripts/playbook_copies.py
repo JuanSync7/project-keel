@@ -2,7 +2,7 @@
 title: Copy published playbook files and verify their locked bytes
 kind: script
 layer: n/a
-summary: Syncs sharing a project root hold an exclusive advisory lock on its stable directory inode from preflight through lock publication, so an overlapping sync is refused at once and loses no entry. Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no file or link, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files; an empty directory is not reported, because git cannot carry one.
+summary: Syncs sharing a project root hold an exclusive advisory lock on its stable directory inode from preflight through lock publication, so an overlapping sync is refused at once and loses no entry. Where the file system has no lock for a directory (NFS), the sync says so on stderr and goes on without it. Preflight a pinned vault playbook before copying its bytes and atomically replacing a canonical lock; report every copy discrepancy without accessing a vault; inventory the copies directory so that no file or link, whatever its name or suffix, is neither recorded in the lock nor one of the folder's own files; an empty directory is not reported, because git cannot carry one.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_playbook_copies.py
@@ -18,12 +18,12 @@ file whole and never opens a fixed temporary name.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
 import re
 import stat
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,7 +32,7 @@ from typing import Any, NoReturn
 import check_structure
 import config_loader
 import playbook_lock
-from atomic_write import write_if_changed
+from atomic_write import lock_folder, write_if_changed
 from exit_codes import ExitCode, finish, report
 
 __all__ = [
@@ -566,7 +566,8 @@ def sync(
     A validation refusal leaves every tree byte unchanged. Filesystem faults
     during writes are reported as CopyRefused; this is not a rollback journal.
     A sync refuses at once, with nothing changed, while another one holds the
-    project root, so two of them can never lose each other's lock entry.
+    project root, so two of them can never lose each other's lock entry; on a
+    file system with no lock for a folder, such as NFS, it says so and goes on.
     """
     try:
         # Atomic publication replaces the lock file's inode. Lock the stable
@@ -574,7 +575,7 @@ def sync(
         descriptor = os.open(_boundary(root, playbook_id), os.O_RDONLY)
         try:
             try:
-                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                unlocked = lock_folder(descriptor, wait=False)
             except BlockingIOError:
                 # Waiting could last for ever: a stuck sync, or a wrapper that
                 # holds the same folder, would never let go.
@@ -584,6 +585,8 @@ def sync(
                     "another program holds the project root; nothing was "
                     "changed, sync again when it has ended",
                 )
+            if unlocked:
+                sys.stderr.write("playbook_copies: %s\n" % unlocked)
             _sync(
                 vault,
                 playbook_id,

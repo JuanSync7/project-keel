@@ -7855,13 +7855,20 @@ _GUARD_IGNORE_CLAUSE = "$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error 
 # cannot see it and check_W refuses the rule itself.
 _IGNORE_TARGET = ".IGNORE"
 _RECURSE = re.compile(
-    r"\$[({]MAKE[)}]|\$MAKE\b|(?<![\w./-])(?:[\w./-]+/)?g?make(?![\w./-])"
+    r"\$[({]MAKE(?:_COMMAND)?[)}]|\$MAKE\b"
+    r"|(?:(?<![\w./-])|(?<=:-))(?:[\w./-]*/)?g?make(?![\w./-])"
 )
-# make flags that consume the next word, and those that point make somewhere
-# this check cannot follow (another directory or another makefile).
-_FLAGS_WITH_ARG = ("-I", "-o", "-W", "--include-dir", "--old-file", "--what-if")
-_FLAGS_ELSEWHERE = ("-C", "-f", "--file", "--directory", "--makefile")
-_SHELL_STOP = re.compile(r";|&&|\|\||\|")
+# make flags that consume the next word, those that point make somewhere this
+# check cannot follow (another directory or makefile, or rules given as text),
+# and those that print and run no target. A short flag may sit in a cluster
+# (`-sC sub`), and GNU make accepts a long one cut short (`--dir=sub`).
+_FLAGS_WITH_ARG = ("--include-dir", "--old-file", "--what-if")
+_FLAGS_ELSEWHERE = ("--file", "--directory", "--makefile", "--eval")
+_FLAGS_PRINT_ONLY = ("-v", "--version", "-h", "--help")
+_LETTERS_WITH_ARG = "IoW"
+_LETTERS_ELSEWHERE = "CfE"
+# These take a value in the same word; make also accepts a number in the next.
+_LETTERS_WITH_OPTIONAL_ARG = "jlO"
 
 MakeRule = collections.namedtuple(
     "MakeRule",
@@ -7964,6 +7971,67 @@ def _make_words(text):
     return words
 
 
+# What a substitution leaves in the word that holds it: a `$` keeps the word from
+# reading as a literal name, and the first says the substituted text names make.
+_BUILT, _OPAQUE = "$KEELBUILT", "$KEELOPAQUE"
+# The program word of a shell assignment that stands alone and names make.
+_ASSIGNS = "KEELASSIGNS"
+# Programs that run the command in their own arguments: the options that take a
+# value, the options that take none, and how many operands come before it. An
+# option in neither list leaves the command unread, which a caller refuses.
+_WRAPPERS = {
+    "builtin": ((), (), 0),
+    "command": ((), ("-p",), 0),
+    "doas": (("-u",), ("-n",), 0),
+    "env": (("-u", "--unset"), ("-i", "--ignore-environment"), 0),
+    "exec": (("-a",), ("-c", "-l"), 0),
+    "ionice": (("-c", "--class", "-n", "--classdata"), ("-t", "--ignore"), 0),
+    "nice": (("-n", "--adjustment"), (), 0),
+    "nohup": ((), (), 0),
+    "setsid": ((), ("-c", "-f", "-w", "--ctty", "--fork", "--wait"), 0),
+    "stdbuf": (("-i", "-o", "-e", "--input", "--output", "--error"), (), 0),
+    "sudo": (
+        ("-u", "--user", "-g", "--group"),
+        ("-E", "-H", "-n", "--preserve-env", "--set-home", "--non-interactive"),
+        0,
+    ),
+    "time": (("-f", "--format", "-o", "--output"), ("-p", "-v", "-a"), 0),
+    "timeout": (
+        ("-s", "--signal", "-k", "--kill-after"),
+        ("-v", "--verbose", "--foreground", "--preserve-status"),
+        1,
+    ),
+}  # type: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...], int]]
+
+
+def _shell_operators(token):
+    """A run of shell punctuation as the shell reads it: each redirection apart
+    from the separators beside it, and a process substitution as the subshell it
+    opens. Any other token comes back whole."""
+    if len(token) < 2 or set(token) - set(";&|(){}!<>") or not set(token) & set("<>"):
+        return [token]
+    found, at = [], 0
+    while at < len(token):
+        end = at
+        if token[at] in "<>" or token[at : at + 2] == "&>":
+            end = at + 1
+            while token[end : end + 1] in ("<", ">"):
+                end += 1
+            if token[end : end + 1] in ("&", "|"):
+                end += 1
+            # `<(` opens a subshell, and its command is read as any other.
+            if token[end : end + 1] != "(":
+                found.append(">")
+        else:
+            while end < len(token) and token[end] not in "<>":
+                if token[end : end + 2] == "&>":
+                    break
+                end += 1
+            found.append(token[at:end])
+        at = end
+    return found
+
+
 def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
     """Return shell command argv lists and whether every part was understood.
 
@@ -7981,6 +8049,11 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
             key += "X"
         make_variables[key] = match.group(0)
         return key
+
+    def restored(word: str) -> str:
+        for key, value in make_variables.items():
+            word = word.replace(key, value)
+        return word
 
     def parse(source: str, depth: int = 0) -> None:
         nonlocal complete
@@ -8007,6 +8080,18 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
                 masked.append(source[i : i + 2])
                 i += 2
                 word_start = False
+                continue
+            if (
+                ch in "{}"
+                and quote is None
+                and not (
+                    word_start and (ch == "}" or not source[i + 1 : i + 2].strip())
+                )
+            ):
+                # A brace is an operator only as a word of its own.
+                masked.append(protect(ch))
+                word_start = False
+                i += 1
                 continue
             if ch == "#" and quote is None and word_start:
                 end = source.find("\n", i)
@@ -8048,7 +8133,7 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
                     parse(
                         body[make_shell.end() - 2 :] if make_shell else body, depth + 1
                     )
-                    value = "KEELSUBSTITUTION"
+                    value = _BUILT if _RECURSE.search(restored(body)) else _OPAQUE
                 masked.append(protect(value))
                 i = end
                 word_start = False
@@ -8077,7 +8162,7 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
         words = []  # type: List[str]
         segments = []  # type: List[List[str]]
         redirect = False
-        for token in tokens + [";"]:
+        for token in [t for word in tokens for t in _shell_operators(word)] + [";"]:
             if re.fullmatch(r"[<>]+&?|&>", token):
                 if words and words[-1].isdigit():
                     words.pop()
@@ -8113,14 +8198,20 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
         for words in segments:
             while words:
                 if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
-                    words = words[1:]
+                    assignment, words = words[0], words[1:]
+                    if _RECURSE.search(restored(assignment)):
+                        # Kept as a command of its own, so a caller can see make
+                        # handed on: to the program it precedes, or to a later
+                        # command that expands the variable.
+                        commands.append(["export" if words else _ASSIGNS, assignment])
                     continue
                 program = posixpath.basename(words[0])
                 if program in ("type", "which"):
                     words = []
                     break
-                if program not in ("env", "exec", "time", "nice", "nohup", "command"):
+                if program not in _WRAPPERS:
                     break
+                with_value, alone, operands = _WRAPPERS[program]
                 words = words[1:]
                 while words and words[0].startswith("-"):
                     option, words = words[0], words[1:]
@@ -8147,15 +8238,19 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
                             )
                         if option.startswith(("-S", "--split-string")):
                             parse(value, depth + 1)
-                    elif (program == "env" and option in ("-u", "--unset")) or (
-                        program == "nice" and option in ("-n", "--adjustment")
-                    ):
+                    elif option in with_value:
                         if words:
                             words = words[1:]
                         else:
                             complete = False
-                    elif option not in ("-i", "--ignore-environment", "-p"):
+                    elif option not in alone and not any(
+                        option.startswith(name + "=" if name[:2] == "--" else name)
+                        for name in with_value
+                    ):
                         complete = False
+                if len(words) < operands:
+                    complete = False
+                words = words[operands:]
             if not words:
                 continue
             program = posixpath.basename(words[0])
@@ -8171,6 +8266,8 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
                 at = shell_c
                 if at < len(words):
                     parse(words[at], depth + 1)
+                    if any(_names_make(restored(word)) for word in words[at + 1 :]):
+                        complete = False  # the script reads make as `$1`
                 else:
                     complete = False
             elif program == "eval":
@@ -8188,15 +8285,545 @@ def _recipe_commands(line: str) -> Tuple[List[List[str]], bool]:
     parse(source)
     for words in commands:
         for i, word in enumerate(words):
-            for key, value in make_variables.items():
-                word = word.replace(key, value)
-            words[i] = word
+            words[i] = restored(word)
     return commands, complete
 
 
 # Commands that print or test their arguments and never run one of them.
 _RUNS_NO_ARGUMENT = frozenset(("echo", "printf", "test", "[", ":", "true", "false"))
-_MAKE_VARIABLE_WORD = re.compile(r"\$\(MAKE\)|\$\{MAKE\}|\$MAKE")
+# Commands whose arguments are data: text to report, files, packages, or a folder.
+_TAKES_DATA = frozenset(
+    (
+        "[[",
+        "apk",
+        "apt",
+        "apt-get",
+        "basename",
+        "brew",
+        "case",
+        "cat",
+        "cd",
+        "chdir",
+        "chmod",
+        "cmp",
+        "cp",
+        "diff",
+        "dirname",
+        "dnf",
+        "egrep",
+        "exit",
+        "exit_fail",
+        "fgrep",
+        "grep",
+        "hash",
+        "head",
+        "ln",
+        "ls",
+        "mkdir",
+        "mv",
+        "popd",
+        "pushd",
+        "realpath",
+        "return",
+        "rg",
+        "rm",
+        "rmdir",
+        "stat",
+        "tail",
+        "touch",
+        "unset",
+        "wc",
+        "yum",
+    )
+)
+# Programs that run a command on another machine or in another root, or that add
+# arguments of their own to it, so its goals are not the ones written.
+_RUNS_ELSEWHERE = frozenset(
+    ("chroot", "docker", "find", "kubectl", "parallel", "podman", "ssh", "xargs")
+)
+_SHELLS = frozenset(("bash", "dash", "ksh", "sh", "zsh"))
+_CHANGES_FOLDER = frozenset(("cd", "chdir", "pushd", "popd"))
+_SETS_VARIABLES = frozenset(("declare", "export", "local", "readonly", "typeset"))
+_MAKE_VARIABLE_WORD = re.compile(
+    r"\$\(MAKE(?:_COMMAND)?\)|\$\{MAKE(?:_COMMAND)?\}|\$MAKE"
+)
+
+# The make functions, by what their expansion is made of.
+_MAKE_SAYS = frozenset(("error", "eval", "file", "info", "warning"))
+_MAKE_BUILDS = frozenset(
+    (
+        "abspath",
+        "addprefix",
+        "addsuffix",
+        "basename",
+        "dir",
+        "filter",
+        "filter-out",
+        "findstring",
+        "firstword",
+        "flavor",
+        "guile",
+        "intcmp",
+        "join",
+        "lastword",
+        "notdir",
+        "origin",
+        "patsubst",
+        "realpath",
+        "sort",
+        "subst",
+        "suffix",
+        "wildcard",
+        "word",
+        "wordlist",
+        "words",
+    )
+)
+_MAKE_CHOOSES = frozenset(
+    ("and", "call", "foreach", "if", "let", "or", "shell", "strip", "value")
+)
+# How many texts one line may expand to before it counts as undecided.
+_MAX_READINGS = 64
+# How many references one line may expand, and how deep one may sit in another.
+_MAX_EXPANSIONS = 5000
+_MAX_NESTING = 40
+
+# Every value the makefiles give a variable, and the names whose value can reach
+# text the caller looks for.
+_MakeVariables = collections.namedtuple("_MakeVariables", "values relevant wants")
+
+
+class _UndecidedText(Exception):
+    """The text a make reference stands for cannot be settled from the makefiles."""
+
+
+def _changes_calls(text):
+    """Whether *text* names make or a command that moves the shell elsewhere."""
+    return bool(_RECURSE.search(text.replace("$$", "$"))) or any(
+        word in _CHANGES_FOLDER for word in text.replace(";", " ").split()
+    )
+
+
+def _holds_colon(text):
+    return ":" in text
+
+
+def _assignment(line):
+    """(name, appends, value) of a makefile line that assigns a variable, or None."""
+    if "=" not in line:
+        return None
+    head, _, value = line.partition("=")
+    words = head.rstrip(":?+!").split()
+    while len(words) > 1 and words[0] in ("export", "override", "private"):
+        words = words[1:]
+    if len(words) != 1 or any(ch in words[0] for ch in ":#$"):
+        return None
+    value = _strip_make_comment(value.strip())
+    if head.endswith("!"):
+        value = "$(shell " + value + ")"
+    return words[0], head.endswith("+"), value
+
+
+def _make_variables(makefiles, wants=_changes_calls):
+    """_MakeVariables over [(relpath, text)]. Every branch of a conditional
+    counts, because which one make takes is not known here; a variable with more
+    than _MAX_READINGS values holds None."""
+    values = {}
+
+    def assign(name, value, *, appends=False):
+        have = values.setdefault(name, [])
+        if have is None:
+            return
+        found = [old + " " + value for old in have] if appends and have else [value]
+        have.extend(v for v in found if v not in have)
+        if len(have) > _MAX_READINGS:
+            values[name] = None
+
+    for _, text in makefiles:
+        if "=" not in text and "define" not in text:
+            continue
+        name, body, depth = None, [], 0
+        for _lineno, line in _logical_lines(text):
+            if line.startswith("\t") and not depth:
+                continue
+            opened = not line.startswith("\t") and _DEFINE_OPEN.match(line)
+            if depth:
+                if opened:
+                    depth += 1
+                elif not line.startswith("\t") and _ENDEF.match(line):
+                    depth -= 1
+                if depth:
+                    body.append(line)
+                elif name:
+                    assign(name, "\n".join(body))
+            elif opened:
+                words = line[opened.end() :].split()
+                name = words[0].rstrip(":?+!=") if words else None
+                body, depth = [], 1
+            else:
+                found = _assignment(line)
+                if found:
+                    assign(found[0], found[2], appends=found[1])
+    relevant = {
+        name
+        for name, texts in values.items()
+        if texts is None or any(wants(text) for text in texts)
+    }
+    grown = bool(relevant)
+    while grown:
+        grown = False
+        for name, texts in values.items():
+            if name not in relevant and any(
+                "$" in text and any(other in text for other in relevant)
+                for text in texts
+            ):
+                relevant.add(name)
+                grown = True
+    return _MakeVariables(values, relevant, wants)
+
+
+def _reference_end(text, start):
+    """The index past the `$(...)` or `${...}` that opens at *start*, counting
+    only that reference's own kind of bracket as make does, or None."""
+    opening = text[start + 1]
+    closing = {"(": ")", "{": "}"}[opening]
+    depth, index = 1, start + 2
+    while depth and index < len(text):
+        depth += (text[index] == opening) - (text[index] == closing)
+        index += 1
+    return None if depth else index
+
+
+def _make_arguments(text, opening, most=0):
+    """The comma-separated arguments of a make function, the last one keeping
+    every comma past *most* arguments (0: no limit)."""
+    closing = {"(": ")", "{": "}"}[opening]
+    found, depth, start = [], 0, 0
+    for index, ch in enumerate(text):
+        depth += (ch == opening) - (ch == closing)
+        if ch == "," and not depth and (not most or len(found) < most - 1):
+            found.append(text[start:index])
+            start = index + 1
+    return found + [text[start:]]
+
+
+def _make_readings(source, variables):
+    """(texts, shell texts): every text make can hand on for *source* once its
+    functions and the relevant variables are expanded, and every command a
+    `$(shell ...)` in it runs. Both branches of a condition count. `$$` and a
+    reference to any other variable stay as written; a value built by a text
+    function is left as an opaque variable. Raises _UndecidedText for a reference
+    that can hold what the caller looks for and is not settled by the makefiles."""
+    values, relevant, wants = variables
+    ran = []  # type: List[str]
+    opaque, built = "$(%s)" % _OPAQUE[1:], "$(%s)" % _BUILT[1:]
+
+    def joined(texts):
+        return list(collections.OrderedDict.fromkeys(texts))
+
+    spent = [0, 0]  # the expansions made so far, and the ones now open
+
+    def expand(text, scope, active):
+        spent[0] += 1
+        spent[1] += 1
+        if spent[0] > _MAX_EXPANSIONS or spent[1] > _MAX_NESTING:
+            raise _UndecidedText(source)
+        texts = expanded(text, scope, active)
+        spent[1] -= 1
+        return texts
+
+    def expanded(text, scope, active):
+        out, at = [""], 0
+        while True:
+            start = text.find("$", at)
+            if start < 0 or start + 1 >= len(text):
+                return [head + text[at:] for head in out]
+            if text[start + 1] in "({":
+                end = _reference_end(text, start)
+                if end is None:
+                    raise _UndecidedText(text)
+                parts = reference(text[start:end], scope, active)
+            else:
+                end = start + 2
+                name = text[start + 1]
+                parts = (
+                    [text[start:end]]
+                    if name == "$"
+                    else variable(name, text[start:end], scope, active)
+                )
+            if len(out) * len(parts) > _MAX_READINGS:
+                if any(wants(part) for part in parts):
+                    raise _UndecidedText(text)
+                parts = [opaque]
+            out = [head + text[at:start] + part for head in out for part in parts]
+            at = end
+
+    def variable(name, whole, scope, active):
+        if name in scope:
+            return scope[name]
+        if name.isdigit() and "0" in scope:
+            return [""]
+        if name not in relevant:
+            return [whole]
+        if name in active or values[name] is None:
+            raise _UndecidedText(whole)
+        return joined(
+            text
+            for value in values[name]
+            for text in expand(value, scope, active + (name,))
+        )
+
+    def reference(whole, scope, active):
+        opening, body = whole[1], whole[2:-1].lstrip()
+        words = body.split(None, 1)
+        function = words[0] if words else ""
+        if not (
+            len(words) == 2 and function in _MAKE_SAYS | _MAKE_BUILDS | _MAKE_CHOOSES
+        ):
+            return named(body, whole, scope, active)
+        rest = words[1]
+        if function == "shell":
+            commands = expand(rest, scope, active)
+            ran.extend(commands)
+            return [built if any(wants(text) for text in commands) else opaque]
+        if function in _MAKE_SAYS:
+            expand(rest, scope, active)
+            return [""]
+        if function in _MAKE_BUILDS:
+            if any(wants(text) for text in expand(rest, scope, active)):
+                raise _UndecidedText(whole)
+            return [opaque]
+        if function == "strip":
+            return expand(rest, scope, active)
+        if function == "value":
+            return variable(rest.strip(), opaque, scope, active)
+        if function == "if":
+            parts = _make_arguments(rest, opening, 3) + [""]
+            condition(parts[0], scope, active)
+            return joined(
+                text for part in parts[1:3] for text in expand(part, scope, active)
+            )
+        if function in ("or", "and"):
+            parts = _make_arguments(rest, opening)
+            return joined(
+                [text for part in parts for text in expand(part, scope, active)] + [""]
+            )
+        if function in ("foreach", "let"):
+            parts = _make_arguments(rest, opening, 3)
+            if len(parts) < 3:
+                raise _UndecidedText(whole)
+            items = expand(parts[1], scope, active)
+            inner = dict(scope)
+            for name in parts[0].split():
+                inner[name] = (
+                    joined(word for item in items for word in item.split())
+                    if any(wants(item) for item in items)
+                    else ["$(%s)" % name]
+                )
+            return expand(parts[2], inner, active)
+        parts = _make_arguments(rest, opening)
+        name = parts[0].strip()
+        params = {
+            str(at): expand(part, scope, active) for at, part in enumerate(parts) if at
+        }
+        params["0"] = [name]
+        handed = any(wants(text) for part in params.values() for text in part)
+        if name in relevant or (handed and values.get(name)):
+            if name in active or values[name] is None:
+                raise _UndecidedText(whole)
+            return joined(
+                text
+                for value in values[name]
+                for text in expand(value, params, active + (name,))
+            )
+        if handed or can_be_relevant(name):
+            raise _UndecidedText(whole)
+        return [opaque]
+
+    def condition(text, scope, active):
+        # Only a command it runs matters; what it compares reaches no shell.
+        if "$" in text and "shell" in text:
+            expand(text, scope, active)
+
+    def can_be_relevant(name):
+        if "$" not in name:
+            return False
+        return any(
+            fnmatch.fnmatchcase(each, glob)
+            for glob in _name_globs(name, values)
+            for each in relevant
+        )
+
+    def named(body, whole, scope, active):
+        if "$" in body:
+            if can_be_relevant(body.split(":", 1)[0]):
+                raise _UndecidedText(whole)
+            expand(body, scope, active)
+            return [opaque]
+        name = body.split(":", 1)[0]
+        if name != body:
+            # A substitution reference edits the value it stands for.
+            if name in relevant:
+                raise _UndecidedText(whole)
+            return [opaque]
+        return variable(name, whole, scope, active)
+
+    return expand(source, {}, ()), ran
+
+
+def _name_globs(text, values):
+    """The names *text*, a list of names with variables in it, can stand for, as
+    fnmatch patterns: `*` wherever the makefiles do not settle the value."""
+
+    def swap(pattern, new, word):
+        if "%" not in pattern:
+            pattern, new = "%" + pattern, "%" + new
+        before, after = pattern.split("%", 1)
+        size = len(before) + len(after)
+        if len(word) >= size and word.startswith(before) and word.endswith(after):
+            return [new.replace("%", word[len(before) : len(word) - len(after)], 1)]
+        return [word, new.replace("%", "*", 1)] if "*" in word else [word]
+
+    def replaced(pattern, new, texts):
+        return [
+            " ".join(out for word in text.split() for out in swap(pattern, new, word))
+            for text in texts
+        ]
+
+    def look_up(name, active):
+        if name in active or not values.get(name):
+            return ["*"]
+        return [t for value in values[name] for t in read(value, active + (name,))]
+
+    def reference(whole, active):
+        body = whole[2:-1].strip()
+        words = body.split(None, 1)
+        if len(words) < 2:
+            name, colon, edit = body.partition(":")
+            if "$" in name:
+                return ["*"]
+            if not colon:
+                return look_up(name, active)
+            old, _, new = edit.partition("=")
+            return ["*"] if "$" in edit else replaced(old, new, look_up(name, active))
+        parts = _make_arguments(words[1], whole[1])
+        function, last = words[0], parts[-1]
+        if function in ("sort", "strip", "wildcard"):
+            return read(words[1], active)
+        if function == "if":
+            return [t for part in parts[1:] for t in read(part, active)]
+        if function == "filter":
+            return [text.replace("%", "*") for text in read(parts[0], active)]
+        if function == "filter-out":
+            return read(last, active)
+        if function in ("addprefix", "addsuffix") and len(parts) == 2:
+            return [
+                " ".join(
+                    extra + word if function == "addprefix" else word + extra
+                    for word in text.split()
+                )
+                for extra in read(parts[0].strip(), active)
+                for text in read(last, active)
+            ]
+        if function == "patsubst" and len(parts) == 3 and "$" not in parts[0]:
+            return [
+                text
+                for new in read(parts[1].strip(), active)
+                for text in replaced(parts[0].strip(), new, read(last, active))
+            ]
+        return ["*"]
+
+    spent = [0, 0]  # as in _make_readings
+
+    def read(source, active):
+        spent[0] += 1
+        spent[1] += 1
+        if spent[0] > _MAX_EXPANSIONS or spent[1] > _MAX_NESTING:
+            texts = ["*"]
+        else:
+            texts = expanded(source, active)
+        spent[1] -= 1
+        return texts
+
+    def expanded(source, active):
+        out, at = [""], 0
+        while True:
+            start = source.find("$", at)
+            if start < 0 or start + 1 >= len(source):
+                return [head + source[at:] for head in out]
+            end = start + 2
+            parts = ["*"]
+            if source[start + 1] in "({":
+                end = _reference_end(source, start) or len(source)
+                parts = reference(source[start:end], active)
+            out = [head + source[at:start] + part for head in out for part in parts]
+            if len(out) > _MAX_READINGS:
+                return ["*"]
+            at = end
+
+    return sorted({word for name in read(text, ()) for word in name.split()})
+
+
+def _expands_to_a_rule(line, variables):
+    """Whether a makefile line that is no rule as written can become one when make
+    expands its references, as the use of a `define` block holding a rule does."""
+    if "$" not in line or _assignment(line):
+        return False
+    if line.split()[0].lstrip("-") in (
+        "define",
+        "else",
+        "endif",
+        "export",
+        "ifdef",
+        "ifeq",
+        "ifndef",
+        "ifneq",
+        "include",
+        "sinclude",
+        "undefine",
+        "unexport",
+        "vpath",
+    ):
+        return False
+    try:
+        texts, _ran = _make_readings(line, variables)
+    except _UndecidedText:  # noqa: DROP001 -- an undecided line is the caller's refusal
+        return True
+    return any(_rule_stop(text, ":") is not None for text in texts)
+
+
+def _runs_make_on_reading(line, variables):
+    """Whether make runs make as it reads *line*: a `$(shell ...)` or `!=` outside
+    a recipe and outside a value make expands only where it is used."""
+    if "shell" not in line and "!=" not in line:
+        return False
+    found = _assignment(line)
+    if found:
+        before = line.partition("=")[0]
+        if not before.endswith((":", "!")):
+            return False
+        line = found[2]
+    try:
+        ran = _make_readings(line, variables)[1]
+    except _UndecidedText:  # noqa: DROP001 -- an undecided line is the caller's refusal
+        return True
+    return any(
+        _RECURSE.search(text.replace("$$", "$")) and any(_line_calls(text, text))
+        for text in ran
+    )
+
+
+def _names_make(word):
+    """Whether *word* names a make program, whatever variable stands in front of
+    it: `$(Q)$(MAKE)` and `$(BIN)/make` do."""
+    while word:
+        if _MAKE_VARIABLE_WORD.fullmatch(word):
+            return True
+        end = _reference_end(word, 0) if word[:2] in ("$(", "${") else None
+        if end is None:
+            break
+        word = word[end:].lstrip("@+-")
+    return posixpath.basename(word) in ("make", "gmake")
 
 
 def _make_call(words):
@@ -8204,57 +8831,185 @@ def _make_call(words):
 
     make is the program itself, or an argument a driver runs: the make
     variable anywhere, or a make program right after `--`. A command that only
-    prints its arguments runs none of them."""
+    prints its arguments, or reads them as data, runs none of them."""
     for i, word in enumerate(words):
         if _MAKE_VARIABLE_WORD.fullmatch(word) or (
-            posixpath.basename(word) in ("make", "gmake")
-            and (i == 0 or words[i - 1] == "--")
+            _names_make(word) and (i == 0 or words[i - 1] == "--")
         ):
             return words[i:]
-        if i == 0 and posixpath.basename(word) in _RUNS_NO_ARGUMENT:
+        if i == 0 and posixpath.basename(word) in _RUNS_NO_ARGUMENT | _TAKES_DATA:
             return None
     return None
 
 
-def _recursions(cmd):
-    """Return goals and unresolved calls from the make commands *cmd* runs,
-    itself or through a driver."""
-    commands, complete = _recipe_commands(cmd)
-    targets, unresolved = [], []
-    if not complete and _RECURSE.search(cmd.replace("$$", "$")):
-        return [], [cmd.strip()]
-    elsewhere = any(words[0] in ("cd", "pushd", "popd") for words in commands)
-    for command in commands:
-        words = _make_call(command)
-        if words is None:
+def _make_goals(call, moved):
+    """(goals, unresolved) of one make call, its words from the program on.
+    *moved* says a command before it can have changed the folder."""
+    goals, takes_next, may_count = [], False, False
+    for word in call[1:]:
+        if takes_next:
+            takes_next = False
             continue
-        goals, skip_next, changed = [], False, elsewhere
-        for word in words[1:]:
-            if skip_next:
-                skip_next = False
-                continue
-            if not word or word.isdigit():
-                continue
-            if word.startswith("-"):
-                flag = word.split("=", 1)[0]
-                if flag in _FLAGS_ELSEWHERE or (
-                    word[:2] in ("-C", "-f") and not word.startswith("--")
+        if not word or (may_count and word.isdigit()):
+            may_count = False
+            continue
+        may_count = False
+        if word in _FLAGS_PRINT_ONLY:
+            return [], []
+        if word.startswith("--"):
+            flag, has_value, _ = word.partition("=")
+            if "$" in flag or (
+                len(flag) > 2 and any(f.startswith(flag) for f in _FLAGS_ELSEWHERE)
+            ):
+                moved = True
+            takes_next = flag in _FLAGS_WITH_ARG and not has_value
+            may_count = flag in ("--jobs", "--load-average")
+        elif word.startswith("-"):
+            for at, letter in enumerate(word[1:], 2):
+                if letter in _LETTERS_ELSEWHERE or letter == "$":
+                    moved = True
+                if letter in _LETTERS_WITH_ARG:
+                    takes_next = at == len(word)
+                if letter in _LETTERS_WITH_OPTIONAL_ARG:
+                    may_count = at == len(word)
+                if (
+                    letter
+                    in _LETTERS_ELSEWHERE
+                    + _LETTERS_WITH_ARG
+                    + _LETTERS_WITH_OPTIONAL_ARG
+                    + "$"
                 ):
-                    changed = True
-                if flag in _FLAGS_WITH_ARG and "=" not in word:
-                    skip_next = True
-                continue
-            if "=" in word.split("$", 1)[0]:
-                continue
+                    break
+        elif "=" not in word.split("$", 1)[0]:
             goals.append(word)
-        if changed:
+    if moved:
+        return [], [" ".join(call)]
+    if not goals:
+        return [], ["%s (its default goal)" % call[0]]
+    built = [goal for goal in goals if any(ch in goal for ch in "$`{*?[")]
+    return [goal for goal in goals if goal not in built], built
+
+
+def _expands_shell_name(word, name):
+    """Whether *word* holds the shell variable *name*, as `$name` or `${name...`."""
+    for lead in ("$", "${"):
+        at = word.find(lead + name)
+        while at >= 0:
+            after = word[at + len(lead + name) :][:1]
+            if not (after.isalnum() or after == "_"):
+                return True
+            at = word.find(lead + name, at + 1)
+    return False
+
+
+def _runs_make(text):
+    """Whether *text*, run as a command or used as a program name, runs make."""
+    return (
+        _names_make(text)
+        or bool(_MAKE_VARIABLE_WORD.search(text))
+        or (bool(_RECURSE.search(text)) and any(_line_calls(text, text)))
+    )
+
+
+def _command_calls(words, moved, feeds_make):
+    """(goals, unresolved) of one simple command. make named anywhere the command
+    is not known to treat as data counts: a call whose goals can be read gives
+    them, and anything else is unresolved rather than assumed to run nothing."""
+    program = posixpath.basename(words[0])
+    if program in _RUNS_NO_ARGUMENT or program in _TAKES_DATA:
+        return [], []
+    whole = " ".join(words)
+    if _BUILT[1:] in words[0]:
+        return [], [whole]  # the program is the output of a command naming make
+    if feeds_make and program in _SHELLS and not [w for w in words[1:] if w[0] != "-"]:
+        return [], [whole]  # a shell that reads its script from the pipe
+    call = _make_call(words)
+    if call is not None:
+        return _make_goals(call, moved or program in _RUNS_ELSEWHERE)
+    goals, unresolved = [], []
+    for word in words:
+        if not _RECURSE.search(word):
+            continue
+        if len(word.split()) > 1 and _recipe_commands(word)[0] != [[word]]:
+            found, opaque = _line_calls(word, word)
+            goals.extend(found)
+            if not (found or opaque) and not _MAKE_VARIABLE_WORD.search(word):
+                continue  # the text only prints or tests the word
+        unresolved = [whole]
+    return goals, unresolved
+
+
+def _line_calls(line, source):
+    """(goals, unresolved) of one line of shell text. *source* is the text it was
+    read from, for what reaches a shell through a pipe."""
+    commands, complete = _recipe_commands(line)
+    if not complete and _RECURSE.search(line.replace("$$", "$")):
+        return [], [line.strip()]
+    feeds_make = bool(_RECURSE.search(source.replace("$$", "$")))
+    moved = any(
+        posixpath.basename(words[0]) in _CHANGES_FOLDER
+        and words[1:] not in (["."], ["$(CURDIR)"], ["${CURDIR}"])
+        for words in commands
+    )
+    goals, unresolved, holders = [], [], []
+    for words in commands:
+        program = posixpath.basename(words[0])
+        if program == _ASSIGNS or program in _SETS_VARIABLES:
+            for word in words[1:]:
+                name, _, value = word.partition("=")
+                if value and _runs_make(value):
+                    holders.append(name)
+                    if program != _ASSIGNS:
+                        unresolved.append(word)
+        elif program == "for":
+            if any(_runs_make(word) for word in words[3:]):
+                holders.append(words[1])
+        elif (
+            any(_expands_shell_name(word, name) for name in holders for word in words)
+            and program not in _RUNS_NO_ARGUMENT
+            and program not in _TAKES_DATA
+        ):
             unresolved.append(" ".join(words))
-        elif not goals:
-            unresolved.append("%s (its default goal)" % words[0])
         else:
-            for goal in goals:
-                (unresolved if "$" in goal else targets).append(goal)
-    return targets, unresolved
+            found, opaque = _command_calls(words, moved, feeds_make)
+            goals.extend(found)
+            unresolved.extend(opaque)
+    return goals, unresolved
+
+
+def _recursions(cmd, variables=None):
+    """(goals, unresolved) of the make calls one recipe command makes.
+
+    A call to make is a make program or variable where a command runs: at the
+    front of a command, behind a wrapper such as `timeout`, after a driver's
+    `--`, or in the text make's functions, *variables* and the shell's own
+    substitutions leave there. Its goals are edges. Where make is named and the
+    text does not settle whether or what it runs, the command is unresolved."""
+    variables = variables or _MakeVariables({}, (), _changes_calls)
+    if "make" not in cmd.lower() and not any(
+        name in cmd or "$($" in cmd or "$(${" in cmd for name in variables.relevant
+    ):
+        return [], []
+    try:
+        texts, ran = _make_readings(cmd, variables)
+    except _UndecidedText:  # noqa: DROP001 -- returned as unresolved, which check_W reports and the gate runner refuses
+        return [], [cmd.strip()]
+    goals, unresolved = [], []
+    for text in texts + ran:
+        for line in text.split("\n"):
+            if _RECURSE.search(text.replace("$$", "$")) or _BUILT[1:] in line:
+                found, opaque = _line_calls(line, text)
+                goals.extend(found)
+                unresolved.extend(opaque)
+    for mark in (_BUILT, _OPAQUE):
+        unresolved = [
+            text.replace("$(%s)" % mark[1:], "$(...)").replace(mark, "$(...)")
+            for text in unresolved
+        ]
+    return (
+        list(collections.OrderedDict.fromkeys(goals)),
+        list(collections.OrderedDict.fromkeys(unresolved)),
+    )
 
 
 # `.RECIPEPREFIX = >` (or :=, ?=, += ...) changes the character that opens a recipe
@@ -8290,7 +9045,9 @@ def _rule_stop(body, stops=";#"):
     return None
 
 
-def make_target_rules(text, specials=None, unmodelled=None):
+def make_target_rules(
+    text, specials=None, unmodelled=None, computed=None, variables=None
+):
     """Every explicit rule in one makefile's text, as MakeRule records in order.
 
     Reads what make reads: `\\`-continuations joined (lineno is the rule's first
@@ -8298,7 +9055,10 @@ def make_target_rules(text, specials=None, unmodelled=None):
     variables, pattern rules, `$`-named and dotted special targets skipped, one
     record per target on a multi-target line. help is the text after `## `
     (None without one); prereqs drops order-only `|` and moves `$`-references to
-    unresolved; recursions are the goals of `$(MAKE)` calls in the recipe.
+    unresolved; recursions are the goals of the make calls in the recipe, read
+    with the variables *text* assigns, or with *variables* (_make_variables) when
+    the caller has read more makefiles than this one. A list passed as computed
+    receives the record of each rule the result skips for a variable in its name.
     A list passed as specials receives (name, lineno) for each dotted special
     target the records skip. A list passed as unmodelled receives (lineno, kind,
     name) for each construct this reader does not model and a gate must not pass
@@ -8306,7 +9066,9 @@ def make_target_rules(text, specials=None, unmodelled=None):
     where a recipe starts), kind "inline" for any rule whose recipe
     follows a `;` on the rule line with non-whitespace text after it (name is
     its first target). An empty inline recipe contributes no prerequisites."""
-    rules, current = [], []
+    rules, skipped, current = [], [], []
+    if variables is None:
+        variables = _make_variables([("", text)])
     for first, line in _logical_lines(text, skip_defines=True):
         start = first - 1
         stripped = line.strip()
@@ -8322,7 +9084,7 @@ def make_target_rules(text, specials=None, unmodelled=None):
             cmd = _recipe_command(line)
             if not cmd:
                 continue
-            found, opaque = _recursions(cmd)
+            found, opaque = _recursions(cmd, variables)
             prefix = _RECIPE_PREFIX.match(line.lstrip("\t ")).group(0)
             for rec in current:
                 if not rec["recipe"]:
@@ -8378,7 +9140,7 @@ def make_target_rules(text, specials=None, unmodelled=None):
         for name in names:
             if _SPECIAL_TARGET.fullmatch(name) and specials is not None:
                 specials.append((name, start + 1))
-            if "$" in name or _SPECIAL_TARGET.fullmatch(name):
+            if _SPECIAL_TARGET.fullmatch(name):
                 continue
             rec = {
                 "target": name,
@@ -8391,9 +9153,10 @@ def make_target_rules(text, specials=None, unmodelled=None):
                 "first_prefix": "",
             }
             current.append(rec)
-            rules.append(rec)
-    return [
-        MakeRule(
+            (skipped if "$" in name else rules).append(rec)
+
+    def record(r):
+        return MakeRule(
             r["target"],
             r["help"],
             r["prereqs"],
@@ -8404,8 +9167,10 @@ def make_target_rules(text, specials=None, unmodelled=None):
             r["lineno"],
             r["first_prefix"],
         )
-        for r in rules
-    ]
+
+    if computed is not None:
+        computed.extend(record(r) for r in skipped)
+    return [record(r) for r in rules]
 
 
 def walk_makefiles(root, warn_, err_=None, opaque_=None):
@@ -8807,11 +9572,14 @@ def pytest_selections(makefiles):
 def _rule_index(makefiles):
     """Index grammar-checked rules, unioning prerequisites and recursions.
 
-    Callers refuse duplicate recipes and double-colon rules before indexing.
+    Callers refuse duplicate recipes and double-colon rules before indexing. A
+    rule named through a variable is unresolved on every target the name can
+    stand for, because make adds its prerequisites and recipe there.
     """
-    index = {}
+    index, computed = {}, []
+    variables = _make_variables(makefiles)
     for _, text in makefiles:
-        for r in make_target_rules(text):
+        for r in make_target_rules(text, None, None, computed, variables):
             have = index.get(r.target)
             if have is None:
                 index[r.target] = r
@@ -8825,6 +9593,21 @@ def _rule_index(makefiles):
                 first_recipe=have.first_recipe or r.first_recipe,
                 first_prefix=have.first_prefix if have.recipe else r.first_prefix,
             )
+    for rule in computed:
+        if not (rule.recipe or rule.unresolved or set(rule.prereqs) & set(index)):
+            continue  # it adds only files to whatever it names
+        globs = _name_globs(rule.target, variables.values)
+        for name, have in index.items():
+            reached = [name] + [c for c in _children(have) if c not in index]
+            index[name] = have._replace(
+                unresolved=have.unresolved
+                + [
+                    "%s (a rule named by a variable, which can be `%s`)"
+                    % (rule.target, each)
+                    for each in reached
+                    if any(fnmatch.fnmatchcase(each, glob) for glob in globs)
+                ]
+            )
     return index
 
 
@@ -8835,6 +9618,8 @@ def _closed_make_errors(makefiles, exemptions=None):
         loaded = {}
     errors_, recipes, patterns = [], {}, collections.Counter()
     sites = {}
+    variables = _make_variables(makefiles, _holds_colon)
+    callers = _make_variables(makefiles)
     for path, text in makefiles:
         for lineno, line in _logical_lines(text):
             # Make expands recipe references before the shell reads its comments.
@@ -8852,6 +9637,16 @@ def _closed_make_errors(makefiles, exemptions=None):
             if line.startswith("\t"):
                 continue
             head = _strip_make_comment(line)
+            if _runs_make_on_reading(head, callers):
+                errors_.append(
+                    "%s:%d: cannot judge `%s`: it runs make while make reads the "
+                    "makefile, whatever the target -- run it in a recipe"
+                    % (
+                        path,
+                        lineno,
+                        config_loader.refusal_value(head.strip(), loaded, bare=True),
+                    )
+                )
             if _MAKE_ASSIGN.fullmatch(head):
                 continue
             rule = (
@@ -8860,6 +9655,18 @@ def _closed_make_errors(makefiles, exemptions=None):
                 else None
             )
             if rule is None:
+                if _expands_to_a_rule(head, variables):
+                    errors_.append(
+                        "%s:%d: cannot judge `%s`, which can expand to a rule -- "
+                        "write the rule out"
+                        % (
+                            path,
+                            lineno,
+                            config_loader.refusal_value(
+                                head.strip(), loaded, bare=True
+                            ),
+                        )
+                    )
                 continue
             names, colon, body = rule.groups()
             names = names.rstrip("& ")
@@ -9123,6 +9930,8 @@ def _guard_definitions(makefiles):
         in_define, in_rule, depth = 0, False, 0
         for lineno, line in _logical_lines(text):
             if in_define:
+                if line.startswith("\t"):
+                    continue  # a tab makes the line text, never a directive
                 if _DEFINE_OPEN.match(line):
                     in_define += 1
                 elif _ENDEF.match(line):

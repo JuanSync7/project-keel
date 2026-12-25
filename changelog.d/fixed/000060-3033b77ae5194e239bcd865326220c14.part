@@ -1,0 +1,13 @@
+- **A `[local]` target can no longer reach a wider one through a make call the reader missed.**
+  check_W and `scripts/run_make_target.py` now read a call to make inside
+  `$(if ...)`, `$(foreach ...)`, `$(call ...)` and `$(shell ...)`, in a variable
+  the makefiles assign, and behind `timeout`, `sudo` and the other wrappers, and
+  follow its goals. `$(MAKE) -sC sub`, a goal the shell builds, make handed to a
+  program the check does not know, and a rule named by a variable that can stand
+  for the target (`$(M): fmt`) are unresolved: check_W warns and the gate runner
+  refuses the target. Two shapes are new check_W errors: a line that expands to a
+  rule, such as `$(NOTE)` for a `define` block holding one, and a `$(shell ...)`
+  that runs make while the makefile is read.
+  **Hand step for existing projects:** a recipe that passes the text of a make
+  command to a program of its own, such as `log "run make x"`, is refused by the
+  gate runner; print it with `echo` or `printf`.
