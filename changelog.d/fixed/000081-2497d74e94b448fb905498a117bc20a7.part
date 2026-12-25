@@ -1,0 +1,4 @@
+- Report a model backend that is present and fails (a CLI that exits non-zero, an HTTP
+  error, an unreadable reply) with exit 1 and a next step instead of a traceback; the
+  adapters raise `models.ModelError`, a `RuntimeError` subclass, and the triage hook
+  also reports a model call ended at its limit.

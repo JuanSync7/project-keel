@@ -16,7 +16,13 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import ModelBackend, choose_model, get_model, list_models  # noqa: E402
+from models import (  # noqa: E402
+    ModelBackend,
+    ModelError,
+    choose_model,
+    get_model,
+    list_models,
+)
 from models.registry import DEFAULT_MODEL  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -211,6 +217,6 @@ def test_fake_backend_can_be_scripted_with_a_fixed_reply():
 )
 def test_fake_backend_refuses_non_text_reply(reply):
     with pytest.raises(
-        RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
+        ModelError, match="^non-text reply: " + type(reply).__name__ + "$"
     ):
         get_model("fake", reply=reply).run("hi")

@@ -2,21 +2,33 @@
 title: Model backend contract
 layer: backend
 public_api: yes
-summary: The ABC every model adapter implements, ModelUnavailable for an absent backend, IncompleteReply for an unfinished answer, and ModelStartError for a failed process start.
+summary: The ABC every model adapter implements, ModelUnavailable for an absent backend, ModelError for a present one that failed, with IncompleteReply for an unfinished answer and ModelStartError for a failed process start.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-__all__ = ["IncompleteReply", "ModelBackend", "ModelStartError", "ModelUnavailable"]
+__all__ = [
+    "IncompleteReply",
+    "ModelBackend",
+    "ModelError",
+    "ModelStartError",
+    "ModelUnavailable",
+]
 
 
-class IncompleteReply(RuntimeError):
+class ModelError(RuntimeError):
+    """The backend is here and the call failed; the message says how. A doer
+    reports it and fails, never skips. A RuntimeError, so a caller that
+    catches that keeps working."""
+
+
+class IncompleteReply(ModelError):
     """The model did not finish its answer; the message names the reason."""
 
 
-class ModelStartError(RuntimeError):
+class ModelStartError(ModelError):
     """The model process failed to start for a reason other than absence."""
 
 

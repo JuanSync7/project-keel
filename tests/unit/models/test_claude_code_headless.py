@@ -17,7 +17,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
-from models import ModelUnavailable, get_model  # noqa: E402
+from models import ModelError, ModelUnavailable, get_model  # noqa: E402
 from models import claude_code_headless as mod  # noqa: E402
 from scripts import child_env, resource_limits  # noqa: E402
 
@@ -54,9 +54,11 @@ def test_a_failing_run_is_a_runtime_error_and_not_unavailable(monkeypatch, tmp_p
     must NOT skip this."""
     _limits(monkeypatch)
     cli = _cli(tmp_path, "sys.stderr.write('boom'); sys.exit(2)")
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ModelError) as caught:
         get_model("claude-code-headless", binary=cli).run("hi")
-    assert type(caught.value) is RuntimeError and "boom" in str(caught.value)
+    assert not isinstance(caught.value, ModelUnavailable) and "boom" in str(
+        caught.value
+    )
 
 
 def test_a_clean_run_returns_the_stripped_answer_and_the_command_is_headless(
@@ -184,7 +186,7 @@ def test_the_credential_never_leaves_the_adapter_in_an_error_or_a_reply(
         tmp_path,
         "sys.stderr.write('rejected ' + os.environ['ANTHROPIC_API_KEY']); sys.exit(2)",
     )
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ModelError) as caught:
         get_model("claude-code-headless", binary=broken).run("q")
     assert "key-canary-9" not in str(caught.value) and "<hidden>" in str(caught.value)
     (tmp_path / "ok").mkdir()
@@ -277,7 +279,7 @@ def test_non_text_cli_stdout_is_refused_without_content(monkeypatch, reply):
         lambda *a, **k: SimpleNamespace(returncode=0, stdout=reply, stderr=""),
     )
     with pytest.raises(
-        RuntimeError, match="^non-text reply: " + type(reply).__name__ + "$"
+        ModelError, match="^non-text reply: " + type(reply).__name__ + "$"
     ):
         get_model("claude-code-headless").run("hi")
 
@@ -305,7 +307,7 @@ def test_failing_cli_hides_credential_shapes_before_truncation(
         "run_bounded",
         lambda *a, **k: SimpleNamespace(returncode=2, stdout="", stderr=diagnostic),
     )
-    with pytest.raises(RuntimeError) as caught:
+    with pytest.raises(ModelError) as caught:
         get_model("claude-code-headless").run("hi")
     assert str(caught.value) == "claude headless failed (exit 2): <hidden>"
 
@@ -321,7 +323,7 @@ def test_oversized_stderr_keeps_the_child_failure(
         lambda *a, **k: SimpleNamespace(returncode=3, stdout="", stderr="x" * 200000),
     )
     with pytest.raises(
-        RuntimeError, match=r"^claude headless failed \(exit 3\): <hidden>$"
+        ModelError, match=r"^claude headless failed \(exit 3\): <hidden>$"
     ):
         get_model("claude-code-headless").run("hi")
 

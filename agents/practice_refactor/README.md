@@ -110,9 +110,10 @@ present. Missing or mistyped required fields raise `ToolReportUnreadable`,
 except the missing `applied` stop described above.
 
 An `IncompleteReply` from the backend declines that chunk and logs its path
-and reason; the next chunk continues. A `ModelStartError` stops the run and
-the CLI reports a failure (exit 1) with that reason. Neither is an unavailable
-backend skip. Both errors are public `RuntimeError` subclasses in `models`.
+and reason; the next chunk continues. A `ModelStartError`, or any other
+`ModelError`, stops the run and the CLI reports a failure (exit 1) with that
+reason. No `ModelError` is an unavailable backend skip. Each is a public
+`RuntimeError` subclass in `models`.
 
 The report's `declined` field names each chunk id and file the model declined,
 including an empty or unusable edit reply and `IncompleteReply`. These chunks

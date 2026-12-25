@@ -28,7 +28,7 @@ from typing import IO, Any, Callable, Dict, List, Optional, Tuple
 from scripts import config_loader
 from scripts.child_env import canonical_host_entry, load_policy
 
-from .contracts import IncompleteReply, ModelBackend, ModelUnavailable
+from .contracts import IncompleteReply, ModelBackend, ModelError, ModelUnavailable
 from .limits import max_reply_bytes, timeout_seconds
 from .redaction import declared_secrets, redact
 
@@ -437,7 +437,7 @@ def _urlopen(req: urllib.request.Request, timeout: float) -> Any:
     return _OPENER.open(req, timeout=timeout)  # own, checked URL
 
 
-class _ResponseError(RuntimeError):
+class _ResponseError(ModelError):
     """An HTTP call failed; only the endpoint, error class and status leave it."""
 
 
@@ -604,9 +604,9 @@ class OpenAICompatible(ModelBackend):
                 )
             reply = choice["message"]["content"]
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
-            raise RuntimeError(
+            raise ModelError(
                 "unexpected response from %s: %s" % (_endpoint(url), _shape(data))
             ) from exc
         if not isinstance(reply, str):
-            raise RuntimeError("non-text reply: %s" % type(reply).__name__)
+            raise ModelError("non-text reply: %s" % type(reply).__name__)
         return redact(reply, secrets)

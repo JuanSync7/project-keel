@@ -109,7 +109,16 @@ def test_model_limits_follow_the_requested_cli_root(
     assert limits.max_reply_bytes() == caller_reply_cap
 
 
-@pytest.mark.parametrize("error_name", ["IncompleteReply", "ModelStartError"])
+@pytest.mark.parametrize(
+    "error_name",
+    [
+        "ModelError",
+        "IncompleteReply",
+        "ModelStartError",
+        "ChildTimedOut",
+        "ChildOutputTooLarge",
+    ],
+)
 @pytest.mark.parametrize(
     "module,agent,args",
     [
@@ -123,10 +132,13 @@ def test_named_model_errors_are_reported(
     monkeypatch, capsys, tmp_path, module, agent, args, error_name
 ):
     import models
+    from scripts import resource_limits
 
     cli = importlib.import_module(module)
     monkeypatch.setattr(cli.sys, "stdin", io.StringIO(""))
-    error = getattr(models, error_name)
+    # claude-code-headless ends its CLI at a configured limit with the Child* two.
+    home = resource_limits if error_name.startswith("Child") else models
+    error = getattr(home, error_name)
 
     def broken(*args, **kwargs):
         raise error("model failure reason")
