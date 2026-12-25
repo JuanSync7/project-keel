@@ -3,7 +3,7 @@
 title: stamp_docs — the writer that gives every governed document its format stamp
 kind: script
 layer: n/a
-summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending is kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists, which leaves out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk leaves out (scripts/changed_cache.py `left_out_trees`); a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key, so the template's stamp and a project's own edit to `updated:` are two hunks that git can merge apart when the lines between them are unchanged (scripts/jobs/resolve_stamp_conflicts.py settles the case where they still meet). A document that already carries the stamp is left alone; one that carries `schema:` with another value, or a quoted `"schema":` or `'schema':` key (YAML reads it as the key and the line readers do not, so a bare key beside it would make two), or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter, a block that never closes, or a leading byte order mark (check_A reads its file as plain UTF-8, so the mark keeps the first line from being `---` and the gate names the mark) is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge; a write that fails with an OSError is named and exits 1 with that document as it was (a temporary file that could not be removed is named too), and the other writes that succeed are still made, while a document refused at planning is named and not written. A copy the playbook lock records is never stamped, and a lock that cannot be read refuses the run (exit 2) before any write, as does a manifest it cannot use (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links are allowed; a rewrite refuses a missing target at publication entry. Checks judge paths at call time, not a link swapped before writing.
+summary: Inserts `schema: keel-doc/1` as the FIRST frontmatter key of every Markdown document check_A governs that has none, and changes no other byte (the document's own line ending is kept). The selection is scripts/corpus_level.py `is_governed`, the rule check_A itself asks, applied to the files scripts/corpus_level.py `walk_markdown` lists, which leaves out the declared `tests.cache_dir` and each accepted `structure.excluded_trees` entry the gate's walk leaves out (scripts/changed_cache.py `left_out_trees`); a link and the file it names are one document, stamped once through the file, and a governed document's `.md.jinja` twin is stamped with it, so the template and the page it renders say the same. The stamp is the first key, so the template's stamp and a project's own edit to `updated:` are two hunks that git can merge apart when the lines between them are unchanged (scripts/jobs/resolve_stamp_conflicts.py settles the case where they still meet). A document that already carries the stamp is left alone; one that carries `schema:` with another value, or a quoted `"schema":` or `'schema':` key (YAML reads it as the key and the line readers do not, so a bare key beside it would make two), or more than one top-level `schema:` key (the gate's reader keeps the last, a first-match reader the first, so neither speaks for the block), is named on stderr and not written (exit 1), while the rest are still stamped; one with no frontmatter, a block that never closes, or a leading byte order mark (check_A reads its file as plain UTF-8, so the mark keeps the first line from being `---` and the gate names the mark) is named and not written, since check_A owns that finding; one that holds a conflict hunk is named and left for the merge; a write that fails with an OSError is named and exits 1 with that document as it was (a temporary file that could not be removed is named too), and the other writes that succeed are still made, while a document refused at planning is named and not written. A manifest it cannot use refuses the run before any write (exit 14, or 2 for a conflict hunk). A root with no governed document exits 1. `--check` lists what a run would stamp and writes nothing, exit 1 when any document needs it or is foreign. It imports nothing from check_structure, so a conflict in the checks never stops it. Run by copier's `after` migration on update, so a project's own governed documents gain the stamp the template ships with; the render ships stamped documents already, so it has no `_tasks` entry. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links are allowed; a rewrite refuses a missing target at publication entry. Checks judge paths at call time, not a link swapped before writing.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_idempotence.py
@@ -51,7 +51,6 @@ import atomic_write  # noqa: E402
 import changed_cache  # noqa: E402
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
-import playbook_lock  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
@@ -144,24 +143,13 @@ def _write_rows(rows):
     return done, len(done) != len(rows)
 
 
-def _recorded_copies(root):
-    """The paths the playbook lock records; a root with no manifest configures
-    no copies. A lock that cannot be read raises, so no write follows a guess."""
-    try:
-        return playbook_lock.recorded_paths(root)
-    except config_loader.ConfigAbsent:  # noqa: DROP001 -- a root with no manifest configures no playbook copies
-        return frozenset()
-
-
-def _selected(root, recorded):
+def _selected(root):
     """Governed documents, twins and malformed stamped documents in walk order.
-    Root-relative paths include links and leave out *recorded* playbook copies;
-    malformed stamps are selected even when check_A does not govern the file."""
+    Root-relative paths include links; malformed stamps are selected even when
+    check_A does not govern the file."""
     found = []
     leave_out = changed_cache.left_out_trees(root).dirs
     for rel in sorted(corpus_level.walk_markdown(root, (".md", _TWIN_MD), leave_out)):
-        if rel in recorded:
-            continue
         full = os.path.join(root, rel)
         fault = None
         try:
@@ -184,13 +172,10 @@ def _plan(root):
     governed document was encountered. Raises PathEscape
     before anything is written."""
     stamp = corpus_level.doc_stamp()
-    # One read of the lock, so selection and protection cannot disagree.
-    recorded = _recorded_copies(root)
-    held = playbook_lock.real_paths(root, recorded)
     notes, rows, seen = [], [], set()
     failed = False
     names = []
-    for rel in _selected(root, recorded):
+    for rel in _selected(root):
         names.append(rel)
         if rel.endswith(".md") and os.path.lexists(os.path.join(root, rel + _TWIN)):
             names.append(rel + _TWIN)
@@ -198,9 +183,7 @@ def _plan(root):
         full = os.path.join(root, rel)
         # A link is stamped through the file it names, once.
         real = confined_path(root, full)
-        # Checked on the real path: a link, or a plain name's template twin,
-        # can lead to a recorded copy that _selected never saw by name.
-        if real in held or real in seen:
+        if real in seen:
             continue
         seen.add(real)
         try:
@@ -282,14 +265,6 @@ def main(argv=None):
         )
     try:
         rows, notes, failed, any_governed = _plan(root)
-    except playbook_lock.LockUnreadable as exc:
-        return report(
-            ExitCode.USAGE,
-            "stamp_docs: refused",
-            "the playbook lock cannot be trusted: %s" % exc,
-            "repair it with the playbook sync, or restore it from git, then %s"
-            % conflict_guard.next_run(args.finish_with, "run the job again"),
-        )
     except config_loader.ConfigError as exc:
         refusal = config_loader.refusal_cause(exc)
         if refusal is None:
