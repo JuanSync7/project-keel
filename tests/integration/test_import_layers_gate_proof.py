@@ -2,7 +2,10 @@
 title: Integration — the import-layer gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_import_layers_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): an upward import, a file no layer places, a stale prefix and a script loaded under two names. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate on import layers catches each planted fault: a lower layer that imports a higher one, a file that belongs to no layer, a stale entry and a script loaded under two names.
+
+The gate itself, test_import_layers_gate.py, ships to projects; its proof stays in the
+template (ADR K-0033).
 """
 
 import json

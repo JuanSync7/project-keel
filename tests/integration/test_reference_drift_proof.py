@@ -2,7 +2,11 @@
 title: Integration — the settings reference and feature catalogue gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_reference_drift.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): a size unit, a missing section, a key listed twice or not at all, an unjudged environment read and a feature row that names nothing. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate on the settings reference and the feature list catches each planted fault: a missing section, a key listed twice or not at all, a size without a proper unit, and a feature that names nothing.
+
+It also plants a read of the environment that nobody judged. The gate itself,
+test_reference_drift.py, ships to projects; its proof stays in the template (ADR
+K-0033).
 """
 
 import json

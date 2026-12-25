@@ -2,7 +2,12 @@
 title: Integration — an update a conflicted manifest stopped is finished by the command the refusal names
 kind: tests
 layer: n/a
-summary: The defect a downstream project hit updating to 0.2.1, end to end with the real copier CLI. A project generated at v0.2.0 that edited config/project.json's `child_env._comment` is updated to this working tree with `--conflict inline`: the first migration (keep_edited_retired) refuses with scripts/jobs/conflict_guard.py's one line naming config/project.json, the line its hunk opens on, and the command that finishes the update under copier's interpreter, never a JSON parse error. Once the manifest is resolved (the new side plus the same edit) and staged, that printed command (scripts/jobs/finish_update.py) exits 0, and the project is the one a conflict-free update gives: a control generated the same way without the edit, updated, then given the edit, holds the same bytes in every file but config/project.json, which parses equal. Both projects carry the files keel pruned from later renders (its hardening plan, a template-only test), present when the update stops and retired by the finish, so the comparison cannot pass on a finish that ran nothing. The finished project passes check_structure and review_docs --strict, and a second finish (with `--template`) changes no byte. Parity: for several answer sets, the commands finish_update --dry-run lists in a project a conflict-free update just left are the `after` migrations copier itself ran there, in order (its " > Running task" lines), with the template checkout path the only difference. Template-only: it drives copier.yml, which no generated project has; scripts/jobs/finish_update.py's shipped proof is tests/integration/test_finish_update.py.
+summary: Repeats a failure a real project hit: `copier update` stopped on a conflict in config/project.json. Once the conflict is resolved, the command that the message prints must finish the update and give the same project as an update with no conflict.
+
+It uses the real copier, a project generated at v0.2.0 and a control updated without the
+edit. Both carry files a later version prunes, so the comparison cannot pass on a finish
+that did nothing. For several answer sets, `--dry-run` must list the commands copier
+itself ran, in order. tests/integration/test_finish_update.py is the proof that ships.
 """
 
 import ast

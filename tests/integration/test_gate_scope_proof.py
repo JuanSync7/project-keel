@@ -2,7 +2,10 @@
 title: Integration — the gate-scope readers catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_gate_scope.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): what the interpreter-floor, folded-node, silent-skip and installed-package readers accept and refuse, on made-up sources, Makefiles and requirements. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate on what the test gates cover catches each planted fault: code too new for the oldest Python, a test that skips in silence, and a package that is needed but not installed.
+
+The sources, Makefiles and requirements are made up. The gate itself,
+test_gate_scope.py, ships to projects; its proof stays in the template (ADR K-0033).
 """
 
 import sys

@@ -2,7 +2,12 @@
 title: Integration — an update takes the tests of keel's own tools out of a project and nothing of the project's
 kind: tests
 layer: n/a
-summary: Real `copier update` runs from a template that shipped the tests of keel's own tools to this one, which does not (ADR K-0033). The older template is this working tree with the `_exclude` entries this step added below tests/, and the manifest rows of those files, put back, so the test names no commit. A project that changed nothing loses every such test, helper and fixture with exit 0, no conflict and no word on stderr, keeps each test that judges project files, loses the case that moved from a gate to its `test_*_proof.py`, and passes its own structure gate, which resolves each `template-test:` on the recorded `_commit`. A project with a changed keel test under tests/unit/scripts/ and one under tests/integration/, and tests of its own in each place the entries reach, keeps them all byte for byte; only the changed ones are named, with what to do, and those run. A test it then copies back with the upgrade guide's command, spelled with the recorded `_commit`, survives the next update unnamed. Copier's own matcher and the job's agree on every tracked file below tests/, and each `test_*_proof.py` stays behind beside a gate that ships. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: Proves with a real `copier update` that tests of keel's own tools leave a project that never touched them, while every test the project wrote or changed stays (ADR K-0033).
+
+A changed keel test is kept and named, with what to do. One that a project copies back
+with the upgrade guide's command survives the next update. The older template is built
+from this tree with its exclusions put back, so the test names no commit. Copier's
+matcher and the job's must agree on every file below tests/.
 """
 
 import importlib

@@ -2,7 +2,10 @@
 title: Integration — the pattern-allowlist gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_pattern_allowlist_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each way a file reaches a regular expression, and a count that grows, shrinks or goes stale. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate on regular expressions catches each planted fault: every way a file can come to use one, and an allowed count that grows, shrinks or goes stale.
+
+The gate itself, test_pattern_allowlist_gate.py, ships to projects; its proof stays in
+the template (ADR K-0033).
 """
 
 import json

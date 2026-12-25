@@ -2,7 +2,7 @@
 title: Integration — the smallest project keel generates stays small, and re-proves only the make targets it changed
 kind: tests
 layer: n/a
-summary: One minimal render (no showcase, no frontend, no shell gate) judged twice. Its file and line counts stay under a ceiling recorded here that only falls. Its config/shipped-targets.json leaves every make target the project did not touch out of the effect proof, and each planted fault brings its target back.
+summary: Keeps the smallest project keel generates small: its file and line counts stay under a limit recorded here that only falls. It also proves that such a project re-proves only the make targets it has changed.
 
 The faults: a new target with a wrong label, a shipped target whose recipe changed, and
 one whose program changed. The sweep of test_make_target_effects.py runs each and fails

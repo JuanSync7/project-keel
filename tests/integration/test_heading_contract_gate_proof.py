@@ -2,7 +2,10 @@
 title: Integration — the heading-contract gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_heading_contract_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): a missing, hidden or misplaced heading, a drifted skeleton and the cutoff. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate on required document headings catches each planted fault: a heading that is missing, hidden or out of order, and a skeleton that no longer matches. It also tests the cutoff for older decision records.
+
+The gate itself, test_heading_contract_gate.py, ships to projects; its proof stays in
+the template (ADR K-0033).
 """
 
 import datetime

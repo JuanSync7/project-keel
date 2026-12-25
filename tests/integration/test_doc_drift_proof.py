@@ -2,7 +2,10 @@
 title: Integration — the shipped-document gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_doc_drift.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each phrase, id, port, citation, twin, exclusion, roster, waiver and exit-code fault the rules refuse, and the present claims they accept. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: Proves that the gate on shipped documents catches each planted fault, such as a banned phrase, a work id, an undeclared port, a citation of something that does not exist or a wrong exit code, and accepts correct text.
+
+The gate itself, test_doc_drift.py, ships to projects; its proof stays in the template
+(ADR K-0033).
 """
 
 import json
