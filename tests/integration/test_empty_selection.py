@@ -73,13 +73,26 @@ _RECIPE_SCRIPTS = _recipe_scripts()
 _SCRATCH_SHIP = ["tests/test_ship_scratch.py"]
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _pristine(tmp_path_factory):
+    """The files every scratch project starts from, copied from the checkout
+    once: finding what the recipes' scripts import takes longer than most runs."""
+    root = tmp_path_factory.mktemp("pristine")
+    makefile_copy.copy_makefiles(root, _ROOT)
+    script_copy.copy_with_imports(root, _ROOT, _SHIPPED + _RECIPE_SCRIPTS)
+    _PRISTINE.append(root)
+    yield
+    _PRISTINE.clear()
+
+
+_PRISTINE = []
+
+
 def _scratch(tmp_path, selections=None):
     """A project carrying the test tiers and nothing to test; `selections`
     replaces make_targets.empty_test_selections."""
     root = tmp_path / "proj"
-    root.mkdir(parents=True)
-    makefile_copy.copy_makefiles(root, _ROOT)
-    script_copy.copy_with_imports(root, _ROOT, _SHIPPED + _RECIPE_SCRIPTS)
+    shutil.copytree(_PRISTINE[0], root)
     path = root / "config" / "project.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
     manifest["tests"]["ship_set"] = _SCRATCH_SHIP
@@ -277,12 +290,17 @@ def test_full_gate_refuses_addopts_but_tiers_and_direct_pytest_can_narrow(
     if "unterminated" not in addopts:
         code, out = _make(root, "unit", addopts=addopts)
         assert code == 0 and ("1 passed" in out or "2 passed" in out), out[-2000:]
-        code, out = _pytest(root, "-k", "test_passes")
-        assert code == 0 and "1 passed" in out, out[-2000:]
         code, out = _pytest(root, addopts=addopts)
         assert code == 0 and ("1 passed" in out or "2 passed" in out), out[-2000:]
         code, out = _pytest(root, "--keel-full-gate", addopts=addopts)
         assert code != 0 and "full gate" in out and "PYTEST_ADDOPTS" in out, out[-2000:]
+
+
+def test_direct_pytest_narrows_and_harmless_addopts_pass_the_full_gate(tmp_path):
+    root = _scratch(tmp_path)
+    _add_test(root, "unit", "unit", _PASS + "\ndef test_other():\n    assert True\n")
+    code, out = _pytest(root, "-k", "test_passes")
+    assert code == 0 and "1 passed" in out, out[-2000:]
     code, out = _make(root, "test", addopts="-q -p no:cacheprovider -x")
     assert code == 0 and "2 passed" in out, out[-2000:]
     assert not (root / ".evidence").exists()

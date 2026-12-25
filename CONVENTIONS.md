@@ -621,7 +621,8 @@ agent or a loop runs a target: it refuses one whose label, closed over its
 prerequisites, is outside `make_targets.gate_effects`, accepts only the
 `make_targets.gate_vars` variables with a one-word path-like value, and fails a
 green run that changed what git sees (content or index). `tests/integration/test_make_target_effects.py` runs
-every `[local]` target that way, so a `[local]` claim is measured, not trusted.
+every `[local]` target that way, so a `[local]` claim is measured, not trusted; in a
+generated project, only the targets that differ from what keel shipped.
 A person runs a `[tree]` or `[write]` target with plain `make`. The decision is
 [`docs/adr/keel/K-0011-make-target-effect-labels.md`](docs/adr/keel/K-0011-make-target-effect-labels.md).
 

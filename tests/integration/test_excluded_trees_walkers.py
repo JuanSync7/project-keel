@@ -875,9 +875,9 @@ _INVENTORY = {
         "cs.walk, the shared walk",
     ),
     "tests/integration/test_conflict_entry_points.py": (
-        (("_files", "root.rglob('*')"),),
+        (("_files", "root.rglob('*')"), ("_state", "root.rglob('*')")),
         "git-tracked",
-        "_files asks git for the files a commit carries and lists every file only where git is missing, where the reader declares nothing; the planted row is test_a_git_tracked_listing_never_lists_a_declared_tree",
+        "_files asks git for the files a commit carries and lists every file only where git is missing, where the reader declares nothing; _state lists the scratch copy the test made; the planted row is test_a_git_tracked_listing_never_lists_a_declared_tree",
     ),
     "tests/integration/test_copier_audit.py": (
         (
@@ -969,6 +969,20 @@ _INVENTORY = {
         (("_shipped", "os.walk(str(project))"),),
         "not-source",
         "walks a generated project",
+    ),
+    "tests/integration/test_copier_minimal_project.py": (
+        (
+            (
+                "test_every_target_holds_in_a_project_and_loads_only_what_the_record_covers.watched",
+                "project.rglob('__pycache__')",
+            ),
+            (
+                "test_every_target_holds_in_a_project_and_loads_only_what_the_record_covers.watched",
+                "project.rglob('__pycache__/*.pyc')",
+            ),
+        ),
+        "not-source",
+        "removes and reads the bytecode a make target left in the scratch project the test generated",
     ),
     "tests/integration/test_copier_unshipped_tests.py": (
         (("_project", "(project / _DIR).glob('test_*.py')"),),

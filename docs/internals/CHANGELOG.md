@@ -1236,12 +1236,28 @@ version rather than a bare commit:
   comment conflicts once. From v0.3.0 a setting on the line straight after a
   comment can conflict too, as it did before this change. The upgrade guide says how to
   resolve each (issue #87).
+- **A project's effect proof runs only the make targets it changed.**
+  `tests/integration/test_make_target_effects.py` ran every `[local]` target in every
+  project, targets keel had already run. It now runs a target you added, one whose rule
+  or whose programs you changed, and nine whose effect a config file decides.
+  `config/shipped-targets.json` holds what keel shipped, and copier writes it when it
+  generates or updates a project: **commit the new file after your next
+  `copier update`**. With no usable record every target runs, so removing it is how to
+  prove them all. `docs/guides/deterministic-checks.md` lists what is and is not seen.
+  In a minimal project the test took 138 s and now takes 14 s
+  (issue #74, ADR-K-0034).
 - **A project's gates arrive without the cases that prove them.** Fifteen gate
   tests are split: `test_<name>.py` judges the project's files and ships, and
   `test_<name>_proof.py` plants the faults and stays in the template. A minimal
   project loses about 11,300 lines and no gate. **On update**, a project that changed
   none of the moved cases merges cleanly. A changed one, or a test added at the end
   of such a file, is one conflict whose new side is empty (issue #74, ADR K-0033).
+- **Three gates that ship to every project do less repeated work.**
+  `tests/integration/test_config_reads_gate.py` parses a module many files import once,
+  `tests/integration/test_conflict_entry_points.py` copies the tree again only after an
+  entry point wrote in its copy, and `tests/integration/test_empty_selection.py` finds
+  the scripts its scratch projects need once and starts two pytest runs once instead of
+  once per case. Each still judges what it judged (issue #74).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

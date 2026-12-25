@@ -43,6 +43,11 @@ _preserve_symlinks: true
 # as `copier update` already did (docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md).
 _tasks:
   - ["{{ _copier_python }}", "scripts/jobs/restamp_docs.py", "--quiet"]
+  # What keel shipped behind each make target, read from the template checkout, so
+  # the project's effect proof runs only what it changed (ADR K-0034). A task and
+  # not a migration: the record depends on the template version alone, so the three
+  # renders of an update agree on it and copier never merges the file.
+  - ["{{ _copier_python }}", "scripts/jobs/record_shipped_targets.py", "--template", "{{ _copier_conf.src_path }}"]
 
 # Keel's own instance/meta files that must NOT be copied verbatim into a new
 # project (their `.jinja` twins render the tailored versions; the generator's own
