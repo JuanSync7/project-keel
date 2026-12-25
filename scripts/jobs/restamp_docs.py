@@ -15,7 +15,6 @@ rerun_proof: test:tests/integration/test_idempotence.py
 import argparse
 import datetime
 import os
-import re
 import stat
 import sys
 from typing import Dict, List, Tuple
@@ -79,7 +78,6 @@ WALK_SKIP_DIRS = corpus_level.WALK_SKIP_DIRS
 # `_TWIN_SUFFIX` (pinned equal by the same test), so the writer moves exactly
 # the twins the parity gate compares.
 TWIN_SUFFIX = ".jinja"
-_EPOCH = re.compile(r"^[0-9]+$")
 
 
 class RestampError(Exception):
