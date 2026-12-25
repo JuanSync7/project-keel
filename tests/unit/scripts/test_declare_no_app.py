@@ -311,6 +311,37 @@ def test_module_markers_reads_bare_pytestmark():
     assert dna.module_markers("x = 1\n") == []
 
 
+@pytest.mark.parametrize(
+    "smoke, makefile, where",
+    [
+        (b"import pytest\ndef broken(:\n", None, "line 2"),
+        (b"import pytest\n# \xff\n", None, "tests/smoke/test_app_runs.py:2: "),
+        (b"x = 1\n", b"a:\n\ttrue\n# \xff\n", "Makefile:3: "),
+    ],
+    ids=["smoke-syntax", "smoke-encoding", "makefile-encoding"],
+)
+def test_an_unreadable_source_is_refused_with_its_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    smoke: bytes,
+    makefile: bytes | None,
+    where: str,
+) -> None:
+    (tmp_path / "config").mkdir()
+    manifest = tmp_path / "config/project.json"
+    manifest.write_text(_TEXT, encoding="utf-8")
+    test_file = tmp_path / dna.SMOKE_TEST
+    test_file.parent.mkdir(parents=True)
+    test_file.write_bytes(smoke)
+    if makefile:
+        (tmp_path / "Makefile").write_bytes(makefile)
+    monkeypatch.setattr(dna, "head_manifest", lambda root: {})
+    assert dna.main(["--root", str(tmp_path)]) == ExitCode.FAILED
+    assert where in capsys.readouterr().err
+    assert manifest.read_bytes() == _TEXT.encode("utf-8")
+
+
 def test_needs_settling_only_for_an_introduced_and_absent_root(tmp_path):
     manifest = {"layers": {"app": {"path": "src/app", "module": "app"}}}
     before = {"layers": {}}
