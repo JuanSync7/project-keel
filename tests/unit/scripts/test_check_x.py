@@ -1467,10 +1467,11 @@ def test_additive_walks_are_bounded():
         + "f16(os.environ)\n",
     ]
     for index, source in enumerate(fixtures):
-        start = time.monotonic()
+        # Processor time: a wall clock also counts the wait for a busy machine's turn.
+        start = time.process_time()
         findings = cs.spawn_flow_findings(_IMPORTS + source, "scripts/x.py")
         assert bool(findings) is (index != 0)
-        assert time.monotonic() - start < 2
+        assert time.process_time() - start < 2
 
 
 def test_flow_errors_survive_an_unusable_tier(repo):
