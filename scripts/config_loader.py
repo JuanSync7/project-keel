@@ -1927,6 +1927,19 @@ KEYS = tuple(
                 "where its definition lives now",
             ),
             _row(
+                ("document_frontmatter",),
+                "object",
+                NONE,
+                "the governed document's frontmatter format, whose owner file a "
+                "test holds equal to check_A",
+            ),
+            _row(
+                ("document_frontmatter", "schema"),
+                "repo_path",
+                NONE,
+                "the JSON schema that defines a governed document's frontmatter",
+            ),
+            _row(
                 ("module_header",),
                 "object",
                 NONE,

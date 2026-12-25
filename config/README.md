@@ -51,6 +51,14 @@ result, reason and outcome enums are held equal to the vocabularies in
 `schema_version.const` is the only owner of the report format's version. It
 is written by hand.
 
+`document_frontmatter/document-frontmatter.schema.json` is the one definition of
+the frontmatter a governed document opens with: its keys, which are required, the
+known `schema:` stamps and the `form`, `layer` and `visibility` words.
+`project.json` `document_frontmatter.schema` names it. check_A does not read it,
+so that it can judge a tree whose config is broken;
+`tests/unit/scripts/test_document_frontmatter_owner.py` holds the two equal. Kinds
+and statuses stay in `scripts/document_kinds_data.py`. It is written by hand.
+
 `tool_spec/tool-spec.schema.json` is the shape of the keys a tool spec
 (`agents/**/*.tool.md`) adds to a governed document: which are required and
 the `tool_effect` vocabulary. `scripts/check_structure.py` check_F finds it

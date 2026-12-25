@@ -309,6 +309,10 @@ IGNORE_DIRS = {
     "htmlcov",
 }
 
+# FORMS, LAYERS, VISIBILITY_ORDER and REQUIRED_KEYS are the gate's copy of the one
+# definition config/project.json `document_frontmatter.schema` names, so that
+# check_A judges a tree whose config is broken;
+# tests/unit/scripts/test_document_frontmatter_owner.py fails when they differ.
 FORMS = {"guide", "reference", "index", "explanation", "runbook"}
 LAYERS = {"frontend", "backend", "shared", "app", "cross-cutting", "n/a"}
 # The frontmatter `visibility` vocabulary, least restrictive first: the order
