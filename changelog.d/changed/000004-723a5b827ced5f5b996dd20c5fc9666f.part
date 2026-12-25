@@ -12,6 +12,7 @@
   config file stays `none`, and a refused default exits 14 from build_corpus
   and check_corpus. `scripts/accountability_report.py` counts the default
   nodes on their own line, listed by their `TBD`, apart from the owned and the
-  unowned, and its `--json` still lists the unowned only. The wiki marks a
-  default owner as a placeholder, `owner: platform-team (default)`, from the
+  unowned, and its `--json` lists the unowned and unknown-owner nodes, not
+  the default ones; with no corpus it prints `[]` and exits 13. The wiki marks
+  a default owner as a placeholder, `owner: platform-team (default)`, from the
   node's `owner_source`.

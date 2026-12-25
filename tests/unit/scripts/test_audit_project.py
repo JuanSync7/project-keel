@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -785,6 +786,141 @@ def test_retired_prefers_rendered_twin_over_plain_file(tmp_path, monkeypatch, pl
     assert len(findings) == 1
     assert findings[0]["tier"] == "warning"
     assert "template renders" in findings[0]["message"]
+
+
+@pytest.mark.parametrize("base", [{}, None])
+@pytest.mark.parametrize("nested", [False, True])
+def test_config_without_a_base_value_is_an_update(base, nested):
+    ours, predicted = {"k": 1}, {"k": 2}
+    if nested:
+        ours, predicted = {"object": ours}, {"object": predicted}
+    changes = ap._config_changes("config.json", base, ours, predicted)
+    assert len(changes) == 1
+    assert changes[0]["kind"] == "updates"
+    assert "will change" in changes[0]["message"]
+
+
+@pytest.mark.parametrize("base", [None, {}])
+def test_prediction_reads_a_file_absent_at_a_known_base_as_empty(
+    tmp_path, monkeypatch, base
+):
+    monkeypatch.setattr(ap, "git_reader", lambda sha: None)
+    monkeypatch.setattr(ap, "render_configs", lambda *a: ({"config.json": base}, []))
+    monkeypatch.setattr(ap, "update_refusal", lambda dest: None)
+    monkeypatch.setattr(ap, "_read_dest_json", lambda *a: {"k": 1, "own": True})
+    monkeypatch.setattr(
+        ap.tempfile, "TemporaryDirectory", lambda **kw: nullcontext(str(tmp_path))
+    )
+    uncopied = frozenset(["left-out"])
+    monkeypatch.setattr(
+        ap,
+        "predict",
+        lambda *a: ap.Prediction(
+            str(tmp_path),
+            [],
+            _judged([[]]),
+            [],
+            {"config.json": {"k": 2}},
+            None,
+            uncopied=uncopied,
+        ),
+    )
+    not_checked = []
+
+    def retired(*args):
+        assert args[6] is not_checked
+        assert args[7] is uncopied
+        return []
+
+    monkeypatch.setattr(ap, "_retired", retired)
+    groups = {name: [] for name in ap.GROUPS}
+    assert (
+        ap._judged_after_update(
+            str(tmp_path),
+            None,
+            {},
+            "base",
+            {},
+            {},
+            datetime.date.fromisoformat(TODAY),
+            groups,
+            not_checked,
+        )
+        == []
+    )
+    assert {row["key"]: row["kind"] for row in groups["config"]} == {
+        "k": "updates",
+        "own": "removed-upstream",
+    }
+
+
+def test_no_base_reports_no_removal(tmp_path, monkeypatch):
+    monkeypatch.setattr(ap.check_structure, "run_checks", lambda *a, **kw: [])
+    monkeypatch.setattr(ap, "_read_dest_json", lambda *a: {"k": 1, "own": True})
+    groups = {name: [] for name in ap.GROUPS}
+    ap._judged_as_it_stands(
+        str(tmp_path), {}, {"config.json": {"k": 2}}, "0000000", groups, []
+    )
+    assert {row["key"]: row["kind"] for row in groups["config"]} == {"k": "updates"}
+
+
+def test_retired_unreadable_input_is_not_judged(tmp_path, monkeypatch):
+    monkeypatch.setattr(ap, "_dest_paths", lambda dest: ["unreadable.md"])
+
+    def unreadable(dest, rel):
+        raise PermissionError("invented read failure")
+
+    monkeypatch.setattr(ap, "_dest_bytes", unreadable)
+    assert (
+        ap._retired(str(tmp_path), "base", {"unreadable.md": "blob"}, str(tmp_path))
+        == []
+    )
+    not_checked = []
+    assert (
+        ap._retired(
+            str(tmp_path),
+            "base",
+            {"unreadable.md": "blob"},
+            str(tmp_path),
+            not_checked=not_checked,
+        )
+        == []
+    )
+    assert not_checked[0]["item"] == "unreadable.md"
+    assert "unreadable" in not_checked[0]["reason"]
+
+
+def test_retired_skips_inputs_the_copy_did_not_judge(tmp_path, monkeypatch):
+    monkeypatch.setattr(ap, "_dest_paths", lambda dest: ["skipped.md"])
+    (tmp_path / "skipped.md").write_text("edited", encoding="utf-8")
+    monkeypatch.setattr(ap, "_blob", lambda *args: b"base")
+    assert (
+        ap._retired(
+            str(tmp_path),
+            "base",
+            {"skipped.md": "blob"},
+            str(tmp_path / "after"),
+            uncopied=frozenset(["skipped.md"]),
+        )
+        == []
+    )
+
+
+def test_retired_judges_a_copied_file_that_has_a_not_checked_row(tmp_path, monkeypatch):
+    dest, copy, after = tmp_path / "dest", tmp_path / "copy", tmp_path / "after"
+    for folder in (dest, copy, after):
+        folder.mkdir()
+    (tmp_path / "outside").write_text("edited", encoding="utf-8")
+    (dest / "old.py").symlink_to(tmp_path / "outside")
+    monkeypatch.setattr(ap, "_dest_paths", lambda root: ["old.py"])
+    monkeypatch.setattr(ap, "_blob", lambda *args: b"base")
+    not_checked = []
+    ap._copy_entry(str(dest), "old.py", str(copy), not_checked)
+    assert [row["item"] for row in not_checked] == ["old.py"]
+    found = ap._retired(
+        str(dest), "base", {"old.py": "blob"}, str(after), not_checked=not_checked
+    )
+    assert [(f["tier"], f["path"]) for f in found] == [("error", "old.py")]
 
 
 def test_classify_names_what_the_update_did_to_each_key():
@@ -2981,8 +3117,9 @@ def test_dest_config_is_never_written(tmp_path, template, capsys):
 # --- the retired group: a file the update deletes ---------------------------------
 
 
+@pytest.mark.parametrize("kind", ["file", "outside-link", "dangling"])
 def test_retired_group_flags_only_an_edited_copy_the_update_deletes(
-    tmp_path, template, capsys
+    tmp_path, template, capsys, monkeypatch, kind
 ):
     """copier's update deletes every file the template retired, edited or not.
     The guard migration puts an edited one back; this fake template has no
@@ -3005,15 +3142,36 @@ def test_retired_group_flags_only_an_edited_copy_the_update_deletes(
     _git(template, "commit", "-q", "-m", "retire three docs")
     dest = _generated(tmp_path, template, sha)
     edited = dest / "docs" / "edited.md"
-    edited.write_text(edited.read_text().replace("owner: me", "owner: us"))
+    text = edited.read_text().replace("owner: me", "owner: us")
+    edited.write_text(text)
+    if kind != "file":
+        edited.unlink()
+        edited.symlink_to(tmp_path / "outside.md")
+        if kind == "outside-link":
+            (tmp_path / "outside.md").write_text(text)
     stamped = dest / "docs" / "stamped.md"
     stamped.write_text(
         stamped.read_text().replace("updated: 2026-01-01", "updated: 2026-02-02")
     )
 
+    predict, predicted = ap.predict, []
+
+    def spy(*args):
+        predicted.append(predict(*args))
+        return predicted[-1]
+
+    monkeypatch.setattr(ap, "predict", spy)
     code, out, err = _run([str(dest), "--today", TODAY, "--json"], capsys)
     report = json.loads(out)
     retired = report["groups"]["retired"]
+    assert predicted[0].uncopied == (
+        {"docs/edited.md"} if kind == "dangling" else set()
+    )
+    if kind == "dangling":
+        # Not copied, so nothing says what the update does to it.
+        assert retired == [], err
+        assert "docs/edited.md" in [r["item"] for r in report["not_checked"]]
+        return
     assert [(f["tier"], f["path"]) for f in retired] == [("error", "docs/edited.md")]
     assert retired[0]["message"] == (
         "the update deletes docs/edited.md, which the project edited"
@@ -3236,3 +3394,60 @@ def test_a_path_that_is_not_utf8_is_printed_as_an_escape(
     )
     code, out, _err = _run([str(tmp_path), "--today", TODAY, *flags], capsys)
     assert code == 0 and "docs/a" + chr(92) + "udcff.md" in out
+
+
+@pytest.mark.parametrize(
+    "kind", ["file", "directory", "dangling", "internal", "loop", "submodule"]
+)
+def test_copy_keeps_heads_link_and_submodule_handling(tmp_path, kind):
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    copy_root = tmp_path / "copy"
+    copy_root.mkdir()
+    target = tmp_path / "target"
+    if kind in ("directory", "submodule"):
+        target.mkdir()
+    elif kind != "dangling":
+        target = dest / "target" if kind == "internal" else target
+        target.write_text("target bytes", encoding="utf-8")
+    if kind == "submodule":
+        (dest / "link").mkdir()
+    else:
+        (dest / "link").symlink_to("link" if kind == "loop" else target)
+    not_checked = []
+    held = ap._copy_entry(str(dest), "link", str(copy_root), not_checked)
+    assert held is (kind in ("file", "internal", "loop"))
+    if kind in ("internal", "loop"):
+        assert (copy_root / "link").is_symlink()
+        assert not_checked == []
+    elif kind == "file":
+        assert (copy_root / "link").read_text() == "target bytes"
+        assert "target's bytes" in not_checked[0]["reason"]
+    else:
+        assert not (copy_root / "link").exists()
+        assert [row["item"] for row in not_checked] == ["link"]
+
+
+@pytest.mark.parametrize("kind", ["nested", "pipe", "copy-error"])
+def test_an_entry_the_copy_lacks_is_never_reported_as_held(tmp_path, monkeypatch, kind):
+    """A True here would let the audit call the missing copy a deletion."""
+    dest, copy_root = tmp_path / "dest", tmp_path / "copy"
+    dest.mkdir()
+    copy_root.mkdir()
+    rel = "entry/" if kind == "nested" else "entry"
+    if kind == "nested":
+        (dest / "entry/.git").mkdir(parents=True)
+    elif kind == "pipe":
+        os.mkfifo(dest / "entry")
+    else:
+        (dest / "entry").write_text("bytes", encoding="utf-8")
+
+        def refuse(*_args):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(ap.shutil, "copy2", refuse)
+    not_checked = []
+    assert ap._copy_entry(str(dest), rel, str(copy_root), not_checked) is False
+    assert not (copy_root / "entry").exists()
+    if kind != "pipe":
+        assert [row["item"] for row in not_checked] == ["entry"]

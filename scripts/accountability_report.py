@@ -3,7 +3,7 @@
 title: Accountability report
 kind: script
 layer: n/a
-summary: Read-only: list corpus nodes with no resolved owner and those that name no owner source, and count those on the default owner. With no corpus, --json emits [] on stdout and a notice on stderr; text mode keeps its stdout notice, both at OK.
+summary: Read-only: list corpus nodes with no resolved owner and those that name no owner source, and count those on the default owner. JSON lists both kinds of owner gap. With no corpus, --json emits [] with a notice on stderr and exits NOTHING_JUDGED; text mode keeps its stdout notice at OK.
 """
 
 from __future__ import annotations
@@ -93,7 +93,12 @@ def unknown(corpus: dict) -> list:
     """Return nodes that name no CONVENTIONS §12 owner source (missing, null,
     empty or outside the set), whose owner is unknown: neither owned nor
     `none`."""
-    return [n for n in _rows(corpus) if n.get("owner_source") not in OWNER_SOURCES]
+    return [
+        n
+        for n in _rows(corpus)
+        if not isinstance(n.get("owner_source"), str)
+        or n["owner_source"] not in OWNER_SOURCES
+    ]
 
 
 def defaulted(corpus: dict) -> list:
@@ -126,9 +131,13 @@ def main(argv=None) -> int:
         notice = "no corpus at %s; run build_corpus.py first." % args.corpus
         if args.json:
             print("[]")
-            print(notice, file=sys.stderr)
-        else:
-            print(notice)
+            return report(
+                ExitCode.NOTHING_JUDGED,
+                "accountability: no corpus at %s" % args.corpus,
+                args.corpus,
+                "run scripts/jobs/build_corpus.py first",
+            )
+        print(notice)
         return ExitCode.OK
     try:
         corpus = _read_corpus(path)
@@ -143,7 +152,10 @@ def main(argv=None) -> int:
     gaps = unowned(corpus)
     if args.json:
         json.dump(
-            [{f: n.get(f) for f in ("node_id", "kind", "path")} for n in gaps],
+            [
+                {f: n.get(f) for f in ("node_id", "kind", "path")}
+                for n in _by_id(gaps + unknown(corpus))
+            ],
             sys.stdout,
             indent=2,
             sort_keys=True,

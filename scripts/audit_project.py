@@ -518,7 +518,7 @@ def classify(base, ours, predicted, _prefix=""):
         base_json = json.dumps(b, sort_keys=True) if b is not _ABSENT else _ABSENT
         if predicted_json == ours_json:
             continue
-        if base is not None and ours_json != base_json and predicted_json != base_json:
+        if b is not _ABSENT and ours_json != base_json and predicted_json != base_json:
             changes.append(_change(key, "merges", b, o, p))
         else:
             changes.append(_change(key, "updates", b, o, p))
@@ -801,8 +801,8 @@ def update_refusal(dest):
 # retains the intersection and report examples, never every run's findings.
 Prediction = namedtuple(
     "Prediction",
-    "root before judged conflicts configs refused carried",
-    defaults=((),),
+    "root before judged conflicts configs refused carried uncopied",
+    defaults=((), frozenset()),
 )
 
 
@@ -1098,7 +1098,7 @@ def _copy_path(root, rel):
 
 def _copy_entry(dest, rel, copy_root, not_checked):
     """Copy DEST's *rel* into *copy_root*, naming in *not_checked* what it
-    leaves out.
+    leaves out. False when DEST holds *rel* and the copy does not.
     A symlink stays a link only when it resolves inside DEST (an absolute
     target made relative, so it points into the copy): copier writes through
     a link, so one leaving DEST is copied as its target's bytes, or not at all
@@ -1107,10 +1107,10 @@ def _copy_entry(dest, rel, copy_root, not_checked):
         not_checked.append(
             {"item": rel.rstrip("/"), "reason": "a nested git repository: not copied"}
         )
-        return
+        return False
     src, dst = os.path.join(dest, rel), _copy_path(copy_root, rel)
     if not os.path.lexists(src):
-        return  # tracked, deleted in the working tree: DEST lacks it
+        return True  # tracked, deleted in the working tree: DEST lacks it
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     if os.path.islink(src):
         target = os.readlink(src)
@@ -1121,8 +1121,9 @@ def _copy_entry(dest, rel, copy_root, not_checked):
                     os.path.relpath(resolved, dest), os.path.dirname(rel) or "."
                 )
             os.symlink(target, dst)
-            return
-        if os.path.isfile(resolved):
+            return True
+        held = os.path.isfile(resolved)
+        if held:
             shutil.copyfile(resolved, dst)
             reason = (
                 "a symlink to a file outside DEST: the copy holds the target's "
@@ -1134,7 +1135,7 @@ def _copy_entry(dest, rel, copy_root, not_checked):
                 "so no audit run judges it"
             )
         not_checked.append({"item": rel, "reason": reason})
-        return
+        return held
     if os.path.isdir(src):
         not_checked.append(
             {
@@ -1142,9 +1143,9 @@ def _copy_entry(dest, rel, copy_root, not_checked):
                 "reason": "a submodule: not copied, so no audit run judges it",
             }
         )
-        return
+        return False
     if not os.path.isfile(src):
-        return
+        return False
     try:
         shutil.copy2(src, dst)
     except OSError as exc:
@@ -1155,6 +1156,8 @@ def _copy_entry(dest, rel, copy_root, not_checked):
                 % exc.strerror,
             }
         )
+        return False
+    return True
 
 
 def _leaks(found, scratch):
@@ -1310,8 +1313,9 @@ def predict(dest, yaml, scratch, today, not_checked):
             raise AuditError(_mask(str(exc), scratch)) from exc
         not_checked.extend(left_out)
         os.mkdir(root)
-        for rel in rels:
-            _copy_entry(dest, rel, root, not_checked)
+        uncopied = frozenset(
+            rel for rel in rels if not _copy_entry(dest, rel, root, not_checked)
+        )
         answers_path = _copy_path(root, ANSWERS)
         try:
             with open(answers_path, encoding="utf-8") as fh:
@@ -1413,7 +1417,9 @@ def predict(dest, yaml, scratch, today, not_checked):
             rel.replace(os.sep, "/"): _read_dest_json(root, rel)
             for rel in check_structure.JSON_CONFIGS
         }
-        return Prediction(root, before, judged, conflicts, configs, refused, carried)
+        return Prediction(
+            root, before, judged, conflicts, configs, refused, carried, uncopied
+        )
 
     except (AuditError, OSError) as exc:
         error = (
@@ -1686,10 +1692,20 @@ def _judged_after_update(
                 )
                 continue
             groups["config"].extend(
+                # {} is a file the base lacks; None is an unknown base.
                 _config_changes(rel, bases.get(rel) or {}, ours, predicted)
             )
         groups["retired"].extend(
-            _retired(dest, base_sha, tree, pred.root, pred.carried, answers)
+            _retired(
+                dest,
+                base_sha,
+                tree,
+                pred.root,
+                pred.carried,
+                answers,
+                not_checked,
+                pred.uncopied,
+            )
         )
         if pred.refused is None:
             return []
@@ -1735,7 +1751,16 @@ def _twin_render(base_sha, rel, answers):
     return keep_edited_retired.twin_render(TEMPLATE, base_sha, twin, answers)
 
 
-def _retired(dest, base_sha, tree, after_root, moved=(), answers=None):
+def _retired(
+    dest,
+    base_sha,
+    tree,
+    after_root,
+    moved=(),
+    answers=None,
+    not_checked=None,
+    uncopied=frozenset(),
+):
     """A finding per DEST file the predicted update takes away that the
     project edited: an `info` for one it carried to a new name (*moved*), and
     any other judged by the guard migration's own rule
@@ -1743,21 +1768,37 @@ def _retired(dest, base_sha, tree, after_root, moved=(), answers=None):
     or its twin rendered with *answers*; one that will not render is a warning.
     The prediction runs the same update, guard included, so a file still
     deleted after it is one the real update deletes: a later `rm` migration
-    removed it, or copier ran no migration."""
+    removed it, or copier ran no migration.
+    Entries in *uncopied*, which the prediction never held, are skipped; a
+    failed DEST read appends an unknown-input row to *not_checked* instead of
+    claiming a deletion."""
     found = [_carried_finding(*entry) for entry in moved]
     carried = {old for old, _new, _held in moved} | {ANSWERS}
     for rel in _dest_paths(dest):
-        if rel in carried or os.path.lexists(os.path.join(after_root, rel)):
+        if (
+            rel in carried
+            or rel in uncopied
+            or os.path.lexists(os.path.join(after_root, rel))
+        ):
             continue
-        ours = _dest_bytes(dest, rel)
+        twin = tree.get(rel + check_structure._TWIN_SUFFIX) == "blob"
+        if not twin and tree.get(rel) != "blob":
+            continue
+        try:
+            ours = _dest_bytes(dest, rel)
+        except OSError:  # noqa: DROP001 -- unknown bytes cannot prove that the update deletes project edits; the report records the unreadable input
+            if not_checked is not None:
+                not_checked.append(
+                    {
+                        "item": rel,
+                        "reason": "unreadable: retired-file edits were not judged",
+                    }
+                )
+            continue
         if ours is None:
             continue
-        twinned = tree.get(rel + check_structure._TWIN_SUFFIX) == "blob"
-        if twinned:
-            base = _twin_render(base_sha, rel, answers)
-        else:
-            base = _blob(base_sha, rel) if tree.get(rel) == "blob" else None
-        if twinned and base is None:
+        base = _twin_render(base_sha, rel, answers) if twin else _blob(base_sha, rel)
+        if twin and base is None:
             found.append(
                 {
                     "tier": "warning",

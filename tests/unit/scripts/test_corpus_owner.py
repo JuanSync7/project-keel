@@ -2,7 +2,7 @@
 title: Unit — the corpus's owner resolution and the configured default owner
 kind: tests
 layer: n/a
-summary: build_corpus resolves each node's owner finest-wins then inherit, and fills config/project.json `accountability.default_owner`, read through scripts/config_loader.py, where and only where the resolution ends on a `TBD` (in any letter case) in frontmatter, a marker or a package README, recording `owner_source: default` and the place the TBD stands as `owner_origin`. A real owner anywhere on the chain beats the default; a package README that cannot be read stops the walk, so a module and its symbols that name no owner of their own have owner and owner_source null, unknown; a node that names no owner, or a null spelling, stays `none`; with the default null or no config file every TBD stays `none`; a refused default raises, and the job exits CONFIG. check_corpus accepts `default` and still refuses an unknown source, and the accountability report, which lists a row missing a field with that field missing and never tracebacks, counts the default as its own line, apart from the owned and the unowned, while `--json` still lists the unowned only; a corpus with no `nodes` list is refused by the report and by each bucket a library caller asks for. Listed unreadable sources refuse the build before publication, while the owner helpers retain unknown ownership.
+summary: build_corpus resolves each node's owner finest-wins then inherit, and fills config/project.json `accountability.default_owner`, read through scripts/config_loader.py, where and only where the resolution ends on a `TBD` (in any letter case) in frontmatter, a marker or a package README, recording `owner_source: default` and the place the TBD stands as `owner_origin`. A real owner anywhere on the chain beats the default; a package README that cannot be read stops the walk, so a module and its symbols that name no owner of their own have owner and owner_source null, unknown; a node that names no owner, or a null spelling, stays `none`; with the default null or no config file every TBD stays `none`; a refused default raises, and the job exits CONFIG. check_corpus accepts `default` and still refuses an unknown source, and the accountability report, which lists a row missing a field with that field missing and never tracebacks, counts the default as its own line, apart from the owned and the unowned, while JSON lists unowned and unknown rows; a corpus with no `nodes` list is refused by the report and by each bucket a library caller asks for. Listed unreadable sources refuse the build before publication, while the owner helpers retain unknown ownership.
 """
 
 import json
@@ -26,12 +26,10 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
-def test_absent_corpus_is_success_with_a_readable_json_report(
-    tmp_path, capsys, as_json
-):
+def test_absent_corpus_has_no_json_verdict(tmp_path, capsys, as_json):
     path = tmp_path / "absent.json"
     args = ["--corpus", str(path)] + (["--json"] if as_json else [])
-    assert ar.main(args) == ExitCode.OK
+    assert ar.main(args) == (ExitCode.NOTHING_JUDGED if as_json else ExitCode.OK)
     captured = capsys.readouterr()
     if as_json:
         assert captured.out == "[]\n"
@@ -40,6 +38,32 @@ def test_absent_corpus_is_success_with_a_readable_json_report(
         assert "no corpus at %s" % path in captured.out
         assert captured.err == ""
     assert not path.exists()
+
+
+@pytest.mark.parametrize("source", [[], ["frontmatter"], {}, {"name": "frontmatter"}])
+def test_mistyped_owner_sources_are_unknown_and_reported(tmp_path, capsys, source):
+    row = {"node_id": "unknown", "kind": "doc", "path": "a.md", "owner_source": source}
+    corpus = {"nodes": [row]}
+    assert ar.unknown(corpus) == [row]
+    path = tmp_path / "corpus.json"
+    path.write_text(json.dumps(corpus), encoding="utf-8")
+    assert ar.main(["--corpus", str(path)]) == ExitCode.OK
+    assert "1 of 1 nodes name no owner source" in capsys.readouterr().out
+
+
+def test_json_includes_unknown_owner_gaps(tmp_path, capsys):
+    rows = [
+        {"node_id": "missing", "kind": "doc", "path": "missing.md"},
+        {"node_id": "none", "kind": "doc", "path": "none.md", "owner_source": "none"},
+        {"node_id": "held", "owner_source": "default"},
+    ]
+    path = tmp_path / "corpus.json"
+    path.write_text(json.dumps({"nodes": rows}), encoding="utf-8")
+    assert ar.main(["--corpus", str(path), "--json"]) == ExitCode.OK
+    assert {row["node_id"] for row in json.loads(capsys.readouterr().out)} == {
+        "missing",
+        "none",
+    }
 
 
 _DEFAULT = "ops"

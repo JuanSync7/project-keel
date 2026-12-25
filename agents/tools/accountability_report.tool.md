@@ -55,13 +55,13 @@ A count plus one line per unowned node (`kind  node_id  (path)`); then a count
 of the nodes on the default owner, from how many `TBD`s, with one line per
 `TBD` location; then a count plus one line per node that names no owner
 source; then a count of the nodes with a real owner (`frontmatter`, `marker`
-or `inherited`). With `--json`, a
-list of the unowned nodes only (`node_id`, `kind`, `path`), the owner gaps
-`index_enforcer` reads. A row that lacks a field the report shows is still
+or `inherited`). With `--json`, one
+list of the unowned nodes and the unknown-owner nodes (`node_id`, `kind`,
+`path`), the owner gaps `index_enforcer` reads. A row that lacks a field the report shows is still
 listed: the field reads `(missing)` in text and `null` in JSON, and a row that
 is not an object counts as one with every field missing. No corpus present →
-emits `[]` on stdout and a notice on stderr with `--json`; text mode prints
-the notice on stdout. Both exit 0. A corpus that is not JSON, not an object, or has
+with `--json` emits `[]` on stdout and a notice on stderr and exits 13
+(`NOTHING_JUDGED`); text mode prints the notice on stdout and exits 0. A corpus that is not JSON, not an object, or has
 no `nodes` list (missing, null or another type) → prints nothing on stdout,
 one stderr line naming the file and what is wrong with it, and exits 2
 (`USAGE`). A module that imports the report and passes such a corpus to

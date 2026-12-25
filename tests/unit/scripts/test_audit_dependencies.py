@@ -27,6 +27,41 @@ from exit_codes import ExitCode  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.mark.parametrize(
+    "field", ["url", "severity", "entry", "via", "via-shape", "count", "total"]
+)
+def test_malformed_report_refusals_never_quote_registry_values(field):
+    value = "invented " * 500
+    doc = _audit((_HIGH, "zod", "high"))
+    entry = doc["vulnerabilities"]["parent-pkg"]
+    if field in ("url", "severity"):
+        doc["vulnerabilities"]["zod"]["via"][0][field] = value
+    elif field == "entry":
+        entry["severity"] = value
+    elif field == "via":
+        entry["via"].append(value)
+    elif field == "via-shape":
+        entry["via"].append([value])
+    elif field == "count":
+        doc["metadata"]["vulnerabilities"]["total"] = value
+    else:
+        doc["metadata"]["dependencies"] = {"total": value}
+    with pytest.raises(audit_dependencies._Unusable) as caught:
+        if field == "total":
+            audit_dependencies._check_dependencies(
+                doc,
+                declares=True,
+                patterned=False,
+                where="saved report",
+                refuse=audit_dependencies._Unusable,
+            )
+        else:
+            audit_dependencies._findings(doc, "saved report")
+    assert "invented" not in str(caught.value)
+    assert len(str(caught.value)) < 500
+
+
 _TODAY = datetime.date(2026, 10, 23)
 _PARSER = "GHSA-rj75-hqrm-r3gf"
 _HIGH = "GHSA-mrhx-c7xc-m3w5"
@@ -326,7 +361,7 @@ def test_rows_with_no_app_are_stale(project, capsys):
                     }
                 },
             },
-            "severity 'severe'",
+            "invalid advisory severity (str)",
         ),
         (
             {
@@ -2487,7 +2522,8 @@ def test_a_via_string_naming_no_entry_is_refused(project, capsys):
     doc["vulnerabilities"]["parent-pkg"]["via"].append("not-in-the-report")
     code, _, err = _judged(project, capsys, doc, {})
     assert code is ExitCode.USAGE
-    assert "'not-in-the-report'" in err
+    assert "a via item naming no entry (str)" in err
+    assert "not-in-the-report" not in err
 
 
 def test_npm_audits_every_dependency_type_an_npmrc_could_omit():

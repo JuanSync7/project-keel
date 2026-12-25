@@ -1011,8 +1011,9 @@ def _check_dependencies(doc, declares, patterned, where, refuse):
     total = counted.get("total") if isinstance(counted, dict) else None
     if declares and (type(total) is not int or total < 1):
         raise refuse(
-            "the report audited no dependency (metadata.dependencies.total is %r) "
-            "and the app's package.json declares some" % (total,),
+            "the report audited no dependency (metadata.dependencies.total must "
+            "be a positive integer; got %s) and the app's package.json declares some"
+            % type(total).__name__,
             where,
             "run `make fe-install` so package-lock.json holds the tree%s, then "
             "audit again"
@@ -1040,8 +1041,8 @@ def _check_counts(doc, entries, where, refuse):
         if type(counts.get(key)) is not int or counts[key] != want:
             raise _not_a_report(
                 where,
-                "metadata.vulnerabilities.%s is %r and the report holds %d such "
-                "entries" % (key, counts.get(key), want),
+                "metadata.vulnerabilities.%s must be the integer %d; got %s"
+                % (key, want, type(counts.get(key)).__name__),
                 refuse,
             )
 
@@ -1065,14 +1066,14 @@ def _findings(doc, where, refuse=_Unusable):
             if isinstance(item, str):
                 if item not in vulnerabilities:
                     raise _not_a_report(
-                        where, "a via item naming no entry: %r" % (item,), refuse
+                        where, "a via item naming no entry (str)", refuse
                     )
                 continue
             if not isinstance(item, dict):
                 raise _not_a_report(
                     where,
-                    "a via item that is neither an advisory nor a package: %r"
-                    % (item,),
+                    "a via item that is neither an advisory nor a package (%s)"
+                    % type(item).__name__,
                     refuse,
                 )
             url = item.get("url")
@@ -1081,11 +1082,15 @@ def _findings(doc, where, refuse=_Unusable):
             )
             if not config_loader.is_advisory_id(advisory):
                 raise _not_a_report(
-                    where, "a via url with no GHSA id: %r" % (url,), refuse
+                    where, "a via url with no GHSA id (%s)" % type(url).__name__, refuse
                 )
             severity = item.get("severity")
             if severity not in config_loader.AUDIT_SEVERITIES:
-                raise _not_a_report(where, "severity %r" % (severity,), refuse)
+                raise _not_a_report(
+                    where,
+                    "invalid advisory severity (%s)" % type(severity).__name__,
+                    refuse,
+                )
             package = item.get("name")
             if not isinstance(package, str) or not package:
                 raise _not_a_report(where, "a via entry with no package name", refuse)
@@ -1095,7 +1100,9 @@ def _findings(doc, where, refuse=_Unusable):
             )
         severity = entry.get("severity")
         if severity not in config_loader.AUDIT_SEVERITIES:
-            raise _not_a_report(where, "entry severity %r" % (severity,), refuse)
+            raise _not_a_report(
+                where, "invalid entry severity (%s)" % type(severity).__name__, refuse
+            )
         entries.append(severity)
     _check_counts(doc, entries, where, refuse)
     return sorted(found)
