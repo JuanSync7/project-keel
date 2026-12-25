@@ -1006,6 +1006,7 @@
     "ship_set": [
       "tests/integration/test_changelog_fragments.py",
       "tests/integration/test_copier_audit.py",
+      "tests/integration/test_copier_changelog_move.py",
       "tests/integration/test_copier_config_update.py",
       "tests/integration/test_copier_doc_stamp.py",
       "tests/integration/test_copier_finish_update.py",
