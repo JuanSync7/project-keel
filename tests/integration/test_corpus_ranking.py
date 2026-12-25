@@ -72,7 +72,8 @@ _QUESTIONS = [
     _miss(
         "how is a file written atomically",
         "scripts/atomic_write.py",
-        why="it shares only `file`; `atomically` and `atomic` stem apart",
+        why="`written` and `writes` stem apart, so it only ties with modules "
+        "that share `file` and `written`",
     ),
     (
         "how are the frontend's npm dependencies audited",
