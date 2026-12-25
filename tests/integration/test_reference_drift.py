@@ -436,6 +436,13 @@ def _is_computed(spec):
     return isinstance(spec, dict) and spec.get(_WHEN_KEY) is False
 
 
+@bounded_cache.bounded(str(_ROOT))
+def _compiled(source):
+    """The jinja text *source*, compiled once: the answer sets render the same
+    few templates hundreds of times, and parsing is most of what each costs."""
+    return _jinja().from_string(source)
+
+
 def _is_bool(spec):
     return isinstance(spec, dict) and spec.get(_TYPE_KEY) == _BOOL_TYPE
 
@@ -470,7 +477,7 @@ def complete_answers(questions, partial):
             continue
         default = spec.get(_DEFAULT_KEY) if isinstance(spec, dict) else spec
         if isinstance(default, str) and _JINJA_EXPR in default:
-            default = _jinja().from_string(default).render(**answers)
+            default = _compiled(default).render(**answers)
         answers[name] = default
     return answers
 
@@ -479,7 +486,7 @@ def answers_valid(questions, answers):
     """True when every question's `validator` renders empty for *answers*."""
     for spec in questions.values():
         validator = spec.get(_VALIDATOR_KEY) if isinstance(spec, dict) else None
-        if validator and _jinja().from_string(validator).render(**answers).strip():
+        if validator and _compiled(validator).render(**answers).strip():
             return False
     return True
 
@@ -1683,7 +1690,18 @@ def test_an_unlisted_or_doubly_listed_key_is_one_finding(settings, sections):
 def _render_manifest(answers, source):
     """*source*, the manifest's jinja twin, rendered under *answers* and
     parsed; a name the answers do not define raises (StrictUndefined)."""
-    return json.loads(_jinja().from_string(source).render(**answers))
+    return json.loads(_compiled(source).render(**answers))
+
+
+@bounded_cache.bounded(str(_ROOT))
+def _rendered_paths(answers_json, source):
+    """The key paths of *source* rendered under the answers *answers_json*
+    holds. Cached: the twins below judge the same renders again."""
+    return frozenset(json_key_paths(_render_manifest(json.loads(answers_json), source)))
+
+
+def _paths_under(answers, source):
+    return _rendered_paths(json.dumps(answers, sort_keys=True), source)
 
 
 def _twin_source():
@@ -1694,8 +1712,7 @@ def manifest_renders(questions, source):
     """[(answers, key paths)] of *source* rendered under every answer set
     copier.yml allows (`answer_sets`)."""
     return [
-        (answers, json_key_paths(_render_manifest(answers, source)))
-        for answers in answer_sets(questions)
+        (answers, _paths_under(answers, source)) for answers in answer_sets(questions)
     ]
 
 
@@ -1719,13 +1736,12 @@ def rendered_findings(doc, heading, rows, questions, source):
     claimed = []
     for row in rows:
         segs = row_segments(row["key"])
-        in_full = any(row_covers(segs, p) for p in full)
+        covered = {p for p in full if row_covers(segs, p)}
+        in_full = bool(covered)
         # Per render, not over the intersection: an open map empty under one
         # answer (`e2e.exempt`) and keyed under another holds no path common
         # to both, yet its `<name>` row matches a path of every render.
-        in_minimal = all(
-            any(row_covers(segs, p) for p in paths) for _answers, paths in renders
-        )
+        in_minimal = all(not covered.isdisjoint(paths) for _answers, paths in renders)
         want = _ALWAYS if in_minimal else (_WHEN if in_full else _MAINTAINERS)
         cell = _ships(row)
         if (want == _WHEN and not cell.startswith(_WHEN)) or (
@@ -1739,8 +1755,8 @@ def rendered_findings(doc, heading, rows, questions, source):
             claimed.append(row)
 
     def ships_under(row, answers):
-        paths = json_key_paths(_render_manifest(answers, source))
-        return any(row_covers(row_segments(row["key"]), p) for p in paths)
+        segs = row_segments(row["key"])
+        return any(row_covers(segs, p) for p in _paths_under(answers, source))
 
     return findings + ships_value_findings(
         doc, heading, claimed, questions, ships_under

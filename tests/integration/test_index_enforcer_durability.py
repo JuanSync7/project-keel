@@ -669,7 +669,10 @@ def test_a_commit_cut_short_leaves_the_earlier_corpus_whole(tmp_path, counted):
     try:
         with pytest.raises(OSError):
             brain._commit(
-                {"root": str(tmp_path), "corpus": filled}, frozenset({"internal"})
+                {"root": str(tmp_path), "corpus": filled},
+                frozenset({"internal"}),
+                {},
+                set(),
             )
     finally:
         resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
