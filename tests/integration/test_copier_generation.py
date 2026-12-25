@@ -21,6 +21,7 @@ import pytest
 
 import ci_adapters
 import doc_stamps
+import exit_line
 import hermetic_git
 import optional_deps
 from requirement_fixture import unnamed_requirement
@@ -428,13 +429,13 @@ def test_generated_project_commits_its_copier_answers(tmp_path, generate):
 
 
 def test_generated_project_starts_its_own_changelog(tmp_path, generate):
-    """CHANGELOG.md ships verbatim unless twinned, which hands the new project
+    """The changelog ships verbatim unless twinned, which hands the new project
     KEEL's release history — a dated `[0.1.0]` it never released, describing keel's
     `.gitignore.jinja` twin and `_min_copier_version` bump as if they were its own
     changes. A descendant starts empty, and records where it came from instead."""
     dest = tmp_path / "proj"
     generate(dest, project_name="Acme Widgets", frontend_stack="none")
-    text = (dest / "CHANGELOG.md").read_text()
+    text = (dest / "docs/internals/CHANGELOG.md").read_text()
 
     # Naming keel as the ORIGIN is wanted (that is the provenance story). What must
     # not leak is keel's release HISTORY and its internals-as-your-changes.
@@ -546,6 +547,8 @@ def test_cabinet_exclusion_omits_planted_descendants(clean_template, tmp_path):
     )
     omitted = [relative for relative in private if not (dest / relative).exists()]
     kept = [relative for relative in public if (dest / relative).is_file()]
+    # The cabinet's one shipped file is the project's own changelog.
+    assert [p.name for p in (dest / "docs/internals").iterdir()] == ["CHANGELOG.md"]
     assert len(omitted) == len(private) == 2, omitted
     assert len(kept) == len(public) == 2, kept
 
@@ -1792,12 +1795,12 @@ def test_a_generated_project_traces_its_requirements(tmp_path, answers, generate
     ] == [planted], after["requirements"]
 
 
-def _trace_gate(project):
-    """The generated project's traceability gate file, run as its `make test`
-    recipe runs pytest (PYTHONPATH=src:.)."""
+def _trace_gate(project, gate=_TRACE_GATE):
+    """The generated project's traceability gate file, or the one test in it *gate*
+    names, run as its `make test` recipe runs pytest (PYTHONPATH=src:.)."""
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-v", "-rs", "-p", "no:cacheprovider"]
-        + [_TRACE_GATE],
+        + [gate],
         cwd=str(project),
         env=build_child_env(root=str(project), extra={"PYTHONPATH": "src:."}),
         capture_output=True,
@@ -1822,7 +1825,8 @@ def test_the_traceability_gate_test_runs_and_judges_a_generated_project(
     assert "%s PASSED" % _TRACE_GATE_TEST in ran.stdout, ran.stdout[-6000:]
 
     planted = unnamed_requirement(dest, block)
-    red = _trace_gate(dest)
+    # Only the gate test reads the plant; the file's other tests just passed.
+    red = _trace_gate(dest, "%s::%s" % (_TRACE_GATE, _TRACE_GATE_TEST))
     assert red.returncode == 1, red.stdout[-6000:] + red.stderr[-2000:]
     assert "%s FAILED" % _TRACE_GATE_TEST in red.stdout, red.stdout[-6000:]
     assert planted in red.stdout, red.stdout[-6000:]
@@ -2436,7 +2440,7 @@ def test_a_default_project_launches_here_limited_and_records_the_run(
 
     ran = launch("--dry-run", "--", "make", "verify")
     assert ran.returncode == 0, ran.stderr
-    assert ran.stderr == (
+    assert exit_line.read(ran.stderr).before == (
         "launch: run here limited (nice %d): host shared (no own-hosts file); "
         'script "make verify" long-listed (listed in launcher.long_scripts); '
         "farm none (no farm configured)\n" % launcher["limited"]["niceness"]
@@ -2453,7 +2457,7 @@ def test_a_default_project_launches_here_limited_and_records_the_run(
     for opening in expected:
         ran = launch("--", "python3", "-c", "pass")
         assert ran.returncode == 0, ran.stderr
-        lines = ran.stderr.splitlines()
+        lines = exit_line.read(ran.stderr).before.splitlines()
         assert len(lines) == 1 and lines[0].startswith(opening), ran.stderr
         records = json.loads(durations.read_text("utf-8"))
         assert sorted(records) == ["python3 -c pass"], records

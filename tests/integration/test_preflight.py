@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import exit_line
 import makefile_copy
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -561,7 +562,14 @@ def test_preflight_passes_when_every_required_install_exists(project, frontend):
     }
     assert after == before
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout == result.stderr == ""
+    # Each of the recipe's two scripts says how it ended, and nothing else.
+    preflight_end = exit_line.read(result.stderr)
+    version_end = exit_line.read(preflight_end.before)
+    assert (result.stdout, version_end.before) == ("", "")
+    assert [(e.prog, e.name) for e in (version_end, preflight_end)] == [
+        ("check_python_version.py", "OK"),
+        ("preflight.py", "OK"),
+    ]
 
 
 def test_browsers_only_judges_the_named_apps_browser_and_nothing_else(project, capsys):

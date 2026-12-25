@@ -1459,11 +1459,12 @@ def test_keels_value_patterns_scan_adversarial_values_in_linear_time():
         "@" * n,
         "//" + "a:" * (n // 2),
     ]
-    start = time.perf_counter()
+    # Processor time: a wall clock also counts the wait for a busy machine's turn.
+    start = time.process_time()
     for value in hostile:
         child_env.carries_credential("SVC_VALUE", value, policy)
         child_env.carries_credential("https_proxy", value, policy)
-    assert time.perf_counter() - start < 2.0
+    assert time.process_time() - start < 2.0
 
 
 # --- a login name is not a credential in a login scheme -------------------------------

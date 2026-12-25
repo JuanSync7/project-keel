@@ -1,0 +1,1 @@
+- A generated project that adds its own `effect` or `rerun` word to `config/module_header/module-header.schema.json`, or a `tool_effect` word to `config/tool_spec/tool-spec.schema.json`, no longer fails keel's own tests. They ask a project only that keel's words are still there.

@@ -85,7 +85,9 @@ REFUSAL = "cannot run while files it reads are conflicted"
 # file: `<what failed>: <on which input>; <what to do next>`.
 _LINE = "%s: %s; %s\n"
 _REFUSAL_LINE = re.compile(
-    r"^(?P<job>[\w.-]+): "
+    # exit_codes.fail puts the refusal on the process's last line, after
+    # `<prog>: exit <code> <NAME>: `; the fallback of _refuse writes it alone.
+    r"^(?:\S+: exit \d+ [A-Z_]+: )?(?P<job>[\w.-]+): "
     + re.escape(REFUSAL)
     + r": (?P<items>.+); resolve them, then run `(?P<rerun>[^`]+)`$",
     re.MULTILINE,

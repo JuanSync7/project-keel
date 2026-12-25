@@ -24,8 +24,8 @@ agents follow. If you change the scheme, change it here first.
 
 Every Markdown doc (`README.md`, `AGENTS.md`, design docs, specs) starts
 with a YAML frontmatter block, except the one-line `CLAUDE.md` import file
-(§5). This is what lets tools, agents, and
-humans sort and route files without reading the body.
+(§5) and a `CHANGELOG.md`, where the block is optional. This is what lets
+tools, agents, and humans sort and route files without reading the body.
 
 ```yaml
 ---
@@ -87,6 +87,8 @@ kinds outside the usual governed folders. Status transitions belong to
 `form` describes a document's purpose, is required on `kind: doc` and forbidden on other kinds, and takes its closed values from `FORMS` in `scripts/check_structure.py`, enforced by `check_A`.
 
 `schema` names the version of this frontmatter format the document is written in, as one value `family/n`: the family is `keel-doc` and `n` is a plain integer without leading zeros. It is required on every document `check_A` governs and is written first. A project's own edit of `updated:` merges beside it without a conflict unless `updated:` sits directly beside the stamp. Adjacent edits share a hunk, which `scripts/jobs/resolve_stamp_conflicts.py` leaves for the project to resolve. A project's edit of its first key also shares a hunk with the stamp: `scripts/jobs/resolve_stamp_conflicts.py` keeps both lines, the stamp first, only when the file's sole hunk is the template's base lines plus one leading schema line, the project frontmatter has no schema key, stage 1 exists, and both rebuilt sides match Git's merge outputs from stages 2/1/3; it names every refused file for the project to resolve. `check_A` gives a separate error for each fault: the key is missing, the value is not of the form `family/n`, the family is not `keel-doc`, the version is not in `KNOWN_DOC_VERSIONS` beside `REQUIRED_KEYS` in `scripts/check_structure.py`, any top-level key is written quoted, or any top-level key is written twice. The number moves only when the format's fields change, and a file moves to the new one when it is next edited, so `check_A` holds a set of known versions. `scripts/jobs/stamp_docs.py` is the one writer of the stamp. It is not for Python docstring headers, tool specs or JSON records, which keep their own labels.
+
+The one definition of these keys, the known `schema` versions and the `form`, `layer` and `visibility` words is `config/document_frontmatter/document-frontmatter.schema.json` (`config/project.json` `document_frontmatter.schema`). `check_A` keeps its own copy, and `tests/unit/scripts/test_document_frontmatter_owner.py` fails when the two differ.
 
 **LAYERS:** `frontend` `backend` `shared` `app` `cross-cutting` `n/a`.
 
@@ -290,7 +292,10 @@ The keys a header may carry (`title`, `summary`, `layer`, `public_api`, `owner`,
 are defined in one file, `config/module_header/module-header.schema.json`, which
 `config/project.json` `module_header.schema` names and `check_O` and `check_V`
 read through the config loader. A missing or malformed file is an error naming
-that key. `scripts/corpus_level.py` does not import the config loader, so it does not read
+that key. The file's `x-format-version` (`keel-module/1`) names the version of
+the header format for every header: a module carries no line for it. The two
+checks refuse a version they do not know, and read a file that names none as
+version 1. `scripts/corpus_level.py` does not import the config loader, so it does not read
 the file: it keeps the six keys it reads, held to a subset of the file's by a
 test.
 
@@ -765,7 +770,8 @@ tool's logic stays in the script (cross-ref §7/§9). Frontmatter:
 (the exact argv, which runs that script as the program, as the first argument
 of a python interpreter, or as its `-m` module), `tool_effect` (a word of the enum in
 `config/tool_spec/tool-spec.schema.json`, the only owner of the vocabulary and
-of the keys a spec adds; `check_F` reads it through `tool_spec.schema`),
+of the keys a spec adds; `check_F` reads it through `tool_spec.schema`, and the
+file's `x-format-version`, `keel-tool-spec/1`, names the version for every spec),
 and a real `owner`. Body sections, gated in this order (`check_F`): Command,
 Purpose, When to use, Args, Output, Side effects (begins with the
 `tool_effect` word in upper case), Used by. `## When to
@@ -1110,7 +1116,7 @@ It is keyed **by layer/concern, never one global `language`**:
   errors when it is missing in a tree that holds a plan doc, or malformed.
 - `doc_drift` — what a shipped document may not say (`docs/guides/doc-style.md`):
   `history_paths` (the path prefixes whose Markdown is history and may name a
-  campaign, a slice or a moment: `CHANGELOG.md`, `docs/adr/`, `docs/design/`;
+  campaign, a slice or a moment: `docs/internals/CHANGELOG.md`, `docs/adr/`, `docs/design/`;
   every other Markdown file, and its `.md.jinja` twin, is a shipped document)
   and `forbidden_phrases` (a regular expression mapped to the reason it is
   refused: a phrase true of one machine or one person, never a literal host,

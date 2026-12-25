@@ -222,7 +222,7 @@ def main(argv=None):
         for path, line, phrase in report.change_openers or ():
             sys.stdout.write(
                 "OPENER %s:%d: opens a thought with %r; a change report belongs "
-                "in CHANGELOG.md, a present claim stays (advisory)\n"
+                "in the changelog, a present claim stays (advisory)\n"
                 % (path, line, phrase)
             )
         for cid, why in report.withheld:

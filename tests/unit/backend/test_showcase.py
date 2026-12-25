@@ -8,6 +8,7 @@ summary: Mirrors src/backend/showcase/. Exercises the read model via the public 
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -16,11 +17,51 @@ from typing import Any
 from urllib.parse import urljoin
 
 import pytest
+from scripts import config_loader, corpus_level
+from scripts.child_env import build_child_env
 
 from backend.showcase import CHECKS, FEATURES, Showcase, to_jsonable
 from backend.util import JSON_MAX_DEPTH
 
 _Trace = Callable[[FrameType, str, object], "_Trace | None"]
+_ROOT = Path(__file__).resolve().parents[3]
+# The modules every caller passes in; their attributes are read at each call, so
+# a test that patches one patches the showcase.
+_RULES = {"config": config_loader, "levels": corpus_level}
+
+
+def test_the_showcase_imports_with_only_src_on_the_path(tmp_path):
+    """What an installed project has: src/ is packaged and scripts/ is not."""
+    code = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import backend.showcase; "
+        "print(backend.showcase.__file__)"
+    )
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code, str(_ROOT / "src")],
+        cwd=tmp_path,
+        env=build_child_env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert Path(done.stdout.strip()).is_relative_to(_ROOT / "src"), done.stdout
+
+
+@pytest.mark.parametrize("given", [(), ("config",), ("levels",)])
+def test_a_call_without_the_rules_is_told_what_to_pass(tmp_path, given):
+    from backend.showcase import load_showcase
+
+    rules = {name: _RULES[name] for name in given}
+    for call in (
+        lambda: load_showcase(str(tmp_path), served_visibilities=_SERVED, **rules),
+        lambda: Showcase(
+            name="x", project={}, corpus={}, served_visibilities=_SERVED, **rules
+        ),
+    ):
+        with pytest.raises(TypeError) as caught:
+            call()
+        assert "config=config_loader and levels=corpus_level" in str(caught.value)
 
 
 def test_loaded_model_keeps_a_walk_refusal_across_nodes_and_readings(
@@ -35,7 +76,7 @@ def test_loaded_model_keeps_a_walk_refusal_across_nodes_and_readings(
     for rel in ("README.md", "docs/guide.md"):
         (tmp_path / rel).write_text("---\nvisibility: internal\n---\nbody\n", "utf-8")
     (tmp_path / "wiki/corpus.json").write_text(json.dumps(_corpus()), "utf-8")
-    model = load_showcase(str(tmp_path), served_visibilities=_SERVED)
+    model = load_showcase(str(tmp_path), served_visibilities=_SERVED, **_RULES)
     calls = []
 
     def refused(root, leave_out):
@@ -53,7 +94,7 @@ def test_loaded_model_keeps_a_walk_refusal_across_nodes_and_readings(
     assert sum("visibility chain" in record.message for record in caplog.records) == 1
     assert "blocked" in caplog.text
     assert model.node("readme") is None
-    fresh = load_showcase(str(tmp_path), served_visibilities=_SERVED)
+    fresh = load_showcase(str(tmp_path), served_visibilities=_SERVED, **_RULES)
     assert fresh.node("readme") is not None
 
 
@@ -77,6 +118,7 @@ def test_section_keeps_headings_inside_fences(tmp_path, fence):
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("readme#setup") == body.split("\n# Next")[0]
 
@@ -113,6 +155,7 @@ def test_section_ends_at_normalized_markdown_headings(
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("readme#setup") == wanted
 
@@ -149,6 +192,7 @@ def test_section_keeps_nonheading_blocks(tmp_path: Path, content: str) -> None:
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("readme#setup") == body
 
@@ -170,6 +214,7 @@ def test_section_starts_after_complete_reference_definitions(
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("readme#setup") == wanted
 
@@ -188,6 +233,7 @@ def test_section_preserves_non_newline_separators(tmp_path, separator):
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("readme#setup") == body.split("\n# Next")[0]
 
@@ -221,6 +267,7 @@ def test_symbol_uses_last_definition_docstring(tmp_path, definition, documented)
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("run") == ("implementation" if documented else "second stub")
 
@@ -252,6 +299,7 @@ def test_curated_accessor_walks_once(tmp_path, monkeypatch, accessor):
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     walks = []
     real = corpus_level.chain_walk
@@ -276,7 +324,7 @@ def test_load_refuses_malformed_node_path_before_serving(tmp_path, path):
     corpus["nodes"][0]["path"] = path
     (tmp_path / "wiki/corpus.json").write_text(json.dumps(corpus), encoding="utf-8")
     with pytest.raises(config_loader.ConfigUnreadable, match=r"corpus.json.*path"):
-        load_showcase(str(tmp_path), served_visibilities=_SERVED)
+        load_showcase(str(tmp_path), served_visibilities=_SERVED, **_RULES)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can list chmod 000 directories")
@@ -292,7 +340,7 @@ def test_load_refuses_unlistable_directory(tmp_path):
     blocked.chmod(0)
     try:
         with pytest.raises(config_loader.ConfigUnreadable, match="blocked"):
-            load_showcase(str(tmp_path), served_visibilities=_SERVED)
+            load_showcase(str(tmp_path), served_visibilities=_SERVED, **_RULES)
     finally:
         blocked.chmod(0o700)
 
@@ -308,7 +356,7 @@ def test_showcase_decode_refusal_names_file_and_repair(tmp_path):
         encoding="utf-8",
     )
     with pytest.raises(config_loader.ConfigUnreadable, match=r"corpus.json.*rebuild"):
-        load_showcase(str(tmp_path), served_visibilities={"internal"})
+        load_showcase(str(tmp_path), served_visibilities={"internal"}, **_RULES)
 
 
 pytestmark = pytest.mark.unit
@@ -434,6 +482,7 @@ def _sc(present=frozenset()):
         corpus=_corpus(),
         present_scripts=present,
         served_visibilities=_SERVED,
+        **_RULES,
     )
 
 
@@ -585,6 +634,7 @@ def _linked_sc():
         project=_project(),
         corpus={"schema_version": 1, "nodes": nodes},
         served_visibilities=_SERVED,
+        **_RULES,
     )
 
 
@@ -637,6 +687,7 @@ def test_model_adapters_projected_from_the_manifest():
         corpus=_corpus(),
         present_scripts=frozenset(),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     adapters = sc.model_adapters()
     names = [m.name for m in adapters]
@@ -695,6 +746,7 @@ def test_practice_items_projected_and_sorted_by_row():
         practices=_practices(),
         present_scripts=frozenset(),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     items = sc.practice_items()
     assert [p.id for p in items] == [
@@ -719,6 +771,7 @@ def _with_practice(practice):
         corpus={},
         practices={"practices": [practice]},
         served_visibilities=_SERVED,
+        **_RULES,
     )
 
 
@@ -763,6 +816,7 @@ def test_practice_row_missing_takes_row_9999():
         corpus={},
         practices={"practices": [{"id": "unnumbered"}, {"id": "last", "row": 9998}]},
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert [p.id for p in sc.practice_items()] == ["last", "unnumbered"]
 
@@ -793,6 +847,7 @@ def test_domain_profiles_join_definitions_with_enable_flags():
         practices=_profiles_registry(),
         present_scripts=frozenset(),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     profs = sc.domain_profiles()
     assert [p.name for p in profs] == [
@@ -952,6 +1007,7 @@ def _hidden_sc(tmp_path, served=_SERVED):
         present_scripts=frozenset(),
         root=str(tmp_path),
         served_visibilities=served,
+        **_RULES,
     )
 
 
@@ -998,7 +1054,7 @@ def test_the_served_levels_are_the_configured_ones(tmp_path):
 
 def test_a_showcase_needs_its_served_levels():
     with pytest.raises(TypeError, match="served_visibilities"):
-        Showcase(name="x", project={}, corpus=_corpus())  # type: ignore[call-arg]
+        Showcase(name="x", project={}, corpus=_corpus(), **_RULES)  # type: ignore[call-arg]
 
 
 def _two_public_docs(tmp_path: Path) -> Showcase:
@@ -1027,6 +1083,7 @@ def _two_public_docs(tmp_path: Path) -> Showcase:
         corpus={"leave_out": [], "nodes": nodes},
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
 
 
@@ -1447,6 +1504,7 @@ def test_a_document_without_a_source_path_still_serves_its_excerpt() -> None:
             ]
         },
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("pathless") == "excerpt"
 
@@ -1509,6 +1567,7 @@ def test_a_curated_link_whose_target_is_not_served_is_dropped_and_its_entry_stay
             ],
         },
         served_visibilities=_SERVED,
+        **_RULES,
     )
     for sc in (hidden, _sc()):
         feats, principles = sc.features(), sc.principles()
@@ -1535,9 +1594,11 @@ def test_showcase_json_depth_boundary(tmp_path, path, depth):
     )
     if depth > JSON_MAX_DEPTH:
         with pytest.raises(config_loader.ConfigUnreadable, match="nested too deeply"):
-            load_showcase(str(tmp_path), served_visibilities={"internal"})
+            load_showcase(str(tmp_path), served_visibilities={"internal"}, **_RULES)
     else:
-        assert load_showcase(str(tmp_path), served_visibilities={"internal"}).overview()
+        assert load_showcase(
+            str(tmp_path), served_visibilities={"internal"}, **_RULES
+        ).overview()
 
 
 @pytest.mark.parametrize(
@@ -1561,6 +1622,7 @@ def test_section_stops_after_list_fences_and_html(tmp_path, middle):
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("readme#setup") == body.split("\n## B")[0].strip("\n")
 
@@ -1579,6 +1641,7 @@ def test_a_section_after_an_unusual_separator_is_the_one_served(tmp_path, separa
         corpus=corpus,
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("readme#setup") == "## Setup\nwanted"
 
@@ -1595,6 +1658,7 @@ def test_a_null_layer_and_a_comment_are_no_layers():
         },
         corpus={},
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert [layer.name for layer in model.overview().layers] == ["backend"]
 
@@ -1618,6 +1682,7 @@ def test_a_malformed_frontend_block_is_refused_before_an_overview(layers):
             project={"layers": layers},
             corpus={},
             served_visibilities=["internal"],
+            **_RULES,
         ).overview()
 
 
@@ -1643,6 +1708,7 @@ def test_markdown_frontmatter_closer_is_not_indented(tmp_path, eol):
         corpus=_corpus(),
         root=str(tmp_path),
         served_visibilities=_SERVED,
+        **_RULES,
     )
     assert model.markdown("readme") == body
 
@@ -1665,7 +1731,7 @@ def test_a_malformed_file_is_refused_naming_it_never_an_empty_showcase(
     target.parent.mkdir(parents=True)
     target.write_bytes(content)
     with pytest.raises(config_loader.ConfigUnreadable) as caught:
-        load_showcase(str(tmp_path), served_visibilities={"internal"})
+        load_showcase(str(tmp_path), served_visibilities={"internal"}, **_RULES)
     (line,) = caught.value.lines
     assert path in line and "repair" in line, line
 
@@ -1680,12 +1746,12 @@ def test_a_file_that_is_there_and_cannot_be_opened_is_refused(tmp_path, path):
 
     (tmp_path / path).mkdir(parents=True)
     with pytest.raises(config_loader.ConfigUnreadable, match="repair"):
-        load_showcase(str(tmp_path), served_visibilities={"internal"})
+        load_showcase(str(tmp_path), served_visibilities={"internal"}, **_RULES)
 
 
 def test_missing_files_are_an_empty_showcase(tmp_path):
     from backend.showcase import load_showcase
 
-    sc = load_showcase(str(tmp_path), served_visibilities={"internal"})
+    sc = load_showcase(str(tmp_path), served_visibilities={"internal"}, **_RULES)
     assert sc.overview().name == tmp_path.name
     assert sc.overview().stats.docs == 0 and not sc.practice_items()

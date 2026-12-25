@@ -25,6 +25,7 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 import exit_code_table as et  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
+import exit_line  # noqa: E402
 import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -1242,39 +1243,103 @@ def _run_sh(tmp_path, body, shell):
 
 
 @pytest.mark.parametrize(
-    ("body", "status", "said"),
+    ("body", "status", "name", "said"),
     [
         (
             'exit_fail "$EXIT_CONFIG" "x: bad" "a.json" "fix it"',
             14,
-            "x: bad: a.json; fix it\n",
+            "CONFIG",
+            "x: bad: a.json; fix it",
         ),
-        ('exit_fail "$EXIT_FAILED" one two three', 1, "one: two; three\n"),
-        ('exit_fail "$EXIT_OK" a b c', 2, "not a failure"),
-        ("exit_fail 7 a b c", 2, "not a failure"),
-        ('exit_fail "$EXIT_USAGE" a b', 2, "four"),
-        ('exit_fail "$EXIT_USAGE" a "  " c', 2, "blank"),
-        ("exit_passthrough 0", 0, ""),
-        ("exit_passthrough 5", 5, ""),
-        ("exit_passthrough 255", 255, ""),
-        ("exit_passthrough 256", 2, "0 to 255"),
+        ('exit_fail "$EXIT_FAILED" one two three', 1, "FAILED", "one: two; three"),
+        ('exit_fail "$EXIT_FAILED" "one\ntwo" x y', 1, "FAILED", "one two: x; y"),
+        ('exit_fail "$EXIT_OK" a b c', 2, "USAGE", "not a failure"),
+        ("exit_fail 7 a b c", 2, "USAGE", "not a failure"),
+        ('exit_fail "$EXIT_USAGE" a b', 2, "USAGE", "four"),
+        ('exit_fail "$EXIT_USAGE" a "  " c', 2, "USAGE", "blank"),
+        ("exit_passthrough 0", 0, "OK", ExitCode.OK.meaning),
+        ("exit_passthrough 5", 5, "PASSED_THROUGH", "a tool it ran"),
+        ("exit_passthrough 255", 255, "PASSED_THROUGH", "a tool it ran"),
+        # A wrapped tool's 2 is not this script's USAGE.
+        ("exit_passthrough 2", 2, "PASSED_THROUGH", "a tool it ran"),
+        ("exit_passthrough 256", 2, "USAGE", "0 to 255"),
         # Past the shell's integer range `[` errors and its test is false.
-        ("exit_passthrough 99999999999999999999", 2, "0 to 255"),
-        ("exit_passthrough x", 2, "0 to 255"),
-        ('exit_passthrough ""', 2, "0 to 255"),
-        ("exit_passthrough", 2, "one"),
-        ('exit "$EXIT_NOTHING_JUDGED"', 13, ""),
+        ("exit_passthrough 99999999999999999999", 2, "USAGE", "0 to 255"),
+        ("exit_passthrough x", 2, "USAGE", "0 to 255"),
+        ('exit_passthrough ""', 2, "USAGE", "0 to 255"),
+        ("exit_passthrough", 2, "USAGE", "takes one argument"),
+        (
+            'exit "$EXIT_NOTHING_JUDGED"',
+            13,
+            "NOTHING_JUDGED",
+            ExitCode.NOTHING_JUDGED.meaning,
+        ),
+        ('exit "$EXIT_OK"', 0, "OK", ExitCode.OK.meaning),
+        # Endings the helper's functions never see.
+        ("set -e; false", 1, "FAILED", ExitCode.FAILED.meaning),
+        ("exit 77", 77, "UNLISTED", "not in the exit-code list"),
+        (
+            'trap \'exit_line "$?"; :\' EXIT; exit "$EXIT_CONFIG"',
+            14,
+            "CONFIG",
+            ExitCode.CONFIG.meaning,
+        ),
     ],
 )
 @pytest.mark.parametrize("shell", _SHELLS, ids=[" ".join(s) for s in _SHELLS])
 def test_the_helper_ends_a_shell_script_as_the_python_helper_does(
-    tmp_path, body, status, said, shell
+    tmp_path, body, status, name, said, shell
 ):
     got, err = _run_sh(tmp_path, body, shell)
     assert got == status, err
-    assert said in err
-    if not said:
-        assert err == "", err
+    ending = exit_line.read(err)
+    assert (ending.prog, ending.code, ending.name) == ("use.sh", status, name), err
+    assert said in ending.meaning, err
+    assert ending.before == "", err
+
+
+@pytest.mark.parametrize("shell", _SHELLS, ids=[" ".join(s) for s in _SHELLS])
+def test_a_shell_failure_in_a_substitution_is_said_once_more_by_the_script(
+    tmp_path, shell
+):
+    """`$(...)` is a shell of its own with no EXIT trap: exit_fail says the
+    failure there, stdout stays what the caller reads, and the script then
+    names its own ending on its last line."""
+    body = (
+        'said=$(echo out; exit_fail "$EXIT_FAILED" a b c) || status=$?\n'
+        '[ "$said" = out ] || exit 98\nexit_passthrough "$status"'
+    )
+    got, err = _run_sh(tmp_path, body, shell)
+    ending = exit_line.read(err)
+    assert (got, ending.name) == (1, "PASSED_THROUGH"), err
+    inner = exit_line.read(ending.before)
+    assert (inner.before, inner.name, inner.meaning) == ("", "FAILED", "a: b; c")
+
+
+def test_the_two_helpers_say_a_status_in_the_same_words(tmp_path):
+    """Every member and a wrapped status, through the shell helper and through
+    the Python one in a process of its own."""
+    from child_env import build_child_env
+
+    bodies = [
+        ('exit "$EXIT_%s"' % m.name, "e.finish(e.ExitCode.%s)" % m.name)
+        for m in ExitCode
+    ] + [("exit_passthrough 7", "e.finish(e.passthrough(7))")]
+    script = tmp_path / "use.sh"
+    for shell_body, python_body in bodies:
+        _got, shell_err = _run_sh(tmp_path, shell_body, _SHELLS[0])
+        script.write_text(
+            "import sys; sys.path.insert(0, %r); import exit_codes as e; %s"
+            % (str(_ROOT / "scripts"), python_body),
+            encoding="utf-8",
+        )
+        python_err = subprocess.run(
+            [sys.executable, str(script)],
+            env=build_child_env(),
+            stderr=subprocess.PIPE,
+            text=True,
+        ).stderr
+        assert shell_err == python_err != "", shell_body
 
 
 @pytest.mark.parametrize("mode", ["read", "write"])

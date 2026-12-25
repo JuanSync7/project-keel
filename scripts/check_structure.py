@@ -100,8 +100,10 @@ Checks:
      citation names a numbered section — of CONVENTIONS.md unless a document
      is named in front of it (`docs/guides/python-style.md §3`). Links inside
      fenced or inline code are illustrations and are not checked.
-     CHANGELOG.md has one title, configured release and category headings,
-     and no deeper headings; missing or headingless history is an error.
+     The changelog (`changelog.path`) has one title, configured release and
+     category headings, and no deeper headings; missing or headingless
+     history, an entry above its preamble and a CHANGELOG.md at the root are
+     errors.
      No text file a commit could carry holds a line that opens or closes a
      merge conflict (scripts/jobs/conflict_guard.py's grammar)
   R. Check catalogue parity (ERR): docs/guides/deterministic-checks.md and
@@ -354,6 +356,10 @@ IGNORE_DIRS = {
     "htmlcov",
 }
 
+# FORMS, LAYERS, VISIBILITY_ORDER and REQUIRED_KEYS are the gate's copy of the one
+# definition config/project.json `document_frontmatter.schema` names, so that
+# check_A judges a tree whose config is broken;
+# tests/unit/scripts/test_document_frontmatter_owner.py fails when they differ.
 FORMS = {"guide", "reference", "index", "explanation", "runbook"}
 LAYERS = {"frontend", "backend", "shared", "app", "cross-cutting", "n/a"}
 # The frontmatter `visibility` vocabulary, least restrictive first: the order
@@ -1763,6 +1769,25 @@ def _tool_spec_body_findings(relpath, text, tool_effect):
 
 _TOOL_SPEC_KEY = ("tool_spec", "schema")
 _TOOL_SPEC = ".".join(_TOOL_SPEC_KEY)
+_TOOL_SPEC_VERSIONS = ("keel-tool-spec/1",)
+# Where an owner file names the version of the format it defines, as one family/n
+# value (ADR-K-0028). The files written to the format carry no line of their own.
+_OWNER_VERSION_KEY = "x-format-version"
+
+
+def _owner_version_problem(schema, known):
+    """What is wrong with the format version an owner file states, as a phrase, or
+    "" for one of *known*. A file that states none was written before the version
+    was, so it is the oldest known version."""
+    stated = schema.get(_OWNER_VERSION_KEY, known[0])
+    if stated in known:
+        return ""
+    return (
+        "names format version %s in `%s`, which this check does not read "
+        "(known: %s); take the file and scripts/check_structure.py from one keel "
+        "version with `copier update`, or restore the line"
+        % (_shown(stated), _OWNER_VERSION_KEY, ", ".join(known))
+    )
 
 
 def _owner_file(manifest, key, noun):
@@ -1823,6 +1848,9 @@ def _tool_spec_policy(manifest):
     schema, schema_rel, errs = _owner_file(manifest, _TOOL_SPEC_KEY, "tool spec")
     if schema is None:
         return None, errs
+    problem = _owner_version_problem(schema, _TOOL_SPEC_VERSIONS)
+    if problem:
+        return None, ["%s: %s %s" % (_TOOL_SPEC, _shown(schema_rel), problem)]
     problem = _tool_spec_schema_problem(schema)
     if problem:
         return None, [
@@ -4584,6 +4612,7 @@ def check_M():
 
 _MODULE_HEADER_KEY = ("module_header", "schema")
 _MODULE_HEADER = ".".join(_MODULE_HEADER_KEY)
+_MODULE_HEADER_VERSIONS = ("keel-module/1",)
 # The header keys the checks read by name; the owner file must describe each, or
 # a check would judge a key its own parser never extracts.
 _HEADER_KEYS_READ = ("title", "summary", "effect", "rerun", "rerun_proof")
@@ -4629,6 +4658,9 @@ def _module_header_policy(manifest):
     )
     if schema is None:
         return None, errs
+    problem = _owner_version_problem(schema, _MODULE_HEADER_VERSIONS)
+    if problem:
+        return None, ["%s: %s %s" % (_MODULE_HEADER, _shown(schema_rel), problem)]
     problem = _header_schema_problem(schema)
     if problem:
         return None, [
@@ -5419,8 +5451,29 @@ def _crossref_findings(files, tree, scan=None):
     return errs
 
 
-def _changelog_heading_findings(files, manifest):
-    """Refuse absent history and headings outside the configured depth grammar."""
+# Where a changelog is refused, whatever `changelog.path` says.
+_ROOT_CHANGELOG = "CHANGELOG.md"
+
+
+def _entry_above_the_preamble(lines, headings):
+    """The 1-based line of a list item that opens the text above the first
+    release heading, or None. A preamble may hold a list; an entry pasted over
+    the preamble, or left with no heading at all, is under no release."""
+    depths = {line: depth for line, depth, _heading in headings}
+    for number, line in enumerate(lines[_frontmatter_end(lines) :], 1):
+        number += _frontmatter_end(lines)
+        if depths.get(number, 1) != 1:
+            return None
+        text = line.strip()
+        if not text or number in depths or _SETEXT_UNDERLINE.fullmatch(text):
+            continue
+        return number if _ITEM_START.match(text) else None
+    return None
+
+
+def _changelog_findings(files, manifest):
+    """Refuse a changelog at the root, absent history, an entry above the
+    preamble and headings outside the configured depth grammar."""
     # The rule is owed where the project declares a heading grammar or keeps a
     # changelog, as check_Z is silent with neither a work_naming block nor a
     # plan doc: a refused manifest is already an error, and a tree with neither the block
@@ -5428,18 +5481,49 @@ def _changelog_heading_findings(files, manifest):
     if manifest is _REFUSED:
         return []
     declared = isinstance(manifest, dict) and "changelog" in manifest
-    if not declared and "CHANGELOG.md" not in files:
-        return []
+    key = ("changelog", "path")
     try:
+        path = config_loader.resolve(
+            manifest,
+            config_loader.rows(key),
+            config_loader.CONFIG_FILE,
+            stream=io.StringIO(),
+        )[key]
+        at_root = sorted(
+            name for name in files if name.casefold() == _ROOT_CHANGELOG.casefold()
+        )
+        if not declared and path not in files and not at_root:
+            return []
         categories, unreleased, release = config_loader.changelog_headings(
             manifest, stream=io.StringIO()
         )
     except config_loader.ConfigError as exc:
         return list(exc.lines)
-    if "CHANGELOG.md" not in files:
-        return ["CHANGELOG.md:1: missing changelog -- restore its title and history"]
-    findings = []
-    headings = list(_markdown_headings(_unfenced_lines(files["CHANGELOG.md"])))
+    findings = [
+        "%s:1: changelog at the repository root -- %s, then rebase its "
+        "relative links"
+        % (
+            name,
+            "set changelog.path to a file below the root and move it there"
+            if path == name
+            else "merge it into %s and remove it" % path
+            if path in files
+            else "git mv it to %s" % path,
+        )
+        for name in at_root
+    ]
+    if path not in files:
+        return findings or [
+            "%s:1: missing changelog -- restore its title and history" % path
+        ]
+    lines = _unfenced_lines(files[path])
+    headings = list(_markdown_headings(lines))
+    entry = _entry_above_the_preamble(lines, headings)
+    if entry is not None:
+        findings.append(
+            "%s:%d: changelog entry above the preamble -- move it under "
+            "`## %s`" % (path, entry, unreleased)
+        )
     titles = 0
     for line, depth, heading in headings:
         if depth == 1:
@@ -5453,13 +5537,13 @@ def _changelog_heading_findings(files, manifest):
             valid = False
         if not valid:
             findings.append(
-                "CHANGELOG.md:%d: invalid depth-%d heading %s -- use one title, "
+                "%s:%d: invalid depth-%d heading %s -- use one title, "
                 "configured releases and categories, and no deeper headings "
-                "(changelog.headings)" % (line, depth, _quoted(heading))
+                "(changelog.headings)" % (path, line, depth, _quoted(heading))
             )
     if not titles:
         findings.append(
-            "CHANGELOG.md:1: expected one depth-one title -- add the changelog title"
+            "%s:1: expected one depth-one title -- add the changelog title" % path
         )
     return findings
 
@@ -5589,7 +5673,7 @@ def check_Q():
     manifest = _read_json_config(os.path.join("config", "project.json"))
     if manifest is _NO_DATA:
         manifest = {}
-    for finding in _changelog_heading_findings(files, manifest):
+    for finding in _changelog_findings(files, manifest):
         err(finding)
     for finding in _conflict_marker_findings():
         err(finding)

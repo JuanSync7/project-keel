@@ -59,7 +59,15 @@ def build_showcase_router(root: str) -> APIRouter:
         loaded = _cache.get("loaded")
         if loaded is None or loaded[0] != sig:
             served = config_loader.served_visibilities(root)
-            loaded = (sig, load_showcase(root, served_visibilities=served))
+            loaded = (
+                sig,
+                load_showcase(
+                    root,
+                    served_visibilities=served,
+                    config=config_loader,
+                    levels=corpus_level,
+                ),
+            )
             # Publish the signature and its model together, after a successful
             # load, so overlapping reloads cannot leave a mismatched pair.
             _cache["loaded"] = loaded

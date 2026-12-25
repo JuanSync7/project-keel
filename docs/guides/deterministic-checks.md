@@ -407,10 +407,15 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   leaving the knowledge graph pointing at the wrong sections at exit 0. It is
   an error, not the ADR-K-0008 release-long WARN: keel's tree carries no dead
   reference, so there is nothing to give anyone time for.
-  check_Q requires `CHANGELOG.md` and exactly one depth-one title wherever
+  check_Q requires the file `config/project.json` `changelog.path` names
+  (`docs/internals/CHANGELOG.md`) and exactly one depth-one title wherever
   `config/project.json` declares a `changelog` block or the file exists;
   a tree with neither owes no changelog rule, as check_Z is silent in a
   tree with neither a `work_naming` block nor a plan doc.
+  It refuses a `CHANGELOG.md` at the repository root, whatever `changelog.path`
+  says, and a list item that opens the text above the first release heading:
+  an entry there is under no release. A list after the preamble's first
+  paragraph passes.
   Depth-two headings match `changelog.headings.unreleased` or the full
   `changelog.headings.release_pattern` from `config/project.json`.
   The shipped release texts are `[Unreleased]` and `[x.y.z] — YYYY-MM-DD`.
@@ -1204,7 +1209,7 @@ sees a blank literal, not a vague one, and `report` refuses a blank value at
 run time. It does not see an exit reached through `getattr`, `os.abort`,
 `os.kill` or an uncaught exception, argparse's own `--help` (exit 0) and
 usage (exit 2) exits, a `python -c` line in a makefile, or a shell
-`set -e`, `trap`, `exec`, `kill` or `sh -c` string, a pathname or brace
+`set -e`, what a `trap` runs, `exec`, `kill` or `sh -c` string, a pathname or brace
 expansion in a command name, or a shell script that falls off its end after
 some other ending. It does not see a held name spelled in pieces (`r""c`,
 `r\c`, `$'r\x63'`), a binding that runs after the ending though the text puts

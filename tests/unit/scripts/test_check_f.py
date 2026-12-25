@@ -2,7 +2,7 @@
 title: Unit — check_structure check_F (tool spec body contract and owner roll-up)
 kind: tests
 layer: n/a
-summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it. The tool spec owner file: `tool_spec.schema` names config/tool_spec/tool-spec.schema.json, whose `required`, `kind` const and `tool_effect` enum are the only owners of the spec contract; a spec is judged against it, a word it adds or drops moves the verdict, and an absent, unreadable or malformed file, or one whose `required` list drops `kind`, `public_api`, `tool_command` or `tool_effect`, is one error naming the key, once for many specs, with no built-in list behind it. A tool spec's `tool_command` runs the `public_api` script in a supported shape: an interpreter named python, python3 or python3.N followed by the script path, the same interpreter with `-m` and the script's module, or the script path itself as the program. A command that only names the path in an argument, an `echo`, a `-c` string or a second script's arguments, or that does not split into words, is an error that lists the accepted shapes.
+summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it. The tool spec owner file: `tool_spec.schema` names config/tool_spec/tool-spec.schema.json, whose `required`, `kind` const and `tool_effect` enum are the only owners of the spec contract; an `x-format-version` the check does not know is refused and a file that names none is read as version 1, a spec is judged against it, a word it adds or drops moves the verdict, and an absent, unreadable or malformed file, or one whose `required` list drops `kind`, `public_api`, `tool_command` or `tool_effect`, is one error naming the key, once for many specs, with no built-in list behind it. A tool spec's `tool_command` runs the `public_api` script in a supported shape: an interpreter named python, python3 or python3.N followed by the script path, the same interpreter with `-m` and the script's module, or the script path itself as the program. A command that only names the path in an argument, an `echo`, a `-c` string or a second script's arguments, or that does not split into words, is an error that lists the accepted shapes.
 """
 
 import sys
@@ -604,6 +604,22 @@ def test_a_required_that_is_not_a_list_of_names_fails_closed(_spec_tree, bad):
     assert _SPEC_KEY in errs[0] and "non-empty `required` list" in errs[0], errs
 
 
+@pytest.mark.parametrize("stated", ["keel-tool-spec/2", "keel-module/1", "", 1, None])
+def test_a_format_version_the_check_does_not_read_is_refused(_spec_tree, stated):
+    schema = dict(_owner_schema(), **{"x-format-version": stated})
+    errs = _spec_tree("read-only", schema=schema)
+    assert len(errs) == 1, errs
+    assert _SPEC_KEY in errs[0] and _SPEC_SCHEMA in errs[0], errs
+    assert "keel-tool-spec/1" in errs[0] and "copier update" in errs[0], errs
+
+
+def test_a_known_format_version_and_a_file_from_before_it_are_read(_spec_tree):
+    stated = dict(_owner_schema(), **{"x-format-version": "keel-tool-spec/1"})
+    assert _spec_tree("read-only", schema=stated) == []
+    assert "x-format-version" not in _owner_schema()
+    assert _spec_tree("read-only", schema=_owner_schema()) == []
+
+
 @pytest.mark.parametrize("bad", ["read-only", None, {"a": 1}, 3])
 def test_an_enum_that_is_not_a_list_fails_closed(_spec_tree, bad):
     schema = _owner_schema()
@@ -665,6 +681,7 @@ def test_the_shipped_owner_file_names_itself_the_only_owner():
     effect = schema["properties"]["tool_effect"]
     assert "only owner" in effect["description"]
     assert effect["enum"] == _SPEC_EFFECTS
+    assert schema["x-format-version"] == "keel-tool-spec/1"
     assert sorted(schema["required"]) == sorted(_SPEC_REQUIRED)
 
 

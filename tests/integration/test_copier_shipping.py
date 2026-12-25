@@ -224,8 +224,9 @@ def exclusion_rows(guide, text):
 
 def _stripped(entry):
     """The path an entry names, its jinja condition dropped: what the guide's
-    Path cell writes for it."""
-    return _JINJA_TAG.sub("", entry).strip()
+    Path cell writes for it. Of an entry of several lines, the first: the lines
+    after it are the negations that let a file of that path arrive."""
+    return _JINJA_TAG.sub("", entry).strip().split("\n")[0]
 
 
 def shipping_findings(guide, rows, rules, coverage, declared, defaults):

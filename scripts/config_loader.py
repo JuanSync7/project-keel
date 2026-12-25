@@ -116,6 +116,10 @@ PROJECT_PATHS_NOT_READ = (
         "docs/guides/doc-style.md",
         "the default of agents.doc_style_guide, opened by its reader",
     ),
+    (
+        "docs/internals/CHANGELOG.md",
+        "the default of changelog.path, opened by its reader",
+    ),
 )
 # Copier can omit this object, and projects may state its absence as null.
 # Other non-object parents remain configuration errors.
@@ -1195,6 +1199,12 @@ KEYS = tuple(
                 ),
             ),
             _row(
+                ("changelog", "path"),
+                "repo_path",
+                "docs/internals/CHANGELOG.md",
+                "the project's one changelog; check_Q refuses one at the root",
+            ),
+            _row(
                 ("changelog", "headings", "categories"),
                 "list_of_str",
                 NONE,
@@ -1925,6 +1935,19 @@ KEYS = tuple(
                 NONE,
                 "each format with no owner file yet, mapped to the reason and "
                 "where its definition lives now",
+            ),
+            _row(
+                ("document_frontmatter",),
+                "object",
+                NONE,
+                "the governed document's frontmatter format, whose owner file a "
+                "test holds equal to check_A",
+            ),
+            _row(
+                ("document_frontmatter", "schema"),
+                "repo_path",
+                NONE,
+                "the JSON schema that defines a governed document's frontmatter",
             ),
             _row(
                 ("module_header",),

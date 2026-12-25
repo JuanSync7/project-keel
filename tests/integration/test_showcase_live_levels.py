@@ -31,12 +31,15 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 
 import build_corpus  # noqa: E402
 import build_llms_txt  # noqa: E402
+import config_loader  # noqa: E402
+import corpus_level  # noqa: E402
 import export_showcase_static  # noqa: E402
 from showcase_api import build_showcase_router  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
 _CODEWORD = "CODEWORD-ZEBRA"
+_RULES = {"config": config_loader, "levels": corpus_level}
 # The guide's node id is a curated link target (src/backend/showcase/_data.py),
 # so features and principles can name it too, and its one section is the
 # anchor the conventions page links to.
@@ -49,7 +52,9 @@ def test_an_unlistable_alias_directory_refuses_the_guide(tmp_path, monkeypatch):
     from backend.showcase import load_showcase
 
     root = _project(tmp_path)
-    showcase = load_showcase(str(root), served_visibilities={"public", "internal"})
+    showcase = load_showcase(
+        str(root), served_visibilities={"public", "internal"}, **_RULES
+    )
     assert showcase.node(GUIDE_ID) is not None
     (root / "z/README.md").write_text(_readme("confidential"), encoding="utf-8")
     scandir = os.scandir
@@ -428,7 +433,7 @@ def test_a_corpus_that_does_not_record_what_its_build_left_out_serves_nothing(
         corpus["leave_out"] = record
     path.write_text(json.dumps(corpus), encoding="utf-8")
     with pytest.raises(config_loader.ConfigUnreadable, match=r"corpus\.json.*rebuild"):
-        load_showcase(str(root), served_visibilities={"public", "internal"})
+        load_showcase(str(root), served_visibilities={"public", "internal"}, **_RULES)
     if surface == "router":
         client = _client(root)
         for route in ("/api/wiki/tree", "/api/overview", "/llms.txt"):
@@ -449,7 +454,7 @@ def test_a_corpus_that_does_not_record_what_its_build_left_out_serves_nothing(
         assert client.get("/api/wiki/tree").status_code == 200
     else:
         assert load_showcase(
-            str(root), served_visibilities={"public", "internal"}
+            str(root), served_visibilities={"public", "internal"}, **_RULES
         ).node(GUIDE_ID)
 
 
@@ -489,6 +494,7 @@ def test_every_node_of_this_repos_corpus_has_the_chain_the_build_ranked_it_by():
             corpus=corpus,
             root=root,
             served_visibilities={level},
+            **_RULES,
         )
         with sc.reading():
             unserved = [i for i in ids if sc.node(i) is None]
@@ -509,7 +515,7 @@ def test_a_body_is_the_bytes_that_were_judged_never_a_second_read_of_the_path(
     from backend.showcase import Showcase, load_showcase
 
     root = _project(tmp_path)
-    sc = load_showcase(str(root), served_visibilities={"public", "internal"})
+    sc = load_showcase(str(root), served_visibilities={"public", "internal"}, **_RULES)
     guide = root / GUIDE
     real = config_loader.is_served_now
     swapped = []
@@ -616,7 +622,7 @@ def test_a_reading_walks_the_tree_once_for_every_node_asked_inside_it(
     from backend.showcase import load_showcase
 
     root = _project(tmp_path)
-    sc = load_showcase(str(root), served_visibilities={"public", "internal"})
+    sc = load_showcase(str(root), served_visibilities={"public", "internal"}, **_RULES)
     walks = []
     real = corpus_level.sorted_tree
 
@@ -646,7 +652,7 @@ def test_a_query_with_no_search_term_answers_empty_before_any_walk(
     from backend.showcase import load_showcase
 
     root = _project(tmp_path)
-    sc = load_showcase(str(root), served_visibilities={"public", "internal"})
+    sc = load_showcase(str(root), served_visibilities={"public", "internal"}, **_RULES)
     walks = []
     real = corpus_level.sorted_tree
 

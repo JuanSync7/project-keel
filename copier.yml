@@ -86,8 +86,14 @@ _exclude:
   # is: a bare `tmp` would also leave out a `tmp` directory deeper in the tree.
   - "/tmp"
   # Keel's own plans and run records name this repo's campaigns and measurements.
-  # Exclude their whole cabinet, keeping the public design README for projects.
-  - "docs/internals"
+  # Exclude everything in their cabinet but the changelog, whose twin renders the
+  # project's own, keeping the public design README for projects. One entry of two
+  # lines, which copier splits, so the entry judged alone leaves out what it does here.
+  # `**`, not `*`: copier's matcher reads `*` as the direct children alone, and
+  # copier walks into a directory it leaves out, so `*` would ship what is deeper.
+  - |-
+    docs/internals/**
+    !docs/internals/CHANGELOG.md
   # Keel's settings sources are template-only; projects edit settings.md by hand.
   - "changelog.d"
   - "docs/reference/settings.d"
@@ -557,11 +563,14 @@ _migrations:
   # reached through a link and the AGENTS.md on disk is what the template being
   # applied renders there or a text a carry left; any other kept AGENT.md
   # stays and is named with its own AGENTS.md path and the hand step.
+  # `--carry CHANGELOG.md:docs/internals/CHANGELOG.md` moves the project's own
+  # changelog the same way: every line it wrote stays as written, and a project
+  # that already keeps its own file there has the root one kept and named.
   # One run judges every file once,
   # so the file copier deleted and the file the answer retires get one verdict.
   # `--answer-key` lets it read the old answer from HEAD's answers file, so an
   # adapter that answer never chose is the project's own file and is left alone.
-  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--answer-key", "ci_pipeline", "--answer-all", "both", "--marker", "# keel-adapter: {adapter}", "--carry", "AGENT.md:AGENTS.md", "--retire={% if ci_pipeline == 'gitlab' %}github:.github/workflows/ci.yml{% endif %}", "--retire={% if ci_pipeline == 'github' %}gitlab:.gitlab-ci.yml{% endif %}", "--finish-with", "{{ _copier_python }}"]
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--answer-key", "ci_pipeline", "--answer-all", "both", "--marker", "# keel-adapter: {adapter}", "--carry", "AGENT.md:AGENTS.md", "--carry", "CHANGELOG.md:docs/internals/CHANGELOG.md", "--retire={% if ci_pipeline == 'gitlab' %}github:.github/workflows/ci.yml{% endif %}", "--retire={% if ci_pipeline == 'github' %}gitlab:.gitlab-ci.yml{% endif %}", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
   # Every path an answer retires goes through keep_edited_retired's `--prune`, the
   # one place a retirement is judged: a file is removed only when the template at
@@ -642,7 +651,7 @@ _migrations:
   # every later one, and git status shows a carry only as one file deleted and
   # another untracked. After the retirements and before the resolver, which
   # names every other conflict, so the two lists end the update's output.
-  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--carry", "AGENT.md:AGENTS.md", "--list-carried", "--finish-with", "{{ _copier_python }}"]
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--carry", "AGENT.md:AGENTS.md", "--carry", "CHANGELOG.md:docs/internals/CHANGELOG.md", "--list-carried", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
   # Stamp the format version into every governed document that has none: the
   # project's own documents, which the template's render does not carry, and an

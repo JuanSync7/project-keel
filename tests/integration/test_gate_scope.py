@@ -2533,7 +2533,7 @@ def test_ci_installs_the_scanner_then_scans():
 _CLAIMED_RANGE = re.compile(
     r"checks\s+A[\u2013-]([A-Z])\b|\bA[\u2013-]([A-Z])\s+(?:list|set|range)\b"
 )
-_HISTORICAL = ("CHANGELOG.md",)
+_HISTORICAL = ("docs/internals/CHANGELOG.md",)
 
 
 def _highest_check_letter():

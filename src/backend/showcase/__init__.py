@@ -36,11 +36,15 @@ from ._models import (
     to_jsonable,
 )
 from ._repo import Showcase, load_showcase
+from .contracts import ConfigRules, LevelRules
 
 __all__ = [
     # facade + loader
     "Showcase",
     "load_showcase",
+    # what a caller of the loader passes in
+    "ConfigRules",
+    "LevelRules",
     # value objects
     "Overview",
     "Layer",

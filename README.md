@@ -66,7 +66,7 @@ the directory taxonomy is **[`CONVENTIONS.md`](CONVENTIONS.md)**; read it first.
 
 ```bash
 pipx install copier
-copier copy --trust gh:JuanSync7/project-keel my-project
+copier copy --trust --vcs-ref HEAD gh:JuanSync7/project-keel my-project
 cd my-project
 git init && git add -A && git commit -q -m "chore: generate project"   # the hooks, the history scan and the subject gate need a commit
 make setup                            # everything this machine needs; safe to run again
@@ -83,11 +83,12 @@ installs nothing. [The same steps by
 hand](docs/guides/generate-and-upgrade.md#set-up-a-machine-by-hand) are in the
 generate guide.
 
-copier accepts any git URL or local path in place of
-`gh:JuanSync7/project-keel`. With no `--vcs-ref`, copier resolves the **newest
-tag**, so the command above gives you the latest named release. Pin a specific
-one with `--vcs-ref v0.3.0` when you need two projects generated from the same
-keel.
+The command takes keel's current `main` (`--vcs-ref HEAD`), because the newest
+release, v0.3.0, does not have `make setup`; until the next release, give
+`copier update` the same flag. With no `--vcs-ref`, copier resolves the **newest
+tag**. Pin one with `--vcs-ref v0.3.0` when you need two projects generated from
+the same keel. copier accepts any git URL or local path in place of
+`gh:JuanSync7/project-keel`.
 
 In a checkout of keel, `make setup` also installs the `template` extra, because
 `make new` and the template's own copier tests run copier from the venv:

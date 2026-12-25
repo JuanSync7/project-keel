@@ -22,12 +22,11 @@ ROOT = os.path.dirname(os.path.dirname(_HERE))
 WHO = "build_llms_txt"
 # The rendering logic lives in the domain (src/backend/showcase), reused by both
 # the API (live) and this job (static files) — one source of truth.
-# The root too: the domain reads the served levels through the package
-# `scripts`, whose config_loader is the one served-or-not decision.
 _imports = runpy.run_path(str(Path(ROOT) / "scripts" / "import_paths.py"))
 project_imports = _imports["project_imports"]
 with project_imports(str(ROOT)):
     import config_loader
+    import corpus_level
     import optional_import
     from atomic_write import write_if_changed
     from exit_codes import ExitCode, finish, report
@@ -103,7 +102,12 @@ def main(argv=None) -> int:
             % ", ".join(config_loader.VISIBILITY_ORDER),
         )
     try:
-        sc = load_showcase(args.root, served_visibilities=served)
+        sc = load_showcase(
+            args.root,
+            served_visibilities=served,
+            config=config_loader,
+            levels=corpus_level,
+        )
     except config_loader.ConfigError as exc:
         # An unreadable or unusable corpus, or one with no record of what its
         # build left out, cannot be judged: nothing is written.

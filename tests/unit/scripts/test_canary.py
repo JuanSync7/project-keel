@@ -121,12 +121,13 @@ class FakeTool(object):
 
 @pytest.fixture
 def root(tmp_path, monkeypatch):
-    """A template root holding CHANGELOG.md, with the system temporary
+    """A template root holding a changelog, with the system temporary
     directory moved off pytest's tmp_path so a scratch root there is legal,
     and the snapshot faked: a directory, no clone."""
     repo = tmp_path / "template"
     (repo / "config").mkdir(parents=True)
-    (repo / "CHANGELOG.md").write_text(_CHANGELOG, encoding="utf-8")
+    (repo / "docs/internals").mkdir(parents=True)
+    (repo / "docs/internals/CHANGELOG.md").write_text(_CHANGELOG, encoding="utf-8")
     monkeypatch.setattr(canary, "ROOT", str(repo))
     monkeypatch.delenv("KEEL_CANARY_SCRATCH", raising=False)
     systemp = tmp_path / "systemp"
@@ -337,7 +338,7 @@ def test_no_qualifying_tag_refuses_with_usage_before_any_render(root, capsys):
     err = capsys.readouterr().err
     assert rc == ExitCode.USAGE
     assert "no previous release to update from" in err
-    assert "CHANGELOG.md" in err and "git tag --list" in err
+    assert "docs/internals/CHANGELOG.md" in err and "git tag --list" in err
     assert copier.calls == []
 
     copier = FakeTool()
@@ -406,6 +407,26 @@ def test_a_pass_deletes_the_project_and_a_fail_keeps_and_names_it(root, capsys):
     log = line.split(" ")[4]
     assert "the fake broke mid-step" in Path(log).read_text(encoding="utf-8")
     assert "alpha-fresh" in captured.err
+
+
+def test_a_failure_shows_the_end_of_its_log_on_stderr(root, capsys):
+    """A scheduled run's kept folder is gone with its machine, so the cause has
+    to be in the job's own output."""
+    _config(root)
+
+    def make(args, cwd, log):
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write("an early line\n" + "noise\n" * 200)
+            fh.write("FAILED tests/x.py::test_the_cause\n")
+        return (1 if args[-1] == "verify" else 0), log
+
+    rc = canary.main(
+        ["--set", "alpha", "--path", "fresh"], runner=_runner(make=make, removed=[])
+    )
+    err = capsys.readouterr().err
+    assert rc == ExitCode.FAILED
+    assert "FAILED tests/x.py::test_the_cause" in err
+    assert "an early line" not in err
 
 
 def test_every_set_runs_after_a_red_one_and_the_run_exits_failure(root, capsys):

@@ -628,7 +628,9 @@ def moment_and_host_findings(
 
 
 def _unconditional_exclusions(root):
-    """Read unconditional Copier patterns, or None outside the template."""
+    """Read unconditional Copier patterns, one a line as copier splits them and
+    in its order, since a `!` line takes back an earlier one; or None outside
+    the template."""
     copier_yml = Path(root) / "copier.yml"
     if not copier_yml.is_file():
         return None
@@ -639,28 +641,33 @@ def _unconditional_exclusions(root):
         isinstance(e, str) and e.strip() for e in entries
     ):
         raise DocDriftConfigError("copier.yml: `_exclude` must list nonblank strings")
-    return sorted(e for e in entries if "{%" not in e)
+    return [ln for e in entries if "{%" not in e for ln in e.splitlines() if ln]
 
 
 def never_shipped_docs(root):
     """Unconditional exclusions under docs/ only; None outside the template.
 
     Copier defaults, generated views, template-only tools and conditional
-    exclusions are outside the citation gate; unreadable docs/ globs fail.
+    exclusions are outside the citation gate; unreadable docs/ globs fail. A
+    directory may end in `/**`, and a `!` line names what of it does ship.
     """
+
+    def path_of(entry):
+        return entry.strip().lstrip("!").strip("/").removesuffix("/**")
+
     entries = _unconditional_exclusions(root)
     if entries is None:
         return None
-    excluded = [e for e in entries if e.strip().lstrip("/").startswith("docs/")]
+    excluded = [e for e in entries if path_of(e).startswith("docs/")]
     if not excluded:
         raise DocDriftConfigError("copier.yml: zero unconditional docs/ exclusions")
     for entry in excluded:
-        path = entry.strip().strip("/")
+        path = path_of(entry)
         if any(c in path for c in "*?[]\\") or ".." in Path(path).parts:
             raise DocDriftConfigError(
                 "copier.yml: docs/ exclusion is not a readable path: %r" % entry
             )
-    if not any((Path(root) / e.strip().strip("/")).is_dir() for e in excluded):
+    if not any((Path(root) / path_of(e)).is_dir() for e in excluded):
         raise DocDriftConfigError("copier.yml: zero directory exclusions under docs/")
     return excluded
 
@@ -742,24 +749,36 @@ _SOURCE_PATH = re.compile(
 
 
 def excluded_citation_findings(docs, excluded):
-    """Find excluded paths at component boundaries in shipped source text."""
+    """Find excluded paths at component boundaries in shipped source text.
+
+    A directory holding a file a `!` line lets through does ship. In a shipped
+    file whose own directory is left out, a bare word is prose, not a sibling,
+    unless it names a Markdown file.
+    """
     from test_copier_shipping import _matcher
 
     match = _matcher(excluded)
+    arriving = {
+        parent.as_posix()
+        for entry in excluded
+        if entry.startswith("!")
+        for parent in Path(entry[1:].strip("/")).parents
+    }
     findings = []
     for relpath, text in docs:
         if _template_only_module(relpath, text):
             continue
+        own = posixpath.dirname(relpath)
+        inside = bool(own) and match(own + "/x")
         for number, line in enumerate(text.splitlines(), 1):
             targets = set()
             for token in _SOURCE_PATH.finditer(line):
                 path = token.group().rstrip(".")
-                candidates = (
-                    path.lstrip("/"),
-                    posixpath.normpath(
-                        posixpath.join(posixpath.dirname(relpath), path)
-                    ),
-                )
+                candidates = [path.lstrip("/")]
+                if not inside or "/" in path or path.endswith(".md"):
+                    candidates.append(posixpath.normpath(posixpath.join(own, path)))
+                if any(target.rstrip("/") in arriving for target in candidates):
+                    continue
                 for target in candidates:
                     if match(target) or match(target.rstrip("/") + "/"):
                         targets.add(target)
@@ -1239,12 +1258,14 @@ def copier_inventory(root):
     excludes = cfg.get("_exclude")
     if not isinstance(excludes, list) or not excludes:
         raise DocDriftConfigError("copier.yml: `_exclude` is missing or empty")
-    exclusions = [_JINJA_TAG.sub("", e).strip() for e in excludes if isinstance(e, str)]
-    exclude_conditions = {
-        _JINJA_TAG.sub("", e).strip(): _exclude_condition(e)
+    # An entry of several lines is named by its first; the rest are negations.
+    named = [
+        (_JINJA_TAG.sub("", e).strip().partition("\n")[0], e)
         for e in excludes
-        if isinstance(e, str) and _JINJA_TAG.sub("", e).strip()
-    }
+        if isinstance(e, str)
+    ]
+    exclusions = [path for path, _entry in named]
+    exclude_conditions = {path: _exclude_condition(e) for path, e in named if path}
     floor = cfg.get("_min_copier_version")
     if not isinstance(floor, str) or not floor.strip():
         raise DocDriftConfigError("copier.yml: `_min_copier_version` is missing")
@@ -2937,6 +2958,30 @@ def test_non_docs_exclusions_are_outside_the_citation_gate(exclusion_tree):
     sources, binaries = shipped_sources(exclusion_tree, ["guide.md", ".venv/probe.py"])
     assert binaries == 0 and sources == [("guide.md", text)]
     assert excluded_citation_findings(sources, excluded) == []
+
+
+def test_a_file_a_negation_lets_through_ships_and_may_be_cited(exclusion_tree):
+    config = exclusion_tree / "copier.yml"
+    config.write_text(
+        config.read_text().replace(
+            '"docs/private/"', '"docs/private/**\\n!docs/private/LOG.md"'
+        ),
+        encoding="utf-8",
+    )
+    text = "docs/private/LOG.md\ndocs/private/existing.md\n"
+    findings = _planted_exclusion_findings(exclusion_tree, "guide.md", text)
+    assert len(findings) == 1 and "existing.md" in findings[0], findings
+    (exclusion_tree / "docs/private/LOG.md").write_text("Ours.\n")
+    sources, _binaries = shipped_sources(
+        exclusion_tree, ["docs/private/LOG.md", "docs/private/existing.md"]
+    )
+    assert sources == [("docs/private/LOG.md", "Ours.\n")]
+    findings = _planted_exclusion_findings(
+        exclusion_tree,
+        "docs/private/LOG.md",
+        "Ours, in docs/private/.\n[a record](existing.md)\n",
+    )
+    assert len(findings) == 1 and ":2: names" in findings[0], findings
 
 
 def test_directory_exclusion_catches_existing_and_nonexistent_descendants(
