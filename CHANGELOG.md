@@ -1232,6 +1232,12 @@ version rather than a bare commit:
   comment conflicts once. From v0.3.0 a setting on the line straight after a
   comment can conflict too, as it did before this change. The upgrade guide says how to
   resolve each (issue #87).
+- **Three gates that ship to every project do less repeated work.**
+  `tests/integration/test_config_reads_gate.py` parses a module many files import once,
+  `tests/integration/test_conflict_entry_points.py` copies the tree again only after an
+  entry point wrote in its copy, and `tests/integration/test_empty_selection.py` finds
+  the scripts its scratch projects need once and starts two pytest runs once instead of
+  once per case. Each still judges what it judged (issue #74).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

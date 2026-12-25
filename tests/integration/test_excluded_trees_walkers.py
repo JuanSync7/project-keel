@@ -872,9 +872,9 @@ _INVENTORY = {
         "cs.walk, the shared walk",
     ),
     "tests/integration/test_conflict_entry_points.py": (
-        (("_files", "root.rglob('*')"),),
+        (("_files", "root.rglob('*')"), ("_state", "root.rglob('*')")),
         "git-tracked",
-        "_files asks git for the files a commit carries and lists every file only where git is missing, where the reader declares nothing; the planted row is test_a_git_tracked_listing_never_lists_a_declared_tree",
+        "_files asks git for the files a commit carries and lists every file only where git is missing, where the reader declares nothing; _state lists the scratch copy the test made; the planted row is test_a_git_tracked_listing_never_lists_a_declared_tree",
     ),
     "tests/integration/test_copier_audit.py": (
         (

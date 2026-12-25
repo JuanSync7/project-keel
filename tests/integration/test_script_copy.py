@@ -425,7 +425,7 @@ _COPY_EXEMPTIONS = {
     ): "Structure checks require the real documents, twins and manifests of a whole repo.",
     (
         "integration/test_conflict_entry_points.py",
-        "_assert_refusal",
+        "_copy",
         "src",
     ): "Every candidate file is preserved to measure refusals across all entry points.",
     (

@@ -1051,6 +1051,12 @@ def _opening_params(functions):
     opens what a parameter names, directly or through another such function,
     to a fixed point."""
     opens = {name: set() for name in functions}
+    # Read once: the fixed point below asks for both on every round.
+    assigned = {name: _assigns(func.body) for name, func in functions.items()}
+    calls = {
+        name: [node for node in ast.walk(func) if isinstance(node, ast.Call)]
+        for name, func in functions.items()
+    }
     changed = True
     while changed:
         changed = False
@@ -1058,14 +1064,12 @@ def _opening_params(functions):
             params = _param_names(func)
             # A local name built from a parameter carries it.
             carriers = {p: {p} for p in params}
-            for _line, target, value in _assigns(func.body):
+            for _line, target, value in assigned[name]:
                 if isinstance(target, ast.Name):
                     for p in params:
                         if _mentions(value, carriers[p]):
                             carriers[p].add(target.id)
-            for node in ast.walk(func):
-                if not isinstance(node, ast.Call):
-                    continue
+            for node in calls[name]:
                 handed = list(_read_paths(node))
                 callee = _callee(node.func)
                 if isinstance(node.func, ast.Name) and callee in opens:
@@ -1137,27 +1141,36 @@ def _import_pairs(node):
     return []
 
 
-def imported_paths(root, tree, search_roots):
+def imported_paths(root, tree, search_roots, seen=None):
     """{"modules": {name: {NAME: segments}}, "names": {name: segments}} for
     the module-level absolute imports in *tree* that reach a project module
     through *search_roots*: "modules" for a name bound to a module (its
     module_paths), "names" for a name bound to one of a module's path
-    constants (`from a import NAME [as n]`)."""
+    constants (`from a import NAME [as n]`). *seen* is a dict one walk over an
+    unchanging tree passes to every call, so a module many files import is
+    parsed once."""
     modules = {}
     names = {}
+    seen = {} if seen is None else seen
+
+    def paths_of(relpath):
+        if relpath not in seen:
+            seen[relpath] = module_paths(parse(root, relpath))
+        return seen[relpath]
+
     for node in tree.body:
         for bound, parts, imported in _import_pairs(node):
             if parts[0] in sys.stdlib_module_names:
                 continue
             found = _resolve(root, search_roots, parts)
             if found is not None:
-                modules[bound] = module_paths(parse(root, found))
+                modules[bound] = paths_of(found)
                 continue
             if imported is None:
                 continue
             owner = _resolve(root, search_roots, parts[:-1])
             if owner is not None:
-                segments = module_paths(parse(root, owner)).get(imported)
+                segments = paths_of(owner).get(imported)
                 if segments is not None:
                     names[bound] = segments
     return {"modules": modules, "names": names}

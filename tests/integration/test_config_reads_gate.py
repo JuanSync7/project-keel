@@ -168,9 +168,10 @@ def direct_reads(
         )
     wanted = set(variables)
     findings = {}
+    modules = {}
     for relpath in files:
         tree = st.parse(root, relpath)
-        imported = st.imported_paths(root, tree, search_roots)
+        imported = st.imported_paths(root, tree, search_roots, modules)
         found = [
             (line, "opens %s directly" % path, _FILE_FIX)
             for line, path in st.config_path_reads(tree, paths, imported)
