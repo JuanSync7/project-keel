@@ -2,7 +2,7 @@
 title: Export OpenAPI schema
 kind: script
 layer: backend
-summary: Emit api/rest_fastapi/openapi.json from the live FastAPI app through atomic_write; failed publication preserves the earlier contract and identical output leaves the file untouched. The app reads config/project.json when it is imported, so a value the loader refuses there is CONFIG naming the file, never a broken app.
+summary: Emit api/rest_fastapi/openapi.json from the live FastAPI app through atomic_write; failed publication preserves the earlier contract and identical output leaves the file untouched. The app reads config/project.json when it is imported, so a value the loader refuses there, or an unreadable project identity, is CONFIG naming the file, never a broken app.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-openapi
@@ -45,9 +45,17 @@ _ROOT = os.path.dirname(os.path.dirname(_HERE))
 def _spec() -> dict:
     """Return the live OpenAPI document from the FastAPI app."""
     with _imports["project_imports"](_CODE_ROOT):
-        module = _imports["load_module"](
-            os.path.join(_HERE, "app.py"), "_keel_rest_app"
-        )
+        from backend.shared import IdentityUnreadable
+
+        try:
+            module = _imports["load_module"](
+                os.path.join(_HERE, "app.py"), "_keel_rest_app"
+            )
+        except IdentityUnreadable as exc:
+            # Identity is read during app import, before its loader-backed settings.
+            raise config_loader.ConfigUnreadable(
+                config_loader.CONFIG_FILE, [str(exc)]
+            ) from exc
     return module.app.openapi()
 
 

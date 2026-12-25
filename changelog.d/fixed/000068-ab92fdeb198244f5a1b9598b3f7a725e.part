@@ -1,0 +1,1 @@
+- OpenAPI export reports an unusable project identity as CONFIG (14) naming `config/project.json`, not as a broken app, and leaves the published contract unchanged.
