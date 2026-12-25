@@ -23,7 +23,8 @@ optional_deps.importorskip("copier", extra="template")
 pytest_plugins = ("test_work_trailers",)
 pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
-# CHANGELOG.md as written by hand before CMP-11.S3, cut after its 0.3.0
+_CHANGELOG = "docs/internals/CHANGELOG.md"
+# The changelog as written by hand before CMP-11.S3, cut after its 0.3.0
 # section, and the entry files its first assembly was converted into.
 _MIGRATION = _ROOT / "tests/fixtures/changelog-migration"
 
@@ -55,7 +56,8 @@ def _changelog(root):
     folder = root / "changelog.d"
     for name in ["general", *manifest["changelog_fragments"]["categories"]]:
         (folder / name).mkdir(parents=True)
-    output = root / "CHANGELOG.md"
+    output = root / _CHANGELOG
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         "# Changelog\n\n- preamble stays.\n\n## [Unreleased]\n\n"
         "## [0.1.0] — 2020-01-01\n\n- dated stays.\n"
@@ -89,7 +91,8 @@ def test_independent_entries_render_without_leaking_template_history(toy, side):
         "unsectioned": "general",
     }
     manifest_path.write_text(json.dumps(manifest))
-    output = root / "CHANGELOG.md"
+    output = root / _CHANGELOG
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(original)
     assert _assemble(root).returncode == 0
     assert output.read_bytes().splitlines(keepends=True) == original.splitlines(
@@ -280,12 +283,12 @@ def test_generated_project_owns_its_changelog_before_any_write(tmp_path, generat
     assert not (dest / "changelog.d").exists()
     assert not (dest / "tests/integration/test_changelog_fragments.py").exists()
     expected = (
-        (_ROOT / "CHANGELOG.md.jinja")
+        (_ROOT / (_CHANGELOG + ".jinja"))
         .read_text()
         .replace("{{ project_title }}", "Demo Proj")
     )
     # The project's normal generation test also judges this exact template.
-    assert (dest / "CHANGELOG.md").read_text() == expected
+    assert (dest / _CHANGELOG).read_text() == expected
     findings = check_structure.run_checks(str(dest))
     assert [finding for finding in findings if finding[:2] == ("Q", "error")] == []
     before = _tree(dest)

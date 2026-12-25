@@ -7,10 +7,10 @@ layer: n/a
 status: template
 owner: TBD
 tags: [keel, plans, records]
-summary: Maintainer plans and run records in the cabinet Copier excludes from generated projects.
+summary: Maintainer plans and run records, which Copier leaves out of generated projects, and the changelog, the one file here a generated project receives.
 id: docs-internals-readme
 created: 2026-11-07
-updated: 2026-11-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -18,11 +18,13 @@ canonical: true
 # Keel internal records
 
 This cabinet holds keel's maintainer plans and run records.
-One `copier.yml` exclusion leaves the whole cabinet out of generated projects.
+One `copier.yml` exclusion leaves it out of generated projects, but for the
+changelog: a project starts its own at the same path (R-DOC-17).
 For shipped documentation, start at the [documentation index](../README.md).
 
 | Record | Purpose |
 |--------|---------|
+| [Changelog](CHANGELOG.md) | Every released version and the unreleased entries, assembled from `changelog.d/`. |
 | [Documentation quality](documentation-quality.md) | Documentation checks, review rules and their implementation record. |
 | [Downstream feedback](downstream-feedback.md) | Feedback from adopters, the queue and maintainer rulings. |
 | [Campaigns](campaigns/) | One plan document per campaign, with its slice table and decisions. |

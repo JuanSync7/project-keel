@@ -1,0 +1,9 @@
+- **The changelog lives at `docs/internals/CHANGELOG.md`** in keel and in every
+  generated project (R-DOC-17). `config/project.json` `changelog.path` names it
+  for check_Q, `scripts/assemble_fragments.py` and `scripts/canary.py`.
+  `copier update` moves an edited root changelog with its text unchanged and
+  names both paths; a project that already holds its own file there keeps both
+  and is told to merge them. check_Q now also refuses a `CHANGELOG.md` at the
+  repository root and an entry above the preamble. See
+  [Generate and upgrade](../guides/generate-and-upgrade.md#your-changelog-moves-to-docsinternals).
+

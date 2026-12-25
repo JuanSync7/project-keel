@@ -9,7 +9,7 @@ owner: TBD
 summary: Keel-only bullet sources for Unreleased, with enforced independent names and explicit release rotation; dated history stays in the assembled changelog.
 id: changelog-d-readme
 created: 2026-11-17
-updated: 2026-12-09
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -18,7 +18,7 @@ canonical: true
 
 Each file holds one complete bullet, its indented continuation lines and its
 intentional blank separators, including the final newline. Entries have no
-frontmatter. Write links relative to the assembled `CHANGELOG.md`, where
+frontmatter. Write links relative to the assembled `docs/internals/CHANGELOG.md`, where
 check_Q reads them. These sources never ship into a generated project.
 
 `config/project.json` `changelog_fragments.categories` orders the `added`,
@@ -40,7 +40,8 @@ longer than 255 UTF-8 bytes, names differing only in letter case, and files
 that do not hold one bullet. It names the refused file before writing outputs.
 `make assemble-fragments` writes references and Unreleased; `make check-fragments`
 compares them without writing. It preserves the changelog preamble and every
-dated section byte for byte. Edit entries here; read history in `CHANGELOG.md`.
+dated section byte for byte. Edit entries here; read history
+in `docs/internals/CHANGELOG.md`.
 
 For release, follow `CONTRIBUTING.md`: the assembler's `--release` and `--date`
 flags rotate entries into a dated section and delete the consumed sources.

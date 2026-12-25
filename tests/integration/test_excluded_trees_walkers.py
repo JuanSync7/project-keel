@@ -92,7 +92,10 @@ def toy(tmp_path, monkeypatch):
     root = tmp_path / "toy"
     for name in ("src", "tests", "docs", "config"):
         _label(root, name)
-    (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n")
+    (root / "docs/internals").mkdir()
+    (root / "docs/internals/CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Unreleased]\n"
+    )
     (root / ".gitignore").write_text("src/vendor/\ndocs/site/\n")
     (root / "src/kept.py").write_text(_HEADER)
     (root / "src/__init__.py").write_text(_HEADER)
@@ -889,6 +892,16 @@ _INVENTORY = {
         "not-source",
         "walks generated projects and lists a named ADR folder for its numbers",
     ),
+    "tests/integration/test_copier_changelog_move.py": (
+        (
+            (
+                "test_an_unedited_changelog_moves_and_leaves_the_root",
+                "(project / 'docs/internals').iterdir()",
+            ),
+        ),
+        "not-source",
+        "lists one directory of a temporary generated project",
+    ),
     "tests/integration/test_copier_finish_update.py": (
         (("_files", "os.walk(str(root))"),),
         "not-source",
@@ -906,6 +919,10 @@ _INVENTORY = {
             (
                 "test_a_test_that_imports_a_module_the_showcase_answer_prunes_is_pruned_with_it",
                 "check_structure.walk(str(_ROOT / 'tests'))",
+            ),
+            (
+                "test_cabinet_exclusion_omits_planted_descendants",
+                "(dest / 'docs/internals').iterdir()",
             ),
             (
                 "test_declining_the_showcase_leaves_nothing_importing_it",

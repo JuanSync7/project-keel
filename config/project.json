@@ -459,7 +459,7 @@
     "scripts/jobs/README.md": "parity",
     "scripts/README.md": "parity",
       ".gitignore": "divergence",
-      "CHANGELOG.md": "divergence",
+      "docs/internals/CHANGELOG.md": "divergence",
       "docs/guides/generate-and-upgrade.md": "divergence",
       ".copier-answers.yml": "generated",
       ".gitlab-ci.yml": "generated"
@@ -608,7 +608,7 @@
     "check_name_guide": "docs/guides/doc-style.md",
     "_comment": "What a shipped document may not say, and which documents the drift tests hold. See `doc_drift.*` in docs/reference/settings.md.",
 
-    "history_paths": ["CHANGELOG.md", "docs/adr/", "docs/design/", "docs/internals/"],
+    "history_paths": ["docs/adr/", "docs/design/", "docs/internals/"],
     "forbidden_phrases": {
       "(?i)\\bon this host\\b": "a claim about one machine; name the condition instead",
       "(?i)\\bthis host's\\b": "a claim about one machine; name the condition instead",
@@ -1477,6 +1477,7 @@
     ]
   },
   "changelog": {
+    "path": "docs/internals/CHANGELOG.md",
     "headings": {
       "categories": ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"],
       "unreleased": "[Unreleased]",

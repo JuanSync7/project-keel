@@ -24,8 +24,8 @@ agents follow. If you change the scheme, change it here first.
 
 Every Markdown doc (`README.md`, `AGENTS.md`, design docs, specs) starts
 with a YAML frontmatter block, except the one-line `CLAUDE.md` import file
-(§5). This is what lets tools, agents, and
-humans sort and route files without reading the body.
+(§5) and a `CHANGELOG.md`, where the block is optional. This is what lets
+tools, agents, and humans sort and route files without reading the body.
 
 ```yaml
 ---
@@ -1116,7 +1116,7 @@ It is keyed **by layer/concern, never one global `language`**:
   errors when it is missing in a tree that holds a plan doc, or malformed.
 - `doc_drift` — what a shipped document may not say (`docs/guides/doc-style.md`):
   `history_paths` (the path prefixes whose Markdown is history and may name a
-  campaign, a slice or a moment: `CHANGELOG.md`, `docs/adr/`, `docs/design/`;
+  campaign, a slice or a moment: `docs/internals/CHANGELOG.md`, `docs/adr/`, `docs/design/`;
   every other Markdown file, and its `.md.jinja` twin, is a shipped document)
   and `forbidden_phrases` (a regular expression mapped to the reason it is
   refused: a phrase true of one machine or one person, never a literal host,

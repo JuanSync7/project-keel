@@ -65,7 +65,10 @@ def _tree(root, manifest=None):
         _label(root, name)
     data = {} if manifest is None else dict(manifest)
     data["changelog"] = cs.config_loader.read(str(_ROOT))["changelog"]
-    (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n")
+    (root / "docs/internals").mkdir()
+    (root / "docs/internals/CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Unreleased]\n"
+    )
     (root / "config" / "project.json").write_text(json.dumps(data), encoding="utf-8")
     return root
 

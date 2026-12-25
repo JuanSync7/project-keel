@@ -221,7 +221,7 @@ def _chunks(report, root, max_chunks, withhold):
                 "path": o["path"],
                 "line": o["line"],
                 "finding": "opens a thought with %r: keep a present claim, move a "
-                "change report to CHANGELOG.md" % o["phrase"],
+                "change report to the changelog" % o["phrase"],
                 "around": 0,
             }
             # null when review_docs read no manifest: unchecked, nothing to judge.

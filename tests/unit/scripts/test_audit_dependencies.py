@@ -870,7 +870,9 @@ def _docs_here(lists):
     in the template only), so a project checks the guide alone; the guide
     always ships, so the set is never empty."""
     in_template = (_ROOT / "copier.yml").is_file()
-    return sorted(doc for doc in lists if doc != "CHANGELOG.md" or in_template)
+    return sorted(
+        doc for doc in lists if doc != "docs/internals/CHANGELOG.md" or in_template
+    )
 
 
 # The scheme lists the docs print, each the backticked words between an
@@ -882,7 +884,7 @@ _SCHEME_LISTS = {
         "A URL's scheme is one\n  npm reaches:",
         "listed in `_NPM_SCHEMES`",
     ),
-    "CHANGELOG.md": ("only when npm reaches that scheme (", ")"),
+    "docs/internals/CHANGELOG.md": ("only when npm reaches that scheme (", ")"),
 }
 
 
@@ -1017,7 +1019,7 @@ def test_no_grammar_case_shows_its_value_but_a_declared_leak():
 # text that ends the list. `nothing` stands for the empty joiner.
 _JOINER_LISTS = {
     "docs/guides/deterministic-checks.md": ("A value joined by ", " to a key word"),
-    "CHANGELOG.md": ("a value joined by ", " to a key word"),
+    "docs/internals/CHANGELOG.md": ("a value joined by ", " to a key word"),
 }
 # The key words a joined value leaks after: every word of the grammar that
 # is one key, since the joined-to-the-key leaks hold for each of them.
