@@ -204,6 +204,12 @@ def _make_text(reader: resource_limits.PipeReader, wait: float) -> str:
     return text
 
 
+# The shell that waits for one line on its input before it becomes the command
+# after it, with no input of its own: the process, and so its group, exists
+# before the command does.
+_HELD = ("sh", "-c", 'read -r release && exec "$@" < /dev/null', "held-gate")
+
+
 def _default_runner(
     cmd: Sequence[str],
     cwd: str | None,
@@ -211,6 +217,7 @@ def _default_runner(
     grace: int,
     *,
     output_cap: int | None = None,
+    before_exec: Callable[[int], None] | None = None,
 ) -> tuple[int, str]:
     """(returncode, combined output) of *cmd*, run supervised in a session of
     its own by scripts/resource_limits.py (start_child, supervised), so that
@@ -224,7 +231,11 @@ def _default_runner(
     is ended too, and LeftRunning names it. Output a process outside the
     session still holds once the session is empty is OutputHeld, naming the
     holders, which are not signalled. With *output_cap*, retained output is
-    bounded and exceeding it raises ValueError after session cleanup."""
+    bounded and exceeding it raises ValueError after session cleanup. With
+    *before_exec*, it is called with the process group's id before *cmd* is
+    exec'd, so a caller can record the group first; if it raises, *cmd* never
+    runs."""
+    held = before_exec is not None
     session = resource_limits.ChildSession(grace)
     reader: resource_limits.PipeReader | None = None
     with resource_limits.supervised(session):
@@ -234,8 +245,18 @@ def _default_runner(
             # inside this try, so that the KeyboardInterrupt a replayed Ctrl-C
             # raises reaches the except that ends make.
             proc = resource_limits.start_child(
-                session, cmd, cwd, None, subprocess.STDOUT, root=cwd
+                session,
+                [*_HELD, *cmd] if held else cmd,
+                cwd,
+                subprocess.PIPE if held else None,
+                subprocess.STDOUT,
+                root=cwd,
             )
+            if before_exec is not None:
+                before_exec(proc.pid)
+                assert proc.stdin is not None  # start_child asks for a pipe
+                proc.stdin.write(b"go\n")
+                proc.stdin.close()
             assert proc.stdout is not None  # start_child asks for a pipe
             reader = resource_limits.PipeReader(proc.stdout, cap=output_cap)
             try:
@@ -275,6 +296,8 @@ def _default_runner(
             session.end()
             raise
         finally:
+            if held and session.proc is not None and session.proc.stdin is not None:
+                session.proc.stdin.close()
             if reader is not None:
                 reader.finish(0)
 

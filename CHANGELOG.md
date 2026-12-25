@@ -655,7 +655,24 @@ version rather than a bare commit:
   `scripts/jobs/conflict_guard.py`'s, which gains `outer_marker_lines`.
 - `make setup` and `make doctor`, one command each for what the Quickstart listed as eight. `make doctor` prints one line per thing the machine needs, `ok`, `warning` or `problem` with its fix, through the existing checks. `make setup` creates `.venv`, installs the gate's packages, both commit hooks, the secret scanner and each frontend app's packages and browser, only where a check says one is missing, then runs the doctor. It never commits, never overwrites a `.venv` or another tool's hook, and a second run changes nothing. `make help` opens with the standard targets.
 - [Agent and playbook contract](docs/design/agent-and-playbook-contract.md) maps agent files, runtime guarantees, tool bindings and locked playbook copies to their enforcing mechanisms and limits.
+- **CI runs the LangGraph engine** (`.github/workflows/runtimes.yml`,
+  template checkout only): the runtime tests on the oldest release the
+  `langgraph` extra allows and on the newest, then the agents' own cases on that
+  engine. They always skipped before, since the base install leaves LangGraph
+  out. `langgraph` is a surface of `KEEL_REQUIRED_EXTRAS`, so a project that
+  selects the engine can make a missing install fail in its own pipeline.
+- A model adapter's server and model are config. `models.options` maps an
+  adapter to the `base_url` and `model` `get_model` builds it with, such as
+  `{"openai-compatible": {"base_url": "https://llm.example/v1", "model": "house-model"}}`,
+  where both were constructor defaults no shipped agent passed. It ships
+  empty, so nothing changes until a project sets it, and a caller's argument
+  still wins. The endpoint's host must be in `models.allowed_hosts` as before,
+  and an entry no adapter would use is refused by name.
 - `make test-fast` runs the collected Python suite minus `tests.ship_set` on the configured workers before `make test-ship` in every fix or review round. The selection is derived from the ship set, refuses empty or stale inputs, and passes pytest failures through. Generated projects declare no ship set and use `make test`.
+- **One contract suite judges every runtime engine**
+  (`tests/unit/runtimes/test_runtime_equivalence.py`). Each case states the
+  result it expects and runs on each engine, so the in-process engine is judged
+  with nothing installed, where the whole module skipped without LangGraph.
 - Gate governed document status transitions against every ancestor of their stable id within the project root and outside excluded trees, preserving findings after committed rollbacks and allowing correction without rewriting history; pin git history options, ship reasoned, nonstale exemptions and state skips for unavailable history or no committed governed documents.
 - Bind document kinds to their homes and own status lists through `scripts/document_kinds_data.py`; `tests/integration/test_document_kinds_gate.py` rejects unknown kinds, misplaced documents, invalid lifecycle statuses and empty inventories. Projects add kinds through `document_kinds.extra`, give a shipped kind more folders through `document_kinds.extra_homes`, and cannot rebind kinds keel ships (CMP-7.S2).
 - Heading contracts bind root README and new ADR headings to ordered kind-registry rows, with matching folder README skeletons and a template-only K- ADR cutoff. `tests/integration/test_heading_contract_gate.py` judges findings through the `heading-contract` expiring tier.
@@ -1089,6 +1106,47 @@ version rather than a bare commit:
   output so freshness restamping and byte checks converge. See
   [agent rules](AGENTS.md), [Python style](docs/guides/python-style.md) and
   [documentation style](docs/guides/doc-style.md).
+- Every CI job keel ships ends when a step hangs. `.github/workflows/ci.yml`
+  sets `timeout-minutes: 300` and `.gitlab-ci.yml` `timeout: 5h`, the Pages
+  workflow 30 minutes to build and 15 to deploy, the scheduled review 30.
+  They ran to the service's own limit, six hours on GitHub. A project whose
+  suite needs longer sets its own number:
+  `tests/integration/test_ci_pipeline_gate.py` fails a `ci.yml` job with none,
+  never one with another.
+- **`make check` refuses a `created` or `updated` that is not a calendar date
+  written bare as `YYYY-MM-DD`** (check A). `CONVENTIONS.md` said it did; the check
+  read only that the key was there, so `created: banana` and
+  `updated: 9999-99-99` passed. The error names the file, the key and the value.
+  A project whose document holds a placeholder, a quoted date or a trailing
+  comment there turns red until it writes the date.
+- **`copier update` merges an edit into a file keel renamed**
+  (`scripts/jobs/keep_edited_retired.py --carry`). An edited `AGENT.md` used
+  to replace the new `AGENTS.md`, which dropped what the template had changed
+  there. The project's edit and the template's change now both arrive, and a
+  line both changed is left as a conflict. A new migration
+  (`--list-carried`, which writes nothing) names each carried file again near
+  the end of the update, and `make audit-project` calls such a file carried,
+  not deleted, and lists its conflict.
+- **The `langgraph` extra asks for LangGraph 0.2.54 or newer.** It allowed
+  0.2.0, where a fan-out could not be imported; until 0.2.54 no paused or
+  crashed run could be resumed, because LangGraph refused the graph.
+- BREAKING: the REST API lets no other origin read it unless
+  `transports.rest.cors_origins` lists that origin. `api/rest_fastapi/app.py`
+  allowed every origin with no setting. A project on the Astro stack ships its
+  dev server's two, `http://localhost:4321` and `http://127.0.0.1:4321`; any
+  other ships none. A page behind the dev proxy, or served beside the API, is
+  on the API's own origin and needs no entry. **Action required:** a project
+  whose deployed frontend calls the API from another origin lists it, or
+  writes `["*"]` for the old behaviour.
+- **The documentation reviewer and the practice refactorer run one edit loop.**
+  `agents/gated_edits.py` holds the baseline, propose, apply, rollback and
+  resume code that `agents/doc_reviewer/` and `agents/practice_refactor/` each
+  had a copy of. Both agents behave as they did, and a run saved before this
+  change resumes. A reply nested past the depth limit still skips the chunk in
+  the first and ends the run in the second.
+- **A document's `summary:` is one sentence, with no length limit.**
+  `CONVENTIONS.md` asked for at most 120 characters; no check held it and about 60
+  shipped documents were longer.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
@@ -1790,7 +1848,20 @@ version rather than a bare commit:
 - Share atomic publication across the five Copier document and restoration jobs through `scripts/atomic_write.py`: preserve target or saved Git modes, flush and fsync before replacement, and report a leftover temporary with an `OSError` as cause when cleanup also fails, while other exceptions propagate unchanged. Known-mode temporaries start at 0600 and receive the final mode after flushing, preserving setgid; their basename-prefixed names fit 255 bytes. Rewrite jobs refuse missing targets. Restoration still refuses occupied paths; unchanged-content publication remains a fixed point.
 - Structure gates recognize make/gmake paths without treating printed arguments as calls, derive setext anchors from complete paragraphs, share one declared pyproject.toml floor reader across parse checks, optional-import checks and the interpreter guard, and read child-helper search-root defaults through the config loader. Regression tables cover block boundaries, floor-reader parity and default announcements. Missing or unreadable floors retain syntax errors; only the guard applies its 3.10 minimum. Oversized integer conversions return no readable floor. Setext scanning distinguishes complete reference definitions from prose, including wrapped definitions, and tracks tables with matching header and delimiter cell counts until a blank line or new block, including rows without pipes. Noninitial ordered markers stay in setext paragraphs. Manifest-reader coverage proves the interpreter guard reads no manifest.
 - The gate runner explains why processes may remain running without `os.waitid` or `/proc`, and names the interpreter-floor reader when refusing an older Python, including its fallback floor.
+- **`make gate-baseline` no longer prints a failure when it worked.** It
+  showed the failing gate tests whose findings it had just recorded, then
+  exited 0. It now prints one line with the number recorded, and shows
+  pytest's output only when the run could not be used.
 - Freshness checks HEAD and repository identity before listing documents, refuses a corrupt nested repository instead of judging its parent, and shares its read-only git runner and filter overrides through `scripts/git_tree.py`. Requirement coverage comes from `make trace` and `.evidence/traceability/matrix.json`; the freshness gate refuses the retired hand register. Read-only git preserves global ignores and filesystem path bytes; its compatibility wrapper keeps the missing-git OSError contract. A restored hand register uses the expiring tier for recorded project findings.
+- `.env.example` names the variables `scripts/config_loader.py` reads, and
+  `tests/integration/test_config_default_lines_docs.py` holds it to them. It
+  named `LOG_LEVEL`, which nothing read, left out `OPENAI_API_KEY` and three
+  others, and said "Copy to .env" where nothing in the template loads a
+  `.env`; it now says how to load one. A project's file may name its own
+  variables too, and fails only for one the loader reads and it leaves out.
+- **A commit says what its hooks did not check.** The hooks check no types
+  and run no tests, so a commit they passed could fail `make verify` with no
+  warning. The new `not-checked` hook runs nothing; its line says so.
 - **Run-date environment reads** — `scripts/run_date.py` reads the declared process variable through `scripts/config_loader.py` when no mapping is supplied, using the caller's checkout root. Empty supplied dates are refused on both paths through the loader's opt-in `keep_empty=True`; existing loader callers retain their empty-as-unset behaviour. Loader refusals direct the remedy to the diagnostic for the key at fault, and `for_run` refuses a missing policy with `RunDateConfigError`. Stale manifest-difference pointers for the removed auditor and canary generic entries are deleted. The gate driver, the dependency audit and the canary report that remedy as their next step, the driver with the config exit code. Explicit mappings keep precedence and each answer reads the clock at most once. Eight process-environment handoffs are removed; the generic config-read waiver ceiling falls from 13 files to 6.
 - **The adoption guide says that test file names are unique across `tests/`.** Two
   test files with one base name in different directories stop the whole suite at
@@ -1835,12 +1906,52 @@ version rather than a bare commit:
   **Hand step for existing projects:** a recipe that passes the text of a make
   command to a program of its own, such as `log "run make x"`, is refused by the
   gate runner; print it with `echo` or `printf`.
+- **The README names the Node version by `toolchain.node_major`** in
+  `config/project.json`. It named `.github/workflows/ci.yml`, which a project
+  that answers `ci_pipeline=gitlab` does not have.
+- **The last hand-written file replacements use the one atomic writer.**
+  `scripts/launch.py`, `scripts/scan_secrets.py`, `scripts/install_scanner.py`
+  and the file checkpointer in `runtimes/` each held a copy of what
+  `scripts/atomic_write.py` does. They call it now, with the mode each file had:
+  the run record, the scanner record and a snapshot stay private to their user.
+  A failed write that leaves a temporary file behind names it. The new
+  `tests/integration/test_atomic_write_gate.py` fails a new hand-written copy in
+  the template; it does not judge a generated project's own code.
 - **`make gate-baseline` and the playbook sync work in a checkout on NFS.** Both lock
   the project folder so that two runs cannot lose each other's work, and NFS
   refuses that lock on a folder: the first ended in a traceback, the second
   refused every run. Where the file system has no such lock they now say so in one
   line on stderr and go on, through `scripts/atomic_write.py` `lock_folder`. A lock
   another run holds is still honoured.
+- **The Astro site shows the project's own name.** Its header, page titles,
+  description and footer said `project_keel` in every generated project. They read
+  `name` from `config/project.json` at build time, through
+  `src/frontend/astro/src/lib/identity.ts`; a missing or empty name fails the
+  build. An update brings this in; where you renamed the site by hand in
+  `Layout.astro` or a page, resolve the conflict by taking keel's side.
+- **The refactor gate runs on the gate runner's own make supervisor.**
+  `scripts/apply_refactor.py` held a copy of the supervised runner in
+  `scripts/run_make_target.py`, and the copy had missed a fix: it built make's
+  environment from the `child_env` policy of the checkout the script is in, not
+  of the project `--root` names. The runner takes a `before_exec` hook, through
+  which the refactor journal still records the process group before make starts.
+- **A second agent run is refused while the first one works.** Two `--execute`
+  runs of the documentation reviewer, the practice refactorer or the index
+  enforcer on one root shared a snapshot, so the second resumed the first one's
+  work, made the same model calls and wrote beside it. A run holds its key
+  (`Checkpointer.hold`), and another exits 2 naming the snapshot and saying to
+  wait. The lock is the kernel's, so a crashed run never blocks the next.
+- **`scripts/apply_refactor.py` refuses a spec whose edits a file already
+  holds.** An insertion keeps its own anchor, so applying it twice inserted it
+  twice. An empty `find` and one whose matches overlap are refused too.
+- **A gap fill no longer stores a blank reply as a finished summary.**
+  `agents/index_enforcer` raises `SummaryRefused`, names the gap and keeps the
+  snapshot, so the next run asks for that gap again. A rebuild drops a
+  blank summary an earlier version stored, so its gap is listed again.
+- **`declare_no_app.py` names a smoke test it cannot parse.** A
+  `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
+  traceback; the job now exits 1, names the file and the edit to make by hand,
+  and writes nothing.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
@@ -2144,6 +2255,12 @@ version rather than a bare commit:
   its loopback address. An https request still uses `https_proxy`, tunnelled.
 - Config loader type refusals omit values; bound refusals hide configured credential-pattern matches and text longer than 256 characters, reporting length while retaining key and accepted-value guidance. Loader and child-environment policy diagnostics screen whitespace- and punctuation-delimited tokens and assignment suffixes; valid pattern labels always identify their entries, while values that unusable redaction patterns cannot judge stay hidden.
 - Config refusals hide a credential that sits beside a dot or a slash, or inside a path segment, not only one that stands alone. The launcher and the model adapter's key-name refusal screen the values they show the same way.
+- **The launcher neither prints nor records a secret an argument names.** The
+  value after `--token`, in `api-key=...`, in an `Authorization:` header or in
+  a URL's user part reads `<hidden>` in the launch key, and a record an earlier
+  version wrote with one is dropped at the next launch. A configured launch key
+  that holds such a value is refused with exit 14 (`CONFIG`): write `<hidden>`
+  in its place.
 ## [0.3.0] — 2026-10-15
 
 - **ADR-K-0016 and ADR-K-0017 are accepted.** A release tags locally, runs

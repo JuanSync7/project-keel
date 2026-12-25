@@ -2,16 +2,17 @@
 title: Agent runtime contract
 layer: backend
 public_api: yes
-summary: The neutral Plan/Step/Edge flowchart IR, the Runtime ABC, and the durability/HIL/fan-out capabilities every engine implements; Checkpointer.where names a saved snapshot for a message; a resume is bound to the request identity its snapshot records, and ResumeRefused is the refusal.
+summary: The neutral Plan/Step/Edge flowchart IR, the Runtime ABC, and the durability/HIL/fan-out capabilities every engine implements; Checkpointer.where names a saved snapshot for a message; a resume is bound to the request identity its snapshot records, and ResumeRefused is the refusal. Checkpointer.hold gives one run at a time the key it works from, and RunBusy, a ResumeRefused, is the refusal of a second.
 """
 
 from __future__ import annotations
 
+import contextlib
 from abc import ABC, abstractmethod
 from collections.abc import MutableMapping
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Callable, Iterable, Mapping, Optional, Tuple
+from typing import Callable, ContextManager, Iterable, Mapping, Optional, Tuple
 
 __all__ = [
     "READ_ONLY",
@@ -30,6 +31,7 @@ __all__ = [
     "Checkpointer",
     "Pause",
     "ResumeRefused",
+    "RunBusy",
     "interrupt",
 ]
 
@@ -408,6 +410,14 @@ class Checkpointer(ABC):
         to remove; a store with a path overrides this to give it."""
         return "the checkpoint %r" % key
 
+    def hold(self, key: str) -> ContextManager[None]:
+        """Hold ``key`` for the one run working from it: a caller enters this
+        before it loads a snapshot to resume and leaves it when the run ends.
+        A store two processes can share overrides it, raises RunBusy while
+        another run holds the key, and frees it when the holder dies; here,
+        for a store one process keeps to itself, it holds nothing."""
+        return contextlib.nullcontext()
+
 
 class ResumeRefused(RuntimeError):
     """A resume the saved run's request identity does not allow, as the exit
@@ -416,6 +426,13 @@ class ResumeRefused(RuntimeError):
     def __init__(self, what: str, on: str, next_step: str) -> None:
         super().__init__("%s: %s; %s" % (what, on, next_step))
         self.parts = (what, on, next_step)
+
+
+class RunBusy(ResumeRefused):
+    """A run asked for a checkpoint key another run holds (Checkpointer.hold).
+
+    A ResumeRefused with the same ``parts``: raised before any step, with the
+    snapshot kept for the run that is working from it."""
 
 
 class Pause(Exception):

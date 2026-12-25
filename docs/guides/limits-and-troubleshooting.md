@@ -10,7 +10,7 @@ tags: [limits, waivers, exit-codes, troubleshooting, guide]
 summary: What adopting keel costs, the risks its rails leave open, the checks that pass by skipping, what no gate can see, every waiver a project may use, every exit code the gate's scripts return, and the symptom-to-fix list for the failures a newcomer meets first.
 id: docs-guides-limits-and-troubleshooting
 created: 2026-10-09
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -148,7 +148,14 @@ own limits, is a row of the [feature catalogue](../reference/features.md).
 - **The launcher is not a scheduler.** `scripts/launch.py` lowers a long
   script's CPU priority on a shared host; it caps neither CPU nor memory, and
   it neither queues nor retries. Its run record is last writer wins: two
-  launches of one key at once keep the later one's entry, with no lock. A
+  launches of one key at once keep the later one's entry, with no lock. The
+  decision line and the record show the command's arguments: a value that an
+  option, an assignment, a header or a URL's user part names as a secret reads
+  `<hidden>`, so commands that differ only there share one record; a number of
+  at most five digits after an option such as `--key` or `--max-tokens` is
+  kept. A secret
+  given as a bare word or to a one-letter option (`-p VALUE`, `-pVALUE`) cannot
+  be recognised, so pass it in a file. A
   farm job's seconds include its time in the queue. With the `slurm` adapter,
   a command that itself exits 251 or 252 is read as the farm's own status
   (`launcher.farm.adapters.slurm.not_allocated_status`, `farm_error_status`),
@@ -707,7 +714,7 @@ and holds their conflict and duplicate-key paths to this contract.
 
 | Script | Exit |
 |--------|------|
-| `api/rest_fastapi/export_openapi.py` | 0, 1, 13, 14 |
+| `api/rest_fastapi/export_openapi.py` | 0, 1, 2, 13, 14 |
 | `scripts/agent_surface/generate_aad_schema.py` | 0, 1, 2, 13, 14 |
 | `scripts/assemble_fragments.py` | 0, 1, 2, 14 |
 | `scripts/cdmon_sync.py` | 0, 2, 11, 14, passes through |
@@ -889,7 +896,7 @@ may add its own. The test does not compare the When column with the code.
 | Script | When |
 |--------|------|
 | `api/grpc/server.py` | 0: the server stops normally. 2: config/project.json holds a merge-conflict hunk. 14: a server setting is refused before it listens |
-| `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable |
+| `api/rest_fastapi/export_openapi.py` | 0: the committed `openapi.json` matches the app, or FastAPI is absent. 1: it is stale or unreadable. 14: config/project.json holds a value the app refuses |
 | `api/rest_fastapi/serve.py` | 0: uvicorn returns after serving. 1: uvicorn is installed but its import fails. 2: the server limits hold a merge-conflict hunk. 11: uvicorn is absent. 14: the limits or project identity are refused before serving |
 | `demo/aad_reference_agent/app.py` | 0: uvicorn returns after serving the reference agent. Argument refusals are argparse's exit 2; this example defines no other exit-helper verdict |
 | `demo/run_demo.py` | 0: the public API example returns and is printed. This example defines no refusal or wrapped-tool status |
@@ -926,7 +933,7 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/jobs/build_corpus.py` | 0: the corpus is built and written. 1: two nodes share an id. 2: the root or output path is refused, or consumed configuration holds a merge-conflict hunk. 14: consumed configuration cannot be read |
 | `scripts/jobs/build_llms_txt.py` | 0: the agent text is written, or the showcase domain is absent. 1: the domain is present but fails to import. 2: the root or output path is refused, or visibility settings hold a merge-conflict hunk. 14: visibility settings or the corpus cannot be judged |
 | `scripts/jobs/check_corpus.py` | 0: the corpus is well-formed and its build is reproducible. 1: it is not, and each error is printed |
-| `scripts/jobs/declare_no_app.py` | 0: the migration succeeds or no migration is needed. 1: an edit is needed but the manifest cannot be written, or a runner target name holds a make expansion and has to be declared by hand. 2: the root, git history or confined manifest path is refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents migration |
+| `scripts/jobs/declare_no_app.py` | 0: the migration succeeds or no migration is needed. 1: an edit is needed but the manifest cannot be written, or a runner target name holds a make expansion and has to be declared by hand, or the smoke test that names the marker cannot be parsed. 2: the root, git history or confined manifest path is refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents migration |
 | `scripts/jobs/export_showcase_static.py` | 0: static data is written, the showcase domain is absent, or no frontend is declared. 1: the domain is present but fails to import. 2: the root or explicit output is refused, or consumed configuration holds a merge-conflict hunk. 14: manifest settings, a configured output path or the corpus cannot be judged |
 | `scripts/jobs/finish_update.py` | 0: the remaining migrations finish, or --dry-run prints their commands. 2: update inputs or a migration are refused, or the manifest holds a merge-conflict hunk. 14: another manifest refusal prevents finishing |
 | `scripts/jobs/keep_edited_retired.py` | 0: every judged file is kept, retired, carried or pruned as required. 2: inputs are refused, a restore, carry or prune fails, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents judging |
@@ -1257,7 +1264,7 @@ clone and by CI. Work in this order.
    else; the steps below stop it spreading, not the exposure that happened.
 2. **Remove it from the tree.** Delete the value and set the new one where the
    keyed gate expects it: the environment, or a git-ignored file such as
-   `.env`. Leave an empty placeholder (`ANTHROPIC_API_KEY=`) in
+   `.env`, which you load yourself. Leave an empty placeholder (`ANTHROPIC_API_KEY=`) in
    `.env.example`; the empty value is the only one the keyed gate accepts.
 3. **Purge history when it was pushed.** Rewrite every branch and tag that
    holds the commit with a history-rewriting tool, force-push, and ask each
@@ -1429,11 +1436,13 @@ for the evidence about the browser runner's settings.
 | `make eval-live` refuses naming `models.credential_env` | `evals.live.model_options.api_key_env` names a variable the adapter is not declared to use, and the adapter would send that variable's value to `base_url` | name a variable listed in config/project.json `models.credential_env.openai-compatible` (`OPENAI_API_KEY`), or add the name there |
 | `make eval-live` refuses, or `get_model("openai-compatible", ...)` raises `ValueError`, naming `models.allowed_hosts.openai-compatible` | the host and port of `base_url` match no entry in that list, which ships empty; the adapter sends its credential there, so it refuses before any request and before the credential is read | add the entry the message names (`host`, or `host:port` for a port other than the scheme's default) to config/project.json `models.allowed_hosts.openai-compatible`, as `models/README.md` describes |
 | `make eval-live` refuses, or `get_model("openai-compatible", ...)` raises `ValueError`, saying `base_url` uses `http` to a host that is not a loopback address | the adapter would send its credential in clear text over a network; http is admitted only to a loopback address literal, 127.0.0.0/8 or `[::1]`, and a name such as `localhost` is refused because it resolves through DNS or a hosts file | use https, or for a server on this machine write its address, `http://127.0.0.1:<port>` or `http://[::1]:<port>`, and list that `host:port` in `models.allowed_hosts.openai-compatible` |
+| an agent or `make eval-live` stops with exit 14 naming `models.options` | an entry names an adapter `models/registry.py` does not register, or an option that adapter does not take; only `base_url` and `model` may be set, and `claude-code-headless` takes `model` only | correct the entry the message names in config/project.json `models.options`, as `models/README.md` shows |
 | a live case fails with `answered with a redirect (HTTP 301)` (or another 3xx) | the endpoint at `base_url` redirects, and following it would send the Authorization header to a host the list never named | point `base_url` at the URL the endpoint serves from, and list that host if it differs |
 | `make eval-live` refuses naming `evals.live.model` or `evals.live.max_calls` | the shipped model is `null` and the shipped cap is `0`, so no live run is approved | set both, and `evals.live.model_options`, as `evals/README_run.md` says; the cap must be at least the number of cases |
 | `make doc-review-apply`, or an agent CLI with `--execute`, refuses with exit 2 saying `over the approved cap` | config/project.json `agents.max_model_calls` is below the run's bound (`--max-chunks`, `--max-nodes`, or one call for triage); it ships as `0`, which approves no run | set `agents.max_model_calls` to the bound or more, or lower the flag the message names; a model call costs money, so the cap is an owner's decision |
 | an agent CLI with `--execute` refuses with exit 2 saying `the saved run resumes on model` or `the saved run has N model call(s) left` | a run stopped part-way left a snapshot under `wiki/.runtime/`, and this run names another model (no `--model` is the registry default) or a bound below the calls the snapshot has left; a resume takes its work from the snapshot, so it would run past what this run approves | rerun with the `--model` the message names, or approve the calls left, or remove the snapshot file it names to start afresh |
 | an agent CLI with `--execute` refuses with exit 2 saying `the saved run was made for another request` and naming a field (`practice`, `practice definition`, `gate`, `root`, `max_nodes`, `max_chunks` or `execute`), or `records no request identity`; the index enforcer's `execute` and `fix_gaps` are judged before that, and refuse with `the saved run was started with` (`models.RunNotApproved`) instead | a run stopped part-way left a snapshot under `wiki/.runtime/`, and this run asks for something else than the run that made it; a resume takes its state from the snapshot, so it would continue the old request under the new one's name. A snapshot written before snapshots recorded their request has no identity and is refused the same way; `practice definition` differs when `config/practices.json` holds other text for the practice than when the run began | rerun with the value the message names for that field, or remove the snapshot file it names to start afresh |
+| an agent CLI with `--execute` refuses with exit 2 saying `another run is working from this checkpoint` | a run of the same agent on the same root has not ended; two at once would make the same edits and pay for the same model calls. The lock is the empty `.lock` file beside the snapshot under `wiki/.runtime/`, and the kernel drops it when the run ends or dies, so the file being there does not by itself mean a run holds it | wait for the other run to end, or stop it, then run again; a run that crashed is resumed at once |
 | an agent CLI or Stop hook with `--execute` fails with exit 1 saying `the run was stopped at its approved N model call(s)` | the run's work needed more model calls than its bound (`--max-chunks`, `--max-nodes`, or one call for triage); every call is counted, and the call past the bound is never made | rerun to resume a saved run where it stopped; if the work needs more calls, raise the flag within `agents.max_model_calls` |
 | `wiki_answer` on `mcp/qa_server.py` returns a tool error naming `agents.max_model_calls` | the server holds each question to config/project.json `agents.max_model_calls`, read at start; the shipped `0` approves no call | set the key to 1 or more and restart the server; the count is per question, and `agents.max_session_model_calls` caps what a client asking many questions spends |
 | `wiki_answer` on `mcp/qa_server.py` returns a tool error `SessionCapReached` naming `agents.max_session_model_calls` | the server process has made N of the model calls config/project.json `agents.max_session_model_calls` approves over its lifetime, and the next question may make `agents.max_model_calls` more, which would pass it; the shipped `0` admits no question | set the key to the total the server may spend and restart it; a restart starts the count at 0, so the total bounds one process, not a day |

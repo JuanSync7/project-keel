@@ -50,6 +50,9 @@ class _Stamped(Checkpointer):
     def where(self, key):
         return self._inner.where(key)
 
+    def hold(self, key):
+        return self._inner.hold(key)
+
 
 def stamp(
     checkpointer: Optional[Checkpointer], identity: Optional[Mapping[str, object]]

@@ -269,10 +269,17 @@ _READERS = (
         ),
     ),
     (
+        # Importing the app resolves its cross-origin list.
         "api/rest_fastapi/export_openapi.py",
-        "no-read",
+        "origins",
         (),
-        (0, "wrote <root>/openapi.json\n", ""),
+        (
+            14,
+            "",
+            "OpenAPI cannot be generated: a setting the app reads is refused: "
+            "config/project.json does not exist; correct config/project.json; "
+            "do not edit openapi.json\n",
+        ),
     ),
     (
         "scripts/agent_surface/generate_aad_schema.py",
@@ -939,8 +946,7 @@ def _manifest_readers():
     This conservatively includes callbacks referenced by reachable functions;
     importing a module just for constants does not make all its functions live.
     References overestimate callbacks and registry construction: the no-read
-    rows for accountability_report, make_help, export_openapi and
-    generate_aad_schema assert that read is never called.
+    rows for accountability_report, make_help and generate_aad_schema assert that read is never called.
     No handler name participates in discovery.
     """
     paths = {
@@ -1193,6 +1199,12 @@ def _prepare_reader(tmp_path, monkeypatch, module, route):
         config.write_text("# probe\n", encoding="utf-8")
     if name == "export_openapi":
         monkeypatch.setattr(reader, "_OUT", str(tmp_path / "openapi.json"))
+        if route == "origins":
+            # The app names its own checkout; hand its read the scratch one.
+            origins = config_loader.cors_origins
+            monkeypatch.setattr(
+                config_loader, "cors_origins", lambda _root: origins(str(tmp_path))
+            )
     if name == "generate_aad_schema":
         monkeypatch.syspath_prepend(str(_ROOT / "api/rest_fastapi"))
     if name == "child_exec":
@@ -1231,7 +1243,7 @@ def test_export_openapi_uses_its_sibling_app(tmp_path, monkeypatch, capsys, cach
 
     with monkeypatch.context() as reader_patch:
         reader = _prepare_reader(
-            tmp_path, reader_patch, "api/rest_fastapi/export_openapi.py", "no-read"
+            tmp_path, reader_patch, "api/rest_fastapi/export_openapi.py", "app"
         )
         assert reader.main([]) is ExitCode.OK
         assert (tmp_path / "openapi.json").is_file()

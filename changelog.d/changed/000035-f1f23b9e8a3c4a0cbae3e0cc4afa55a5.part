@@ -1,0 +1,3 @@
+- **The `langgraph` extra asks for LangGraph 0.2.54 or newer.** It allowed
+  0.2.0, where a fan-out could not be imported; until 0.2.54 no paused or
+  crashed run could be resumed, because LangGraph refused the graph.

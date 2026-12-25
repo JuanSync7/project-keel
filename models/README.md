@@ -10,7 +10,7 @@ tags: []
 summary: Model backends the app/agents run on — adapters + registry behind one contract.
 id: models-readme
 created: 2026-06-17
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -34,8 +34,9 @@ those models live and how each is launched.
 | `fake.py` | The `fake` backend: deterministic, offline, no network and no binary; a supplied non-text reply is refused by type name only — what tests and disconnected development run on | Real inference; it echoes a canned answer, so a green run on `fake` proves the plumbing, not the model |
 | `limits.py` | `timeout_seconds(adapter)`: the seconds one call of an adapter may take, its entry in config/project.json `models.timeout_seconds`, and `max_reply_bytes()`: the most one reply may hold, `models.max_reply_bytes`, both read through `scripts/config_loader.py`; an adapter with no timeout entry is `config_loader.NotSet`, a `ConfigError` naming the key and the entry to add, never an unbounded call | Ending the call — each adapter applies the limit itself; which adapter runs — `registry.py` |
 | `openai_compatible.py` | The `openai-compatible` backend: any server speaking the OpenAI chat-completions wire format (OpenAI, Ollama, vLLM, an internal gateway) via stdlib `urllib`, key from the environment variable `api_key_env` names, which must be listed in config/project.json `models.credential_env.openai-compatible`; that, a `base_url` that is not an http or https URL with a host and no user part, query or fragment, written without a space, a control character, a backslash or a non-ASCII letter, and a `base_url` whose host `models.allowed_hosts.openai-compatible` does not list, is a `ValueError` at construction. An unreachable endpoint (refused, no route, unknown host) raises `ModelUnavailable`; a redirect is refused as a `RuntimeError`; an HTTP error status from a reachable one is a `RuntimeError` naming the endpoint and the code, never the server's reason phrase; every HTTP-call exception is an owned error carrying only the endpoint, exception class and HTTP status when present, without the original message or displayed chain; only `stop` or null/absent `finish_reason` is accepted; every other reason raises public `IncompleteReply` with that reason before content is read; tool-call replies have no supported text completion here; a body ending before its announced `Content-Length` raises the sanitized response error naming `IncompleteRead`; non-text content is refused by type name only; an unexpected reply is described by its type and member count, never by a member's name; a reply body past `models.max_reply_bytes` is a `RuntimeError`, read no further than one byte past the cap; a call still running `models.timeout_seconds.openai-compatible` seconds after it started is ended, each name resolution, connect, send and read waiting only the time left: `ModelUnavailable` while connecting or sending, an owned `RuntimeError` naming only the endpoint and exception class while reading the reply. Checks decoded HTTP responses with `config_loader.check_json_depth`; nesting past `JSON_MAX_DEPTH` raises the existing sanitized response error, naming only the endpoint and `RecursionError`. | The Claude Code CLI — that is `claude_code_headless.py`; holding a key — the environment does; choosing where the key may go — config/project.json `models.allowed_hosts` does |
+| `options.py` | `configured_options(adapter, accepted)`: the `base_url` and `model` config/project.json `models.options` gives an adapter, read through `scripts/config_loader.py`; a name no adapter has, or an option its adapter does not take, is a `config_loader.WrongValue` naming it, never ignored | Admitting a host — `models.allowed_hosts`, checked by the adapter; choosing which adapter runs — `registry.py`; how long a call may take — `limits.py` |
 | `redaction.py` | `redact(text, secrets)` and `declared_secrets(adapter)`: the one step that replaces the value of each variable `models.credential_env` declares for an adapter with `<hidden>` in every reply an adapter returns and in the CLI stderr an error carries, since an endpoint or a CLI may echo the credential it was sent; it also cuts percent-encoded (`urllib.parse.quote` with `safe=""`) and standard/urlsafe base64 UTF-8 forms; other re-encodings and split copies are not covered. `declared_secrets` refuses a non-empty value shorter than eight characters with a `ConfigError` naming its variable, excluding path variables ending `_DIR`, `_PATH` or `_FILE`: paths are not secrets and their values are never hidden. `RedactedText` is a string subclass that signals any replacement to evals, which refuse to score it or offer it as a promotion candidate | Describing a far-side reply in an error — that is each adapter, by type and count; which variables an adapter may read — config/project.json `models.credential_env` |
-| `registry.py` | `get_model(name=None)` / `list_models()`: the name → adapter map and the default (`claude-code-headless`); an unknown name is a `KeyError` naming the options | Implementing a backend — write an adapter and register it here; agents import the name, never a concrete class |
+| `registry.py` | `get_model(name=None)` / `list_models()`: the name → adapter map and the default (`claude-code-headless`); an unknown name is a `KeyError` naming the options. `get_model` builds the adapter with config/project.json `models.options` for it, and a caller's own argument wins | Implementing a backend — write an adapter and register it here; agents import the name, never a concrete class |
 
 `ModelUnavailable` is the **absent-versus-broken** split for models (ADR-K-0007's
 rule, applied here): the doers that call a model — `scripts/hooks/on_stop_triage.py`,
@@ -72,6 +73,28 @@ Public agent library functions propagate a start failure to their caller.
 backend by name and calls `.run(prompt)`. To add a provider (an
 Anthropic API client, a local model), drop in an adapter that
 implements `ModelBackend` and register it — no agent code changes.
+
+## Pointing an adapter at another server or model
+
+config/project.json `models.options` maps an adapter to the `base_url` and
+`model` `get_model` builds it with. It ships empty, so each adapter keeps the
+defaults in its own constructor. A project on its own gateway writes both the
+endpoint and the host it may send the credential to:
+
+```json
+"options": {
+  "openai-compatible": {"base_url": "https://llm.example/v1", "model": "house-model"}
+},
+"allowed_hosts": {
+  "openai-compatible": ["llm.example"]
+}
+```
+
+`claude-code-headless` takes `model` only. An argument a caller passes, such as
+one from `evals.live.model_options`, wins over the config one option at a time.
+A `base_url` whose host is not listed is refused when the adapter is built, as
+the next section says, so this key alone never moves a credential. Which
+adapter runs with no name is still `models/registry.py` `DEFAULT_MODEL`.
 
 ## Where an adapter may send its credential
 

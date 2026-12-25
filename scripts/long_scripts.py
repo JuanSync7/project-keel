@@ -26,6 +26,7 @@ from child_env import ChildEnvError
 from exit_codes import ExitCode, finish, report
 from launch import (  # the one reader of the config and a record
     LauncherConfigError,
+    hidden_key,
     load_launcher_config,
     recorded_seconds,
 )
@@ -207,7 +208,7 @@ def main(argv=None):
         )
     found = judge(cfg, durations)
     for key, reason in found.unjudged:
-        sys.stdout.write("unjudged: %s (%s)\n" % (json.dumps(key), reason))
+        sys.stdout.write("unjudged: %s (%s)\n" % (json.dumps(hidden_key(key)), reason))
     if found.verdict == "nothing-judged":
         return report(
             ExitCode.NOTHING_JUDGED,
@@ -220,7 +221,7 @@ def main(argv=None):
             "propose: %s ran %d s on its last recorded run (outcome %s), over "
             "launcher.long_after_seconds (%d); add it to config/project.json "
             "launcher.long_scripts\n"
-            % (json.dumps(key), seconds, outcome, cfg.long_after_seconds)
+            % (json.dumps(hidden_key(key)), seconds, outcome, cfg.long_after_seconds)
         )
     if found.verdict == "proposals":
         return report(

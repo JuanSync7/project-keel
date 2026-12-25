@@ -2,7 +2,7 @@
 title: Unit — audit_project (another project judged by this template's gates)
 kind: tests
 layer: n/a
-summary: scripts/audit_project.py pinned against a small fake template (a git history of a base and a newer commit, or uncommitted edits) and a keel-shaped DEST in a scratch directory. It refuses, exit 2 and naming each missing item, whatever is not a keel project; with a base it judges the tree a real `copier update` leaves on a scratch copy of DEST: an error the update brings a fix for is resolved, an error the update leaves is owed even in a file the project never edited, a key the update brings is judged with the file that uses it, and a file copier would conflict on is reported in the conflict group and its findings not judged, while the rest of the tree is judged with every independent combination of hunk choices, including mixed choices within and across files, never beside DEST's pre-update bytes: a cross-file finding every combination has is owed, one only some have is not judged and carries present/absent hunk-choice examples (`resolve_conflict` keeps one side of each hunk, the diff3 base dropped, and refuses markers copier does not write); an update copier would refuse (DEST outside git, or uncommitted changes, each named) is an `update-refused` config warning with no exit change; `classify` names what the update did to each config key (arrives, updates, merges, removed-upstream; a list is one value; inputs never mutated); without a base nothing is predicted and DEST is judged as it stands; a failed prediction emits an explicitly partial report of earlier evidence with the failed step, no owed or resolved verdict, exit 2 and the scratch path masked, unless it is an `after` migration refusing over files the update itself leaves conflicted, which the real update will do too: that is named under not checked with its rerun, the tree copier leaves is judged, and when the refused migration is the restamp or one before it the freshness and restamp groups name `make restamp-docs` instead of claiming the update rewrites the stamps, while a refusal naming a file the update did not conflict is still exit 2; a symlink leaving DEST is never written through; the scratch tree is removed on every path. The update's base config is rendered in memory from the template's twin with DEST's answers and copier.yml's derived defaults; findings are grouped A..Z then conflict, config, freshness, restamp, retired and drift, sorted, and the --json output is canonical and byte-identical across runs; an unreadable file has unknown origin, and malformed or wrongly typed answers are a refusal, not a traceback; a not-checked section is always present; and DEST's code, Makefile, git hooks and the commands its git config names (fsmonitor, a clean filter) are never run and its files never written. Excluded from generated projects with the doer.
+summary: scripts/audit_project.py pinned against a small fake template (a git history of a base and a newer commit, or uncommitted edits) and a keel-shaped DEST in a scratch directory. It refuses, exit 2 and naming each missing item, whatever is not a keel project; with a base it judges the tree a real `copier update` leaves on a scratch copy of DEST: an error the update brings a fix for is resolved, an error the update leaves is owed even in a file the project never edited, a key the update brings is judged with the file that uses it, and a file copier would conflict on is reported in the conflict group and its findings not judged, while the rest of the tree is judged with every independent combination of hunk choices, including mixed choices within and across files, never beside DEST's pre-update bytes: a cross-file finding every combination has is owed, one only some have is not judged and carries present/absent hunk-choice examples (`resolve_conflict` keeps one side of each hunk, the diff3 base dropped, and refuses markers copier does not write); an update copier would refuse (DEST outside git, or uncommitted changes, each named) is an `update-refused` config warning with no exit change; `classify` names what the update did to each config key (arrives, updates, merges, removed-upstream; a list is one value; inputs never mutated); without a base nothing is predicted and DEST is judged as it stands; a failed prediction emits an explicitly partial report of earlier evidence with the failed step, no owed or resolved verdict, exit 2 and the scratch path masked, unless it is an `after` migration refusing over files the update itself leaves conflicted, which the real update will do too: that is named under not checked with its rerun, the tree copier leaves is judged, and when the refused migration is the restamp or one before it the freshness and restamp groups name `make restamp-docs` instead of claiming the update rewrites the stamps, while a refusal naming a file the update did not conflict is still exit 2; an edited file the update carries to a new name is an `info`, its conflict one in the conflict group; a symlink leaving DEST is never written through; the scratch tree is removed on every path. The update's base config is rendered in memory from the template's twin with DEST's answers and copier.yml's derived defaults; findings are grouped A..Z then conflict, config, freshness, restamp, retired and drift, sorted, and the --json output is canonical and byte-identical across runs; an unreadable file has unknown origin, and malformed or wrongly typed answers are a refusal, not a traceback; a not-checked section is always present; and DEST's code, Makefile, git hooks and the commands its git config names (fsmonitor, a clean filter) are never run and its files never written. Excluded from generated projects with the doer.
 """
 
 import copy
@@ -1844,49 +1844,6 @@ def test_identical_resolution_trees_are_judged_once(tmp_path, template, monkeypa
     assert len(runs) == 1
 
 
-def test_real_update_oracle_chooses_hunks_independently(tmp_path, monkeypatch):
-    """The parity oracle covers two hunks in one file and one in another."""
-    import test_copier_audit as oracle
-
-    def hunk(left, right):
-        return (
-            b"<<<<<<< project\n"
-            + left
-            + b"||||||| base\nbase\n=======\n"
-            + right
-            + b">>>>>>> template\n"
-        )
-
-    merged = {
-        "one.txt": hunk(b"a\n", b"b\n") + hunk(b"c\n", b"d\n"),
-        "two.txt": hunk(b"e\n", b"f\n"),
-    }
-    current = []
-
-    def git(argv, **kwargs):
-        if argv[1] == "show":
-            if argv[2].startswith(":2:"):
-                current.append(argv[2].split(":", 2)[2])
-            return subprocess.CompletedProcess(argv, 0, b"stage\n", b"")
-        assert argv[1] == "merge-file"
-        return subprocess.CompletedProcess(argv, 1, merged[current[-1]], b"")
-
-    monkeypatch.setattr(oracle.subprocess, "run", git)
-    monkeypatch.setattr(
-        oracle,
-        "_gate",
-        lambda root: tuple((root / path).read_bytes() for path in merged),
-    )
-    judged = list(oracle._resolved_gates(tmp_path, list(merged), {}))
-    assert len(judged) == 8
-    assert set(judged) == {
-        (first + second, third)
-        for first in (b"a\n", b"b\n")
-        for second in (b"c\n", b"d\n")
-        for third in (b"e\n", b"f\n")
-    }
-
-
 @pytest.mark.parametrize("value", [0, -1, True, 1.5, "4", None])
 def test_resolution_tree_cap_requires_a_positive_integer(
     tmp_path, template, monkeypatch, value
@@ -2919,6 +2876,65 @@ def test_retired_group_flags_only_an_edited_copy_the_update_deletes(
     assert (code, report["exit"]) == (1, 1), err
     _c, text, _e = _run([str(dest), "--today", TODAY], capsys)
     assert "the update deletes docs/edited.md, which the project edited" in text
+
+
+def _retired_group(dest, capsys):
+    code, out, err = _run([str(dest), "--today", TODAY, "--json"], capsys)
+    report = json.loads(out)
+    found = [(f["tier"], f["path"], f["message"]) for f in report["groups"]["retired"]]
+    return code, found, report, err
+
+
+@pytest.mark.parametrize("clash", [False, True], ids=["merged", "conflict"])
+def test_an_edited_file_the_update_carries_is_never_called_deleted(
+    tmp_path, template, capsys, clash
+):
+    """AGENT.md became AGENTS.md: the update merges the project's edit into the
+    new file, so the audit says that, and reports a conflict there as one."""
+    base_text = "# Rules\n\nold name\n\nshort\n"
+    argv = ["{{ _copier_python }}"]
+    argv += [str(_ROOT / "scripts" / "jobs" / "keep_edited_retired.py")]
+    argv += ["--template", "{{ _copier_conf.src_path }}"]
+    argv += ["--from", "{{ _version_from }}", "--answers", ".copier-answers.yml"]
+    argv += ["--carry", "AGENT.md:AGENTS.md"]
+    migration = "_migrations:\n  - command: %s\n    when: %s\n" % (
+        json.dumps(argv),
+        json.dumps("{{ _stage == 'after' }}"),
+    )
+    sha = _template_commits(
+        template,
+        {
+            "copier.yml": _COPIER_YML + migration,
+            "config/project.json.jinja": _TWIN,
+            "docs/team/AGENT.md": base_text,
+        },
+        {},
+    )
+    _git(template, "tag", "v0.1.0", sha)
+    _git(template, "mv", "docs/team/AGENT.md", "docs/team/AGENTS.md")
+    (template / "docs" / "team" / "AGENTS.md").write_text(
+        base_text.replace("old", "new")
+    )
+    _git(template, "commit", "-qam", "rename the rules file")
+    _git(template, "tag", "v0.2.0")
+    dest = _generated(tmp_path, template, "v0.1.0")
+    ours = base_text.replace("old name", "ours") if clash else base_text + "ours\n"
+    (dest / "docs" / "team" / "AGENT.md").write_text(ours)
+
+    _code, found, report, err = _retired_group(dest, capsys)
+
+    said = (
+        "the update carries docs/team/AGENT.md, which the project edited, to "
+        "docs/team/AGENTS.md and merges the two"
+    )
+    if clash:
+        said += "; it leaves a conflict there"
+    assert found == [("info", "docs/team/AGENT.md", said)], err
+    assert [f["path"] for f in report["groups"]["conflict"]] == (
+        ["docs/team/AGENTS.md"] if clash else []
+    )
+    assert report["summary"]["counts"]["retired"]["error"] == 0
+    assert (dest / "docs" / "team" / "AGENT.md").read_text() == ours
 
 
 @pytest.mark.parametrize("operation", ["copy", "resolve"])

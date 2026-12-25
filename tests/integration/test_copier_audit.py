@@ -557,6 +557,48 @@ def _resolved_gates(upd, conflicted, env):
         yield _gate(upd)
 
 
+def test_real_update_oracle_chooses_hunks_independently(tmp_path, monkeypatch):
+    """The parity oracle covers two hunks in one file and one in another."""
+
+    def hunk(left, right):
+        return (
+            b"<<<<<<< project\n"
+            + left
+            + b"||||||| base\nbase\n=======\n"
+            + right
+            + b">>>>>>> template\n"
+        )
+
+    merged = {
+        "one.txt": hunk(b"a\n", b"b\n") + hunk(b"c\n", b"d\n"),
+        "two.txt": hunk(b"e\n", b"f\n"),
+    }
+    current = []
+
+    def git(argv, **kwargs):
+        if argv[1] == "show":
+            if argv[2].startswith(":2:"):
+                current.append(argv[2].split(":", 2)[2])
+            return subprocess.CompletedProcess(argv, 0, b"stage\n", b"")
+        assert argv[1] == "merge-file"
+        return subprocess.CompletedProcess(argv, 1, merged[current[-1]], b"")
+
+    monkeypatch.setattr(subprocess, "run", git)
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_gate",
+        lambda root: tuple((root / path).read_bytes() for path in merged),
+    )
+    judged = list(_resolved_gates(tmp_path, list(merged), {}))
+    assert len(judged) == 8
+    assert set(judged) == {
+        (first + second, third)
+        for first in (b"a\n", b"b\n")
+        for second in (b"c\n", b"d\n")
+        for third in (b"e\n", b"f\n")
+    }
+
+
 def _real_update(dest, work, day, env):
     """What a real `copier update` leaves: an independent clone of *dest*
     updated in-process against `clone_including_worktree(_ROOT)` (not the
@@ -852,7 +894,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     `make_targets.gate_timeout_seconds` and `gate_stop_grace_seconds`, the
     `shell` block scripts/shell_gate.py reads, the limits the config
     loader declares for a model call (`models.max_reply_bytes`,
-    `models.timeout_seconds`), a runtime (`runtimes.max_steps`) and a server
+    `models.options`, `models.timeout_seconds`), a runtime (`runtimes.max_steps`) and a server
     (`transports.grpc`, `transports.mcp`, `transports.serve`), the `accountability` block
     whose default owner check_F reads, the `corpus` block whose
     served levels every corpus reader acts on, and the `test_quality` block
@@ -864,7 +906,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
     config loader stays silent.
     The `agent_surface`, `defence_record`, `document_kinds`,
     `pattern_allowlist` and `status_transitions` blocks the document, agent and
-    pattern gates read, and the `transports.rest` port, arrive as well.
+    pattern gates read, and the `transports.rest` port and origins, arrive as well.
     `make_targets.pattern_rule_exempt` arrives as an empty mapping because
     the old manifest predates the pattern-rule declaration.
     `structure.project_checks` does not: the template never ships it, because a
@@ -950,6 +992,7 @@ def test_a_pre_c2_2_project_receives_the_new_child_env_keys_as_arrivals_and_owes
         "models.allowed_hosts",
         "models.credential_env.openai-compatible",
         "models.max_reply_bytes",
+        "models.options",
         "models.timeout_seconds",
         "module_header",
         "packaged_child_env",
@@ -1105,7 +1148,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
     trace command reads, and the `e2e.apps` key of the `e2e` block, `{}` for
     no declared app, arrive too. The `agent_surface`, `defence_record`, `document_kinds`,
     `pattern_allowlist` and `status_transitions` blocks the document, agent and
-    pattern gates read, and the `transports.rest` port, arrive as well,
+    pattern gates read, and the `transports.rest` port and origins, arrive as well,
     with `adr.template_contract_from` and `evals.spend_basis` inside blocks the old
     project has. The audit reports exactly those keys and the
     newer `make_targets.pattern_rule_exempt` declaration as arrivals and the
@@ -1183,6 +1226,7 @@ def test_a_pre_c5_2_project_receives_the_run_date_and_host_list_as_arrivals(
         "make_targets.pattern_rule_exempt",
         "models.allowed_hosts",
         "models.max_reply_bytes",
+        "models.options",
         "models.timeout_seconds",
         "module_header",
         "packaged_child_env",

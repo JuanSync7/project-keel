@@ -1,0 +1,8 @@
+- **The last hand-written file replacements use the one atomic writer.**
+  `scripts/launch.py`, `scripts/scan_secrets.py`, `scripts/install_scanner.py`
+  and the file checkpointer in `runtimes/` each held a copy of what
+  `scripts/atomic_write.py` does. They call it now, with the mode each file had:
+  the run record, the scanner record and a snapshot stay private to their user.
+  A failed write that leaves a temporary file behind names it. The new
+  `tests/integration/test_atomic_write_gate.py` fails a new hand-written copy in
+  the template; it does not judge a generated project's own code.

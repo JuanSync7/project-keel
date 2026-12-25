@@ -1,0 +1,3 @@
+- **A document's `summary:` is one sentence, with no length limit.**
+  `CONVENTIONS.md` asked for at most 120 characters; no check held it and about 60
+  shipped documents were longer.

@@ -790,6 +790,25 @@ def _precommit_python3_entries():
     return out
 
 
+def test_a_commit_says_what_its_hooks_do_not_check():
+    """One hook names the checks a commit skips and the command that runs them,
+    on every commit, and says so only while no hook runs them."""
+    text = (_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    hooks = [hook.partition("\n  - repo:")[0] for hook in text.split("- id: ")[1:]]
+    said = [hook for hook in hooks if hook.split()[0] == "not-checked"]
+    assert len(said) == 1, "the hook that names what a commit skips is gone"
+    assert "types and tests are not checked" in said[0] and "`make verify`" in said[0]
+    assert "always_run: true" in said[0]
+    entries = [
+        line
+        for line in text.splitlines()
+        if line.strip().startswith(("entry:", "- id:"))
+    ]
+    assert not [line for line in entries if "mypy" in line or "pytest" in line], (
+        "a hook now runs what the message says no hook runs"
+    )
+
+
 def _too_new_syntax(path: Path) -> list[str]:
     """Constructs in `path` that a `python3` at PRECOMMIT_PYTHON_FLOOR cannot run.
 

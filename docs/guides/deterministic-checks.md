@@ -120,6 +120,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   Stamp writers and freshness review refuse malformed `updated` keys and
   byte-order marks by path on stamped files regardless of governance; the
   stamp conflict resolver keeps a mark it finds.
+  `created` and `updated` are calendar dates written bare as `YYYY-MM-DD`,
+  never a placeholder.
   `id` is unique; a path-like
   `canonical` resolves; `deprecated` and `superseded` both require
   `superseded_by` (one rule, two lifecycle vocabularies). A document that
@@ -2011,6 +2013,7 @@ Each local hook is a thin trigger that calls a `scripts/` doer:
 | `doc-review` | `python3 scripts/jobs/review_docs.py --strict` (stale stamps fail; mentions advisory; no git is a stated skip) |
 | `eslint` / `ruff` / `ruff-format` | frontend lint + Python lint + Python formatting |
 | `secret-scan` | `python3 scripts/scan_secrets.py --staged-or-history`, running the recorded scanner over the index the commit would carry, or over every commit when `pre-commit run --all-files` stages nothing; pre-commit skips it when a commit adds or changes no file (section 15), and it is exit 11 until `make secrets-install` has run |
+| `not-checked` | nothing: its line in every commit's output says that types and tests are not checked there, and names `make verify` |
 
 Enable once: `pip install -e ".[dev]" && pre-commit install` installs both hook types, then `make secrets-install` records the scanner.
 A checkout with hooks installed before the subject hook re-runs `pre-commit install` once.
@@ -2095,6 +2098,12 @@ may take the long form `{name: ...}` naming the same image, and every other
 key, `rules`, `when`, `needs`, `allow_failure`, `variables` and `script` among
 them, is compared. A variable compares as GitLab reads it: a number is its
 string, so `GIT_DEPTH: 0` equals `"0"`.
+
+Both adapters bound the job, so a hung step ends it: `timeout-minutes: 300` in
+`ci.yml` and `timeout: 5h` in `.gitlab-ci.yml`. Keel's own suite has
+taken from 90 to 246 minutes there and a generated project's takes about 15. The number is the
+project's to change; the gate fails a `ci.yml` whose job has none, or one that
+is not a whole number above zero.
 
 The first line of each adapter keel writes is its marker,
 `ci_pipeline.marker` filled with the adapter's name (`# keel-adapter: github`,

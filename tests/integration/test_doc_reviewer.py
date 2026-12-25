@@ -25,6 +25,7 @@ from agents.doc_reviewer import (  # noqa: E402
 from models import ModelMeter  # noqa: E402
 from scripts import corpus_level  # noqa: E402
 
+import optional_deps  # noqa: E402
 import reclassify  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -645,7 +646,7 @@ def test_resume_refuses_changed_or_unserved_cached_guide(
     import runtimes
 
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     runner, model, root = seams
     guide_path = "docs/guides/doc-style.md"
     _project(

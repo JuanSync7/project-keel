@@ -2,7 +2,7 @@
 title: Integration — every CI adapter runs exactly config/project.json ci_pipeline.steps, in order
 kind: tests
 layer: n/a
-summary: config/project.json `ci_pipeline.steps` is the one statement of what CI runs, and each adapter file present (`ci_pipeline.adapters`: .github/workflows/ci.yml, .gitlab-ci.yml) is held to it through tests/ci_adapters.py parity_faults. The GitHub workflow has exactly its shipped top-level keys, triggers, job set, per-job and per-step keys, setup values and configured env maps: foreign keys and every missing mapping key, added jobs or steps, job or step conditions, changed triggers, boolean checkout depth, duplicate or merged keys and unreadable YAML are rejected with file/key diagnostics; equivalent YAML passes. The adapters in this tree have no fault; an empty step list, a tree with no adapter, a missing marker line or one that is not the whole line, a dropped, added, reordered or changed step, a changed env value, and a GitLab image or GIT_DEPTH other than the configured one each turn the judge red on a copy, and so does each GitLab key the shipped file lacks, however it is quoted or written (`when: manual`, `"when"`, `? when`, `'rules'`, `needs`, `allow_failure`, a `<<` merge, `MAKEFLAGS: "-n"` at either level, `default:`, `workflow`, `include`, a global `image`, `services`, `cache` or `after_script`, an unquoted `GIT_DEPTH: 1` or `false`, a long-form image naming another image or adding a key), with one fault naming its key path, and a hidden key the `test` job reads through a merge, an anchor, `extends` or `!reference` is a fault too, a key it has that the file lacks, a key set twice (named by both lines), a `<<` merge key set twice even when each merge brings only allowed keys, a file YAML cannot read, a control character in it or in the answers file (named by the file, never raised), a step shell words cannot split (`FOO=\"a b\"`, named by its step), a script item that is not a line, a NAME=value word alone on its line, in a multi-line step or a step of its own (named by its step), and a missing pyyaml; an env prefix never reaches across a line break. A file that differs only in what YAML does not read (comments, key order, quoting, a flow, nested or one-string script) has no fault, and so does one that says where keel's job runs or what else the project runs (`tags`, `stage`, `stages`, `interruptible`, `timeout`, `retry`, another job, a hidden job only another job merges, extends or references, a long-form image, an unquoted `GIT_DEPTH: 0`); the rule reads the same in tests/ci_adapters.py, features.md and deterministic-checks.md. In a project, the `ci_pipeline` answer in .copier-answers.yml picks what is judged: a chosen adapter that is missing, or one that lost its marker, is a fault, and so is an answers file with no valid answer (shown by its line as written), one that answers twice however the second key is written (`"ci_pipeline"`, `ci_pipeline :`, `? ci_pipeline`; named by both lines), and one YAML cannot read; a quoted answer with a trailing comment reads as copier reads it; an unchosen file the project wrote, with no marker, is not judged, and an unchosen one carrying the marker still is. The GitLab cases copy a generated project's judged adapter or render the template's .gitlab-ci.yml.jinja with the configured toolchain answer, so GitLab-only projects run the judge and the shipped twin is judged too, and yaml reads the rendered file to the same script lines the stdlib scanner does and to exactly ci_adapters.gitlab_document.
+summary: config/project.json `ci_pipeline.steps` is the one statement of what CI runs, and each adapter file present (`ci_pipeline.adapters`: .github/workflows/ci.yml, .gitlab-ci.yml) is held to it through tests/ci_adapters.py parity_faults. The GitHub workflow has exactly its shipped top-level keys, triggers, job set, per-job and per-step keys, setup values and configured env maps: foreign keys and every missing mapping key, added jobs or steps, job or step conditions, changed triggers, boolean checkout depth, a job `timeout-minutes` that is missing or is no whole number above zero (any other number is the project's own choice), duplicate or merged keys and unreadable YAML are rejected with file/key diagnostics; equivalent YAML passes. In the template, every job of every workflow keel ships sets `timeout-minutes`. The adapters in this tree have no fault; an empty step list, a tree with no adapter, a missing marker line or one that is not the whole line, a dropped, added, reordered or changed step, a changed env value, and a GitLab image or GIT_DEPTH other than the configured one each turn the judge red on a copy, and so does each GitLab key the shipped file lacks, however it is quoted or written (`when: manual`, `"when"`, `? when`, `'rules'`, `needs`, `allow_failure`, a `<<` merge, `MAKEFLAGS: "-n"` at either level, `default:`, `workflow`, `include`, a global `image`, `services`, `cache` or `after_script`, an unquoted `GIT_DEPTH: 1` or `false`, a long-form image naming another image or adding a key), with one fault naming its key path, and a hidden key the `test` job reads through a merge, an anchor, `extends` or `!reference` is a fault too, a key it has that the file lacks, a key set twice (named by both lines), a `<<` merge key set twice even when each merge brings only allowed keys, a file YAML cannot read, a control character in it or in the answers file (named by the file, never raised), a step shell words cannot split (`FOO=\"a b\"`, named by its step), a script item that is not a line, a NAME=value word alone on its line, in a multi-line step or a step of its own (named by its step), and a missing pyyaml; an env prefix never reaches across a line break. A file that differs only in what YAML does not read (comments, key order, quoting, a flow, nested or one-string script) has no fault, and so does one that says where keel's job runs or what else the project runs (`tags`, `stage`, `stages`, `interruptible`, `timeout`, `retry`, another job, a hidden job only another job merges, extends or references, a long-form image, an unquoted `GIT_DEPTH: 0`); the rule reads the same in tests/ci_adapters.py, features.md and deterministic-checks.md. In a project, the `ci_pipeline` answer in .copier-answers.yml picks what is judged: a chosen adapter that is missing, or one that lost its marker, is a fault, and so is an answers file with no valid answer (shown by its line as written), one that answers twice however the second key is written (`"ci_pipeline"`, `ci_pipeline :`, `? ci_pipeline`; named by both lines), and one YAML cannot read; a quoted answer with a trailing comment reads as copier reads it; an unchosen file the project wrote, with no marker, is not judged, and an unchosen one carrying the marker still is. The GitLab cases copy a generated project's judged adapter or render the template's .gitlab-ci.yml.jinja with the configured toolchain answer, so GitLab-only projects run the judge and the shipped twin is judged too, and yaml reads the rendered file to the same script lines the stdlib scanner does and to exactly ci_adapters.gitlab_document.
 """
 
 import json
@@ -353,7 +353,13 @@ def test_the_rendered_gitlab_twin_has_no_fault_and_yaml_reads_the_same_lines(tmp
     assert doc["variables"]["GIT_DEPTH"] == "0"
     # The judge holds a project's file to gitlab_document, so the twin keel
     # ships must read as exactly that document, no key more or less.
-    assert doc == ci_adapters.gitlab_document(root)
+    want = ci_adapters.gitlab_document(root)
+    if not (_ROOT / "copier.yml").is_file():
+        # A project may set or drop its job's timeout, so only the twin the
+        # template ships is held to that value.
+        for document in (doc, want):
+            document["test"].pop("timeout", None)
+    assert doc == want
 
 
 def test_an_empty_step_list_is_a_fault_not_a_pass(tmp_path):
@@ -461,6 +467,65 @@ def test_a_github_shape_mutation_names_the_file_and_key(tmp_path, old, new, key)
     _edit(root / ".github/workflows/ci.yml", old, new)
     faults = ci_adapters.parity_faults(root)
     assert any("ci.yml" in fault and "`%s" % key in fault for fault in faults), faults
+
+
+def _set_timeout(path, key, line):
+    """Write *line* over the adapter's one `key: value` line, whatever value
+    the project holds there."""
+    lines = path.read_text().splitlines(keepends=True)
+    (at,) = [i for i, text in enumerate(lines) if text.lstrip().startswith(key + ":")]
+    path.write_text("".join(lines[:at] + [line] + lines[at + 1 :]))
+
+
+@pytest.mark.parametrize("line", ["  timeout: 2h\n", ""], ids=["another", "none"])
+def test_a_gitlab_timeout_is_the_projects_own(tmp_path, line):
+    root = _copy(tmp_path, gitlab=True)
+    _set_timeout(root / ".gitlab-ci.yml", "timeout", line)
+    assert ci_adapters.parity_faults(root) == []
+
+
+def test_a_project_may_set_another_github_timeout(tmp_path):
+    root = _copy(tmp_path, github=True)
+    path = root / ".github/workflows/ci.yml"
+    _set_timeout(path, "timeout-minutes", "    timeout-minutes: 45\n")
+    assert ci_adapters.parity_faults(root) == []
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "true", '"180"', "null", "1.5"])
+def test_a_github_timeout_that_bounds_nothing_is_a_fault(tmp_path, value):
+    root = _copy(tmp_path, github=True)
+    path = root / ".github/workflows/ci.yml"
+    _set_timeout(path, "timeout-minutes", "    timeout-minutes: %s\n" % value)
+    faults = ci_adapters.parity_faults(root)
+    assert len(faults) == 1, faults
+    assert "`jobs.test.timeout-minutes`" in faults[0], faults
+    assert "whole number of minutes" in faults[0], faults
+
+
+def _unbounded_jobs(folder):
+    """(jobs read, `<file> <job>` for each with no positive `timeout-minutes`)
+    over every workflow file in *folder*."""
+    yaml = optional_deps.importorskip("yaml", extra="dev")
+    read, unbounded = [], []
+    for path in sorted(folder.glob("*.yml")):
+        for job_id, job in yaml.safe_load(path.read_text("utf-8"))["jobs"].items():
+            read.append("%s %s" % (path.name, job_id))
+            if not ci_adapters.POSITIVE_MINUTES.admits(job.get("timeout-minutes")):
+                unbounded.append(read[-1])
+    return read, unbounded
+
+
+def test_every_job_of_every_github_workflow_keel_ships_has_a_timeout(tmp_path):
+    """A job with no `timeout-minutes` holds a runner for GitHub's six hours
+    when a step hangs. Judged in the template only: a project's own workflows
+    are its own, and the ones keel ships it are these files."""
+    if not (_ROOT / "copier.yml").is_file():
+        pytest.skip("a generated project: keel's workflows are judged in keel")
+    read, unbounded = _unbounded_jobs(_ROOT / ".github/workflows")
+    assert {"ci.yml test", "scheduled.yml doc-review", "pages.yml build"} <= set(read)
+    assert unbounded == []
+    (tmp_path / "w.yml").write_text("jobs: {a: {timeout-minutes: 5}, b: {}}\n")
+    assert _unbounded_jobs(tmp_path) == (["w.yml a", "w.yml b"], ["w.yml b"])
 
 
 def _github_mappings(value, path=()):
@@ -714,9 +779,9 @@ _GITLAB_PLACED = [
     ("stage", _JOB, _JOB + "  stage: test\n"),
     ("stages", _TOP, _TOP + "stages: [build, test, deploy]\n"),
     (
-        "interruptible, timeout and retry",
+        "interruptible and retry",
         _JOB,
-        _JOB + "  interruptible: true\n  timeout: 2h\n  retry: 2\n",
+        _JOB + "  interruptible: true\n  retry: 2\n",
     ),
     (
         "another job",

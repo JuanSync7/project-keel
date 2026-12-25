@@ -22,6 +22,7 @@ from runtimes import FileCheckpointer  # noqa: E402
 from scripts import corpus_level  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
 
+import optional_deps  # noqa: E402
 import reclassify  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -781,7 +782,7 @@ def test_no_matching_nodes_reports_empty_candidates(monkeypatch):
 @pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
 def test_crash_mid_refactor_resumes_without_reapplying(engine, tmp_path, monkeypatch):
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     (tmp_path / "wiki").mkdir()
     _files(tmp_path)
 
@@ -850,7 +851,7 @@ def test_a_saved_run_is_not_resumed_by_another_request(
     import runtimes
 
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     _files(tmp_path)
     runner, calls = _Runner(), {"n": 0}
 
@@ -904,7 +905,7 @@ def test_a_saved_run_is_not_resumed_under_another_definition_of_its_practice(
     import runtimes
 
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     _files(tmp_path)
     registry = tmp_path / "config" / "practices.json"
 
@@ -966,7 +967,7 @@ def test_broken_registry_cannot_resume_an_unregistered_practice(
     from scripts import config_loader
 
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     _files(tmp_path)
     registry = tmp_path / "config/practices.json"
     registry.write_text('{"practices": []}')

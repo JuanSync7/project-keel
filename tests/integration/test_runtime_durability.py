@@ -2,9 +2,12 @@
 title: Integration — durable runs via the file checkpointer
 kind: tests
 layer: backend
-summary: FileCheckpointer survives a crash on disk; a resumed run continues from the cursor; a checkpointer names a saved run for a message, a FileCheckpointer by the file a user removes to start afresh.
+summary: FileCheckpointer survives a crash on disk; a resumed run continues from the cursor; a checkpointer names a saved run for a message, a FileCheckpointer by the file a user removes to start afresh. A key one run holds is refused to a second as runtimes.RunBusy, and is free again once the holder ends or is killed.
 """
 
+import os
+import signal
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, cast
@@ -13,6 +16,7 @@ import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
+sys.path.insert(0, str(_ROOT / "tests"))
 
 from runtimes import (  # noqa: E402
     COMPLETED,
@@ -25,10 +29,15 @@ from runtimes import (  # noqa: E402
     FileCheckpointer,
     MemoryCheckpointer,
     Plan,
+    RunBusy,
     Step,
     get_runtime,
     interrupt,
 )
+from scripts.child_env import build_child_env  # noqa: E402
+
+import optional_deps  # noqa: E402
+import process_state  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -41,7 +50,7 @@ def test_unsaved_write_marker_blocks_load_or_start_replay(
     tmp_path: Path, engine: str, *, paused: bool
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
     calls: list[str] = []
     routes: list[str] = []
@@ -104,7 +113,7 @@ def test_unsaved_read_only_result_keeps_previous_file_snapshot(
     tmp_path: Path, engine: str
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
     calls: list[str] = []
 
@@ -142,7 +151,7 @@ def test_file_resume_keeps_approval_then_saves_write_on_routing_failure(
     tmp_path: Path, engine: str
 ) -> None:
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     cp = cast(Checkpointer, FileCheckpointer(str(tmp_path / "ckpt")))
     calls: list[str] = []
     routes: list[bool] = []
@@ -335,3 +344,88 @@ def test_checkpoint_save_does_not_follow_a_fixed_temporary_symlink(tmp_path):
     assert target.read_text(encoding="utf-8") == "keep these bytes"
     assert scratch.is_symlink()
     assert cp.load("job") == snapshot
+
+
+def test_a_key_held_by_one_run_is_refused_to_another_and_then_free(tmp_path):
+    """Two checkpointers on one directory are two runs, in this process or in
+    two: the lock belongs to the open file, not to the process."""
+    first, second = (FileCheckpointer(str(tmp_path / "ckpt")) for _ in range(2))
+    first.save("job", {"cursor": "s2"})
+    with first.hold("job"):
+        with pytest.raises(RunBusy) as raised, second.hold("job"):
+            pytest.fail("the key was held twice")
+        with second.hold("another"):
+            pass
+    what, on, next_step = raised.value.parts
+    assert "another run" in what and on == first.where("job")
+    assert "wait" in next_step
+    with pytest.raises(ValueError, match="a step failed"), second.hold("job"):
+        raise ValueError("a step failed")
+    with first.hold("job"):
+        assert first.load("job") == {"cursor": "s2"}
+
+
+def test_a_killed_holder_blocks_nobody(tmp_path):
+    """The kernel drops the lock with the process, so a crash needs no hand
+    step, and a child the run left behind does not carry the lock on."""
+    directory = str(tmp_path / "ckpt")
+    code = (
+        "import subprocess, sys, time\n"
+        "sys.path[:0] = [%r, %r]\n"
+        "from runtimes import FileCheckpointer\n"
+        "with FileCheckpointer(%r).hold('job'):\n"
+        "    child = subprocess.Popen([sys.executable, '-c',\n"
+        "        'import time; time.sleep(60)'], env={})\n"
+        "    print(child.pid, flush=True)\n"
+        "    time.sleep(60)\n"
+    ) % (str(_ROOT), str(_ROOT / "src"), directory)
+    holder = subprocess.Popen(
+        [sys.executable, "-B", "-c", code],
+        stdout=subprocess.PIPE,
+        text=True,
+        env=build_child_env(),
+    )
+    child = None
+    store = FileCheckpointer(directory)
+    try:
+        child = int(holder.stdout.readline())
+        with pytest.raises(RunBusy), store.hold("job"):
+            pytest.fail("a live run holds the key")
+        holder.kill()
+        holder.wait(timeout=30)
+        assert process_state.alive(child), "the case needs a child that outlives it"
+        with store.hold("job"):
+            pass
+    finally:
+        holder.kill()
+        holder.wait(timeout=30)
+        holder.stdout.close()
+        if child is not None:
+            os.kill(child, signal.SIGKILL)
+
+
+def test_a_store_that_no_other_process_can_open_holds_nothing():
+    store = MemoryCheckpointer()
+    with store.hold("job"), store.hold("job"):
+        store.save("job", {"cursor": "s1"})
+    assert store.load("job") == {"cursor": "s1"}
+
+
+def test_a_lock_file_another_user_made_is_still_a_lock(tmp_path, monkeypatch):
+    """On a shared tree the file one user left is read-only to the next, whose
+    run it must neither stop nor let past a holder. Root ignores modes, so the
+    refusal to open it for writing is made here."""
+    real = os.open
+
+    def readonly(path, flags, *args, **kwargs):
+        if str(path).endswith(".lock") and flags & os.O_RDWR:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, flags, *args, **kwargs)
+
+    mine, theirs = (FileCheckpointer(str(tmp_path)) for _ in range(2))
+    with theirs.hold("job"):
+        monkeypatch.setattr(os, "open", readonly)
+        with pytest.raises(RunBusy), mine.hold("job"):
+            pytest.fail("the key was held twice")
+    with mine.hold("job"):
+        pass

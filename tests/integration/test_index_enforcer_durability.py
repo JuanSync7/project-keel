@@ -16,10 +16,12 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT))
 
-from agents.index_enforcer import enforce  # noqa: E402
+from agents.index_enforcer import SummaryRefused, enforce  # noqa: E402
 from models import CallCapReached, RunNotApproved  # noqa: E402
 from runtimes import FileCheckpointer  # noqa: E402
 from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
+
+import optional_deps  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -215,7 +217,7 @@ def test_real_absent_corpus_report_feeds_a_write_free_dry_run(
 @pytest.mark.parametrize("engine", ["inprocess", "langgraph"])
 def test_crash_mid_fill_resumes_without_refilling(engine, tmp_path, monkeypatch):
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     _project(tmp_path, _corpus())
 
     calls = {"n": 0}
@@ -737,7 +739,7 @@ def test_unsaved_build_reaches_engine_refusal_through_public_entry(
     from runtimes import ResumeRefused
 
     if engine == "langgraph":
-        pytest.importorskip("langgraph")
+        optional_deps.importorskip("langgraph", extra="langgraph")
     _project(tmp_path, _corpus())
     cp = FileCheckpointer(str(tmp_path / "checkpoints"))
     calls = []
@@ -770,3 +772,58 @@ def test_unsaved_build_reaches_engine_refusal_through_public_entry(
     ):
         enforce(**kwargs)
     assert calls == before
+
+
+def test_a_second_fill_is_refused_while_the_first_runs(tmp_path, monkeypatch):
+    """A second --execute read the first one's snapshot and paid for its fills
+    again. The first fill starts the second run here, so the two overlap."""
+    import runtimes
+
+    _project(tmp_path, _corpus())
+    calls, refusals = [], []
+
+    class Overlapping:
+        name = "fake"
+
+        def run(self, prompt):
+            calls.append(prompt)
+            if len(calls) == 1:
+                try:
+                    _fill(tmp_path, max_model_calls=3)
+                except runtimes.ResumeRefused as exc:
+                    refusals.append(exc.parts)
+            return "GEN"
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Overlapping())
+    monkeypatch.setattr(_BRAIN + "._run", _fake_run)
+    report = _fill(tmp_path, max_model_calls=3)
+    assert [parts[1] for parts in refusals] == [str(_snapshot(tmp_path))]
+    assert "another run" in refusals[0][0]
+    assert report.gaps_filled == 3 and len(calls) == 3
+    assert not _snapshot(tmp_path).exists()
+
+
+@pytest.mark.parametrize("reply", ["", "  \n\t "])
+def test_a_blank_reply_is_no_summary_and_resumes_at_its_gap(
+    tmp_path, monkeypatch, counted, reply
+):
+    """Stored as "generated", a blank summary hid the gap from
+    every report. The run stops instead, with the fills before it kept."""
+    prompts, _ = counted
+    answers = ["GEN", reply]
+
+    class Blank:
+        name = "fake"
+
+        def run(self, prompt):
+            prompts.append(prompt)
+            return answers.pop(0) if answers else "GEN"
+
+    monkeypatch.setattr(_BRAIN + ".get_model", lambda name=None: Blank())
+    with pytest.raises(SummaryRefused, match="docs/n2.md") as caught:
+        _fill(tmp_path, max_model_calls=3)
+    assert all(part.strip() for part in caught.value.parts)
+    assert "summary_source" not in _stored(tmp_path)["n2"]
+
+    assert _fill(tmp_path, max_model_calls=2).gaps_filled == 3
+    assert len(prompts) == 4 and _stored(tmp_path)["n2"]["summary"] == "GEN"

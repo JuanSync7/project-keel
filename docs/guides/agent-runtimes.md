@@ -10,7 +10,7 @@ tags: [agents, runtime, control-flow, langgraph, determinism, guide]
 summary: How to declare an agent's control flow as a neutral Plan, run it on the default engine, and opt into LangGraph as one adapter.
 id: docs-guides-agent-runtimes
 created: 2026-06-22
-updated: 2026-12-23
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -196,8 +196,21 @@ register a lazy thunk in `runtimes/registry.py`, and add its dependency as a new
 optional extra in `pyproject.toml`. Keep the vendor name inside that one file.
 Your adapter must produce the **same final state and trace** as the `inprocess`
 reference — that equivalence is enforced by
-`tests/unit/runtimes/test_runtime_equivalence.py` (it `importorskip`s the
-optional engine, so CI without the dep stays green).
+`tests/unit/runtimes/test_runtime_equivalence.py`.
+
+That file is the one contract suite: each case states the result it expects and
+runs on every engine. Add the new engine's name to its `ENGINES`.
+
+The runtime tests skip an engine that is not installed. A project that selects
+one installs its extra in CI and declares it required, so a broken install fails
+instead of skipping:
+
+```bash
+pip install -e '.[langgraph]' && KEEL_REQUIRED_EXTRAS=langgraph python -m pytest tests/unit/runtimes
+```
+
+The oldest release the `langgraph` extra allows is 0.2.54: an earlier one
+refuses the graph of a resumed run.
 
 ## Capabilities (work on *every* engine)
 

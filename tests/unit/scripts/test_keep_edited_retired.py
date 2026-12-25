@@ -2,7 +2,7 @@
 title: Unit — keep_edited_retired (the rule that says a retired file was edited)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group shares this byte comparison; the guard separately compares HEAD and template git modes. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one atomic publication; a deleted carry source is read from HEAD straight into the new name, and interruptions before publication or a failed write leave the old name deleted so a retry still judges it; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name. `prune` restores missing direct labels from HEAD for a surviving top-level directory without replacing occupied paths or inventing labels absent from HEAD; restorations retain bytes and mode, report failures and retry safely. Labels are removed after every other removal succeeds, and a failed removal retains or restores them; removable labels alone do not retain a directory.
+summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group shares this byte comparison; the guard separately compares HEAD and template git modes. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one atomic publication; a deleted carry source is read from HEAD straight into the new name, and interruptions before publication or a failed write leave the old name deleted so a retry still judges it; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name. `prune` restores missing direct labels from HEAD for a surviving top-level directory without replacing occupied paths or inventing labels absent from HEAD; restorations retain bytes and mode, report failures and retry safely. Labels are removed after every other removal succeeds, and a failed removal retains or restores them; removable labels alone do not retain a directory. A carry is a three-way merge over the old render: a line both changed keeps both sides between copier's markers, the stamp never conflicts, a target that is neither the template's, the merge nor the project's text is refused, and so is a pair git cannot merge.
 """
 
 import errno
@@ -405,6 +405,106 @@ def test_carry_moves_only_a_file_judged_edited_and_retired(
         assert refused["a/AGENT.md"][0] == "a/AGENTS.md"
         assert (project / "a/AGENT.md").read_text() == "old\n"
         assert (project / "a/AGENTS.md").read_text() == "new\n"
+
+
+_STAMPED = "---\ntitle: t\nupdated: %s\n---\none\ntwo\nthree\nfour\n%s\n"
+
+
+def test_a_merge_never_conflicts_on_the_stamp_alone():
+    merged = ker.merge(
+        _b(_STAMPED % ("2026-03-03", "ours")),
+        _b(_STAMPED % ("2026-01-01", "base")),
+        _b((_STAMPED % ("2026-02-02", "base")).replace("one", "theirs")),
+    )
+    assert merged == _b((_STAMPED % ("2026-03-03", "ours")).replace("one", "theirs"))
+
+
+def test_a_line_both_changed_keeps_both_sides_between_copiers_markers(
+    tmp_path, monkeypatch
+):
+    """Whatever conflict style the user's git config asks for."""
+    (tmp_path / ".gitconfig").write_text("[merge]\n\tconflictStyle = diff3\n")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert ker.merge(b"ours\n", b"base\n", b"theirs\n").decode().splitlines() == [
+        "<" * 7 + " before updating",
+        "ours",
+        "=" * 7,
+        "theirs",
+        ">" * 7 + " after updating",
+    ]
+
+
+@pytest.mark.parametrize("target", ["theirs", "merged", "ours", "foreign"])
+def test_a_carry_merges_over_the_old_render_and_replaces_only_known_text(
+    tmp_path, monkeypatch, target
+):
+    base = b"one\ntwo\nthree\nfour\n"
+    ours, theirs = base.replace(b"four", b"4"), base.replace(b"one", b"1")
+    merged = ours.replace(b"one", b"1")
+    disk = {"theirs": theirs, "merged": merged, "ours": ours, "foreign": b"x\n"}
+    (tmp_path / "AGENTS.md").write_bytes(disk[target])
+    monkeypatch.setattr(ker, "_resolve", lambda *a: "base")
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a: False)
+
+    def tree(root, ref, paths, full_tree):
+        if not full_tree:
+            return {"AGENT.md": ("100755", "ours")}
+        return {paths[0]: ("100644", "base" if ref == "base" else "theirs")}
+
+    blobs = {"ours": ours, "base": base, "theirs": theirs}
+    monkeypatch.setattr(ker, "_tree", tree)
+    monkeypatch.setattr(ker, "_blob", lambda root, sha: blobs[sha])
+
+    carried, refused, failures = ker.carry(
+        str(tmp_path),
+        [("AGENT.md", "why", True)],
+        {"AGENT.md": "AGENTS.md"},
+        "template",
+        None,
+        "v1",
+    )
+
+    assert failures == {}
+    new = tmp_path / "AGENTS.md"
+    if target == "foreign":
+        assert carried == [] and "not what the template" in refused["AGENT.md"][1]
+        assert new.read_bytes() == b"x\n"
+        assert (tmp_path / "AGENT.md").read_bytes() == ours
+        return
+    assert carried == [("AGENT.md", "AGENTS.md")] and refused == {}
+    assert new.read_bytes() == (ours if target == "ours" else merged)
+    assert new.stat().st_mode & 0o777 == 0o755
+    assert not (tmp_path / "AGENT.md").exists()
+
+
+def test_a_pair_git_cannot_merge_is_put_back_and_named(tmp_path, monkeypatch):
+    (tmp_path / "AGENTS.md").write_bytes(b"\0theirs")
+    monkeypatch.setattr(ker, "_resolve", lambda *a: "base")
+    monkeypatch.setattr(ker, "_head_holds_entry", lambda *a: False)
+    monkeypatch.setattr(
+        ker, "_tree", lambda root, ref, paths, **k: {paths[0]: ("100644", ref)}
+    )
+    monkeypatch.setattr(
+        ker,
+        "_blob",
+        lambda root, sha: (
+            {"base": b"\0base", "HEAD": b"\0theirs"}[sha]
+            if root == "template"
+            else b"\0ours"
+        ),
+    )
+    carried, refused, failures = ker.carry(
+        str(tmp_path),
+        [("AGENT.md", "why", True)],
+        {"AGENT.md": "AGENTS.md"},
+        "template",
+        None,
+        "v1",
+    )
+    assert carried == [] and failures == {}
+    assert "cannot be merged" in refused["AGENT.md"][1]
+    assert (tmp_path / "AGENT.md").read_bytes() == b"\0ours"
+    assert (tmp_path / "AGENTS.md").read_bytes() == b"\0theirs"
 
 
 def test_carry_refuses_a_target_that_head_holds(tmp_path, monkeypatch):

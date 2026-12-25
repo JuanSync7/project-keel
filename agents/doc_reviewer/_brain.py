@@ -11,24 +11,12 @@ import hashlib
 import json
 import logging
 import os
-import sys
 from dataclasses import dataclass
 
-from models import IncompleteReply, ModelMeter, approve_resume, get_model
-from runtimes import (
-    END,
-    MODEL_CALL,
-    READ_ONLY,
-    WRITES,
-    Edge,
-    FileCheckpointer,
-    Plan,
-    ResumeRefused,
-    Step,
-    get_runtime,
-)
+from agents import gated_edits
+from models import IncompleteReply, ModelMeter, get_model
+from runtimes import READ_ONLY, ResumeRefused, Step
 from scripts import config_loader, corpus_level, tool_reports
-from scripts.resource_limits import run_tool
 from scripts.tool_reports import ToolReportUnreadable
 
 from backend.util import check_json_depth
@@ -46,7 +34,6 @@ class RulesRefused(RuntimeError):
 
 
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-_CKPT_DIR = os.path.join("wiki", ".runtime")  # gitignored; durable review snapshots
 
 
 def _guide(root):
@@ -108,18 +95,8 @@ class DocReviewReport:
     declined: tuple = ()  # (chunk id, path) pairs the model declined
 
 
-def _run(args, stdin=None, *, root):
-    """Invoke a repo script via its CLI (tools are consumed as CLIs, never imported),
-    under the interpreter running this agent.
-    Bounded by scripts/resource_limits.py run_tool: past config/project.json
-    agents.tool_timeout_seconds or agents.tool_max_output_bytes the child's
-    session is ended and ChildTimedOut or ChildOutputTooLarge names the key.
-    Both keys are read from *root*, the tree the tool acts on: the gate runner
-    reads its make_targets limit there, so the time limit is checked against
-    the limit that runner really uses, never this checkout's.
-    """
-    proc = run_tool([sys.executable] + args, cwd=_REPO, stdin_text=stdin, root=root)
-    return proc.returncode, proc.stdout, proc.stderr
+# The runner every step starts a doer through, looked up here at call time.
+_run = gated_edits.run_doer
 
 
 def _system_prompt():
@@ -301,30 +278,12 @@ def _propose_prompt(rules, chunk):
 
 
 def _parse_spec(reply):
-    """A bounded edit spec from the model reply, or None to decline the chunk."""
-    text = reply.strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        lines = lines[1:] if lines and lines[0].startswith("```") else lines
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
+    """A bounded edit spec from the model reply (gated_edits.parse_spec), or
+    None to decline the chunk, one nested past the depth limit included."""
     try:
-        data = json.loads(text)
-        check_json_depth(data)
-    except (ValueError, RecursionError):  # noqa: DROP001 -- a reply that is not JSON declines the chunk, as documented
+        return gated_edits.parse_spec(reply)
+    except gated_edits.JsonTooDeep:  # noqa: DROP001 -- an unreadable reply declines the chunk, as documented
         return None
-    if not isinstance(data, dict):
-        return None
-    edits = data.get("edits")
-    if not isinstance(edits, list) or not edits:
-        return None
-    # The gate is the run's (--gate), never the reply's: a reply that names one
-    # is trying to choose its own judge, so it is declined, fail-closed, rather
-    # than stripped and applied.
-    if "gate" in data:
-        return None
-    return data
 
 
 # --- plan steps ---------------------------------------------------------------
@@ -444,21 +403,8 @@ def _retrieve(state):
 
 
 def _baseline(state):
-    """Read-only: the gate must be green BEFORE any edit (run_make_target)."""
-    # A red gate exits non-zero with its report, so the report, not the exit
-    # status, says whether the baseline is green.
-    rc, out, err = _run(
-        ["scripts/run_make_target.py", state["gate"], "--json", "--dir", state["root"]],
-        root=state["root"],
-    )
-    res = tool_reports.read_report(
-        "scripts/run_make_target.py", rc, out, err, state["root"], container=dict
-    )
-    return {
-        "baseline_green": tool_reports.require_field(
-            "scripts/run_make_target.py", res, "ok", bool, state["root"]
-        )
-    }
+    """Read-only: the gate must be green BEFORE any edit."""
+    return gated_edits.baseline(state, _run)
 
 
 def _propose(state, meter):
@@ -476,152 +422,23 @@ def _propose(state, meter):
         spec = None
     else:
         spec = _parse_spec(reply)
-    declined = tuple(state.get("declined", ()))
-    if spec is None:
-        declined += ((chunk["id"], chunk["path"]),)
-    return {"spec": spec, "declined": declined}
+    return gated_edits.proposed(state, spec, chunk_key="id")
 
 
 def _apply(state):
-    """Writes: apply the spec through the gated doer, advance the cursor.
-
-    A durable journal restores originals on red or at startup after a crash.
-    Recovery paths are logged. A conflict or busy lock stops for inspection;
-    an intact-tree refusal skips the chunk and logs its error. A failed rollback
-    or unexplained missing verdict stops with the unrestored warning.
-    """
-    chunk = state["chunks"][state["cursor"]]
-    applied = list(state.get("applied", ()))
-    skipped = list(state.get("skipped", ()))
-    spec = state.get("spec")
-    if spec:
-        # --allow binds the apply to the chunk the model was shown, so the
-        # reply's edits[].file cannot reach any other file.
-        rc, out, err = _run(
-            [
-                "scripts/apply_refactor.py",
-                "--spec",
-                "-",
-                "--root",
-                state["root"],
-                "--gate",
-                state["gate"],
-                "--allow",
-                chunk["path"],
-                "--json",
-            ],
-            stdin=json.dumps(spec),
-            root=state["root"],
-        )
-        # A refused or rolled-back edit exits non-zero with its report, so the
-        # report says whether the edit landed.
-        res = tool_reports.read_report(
-            "scripts/apply_refactor.py", rc, out, err, state["root"], container=dict
-        )
-        for field, expected in (
-            ("journal_conflict", bool),
-            ("lock_busy", bool),
-            ("error", str),
-        ):
-            if field in res:
-                tool_reports.require_field(
-                    "scripts/apply_refactor.py", res, field, expected, state["root"]
-                )
-        recovered_paths = tool_reports.require_field(
-            "scripts/apply_refactor.py",
-            res,
-            "recovered",
-            list,
-            state["root"],
-            item_type=str,
-        )
-        if res.get("journal_conflict") or res.get("lock_busy"):
-            raise RuntimeError(
-                "apply_refactor journal conflict or lock busy: %s"
-                % res.get(
-                    "error", "inspect the configured journal and lock before retrying"
-                )
-            )
-        # Missing verdicts include failed restores: no later chunk is safe.
-        if "applied" not in res or (
-            isinstance(res.get("error"), str)
-            and res["error"].startswith("RollbackError:")
-        ):
-            raise RuntimeError(
-                "apply_refactor stopped on chunk %s: tree may be unrestored; "
-                "inspect the tree and retained journal before retrying: %s"
-                % (chunk["id"], res.get("error", "missing applied verdict"))
-            )
-        landed = tool_reports.require_field(
-            "scripts/apply_refactor.py", res, "applied", bool, state["root"]
-        )
-        for recovered in recovered_paths:
-            logging.getLogger(__name__).info("Recovered refactor target: %s", recovered)
-        if landed:
-            applied.extend(
-                tool_reports.require_field(
-                    "scripts/apply_refactor.py",
-                    res,
-                    "files",
-                    list,
-                    state["root"],
-                    item_type=str,
-                )
-            )
-        else:
-            skipped.append(chunk["id"])
-            if "error" in res:
-                logging.getLogger(__name__).warning(
-                    "Skipped refactor chunk %s: %s", chunk["id"], res["error"]
-                )
-    else:
-        skipped.append(chunk["id"])
-    return {
-        "cursor": state["cursor"] + 1,
-        "spec": None,
-        "applied": tuple(applied),
-        "skipped": tuple(skipped),
-    }
-
-
-def _remaining(state):
-    return state.get("cursor", 0) < len(state.get("chunks", []))
-
-
-def _wants_edits(state):
-    return (
-        bool(state.get("execute"))
-        and bool(state.get("baseline_green"))
-        and _remaining(state)
-    )
-
-
-def _more(state):
-    return bool(state.get("execute")) and _remaining(state)
+    """Writes: apply the spec through the gated doer, advance the cursor."""
+    return gated_edits.apply(state, _run, landed="applied", chunk_key="id")
 
 
 def _plan(meter):
     """The review plan, its model step bound to this run's counted backend:
     the backend is the run's own, never one a step builds from saved state."""
-    return Plan(
-        name="doc_reviewer",
-        entry="review",
-        steps=(
-            Step("review", READ_ONLY, _review),
-            Step("retrieve", READ_ONLY, _retrieve),
-            Step("baseline", READ_ONLY, _baseline),
-            Step("propose", MODEL_CALL, lambda state: _propose(state, meter)),
-            Step("apply", WRITES, _apply),
-        ),
-        edges=(
-            Edge("review", "retrieve"),
-            Edge("retrieve", "baseline"),
-            Edge("baseline", "propose", when=_wants_edits),
-            Edge("baseline", END),
-            Edge("propose", "apply"),
-            Edge("apply", "propose", when=_more),
-            Edge("apply", END),
-        ),
+    return gated_edits.loop_plan(
+        "doc_reviewer",
+        (Step("review", READ_ONLY, _review), Step("retrieve", READ_ONLY, _retrieve)),
+        baseline=_baseline,
+        propose=lambda state: _propose(state, meter),
+        apply=_apply,
     )
 
 
@@ -681,8 +498,6 @@ def review(
     root, _ = corpus_level.checkout(
         root, corpus, _REPO, name=config_loader.checkout_name
     )
-    if checkpointer is None and execute:
-        checkpointer = FileCheckpointer(os.path.join(root, _CKPT_DIR))
     init = {
         "model": model,
         "root": root,
@@ -700,32 +515,27 @@ def review(
         "max_chunks": max_chunks,
         "execute": execute,
     }
-    kwargs = {"execute": execute, "identity": identity}
-    if checkpointer is not None:
-        kwargs["checkpointer"] = checkpointer
-        kwargs["run_key"] = run_key
-        saved = checkpointer.load(run_key)
-        if saved is not None:
-            why = _withhold(root)(guide)
-            if why is not None or identity[guide] is None:
-                where = checkpointer.where(run_key)
-                raise ResumeRefused(
-                    "cached style rules require a readable, served %s" % guide,
-                    "%s: %s" % (where, why or "the guide's bytes cannot be read"),
-                    "remove %s to start afresh" % where,
-                )
-            if execute:
-                left = saved["state"]
-                approve_resume(
-                    where=checkpointer.where(run_key),
-                    saved_model=left.get("model"),
-                    model=model,
-                    left=len(left.get("chunks", ())) - left.get("cursor", 0),
-                    cap=max_model_calls,
-                )
-            kwargs["resume"] = None
+
+    def check_saved(_state, where):
+        why = _withhold(root)(guide)
+        if why is not None or identity[guide] is None:
+            raise ResumeRefused(
+                "cached style rules require a readable, served %s" % guide,
+                "%s: %s" % (where, why or "the guide's bytes cannot be read"),
+                "remove %s to start afresh" % where,
+            )
+
     meter = ModelMeter(model, max_model_calls or 0, get_model)
-    st = get_runtime(runtime).run(_plan(meter), init, **kwargs).state
+    st = gated_edits.run_loop(
+        _plan(meter),
+        init,
+        identity=identity,
+        runtime=runtime,
+        checkpointer=checkpointer,
+        run_key=run_key,
+        max_model_calls=max_model_calls,
+        check_saved=check_saved,
+    )
     return DocReviewReport(
         declined=tuple(tuple(pair) for pair in st.get("declined", ())),
         baseline_green=bool(st.get("baseline_green", False)),

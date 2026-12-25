@@ -19,6 +19,10 @@ jobs:
     # A named image, not ubuntu-latest: the machine the gate runs on changes
     # only when this line is edited.
     runs-on: ubuntu-24.04
+    # Ends a hung step before GitHub's own six hours. The longest
+    # good run of keel's own suite took 246 minutes when several ran at once; a
+    # generated project's takes about 15, so set your own number.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v7
         # Full history + tags: copier resolves a template by git ref, and the
@@ -43,7 +47,7 @@ jobs:
       # `dev` names the `transport` extra, so the same line installs FastAPI,
       # uvicorn and pydantic for the REST and AAD tests; the dependency-free base
       # install stays as it is. (The langgraph engine stays optional — its
-      # conformance test importorskips.)
+      # cases of the runtime contract suite skip here.)
       # config/project.json install_sources.python_index, when set, is pip's
       # --index-url; null passes nothing, so the runner's own pip config holds.
       - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}

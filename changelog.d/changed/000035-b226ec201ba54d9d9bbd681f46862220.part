@@ -1,0 +1,8 @@
+- **`copier update` merges an edit into a file keel renamed**
+  (`scripts/jobs/keep_edited_retired.py --carry`). An edited `AGENT.md` used
+  to replace the new `AGENTS.md`, which dropped what the template had changed
+  there. The project's edit and the template's change now both arrive, and a
+  line both changed is left as a conflict. A new migration
+  (`--list-carried`, which writes nothing) names each carried file again near
+  the end of the update, and `make audit-project` calls such a file carried,
+  not deleted, and lists its conflict.

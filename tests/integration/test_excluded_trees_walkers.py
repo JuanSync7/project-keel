@@ -831,6 +831,16 @@ _INVENTORY = {
         "reader",
         "agent_and_mcp_files filters the listing through source_tree.outside_left_out",
     ),
+    "tests/integration/test_atomic_write_gate.py": (
+        (
+            (
+                "test_two_runs_that_write_one_file_do_not_share_a_temporary",
+                "(tmp_path / 'out').iterdir()",
+            ),
+        ),
+        "not-source",
+        "lists the output directory the test made",
+    ),
     "tests/integration/test_canary_wiring.py": (
         (
             ("_canary_workflows", "_WORKFLOWS.glob('*.yml')"),
@@ -865,6 +875,11 @@ _INVENTORY = {
         ),
         "not-source",
         "the one counted listing globs the ADR directory of a temporary copy to pick a file to rewrite; the copy itself is a shutil.copytree the scan does not count, which leaves out what the one reader returns for the real checkout (left_out_trees) and is made a git work tree so a declared entry is honoured",
+    ),
+    "tests/integration/test_ci_pipeline_gate.py": (
+        (("_unbounded_jobs", "folder.glob('*.yml')"),),
+        "not-source",
+        "lists the named workflows folder and a scratch directory the test made",
     ),
     "tests/integration/test_committed_secrets_gate.py": (
         (("candidates", "cs.walk(str(root))"),),
@@ -927,6 +942,10 @@ _INVENTORY = {
             (
                 "test_no_code_the_generated_project_runs_carries_the_templates_name",
                 "base.rglob('*')",
+            ),
+            (
+                "test_no_file_of_the_generated_frontend_carries_the_templates_name",
+                "(dest / 'src' / 'frontend').rglob('*')",
             ),
             (
                 "test_no_shipped_file_points_at_a_frontend_the_answers_pruned",

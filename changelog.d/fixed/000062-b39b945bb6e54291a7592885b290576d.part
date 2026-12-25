@@ -1,0 +1,6 @@
+- **A second agent run is refused while the first one works.** Two `--execute`
+  runs of the documentation reviewer, the practice refactorer or the index
+  enforcer on one root shared a snapshot, so the second resumed the first one's
+  work, made the same model calls and wrote beside it. A run holds its key
+  (`Checkpointer.hold`), and another exits 2 naming the snapshot and saying to
+  wait. The lock is the kernel's, so a crashed run never blocks the next.

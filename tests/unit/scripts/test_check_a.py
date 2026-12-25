@@ -2,7 +2,7 @@
 title: Unit — check_structure check_A (frontmatter lifecycle symmetry)
 kind: tests
 layer: n/a
-summary: check_A's lifecycle rule, pinned: a document whose status says it has been replaced must name its replacement. `deprecated` has required `superseded_by` since the first frontmatter check; `superseded` — the ADR lifecycle's word for the same fact — did not, so an ADR could be marked superseded by nothing and the corpus's "follow the chain to the live version" promise ended at a dead end. The two statuses are one rule with two vocabularies. A document stating a looser visibility than a README.md on its chain is an error, and a file reached by a link and its target is judged once, at the path build_corpus keeps for it, against the chain build_corpus ranks the node by: the chain of every path the walk reaches the one real file by, so the level it names is the strictest of them whichever directory sorts first. A README.md the walk skips (in `build/`, or a directory named README.md) is read by the one reader build_corpus ranks a node by, so a BOM-saved one, a dangling or looping link, a directory, a mode-000 file and a value outside the vocabulary each get the level the corpus serves and the check_A error a walked README.md of that shape gets.
+summary: check_A's lifecycle rule, pinned: a document whose status says it has been replaced must name its replacement. `deprecated` has required `superseded_by` since the first frontmatter check; `superseded` — the ADR lifecycle's word for the same fact — did not, so an ADR could be marked superseded by nothing and the corpus's "follow the chain to the live version" promise ended at a dead end. The two statuses are one rule with two vocabularies. A document stating a looser visibility than a README.md on its chain is an error, and a file reached by a link and its target is judged once, at the path build_corpus keeps for it, against the chain build_corpus ranks the node by: the chain of every path the walk reaches the one real file by, so the level it names is the strictest of them whichever directory sorts first. A `created` or `updated` that is not a calendar date written YYYY-MM-DD, a placeholder included, is one error naming the file, the key and the value. A README.md the walk skips (in `build/`, or a directory named README.md) is read by the one reader build_corpus ranks a node by, so a BOM-saved one, a dangling or looping link, a directory, a mode-000 file and a value outside the vocabulary each get the level the corpus serves and the check_A error a walked README.md of that shape gets.
 """
 
 import os
@@ -850,6 +850,54 @@ def test_a_line_that_is_not_a_quoted_top_level_stamp_key_is_not_refused(repo, li
     path.write_text(text, encoding="utf-8")
     cs.check_frontmatter(str(path), {})
     assert _quoted_errors() == [], cs.errors
+
+
+@pytest.mark.parametrize("key", ["created", "updated"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "banana",
+        "TBD",
+        "YYYY-MM-DD",
+        "9999-99-99",
+        "2026-02-30",
+        "2026-1-1",
+        "20260101",
+        "2026-01-01T00:00:00",
+        '"2026-01-01"',
+        "2026-01-01  # first draft",
+        "\u0662026-01-01",
+    ],
+)
+def test_a_date_key_that_holds_no_calendar_date_is_named_with_its_value(
+    repo, key, value
+):
+    path = _doc(repo / "a.md", "stable")
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        text.replace("%s: 2026-01-01" % key, "%s: %s" % (key, value)), encoding="utf-8"
+    )
+    cs.check_frontmatter(str(path), {})
+    assert len(cs.errors) == 1, cs.errors
+    assert cs.errors[0].startswith("a.md: invalid %s '%s'" % (key, value)), cs.errors
+
+
+@pytest.mark.parametrize("value", ["2026-01-01", "2024-02-29", "1999-12-31"])
+def test_a_calendar_date_passes(repo, value):
+    path = _doc(repo / "a.md", "stable")
+    text = path.read_text(encoding="utf-8").replace("2026-01-01", value)
+    path.write_text(text, encoding="utf-8")
+    cs.check_frontmatter(str(path), {})
+    assert cs.errors == []
+
+
+def test_an_empty_date_is_only_a_missing_key(repo):
+    path = _doc(repo / "a.md", "stable")
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("created: 2026-01-01", "created:"), encoding="utf-8")
+    cs.check_frontmatter(str(path), {})
+    assert len(cs.errors) == 1, cs.errors
+    assert "missing required key 'created'" in cs.errors[0], cs.errors
 
 
 def _twin(repo, schema_line):

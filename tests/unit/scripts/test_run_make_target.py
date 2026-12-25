@@ -2567,3 +2567,31 @@ def test_probe_reports_escaped_output_holders_on_other_failures(
         rmt._probe_python("/candidate", str(proj))
     assert "end" in events
     assert events[-2:] == ["finish", "released"]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_command_runs_only_after_its_group_was_handed_over(proj, fails):
+    """apply_refactor records the group before make can write, so a killed run
+    can be told from a live one."""
+    marker = proj / "ran"
+    code = "import sys; open(%r, 'w').close(); print(repr(sys.stdin.read()))"
+    cmd = [sys.executable, "-B", "-c", code % str(marker)]
+    groups = []
+
+    def hand_over(group):
+        assert os.getpgid(group) == group and not marker.exists()
+        groups.append(group)
+        if fails:
+            raise OSError("the group was not recorded")
+
+    def run():
+        return rmt._default_runner(cmd, str(proj), 60, grace=5, before_exec=hand_over)
+
+    if fails:
+        with pytest.raises(OSError, match="was not recorded"):
+            run()
+        assert not marker.exists()
+    else:
+        assert run() == (0, "''\n"), "the command inherits no input"
+        assert marker.exists()
+    assert len(groups) == 1

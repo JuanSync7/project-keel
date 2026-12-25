@@ -75,7 +75,9 @@ grpc = [
 # Optional agent-runtime engines. The default 'inprocess' runtime is pure
 # stdlib (no install); install an engine only if you select it by name, e.g.
 # get_runtime("langgraph"). Keeps the default install dependency-free.
-langgraph = ["langgraph>=0.2"]
+# 0.2.54 is the first release that compiles a graph entered past its first step,
+# which every resume needs; CI runs the runtime tests on it.
+langgraph = ["langgraph>=0.2.54"]
 # Optional project generator. Keel's repo root is a `copier` template; install this
 # only to generate or refresh a downstream project (`make new` / `copier copy` /
 # `copier update`). The default install + CI/pre-commit stay dependency-free.

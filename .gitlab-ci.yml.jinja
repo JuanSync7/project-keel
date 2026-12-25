@@ -19,6 +19,10 @@ test:
   # default names no real registry and the job cannot pull until you point
   # the key, and this line, at one that does.
   image: ci-image.example.invalid/python{{ toolchain_python }}-node24
+  # A hung step ends here. It also lifts the project-wide default of one hour,
+  # which a slower runner can pass; a runner's own maximum still caps it. Set
+  # your own length.
+  timeout: 5h
   script:
     - index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}
     - make secrets-install

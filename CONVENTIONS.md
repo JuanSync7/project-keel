@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -38,11 +38,11 @@ status: stable                       # draft|stable|deprecated|template (ADRs: p
 owner: team-or-person
 public_api: src/backend/__init__.py  # the boundary file, or "none"
 tags: [server, domain]
-summary: One-line purpose, <=120 chars.
+summary: What this file is for, in one sentence.
 # --- corpus core (for the company "one brain": ingest/dedup/age/govern) ---
 id: backend                          # stable, unique; keep it when you move the file
 created: 2026-06-14
-updated: 2026-06-14                  # = touched: never earlier than the last commit's author date (gated)
+updated: 2026-06-14
 visibility: internal                 # public | internal | confidential | restricted
 canonical: true                      # true = authoritative; or a path/id to the source of truth
 ---
@@ -98,7 +98,7 @@ failure mode:
 | Field | Values | Why the brain needs it |
 |-------|--------|------------------------|
 | `id` | stable slug, unique | cite/track a doc across renames & moves (path is not stable) |
-| `created` / `updated` | ISO dates | rank by recency; flag stale content. `updated` means *touched*: never earlier than the author date (`%as`) of the file's last commit, and today's date when the file is modified — gated by `tests/integration/test_doc_freshness.py` (`scripts/jobs/review_docs.py`) |
+| `created` / `updated` | calendar dates, bare `YYYY-MM-DD` (no quotes, no trailing comment) | rank by recency; flag stale content. Check A refuses any other value, a placeholder included. `updated` means *touched*: never earlier than the author date (`%as`) of the file's last commit, and today's date when the file is modified — gated by `tests/integration/test_doc_freshness.py` (`scripts/jobs/review_docs.py`) |
 | `visibility` | `public`/`internal`/`confidential`/`restricted`, least restrictive first | never surface a confidential doc to the wrong audience |
 | `canonical` | `true` or a path/id | dedup: when the same fact lives in N places, point mirrors at the one source of truth |
 
@@ -489,7 +489,7 @@ second.
 | `.gitignore` `.editorconfig` `.gitattributes` | ✅ | repo hygiene |
 | `.github/workflows/` or `.gitlab-ci.yml` | ✅ | CI definitions |
 | `.claude/` (`settings.json`, `skills/`, `commands/`) | ✅ | agent config shared with the team |
-| `.env.example` | ✅ | documents required env vars (no real values: `tests/integration/test_committed_secrets_gate.py` fails one under a secret name) |
+| `.env.example` | ✅ | names the environment variables `scripts/config_loader.py` reads, with no value (`tests/integration/test_config_default_lines_docs.py` fails a missing one; `tests/integration/test_committed_secrets_gate.py` fails one under a secret name) |
 | `.vscode/` `.idea/` | ⚠️ optional | editor config — commit only a minimal shared subset |
 | `.env` `.env.local` | ❌ | real secrets — gitignored |
 | `.venv/` `.pytest_cache/` `.mypy_cache/` `.ruff_cache/` | ❌ | tool caches/venvs — generated, gitignored |
@@ -700,7 +700,7 @@ tune:
 | runtime, app-wide, language-neutral | RAG chunk size, top-k, max context, ports, timeouts | `config/` — committed `default.*` / `*.example.*`, grouped by concern (e.g. `config/rag.example.toml`, copied to an untracked `config/rag.local.toml` for local values); no TOML loader ships, so the reader is code you write (`scripts/config_loader.py` reads only the JSON manifests of §15) |
 | model-backend selection / launch | which embedding model or reranker adapter + flags | `models/config/` — next to the registry that picks by name |
 | build-time, component-coupled | frontend font, colours, footer (design tokens) | with the frontend package (`src/frontend/<app>/src/styles` / theme) — the build is the consumer |
-| secret | API keys, tokens | the environment / `.env` (gitignored) — **never** `config/`; a secret variable gets a `scripts/config_loader.py` `KEYS` row with `secret=True`, and `tests/integration/test_committed_secrets_gate.py` fails a file a commit could carry that gives its name a value |
+| secret | API keys, tokens | the environment (a gitignored `.env` is yours to load: nothing in the template reads one) — **never** `config/`; a secret variable gets a `scripts/config_loader.py` `KEYS` row with `secret=True`, and `tests/integration/test_committed_secrets_gate.py` fails a file a commit could carry that gives its name a value |
 | child-process environment | which variable NAMES a child receives; which an adapter's child also receives | `config/project.json` `child_env`, `models.credential_env` — names only; values stay in the environment |
 | credential destination | which hosts an adapter that sends a credential itself may send it to | `config/project.json` `models.allowed_hosts` — exact `host` or `host:port` entries, empty by default |
 
