@@ -80,6 +80,11 @@ def _script_jobs():
 
 
 _JOBS = _script_jobs()
+# A project that still carries this module has no copier.yml. It skips there, and
+# pytest collects no empty table (pyproject.toml empty_parameter_set_mark).
+_JOB_CASES = (
+    _JOBS if (_ROOT / "copier.yml").is_file() else [("no copier.yml", "task", ())]
+)
 
 
 def _answers(project):
@@ -220,7 +225,7 @@ def test_copier_yml_runs_at_least_one_script_job():
     assert any(kind == "migration" for _id, kind, _cmd in _JOBS)
 
 
-@pytest.mark.parametrize("job", _JOBS, ids=[j[0] for j in _JOBS])
+@pytest.mark.parametrize("job", _JOB_CASES, ids=[j[0] for j in _JOB_CASES])
 def test_every_job_refuses_over_each_data_file_it_reads(generated, job):
     """Each declared read the job's closure reaches, conflicted alone: exit 2,
     one refusal naming that file at that line, the finish command for a
@@ -721,7 +726,7 @@ def _bytecode_of(rel, modules):
     return source in modules
 
 
-@pytest.mark.parametrize("job", _JOBS, ids=[j[0] for j in _JOBS])
+@pytest.mark.parametrize("job", _JOB_CASES, ids=[j[0] for j in _JOB_CASES])
 def test_every_file_a_job_opens_is_imported_declared_or_worklist(
     generated, tmp_path, job
 ):

@@ -29,7 +29,9 @@ def test_explicit_empty_root_is_refused_before_loading_or_removing_reports(
     calls = []
     monkeypatch.setattr(run_evals, "load_config", lambda root: calls.append(root))
     monkeypatch.setattr(run_evals, "_remove_stale", lambda *args: calls.append(args))
-    assert run_evals.main(["--root", ""]) == ExitCode.USAGE
+    with pytest.raises(SystemExit) as refused:
+        run_evals.main(["--root", ""])
+    assert refused.value.code == ExitCode.USAGE
     assert calls == []
     assert "--root" in capsys.readouterr().err
 

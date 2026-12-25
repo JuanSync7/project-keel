@@ -185,7 +185,7 @@ def synthesize(
     _require_context(visible, "the visible corpus nodes supplied to synthesize")
     reply = backend.run(_answer_prompt(question, visible)).strip()
     if not reply:
-        raise IncompleteReply("answer reply is blank")
+        raise IncompleteReply("answer reply is blank")  # practice-ok: models' own type
     return reply
 
 

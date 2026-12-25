@@ -294,7 +294,9 @@ def test_the_scripts_imported_twice_share_one_module(
     fresh_imports: None, monkeypatch: pytest.MonkeyPatch, dotted: str
 ) -> None:
     folder, name = dotted.split(".")
-    monkeypatch.syspath_prepend(str(_ROOT / "scripts" / folder))
+    # Both folders, spelled out: the import gate reads each path it finds here.
+    monkeypatch.syspath_prepend(str(_ROOT / "scripts" / "jobs"))
+    monkeypatch.syspath_prepend(str(_ROOT / "scripts" / "hooks"))
     for spelling in (name, dotted, "scripts." + dotted):
         monkeypatch.delitem(sys.modules, spelling, raising=False)
     package = importlib.import_module("scripts." + folder)

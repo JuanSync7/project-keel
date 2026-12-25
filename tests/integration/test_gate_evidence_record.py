@@ -31,6 +31,7 @@ import git_tree  # noqa: E402
 
 import hermetic_git  # noqa: E402
 import optional_deps  # noqa: E402
+import process_state  # noqa: E402
 import script_copy  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -1000,19 +1001,11 @@ def _start_gate(base, recipe, grace=None):
     )
 
 
-def _running(pid):
-    try:
-        with open("/proc/%d/stat" % pid, encoding="utf-8") as fh:
-            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:  # noqa: DROP001 -- no stat file: the process is gone
-        return False
-
-
 def _gone(pid):
     deadline = time.monotonic() + _LIMIT_S
-    while _running(pid) and time.monotonic() < deadline:
+    while process_state.alive(pid) and time.monotonic() < deadline:
         time.sleep(0.05)
-    return not _running(pid)
+    return not process_state.alive(pid)
 
 
 def _end(gate, repo):
@@ -1021,7 +1014,7 @@ def _end(gate, repo):
         gate.kill()
         gate.wait()
     path = repo / _SLEEPER
-    if path.exists() and _running(int(path.read_text())):
+    if path.exists() and process_state.alive(int(path.read_text())):
         os.kill(int(path.read_text()), signal.SIGKILL)
 
 

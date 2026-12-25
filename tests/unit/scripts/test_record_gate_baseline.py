@@ -32,6 +32,7 @@ from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
+import process_state  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -227,9 +228,9 @@ def test_run_checks_leaves_no_process_of_its_session(tmp_path, monkeypatch, hang
     left = int(log.split("left ", 1)[1].split()[0])
     # A killed orphan is a zombie until its new parent reaps it.
     end = time.monotonic() + 5
-    while _runs(left) and time.monotonic() < end:
+    while process_state.alive(left) and time.monotonic() < end:
         time.sleep(0.05)
-    assert not _runs(left)
+    assert not process_state.alive(left)
 
 
 def test_run_checks_returns_the_status_of_a_run_without_proc(tmp_path, monkeypatch):
@@ -283,17 +284,6 @@ def test_a_run_left_by_an_exception_finishes_its_reader_first(tmp_path, monkeypa
         rgb.run_checks(str(root), str(tmp_path / "record.json"))
 
     assert closed_at_finish == [False]
-
-
-def _runs(pid):
-    try:
-        stat = Path("/proc/%d/stat" % pid).read_text()
-    except (
-        FileNotFoundError,
-        ProcessLookupError,
-    ):  # noqa: DROP001 -- a pid with no /proc entry has ended, the answer asked for
-        return False
-    return stat.rsplit(") ", 1)[1][0] != "Z"
 
 
 def test_main_refuses_growth_at_the_same_commit_and_leaves_the_file(tmp_path):
