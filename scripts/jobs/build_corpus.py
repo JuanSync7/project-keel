@@ -3,10 +3,18 @@
 title: Build corpus job
 kind: script
 layer: n/a
-summary: Deterministic: walk the repo into wiki/corpus.json (the one-brain index), published atomically through a sibling temporary file so readers see only complete JSON. An explicit absolute output file authorizes its parent directory; relative outputs stay under the project root. Escapes exit USAGE before writing. Internal links are allowed; checks judge paths at call time. Unreadable, non-UTF-8 or unconfined source paths exit CONFIG naming the source before publication. The corpus also records the directories its walk left out (`leave_out`), so a reader that checks a file now walks the tree the build's way. Rebuilds retain generated summaries only for unchanged node ids, paths, titles and excerpts with known previous visibility no stricter than the rebuilt level; an unreadable or malformed old output supplies no summaries.
+summary: First step of `make site-data`: walks the repository and writes wiki/corpus.json, the index of every document and Python module that search and the agents read. Deterministic and no model.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus
+
+A generated summary is kept on a rebuild only while its file's path, title and
+excerpt are unchanged and its level is no stricter than before. The folders the walk
+left out are recorded (`leave_out`), so a reader that checks a file now walks the
+same tree.
+
+A source it cannot read is CONFIG and an output outside the project is USAGE, both
+before anything is written. An absolute output path authorizes its own folder.
 """
 
 from __future__ import annotations

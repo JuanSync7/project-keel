@@ -3,10 +3,14 @@
 title: Build llms.txt job
 kind: script
 layer: n/a
-summary: Deterministically write wiki/llms.txt + wiki/llms-full.txt from the corpus, each published atomically through a sibling temporary file; a refused manifest writes neither, exiting 2 for a hunk and 14 otherwise. An explicit absolute --out-dir authorizes that directory; relative outputs are confined to --root. Escapes exit USAGE before either file is written. A present corpus that cannot be read as a JSON object with a usable node list, including string or null paths, exits CONFIG before replacing either export. An unlistable visibility-chain directory exits CONFIG naming that directory before replacing either export. Internal links and missing targets are allowed; checks judge paths at call time.
+summary: Writes wiki/llms.txt and wiki/llms-full.txt from the corpus, the text exports a language model can read. Deterministic; a corpus or setting it cannot use leaves both earlier files as they were.
 effect: writes
 rerun: fixed-point
 rerun_proof: template-test:tests/integration/test_idempotence_keel.py
+
+A corpus or folder it cannot read is CONFIG, a conflict hunk in the manifest exits
+2, and an output outside the project is USAGE. An absolute `--out-dir` authorizes
+its own folder.
 """
 
 from __future__ import annotations
