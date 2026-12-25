@@ -364,35 +364,47 @@ _ROWS = {
         + _TAIL,
         _CANNOT,
     ),
-    # CANNOT JUDGE: bound only inside a compound statement, or a walrus
-    "if False": ("if False:\n    x = 1\n" + _TAIL, _CANNOT),
+    # BOUND: in an if, try or with block, whichever branch runs
+    "if False": ("if False:\n    x = 1\n" + _TAIL, {}),
     "if TYPE_CHECKING": (
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from m import x\n"
         + _TAIL,
-        _CANNOT,
+        {},
     ),
     "if typing.TYPE_CHECKING": (
         "import typing\nif typing.TYPE_CHECKING:\n    from m import x\n" + _TAIL,
-        _CANNOT,
+        {},
     ),
-    "one branch": ("import os\nif os.name:\n    x = 1\n" + _TAIL, _CANNOT),
+    "one branch": ("import os\nif os.name:\n    x = 1\n" + _TAIL, {}),
     "both branches": (
         "import os\nif os.name:\n    x = 1\nelse:\n    x = 2\n" + _TAIL,
-        _CANNOT,
+        {},
     ),
     "optional import": (
         "try:\n    import x\nexcept ImportError:\n    pass\n" + _TAIL,
-        _CANNOT,
+        {},
     ),
     "import or None": (
         "try:\n    import fast as x\nexcept ImportError:\n    x = None\n" + _TAIL,
-        _CANNOT,
+        {},
     ),
     "only the handler": (
         "try:\n    pass\nexcept ImportError:\n    x = 1\n" + _TAIL,
-        _CANNOT,
+        {},
     ),
-    "finally": ("try:\n    pass\nfinally:\n    x = 1\n" + _TAIL, _CANNOT),
+    "finally": ("try:\n    pass\nfinally:\n    x = 1\n" + _TAIL, {}),
+    "with block": (
+        "from contextlib import suppress\n"
+        "with suppress(ImportError):\n    import x\n" + _TAIL,
+        {},
+    ),
+    "nested blocks": (
+        "import os\nif os.name:\n    try:\n        import x\n"
+        "    except ImportError:\n        pass\n" + _TAIL,
+        {},
+    ),
+    "a bare annotation in a block": ("if True:\n    x: int\n" + _TAIL, _CANNOT),
+    # CANNOT JUDGE: bound only by a loop, a match, a with target or a walrus
     "with target": ('with open("f") as x:\n    pass\n' + _TAIL, _CANNOT),
     "loop target": ("for x in range(2):\n    pass\n" + _TAIL, _CANNOT),
     "match": ("match 1:\n    case _:\n        x = 1\n" + _TAIL, _CANNOT),
@@ -433,12 +445,20 @@ _ROWS = {
     "star import, name not bound": ("from m import *\n" + _TAIL, _CANNOT),
     "claim 8: star import and a partial binding": (
         "from m import *\nimport os\nif os.name:\n    x = 1\n" + _TAIL,
-        _CANNOT,
+        {},
     ),
     "star import, name bound": ("from m import *\nimport x\n" + _TAIL, {}),
     "module getattr": (
         "def __getattr__(n):\n    raise AttributeError(n)\n" + _TAIL,
+        {},
+    ),
+    "module getattr, name deleted": (
+        "def __getattr__(n):\n    raise AttributeError(n)\nx = 1\ndel x\n" + _TAIL,
         _CANNOT,
+    ),
+    "a getattr method is not the module's": (
+        "class K:\n    def __getattr__(self, n):\n        return n\n" + _TAIL,
+        {"x": "unbound"},
     ),
     "module getattr, name bound": (
         "def __getattr__(n):\n    raise AttributeError(n)\nx = 1\n" + _TAIL,
@@ -1006,3 +1026,31 @@ def test_a_module_reached_through_an_unfollowed_form_is_refused(body):
 )
 def test_a_read_of_sys_or_the_module_is_accepted(body):
     assert sc.judge_init("import sys\nx = 1\n" + body + "\n" + _TAIL) == []
+
+
+_STAR = "from .mod import *\n__all__ = ['f']\n"
+
+
+def test_a_name_only_a_star_import_may_supply_is_a_note_that_fails_nothing(
+    tmp_path, capsys, monkeypatch
+):
+    roots = _keel_shaped(tmp_path, _STAR)
+    code, out, err = _run(tmp_path, roots, capsys)
+    assert code == ExitCode.OK, (out, err)
+    assert "note: src/pkg/__init__.py:2: __all__ lists 'f'" in out, out
+    assert "a star import may supply it" in out, out
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    monkeypatch.setattr(cs, "errors", [])
+    monkeypatch.setattr(cs, "warnings", [])
+    cs.check_C()
+    assert cs.errors == []
+    [message] = cs.warnings
+    assert "src/pkg/__init__.py:2:" in message and "a star import" in message, message
+
+
+def test_a_caller_with_no_place_for_notes_gets_them_as_findings(tmp_path):
+    [(line, message)] = sc.judge_init(_STAR)
+    assert line == 2 and "cannot be judged" in message, message
+    _keel_shaped(tmp_path, _STAR)
+    _, _, findings, _ = sc.judge_roots(str(tmp_path), [str(tmp_path / "src")])
+    assert [(path, line) for path, line, _ in findings] == [("src/pkg/__init__.py", 2)]

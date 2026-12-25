@@ -27,7 +27,8 @@ Checks:
      Any other occurrence at any depth is an ERR; check_E refuses that
      export declaration. An __init__.py under any other CODE_ROOTS directory
      is judged by the same rule as a WARN; one that holds no statement but a
-     docstring is not judged there, and no __init__.py is required
+     docstring is not judged there, and no __init__.py is required. A listed
+     name only a star import may supply is a WARN everywhere
   D. The __init__ boundary: no absolute import of another package's _private module,
      no `from pkg import _sub`, and no imported `pkg._sub` attribute chain of a
      private submodule from outside pkg. A .py file any check cannot parse is
@@ -1382,12 +1383,15 @@ def _package_init_findings(init, report):
         )
         return
     try:
-        found = standard_checks.judge_init(text, os.path.dirname(init))
+        notes: List[Tuple[int, str]] = []
+        found = standard_checks.judge_init(text, os.path.dirname(init), notes)
     except SyntaxError as e:
         _python_parse_failure(init, e)
         return
     for line, message in found:
         report("%s:%d: %s" % (rel(init), line, message))
+    for line, message in notes:
+        warn("%s:%d: %s" % (rel(init), line, message))
 
 
 def check_C():
