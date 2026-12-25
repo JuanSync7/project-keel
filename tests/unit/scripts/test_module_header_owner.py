@@ -35,6 +35,7 @@ _KEYS = (
     "rerun",
     "rerun_proof",
 )
+_RERUNS = ("fixed-point", "append-only", "unsafe")
 _DEFAULT = object()
 
 
@@ -129,10 +130,18 @@ def _verdict(policy, **keys):
 
 
 def test_the_shipped_file_owns_the_nine_keys_and_both_vocabularies():
+    """A generated project may add to the file; it never loses what keel ships."""
     policy = _real_policy()
-    assert tuple(policy.keys) == _KEYS
-    assert tuple(policy.effects) == ("read-only", "writes", "model-call")
-    assert tuple(policy.reruns) == ("fixed-point", "append-only", "unsafe")
+    shipped = (
+        (tuple(policy.keys), _KEYS),
+        (tuple(policy.effects), ("read-only", "writes", "model-call")),
+        (tuple(policy.reruns), _RERUNS),
+    )
+    for found, keels in shipped:
+        if (_ROOT / "copier.yml").is_file():
+            assert found == keels
+        else:
+            assert set(found) >= set(keels)
 
 
 def test_the_shipped_file_says_it_is_the_only_owner_of_each_vocabulary():
@@ -229,7 +238,8 @@ def test_an_effect_word_the_file_loses_is_an_error(tree):
 
 def test_an_effect_word_the_file_adds_is_accepted(tree):
     header = {"effect": "network", "rerun": "unsafe"}
-    assert any("not one of" in e for e in _verdict(_real_policy(), **header))
+    before = _policy_of(tree, schema=_schema())
+    assert any("not one of" in e for e in _verdict(before, **header))
     policy = _policy_of(
         tree, schema=_schema(effects=("read-only", "writes", "model-call", "network"))
     )
@@ -247,7 +257,7 @@ def test_a_rerun_word_the_file_loses_is_an_error(tree):
 
 def test_a_rerun_word_the_file_adds_is_accepted(tree):
     header = {"effect": "writes", "rerun": "idempotent"}
-    assert _verdict(_real_policy(), **header)
+    assert _verdict(_policy_of(tree, schema=_schema(reruns=_RERUNS)), **header)
     policy = _policy_of(
         tree,
         schema=_schema(reruns=("fixed-point", "append-only", "unsafe", "idempotent")),
