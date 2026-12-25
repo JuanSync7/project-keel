@@ -114,7 +114,9 @@ def _rule_head(line: str) -> Optional[Tuple[List[str], Optional[str]]]:
             if line[pos:].lstrip(":").startswith("="):
                 return None
             # The `&` of a grouped rule (`a b &:`) is make syntax, not a target.
-            last = line[start:pos].removesuffix("&")
+            last = line[start:pos]
+            if last.endswith("&"):  # noqa: FURB188 -- removesuffix needs Python 3.9; this module supports 3.6
+                last = last[:-1]
             if last:
                 words.append(last)
             return words, line[pos + 1 :]

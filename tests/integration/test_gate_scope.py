@@ -923,15 +923,17 @@ def _bottom_import_layer():
 
 
 def _precommit_python3_surface():
-    """Every pre-commit `python3` entry plus each sibling module it imports, and
-    every file of the bottom import layer."""
-    out = []
-    for entry in _precommit_python3_entries():
-        path = _ROOT / entry
-        out.append(path)
-        out += _local_imports(path)
-    out += _bottom_import_layer()
-    return sorted(set(out))
+    """Every pre-commit `python3` entry, every file of the bottom import layer,
+    and each sibling module either reaches by import, at any depth."""
+    out = set()
+    waiting = [_ROOT / entry for entry in _precommit_python3_entries()]
+    waiting += _bottom_import_layer()
+    while waiting:
+        path = waiting.pop()
+        if path not in out:
+            out.add(path)
+            waiting += _local_imports(path)
+    return sorted(out)
 
 
 def test_precommit_python3_entries_are_discoverable():
@@ -954,6 +956,19 @@ def test_the_old_interpreter_surface_reaches_sibling_imports():
     assert "scripts/config_loader.py" in surface, surface
     for path in _bottom_import_layer():
         assert path.is_file(), "%s is in import_layers.order[0] and absent" % path
+
+
+def test_the_old_interpreter_surface_is_closed_under_sibling_imports():
+    """A hook runs what its imports import, so no module on the surface may
+    reach a sibling that is off it."""
+    surface = _precommit_python3_surface()
+    missing = {
+        p.relative_to(_ROOT).as_posix()
+        for path in surface
+        for p in _local_imports(path)
+        if p not in surface
+    }
+    assert not missing, sorted(missing)
 
 
 def test_precommit_python3_entries_run_on_the_documented_old_interpreter():
