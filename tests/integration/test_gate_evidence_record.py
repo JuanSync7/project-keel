@@ -785,7 +785,7 @@ def test_every_goal_of_a_run_is_handed_the_date_the_driver_read(tmp_path):
     assert seen.read_text("utf-8") == before.isoformat()
     # A run started inside an outer run keeps the outer run's date: it began
     # yesterday and is still going.
-    outer = (datetime.date.today() - _DAY * _RUN_DATE["max_age_days"]).isoformat()
+    outer = (datetime.date.today() - _DAY * (_RUN_DATE["max_age_days"] - 1)).isoformat()
     out = _verify(repo, dict(env, **{_RUN_DATE["env"]: outer}))
     assert out.returncode == 0, out.stdout
     assert seen.read_text("utf-8") == outer
@@ -859,12 +859,73 @@ def test_the_guide_names_the_record_as_the_schema_and_the_makefile_define_it():
         ("`source`", schema["properties"]["source"]["properties"]),
         ("`tests`", schema["$defs"]["counts"]["properties"]),
     ):
-        missing = sorted(set(owner) - set(_ticked(rows[key])))
-        assert not missing, (key, missing)
+        text = rows[key] if key == "`source`" else rows[key].split(". ", 1)[0]
+        named = {name for name in _ticked(text) if name.isidentifier()}
+        assert set(owner) == named, (
+            key,
+            sorted(set(owner) - named),
+            sorted(named - set(owner)),
+        )
     target_results = schema["$defs"]["target"]["properties"]["result"]["enum"]
-    missing = sorted(set(target_results) - set(_ticked(rows["`targets`"])))
-    assert not missing, missing
+    statuses = rows["`targets`"].split("`result` (", 1)[1].split(")", 1)[0]
+    named = set(_ticked(statuses))
+    assert set(target_results) == named, (
+        sorted(set(target_results) - named),
+        sorted(named - set(target_results)),
+    )
     goals = re.search(r"runs each goal \(([^)]*)\)", section)
     assert goals, "the guide no longer lists the goals verify runs"
     (cmd,) = _keel_verify().recipe
     assert _ticked(goals.group(1)) == cs._recursions(cmd)[0], goals.group(1)
+
+
+@pytest.mark.parametrize("field", ["source", "tests", "targets"])
+def test_guide_rejects_vocabulary_its_owner_no_longer_names(
+    tmp_path, monkeypatch, field
+):
+    schema = json.loads((_ROOT / _EVIDENCE["schema"]).read_text("utf-8"))
+    if field == "source":
+        schema["properties"]["source"]["properties"].pop("commit")
+    elif field == "tests":
+        schema["$defs"]["counts"]["properties"].pop("passed")
+    else:
+        schema["$defs"]["target"]["properties"]["result"]["enum"].remove("pass")
+    path = tmp_path / "schema.json"
+    path.write_text(json.dumps(schema), encoding="utf-8")
+    monkeypatch.setitem(_EVIDENCE, "schema", str(path))
+    with pytest.raises(AssertionError):
+        test_the_guide_names_the_record_as_the_schema_and_the_makefile_define_it()
+
+
+def test_outer_run_date_survives_midnight(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    today = datetime.date(2026, 1, 1)
+    date_reader = SimpleNamespace(
+        today=lambda: today, fromisoformat=datetime.date.fromisoformat
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__], "datetime", SimpleNamespace(date=date_reader)
+    )
+    seen = tmp_path / "seen-run-date.txt"
+    attempts = []
+
+    def verify(repo, env):
+        supplied = env.get(_RUN_DATE["env"])
+        attempts.append(supplied)
+        if supplied is None:
+            seen.write_text(today.isoformat(), encoding="utf-8")
+            return SimpleNamespace(returncode=0, stdout="")
+        age = (today + _DAY - datetime.date.fromisoformat(supplied)).days
+        seen.write_text(supplied, encoding="utf-8")
+        return SimpleNamespace(
+            returncode=int(age > _RUN_DATE["max_age_days"]),
+            stdout="date expired at midnight",
+        )
+
+    monkeypatch.setattr(
+        sys.modules[__name__], "_date_gate", lambda base: (tmp_path, {})
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_verify", verify)
+    test_every_goal_of_a_run_is_handed_the_date_the_driver_read(tmp_path)
+    assert len(attempts) == 2

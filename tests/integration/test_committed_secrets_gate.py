@@ -35,6 +35,7 @@ _LOADER = "scripts/config_loader.py"
 _DOTENV_ROW = ("secrets", "dotenv_files")
 _JSON_ROW = ("secrets", "json_files")
 _ALLOWLIST_ROW = ("child_env",)
+_MODELS_ROW = ("models",)
 # The only placeholders: .env.example ships a secret name with an empty
 # value, and a JSON config writes "not set" as "" or null. Anything else under
 # a secret name is a value, `changeme` and `${OTHER}` included.
@@ -89,14 +90,21 @@ def policy(root, keys=config_loader.KEYS):
         manifest = config_loader.read(str(root))
         got = config_loader.resolve(
             manifest,
-            [k for k in keys if k.path in (_DOTENV_ROW, _JSON_ROW, _ALLOWLIST_ROW)],
+            [
+                k
+                for k in keys
+                if k.path in (_DOTENV_ROW, _JSON_ROW, _ALLOWLIST_ROW, _MODELS_ROW)
+            ],
             config_loader.CONFIG_FILE,
             environ={},
         )
     except config_loader.ConfigError as exc:
         raise SecretGateError("; ".join(exc.lines)) from exc
-    allowlist = got[_ALLOWLIST_ROW].get("names", [])
-    credentials = (manifest.get("models") or {}).get("credential_env", {})
+    try:
+        allowlist = got[_ALLOWLIST_ROW]["names"]
+        credentials = got[_MODELS_ROW]["credential_env"]
+    except KeyError as exc:
+        raise SecretGateError("missing required policy field %s" % exc.args[0]) from exc
     if not isinstance(credentials, dict) or not all(
         isinstance(v, list) and all(isinstance(n, str) and n for n in v)
         for v in credentials.values()
@@ -105,9 +113,14 @@ def policy(root, keys=config_loader.KEYS):
             "%s: models.credential_env must map each adapter to a list of "
             "variable names" % config_loader.CONFIG_FILE
         )
-    if not isinstance(allowlist, list):
+    if (
+        not isinstance(allowlist, list)
+        or not allowlist
+        or not all(isinstance(name, str) and name for name in allowlist)
+    ):
         raise SecretGateError(
-            "%s: child_env.names must be a list" % config_loader.CONFIG_FILE
+            "%s: child_env.names must be a non-empty list of names"
+            % config_loader.CONFIG_FILE
         )
     return {
         "dotenv": list(got[_DOTENV_ROW]),
@@ -404,6 +417,7 @@ def test_the_procedure_a_finding_cites_is_a_heading_of_that_guide():
 
 def test_every_adapter_credential_variable_has_a_keys_row():
     rules = policy(_ROOT)
+    assert rules["allowlist"], "child_env.names names nothing -- zero items"
     assert rules["credentials"], "models.credential_env names nothing -- zero items"
     assert rule_findings(rules, config_loader.KEYS) == []
     by_env = {k.env: k for k in config_loader.KEYS if k.env is not None}
@@ -658,3 +672,21 @@ def test_a_policy_with_no_pattern_is_refused(project):
     (project / "config" / "project.json").write_text(json.dumps(broken), "utf-8")
     with pytest.raises(SecretGateError, match="secrets.dotenv_files"):
         judge(project)
+
+
+@pytest.mark.parametrize(
+    "field, value", [("names", None), ("names", []), ("credential_env", None)]
+)
+def test_missing_or_empty_secret_policy_inputs_are_refused(tmp_path, field, value):
+    manifest = config_loader.read(str(_ROOT))
+    parent = manifest["child_env" if field == "names" else "models"]
+    if value is None:
+        parent.pop(field)
+    else:
+        parent[field] = value
+    (tmp_path / "config").mkdir()
+    (tmp_path / config_loader.CONFIG_FILE).write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    with pytest.raises(SecretGateError, match=field):
+        policy(tmp_path)

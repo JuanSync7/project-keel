@@ -207,3 +207,38 @@ def test_policy_is_read_from_pyproject(tmp_path):
 def test_tree_has_no_literal_banned_api_bypasses():
     findings = banned_findings(_ROOT)
     assert not findings, "\n".join(findings)
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("", "no banned-api policy"),
+        ("[tool.ruff.lint.flake8-tidy-imports.banned-api]\n", "empty or malformed"),
+        (
+            "[tool.ruff.lint.flake8-tidy-imports]\nbanned-api = []\n",
+            "empty or malformed",
+        ),
+        (
+            '[tool.ruff.lint.flake8-tidy-imports.banned-api]\n"example.blocked" = "bad"\n',
+            "malformed banned-api",
+        ),
+        (
+            '[tool.ruff.lint.flake8-tidy-imports.banned-api]\n"example.blocked" = {}\n',
+            "malformed banned-api",
+        ),
+        (
+            '[tool.ruff.lint.flake8-tidy-imports.banned-api]\nexample.msg = "bad name"\n',
+            "malformed banned-api",
+        ),
+    ],
+)
+def test_unreadable_banned_policy_cannot_pass(tmp_path, text, message):
+    (tmp_path / "pyproject.toml").write_text(text, encoding="utf-8")
+    with pytest.raises(st.SourceTreeError, match=message):
+        banned_policy(tmp_path)
+
+
+def test_no_python_file_cannot_pass(tmp_path):
+    (tmp_path / "pyproject.toml").write_bytes((_ROOT / "pyproject.toml").read_bytes())
+    with pytest.raises(st.SourceTreeError, match="zero items"):
+        banned_findings(tmp_path)

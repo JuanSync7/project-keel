@@ -2,7 +2,7 @@
 title: Integration — the install recipes pass config/project.json install_sources to npm and the browser runner
 kind: tests
 layer: n/a
-summary: A real `make fe-install` and `make fe-browsers` on a copy of this project with one stub app, a stub `node` printing the configured major and a stub `npm` that records its arguments and PLAYWRIGHT_DOWNLOAD_HOST. With `install_sources.npm_registry` and `browser_download_host` null, npm is called as plain `npm install` and the browser runner sees no PLAYWRIGHT_DOWNLOAD_HOST, so the user's own .npmrc and the runner's default host hold; set, npm gets `--registry <url>` and the runner gets the host, each read from the copy's config and never a literal. A workflow step is an install when one of its shell commands, split at `;`, `&&`, `|`, `(` and newlines, is pip or pip3 install, `python -m pip install`, an npm install or ci alias, or a playwright install through npx or `npm exec`; each such step is run for real under `bash -e`, from its working-directory in a copy whose config sets the sources, with every installer stubbed: pip and npm pass `--index-url` or `--registry` with the configured URL and the browser download sees the configured host, and with the sources null none of them does. A pnpm or yarn install, an installer named by path or run under sudo, and a step that fails under the stubs are faults, so the judge fails closed; a workflow tree with no install step is a failure, not a pass. Each unwired form, put in a copy of ci.yml, is a fault, and a wired pip3 step is not. The GitLab adapter keel ships is judged the same way, each script line a step: its installs take the sources, and an unwired pip line put in a copy is a fault. A value with a URL user part stops each target before npm runs, its recipe ending 14 (CONFIG), the refusal naming the key and never the user part.
+summary: A real `make fe-install` and `make fe-browsers` on a copy of this project with one stub app, a stub `node` printing the configured major and a stub `npm` that records its arguments and PLAYWRIGHT_DOWNLOAD_HOST. With `install_sources.npm_registry` and `browser_download_host` null, npm is called as plain `npm install` and the browser runner sees no PLAYWRIGHT_DOWNLOAD_HOST, so the user's .npmrc and the runner's default host hold; set, npm gets `--registry <url>` and the runner gets the host, each read from the copy's config. A workflow step is an install when one of its shell commands, split at shell punctuation, leading control words and newlines, is pip or pip3 install, `python -m pip install`, an npm install or ci alias, or a playwright install through npx or `npm exec`; each such step really runs under `bash -e`, from its working-directory in a copy whose config sets the sources, with every installer stubbed: pip and npm pass `--index-url` or `--registry` with the configured URL and the browser download sees the configured host, and with the sources null none of them does. A listed wrapper running an install, a pnpm or yarn install, an installer named by path or run under sudo, and a step that fails under the stubs are faults; a workflow tree with no install step is a failure. Each unwired form, put in a copy of ci.yml, is a fault; a wired pip3 step is not. The GitLab adapter keel ships is judged the same way, each script line a step: its installs take the sources, and an unwired pip line put in a copy is a fault. A value with a URL user part stops each target before npm runs, its recipe ending 14 (CONFIG), the refusal naming the key and never the user part.
 @covers Makefile
 @covers scripts/install_sources.py
 """
@@ -142,8 +142,13 @@ _SET = {
     "browser_download_host": _HOST,
 }
 _NULL = {"python_index": None, "npm_registry": None, "browser_download_host": None}
-# Tokens that end one shell command and start the next.
-_SEPARATORS = {";", "&&", "||", "|", "&", "(", ")", ";;"}
+# The punctuation that ends one shell command and starts the next.
+_PUNCTUATION = ";()|&`"
+# Words that are syntax only where a command starts, plain arguments after it.
+_KEYWORDS = {"if", "while", "until", "then", "do", "else", "elif", "!", "{", "}"}
+# Programs that run a command given in their own arguments.
+_SHELLS = {"bash", "sh", "eval"}
+_NESTING = _SHELLS | {"xargs", "uv", "timeout", "nohup", "stdbuf", "setsid"}
 # Words that run the command after them rather than being it.
 _WRAPPERS = {"sudo", "env", "exec", "time", "command", "nice"}
 # npm's own aliases for install and clean-install (npm help install, npm help ci).
@@ -170,22 +175,53 @@ _NPM_INSTALLS = {
 _UNWIRED = {"pnpm", "yarn"}
 
 
+def _tokens(text):
+    lexer = shlex.shlex(text, posix=True, punctuation_chars="();<>|&`")
+    lexer.whitespace_split = True
+    return list(lexer)
+
+
 def _commands(run):
     """The word list of each simple command in a step's *run* text, a
-    `$(...)` substitution counting as its own command."""
-    text = run.replace("\\\n", " ").replace("\n", " ; ")
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    commands, words = [], []
-    for token in lexer:
-        # `index=$(python ...)` lexes as `index=$`, `(`, so the `(` ends the
-        # assignment and the substitution is a command of its own.
-        if token in _SEPARATORS:
-            commands.append(words)
-            words = []
-        else:
-            words.append(token)
-    commands.append(words)
+    `$(...)` substitution counting as its own command. Lines are lexed one at
+    a time, so a comment ends with its line; a line that leaves a quote open
+    takes the next one, and a quote nothing closes is a ValueError."""
+    commands, words, pending = [], [], ""
+    # The words before each open substitution or subshell. A substitution's
+    # command resumes after it, so "sudo X=$(date) pip install" stays whole.
+    outer = []
+
+    def close():
+        commands.append(words)
+        return outer.pop()[1] if outer else []
+
+    for line in run.replace("\\\n", " ").split("\n"):
+        pending += line
+        try:
+            tokens = _tokens(pending)
+        except ValueError:
+            pending += "\n"
+            continue
+        pending = ""
+        for token in [*tokens, ";"]:
+            if token and all(c in _PUNCTUATION for c in token):
+                for char in token:
+                    if char == ")" or (char == "`" and outer and outer[-1][0] == "`"):
+                        words = close()
+                        continue
+                    # `index=$(python ...)` lexes as `index=$`, `(`.
+                    if char == "`" or (char == "(" and words and words[-1][-1:] == "$"):
+                        outer.append((char, words))
+                    else:
+                        commands.append(words)
+                        if char == "(":
+                            outer.append((char, []))
+                    words = []
+            elif words or token not in _KEYWORDS:
+                words.append(token)
+    if pending:
+        _tokens(pending)
+    commands += [held for _char, held in outer]
     return [w for w in commands if w]
 
 
@@ -197,11 +233,13 @@ def _subcommand(words):
 def _install_kind(words):
     """'pip', 'npm', 'browser' or 'unwired' for a command that installs,
     else None."""
+    wrapped = False
     while words and (
         "=" in words[0]
         and not words[0].startswith("-")
         or os.path.basename(words[0]) in _WRAPPERS
     ):
+        wrapped = wrapped or os.path.basename(words[0]) in _WRAPPERS
         words = words[1:]
     if not words:
         return None
@@ -228,7 +266,22 @@ def _install_kind(words):
             if _subcommand(rest) in (None, "install", "i", "add", "ci")
             else None
         )
+    # A wrapper's own options leave one of them at the head.
+    if head in _NESTING or (wrapped and head.startswith("-")):
+        return "unwired" if _runs_an_install(head, rest) else None
     return None
+
+
+def _runs_an_install(wrapper, args):
+    """True when the arguments of *wrapper* hold an installer followed by an
+    install subcommand, as words or, for a shell, inside its script text."""
+    for index, word in enumerate(args):
+        if any(c.isspace() for c in word):
+            if wrapper in _SHELLS and any(map(_install_kind, _commands(word))):
+                return True
+        elif _subcommand(args[index + 1 :]) is not None and _install_kind(args[index:]):
+            return True
+    return False
 
 
 def _escapes_stubs(words):
@@ -245,7 +298,7 @@ def _workflow_steps(workflows, root=None):
     (tests/ci_adapters.py shipped), as a step of its own."""
     yaml = optional_deps.importorskip("yaml", extra="template")
     found = []
-    for path in sorted(workflows.glob("*.yml")):
+    for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
         for job in (yaml.safe_load(path.read_text("utf-8")) or {})["jobs"].values():
             found.extend((path.name, s) for s in job.get("steps", []) if "run" in s)
     gitlab = ci_adapters.shipped(root).get("gitlab") if root else None
@@ -297,7 +350,8 @@ def _run_step(tmp_path, step, sources, tag):
         )
     path = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     ran = subprocess.run(
-        ["bash", "-e", "-c", step["run"]],
+        # Shell startup files can replace PATH before the command string runs.
+        ["bash", "-e", "-c", "export PATH=%s\n%s" % (shlex.quote(path), step["run"])],
         cwd=str(cwd),
         env=build_child_env(extra={"PATH": path}),
         capture_output=True,
@@ -337,7 +391,8 @@ def _faults(tmp_path, workflows, root=None):
             continue
         if "unwired" in kinds:
             faults.append(
-                "%s installs with pnpm or yarn, which no install source reaches" % label
+                "%s uses an unmodelled installer or wrapper; wire its install source"
+                % label
             )
             continue
         for sources, tag in ((_SET, "set"), (_NULL, "null")):
@@ -465,3 +520,131 @@ def test_a_wired_pip3_step_put_in_a_copy_of_ci_yml_is_no_fault(tmp_path):
     ci.write_text(yaml.safe_dump(doc))
     judged, faults = _faults(tmp_path / "b", workflows)
     assert judged == before + 1 and faults == [], faults
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "if true; then pip install sample; fi",
+        "for x in a; do pip install sample; done",
+        "! pip install sample",
+        "{ pip install sample; }",
+        'bash -c "pip install sample"',
+        "xargs pip install sample",
+        "uv pip install sample",
+        "echo `pip install sample`",
+    ],
+)
+def test_nested_installers_are_never_skipped(run):
+    assert any(_install_kind(words) for words in _commands(run)), run
+
+
+@pytest.mark.parametrize(
+    "run, kinds",
+    [
+        ("pip --index-url=${U:-bad} install x", ["pip"]),
+        ("pip install a!=1 -r req.txt", ["pip"]),
+        ("if npm ci; then echo ok; fi", ["npm"]),
+        ("while npm install; do break; done", ["npm"]),
+        ("until pip install x; do sleep 1; done", ["pip"]),
+        ("# install deps\npip install x", ["pip"]),
+        ("echo a # it's a note\npip install x", ["pip"]),
+        ('echo "two\nlines"\npip install x', ["pip"]),
+        ('bash -ec "cd . && pip install x"', ["unwired"]),
+        ("eval 'npm ci'", ["unwired"]),
+        ("timeout 60 npm install", ["unwired"]),
+        ("sudo -E pip install x", ["unwired"]),
+        ("xargs python3 -m pip install", ["unwired"]),
+        ("command -v npm", []),
+        ("command -v yarn", []),
+        ("apt-get install -y npm", []),
+        ("sudo apt-get install -y npm", []),
+        ("if npm test; then echo ok; fi", []),
+        ('git commit -m "bump npm"', []),
+        ('bash -c "npm test"', []),
+        ('echo "do" npm ci', []),
+        ('xargs -I{} echo "it\'s done"', []),
+    ],
+)
+def test_only_commands_that_install_are_install_kinds(run, kinds):
+    assert [k for k in map(_install_kind, _commands(run)) if k] == kinds
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "sudo X=`date` pip install x",
+        "sudo X=$(date) pip install x",
+        "sudo X=$(echo $(date)) pip install x",
+        "(sudo X=$(date) pip install x)",
+    ],
+)
+def test_a_substitution_does_not_hide_the_wrapper_before_it(run):
+    installs = [words for words in _commands(run) if _install_kind(words)]
+    assert [words[0] for words in installs] == ["sudo"], installs
+    assert _escapes_stubs(installs[0])
+
+
+def test_a_word_is_never_split_at_a_brace_or_bang():
+    assert _commands("pip install a!=1 ${U:-x}") == [
+        ["pip", "install", "a!=1", "${U:-x}"]
+    ]
+
+
+def test_an_unclosed_quote_is_refused_not_skipped():
+    with pytest.raises(ValueError):
+        _commands('echo "open\npip install x')
+
+
+def test_yaml_workflows_are_judged(tmp_path):
+    (tmp_path / "probe.yaml").write_text(
+        "jobs:\n  probe:\n    steps:\n      - run: pip install sample\n",
+        encoding="utf-8",
+    )
+    assert _workflow_steps(tmp_path) == [("probe.yaml", {"run": "pip install sample"})]
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "if true; then pip install sample; fi",
+        "for x in a; do pip install sample; done",
+        "! pip install sample",
+        "{ pip install sample; }",
+        'bash -c "pip install sample"',
+        "xargs pip install sample",
+        "uv pip install sample",
+        "echo `pip install sample`",
+    ],
+)
+def test_hidden_installers_are_faults(tmp_path, monkeypatch, run):
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_workflow_steps",
+        lambda *args: [("probe.yaml", {"run": run})],
+    )
+    judged, faults = _faults(tmp_path, tmp_path)
+    assert judged and faults, (judged, faults)
+
+
+def test_a_workflow_install_runs_from_its_declared_directory(tmp_path, monkeypatch):
+    resolved = []
+    real_run = subprocess.run
+
+    def record(*args, **kwargs):
+        result = real_run(*args, **kwargs)
+        resolved.append(result.stdout.strip())
+        return result
+
+    monkeypatch.setattr(subprocess, "run", record)
+    calls = _run_step(
+        tmp_path,
+        {
+            "working-directory": "src/frontend/astro",
+            "run": "command -v npm",
+        },
+        _SET,
+        "nested",
+    )
+    assert calls == []
+    assert resolved == [str(tmp_path / "bin-nested" / "npm")]

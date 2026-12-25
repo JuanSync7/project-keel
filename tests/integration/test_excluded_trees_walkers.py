@@ -1171,7 +1171,10 @@ _INVENTORY = {
         "lists a temporary directory",
     ),
     "tests/integration/test_install_sources_gate.py": (
-        (("_workflow_steps", "workflows.glob('*.yml')"),),
+        (
+            ("_workflow_steps", "workflows.glob('*.yaml')"),
+            ("_workflow_steps", "workflows.glob('*.yml')"),
+        ),
         "not-source",
         "lists the named workflows folder",
     ),
