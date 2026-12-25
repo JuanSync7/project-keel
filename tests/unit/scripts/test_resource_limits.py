@@ -369,6 +369,25 @@ def test_bootstrap_death_is_not_a_target_exit(monkeypatch):
         resource_limits.run_bounded(["/bin/true"], timeout=30, max_output_bytes=1024)
 
 
+def test_start_child_stdout_none_is_the_callers_own_stdout(capfd):
+    session = resource_limits.ChildSession(1)
+    with resource_limits.supervised(session):
+        try:
+            proc = resource_limits.start_child(
+                session,
+                [_PY, "-c", "print('mine')"],
+                None,
+                subprocess.DEVNULL,
+                None,
+                stdout=None,
+            )
+            assert proc.stdout is None
+            assert proc.wait(timeout=30) == 0
+        finally:
+            session.kill()
+    assert capfd.readouterr().out == "mine\n"
+
+
 @pytest.mark.parametrize("suffix", ["\u00e9", "\u4e2d", "\udcff"])
 @pytest.mark.parametrize("locale_name", ["C", "en_US.iso88591"])
 def test_gated_exec_preserves_runner_filesystem_bytes(

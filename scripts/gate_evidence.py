@@ -3,7 +3,7 @@
 title: Gate evidence — run a gate's goals and write its evidence record
 kind: script
 layer: n/a
-summary: The driver a gate recipe runs as `gate_evidence.py --gate <token> -- <make> <goal>...`. It runs each goal as its own make, in order, with the allowlisted environment from scripts/child_env.py and the outer make's flags and command-line variables as argv; when config/project.json `evidence.run_date` is present it reads the clock once before the first goal (or keeps a valid date an outer run already set) and hands that one date to every goal in the variable the block names, through scripts/run_date.py, so a check late in a run that crossed midnight judges by the day the run began; stops at the first failing goal unless MAKEFLAGS carries k; and writes one canonical JSON record to `<config/project.json evidence.dir>/<gate>.json`, shaped by the JSON Schema `evidence.schema` names, which alone owns `schema_version`. The record names the commit, whether the tree was dirty and a digest of what git lists (scripts/git_tree.py), each goal's result and exit code, the test counts from pytest's own junit report, and every scripts/check_structure.py finding. The record holds no clock, date, duration, host, user or absolute path, so a rerun on the same tree writes the same bytes. It fails closed: a red placeholder is written before the first goal, so an interrupted run never leaves an earlier green record standing; a failing goal's exit code passes through; zero tests, no report, a failed or errored test in pytest's report (a goal that exited 0 anyway, as under `make -i`), a tree changed during the run, checks that could not run and a crash of the writer itself are each a red record and exit RED_RECORD (scripts/exit_codes.py); a config/project.json value it reads that cannot be used (the manifest, `evidence.dir`, `evidence.schema` or `evidence.run_date`, each read through scripts/config_loader.py, which names every key at fault in one run) is refused with exit CONFIG before any goal runs, as is an unreadable schema; a manifest or schema conflict hunk is exit 2; zero goals, a malformed gate or goal, an `evidence.schema` file that is missing or has no integer version, a supplied run date that is not a date or is further from the clock than `evidence.run_date.max_age_days` allows, a record or report path that reaches its file through a symlink (scripts/git_tree.py `through_symlink`, asked once before the first write or removal and not again during the run), a record or report path git does not ignore, and git unavailable or failing inside a repository are refused with exit 2 before any goal runs; an interrupt exits 130. Under `make -n`, `-q` or `-t` it runs the goals with that flag and writes nothing. Every message names configured text (evidence.dir, evidence.schema, the run-date variable) and an error's text that may quote it through scripts/config_loader.py `shown`, `quoted` and `joined`, hidden when it holds an `@`. It is not a general gate runner (scripts/run_make_target.py is) and keeps no history: each run replaces the file whole. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
+summary: The driver a gate recipe runs as `gate_evidence.py --gate <token> -- <make> <goal>...`. It runs each goal as its own make, in order, with the allowlisted environment from scripts/child_env.py and the outer make's flags and command-line variables as argv; when config/project.json `evidence.run_date` is present it reads the clock once before the first goal (or keeps a valid date an outer run already set) and hands that one date to every goal in the variable the block names, through scripts/run_date.py, so a check late in a run that crossed midnight judges by the day the run began; stops at the first failing goal unless MAKEFLAGS carries k; and writes one canonical JSON record to `<config/project.json evidence.dir>/<gate>.json`, shaped by the JSON Schema `evidence.schema` names, which alone owns `schema_version`. The record names the commit, whether the tree was dirty and a digest of what git lists (scripts/git_tree.py), each goal's result and exit code, the test counts from pytest's own junit report, and every scripts/check_structure.py finding. The record holds no clock, date, duration, host, user or absolute path, so a rerun on the same tree writes the same bytes. It fails closed: a red placeholder is written before the first goal, so an interrupted run never leaves an earlier green record standing; a failing goal's exit code passes through; zero tests, no report, a failed or errored test in pytest's report (a goal that exited 0 anyway, as under `make -i`), a tree changed during the run, checks that failed or could not run and a crash of the writer itself are each a red record and exit RED_RECORD (scripts/exit_codes.py); a config/project.json value it reads that cannot be used (the manifest, `evidence.dir`, `evidence.schema` or `evidence.run_date`, each read through scripts/config_loader.py, which names every key at fault in one run) is refused with exit CONFIG before any goal runs, as is an unreadable schema; a manifest or schema conflict hunk is exit 2; zero goals, a malformed gate or goal, an `evidence.schema` file that is missing or has no integer version, a supplied run date that is not a date or is further from the clock than `evidence.run_date.max_age_days` allows, a record or report path that reaches its file through a symlink (scripts/git_tree.py `through_symlink`, asked once before the first write or removal and not again during the run), a record or report path git does not ignore, and git unavailable or failing inside a repository are refused with exit 2 before any goal runs; an interrupt or stop signal exits 130. Under `make -n`, `-q` or `-t` it runs the goals with that flag and writes nothing. Every message names configured text (evidence.dir, evidence.schema, the run-date variable) and an error's text that may quote it through scripts/config_loader.py `shown`, `quoted` and `joined`, hidden when it holds an `@`. It is not a general gate runner (scripts/run_make_target.py is) and keeps no history: each run replaces the file whole. Publication uses scripts/atomic_write.py with a unique, exclusively created sibling temporary file and leaves identical bytes untouched.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_gate_evidence_record.py
@@ -15,19 +15,25 @@ rerun_proof: test:tests/integration/test_gate_evidence_record.py
 # A `make
 # verify` whose PY is older than requires-python must still run this writer, so
 # the record it leaves is red rather than an earlier green one
-# (tests/integration/test_gate_scope.py `_old_python_safe`).
+# (tests/integration/test_gate_scope.py `_old_python_safe`). That judge follows
+# bare sibling names only, so scripts/resource_limits.py, a bottom import layer
+# member whose own syntax test_gate_scope holds to the floor, is loaded by name.
 
 import argparse
 import datetime
+import importlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import traceback
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# The repository root too, for resource_limits, imported as `scripts.<name>`.
+sys.path.insert(1, os.path.dirname(sys.path[0]))
 
 import atomic_write  # exclusive sibling publication shared by tree writers
 import check_structure  # the one owner of the check list
@@ -38,6 +44,9 @@ import run_date  # the one date a whole run calls today
 from child_env_entry import child_env_errors
 from exit_codes import ExitCode, finish, passthrough, report
 
+resource_limits = importlib.import_module("scripts.resource_limits")
+
+_STOP_GRACE = ("make_targets", "gate_stop_grace_seconds")
 _MANIFEST = os.path.join("config", "project.json")
 # The gate names the record's file, so it may never climb out of evidence.dir.
 _GATE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
@@ -47,6 +56,7 @@ _GOAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 # The closed vocabulary of why a record is red; the schema's `reason` enum
 # mirrors it (tests/unit/scripts/test_gate_evidence.py holds them equal).
 REASONS = (
+    "checks-failed",
     "checks-unavailable",
     "incomplete",
     "no-test-report",
@@ -63,7 +73,6 @@ _DRY_LETTERS = "nqt"
 # The jobserver's descriptors name pipes this process does not pass on; a
 # sub-make handed them would warn and run serially anyway.
 _JOBSERVER = ("--jobserver-auth=", "--jobserver-fds=")
-# The record's exit when every goal passed but the evidence is red.
 
 
 class EvidenceConfigError(Exception):
@@ -223,6 +232,53 @@ def _junit_path(junit_dir, goal):
     return junit_dir + "/" + goal + ".xml"
 
 
+def _stop_grace(root):
+    """config/project.json `make_targets.gate_stop_grace_seconds`."""
+    return config_loader.resolve(
+        config_loader.read(root), config_loader.rows(_STOP_GRACE), _MANIFEST
+    )[_STOP_GRACE]
+
+
+def _supervised(argv, goal, root, extra, grace):
+    """`returncode` of *argv*, supervised as scripts/run_make_target.py runs its
+    make: a session of its own, ended on any exception or stop signal. What it
+    leaves running in that session is ended and makes a 0 a failure, in a line
+    that names *goal*: *argv* carries configured text. Its stdout and stderr
+    are this process's own, so a terminal stays a terminal and a slow reader of
+    them only slows the goal. start_child builds the environment and takes no
+    additions, so `env` sets *extra* (the run's date)."""
+    if extra:
+        argv = ["env"] + ["%s=%s" % pair for pair in sorted(extra.items())] + argv
+    session = resource_limits.ChildSession(grace)
+    sys.stdout.flush()
+    with resource_limits.supervised(session):
+        try:
+            resource_limits.start_child(session, argv, root, None, None, stdout=None)
+            code = session.wait_exit(float("inf"))
+            alive, leftovers = session.settled()
+            if alive:
+                ended = session.held()
+                session.end()
+        except BaseException:
+            session.end()
+            raise
+    if alive:
+        sys.stderr.write(
+            "gate_evidence: `%s` left processes running (%s), which %s\n"
+            % (
+                _shown(goal),
+                "; ".join(
+                    "%d %s" % (pid, _shown(command)) for pid, command in leftovers
+                )
+                or "unlisted",
+                "were ended" if ended else "may still run",
+            )
+        )
+        if code == 0:
+            code = int(ExitCode.FAILED)
+    return subprocess.CompletedProcess(argv, code)
+
+
 def run_goals(
     make,
     goals,
@@ -234,14 +290,18 @@ def run_goals(
     *,
     dry_run=False,
     extra=None,
+    grace=None,
 ):
     """[{name, result, returncode, tests: None}] for each goal, run in order as
     `make <forward> <goal> JUNIT_XML=<junit_dir>/<goal>.xml` in *root* with the
     allowlisted environment plus *extra* (the run's date, under the name config
     gives it). A stale report is deleted before its goal, so a
     goal that never reaches pytest is never credited with old counts; a
-    *dry_run* deletes nothing. Output streams through. After the first failure
-    the rest are not-run, unless *keep_going*."""
+    *dry_run* deletes nothing. Output streams through. Each goal runs under
+    _supervised, with *grace* or the configured one; *runner* stands in for it.
+    After the first failure the rest are not-run, unless *keep_going*."""
+    if runner is None and grace is None:
+        grace = _stop_grace(root)
     targets = []
     stopped = False
     # No `extra=` at all when there is nothing to add: the helper then states,
@@ -258,9 +318,7 @@ def run_goals(
         # JUNIT_XML last, so a forwarded variable of the same name loses.
         argv = [make] + list(forward) + [goal, "JUNIT_XML=" + junit]
         if runner is None:
-            proc = subprocess.run(  # noqa: S603 — argv list, never a shell string
-                argv, cwd=root, env=child_env.build_child_env(**added)
-            )
+            proc = _supervised(argv, goal, root, extra, grace)
         else:
             proc = runner(argv, cwd=root, env=child_env.build_child_env(**added))
         code = proc.returncode
@@ -315,7 +373,7 @@ def check_findings(root):
     return out
 
 
-def overall(targets, tests, tree_changed, checks_ok):
+def overall(targets, tests, tree_changed, checks_ok, check_errors):
     """(result, sorted reasons). Red for a failing goal, zero goals, no test
     report, zero tests (nothing passed, failed or errored, an all-skipped suite
     included), a failed or errored test (a goal that exited 0 anyway, as under
@@ -338,6 +396,8 @@ def overall(targets, tests, tree_changed, checks_ok):
         reasons.add("tree-changed")
     if not checks_ok:
         reasons.add("checks-unavailable")
+    if check_errors:  # None when the checks could not run
+        reasons.add("checks-failed")
     return ("fail" if reasons else "pass", sorted(reasons))
 
 
@@ -477,7 +537,7 @@ def _git_refusal(policy, exc):
 @child_env_errors
 def main(argv=None, runner=None, clock=None):
     """Run the gate and write its record; the exit status, which the record's
-    `result` always agrees with. *runner* stands in for subprocess.run and
+    `result` always agrees with. *runner* stands in for the supervised run and
     *clock* for datetime.date.today."""
     usage = "call it as `gate_evidence.py --gate <token> -- <make> <goal>...`"
     try:
@@ -548,6 +608,17 @@ def main(argv=None, runner=None, clock=None):
                 % _shown(policy["run_date"].env),
             )
         dated = {name: value}
+    grace = None
+    if runner is None:
+        try:
+            grace = _stop_grace(root)
+        except config_loader.ConfigError as exc:
+            return report(
+                ExitCode.CONFIG,
+                "gate_evidence: refused before any goal ran",
+                "; ".join(exc.lines),
+                "correct config/project.json `make_targets`",
+            )
     if dry_run:
         # make -n/-q/-t still runs a `$(MAKE)` recipe line: run each goal under
         # the same flag, so it only prints, and write nothing.
@@ -563,6 +634,7 @@ def main(argv=None, runner=None, clock=None):
             runner,
             dry_run=True,
             extra=dated,
+            grace=grace,
         )
         return _exit_code(done, "pass", said)
     # Check the persistent entries before touching any of them; the publication
@@ -630,7 +702,15 @@ def main(argv=None, runner=None, clock=None):
         if not goals:
             return _refuse("no goal to run after `-- <make>`: the record is red", usage)
         targets = run_goals(
-            make, goals, root, junit_dir, keep_going, forward, runner, extra=dated
+            make,
+            goals,
+            root,
+            junit_dir,
+            keep_going,
+            forward,
+            runner,
+            extra=dated,
+            grace=grace,
         )
         for target in targets:
             if target["result"] != "not-run":
@@ -644,7 +724,12 @@ def main(argv=None, runner=None, clock=None):
             traceback.print_exc()
             checks, checks_ok = None, False
         source["tree_changed"] = _changed(root, before)
-        result, reasons = overall(targets, tests, source["tree_changed"], checks_ok)
+        check_errors = None
+        if checks is not None:
+            check_errors = sum(len(c["errors"]) for c in checks.values())
+        result, reasons = overall(
+            targets, tests, source["tree_changed"], checks_ok, check_errors
+        )
         write_record(root, rel, render(record(targets, tests, checks, result, reasons)))
         if reasons:
             sys.stderr.write(
@@ -704,5 +789,14 @@ def main(argv=None, runner=None, clock=None):
         return _exit_code(targets, "fail", "%s (writer-error)" % said)
 
 
+def _interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
 if __name__ == "__main__":
+    # A stop signal is main's interrupted path; one the caller ignored stays so.
+    for _name in ("SIGTERM", "SIGHUP"):
+        _signum = getattr(signal, _name, None)
+        if _signum is not None and signal.getsignal(_signum) == signal.SIG_DFL:
+            signal.signal(_signum, _interrupt)
     finish(main())

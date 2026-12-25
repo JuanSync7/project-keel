@@ -213,7 +213,9 @@ def test_a_missing_report_is_null_and_a_cut_report_counts_as_an_error(tmp_path):
     cut = tmp_path / "cut.xml"
     cut.write_text(_JUNIT[: len(_JUNIT) // 2], encoding="utf-8")
     assert ge.junit_counts(str(cut)) == _counts(errors=1)
-    assert ge.overall([_target("test")], None, tree_changed=False, checks_ok=True) == (
+    assert ge.overall(
+        [_target("test")], None, tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
         "fail",
         ["no-test-report"],
     )
@@ -221,16 +223,24 @@ def test_a_missing_report_is_null_and_a_cut_report_counts_as_an_error(tmp_path):
 
 def test_zero_tests_is_red_and_all_skipped_is_zero_tests():
     ok = [_target("test")]
-    assert ge.overall(ok, _counts(), tree_changed=False, checks_ok=True) == (
-        "fail",
-        ["zero-tests"],
-    )
-    assert ge.overall(ok, _counts(skipped=4), tree_changed=False, checks_ok=True) == (
+    assert ge.overall(
+        ok, _counts(), tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
         "fail",
         ["zero-tests"],
     )
     assert ge.overall(
-        ok, _counts(passed=1, skipped=4), tree_changed=False, checks_ok=True
+        ok, _counts(skipped=4), tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
+        "fail",
+        ["zero-tests"],
+    )
+    assert ge.overall(
+        ok,
+        _counts(passed=1, skipped=4),
+        tree_changed=False,
+        checks_ok=True,
+        check_errors=0,
     ) == ("pass", [])
 
 
@@ -238,21 +248,27 @@ def test_overall_names_every_red_condition_sorted():
     """Each condition alone is red with its own reason; together they are all
     named, sorted; an unknown tree (None, no git) is not a change."""
     ok, tests = [_target("test")], _counts(passed=1)
-    assert ge.overall(ok, tests, None, checks_ok=True) == ("pass", [])
-    assert ge.overall(ok, tests, tree_changed=True, checks_ok=True) == (
+    assert ge.overall(ok, tests, None, checks_ok=True, check_errors=0) == ("pass", [])
+    assert ge.overall(ok, tests, tree_changed=True, checks_ok=True, check_errors=0) == (
         "fail",
         ["tree-changed"],
     )
-    assert ge.overall(ok, tests, tree_changed=False, checks_ok=False) == (
+    assert ge.overall(
+        ok, tests, tree_changed=False, checks_ok=False, check_errors=None
+    ) == (
         "fail",
         ["checks-unavailable"],
     )
-    assert ge.overall([], tests, tree_changed=False, checks_ok=True) == (
+    assert ge.overall(
+        [], tests, tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
         "fail",
         ["zero-targets"],
     )
     bad = [_target("a", "fail", 2), _target("b", "not-run", None)]
-    assert ge.overall(bad, None, tree_changed=True, checks_ok=False) == (
+    assert ge.overall(
+        bad, None, tree_changed=True, checks_ok=False, check_errors=None
+    ) == (
         "fail",
         ["checks-unavailable", "no-test-report", "target-failed", "tree-changed"],
     )
@@ -264,24 +280,38 @@ def test_a_failed_or_errored_test_is_red_even_when_every_goal_passed():
     holds, so it never says pass beside a failure or an error."""
     ok = [_target("test")]
     assert ge.overall(
-        ok, _counts(passed=1, failed=1), tree_changed=False, checks_ok=True
+        ok,
+        _counts(passed=1, failed=1),
+        tree_changed=False,
+        checks_ok=True,
+        check_errors=0,
     ) == (
         "fail",
         ["tests-failed"],
     )
     assert ge.overall(
-        ok, _counts(passed=1, errors=1), tree_changed=False, checks_ok=True
+        ok,
+        _counts(passed=1, errors=1),
+        tree_changed=False,
+        checks_ok=True,
+        check_errors=0,
     ) == (
         "fail",
         ["tests-failed"],
     )
-    assert ge.overall(ok, _counts(failed=2), tree_changed=False, checks_ok=True) == (
+    assert ge.overall(
+        ok, _counts(failed=2), tree_changed=False, checks_ok=True, check_errors=0
+    ) == (
         "fail",
         ["tests-failed"],
     )
     bad = [_target("test", "fail", 1)]
     assert ge.overall(
-        bad, _counts(passed=1, failed=1), tree_changed=False, checks_ok=True
+        bad,
+        _counts(passed=1, failed=1),
+        tree_changed=False,
+        checks_ok=True,
+        check_errors=0,
     ) == (
         "fail",
         ["target-failed", "tests-failed"],
@@ -588,7 +618,10 @@ def test_check_messages_carry_no_absolute_root(repo, monkeypatch):
         ]
 
     monkeypatch.setattr(ge.check_structure, "run_checks", found)
-    assert ge.main(["--gate", "verify", "--", "make", "test"], _Runner()) == 0
+    assert (
+        ge.main(["--gate", "verify", "--", "make", "test"], _Runner())
+        == ge.ExitCode.RED_RECORD
+    )
     text = (repo / ".evidence" / "verify.json").read_text("utf-8")
     assert root not in text and os.path.realpath(root) not in text
     rec = json.loads(text)
@@ -1234,3 +1267,27 @@ def test_one_broken_report_beside_a_good_report_keeps_the_gate_red(
     monkeypatch.setattr(ge.ET, "parse", read)
     assert ge.main(["--gate", "verify", "--", "make", "good", "bad"], runner) != 0
     assert _record(repo)["result"] == "fail"
+
+
+# --- a record never passes over its own errors --------------------------------
+
+
+def test_a_check_error_is_red_though_every_goal_passed(repo, monkeypatch):
+    monkeypatch.setattr(
+        ge.check_structure, "run_checks", lambda root: [("A", "error", "planted")]
+    )
+    argv = ["--gate", "verify", "--", "make", "test"]
+    assert ge.main(argv, _Runner()) == ge.ExitCode.RED_RECORD
+    record = _record(repo)
+    assert (record["result"], record["reasons"]) == ("fail", ["checks-failed"])
+    assert record["checks"]["A"]["errors"] == ["planted"]
+
+
+def test_a_check_warning_leaves_the_record_green(repo, monkeypatch):
+    monkeypatch.setattr(
+        ge.check_structure, "run_checks", lambda root: [("A", "warn", "planted")]
+    )
+    assert ge.main(["--gate", "verify", "--", "make", "test"], _Runner()) == 0
+    record = _record(repo)
+    assert record["reasons"] == []
+    assert record["checks"]["A"]["warnings"] == ["planted"]

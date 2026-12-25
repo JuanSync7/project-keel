@@ -12,9 +12,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -35,8 +37,11 @@ pytestmark = pytest.mark.integration
 
 _MANIFEST = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
 _EVIDENCE = _MANIFEST["evidence"]
-# The writer is an entry file; script_copy derives every imported module.
-_SCRIPTS = ("gate_evidence.py",)
+# The writer is an entry file; script_copy derives every imported module, but for
+# the supervisor, which the writer loads by name and script_copy cannot see.
+_SCRIPTS = ("gate_evidence.py", "resource_limits.py")
+# What _start_gate copies: a name, since the copy gate evaluates no subscript.
+_GATE_DATA = ["config/project.json", _EVIDENCE["schema"]]
 # A test run under the gate runner carries the outer make's state; a scratch make
 # must start from none of it.
 _MAKE_INHERITANCE = ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "RALPH")
@@ -137,6 +142,30 @@ def _run(cwd, env, *argv):
     )
 
 
+# This partial copy of the template fails many structure checks, and an error
+# turns the record red (tests/unit/scripts/test_gate_evidence.py judges that), so
+# the scratch checker keeps only its warnings.
+_NO_CHECK_ERRORS = """
+_every_finding = run_checks
+
+
+def run_checks(root):
+    return [f for f in _every_finding(root) if f[1] != "error"]
+"""
+
+
+def _plant(path, plant):
+    """*plant* added to the module at *path*, ahead of its entry block."""
+    text = path.read_text("utf-8")
+    main_guard = 'if __name__ == "__main__":'
+    if main_guard in text:
+        head, tail = text.rsplit(main_guard, 1)
+        text = head + plant.lstrip("\n") + "\n\n" + main_guard + tail
+    else:
+        text += plant
+    path.write_text(text, encoding="utf-8")
+
+
 def _build(base):
     """A committed scratch repository holding a reduced gate; (repo, env)."""
     work = base / "work"
@@ -161,6 +190,7 @@ def _build(base):
     (repo / "Makefile").write_text(makefile, encoding="utf-8")
     (repo / "tests" / "conftest.py").write_text(_CONFTEST, encoding="utf-8")
     (repo / "tests" / "test_ok.py").write_text(_TEST_OK, encoding="utf-8")
+    _plant(repo / "scripts" / "check_structure.py", _NO_CHECK_ERRORS)
     for argv in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "init")):
         out = _run(repo, env, "git", *argv)
         assert out.returncode == 0, out.stdout
@@ -631,14 +661,14 @@ def test_a_goal_without_a_report_adds_no_counts_and_no_red():
     tests = gate_evidence._sum_counts(targets)
     assert tests == counts, tests
     assert gate_evidence.overall(
-        targets, tests, tree_changed=False, checks_ok=True
+        targets, tests, tree_changed=False, checks_ok=True, check_errors=0
     ) == ("pass", [])
 
     targets = [_goal("test", None), _goal("test-fe", None)]
     tests = gate_evidence._sum_counts(targets)
     assert tests is None, tests
     assert gate_evidence.overall(
-        targets, tests, tree_changed=False, checks_ok=True
+        targets, tests, tree_changed=False, checks_ok=True, check_errors=0
     ) == (
         "fail",
         ["no-test-report"],
@@ -671,15 +701,7 @@ def test_a_crashing_writer_keeps_the_gate_red_and_replaces_the_green_record(
     green = json.loads(_record_path(repo).read_text("utf-8"))
     assert green["result"] == "pass", green
     script, plant, reason = _CRASHES[where]
-    path = repo / "scripts" / script
-    text = path.read_text("utf-8")
-    main_guard = 'if __name__ == "__main__":'
-    if main_guard in text:
-        head, tail = text.rsplit(main_guard, 1)
-        text = head + plant.lstrip("\n") + "\n\n" + main_guard + tail
-    else:
-        text += plant
-    path.write_text(text, encoding="utf-8")
+    _plant(repo / "scripts" / script, plant)
     out = _verify(repo, env)
     # The driver exits RED_RECORD (every goal passed, the evidence is red); make reports
     # its failed recipe as 2. Never 0.
@@ -687,6 +709,18 @@ def test_a_crashing_writer_keeps_the_gate_red_and_replaces_the_green_record(
     assert "planted" in out.stdout, out.stdout
     rec = json.loads(_record_path(repo).read_text("utf-8"))
     assert rec["result"] == "fail" and reason in rec["reasons"], rec
+
+
+def test_a_check_error_through_the_real_driver_is_a_red_record(tmp_path):
+    repo, env = _build(tmp_path)
+    _plant(
+        repo / "scripts" / "check_structure.py",
+        '\n\ndef run_checks(root):\n    return [("A", "error", "planted")]\n',
+    )
+    out = _verify(repo, env)
+    assert out.returncode == 2, out.stdout
+    rec = json.loads(_record_path(repo).read_text("utf-8"))
+    assert (rec["result"], rec["reasons"]) == ("fail", ["checks-failed"]), rec
 
 
 def test_the_test_policy_variable_reaches_the_goal_through_the_driver(tmp_path):
@@ -929,3 +963,141 @@ def test_outer_run_date_survives_midnight(tmp_path, monkeypatch):
     monkeypatch.setattr(sys.modules[__name__], "_verify", verify)
     test_every_goal_of_a_run_is_handed_the_date_the_driver_read(tmp_path)
     assert len(attempts) == 2
+
+
+# --- goals run under the shared supervisor ------------------------------------
+
+_SLEEPER = ".evidence/sleeper"
+_LIMIT_S = 60
+_NEEDS_PROC = pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="reads /proc")
+
+
+def _start_gate(base, recipe, grace=None):
+    """The real driver over one goal `g` running *recipe*, in a scratch
+    repository holding keel's manifest and schema, the manifest's stop grace
+    set to *grace* when one is given. -> (repository, process)."""
+    repo = base / "repo"
+    repo.mkdir()
+    script_copy.copy_with_imports(repo, _ROOT, _GATE_DATA)
+    if grace is not None:
+        manifest = json.loads((repo / "config" / "project.json").read_text("utf-8"))
+        manifest["make_targets"]["gate_stop_grace_seconds"] = grace
+        (repo / "config" / "project.json").write_text(
+            json.dumps(manifest), encoding="utf-8"
+        )
+    (repo / ".gitignore").write_text(_EVIDENCE["dir"] + "/\n", encoding="utf-8")
+    (repo / "Makefile").write_text("g:\n\t@%s\n" % recipe, encoding="utf-8")
+    env = _env(base)
+    for argv in (["git", "init", "-q"], ["git", "add", "-A"]):
+        assert _run(repo, env, *argv).returncode == 0
+    script = str(_ROOT / "scripts" / "gate_evidence.py")
+    return repo, subprocess.Popen(
+        [sys.executable, "-B", script, "--gate", "verify", "--", "make", "g"],
+        cwd=str(repo),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+def _running(pid):
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:  # noqa: DROP001 -- no stat file: the process is gone
+        return False
+
+
+def _gone(pid):
+    deadline = time.monotonic() + _LIMIT_S
+    while _running(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return not _running(pid)
+
+
+def _end(gate, repo):
+    """Whatever a failed assertion left of this test's own processes."""
+    if gate.poll() is None:
+        gate.kill()
+        gate.wait()
+    path = repo / _SLEEPER
+    if path.exists() and _running(int(path.read_text())):
+        os.kill(int(path.read_text()), signal.SIGKILL)
+
+
+@_NEEDS_PROC
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
+def test_a_stop_signal_is_the_interrupted_result_and_leaves_no_orphan(tmp_path, signum):
+    repo, gate = _start_gate(
+        tmp_path,
+        "mkdir -p .evidence; sleep 120 & echo $$! > %s; echo started; wait" % _SLEEPER,
+    )
+    try:
+        # Read while the goal still runs: its output streams through.
+        assert b"started\n" in iter(gate.stdout.readline, b"")
+        sleeper = int((repo / _SLEEPER).read_text())
+        gate.send_signal(signum)
+        _out, err = gate.communicate(timeout=_LIMIT_S)
+        assert gate.returncode == gate_evidence.ExitCode.INTERRUPTED, err.decode()
+        assert _gone(sleeper)
+        record = json.loads(_record_path(repo).read_text("utf-8"))
+        assert (record["result"], record["reasons"]) == ("fail", ["incomplete"])
+    finally:
+        _end(gate, repo)
+
+
+@_NEEDS_PROC
+def test_what_a_goal_leaves_running_is_ended_and_fails_the_goal(tmp_path):
+    repo, gate = _start_gate(
+        tmp_path,
+        "mkdir -p .evidence; sleep 120 > /dev/null 2>&1 & echo $$! > %s; "
+        "echo done; echo aside >&2" % _SLEEPER,
+    )
+    try:
+        out, err = gate.communicate(timeout=_LIMIT_S * 2)
+        assert b"done\n" in out and b"aside\n" in err
+        sleeper = int((repo / _SLEEPER).read_text())
+        assert _gone(sleeper)
+        assert str(sleeper) in err.decode(), err.decode()
+        record = json.loads(_record_path(repo).read_text("utf-8"))
+        assert record["targets"][0]["result"] == "fail"
+        assert gate.returncode == gate_evidence.ExitCode.FAILED, err.decode()
+    finally:
+        _end(gate, repo)
+
+
+_BYTES = 100000
+# Longer than the gate's start, the scratch grace of 1 s and the settle together,
+# so a wait that counted this reader's pause would have run out.
+_PAUSE_S = 5
+
+
+def test_a_slow_reader_of_the_gate_costs_a_goal_nothing(tmp_path):
+    """More output than a pipe holds, read only after the stop grace has passed."""
+    repo, gate = _start_gate(
+        tmp_path, "head -c %d /dev/zero | tr '\\0' x" % _BYTES, grace=1
+    )
+    try:
+        time.sleep(_PAUSE_S)
+        out, err = gate.communicate(timeout=_LIMIT_S)
+        assert out.count(b"x") >= _BYTES, (len(out), err.decode())
+        record = json.loads(_record_path(repo).read_text("utf-8"))
+        assert record["targets"][0]["result"] == "pass", err.decode()
+    finally:
+        _end(gate, repo)
+
+
+@_NEEDS_PROC
+def test_a_goal_writes_to_the_gate_s_own_stdout(tmp_path):
+    """So a goal at a terminal sees one, and no copy of its output can be lost."""
+    repo, gate = _start_gate(
+        tmp_path,
+        "mkdir -p .evidence; exec 3>&1; readlink /proc/self/fd/3 > .evidence/fd1",
+    )
+    try:
+        own = "pipe:[%d]" % os.fstat(gate.stdout.fileno()).st_ino
+        _out, err = gate.communicate(timeout=_LIMIT_S)
+        seen = (repo / ".evidence" / "fd1").read_text("utf-8").strip()
+        assert seen == own, err.decode()
+    finally:
+        _end(gate, repo)

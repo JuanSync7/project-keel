@@ -5,6 +5,7 @@ layer: n/a
 summary: No message a script under scripts/, models/ or tests/isolation_guard.py, or the evals config, builds from configured text shows that text when it holds an `@`, at any depth: a value, a list member, a nested member, a key name, a path segment or a piece of a joined value, and an exception's own text that embeds it. Each row plants a sentinel in one position (keel's own config served in memory, or a variable set for the test; the tree untouched), runs the one reader that turns it into a message, and asserts the reader still refuses, the sentinel never shows and the line says it is hidden, and a refusal raised keeps it out of its formatted traceback too, chained causes included; the rows run over script families and mutation kinds. Beside them, a joined line still shows its harmless members and a value of the wrong type still reads as that type, and a launch refusal of a value holding no `@` prints it as `repr` did, a control character escaped. In a generated project a row that plants into a block keel's own config has and the project's lacks is skipped naming the block.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -528,7 +529,7 @@ def test_gate_evidence_hides_an_evidence_dir_in_a_red_record_line(
 ):
     monkeypatch.setattr(gate_evidence, "write_record", lambda *_args: None)
     monkeypatch.setattr(gate_evidence, "run_goals", lambda *_a, **_k: [])
-    monkeypatch.setattr(gate_evidence, "check_findings", lambda _root: [])
+    monkeypatch.setattr(gate_evidence, "check_findings", lambda _root: {})
     monkeypatch.setattr(gate_evidence, "_changed", lambda _root, _before: None)
     evidence_dir()
     _hides(capsys.readouterr().err, "/probe.json is red: ", "/probe.json (")
@@ -540,6 +541,45 @@ def test_gate_evidence_hides_an_evidence_dir_in_a_red_record_line(
         monkeypatch.setattr(gate_evidence, "write_record", broken)
         evidence_dir()
         _hides(capsys.readouterr().err, "/probe.json")
+
+
+def test_gate_evidence_hides_the_configured_text_of_a_goal_that_left_processes(
+    monkeypatch, capsys
+):
+    class Session:
+        def __init__(self, _grace):
+            pass
+
+        def wait_exit(self, _limit):
+            return 0
+
+        def settled(self):
+            return True, [(7, "make JUNIT_XML=" + _AT), (8, "sleep 9")]
+
+        def held(self):
+            return True
+
+        def end(self):
+            pass
+
+    limits = gate_evidence.resource_limits
+    monkeypatch.setattr(limits, "ChildSession", Session)
+    monkeypatch.setattr(limits, "supervised", contextlib.nullcontext)
+    monkeypatch.setattr(limits, "start_child", lambda *_a, **_k: None)
+
+    (goal,) = gate_evidence.run_goals(
+        "make",
+        ["check"],
+        str(_ROOT),
+        _AT,
+        keep_going=False,
+        forward=["X=" + _AT],
+        dry_run=True,
+        grace=1,
+    )
+
+    assert goal["result"] == "fail"
+    _hides(capsys.readouterr().err, "`check` left processes", "8 sleep 9")
 
 
 # --- scripts/shell_gate.py, scan_secrets.py, install_scanner.py -------------

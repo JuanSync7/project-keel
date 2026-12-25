@@ -2160,6 +2160,16 @@ recipe runs `scripts/gate_evidence.py`, which runs each goal (`preflight`, `chec
 writes the record to `<evidence.dir>/<gate>.json`: `.evidence/verify.json`,
 with config/project.json `evidence.dir` = `.evidence`.
 
+**How a goal runs.** Each goal's make runs under the supervisor in
+`scripts/resource_limits.py`, which `scripts/run_make_target.py` also uses,
+with no time limit. It gets a session of its own and the writer's stdout and
+stderr. A process the goal leaves running in that session is ended, and it makes
+a goal that exited 0 a `fail`. A process that left the session (`setsid`) is
+neither ended nor reported, even while it holds the goal's output open. SIGTERM,
+SIGHUP or an interrupt ends the goal's session, leaves the red `incomplete`
+placeholder and exits 130. The writer waits config/project.json
+`make_targets.gate_stop_grace_seconds` for a stopped goal before it kills it.
+
 `make preflight` refuses missing local installs before those goals run. Its
 frontend guard is shared with `make test-fe-unit`, `make test-fe-e2e` and
 `make fe-browsers`: each app must have `node_modules/.package-lock.json`,
@@ -2194,11 +2204,14 @@ it.
 |-------|--------------|
 | `schema`, `schema_version` | The schema the record follows, and its version. The schema's `schema_version.const` is the version's only owner. |
 | `gate` | The gate's name, as `--gate` gave it. |
-| `result`, `reasons` | `pass` exactly when the writer exits 0. A `fail` lists its reasons from a closed vocabulary: `target-failed`, `zero-targets`, `no-test-report`, `zero-tests`, `tests-failed`, `tree-changed`, `checks-unavailable`, `incomplete`, `writer-error`. |
+| `result`, `reasons` | `pass` exactly when the writer exits 0. A `fail` lists its reasons from a closed vocabulary: `target-failed`, `zero-targets`, `no-test-report`, `zero-tests`, `tests-failed`, `tree-changed`, `checks-unavailable`, `checks-failed`, `incomplete`, `writer-error`. |
 | `source` | `commit` names HEAD's sha. `dirty` says whether git listed any path before the goals ran. `tree_digest` is the sha256 from `scripts/git_tree.py` over HEAD's commit and branch, the index entries of paths `git status` lists, their status, working content and mode, and nested repository identity. `tree_changed` says whether that snapshot differed after the goals. |
 | `targets` | Each goal in run order, with `result` (`pass`, `fail` or `not-run`), its `returncode` and its test counts. |
 | `tests` | `passed`, `failed`, `skipped` and `errors`, summed from pytest's own junit report, each test case counted once. A goal that writes no junit report, such as `trace`, `eval` or `test-fe`, adds no counts: its exit code alone sets its `result`. |
 | `checks` | Every `scripts/check_structure.py` check letter, and each project check that reported, with its sorted errors and warnings, the repository root stripped from each message. |
+
+**Check findings.** An error in the `checks` block is `checks-failed`; a warning
+leaves the record green.
 
 **Why it is ignored.** The record is one tree's verdict, derived on every
 run, so it never belongs in a commit. `.gitignore` names `.evidence`. The

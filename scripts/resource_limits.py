@@ -757,14 +757,15 @@ def start_child(
     stderr: Any,
     credentials_for: Optional[str] = None,
     root: Optional[str] = None,
+    stdout: Any = subprocess.PIPE,
 ) -> "subprocess.Popen[bytes]":
     """Start *argv* as *session*'s child, inside supervised(session): with the
     allowlisted environment (plus *credentials_for*'s credential names, read
-    from *root*'s config), stdout a pipe, *stdin* and *stderr* as Popen takes
-    them, in a session of its own. A stop signal while it starts is deferred
-    until session.proc is set. On POSIX the child waits on a pipe before exec;
-    only after its watcher starts does the runner release it. Runner death
-    before that release closes the pipe and the child exits without exec.
+    from *root*'s config), *stdin*, *stdout* (a pipe unless given) and
+    *stderr* as Popen takes them, in a session of its own. A stop signal while
+    it starts is deferred until session.proc is set. On POSIX the child waits
+    on a pipe before exec; only after its watcher starts does the runner
+    release it. Runner death before that release closes the pipe and the child exits without exec.
     Afterwards the watcher ends the session on runner death. The session is
     registered for a server's stop until supervised(session) ends. Whatever
     the spawn raises (FileNotFoundError, ChildEnvError) propagates; a watcher
@@ -805,7 +806,7 @@ def start_child(
                     command,
                     cwd=cwd,
                     stdin=stdin,
-                    stdout=subprocess.PIPE,
+                    stdout=stdout,
                     stderr=stderr,
                     env=environment,
                     # Its own session and group, so an end reaches what the child
