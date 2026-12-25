@@ -121,7 +121,7 @@ def restamp_text(text, today, *, governed=True, template=False):
         return None
     start, end = span
     value = text[start:end]
-    if not review_docs.ISO_DATE.match(value):
+    if not config_loader.is_iso_date(value):
         raise RestampError("`updated: %s` is not an ISO date (YYYY-MM-DD)" % value)
     stamp = today.isoformat()
     if value >= stamp:
@@ -149,15 +149,11 @@ def target_date(today, last_commit):
     pinned SOURCE_DATE_EPOCH, or an author timezone ahead of UTC)."""
     if last_commit is None:
         return today
-    if not review_docs.ISO_DATE.match(last_commit):
-        raise RestampError("git author date %r is not an ISO date" % last_commit)
-    try:
-        committed = datetime.datetime.strptime(last_commit, "%Y-%m-%d").date()
-    except ValueError as exc:
+    if not config_loader.is_iso_date(last_commit):
         raise RestampError(
-            "git author date %r is not a calendar date" % last_commit
-        ) from exc
-    return max(today, committed)
+            "git author date %r is not a calendar date written YYYY-MM-DD" % last_commit
+        )
+    return max(today, datetime.datetime.strptime(last_commit, "%Y-%m-%d").date())
 
 
 class GitUnreadable(RestampError):

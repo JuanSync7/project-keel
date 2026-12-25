@@ -39,7 +39,6 @@ PROJECT_PATHS_NOT_READ = (("README.md", "a worklist basename, not a fixed read")
 # `[ \t]*`, not `\s*`: `\s` spans the newline, so an empty `updated:` read the
 # NEXT line's first token as its date.
 _UPDATED = re.compile(r"^updated:[ \t]*(\S+)", re.MULTILINE)
-ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _EPOCH = re.compile(r"^[0-9]+$")
 
 
@@ -80,14 +79,11 @@ def resolve_today(argv_today, environ=None, root=None, clock=datetime.date.today
     comes from the process and `run_date.today` reads its declared variable
     through the config loader."""
     if argv_today is not None:
-        if not ISO_DATE.fullmatch(argv_today):
-            raise DateSourceError("--today %r is not an ISO date" % argv_today)
-        try:
-            return datetime.datetime.strptime(argv_today, "%Y-%m-%d").date()
-        except ValueError as exc:
+        if not config_loader.is_iso_date(argv_today):
             raise DateSourceError(
-                "--today %r is not a calendar date" % argv_today
-            ) from exc
+                "--today %r is not a calendar date written YYYY-MM-DD" % argv_today
+            )
+        return datetime.datetime.strptime(argv_today, "%Y-%m-%d").date()
     raw = (
         os.environ.get("SOURCE_DATE_EPOCH")
         if environ is None
@@ -395,7 +391,7 @@ def stale_findings(records, today):
                 }
             )
             continue
-        if not ISO_DATE.fullmatch(updated):
+        if not config_loader.is_iso_date(updated):
             findings.append(
                 {
                     "path": relpath,

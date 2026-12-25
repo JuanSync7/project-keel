@@ -161,7 +161,17 @@ def test_a_never_committed_document_is_held_only_to_today_when_modified():
     assert len(_find(("new.md", "2026-01-01", None, True))) == 1
 
 
-@pytest.mark.parametrize("stamp", ["yesterday", "2026-09-02\n"])
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "yesterday",
+        "2026-09-02\n",
+        "2026-09-31",
+        "2026-9-2",
+        "\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12",
+    ],
+    ids=["word", "newline", "impossible", "short", "fullwidth"],
+)
 def test_a_stamp_that_is_not_a_date_is_a_finding(stamp):
     out = _find(("a.md", stamp, "2026-08-18", False))
     assert len(out) == 1 and "not a date" in out[0]["reason"]
@@ -806,6 +816,7 @@ def test_a_run_date_config_fault_is_answered_with_the_config_fix(
         ("2026-9-2", None),
         ("2026-09-02\n", None),
         ("2026-02-30", None),
+        ("\uff12\uff10\uff12\uff16-\uff10\uff19-\uff10\uff12", None),
     ],
 )
 def test_a_malformed_date_source_is_a_named_error_never_a_crash(argv_today, epoch):

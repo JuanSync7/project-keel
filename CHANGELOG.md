@@ -1955,6 +1955,9 @@ version rather than a bare commit:
 - **An agent runs under the step cap of the checkout it works on.** Given another
   root, the agents took `runtimes.max_steps` from the checkout their code sits
   in. A root with no `config/project.json` still takes this one's.
+- **An impossible `updated:` date is refused.** `2026-02-31` and a date in
+  non-ASCII digits passed `make doc-review` as fresh stamps, and
+  `make restamp-docs` compared with them; both now name the document.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
