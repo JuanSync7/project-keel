@@ -6,7 +6,7 @@ summary: The code paths an eval case can drive: a plain prompt, or one agent's r
 
 An agent's doer reads the case's text as a JSON object with exactly that step's
 inputs. A doer that sends no prompt, or more than one, is a ValueError, since a
-recording holds one prompt hash.
+case judges exactly one.
 """
 
 from __future__ import annotations

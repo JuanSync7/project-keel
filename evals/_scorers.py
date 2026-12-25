@@ -5,7 +5,9 @@ public_api: no
 summary: The scorers an eval case may name (exact, contains, regex, json_fields). Each checks its own parameters and says whether a response passes. This is the only place a scorer's name is written in code.
 
 An unknown or wrong parameter is a ValueError. A pattern that cannot be run on the
-response raises ScoringRefused, which is an unjudged case and not a failed one.
+response raises ScoringRefused, recorded as that case's error. json_fields fails a
+response that holds NaN or Infinity, a key twice in one object, or JSON nested past
+the loader's JSON_MAX_DEPTH.
 tests/integration/test_evals_schema.py holds the case schema equal to it.
 """
 

@@ -22,7 +22,7 @@ or that git would list exit 2. A `launcher` block it cannot use is CONFIG. A chi
 whose environment would hold a credential the script's `launcher.credentials` entry
 does not list is refused before anything runs.
 
-Each run records its duration under a file lock that is never deleted, so two
+Each run records its duration under a file lock, so two
 launches cannot lose each other's record. A partial run never replaces a longer
 measured one. The decision line names no host and no absolute path, and hides values
 that read as secrets.

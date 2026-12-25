@@ -8,7 +8,9 @@ effect: read-only
 A row that names a variable takes that variable when it is set and not empty, else
 the file's value, else the default. A default in use is written to stderr once per
 process as `[using default] <key> = <value>`. Every wrong and every unset key is
-written before the one raise, so one run shows them all.
+written before the one raise, so one run shows them all. A key under
+`layers.frontend` takes its default when that whole block is absent or null; a null
+in place of any other block is refused.
 
 No message shows a secret. Text that holds an `@` anywhere is hidden, because it may
 begin a URL's user part. Every module that builds a message from configured text

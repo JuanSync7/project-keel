@@ -1,6 +1,6 @@
 """
 title: markdown_reader — how the gates read a Markdown document
-summary: Reads a Markdown document the way GitHub shows it, for every gate that judges prose: lines with code and comments blanked, headings, anchors, numbered sections and links. It opens no file and reports no finding.
+summary: Reads a Markdown document by CommonMark's containers and GitHub's anchors, for every gate that judges prose: lines with code and comments blanked, headings, anchors, numbered sections and links. It opens no file and reports no finding.
 
 scripts/jobs/review_docs.py reads prose through it and not through check_structure,
 whose file reads would join a copier job's conflict guard. Tables, tool-spec

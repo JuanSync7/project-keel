@@ -11,6 +11,10 @@ config/project.json `packaged_child_env.path` names the folder; the empty defaul
 declares none and the script says so. The copy is six files: two `__init__.py`,
 three scripts byte for byte, and a config/project.json that holds only what the
 allowlist reads. The import name is derived from the path, never declared.
+The folder must lie inside an `import_layers.search_roots` entry and not under tests/
+or scripts/, and nothing else may answer to its import name;
+docs/reference/settings.md lists every path that is refused. A copy whose allowlist
+differs from the project's own is refused too.
 
 It never deletes: a file in the folder that is not one of the six is refused by
 name, and so is a link. check_X accepts the copy's import name only when `inspect`

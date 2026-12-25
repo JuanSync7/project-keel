@@ -5,8 +5,8 @@ public_api: no
 summary: Reads the eval datasets, one JSON case per line, into typed cases. Every fault is an error naming the file and line, and an empty suite or a stray file is an error too, never a skip.
 
 A line is held to config/evals/eval-case.schema.json and to what a schema cannot
-state: a repeated key, a repeated id, and a response hash that does not match its
-text.
+state: a repeated key, a NaN or Infinity constant, nesting past the loader's
+JSON_MAX_DEPTH, a repeated id, and a response hash that does not match its text.
 """
 
 from __future__ import annotations

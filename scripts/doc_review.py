@@ -14,6 +14,9 @@ refused or empty style-rule retrieval, or an empty `--root`. Exit 1: a tool ende
 its limit, an unreadable tool report, an incomplete reply, or a call past the bound.
 Exit 14: a setting the config cannot give. An unavailable model is a stated skip at
 exit 0.
+
+The report lists each finding never sent to the model as `withheld <id>: <why>`, and
+counts the chunks the model declined apart from the skipped ones.
 """
 
 from __future__ import annotations

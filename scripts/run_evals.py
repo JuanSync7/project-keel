@@ -15,7 +15,8 @@ and an absent live backend is BACKEND_ABSENT.
 
 A red placeholder report is written first, so a crash never leaves an earlier green
 one. A live run writes its answers under `<evals.report_dir>/live-candidates/` and
-never edits the tracked dataset.
+never edits the tracked dataset. When the `evals` block itself is refused, the earlier
+report is removed, if git ignores it, so it cannot stand beside a refused run.
 """
 
 from __future__ import annotations

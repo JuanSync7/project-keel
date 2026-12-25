@@ -2,7 +2,7 @@
 title: Claude Code headless backend
 layer: backend
 public_api: no
-summary: Asks a model through the Claude Code command line in headless mode, text in and text out. Every tool, hook, plugin, MCP server and settings file is switched off, so nothing on the machine changes what the model may do.
+summary: Asks a model through the Claude Code command line in headless mode, text in and text out. Every tool, hook, plugin, MCP server and settings file is switched off, so what the model may do is decided here and never by the settings the CLI finds.
 
 The CLI runs in an empty temporary directory, in its own session, within
 `models.timeout_seconds` and `models.max_reply_bytes`. Its help documents no flag

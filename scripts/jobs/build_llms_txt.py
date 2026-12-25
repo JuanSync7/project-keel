@@ -3,7 +3,7 @@
 title: Build llms.txt job
 kind: script
 layer: n/a
-summary: Writes wiki/llms.txt and wiki/llms-full.txt from the corpus, the text exports a language model can read. Deterministic; a corpus or setting it cannot use leaves both earlier files as they were.
+summary: Writes wiki/llms.txt and wiki/llms-full.txt from the corpus, the text exports for agents to read. Deterministic; a corpus or setting it cannot use leaves both earlier files as they were.
 effect: writes
 rerun: fixed-point
 rerun_proof: template-test:tests/integration/test_idempotence_keel.py

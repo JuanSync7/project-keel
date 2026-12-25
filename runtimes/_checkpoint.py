@@ -7,8 +7,8 @@ effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_runtime_durability.py
 
-When the result of a finished step cannot be saved, a marker that refuses the resume
-is saved instead, because a replay would do the step twice. If that fails too, the
+When the progress after a finished step that writes or calls a model cannot be
+saved, a marker that refuses the resume is saved instead. If that fails too, the
 older snapshot stays and a replay is possible.
 """
 

@@ -3,7 +3,7 @@
 title: Apply a gated refactor (refactor doer)
 kind: script
 layer: n/a
-summary: Applies a small set of text edits and keeps them only if the gate stays green; otherwise it puts every file back. A journal on disk restores the files after a crash too. The agents make every code change through it.
+summary: Applies a small set of text edits and keeps them only if the gate stays green; otherwise it puts every file back. A journal on disk restores the files after a crash too. The documentation and refactor agents apply their edits through it.
 effect: writes
 rerun: fixed-point
 rerun_proof: template-test:tests/integration/test_idempotence_keel.py
@@ -12,7 +12,8 @@ The next run restores interrupted files before it reads a new spec, and `--recov
 does only that. Two runs cannot overlap: the second is refused by a lock. A rollback
 that fails keeps the journal and raises RollbackError, and a damaged or conflicting
 journal refuses with `journal_conflict`. `--discard-journal --yes` is for a person:
-it abandons the evidence and touches no file.
+it abandons the evidence and touches no file. A dry run writes nothing and reports a
+pending recovery instead of a plan.
 
 An edit to a protected or untracked file, or outside `--allow`, is refused before
 any write; so are an empty `find`, overlapping matches and a spec the file already

@@ -2,7 +2,7 @@
 title: Agent runtime contract
 layer: backend
 public_api: yes
-summary: The neutral contract of an agent run: a Plan of Steps and Edges, the Runtime that executes it, and the Checkpointer that saves it. Every engine implements it, so an agent never names one.
+summary: The neutral contract of an agent run: a Plan of Steps and Edges, the Runtime that executes it, and the Checkpointer that saves it. Every engine implements it.
 """
 
 from __future__ import annotations

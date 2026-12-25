@@ -1,6 +1,6 @@
 """
 title: One script module under sibling and package import names
-summary: Makes a script module imported as `name` and as `scripts.name` one module, so its classes and state exist once. A packaged copy under another package claims neither name. 3.6-safe.
+summary: Makes a script module imported as `name` and as `scripts.name` one module, so its classes exist once. A packaged copy under another package claims neither name. 3.6-safe.
 """
 
 import importlib

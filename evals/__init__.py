@@ -2,7 +2,7 @@
 title: Evals public API
 layer: n/a
 public_api: yes
-summary: Judges real model answers against recorded cases. `make eval` replays the recordings through the current code with no model call; a live run is capped by config/project.json `evals.live.max_calls`. scripts/run_evals.py is its only command line.
+summary: Judges recorded and live model answers. `make eval` replays the recordings through the current code with no model call; a live run is capped by config/project.json `evals.live.max_calls`. scripts/run_evals.py is its only command line.
 """
 
 from ._config import ConfigError, EvalConfig, load_config, parse_config

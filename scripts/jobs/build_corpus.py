@@ -3,7 +3,7 @@
 title: Build corpus job
 kind: script
 layer: n/a
-summary: First step of `make site-data`: walks the repository and writes wiki/corpus.json, the index of every document and Python module that search and the agents read. Deterministic and no model.
+summary: First step of `make site-data`: walks the repository and writes wiki/corpus.json, the index of the documents and Python modules that search and the agents read. Deterministic and no model.
 effect: writes
 rerun: fixed-point
 rerun_proof: make:check-corpus

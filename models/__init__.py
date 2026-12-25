@@ -2,7 +2,7 @@
 title: Models public API
 layer: backend
 public_api: yes
-summary: What the agents and the app import to talk to a model: `get_model(name)` builds the configured backend, and the rest limits its calls, keeps credentials out of its replies and names its failures. No provider name appears above this package.
+summary: What the agents and the app import to talk to a model: `get_model(name)` builds the configured backend, and the rest limits its calls, keeps credentials out of its replies and names its failures.
 
 `choose_model` says which model a name means and whether it was the default.
 `approve_resume` and `approve_same_flags` hold a saved run to what was approved.

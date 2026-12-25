@@ -13,6 +13,8 @@ Exit 2: that refusal, a saved run made for another request or needing more calls
 refused corpus walk, or a wrong checkout. Exit 1: a tool ended at its limit, an
 unreadable tool report, an incomplete reply, or a call past the bound. Exit 14: a
 setting the config cannot give.
+
+The report counts the chunks the model declined apart from the skipped ones.
 """
 
 from __future__ import annotations

@@ -7,7 +7,9 @@ summary: The rules of requirement traceability: how a requirement and its number
 It imports no test and runs none, so it says that a test names a requirement, never
 that the test proves it. A bare requirement id never covers numbered criteria. A
 test counts only when pytest would collect it and no skip visible in the source
-disables it (scripts/pytest_markers.py).
+disables it (scripts/pytest_markers.py); docs/guides/limits-and-troubleshooting.md
+lists the skip forms it sees and the ones it misses. An id is read against the
+longest listed prefix it starts with, never a shorter one.
 
 Text that looks like an id or a criterion and does not parse is an error with its
 file and line, because it would otherwise define nothing and no one would know. It
