@@ -317,7 +317,7 @@ class LangGraphRuntime(Runtime):
             local = _public(bag)
             local["_interrupt"] = _interrupt
             try:
-                update = step.run(local) or {}
+                update = step.run_update(local)
             except Pause as p:
                 holder.update(
                     paused=True,

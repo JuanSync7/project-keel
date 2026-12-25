@@ -616,3 +616,21 @@ def test_a_run_key_the_checkpointer_refuses_stops_the_run_before_any_step(
     with pytest.raises(ValueError, match="checkpoint key"):
         _go(engine, plan, cp, run_key="Not A Key")
     assert ran == []
+
+
+@pytest.mark.parametrize("value", [0, False, "", [], [("value", 1)], 7, "text"])
+def test_plain_step_result_refusal_is_equivalent(engines, value):
+    plan = Plan(
+        "bad-result",
+        "ordinary",
+        (Step("ordinary", READ_ONLY, lambda state: value),),
+        (Edge("ordinary", END),),
+    )
+    messages = []
+    for name in engines:
+        with pytest.raises(TypeError) as error:
+            get_runtime(name).run(plan)
+        messages.append(str(error.value))
+    assert messages[0] == messages[1]
+    assert "ordinary" in messages[0]
+    assert type(value).__name__ in messages[0]

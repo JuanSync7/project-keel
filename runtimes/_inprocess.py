@@ -82,7 +82,7 @@ def _run_step(step, state, interrupt_hook):
     """Run a Step. A fan-out step runs its body per item (in order) and collects
     the per-item results, in item order, under ``state[step.name]``."""
     if step.fan_out is None:
-        return step.run(state)
+        return step.run_update(state)
     items = list(step.fan_out(state))
     # Selection's reserved-key writes must not enter body state or copying.
     for key in _INTERNAL:
@@ -230,8 +230,7 @@ class InProcessRuntime(Runtime):
                         status=PAUSED,
                         interrupt=p.payload,
                     )
-                if update:
-                    local.update(update)
+                local.update(update)
                 st = _public(local)
                 trace.append(
                     TraceEntry(step.name, step.effect, ran=True, skipped_reason="")

@@ -71,6 +71,7 @@ the later items that are not `writes`.
 **State writes.** An ordinary step's in-place additions, replacements, deletions
 and nested mutations count as state updates on both engines.
 Its returned dict is merged over those mutations; `None` adds no update.
+Any other ordinary-step result raises `TypeError`, naming the step and the type.
 A pause preserves the mutations and restarts the step on resume.
 A raised body error propagates without saving the failed step's state.
 A mid-step exception or process kill leaves the last snapshot for retry.
