@@ -1170,6 +1170,15 @@ version rather than a bare commit:
   edited the Markdown part of `check_structure.py`, the update leaves a conflict
   there: take keel's side and make your edit in `markdown_reader.py`.
 - `check_C` reads every `__init__.py` under the code roots outside `src/` too (`tests`, `api`, `models`, `mcp`, `agents`, `demo`, `scripts`, `runtimes`, `evals`) and warns when one breaks the `__all__` rule. The exit status is unchanged. There an `__init__.py` that is empty or holds only a docstring is not judged, and none is required; under `src/` both stay errors. Fix a warning by writing `__all__` once as one literal list of the names the module binds.
+- **`import backend.showcase` works with only `src/` on the path.** The showcase
+  imported `scripts/config_loader.py` and `scripts/corpus_level.py`, which no
+  installed project has. Its callers now pass them in, and nothing keel ships under
+  `src/` imports from `scripts/`. `make run-api`, `make site-data` and
+  `make site-static` behave as before, refusals and exit codes included. **If your
+  own code calls `load_showcase(...)` or `Showcase(...)`**, the old call raises a
+  `TypeError` that says what to add: `config=config_loader, levels=corpus_level`,
+  both from `from scripts import config_loader, corpus_level`. Your own code under
+  `src/` may still import a shared script; no gate changed for it (issue #84).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

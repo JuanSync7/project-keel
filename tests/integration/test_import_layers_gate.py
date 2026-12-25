@@ -131,6 +131,34 @@ def test_every_layer_entry_matches_a_file():
     assert not findings, "\n".join(findings)
 
 
+def src_to_scripts(root):
+    """`file:line: imports scripts/x.py` for each import a file under src/ makes
+    of one under scripts/. The layer order alone allows it, because the shared
+    scripts sit in the bottom layer, yet only src/ is packaged: such an import
+    works in the checkout and fails once the project is installed."""
+    edges = st.import_edges(
+        root, st.python_files(root), st.import_layers(root)["search_roots"]
+    )
+    return [
+        "%s:%d: imports %s, which no installed project has; take it as an argument"
+        % edge
+        for edge in sorted(edges, key=lambda e: e[:2])
+        if edge[0].startswith("src/") and edge[2].startswith("scripts/")
+    ]
+
+
+# A generated project may run its own src/ only from the checkout, where the
+# import works and the layer order it owns allows it, so the rule binds the
+# src/ keel ships and never fails a project's own code.
+@pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="not a copier template -- this is a generated project",
+)
+def test_the_src_keel_ships_imports_nothing_from_scripts():
+    findings = src_to_scripts(_ROOT)
+    assert not findings, "\n".join(findings)
+
+
 def _literal_argument(node: ast.Call, position: int, parameter: str) -> str | None:
     """Read a positional or keyword parameter only when its string is literal."""
     value = (
@@ -509,6 +537,20 @@ def test_a_downward_or_level_import_is_no_finding(tmp_path):
     }
     result = layer_findings(_project(tmp_path, files))
     assert result["findings"] == [] and result["edges"] == 3, result
+
+
+def test_a_scripts_import_from_src_is_found_by_either_name(tmp_path):
+    files = {
+        "scripts/helper.py": "",
+        "src/a.py": "def f():\n    from scripts import helper\n",
+        "src/b.py": "import helper\n",
+        "scripts/c.py": "import helper\n",
+    }
+    root = _project(tmp_path, files, roots=["", "src/", "scripts/"])
+    assert [f.split(",")[0] for f in src_to_scripts(root)] == [
+        "src/a.py:2: imports scripts/helper.py",
+        "src/b.py:1: imports scripts/helper.py",
+    ]
 
 
 def test_a_prefix_matches_whole_segments_only(tmp_path):

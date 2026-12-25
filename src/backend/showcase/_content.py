@@ -12,8 +12,6 @@ import re
 from collections.abc import Callable
 from heapq import merge
 
-from scripts import corpus_level
-
 _HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]|$)")
 # Import layers keep the checker above the domain; agreement tests hold this
 # local scan to check_structure._unfenced_lines until a shared lower-layer helper exists.
@@ -392,13 +390,15 @@ def _fence_scan(
     return prose, opened
 
 
-def strip_frontmatter(text: str) -> str:
-    """Return the markdown body after a leading --- frontmatter block (if any)."""
-    if not corpus_level.opens_frontmatter(text):
+def strip_frontmatter(text: str, opens: Callable[[str], bool]) -> str:
+    """Return the markdown body after a leading --- frontmatter block (if any).
+    *opens* says whether a text's first line is the block's marker
+    (scripts/corpus_level.py opens_frontmatter)."""
+    if not opens(text):
         return text
     lines = text.splitlines(keepends=True)
     for i in range(1, len(lines)):
-        if corpus_level.opens_frontmatter(lines[i]):
+        if opens(lines[i]):
             return "".join(lines[i + 1 :])
     return text  # unterminated block -> treat the whole thing as body
 
