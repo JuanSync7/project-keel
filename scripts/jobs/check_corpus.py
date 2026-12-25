@@ -402,9 +402,9 @@ def _check(args: argparse.Namespace) -> int:
     try:
         os.stat(local)
         absent = False
-    except FileNotFoundError:
+    except FileNotFoundError:  # noqa: DROP001 -- absent is a reported state, printed below
         absent = True
-    except OSError:
+    except OSError:  # noqa: DROP001 -- the read below meets the same error and names it
         absent = False
     if absent:
         print(
