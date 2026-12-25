@@ -120,6 +120,25 @@ def test_git_argv_callers_keep_their_missing_git_contract(
         reader(str(tmp_path))
 
 
+@pytest.mark.parametrize(
+    ("reader", "error"),
+    [
+        (lambda root: declare_no_app._git(root, "status"), declare_no_app.GitError),
+        (
+            lambda root: resolve_stamp_conflicts._git(root, ["status"]),
+            resolve_stamp_conflicts.JobError,
+        ),
+    ],
+    ids=["declare_no_app", "resolve_stamp_conflicts"],
+)
+def test_git_argv_callers_report_an_unusable_filter_driver_name(
+    tmp_path, monkeypatch, reader, error
+):
+    monkeypatch.setattr(git_tree, "configured_filter_drivers", lambda root: ["a=b"])
+    with pytest.raises(error, match="cannot be represented"):
+        reader(str(tmp_path))
+
+
 def test_review_skips_the_shared_walk_directories_and_wiki(tmp_path):
     expected = corpus_level.WALK_SKIP_DIRS | {"wiki"}
     assert expected == review_docs._SKIP_DIRS

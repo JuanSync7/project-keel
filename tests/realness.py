@@ -209,12 +209,12 @@ def _strings(node: Optional[ast.expr]) -> Optional[Set[str]]:
     """The items of a literal list or tuple of strings, else None."""
     if not isinstance(node, (ast.List, ast.Tuple)):
         return None
-    values = {
-        item.value
-        for item in node.elts
-        if isinstance(item, ast.Constant) and isinstance(item.value, str)
-    }
-    return values if all(isinstance(i, ast.Constant) for i in node.elts) else None
+    values: Set[str] = set()
+    for item in node.elts:
+        if not (isinstance(item, ast.Constant) and isinstance(item.value, str)):
+            return None
+        values.add(item.value)
+    return values
 
 
 def _exports(tree: ast.Module, path: str) -> Optional[Set[str]]:

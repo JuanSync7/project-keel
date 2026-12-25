@@ -3196,3 +3196,43 @@ def test_audit_json_nesting_boundary(tmp_path, reader, extra):
             read()
     else:
         assert read() == json.loads(body)
+
+
+def test_child_nul_listing_keeps_path_bytes(tmp_path: Path) -> None:
+    raw = b"100644 0 1\tdocs/a\xff\rb.md\0"
+    argv = [sys.executable, "-c", "import os; os.write(1, %r)" % raw, "-z"]
+    out = ap._child(argv, str(tmp_path), {}, str(tmp_path), "child")
+    assert os.fsencode(out) == raw
+
+
+@pytest.mark.parametrize(
+    "word", ["format port", "compat port", "that port", "(concat port"]
+)
+def test_finding_key_needs_the_whole_word_at(word: str) -> None:
+    keys = {
+        ap._finding_key(("Z", "error", "%s:%s is taken" % (word, number)))
+        for number in (8080, 9090)
+    }
+    assert len(keys) == 2
+
+
+@pytest.mark.parametrize("message", ["at port:%d", "seen at port:%d", "(at port:%d)"])
+def test_finding_key_discounts_a_path_after_the_word_at(message: str) -> None:
+    assert ap._finding_key(("Z", "error", message % 3)) == ap._finding_key(
+        ("Z", "error", message % 4)
+    )
+
+
+@pytest.mark.parametrize("flags", [[], ["--json"]])
+def test_a_path_that_is_not_utf8_is_printed_as_an_escape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, flags: list[str]
+) -> None:
+    # os.fsdecode holds an undecodable byte as a surrogate, which stdout refuses.
+    name = "docs/a%s.md" % chr(0xDCFF)
+    monkeypatch.setattr(ap, "audit", lambda dest, today: {"exit": 0, "summary": {}})
+    monkeypatch.setattr(ap, "render_text", lambda report: name)
+    monkeypatch.setattr(
+        ap, "render_json", lambda report: json.dumps(name, ensure_ascii=False)
+    )
+    code, out, _err = _run([str(tmp_path), "--today", TODAY, *flags], capsys)
+    assert code == 0 and "docs/a" + chr(92) + "udcff.md" in out

@@ -443,6 +443,7 @@ def read_only_argv(root, *args, filter_drivers=None):
             raise GitConfigError(
                 None,
                 "filter driver name cannot be represented in a git -c override",
+                message="git was not run",
             )
         for key, value in (
             ("clean", ""),

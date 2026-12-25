@@ -1229,3 +1229,13 @@ def test_discovered_filter_names_must_be_representable(repo, name):
     )
     with pytest.raises(git_tree.GitConfigError):
         git_tree.read_only_argv(str(repo), "status")
+
+
+@pytest.mark.parametrize("name", ["a=b", "a\nb"])
+def test_an_unusable_filter_driver_name_stays_a_config_refusal(monkeypatch, name):
+    sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+    import review_docs
+
+    monkeypatch.setattr(git_tree, "configured_filter_drivers", lambda root: [name])
+    with pytest.raises(review_docs.GitConfigError, match="cannot be represented"):
+        review_docs.git_argv("unused", "status")

@@ -886,15 +886,21 @@ def _failure(what, proc, scratch):
 
 
 def _run_child(argv, cwd, extra):
-    return subprocess.run(
+    # A NUL-separated listing carries file names, kept byte for byte as in _git.
+    paths = "-z" in argv
+    proc = subprocess.run(
         argv,
         cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        universal_newlines=True,
-        errors="replace",
+        universal_newlines=not paths,
+        errors=None if paths else "replace",
         env=child_env.build_child_env(extra=extra),
     )
+    if paths:
+        proc.stdout = os.fsdecode(proc.stdout)
+        proc.stderr = proc.stderr.decode("utf-8", "replace")
+    return proc
 
 
 def _child(argv, cwd, extra, scratch, what):
@@ -1477,6 +1483,14 @@ def _judged_as_it_stands(dest, manifest, theirs, commit, groups, not_checked):
         groups["config"].extend(_config_changes(rel, None, ours, t))
 
 
+def _ends_in_words(text: str, words: str) -> bool:
+    """Whether *text* ends in *words* standing alone, not as the end of a word."""
+    if not text.endswith(words):
+        return False
+    before = text[: -len(words)]
+    return not before or before[-1].isspace() or before[-1] == "("
+
+
 def _location_number(message: str, start: int, end: int) -> bool:
     """Whether a digit run occupies a diagnostic source-location position."""
     if end < len(message):
@@ -1489,10 +1503,8 @@ def _location_number(message: str, start: int, end: int) -> bool:
     prefix = message[:start]
     if prefix.endswith("(line ") or prefix == "line ":
         return True
-    if prefix.endswith("at line "):
-        before = prefix[: -len("at line ")]
-        if not before or before[-1].isspace() or before[-1] == "(":
-            return True
+    if _ends_in_words(prefix, "at line "):
+        return True
     if not prefix.endswith(":"):
         return False
     path_end = len(prefix) - 1
@@ -1509,7 +1521,7 @@ def _location_number(message: str, start: int, end: int) -> bool:
     # at the diagnostic's start or following the checker's explicit 'at'.
     return (
         (path_start == 0 and end < len(message) and message[end] == ":")
-        or message[:path_start].endswith("at ")
+        or _ends_in_words(message[:path_start], "at ")
         or "/" in path
         or "." in path
     )
@@ -2306,7 +2318,9 @@ def _main(argv=None):
             str(exc),
             "fix what it names and run the audit again",
         )
-    sys.stdout.write(render_json(report) if args.json else render_text(report))
+    text = render_json(report) if args.json else render_text(report)
+    # A file name byte that is not UTF-8 is a surrogate here; stdout takes its escape.
+    sys.stdout.write(text.encode("utf-8", "backslashreplace").decode("utf-8"))
     if report.get("status") == "partial":
         return exit_codes.report(
             exit_codes.ExitCode.NOTHING_JUDGED

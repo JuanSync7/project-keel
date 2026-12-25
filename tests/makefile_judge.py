@@ -1160,6 +1160,9 @@ def _statement_commands(
                 # pytest command is the last command inside its string.
                 yield replace(
                     child,
+                    prefix=entry.prefix + child.prefix,
+                    redirected=entry.redirected or child.redirected,
+                    wrapped=entry.wrapped or child.wrapped,
                     before=entry.before + child.before,
                     after=child.after + entry.after,
                     substituted=entry.substituted or child.substituted,
@@ -1169,7 +1172,13 @@ def _statement_commands(
                 break
             index, prefix, wrapped = next_index, next_prefix, True
             continue
-        yield from nested
+        for child in nested:
+            yield replace(
+                child,
+                prefix=entry.prefix + child.prefix,
+                redirected=entry.redirected or child.redirected,
+                wrapped=entry.wrapped or child.wrapped,
+            )
         producer = entry
         break
     return producer
@@ -1625,7 +1634,7 @@ def _full_pytests_on_line(line: list[_ShellToken], command: str) -> int:
                 word in {"&&", "||", "&", "!", ";", "\n"}
                 or (
                     "=" in word
-                    and word.isascii()
+                    and word.partition("=")[0].isascii()
                     and word.partition("=")[0].isidentifier()
                 )
                 for word in entry.before

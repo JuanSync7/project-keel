@@ -742,3 +742,28 @@ def test_star_import_refuses_a_project_module_it_cannot_load(
 ):
     with pytest.raises(st.SourceTreeError, match="^pkg/caller.py:1: "):
         _star(tmp_path, "pkg/caller.py", statement, files)
+
+
+@pytest.mark.parametrize(
+    "importer, statement",
+    [
+        ("pkg/caller.py", "from . import client"),
+        ("pkg/sub/caller.py", "from .. import client"),
+    ],
+)
+def test_a_name_imported_from_the_package_binds_its_init(tmp_path, importer, statement):
+    (tmp_path / "pkg" / "sub").mkdir(parents=True)
+    (tmp_path / "pkg" / "__init__.py").write_text("client = 1\n", encoding="utf-8")
+    bound = st.bindings(str(tmp_path), importer, ast.parse(statement), [""])
+    assert bound == {"client": ("pkg/__init__.py", "client")}
+
+
+def test_a_sibling_module_imported_from_the_package_binds_its_own_file(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pkg" / "sibling.py").write_text("", encoding="utf-8")
+    tree = ast.parse("from . import sibling")
+    bound = st.bindings(str(tmp_path), "pkg/a.py", tree, [""])
+    assert bound == {"sibling": ("pkg/sibling.py", None)}

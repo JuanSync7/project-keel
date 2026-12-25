@@ -124,7 +124,8 @@ def git_argv(root, *args, filter_drivers=None):
     except git_tree.NoGitError as exc:
         raise FileNotFoundError(errno.ENOENT, "git is not installed", "git") from exc
     except git_tree.GitFailedError as exc:
-        if exc.returncode is not None:
+        # A GitConfigError carries no status either, and its callers catch it.
+        if exc.returncode is not None or isinstance(exc, GitConfigError):
             raise
         # The spawn failed for another reason; its message says which.
         raise OSError("git could not be started: %s" % exc.stderr) from exc

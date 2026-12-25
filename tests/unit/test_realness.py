@@ -790,3 +790,21 @@ def test_a_fixture_imported_from_a_sibling_file_is_followed(tmp_path, importer):
     target = _TEST if importer == "test_a.py" else folder + "/conftest.py"
     files[target] = "from fx import client\n" + files.get(target, "")
     assert [item.tier for item in _scan(tmp_path, files)] == ["mock"]
+
+
+def test_a_mock_fixture_from_the_packages_init_is_followed(tmp_path):
+    (tiered,) = _scan(
+        tmp_path,
+        {
+            "tests/e2e/flow/__init__.py": _MOCKED,
+            _TEST: "from . import client\n" + _ASKS,
+        },
+    )
+    assert tiered.tier == "mock"
+
+
+@pytest.mark.parametrize("listed", ["['client', 1]", "('client', None)"])
+def test_an_all_holding_a_non_string_is_refused(tmp_path, listed):
+    files = {_SUPPORT: _MOCKED + "__all__ = %s\n" % listed, _TEST: _STAR + _ASKS}
+    with pytest.raises(source_tree.SourceTreeError, match="__all__"):
+        _scan(tmp_path, files)

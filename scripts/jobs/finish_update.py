@@ -522,16 +522,19 @@ def main(argv=None):
         commands = finish(root, args.template, dry_run=args.dry_run)
     except (FinishError, child_env.ChildEnvError) as e:
         refusal = config_loader.refusal_cause(e)
-        if isinstance(refusal, config_loader.ConfigAbsent):
+        # An absent manifest behind a bare ChildEnvError is child_env_errors' report.
+        if isinstance(e, child_env.ChildEnvError) and isinstance(
+            refusal, config_loader.ConfigAbsent
+        ):
             raise
-        if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):
+        if refusal is not None:
             return exit_codes.report(
                 exit_codes.ExitCode.USAGE
                 if config_loader.is_conflict(refusal)
                 else exit_codes.ExitCode.CONFIG,
                 "finish_update: the manifest cannot be used",
                 "; ".join(refusal.lines),
-                "repair config/project.json, resolving any hunk, then rerun",
+                "restore or repair config/project.json, resolving any hunk, then rerun",
             )
         return exit_codes.report(
             exit_codes.ExitCode.USAGE,

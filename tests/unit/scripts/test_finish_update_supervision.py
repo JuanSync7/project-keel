@@ -82,3 +82,31 @@ def test_an_overflowed_step_says_what_was_lost(monkeypatch):
     with pytest.raises(job.FinishError, match="configured cap") as e:
         job.run_steps("project", [["first"]])
     assert "its output and exit status were not kept" in str(e.value)
+
+
+def _absent():
+    return job.config_loader.ConfigAbsent(
+        "config/project.json", ["config/project.json: does not exist"]
+    )
+
+
+def _from_a_step(monkeypatch):
+    def missing(argv, **kwargs):
+        raise _absent()
+
+    monkeypatch.setattr(job.resource_limits, "run_tool", missing)
+    job.run_steps("project", [["step"]])
+
+
+def _from_the_child_environment(monkeypatch):
+    try:
+        raise job.child_env.ChildEnvError("refused") from _absent()
+    except job.child_env.ChildEnvError as exc:
+        raise job.FinishError("git status: refused") from exc
+
+
+@pytest.mark.parametrize("fail", [_from_a_step, _from_the_child_environment])
+def test_a_manifest_gone_missing_ends_as_a_config_report(monkeypatch, capsys, fail):
+    monkeypatch.setattr(job, "finish", lambda *args, **kwargs: fail(monkeypatch))
+    assert job.main([]) == job.exit_codes.ExitCode.CONFIG
+    assert "config/project.json: does not exist" in capsys.readouterr().err

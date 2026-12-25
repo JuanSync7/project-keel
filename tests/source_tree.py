@@ -261,9 +261,7 @@ def _targets(node, importer, root, search_roots):
         if alias.name != "*":
             found = _resolve(root, roots, module_parts + [alias.name])
         if found is None:
-            found = _resolve(root, roots, module_parts)
-            if found is None and node.level and not module_parts:
-                found = _resolve_package(root, roots[0])
+            found = _resolve_from(root, node, roots, module_parts)
         if found:
             out.append(found)
         elif node.level or _is_project_head(root, roots, module_parts[0]):
@@ -440,7 +438,7 @@ def bindings(
             if module:
                 out[local] = (module, None)
                 continue
-            found = _resolve(root, roots, module_parts)
+            found = _resolve_from(root, node, roots, module_parts)
             if found:
                 out[local] = (found, alias.name)
     return out
@@ -469,6 +467,16 @@ def star_import(
             % (importer, node.lineno, "." * node.level, node.module or "")
         )
     return None
+
+
+def _resolve_from(root, node, roots, module_parts):
+    """The file the module of the `from` statement *node* loads, which for
+    `from . import name` is the package's own `__init__.py`; None when the
+    project holds neither."""
+    found = _resolve(root, roots, module_parts)
+    if found is None and node.level and not module_parts:
+        found = _resolve_package(root, roots[0])
+    return found
 
 
 def _resolve_package(root, anchor):

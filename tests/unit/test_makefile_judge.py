@@ -1290,3 +1290,50 @@ def test_swallowed_pytest_status_is_refused(
     )
     with pytest.raises(AssertionError, match=cause):
         judge.assert_verify_keeps_slow(tmp_path)
+
+
+_FULL_SH = "pytest --keel-full-gate --durations 10"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"MY_SKIP=1 sh -c '{_FULL_SH}'",
+        f"sh -c '{_FULL_SH}' >/dev/null",
+        f"MY_SKIP=1 sh -c 'sh -c \"{_FULL_SH}\"'",
+        f"sh -c 'sh -c \"{_FULL_SH}\"' >/dev/null",
+        f"sh -c 'MY_SKIP=1 sh -c \"{_FULL_SH}\"'",
+        f"nice sh -c '{_FULL_SH}'",
+    ],
+    ids=["prefix", "redirect", "nested-prefix", "nested-redirect", "inner", "wrap"],
+)
+def test_a_shell_string_keeps_the_outer_commands_context(command: str) -> None:
+    with pytest.raises(AssertionError, match="Unjudged pytest invocation prefix"):
+        judge.assert_full_pytests(command)
+
+
+def test_a_listed_prefix_on_a_shell_string_is_accepted() -> None:
+    assert judge.assert_full_pytests(f"PYTHONPATH=src sh -c '{_FULL_SH}'") == 1
+
+
+def test_a_non_ascii_interpreter_path_in_an_assignment_is_accepted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "executable", "/opt/pyth%sn/bin/python" % chr(0xF6))
+    command = (
+        f"durations=$({sys.executable} scripts/config_get.py tests.durations) && "
+        f'{sys.executable} -m pytest --keel-full-gate --durations "$durations"'
+    )
+    assert judge.assert_full_pytests(command) == 1
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "MY_SKIP=1 python gate.py -- __keel_make__ test",
+        "nice python gate.py -- __keel_make__ test",
+    ],
+)
+def test_a_make_call_behind_a_wrapper_keeps_the_wrappers_context(command: str) -> None:
+    with pytest.raises(AssertionError, match="Unjudged make wrapper"):
+        judge.make_hop(command)
