@@ -1795,12 +1795,12 @@ def test_a_generated_project_traces_its_requirements(tmp_path, answers, generate
     ] == [planted], after["requirements"]
 
 
-def _trace_gate(project):
-    """The generated project's traceability gate file, run as its `make test`
-    recipe runs pytest (PYTHONPATH=src:.)."""
+def _trace_gate(project, gate=_TRACE_GATE):
+    """The generated project's traceability gate file, or the one test in it *gate*
+    names, run as its `make test` recipe runs pytest (PYTHONPATH=src:.)."""
     return subprocess.run(
         [sys.executable, "-m", "pytest", "-v", "-rs", "-p", "no:cacheprovider"]
-        + [_TRACE_GATE],
+        + [gate],
         cwd=str(project),
         env=build_child_env(root=str(project), extra={"PYTHONPATH": "src:."}),
         capture_output=True,
@@ -1825,7 +1825,8 @@ def test_the_traceability_gate_test_runs_and_judges_a_generated_project(
     assert "%s PASSED" % _TRACE_GATE_TEST in ran.stdout, ran.stdout[-6000:]
 
     planted = unnamed_requirement(dest, block)
-    red = _trace_gate(dest)
+    # Only the gate test reads the plant; the file's other tests just passed.
+    red = _trace_gate(dest, "%s::%s" % (_TRACE_GATE, _TRACE_GATE_TEST))
     assert red.returncode == 1, red.stdout[-6000:] + red.stderr[-2000:]
     assert "%s FAILED" % _TRACE_GATE_TEST in red.stdout, red.stdout[-6000:]
     assert planted in red.stdout, red.stdout[-6000:]

@@ -2552,3 +2552,19 @@ def test_gate_copy_carries_transitive_shell_gate_and_detects_an_incomplete_list(
     with pytest.raises(AssertionError, match=r"copy list misses imports:.*shell_gate"):
         _assert_complete(_ROOT, [rel for rel in copied if rel != transitive])
     assert sorted(_bytes(tmp_path)) == copied
+
+
+def test_only_this_checkout_s_imports_are_remembered(tmp_path, monkeypatch):
+    """The checkout's scripts are parsed once however often they are copied. A scratch
+    root is read again on every call, so an import added between two is followed."""
+    first = script_copy.imports_closure(_ROOT, ["scripts/trace_requirements.py"])
+    with monkeypatch.context() as patch:
+        patch.setattr(script_copy.source_tree, "parse", None)
+        assert first == script_copy.imports_closure(
+            _ROOT, ["scripts/trace_requirements.py"]
+        )
+    (tmp_path / "a.py").write_text("X = 1\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("Y = 1\n", encoding="utf-8")
+    assert script_copy.imports_closure(tmp_path, ["a.py"]) == ["a.py"]
+    (tmp_path / "a.py").write_text("import b\n", encoding="utf-8")
+    assert script_copy.imports_closure(tmp_path, ["a.py"]) == ["a.py", "b.py"]
