@@ -934,7 +934,15 @@ _INVENTORY = {
             ),
             (
                 "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
+                "(_ROOT / 'tests' / 'integration').glob('test_*_proof.py')",
+            ),
+            (
+                "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
                 "(_ROOT / 'tests' / 'integration').glob('test_copier_*.py')",
+            ),
+            (
+                "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
+                "(_ROOT / 'tests').glob('*.py')",
             ),
             (
                 "test_no_code_the_generated_project_runs_carries_the_templates_name",
@@ -958,7 +966,7 @@ _INVENTORY = {
             ),
         ),
         "not-source",
-        "lists generated destinations; the one glob of the checkout tests directory names the template-only meta-test modules; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",
+        "lists generated destinations; the globs of the checkout tests directory name the template-only meta-test modules, and the helpers and proofs they import; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",
     ),
     "tests/integration/test_copier_generator_contract.py": (
         (("test_runtime_collection_rejects_a_real_module_bypass", "_ROOT.iterdir()"),),

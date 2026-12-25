@@ -454,6 +454,11 @@ _COPY_EXEMPTIONS = {
         "str(meta)",
     ): "Old meta-tests are restored verbatim to prove they skip in generated projects.",
     (
+        "integration/test_copier_generation.py",
+        "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
+        "str(helper)",
+    ): "The helpers those meta-tests import are restored verbatim beside them.",
+    (
         "integration/test_isolation_gate.py",
         "_project",
         "str(_CASES / ('case_%s.py' % case))",

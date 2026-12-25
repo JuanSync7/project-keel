@@ -21,7 +21,6 @@ import pytest
 
 import ci_adapters
 import doc_stamps
-import script_copy
 import exit_line
 import hermetic_git
 import optional_deps
@@ -1320,12 +1319,16 @@ def test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them(
         assert not (dest / "tests" / "integration" / meta.name).exists(), (
             "%s was not pruned at generation" % meta.name
         )
-    # With the helpers and proofs they import, which stay in the template too (ADR
-    # K-0033): no release shipped a meta-test without its helpers, and the upgrade
-    # guide says to copy both.
-    script_copy.copy_with_imports(
-        dest, _ROOT, [meta.relative_to(_ROOT).as_posix() for meta in metas]
-    )
+        shutil.copy2(str(meta), str(dest / "tests" / "integration" / meta.name))
+    # The helpers they import stay in the template too (ADR K-0033). No release
+    # shipped a meta-test without its helpers, and the upgrade guide says to copy
+    # both, so the project under test holds both.
+    helpers = list((_ROOT / "tests").glob("*.py"))
+    helpers += (_ROOT / "tests" / "integration").glob("test_*_proof.py")
+    for helper in helpers:
+        placed = dest / helper.relative_to(_ROOT)
+        if not placed.exists():
+            shutil.copy2(str(helper), str(placed))
 
     env = dict(os.environ)
     env[optional_deps.ENV_VAR] = "template,dev,transport"  # as CI declares it
