@@ -2,10 +2,14 @@
 title: Checkpointer implementations
 layer: backend
 public_api: no
-summary: In-memory and JSON-file Checkpointer backends share completed-effect save fallback: an unsaved result attempts a refusal marker with this run's context; fallback read and save failures preserve the original error. If storage rejects the marker too, the older snapshot remains and permits replay. Unsafe or oversized file keys raise ValueError. FileCheckpointer.hold gives a key to one run at a time through a kernel lock on the empty <key>.lock beside the snapshot: a second run is refused as RunBusy, and the lock goes with the process that held it, so a crashed run blocks nobody.
+summary: Saves a durable run's progress, in memory or as a JSON file, so a crashed run resumes where it stopped. A lock lets one run at a time use a snapshot; it ends with the process, so a crash blocks nobody.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/integration/test_runtime_durability.py
+
+When the result of a finished step cannot be saved, a marker that refuses the resume
+is saved instead, because a replay would do the step twice. If that fails too, the
+older snapshot stays and a replay is possible.
 """
 
 from __future__ import annotations
