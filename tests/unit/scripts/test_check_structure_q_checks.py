@@ -53,6 +53,14 @@ def test_ruff_accepted_file_directives_are_judged(monkeypatch, comment):
     assert len(cs.errors) == 1 and "module.py:1" in cs.errors[0]
 
 
+def test_a_byte_order_mark_cannot_hide_a_file_directive(monkeypatch):
+    monkeypatch.setattr(cs, "_ruff_source_files", lambda: ["module.py"])
+    monkeypatch.setattr(cs, "_read_text", lambda *_args: "\ufeff# ruff: noqa\nx = 1\n")
+    monkeypatch.setattr(cs, "errors", [])
+    cs._ruff_source_findings({"rulesets": {"ruff": {}}})
+    assert len(cs.errors) == 1 and "module.py:1" in cs.errors[0]
+
+
 @pytest.mark.parametrize(
     "prefix", ["ruff: noqa", "flake8: noqa", "ruff : NOQA ", "flake8 : noQa"]
 )

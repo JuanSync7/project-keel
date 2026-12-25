@@ -4433,6 +4433,8 @@ def _ruff_source_findings(practices):
                     "move [tool.ruff] there and delete the nested table" % path
                 )
             continue
+        # Ruff and Python skip a byte-order mark, so a comment after one counts.
+        text = text.lstrip("\ufeff")
         allowed = {
             code
             for pattern, codes in (declared or {}).items()
