@@ -31,6 +31,29 @@ pytestmark = pytest.mark.unit
 _PY = sys.executable
 
 
+@pytest.mark.parametrize(
+    "soft,hard,cap,expected", [(2, 8, 4, 2), (2, 3, 4, 2), (-1, 8, 4, 4), (6, 8, 4, 4)]
+)
+def test_cap_memory_never_raises_an_inherited_soft_limit(
+    monkeypatch, soft, hard, cap, expected
+):
+    calls = []
+    infinity = resource_limits.resource.RLIM_INFINITY
+    inherited = infinity if soft == -1 else soft << 20
+    monkeypatch.setattr(resource_limits, "_HAS_RLIMIT", True)
+    monkeypatch.setattr(
+        resource_limits.resource, "getrlimit", lambda kind: (inherited, hard << 20)
+    )
+    monkeypatch.setattr(
+        resource_limits.resource, "setrlimit", lambda kind, limits: calls.append(limits)
+    )
+    status = resource_limits.cap_memory(cap)
+    assert calls == [(expected << 20, hard << 20)]
+    assert "memory cap: %d MiB" % expected in status
+    if expected < cap:
+        assert "inherited soft limit" in status
+
+
 def test_members_without_proc_keeps_the_leader_unreaped_for_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

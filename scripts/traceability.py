@@ -100,6 +100,9 @@ FIELD_STATUS = "Status"
 FIELD_RATIONALE = "Rationale"
 FIELD_LABELS = (FIELD_EARS, FIELD_STATUS, FIELD_RATIONALE)
 _CRITERION_WORD = "AC-"
+# What a mistaken criterion opener puts between `AC` and its number.
+_SEPARATORS = "-_ \t\N{EN DASH}"
+_WRONG_MARKS = (":", ".", "#")
 _LIST_MARKERS = ("-", "*", "+")
 _ORDERED_ENDS = (".", ")")
 _BLANKS = " \t"
@@ -371,17 +374,27 @@ def _list_item(line: str) -> str | None:
 
 
 def _opens_with_criterion(item: str) -> bool:
-    """True when a list item's text opens with `AC-`, bare or behind a task
-    box (`[ ]`, `[x]`) or Markdown wrapping (`**AC-1**`)."""
+    """True when a list item's text opens with `AC-`, or has the shape of a
+    criterion written wrongly: `AC` in any case, separators, ASCII digits, then
+    a colon. Bare or behind a task box or Markdown wrapping."""
     if item[:1] == "[" and item[2:3] == "]":
         item = item[3:].lstrip(_BLANKS)
-    return item.lstrip(_WRAPPERS).startswith(_CRITERION_WORD)
+    word = item.lstrip(_WRAPPERS)
+    if word.startswith(_CRITERION_WORD):
+        return True
+    if word[:2].upper() != "AC":
+        return False
+    rest = word[2:].lstrip(_SEPARATORS)
+    if rest.startswith(_WRONG_MARKS):
+        rest = rest[1:]
+    after = rest.lstrip("0123456789")
+    return after != rest and after.lstrip(_WRAPPERS + _BLANKS).startswith(":")
 
 
 def parse_criterion_line(line: str) -> int | None:
     """The criterion number a spec line defines, or None when the line is not
-    a criterion. Any list item that opens with `AC-` is meant as one, so it
-    must be exactly `- AC-<n>: <text>` at the left margin. An indented or
+    a criterion. A list item _opens_with_criterion accepts is meant as one,
+    so it must be exactly `- AC-<n>: <text>` at the left margin. An indented or
     quoted item, another bullet character, an ordered or task item, more than
     one space after the bullet, a wrapped `**AC-1**`, a leading zero or a
     missing text raises TraceError rather than leaving a criterion the gate
@@ -975,7 +988,7 @@ def scan_tests(
             continue
         try:
             tree = ast.parse(_read(root, rel))
-        except (SyntaxError, ValueError) as exc:
+        except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
             raise TraceError(
                 "%s does not parse (%s), so its markers cannot be read"
                 % (rel, type(exc).__name__)

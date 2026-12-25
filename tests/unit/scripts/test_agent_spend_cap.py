@@ -47,9 +47,9 @@ _DOC = DocReviewReport(
 _REF = RefactorReport(
     practice="p",
     baseline_green=True,
-    candidates=(),
+    candidates=("chunk",),
     refactored=(),
-    skipped=(),
+    skipped=("chunk",),
     preview="",
     dry_run=False,
 )

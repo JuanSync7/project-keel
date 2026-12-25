@@ -5,6 +5,10 @@ kind: script
 layer: n/a
 summary: Checks the selected Python environment, recorded scanner, applicable shell tools and each frontend journey's browser without running gates or installing anything; shared guards own their diagnostics, and any refused install exits 2. Successful checks are silent. With `--browsers` as its first argument it judges only the named apps' journey browsers, the verdict scripts/doctor.py asks for per app.
 effect: read-only
+
+CLI app arguments must resolve to existing directories inside the project root;
+invalid arguments are refused before any install check. Both -h and --help
+describe the command without loading project configuration.
 """
 
 import contextlib
@@ -169,7 +173,7 @@ def _refused(root):
 def main(argv=None, root=None):
     """Check local verify requirements, returning success silently or refusing with advice."""
     args = sys.argv[1:] if argv is None else argv
-    if args == ["--help"]:
+    if args in (["--help"], ["-h"]):
         sys.stdout.write(
             "Check local verify installs without running gates; arguments are frontend app directories. "
             "With %s before them, only their journey browsers are checked.\n"
@@ -178,6 +182,24 @@ def main(argv=None, root=None):
         return ExitCode.OK
     root = ROOT if root is None else root
     try:
+        apps = args[1:] if args[:1] == [_BROWSERS_ONLY] else args
+        for app in apps:
+            try:
+                folder = git_tree.confined_path(root, app)
+            except git_tree.PathEscape as exc:
+                return report(
+                    ExitCode.USAGE,
+                    "preflight: the app argument leaves the project root",
+                    config_loader.shown(str(exc), bare=True),
+                    "pass a frontend app directory inside the project root",
+                )
+            if app.startswith("-") or not os.path.isdir(folder):
+                return report(
+                    ExitCode.USAGE,
+                    "preflight: the app argument is not an existing project directory",
+                    config_loader.shown(app, bare=True),
+                    "pass a frontend app directory inside the project root",
+                )
         loaded = config_loader.read(root)
         if args[:1] == [_BROWSERS_ONLY]:
             return _browsers(root, args[1:], loaded)

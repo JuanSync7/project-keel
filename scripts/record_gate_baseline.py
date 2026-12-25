@@ -222,7 +222,8 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
     try:
         policy = expiring_tier.load_policy(root)
         path = git_tree.confined_entry(root, policy.baseline, refuse_link=True)
-        old = expiring_tier.read_baseline(root, os.path.relpath(path, root))
+        rel = os.path.relpath(path, root)
+        old = expiring_tier.read_baseline(root, rel)
     except git_tree.PathEscape as exc:
         return report(
             ExitCode.CONFIG,
@@ -242,26 +243,28 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
         )
     if old is None:
         # A missing file at an unchanged `_commit` would let a first write
-        # record anything, so a baseline git still holds must be restored.
+        # record anything, so a baseline git still holds must be restored. Git
+        # may hold it under the configured name, which a directory since turned
+        # into a link resolves away from.
+        names = dict.fromkeys((os.path.normpath(policy.baseline), rel))
         try:
-            lost = known(root, policy.baseline)
+            lost = [name for name in names if known(root, name)]
         except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
             return report(
                 ExitCode.USAGE,
                 "%s: git cannot say whether %s was committed (%s), so a first "
-                "baseline cannot be told from a deleted one"
-                % (_TOOL, policy.baseline, exc),
-                os.path.join(root, policy.baseline),
+                "baseline cannot be told from a deleted one" % (_TOOL, rel, exc),
+                path,
                 "run it in the project's git repository, committed at least once",
             )
         if lost:
             return report(
                 ExitCode.FAILED,
                 "%s: %s is committed but missing from the work tree, and a "
-                "rewrite would lift its only-shrinks rule" % (_TOOL, policy.baseline),
-                os.path.join(root, policy.baseline),
+                "rewrite would lift its only-shrinks rule" % (_TOOL, lost[0]),
+                os.path.join(root, lost[0]),
                 "restore it with `git checkout -- %s`, then rerun `make %s`"
-                % (policy.baseline, expiring_tier.RECORD_TARGET),
+                % (lost[0], expiring_tier.RECORD_TARGET),
             )
     with tempfile.TemporaryDirectory(prefix="keel-gate-baseline-") as scratch:
         record_path = os.path.join(scratch, "record.json")

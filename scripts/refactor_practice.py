@@ -64,6 +64,10 @@ def _as_dict(report):
 
 @child_env_errors
 def main(argv=None):
+    """Run one refactor pass. With --execute, a red baseline returns FAILED, and
+    a green baseline with no candidate, refactored or skipped chunk returns
+    NOTHING_JUDGED. A preview keeps its successful status.
+    """
     ap = argparse.ArgumentParser(
         description="Review one coding practice across the corpus; preview by default."
     )
@@ -234,6 +238,22 @@ def main(argv=None):
                 "  (no corpus nodes matched — is the practice id right and the "
                 "corpus built? try `make site-data`)\n"
             )
+    if args.execute and not report.baseline_green:
+        return exit_codes.report(
+            exit_codes.ExitCode.FAILED,
+            "refactor_practice: the baseline gate is red",
+            args.gate,
+            "fix the baseline gate, then rerun --execute",
+        )
+    # A resumed run reports no candidate and still carries the chunks it judged.
+    judged = report.candidates or report.refactored or report.skipped
+    if args.execute and not judged:
+        return exit_codes.report(
+            exit_codes.ExitCode.NOTHING_JUDGED,
+            "refactor_practice: no candidates were judged",
+            args.practice,
+            "check the practice id and rebuild the corpus, then rerun --execute",
+        )
     return exit_codes.ExitCode.OK
 
 

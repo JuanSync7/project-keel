@@ -83,6 +83,34 @@ def _never_tracked(_root, _rel):
     return False
 
 
+@pytest.mark.parametrize(
+    "baseline",
+    [
+        "./config/gate-baseline.json",
+        "config//gate-baseline.json",
+        "config/./gate-baseline.json",
+    ],
+)
+def test_missing_baseline_uses_the_same_normalized_path_for_git(
+    tmp_path, capsys, baseline
+):
+    root = _project(tmp_path)
+    config = root / "config/project.json"
+    doc = json.loads(config.read_text())
+    doc["expiring_tier"]["baseline"] = baseline
+    config.write_text(json.dumps(doc))
+    seen = []
+
+    def known(_root, rel):
+        seen.append(rel)
+        return rel == _BASELINE
+
+    assert _main(root, _runner(_record([_A])), known=known) == ExitCode.FAILED
+    assert seen == [_BASELINE]
+    assert "git checkout -- %s" % _BASELINE in capsys.readouterr().err
+    assert not (root / _BASELINE).exists()
+
+
 def _main(root, runner, known=_never_tracked):
     return rgb.main([], root=str(root), runner=runner, known=known)
 
@@ -331,6 +359,25 @@ def test_a_deleted_committed_baseline_is_refused_by_the_real_git_check(
     git("rm", "-q", "--cached", _BASELINE)
     assert rgb.main([], root=str(root), runner=runner) == ExitCode.FAILED
     assert not (root / _BASELINE).exists()
+
+
+def test_a_baseline_committed_under_a_folder_now_a_link_is_still_known(tmp_path):
+    """The link resolves the configured name to one git never held."""
+    root = _project(tmp_path)
+    (root / "moved").mkdir()
+    (root / "gates").symlink_to("moved", target_is_directory=True)
+    config = root / "config/project.json"
+    doc = json.loads(config.read_text())
+    doc["expiring_tier"]["baseline"] = "gates/b.json"
+    config.write_text(json.dumps(doc))
+    for committed in ("gates/b.json", "moved/b.json"):
+        code = _main(
+            root,
+            _runner(_record([_A])),
+            known=lambda _root, rel, held=committed: rel == held,
+        )
+        assert code == ExitCode.FAILED, committed
+    assert not (root / "moved/b.json").exists()
 
 
 def test_external_output_preserved(tmp_path):

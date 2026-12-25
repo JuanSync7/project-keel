@@ -23,6 +23,17 @@ from exit_codes import ExitCode  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+def test_explicit_empty_root_is_refused_before_loading_or_removing_reports(
+    monkeypatch, capsys
+):
+    calls = []
+    monkeypatch.setattr(run_evals, "load_config", lambda root: calls.append(root))
+    monkeypatch.setattr(run_evals, "_remove_stale", lambda *args: calls.append(args))
+    assert run_evals.main(["--root", ""]) == ExitCode.USAGE
+    assert calls == []
+    assert "--root" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("mode", ["replay", "live"])
 @pytest.mark.parametrize("refused_config", [False, True])
 def test_missing_git_inside_a_repository_preserves_previous_artifacts(

@@ -194,7 +194,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--root", default=None, help="project root (default: this file's repo)"
     )
     args = parser.parse_args(argv)
-    root = os.path.abspath(args.root or _REPO)
+    if args.root == "":
+        return exit_codes.report(
+            exit_codes.ExitCode.USAGE,
+            "run_evals: --root is empty",
+            "--root",
+            "pass --root a checkout directory that exists, then rerun",
+        )
+    root = os.path.abspath(_REPO if args.root is None else args.root)
     if not os.path.isdir(root):
         return exit_codes.report(
             exit_codes.ExitCode.USAGE,

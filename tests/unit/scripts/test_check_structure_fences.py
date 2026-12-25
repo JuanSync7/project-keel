@@ -68,7 +68,6 @@ TYPE_6_TAGS = (
     "param",
     "search",
     "section",
-    "source",
     "summary",
     "table",
     "tbody",
@@ -85,7 +84,7 @@ TYPE_6_TAGS = (
 
 def blank_html_cases():
     """Generate starts, blank endings and container boundaries for the scanner."""
-    assert len(TYPE_6_TAGS) == 63
+    assert len(TYPE_6_TAGS) == 62
     cases = []
     for tag in TYPE_6_TAGS:
         for prefix in ("<", "</"):

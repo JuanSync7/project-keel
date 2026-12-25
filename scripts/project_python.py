@@ -78,7 +78,21 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
     try:
         try:
             tree = _git("rev-parse", "--show-toplevel")
-        except (OSError, subprocess.CalledProcessError) as exc:
+        except FileNotFoundError:
+            return report(
+                ExitCode.USAGE,
+                "project_python: git is not installed or not on PATH",
+                "git",
+                "install git or correct PATH, then run again",
+            )
+        except OSError as exc:
+            return report(
+                ExitCode.USAGE,
+                "project_python: git could not be started (%s)" % _first_line(exc),
+                "git",
+                "check git's executable permissions and installation, then run again",
+            )
+        except subprocess.CalledProcessError as exc:
             if _repository_present(exc):
                 return report(
                     ExitCode.USAGE,
@@ -123,7 +137,9 @@ def main(argv: Optional[List[str]] = None) -> ExitCode:
                 return report(
                     ExitCode.USAGE,
                     "project_python: no project venv (USAGE)",
-                    "%s and %s" % (local_python, interpreter),
+                    local_python
+                    if local_python == interpreter
+                    else "%s and %s" % (local_python, interpreter),
                     _BUILD,
                 )
         # exec retains stdin and the program's own status without a wrapper hop.

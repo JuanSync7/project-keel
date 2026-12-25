@@ -1207,7 +1207,8 @@ def serve_limits(root: Optional[str] = None) -> Tuple[Optional[int], float]:
 
 def cap_memory(megabytes: Optional[int]) -> str:
     """Cap this process's address space at *megabytes* mebibytes (MiB,
-    RLIMIT_AS) and return the line that says what was set; None sets nothing.
+    RLIMIT_AS), preserving a tighter inherited soft limit, and return the line
+    that says what was set; None sets nothing.
     ValueError for a cap that is not a whole number of mebibytes above 0."""
     if megabytes is None:
         return (
@@ -1230,6 +1231,10 @@ def cap_memory(megabytes: Optional[int]) -> str:
         # An unprivileged process may lower its limit, never raise it past hard.
         wanted = hard
         clamped = ", lowered to the hard limit"
+    if soft != resource.RLIM_INFINITY and wanted > soft:
+        # A configured ceiling must preserve a tighter limit the launcher set.
+        wanted = soft
+        clamped = ", kept the inherited soft limit"
     try:
         resource.setrlimit(resource.RLIMIT_AS, (wanted, hard))
     except (ValueError, OSError) as exc:
