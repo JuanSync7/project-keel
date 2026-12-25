@@ -2,7 +2,12 @@
 title: Integration — a make target that selects tests fails when zero tests ran
 kind: tests
 layer: n/a
-summary: Every Makefile target whose recipe runs pytest (found by parsing the Makefile, never listed here) fails in a scratch project that has no test of its selection, and fails the same way when every selected test is skipped. A marker config/project.json `make_targets.empty_test_selections` declares may run zero tests and prints its reason; the declaration goes stale, and the run fails, once a test of that marker runs. An xfail counts as ran; `--collect-only`, `--setup-plan` and `--setup-only`, which execute no test by design, keep pytest's own exit code; a run narrowed by a path or `-k` is named as such and is never exempt; and a real failure wins over the guard.
+summary: Proves that every make target that runs tests fails when no test ran, or when all of them were skipped. Otherwise a wrong marker or an empty folder would look like a pass.
+
+`make_targets.empty_test_selections` lists a marker that may be empty, with a reason. It
+goes stale, and the run fails, once a test of that marker runs. A run narrowed by a path
+or `-k` is never excused. An xfail counts as ran, and `--collect-only`, which runs
+nothing by design, keeps pytest's own exit code.
 """
 
 import json

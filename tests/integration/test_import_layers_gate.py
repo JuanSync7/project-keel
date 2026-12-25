@@ -2,7 +2,17 @@
 title: Integration — imports flow up the configured layer order
 kind: tests
 layer: n/a
-summary: A tree-wide gate over every Python file tests/source_tree.py `python_files` lists (the walk check_structure uses, so vendored and installed code stay out). config/project.json `import_layers.order` lists the layers bottom to top, each a list of path prefixes; a file sits in the layer of its longest prefix, matched by whole path segments (`models` never matches `models_extra/`). Every import `import_edges` resolves through `import_layers.search_roots` must point at the same or a lower layer: an edge into a higher layer is a finding naming the file, the line, both layers and the fix. A file no prefix places, a prefix that is on disk but places no file (stale; a prefix whose path is absent, such as a transport copier pruned, is skipped), a malformed block and a walk that resolved no edge are each red, never a pass. The layer-edge reader cannot see an import made through importlib, `__import__`, or a `sys.path` entry no search root names: such a name is external to it. An import under `TYPE_CHECKING` or inside `try/except ImportError` still counts as an edge. Not a check_* letter: the letters A to Z are taken. docs/adr/keel/K-0021-imports-flow-up-a-configured-layer-order.md is the decision. The cases that plant each fault are in tests/integration/test_import_layers_gate_proof.py, which stays in the template.
+summary: Fails an import that points up the layer order in config/project.json `import_layers.order`, so shared code never depends on the code that uses it. It also fails a script that is imported under two names without being registered as one module.
+
+A file belongs to the layer of its longest matching path prefix, matched by whole
+segments. A file no prefix places, a prefix that places no file, and a walk that finds
+no import all fail. A prefix whose path is absent is skipped, because copier may have
+pruned it.
+
+The gate cannot see an import through importlib, `__import__` or a `sys.path` entry no
+search root names. An import under `TYPE_CHECKING` or in `try/except ImportError` still
+counts. K-0021 is the decision. The cases that plant each fault are in
+test_import_layers_gate_proof.py, which stays in the template.
 
 The dual-import gate uses one site reader for statements and literal calls to
 importlib.import_module, import_module imported from importlib, and __import__.

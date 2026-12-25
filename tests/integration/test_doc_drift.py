@@ -2,7 +2,26 @@
 title: Integration — shipped documents say nothing true of one host or one moment
 kind: tests
 layer: n/a
-summary: The shipped-doc drift gate. A shipped document is any Markdown file (or its `.md.jinja` twin) outside config/project.json `doc_drift.history_paths`; in its prose it names no concrete campaign or slice id (the `work_naming` mention grammar, any prefix), matches no `doc_drift.forbidden_phrases` pattern, names no loopback port that no non-Markdown file declares, cites only check letters in check_structure.CHECKS or check names a Python module stem or definition supplies. Python twins retain definitions after Jinja tags are removed with line numbers preserved, and unparseable source raises with its path. Check citations read inline code names and letters inside code spans and exempt fences within the shared scanner's container limits; a twin definition whose name a Jinja tag touches is not read; the check-name sentence in doc_drift.check_name_guide is held to each mark's side, effect and spacing. Code spans and fences are illustrations and are exempt from the prose rules, as check_Z treats them. The excluded-path rule instead reads every shipped text source, with no history, table or fence waiver, using Copier's own matcher for unconditional exclusions under docs/ only; other exclusions (Copier defaults, generated views and template-only tools) and conditional exclusions are outside its class. It exempts a whole test module only when its module-level pytest.mark.skipif uses the copier-absent guard and the _TEMPLATE_ONLY reason. NUL-containing files are counted as binary and skipped. The non-Markdown port scan decodes UTF-8 strictly and reports an invalid file with its byte offset, even when no port is requested or all requested ports were found. A history file's `.md.jinja` twin renders as the generated project's own history, so it carries no `- ` entry line of the untwinned file, and finding no such pair fails. Jinja sources are read without rendering answers. Every expected set is derived from the thing it describes, never typed here; a missing or malformed `doc_drift` or `work_naming` block fails, a scan over zero documents fails, and only the copier.yml-derived test skips, with a stated reason, in a generated project. Not a writer: it reads the tree. A change opener is advisory in review_docs. The cases that plant each fault are in tests/integration/test_doc_drift_proof.py, which stays in the template.
+summary: Fails a shipped document that is true only of one machine or one moment, or that has fallen behind the code: a work id, a local port, a check that does not exist, a path the project never receives, or a missing row in the limits and upgrade guides.
+
+A shipped document is any Markdown file, or its `.md.jinja` twin, outside
+config/project.json `doc_drift.history_paths`. Code spans and fences are illustrations
+and are exempt from the prose rules. Every expected set is derived from what it
+describes, and a scan over zero documents fails.
+
+The excluded-path rule is stricter: it reads every shipped text source, with no
+exemption for history, tables or fences. It judges only unconditional exclusions under
+docs/. Conditional exclusions, Copier's defaults, generated views and template-only
+tools are outside it. A test module that skips without copier.yml is exempt, by its
+module-level marker and reason.
+
+A twin of a history file becomes the project's own history, so it must carry none of
+keel's entries. Jinja sources are read without rendering answers, and a definition whose
+name a Jinja tag touches is not read. The port scan names a file that is not valid
+UTF-8, with its byte offset, even when it found every port.
+
+Only the tests that read copier.yml skip in a generated project. The cases that plant
+each fault are in test_doc_drift_proof.py, which stays in the template.
 """
 
 import ast

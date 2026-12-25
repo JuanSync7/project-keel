@@ -2,7 +2,12 @@
 title: Integration — every tree walker leaves out the declared trees, and the structure gate agrees
 kind: tests
 layer: n/a
-summary: On a toy checkout that is a real git repository, a git-ignored vendored tree under a code home and a git-ignored built copy of a Markdown document are walked by every walker family while structure.excluded_trees does not name them, and by none once it does. Each walker is proved in both directions and again when git tracks the declared tree, which refuses the entry so the walkers list it. Each case first proves the walker lists a file outside the declared trees, so a walker that lists nothing cannot pass. check_structure itself reports errors for the undeclared tree, none for the declared one, and one check_H error naming a refused entry. The three home-walker rows whose lister is a tests/integration/test_copier_*.py module run only in a template checkout, where that module exists, and import it where they use it.
+summary: Proves that every scan of the project leaves out the folders listed in `structure.excluded_trees`, and none that is not listed. Each scanner runs on a small git repository with a vendored folder, before and after the folder is declared.
+
+A declared folder that git tracks is refused, so it is scanned again and check_H reports
+one error. Each scanner must first list a file outside the declared folders, so one that
+lists nothing cannot pass. Three rows need a test_copier_*.py module and run only in the
+template.
 """
 
 import ast

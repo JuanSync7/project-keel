@@ -2,7 +2,12 @@
 title: Integration — manifest refusals stop every discovered reader
 kind: tests
 layer: n/a
-summary: Discover Python entry points directly under scripts/, scripts/jobs/, scripts/hooks/ and evals/ by their main guard, then discover readers by auditing opens of config/project.json while running their smallest valid invocation. Readers must report one line and exit 2 for a conflict or 14 for another refusal. A generated project runs the conflict case alone, the fault an update leaves: its own scripts are judged, and keel's suite has run the loader's other refusals. The invocation table supplies arguments and setup, never the reader roster; exceptions name their reason and fail when no longer discovered. The audit covers this process, not its children.
+summary: Checks that every command that reads config/project.json stops cleanly when that file is broken: one message, exit 2 for an unresolved merge conflict and 14 for any other fault. An update from the template can leave such a conflict behind.
+
+The commands are found by running each entry point and watching whether it opens the
+file, never from a list; the table here only gives their arguments. The watch covers
+this process, not its children. A generated project runs only the conflict case, because
+keel's own suite has run the others.
 """
 
 import ast

@@ -1,6 +1,8 @@
 """
 title: Integration — effect vocabularies agree across format owners and runtime
-summary: Reads the tool-spec and module-header effect enums and the runtime's public EFFECTS. Each format keeps its own vocabulary; all currently agree with no format-only words. Missing, empty or divergent sources fail rather than skip. In-memory counterexamples exercise each source independently without changing the checkout.
+summary: Fails when the words for what a step does to the world (its effect) differ between the tool-spec format, the module-header format and the runtime. A project may add a word to a format but may not lose one.
+
+A missing or empty source fails rather than skips.
 """
 
 import json

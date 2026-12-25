@@ -2,8 +2,15 @@
 title: Integration — the config loader's one read of a config file
 kind: tests
 layer: n/a
-summary: scripts/config_loader.py `read` is the one open and parse of a config file. A missing file is ConfigAbsent, told apart from ConfigUnreadable, which is every other failure: an OSError, bytes that are not UTF-8, a UTF-8 byte-order mark, text that is not JSON, nesting beyond the decoder's recursion budget, a NaN or Infinity constant, a top level that is not an object, and a key written twice in one object, which json.load would keep silently. A merge-conflict hunk an update left is named by its line through scripts/jobs/conflict_guard.py's grammar; when that grammar cannot load, the parse error stands and says the markers were not checked. Every refusal is one line naming the file, and the same file read twice gives equal, independent dicts.
+summary: Tests the one function that opens and parses a config file. A missing file is told apart from an unreadable one, and every refusal is one line that names the file.
 @covers scripts/config_loader.py
+
+ConfigUnreadable covers bytes that are not UTF-8, a byte-order mark, broken or too
+deeply nested JSON, NaN or Infinity, a top level that is no object, and a key written
+twice, which json.load would accept in silence.
+
+A merge conflict is named by its line. If the module that recognises conflicts cannot
+load, the parse error stands and says that markers were not checked.
 """
 
 import json

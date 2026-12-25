@@ -2,7 +2,12 @@
 title: Integration — every CI adapter runs exactly config/project.json ci_pipeline.steps, in order
 kind: tests
 layer: n/a
-summary: config/project.json `ci_pipeline.steps` is the one statement of what CI runs, and each adapter file present (`ci_pipeline.adapters`: .github/workflows/ci.yml, .gitlab-ci.yml) is held to it through tests/ci_adapters.py parity_faults. The GitHub workflow has exactly its shipped top-level keys, triggers, job set, per-job and per-step keys, setup values and configured env maps: foreign keys and every missing mapping key, added jobs or steps, job or step conditions, changed triggers, boolean checkout depth, a job `timeout-minutes` that is missing or is no whole number above zero (any other number is the project's own choice), duplicate or merged keys and unreadable YAML are rejected with file/key diagnostics; equivalent YAML passes. In the template, every job of every workflow keel ships sets `timeout-minutes`. The GitLab rule reads the same in tests/ci_adapters.py, features.md and deterministic-checks.md. In a project, the `ci_pipeline` answer in .copier-answers.yml picks what is judged. The cases that plant each fault are in tests/integration/test_ci_pipeline_gate_proof.py, which stays in the template.
+summary: Fails a CI file (GitHub or GitLab) that does not run exactly the steps in config/project.json `ci_pipeline.steps`, in order. It also checks that every workflow limits its permissions, pins external actions and sets a time limit.
+
+tests/ci_adapters.py holds the rules and says what a project may change. In a project,
+the `ci_pipeline` answer in .copier-answers.yml picks which files are judged. The cases
+that plant each fault are in test_ci_pipeline_gate_proof.py, which stays in the
+template.
 """
 
 from pathlib import Path
