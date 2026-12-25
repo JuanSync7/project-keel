@@ -470,11 +470,17 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   generation tests run this check inside every generated project.
 - **T. Practice mechanisms resolve** — every `config/practices.json` entry
   carries `enforced_by`, a list in a closed grammar (`check:CHECK-<LETTER>`,
-  `script:<path>`, `test:<path>`, `make:<target>`, `doc:<path>[ §N]`,
+  `script:<path>`, `test:<path>`, `template-test:<path>`, `make:<target>`, `doc:<path>[ §N]`,
   `ruff:<CODE>`, `mypy:<flag>`), and every reference resolves: the check id
   is registered in `scripts/checks_data.py` `CHECKS`, the script/test/doc exists
   (and has that numbered section), the make target is a rule.
   A bare check letter is refused with the id spelling to write.
+  `template-test:` names a test that proves keel's own script and stays in the
+  template. There the file must exist, and
+  `tests/integration/test_copier_shipping.py` holds it to a path copier always
+  leaves out. A project resolves it on the one `_commit` its
+  `.copier-answers.yml` records, and is refused without one; nothing is fetched.
+  The form is for the template's claims: name your own test with `test:`.
   Mechanism values are stripped of surrounding whitespace before section
   validation and resolution.
   A section fully matches `[0-9]{1,4}` before integer conversion; any other
@@ -1896,7 +1902,7 @@ authenticate`) stays readable.
     `Basic` is shown, as the registry's realm is.
   - A value written as a URL's named host after a secret word
     (`password https://<value>.example`) is shown, and a single-label
-    registry host after one (`token for http://localhost:4873/`) is hidden.
+    registry host after one (`token for http://registry.example/`) is hidden.
   - A value that opens with a capital after a real sentence end is read as
     the next sentence and is shown.
   - A value joined by `-`, `.`, `_` or nothing to a key word (`auth`,
@@ -1971,7 +1977,7 @@ catalogue table above, and `make check-all` does not run it, because it reads
 the network. `tests/unit/scripts/test_audit_dependencies.py` judges saved
 reports through `--report NAME=FILE` and never runs npm.
 
-**Run.** `make fe-audit` · `python3 scripts/audit_dependencies.py src/frontend/astro --report astro=audit.json` · `pytest tests/unit/scripts/test_audit_dependencies.py`
+**Run.** `make fe-audit` · `python3 scripts/audit_dependencies.py src/frontend/astro --report astro=audit.json` · in the template, `pytest tests/unit/scripts/test_audit_dependencies.py`
 
 ---
 

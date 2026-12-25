@@ -85,10 +85,12 @@ flattering word, which is the opposite of what this is for.
 
 `rerun_proof:` names the mechanism in the closed grammar check_T already holds
 `enforced_by` to — `check:CHECK-<LETTER>`, `script:<path>`, `test:<path>`,
-`make:<target>`, `doc:<path>`. One grammar for "name the thing that proves
+`template-test:<path>`, `make:<target>`, `doc:<path>`. One grammar for "name the thing that proves
 this", wherever the claim is made.
 Check ids resolve against `scripts/checks_data.py` `CHECKS`; a bare letter is
-refused with the id spelling to write.
+refused with the id spelling to write. `template-test:` is for keel's own scripts:
+their tests stay in the template, and a project's `_commit` names the version
+that proved the claim. Name your own script's test with `test:`.
 
 **What the gate proves and what it does not.** `check_V` proves the declaration
 exists, its values are in the closed sets, and its proof resolves. It does not

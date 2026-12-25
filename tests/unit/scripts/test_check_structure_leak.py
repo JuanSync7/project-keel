@@ -246,6 +246,11 @@ _CASES = [
     ),
     (
         "T",
+        "template-test path",
+        [(_PRACTICES, ("practices", 0, "enforced_by"), "M", "template-test:" + _AT)],
+    ),
+    (
+        "T",
         "make target",
         [(_PRACTICES, ("practices", 0, "enforced_by"), "M", "make:" + _AT)],
     ),

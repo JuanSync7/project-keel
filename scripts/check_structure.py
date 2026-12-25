@@ -6169,9 +6169,17 @@ def check_S():
 # or guide section that does not exist — the cdmon lesson, applied to the
 # practices registry. ruff and mypy references are external tools' vocabularies
 # and are accepted as written (the tools themselves reject an unknown code).
+#
+# `template-test:` names a test that proves the template's own tool and stays in
+# the template. There it must exist, and tests/integration/test_copier_shipping.py
+# holds it to a path copier leaves out, so the form cannot hide a test that
+# ships. A generated project has no such file: the one `_commit` its answers file
+# records names the version that proved the claim, and nothing is fetched.
 
-_MECHANISM_RE = re.compile(r"^(check|script|test|make|doc|ruff|mypy):(.+)$")
-_MECHANISM_FORMS = "check:CHECK-<LETTER> | script:<path> | test:<path> | make:<target> | doc:<path>[ §N] | ruff:<CODE> | mypy:<flag>"
+_MECHANISM_RE = re.compile(
+    r"^(check|script|test|template-test|make|doc|ruff|mypy):(.+)$"
+)
+_MECHANISM_FORMS = "check:CHECK-<LETTER> | script:<path> | test:<path> | template-test:<path> | make:<target> | doc:<path>[ §N] | ruff:<CODE> | mypy:<flag>"
 
 
 def _registered_check_ids(path=None):
@@ -6273,6 +6281,35 @@ def _practice_mechanism_finding(pid: str, reason: str) -> str:
     )
 
 
+_ANSWERS_FILE = ".copier-answers.yml"
+
+
+def _template_test_reason(value: str, tree: Set[str]) -> Optional[str]:
+    """Why `template-test:` *value* does not resolve, or None. In the template
+    (copier.yml in *tree*) the test must exist; in a project the answers file
+    must record the one template commit that proved it. That file is read by
+    line, as record_gate_baseline.py reads it: the gate has no YAML parser."""
+    if "copier.yml" in tree:
+        if value in tree:
+            return None
+        return "claims template-test '%s', which does not exist" % _shown(value)
+    text = _optional_text(_ANSWERS_FILE) or ""
+    key = "_commit:"
+    commits = [
+        line[len(key) :].strip(" \t'\"")
+        for line in text.splitlines()
+        if line.startswith(key)
+    ]
+    if len(commits) == 1 and commits[0] not in ("", "null", "None", "~"):
+        return None
+    return (
+        "claims template-test '%s', a test that stays in the template, and %s "
+        "records no single `_commit` that says which version proved it -- "
+        "restore the line from git, or name a test in this tree with test:<path>"
+        % (_shown(value), _ANSWERS_FILE)
+    )
+
+
 def _mechanism_reason(ref, check_ids, tree, make_targets, sections_of):
     """Why `ref` does not name a real mechanism, as the clause that follows the
     claimant -- or None when it resolves. Shared with check_V so that "name the
@@ -6301,6 +6338,8 @@ def _mechanism_reason(ref, check_ids, tree, make_targets, sections_of):
     elif form in ("script", "test"):
         if value not in tree:
             return "claims %s '%s', which does not exist" % (form, _shown(value))
+    elif form == "template-test":
+        return _template_test_reason(value, tree)
     elif form == "make":
         if value not in make_targets:
             return "claims `make %s`, and the Makefile has no such target" % _shown(

@@ -253,6 +253,22 @@ def test_a_proof_that_does_not_resolve_errors():
     assert len(errs) == 1 and "tests/nope.py" in errs[0], errs
 
 
+def test_a_template_test_proof_resolves_on_the_recorded_commit(monkeypatch, tmp_path):
+    """The same form check_T reads: a project carries the writer and not the
+    test that proved it, so the recorded template commit stands for it."""
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    src = _header(
+        effect="writes",
+        rerun="fixed-point",
+        rerun_proof="template-test:tests/unit/scripts/test_w.py",
+    )
+    src += "open(p, 'w')\n"
+    errs, _warns = _find({"scripts/w.py": src})
+    assert len(errs) == 1 and "_commit" in errs[0], errs
+    (tmp_path / ".copier-answers.yml").write_text("_commit: v1.0.0\n", "utf-8")
+    assert _find({"scripts/w.py": src}) == ([], [])
+
+
 def test_a_proof_outside_the_mechanism_grammar_errors():
     """The same closed grammar check_T holds `enforced_by` to — one grammar for
     'name the thing that proves this', wherever the claim is made."""
