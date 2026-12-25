@@ -7,6 +7,7 @@ summary: The template-shipping gate. Every file copier can see in keel's checkou
 
 import ast
 import importlib
+import json
 import re
 import subprocess
 import sys
@@ -339,7 +340,7 @@ def _replace_row(text, path, new_row):
 # --- the gate -------------------------------------------------------------
 
 
-_TEMPLATE_TEST_OWNERS = ("rerun_proof: ", '"enforced_by": "')
+_TEMPLATE_TEST = "template-test:"
 
 
 def _template_tests(sources):
@@ -347,12 +348,14 @@ def _template_tests(sources):
     script header's `rerun_proof:` and each practice's `enforced_by`."""
     named: dict[str, set[str]] = {}
     for path, text in sources.items():
-        for line in text.splitlines():
-            for key in _TEMPLATE_TEST_OWNERS:
-                found = line.lstrip().partition(key + "template-test:")
-                if found[1] and not found[0]:
-                    test = found[2].partition('"')[0].strip()
-                    named.setdefault(test, set()).add(path)
+        if path.endswith(".json"):
+            rows = json.loads(text)["practices"]
+            claims = [ref for row in rows for ref in row.get("enforced_by") or []]
+        else:
+            claims = [ln.partition("rerun_proof: ")[2] for ln in text.splitlines()]
+        for claim in claims:
+            if claim.startswith(_TEMPLATE_TEST):
+                named.setdefault(claim[len(_TEMPLATE_TEST) :].strip(), set()).add(path)
     return named
 
 
@@ -406,6 +409,11 @@ def test_a_template_test_that_ships_is_a_finding(shipped, files, rules, answers)
     named = _template_tests({"scripts/x.py": text})
     (finding,) = _shipping_template_tests(named, files, rules, answers)
     assert finding.startswith("scripts/x.py: `template-test:%s`" % shipped), finding
+
+
+def test_a_practice_that_names_a_template_test_is_read():
+    text = json.dumps({"practices": [{"enforced_by": ["check:A", "template-test:t.py"]}]})
+    assert _template_tests({"p.json": text}) == {"t.py": {"p.json"}}
 
 
 def _tests_files(root):

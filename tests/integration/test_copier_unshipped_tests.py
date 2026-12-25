@@ -5,7 +5,6 @@ layer: n/a
 summary: Real `copier update` runs from a template that shipped tests/unit/scripts/ to this one, which does not (ADR K-0033). The older template is this working tree with its two `_exclude` entries and the allowlist rows of those tests put back, so the test names no commit. A project that changed nothing loses the directory with exit 0, no conflict and no word on stderr, and passes its own structure gate, which resolves each `template-test:` on the recorded `_commit`. A project with a changed keel test and a test of its own keeps both byte for byte; only the changed one is named, with what to do, and both still run. A test it then copies back with the upgrade guide's command, spelled with the recorded `_commit`, survives the next update unnamed. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
 """
 
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -151,7 +150,8 @@ def test_an_update_keeps_a_changed_test_and_the_projects_own(tmp_path):
 
     # The guide's way back: the test of the version the project records.
     answers = (project / ".copier-answers.yml").read_text(encoding="utf-8")
-    (commit,) = re.findall(r"^_commit: (\S+)$", answers, re.MULTILINE)
+    key = "_commit: "
+    (commit,) = [ln[len(key) :] for ln in answers.splitlines() if ln.startswith(key)]
     shown = _run(["git", "show", "%s:%s" % (commit, _COPIED)], template, env).stdout
     (project / _COPIED).write_text(shown, encoding="utf-8")
     _commit(project, env, "copy a test back")

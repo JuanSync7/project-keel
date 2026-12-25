@@ -16,7 +16,6 @@ losing the module.
 Keel-only: a generated project adds its own documents and has its own questions.
 """
 
-import re
 import sys
 from pathlib import Path
 
@@ -132,14 +131,17 @@ _QUESTIONS = [
 def _shortened(doc):
     """*doc* with a long `summary:` line cut to its first sentence and the rest
     moved to a paragraph at the end of the docstring."""
-    line = re.search(r"(?m)^summary: (.+)$", doc)
-    if line is None or len(line.group(1)) <= _LONG:
+    key = "summary: "
+    lines = doc.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.startswith(key)), None)
+    if at is None or len(lines[at]) - len(key) <= _LONG:
         return doc
-    first = re.match(r"(.+?[.!?])\s+(.+)$", line.group(1))
-    if first is None:
+    words = lines[at].split(" ")
+    ends = [i for i, word in enumerate(words) if i and word.endswith((".", "!", "?"))]
+    if not ends or ends[0] == len(words) - 1:
         return doc
-    kept = doc[: line.start(1)] + first.group(1) + doc[line.end() :]
-    return "%s\n\n%s" % (kept.rstrip(), first.group(2))
+    lines[at] = " ".join(words[: ends[0] + 1])
+    return "%s\n\n%s" % ("\n".join(lines).rstrip(), " ".join(words[ends[0] + 1 :]))
 
 
 @pytest.fixture(scope="module", params=["today", "short-summaries"])
