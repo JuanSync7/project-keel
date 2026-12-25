@@ -24,6 +24,7 @@ import corpus_level  # noqa: E402
 from atomic_write import write_if_changed  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_entry  # noqa: E402
+from module_identity import register_module  # noqa: E402
 
 
 def _title_of(md_path: str, root: str = ROOT) -> str:
@@ -132,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
         print("wrote %s" % args.out)
     return ExitCode.OK
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     finish(main())

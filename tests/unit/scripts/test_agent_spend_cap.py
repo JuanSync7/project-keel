@@ -377,6 +377,10 @@ _DYNAMIC = "<a load the scan cannot name>"
 # Each file whose unresolvable load is known not to reach an agent package,
 # and why; a row whose file has no such load fails, so it excuses nothing.
 _DYNAMIC_LOADS = {
+    "scripts/module_identity.py": (
+        "looks up only the packages _PACKAGES names, each imported "
+        "by a literal name the scan reads; find_spec runs no package code"
+    ),
     "scripts/optional_import.py": (
         "probes the top-level name with importlib.util.find_spec and each "
         "child with PathFinder.find_spec over package search locations; "

@@ -65,6 +65,7 @@ import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from git_tree import PathEscape, confined_path  # noqa: E402
+from module_identity import register_module  # noqa: E402
 
 ROOT = os.path.dirname(_SCRIPTS)
 # The fixed project file this job reads itself (to name its hunk), declared
@@ -609,6 +610,8 @@ def main(argv=None):
         "fix what each line names, then run `%s`" % rerun(args.finish_with),
     )
 
+
+register_module(__name__, __file__)
 
 if __name__ == "__main__":
     finish(main())
