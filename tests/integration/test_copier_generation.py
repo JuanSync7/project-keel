@@ -51,6 +51,7 @@ yaml = optional_deps.importorskip("yaml", extra="template")
 plumbum = optional_deps.importorskip("plumbum", extra="template")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "jobs"))
 
+import record_shipped_targets  # noqa: E402
 import review_docs  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -283,8 +284,9 @@ def test_the_shipping_model_is_what_copier_renders(
     """tests/integration/test_copier_shipping.py judges what ships with copier's
     matcher and the `.jinja` twin rule instead of a render per answer set; this
     holds that model to a real render. The render holds exactly the paths the
-    model ships; the answers file is set aside on both sides, because copier
-    writes it from the answers whether or not its twin would render."""
+    model ships and the record a copier task writes after it; the answers file is
+    set aside on both sides, because copier writes it from the answers whether or not
+    its twin would render."""
     # Imported here, not at the top: a fault that stops the shipping gate from
     # importing fails this test alone and leaves the rest of the module collected.
     import test_copier_shipping as shipping
@@ -299,6 +301,9 @@ def test_the_shipping_model_is_what_copier_renders(
         shipping.visible_files(clean_template), rules, full
     ) - {rules["answers_file"]}
     assert expected, "the model ships nothing -- zero items"
+    # A task writes this one file, so no template path stands for it.
+    assert record_shipped_targets.RECORD not in expected
+    expected |= {record_shipped_targets.RECORD}
     got = _rendered_paths(dest) - {rules["answers_file"]}
     assert got == expected, (
         "rendered but not modelled: %s\nmodelled but not rendered: %s"
