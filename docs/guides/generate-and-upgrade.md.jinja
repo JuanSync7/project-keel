@@ -852,6 +852,28 @@ the top of `ci.yml`. You may meet the change three ways.
    conflicted, yours above copier's `=======` line and keel's below it
    (measured with copier 9.19), so resolve it as you would any conflict.
 
+### The comments in `config/project.json` are one line each
+
+Each long `_comment` in `config/project.json` is one sentence that names its
+rows in [settings.md](../reference/settings.md). What the comments said is in
+those rows, and no setting's value changes. The file a default project receives
+is about half its former size.
+
+- **You edited no comment.** The new comments replace the old ones. A value you
+  changed merges as before.
+- **You edited one of keel's comments.** That line conflicts, once. Take the
+  template's comment, and keep a note of your own in a document of yours or in
+  a `_comment` of a block you added, because the next change to that comment
+  conflicts again.
+- **You changed the setting on the line straight after a comment.** v0.3.0 and
+  earlier put no blank line between the two, so git reads both changes as one
+  and that setting can conflict. Keep your value and take the template's comment.
+- **You edited `docs/reference/settings.md`.** Many of its rows grew, so an
+  edited row can conflict. Take the template's row, then make your edit again.
+
+A conflict in `config/project.json` stops the migrations. "Finish an update that
+stopped" says how to go on.
+
 ## Update checklist
 
 An update runs the public steps below in this order; it also retires an old

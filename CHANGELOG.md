@@ -1224,6 +1224,14 @@ version rather than a bare commit:
   stayed behind as `template-test:<path>`, which a project resolves on the
   `_commit` in `.copier-answers.yml`; one of yours that names a removed test with
   `test:` fails `make check`, which names it (issue #74, ADR-K-0033).
+- **The comments in `config/project.json` are one line each.** 45 long `_comment`
+  values are one sentence and a pointer to `docs/reference/settings.md`, which
+  holds what they said: 74 of its rows gained text. The file is 90,000 characters in keel,
+  from 146,000, and 52,000 in a default project, from 107,000. No value changes.
+  **On update**, a project that changed no comment merges cleanly. An edited
+  comment conflicts once. From v0.3.0 a setting on the line straight after a
+  comment can conflict too, as it did before this change. The upgrade guide says how to
+  resolve each (issue #87).
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
