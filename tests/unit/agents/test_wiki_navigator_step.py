@@ -534,3 +534,11 @@ def test_answer_refuses_an_empty_corpus_before_building_a_model(tmp_path):
     assert "make site-data" in caught.value.parts[2]
     assert built == []
     assert seen.prompts == []
+
+
+@pytest.mark.parametrize("reply", ["", " \t\n"])
+def test_blank_synthesis_is_an_incomplete_reply(reply):
+    from models import IncompleteReply
+
+    with pytest.raises(IncompleteReply, match="blank"):
+        synthesize("What is alpha?", _NODES, backend=_Seen(reply))
