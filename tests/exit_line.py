@@ -4,7 +4,6 @@ summary: read(stderr) splits what a process wrote into the text before its last 
 """
 
 import collections
-import re
 import sys
 from pathlib import Path
 
@@ -12,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from exit_codes import ExitCode
 
-_LINE = re.compile(r"(?P<prog>\S+): exit (?P<code>\d+) (?P<name>[A-Z_]+): (?P<said>.+)")
 # A status no member of ExitCode carries, or one a wrapped tool chose.
 _OTHER = ("PASSED_THROUGH", "UNLISTED")
 
@@ -25,12 +23,15 @@ def read(stderr):
     not one an exit helper prints."""
     lines = stderr.splitlines(keepends=True)
     last = lines[-1] if lines else ""
-    found = _LINE.fullmatch(last.rstrip("\n"))
-    assert found and last.endswith("\n"), "the last stderr line is no exit line: %r" % (
-        stderr[-2000:],
+    prog, ended, rest = last.partition(": exit ")
+    how, colon, said = rest.partition(": ")
+    status, _, name = how.partition(" ")
+    shaped = prog.split() == [prog] and ended and colon and last.endswith("\n")
+    assert shaped and status.isascii() and status.isdigit(), (
+        "the last stderr line is no exit line: %r" % (stderr[-2000:],)
     )
-    code, name, said = int(found["code"]), found["name"], found["said"]
+    code, said = int(status), said[:-1]
     own = {int(m): m.name for m in ExitCode}.get(code)
     assert name == own or (name in _OTHER and code), last
     assert said.strip(), "the exit line says nothing: %r" % last
-    return Ending("".join(lines[:-1]), found["prog"], code, name, said)
+    return Ending("".join(lines[:-1]), prog, code, name, said)

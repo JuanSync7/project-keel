@@ -917,7 +917,7 @@ _SH_RETURN = "return"
 _SH_EVAL = "eval"
 _SH_TRAP = "trap"
 # How the action of a script's own EXIT trap starts: the helper's line first.
-_SH_TRAP_LINE = re.compile(r'exit_line "\$\?"\s*(?:[;\n]|$)')
+_SH_TRAP_LINE = 'exit_line "$?"'
 # The escapes bash decodes inside `$'...'`: a letter or quote, an octal,
 # `\xHH`, `\uHHHH`, `\UHHHHHHHH` and `\cX`.
 _SH_ANSI_C_ESCAPE = re.compile(
@@ -1859,8 +1859,10 @@ def _sh_trap_finding(args):
     if not {s.upper().replace("SIG", "", 1) for s in signals} & {"0", "EXIT"}:
         return None
     action = None if resets else _sh_unquoted(args[0])
-    if action is not None and _SH_TRAP_LINE.match(action):
-        return None
+    if action is not None and action.startswith(_SH_TRAP_LINE):
+        after = action[len(_SH_TRAP_LINE) :].lstrip(" \t")
+        if not after or after[0] in ";\n":
+            return None
     return (
         "`%s` takes the EXIT trap %s prints the script's last line from; start its "
         'action with the line, as trap \'exit_line "$?"; rm -f "$tmp"\' EXIT'
