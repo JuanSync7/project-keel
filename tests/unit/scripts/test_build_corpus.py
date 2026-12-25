@@ -501,12 +501,13 @@ def test_first_sentence_boundaries(text, expected):
 
 
 def test_first_sentence_without_terminator_is_linear():
-    from time import monotonic
+    from time import process_time
 
     text = "a" * 40000
-    started = monotonic()
+    # Processor time: a wall clock also counts the wait for a busy machine's turn.
+    started = process_time()
     assert job._first_sentence(text) == text[:240]
-    assert monotonic() - started < 1
+    assert process_time() - started < 1
 
 
 def test_owner_marker_in_a_comment_still_closes_that_comment(tmp_path):
