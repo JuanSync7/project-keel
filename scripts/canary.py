@@ -3,11 +3,31 @@
 title: canary — each configured answer set rendered fresh and as an update, then its own make verify
 kind: script
 layer: n/a
-summary: Answers "does a project keel generates today pass its own gate, and does one generated from the last release still pass after `copier update`?" for each config/project.json `canary.answer_sets` set, before a release is pushed. A set key that is not a question copier.yml asks is refused with CONFIG before anything renders, because copier would ignore it and render the default. The update path needs the previous release first: the newest dated `## [X.Y.Z] — YYYY-MM-DD` heading of the changelog (`changelog.path`) whose tag (`vX.Y.Z`, else `X.Y.Z`) exists and is a strict ancestor of HEAD, so a run on the release commit updates from the release before; with none it refuses with USAGE before anything renders, and `--path fresh` needs no tag. The checkout as it stands, uncommitted edits included, is snapshotted once with scripts/template_snapshot.py into `<canary.scratch_root>/<run-id>/template`; each set and path then renders into `<run-id>/<set>-<path>` in a pool of `canary.workers`, every future waited on and no set skipped after a red one. The fresh path is `copier copy --vcs-ref HEAD` and a commit; the update path is `copier copy --vcs-ref <tag>`, a commit, `copier update --data-file <the set> --vcs-ref HEAD --conflict inline`, the set given again so a question the tag did not ask takes the set's answer, which fails the step `update` when git lists an unmerged path or a file holds a conflict hunk (scripts/jobs/conflict_guard.py `has_conflict`), and a commit. Before the first make command, each project gets its own `.venv` installed from that project with its configured gate and enabled transport extras and Python index; environment creation or installation failure fails that first command without running make. Both then run `make fe-install` and `make fe-browsers`, which exit 0 when the project's Makefile `FE_APPS` names no frontend app, `make secrets-install`, which records the pinned secret scanner the history scan in verify needs, then `make verify`, each step killed past `canary.step_timeout_minutes`. Each set and path prints `<set> <path> <last step reached> <pass|fail> <log> <elapsed>s`; a passing project is deleted and a failing one kept and named on stderr with the last lines of its log, the log beside it. The scratch root is refused (CONFIG) under the system temporary directory, and inside the checkout unless git ignores it and tracks nothing in it. `--set NAME` (repeatable) and `--path` choose the work, so the farm can run one job per set. Every child runs with `child_env.build_child_env(extra=...)`, the hermetic git `template_snapshot.scratch_env` writes, and the run directory as git's ceiling, so a render never takes the checkout for its own repository. A refusal hides an answer-set name, an answer key, the scratch root, or git's error text that holds an `@` (scripts/config_loader.py `shown`), and an answer-set name ending in a newline is not a plain name. Keel-only: copier.yml excludes it, and a generated project's `make canary` is a stub naming the template checkout.
-Run paths and answer-set-derived outputs are confined to canary.scratch_root before any run is replaced; the run directory and the three entries removed after a pass (template, cache, tmp) must not be links, because a removal acts on the entry and not on what a link reaches (CONFIG). A refused unmerged-listing output after the update also exits CONFIG. A nonblocking per-run-id file lock beside the replaced directory is held through snapshot, rendering, verification and cleanup; an active id is refused with CONFIG before replacement, and the lock file persists so sequential reruns use the same inode. Checks judge paths at call time; a link swapped before the write is not caught.
+summary: `make canary`, before a release: generates a project from each configured set of answers, both fresh and as an update from the last release, and runs that project's own `make verify`. It answers whether what keel ships today passes its own gate.
 effect: writes
 rerun: fixed-point
 rerun_proof: test:tests/unit/scripts/test_canary.py
+
+The update path starts from the newest dated changelog release whose tag is a strict
+ancestor of HEAD, so a run on the release commit updates from the release before.
+With none it exits USAGE; `--path fresh` needs no tag. An update that leaves a
+conflict fails the step `update`. The sets are config/project.json
+`canary.answer_sets`; a key copier.yml does not ask is refused, because copier would
+ignore it and render the default.
+
+The checkout is snapshotted once, uncommitted edits included. Every set runs, also
+after a red one, each step within `canary.step_timeout_minutes`. A passing project
+is deleted; a failing one is kept beside its log. `--set` and `--path` choose the
+work, so a farm can run one job per set.
+
+`canary.scratch_root` may not be under the system temporary directory, nor inside
+the checkout unless git ignores it. A second run with the same id is refused while
+the first holds its lock.
+
+Keel-only: a generated project's `make canary` is a stub naming the template
+checkout.
+
+Run paths and answer-set-derived outputs are confined to canary.scratch_root before any run is replaced; the run directory and the three entries removed after a pass (template, cache, tmp) must not be links, because a removal acts on the entry and not on what a link reaches (CONFIG). A refused unmerged-listing output after the update also exits CONFIG. A nonblocking per-run-id file lock beside the replaced directory is held through snapshot, rendering, verification and cleanup; an active id is refused with CONFIG before replacement, and the lock file persists so sequential reruns use the same inode. Checks judge paths at call time; a link swapped before the write is not caught.
 """
 
 from __future__ import annotations

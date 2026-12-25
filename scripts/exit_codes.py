@@ -2,8 +2,18 @@
 title: exit_codes — the closed list of exit codes and the one place a process ends
 kind: script
 layer: n/a
-summary: ExitCode is the closed list of statuses a keel process exits with, each member carrying its value, what it means and what to do about it; scripts/exit_code_table.py writes the list into the limits guide. Every process that ends through it writes one last stderr line, success included: `<prog>: exit <code> <NAME>: <meaning>`; stdout is never written. report gives a failure its meaning, `<what failed>: <on which input>; <what to do next>`, refuses a blank part, and returns the member so `main` can return it; `finish` then writes that text once, on the last line. Called where no process is about to end (another program calls `main`, or stderr is redirected in the process), report writes its text at once without the prefix. An exit `finish` never sees, argparse's or an uncaught exception's, gets its line from an atexit hook, and only in a process whose `__main__` binds this helper. passthrough marks a wrapped tool's own status, so a code outside the list is visible as one. finish is the entry line `finish(main())` and the only call to sys.exit in the tree: it writes the last line and exits with a member or a passed-through status and refuses anything else. fail is finish over report, for code that is not `main`. Import it by its bare name with scripts/ on sys.path, never as `scripts.exit_codes`: two import names would be two ExitCode classes. Stdlib-only and 3.6-safe, because the pre-commit hooks and copier's own interpreter run scripts that import it. It is not a logger (a progress or per-finding line is the caller's own write) and it reads no config. tests/integration/test_exit_gate.py fails an exit written anywhere else.
+summary: The closed list of exit codes, what each one means, and the one way a script ends: `finish(main())`. Every run ends with one stderr line that names its code; a failure also says what failed, on which input and what to do next.
 effect: read-only
+
+`report` gives a failure its three parts, `passthrough` marks a wrapped tool's own
+status, and `fail` is for code that is not `main`. stdout is never written. An exit
+`finish` never sees, such as argparse's, gets its line from an atexit hook. Another
+program that calls `main` gets the report at once and without the prefix.
+
+Import it by its bare name with scripts/ on sys.path, never as `scripts.exit_codes`:
+two import names would be two ExitCode classes. 3.6-safe, because the pre-commit
+hooks and copier's own interpreter import it. It is not a logger and reads no
+config. tests/integration/test_exit_gate.py fails an exit written anywhere else.
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no

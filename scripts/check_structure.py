@@ -1,7 +1,16 @@
 #!/usr/bin/env python3
 """
 title: check_structure — the deterministic conventions gate
-summary: Stdlib-only, 3.6-safe enforcement of CONVENTIONS.md — labeling, taxonomy, package boundaries, tool/agent governance, manifest and ruleset parity, twin parity and promised pyproject settings in both twins, the machine-readable module contract, Makefile help parity, cross-reference resolution, leftover merge-conflict markers, check-catalogue parity, rosters, practice mechanisms, policy reachability, writer rerun declarations, make-target effect labels, child-process environments, ADR number spaces, and work naming (checks A-Z), then the project's own checks: each top-level module in the directory config/project.json structure.project_checks names (a key the template never ships), whose check(root) findings, returned or reported through err()/warn(), are reported as project:<stem> and whose every failure, a module name that is not a readable file included, is an error naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md). A finding checks A-Z build from configured text never shows a value, member, key name or path segment that holds an `@`: each passes through config_loader.shown. Shared Markdown scanning follows CommonMark containers, fence boundaries and HTML blocks of types 1 to 7; inline comments are blanked outside fences. Exit 1 on judged errors; warnings never fail the build. The CLI refuses loader-refused project or practices files with exit 2 for a conflict hunk and 14 otherwise, and practices section faults with exit 14. ADR widths are bounded by file-name byte limits before allocation; policy pattern faults are one key-naming FAILED finding without pattern or exception text. Sections fully match [0-9]{1,4} before conversion; source rerun_proof section faults stay one FAILED finding. An absent manifest keeps its finding.
+summary: `make check`: verifies that the repository follows CONVENTIONS.md. Each lettered check below covers one rule, from document frontmatter and package boundaries to module headers and make-target labels. An error fails the build, a warning does not.
+
+After checks A to Z it runs the project's own: each top-level module in the
+directory config/project.json `structure.project_checks` names, whose `check(root)`
+findings are reported as `project:<stem>`. A failure in such a module is an error
+naming it (docs/adr/keel/K-0014-project-owned-structure-checks.md).
+
+A manifest or practices file the loader refuses ends the run at once: exit 2 for a
+conflict hunk and 14 otherwise. An absent manifest stays a finding. No finding shows
+configured text that holds an `@`.
 
 check_structure.py - enforce the project conventions (see CONVENTIONS.md).
 
