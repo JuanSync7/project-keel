@@ -1788,7 +1788,10 @@ def test_pipe_readiness_accepts_a_descriptor_above_selects_limit(
     read_fd, write_fd = os.pipe()
     high = fcntl.fcntl(write_fd if for_write else read_fd, fcntl.F_DUPFD, 1100)
     try:
-        os.write(write_fd, b"x")
+        if not for_write:
+            # A user past Linux's pipe-user-pages-soft gets pipes of one slot,
+            # which one unread byte makes unwritable.
+            os.write(write_fd, b"x")
         assert resource_limits._ready(high, for_write=for_write)
         if not for_write:
             reader = object.__new__(resource_limits.PipeReader)
