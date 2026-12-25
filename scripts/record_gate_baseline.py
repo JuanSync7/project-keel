@@ -11,7 +11,6 @@ rerun_proof: test:tests/unit/scripts/test_record_gate_baseline.py
 
 import argparse
 import collections
-import fcntl
 import json
 import os
 import subprocess
@@ -28,7 +27,7 @@ import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
 import expiring_tier_data  # noqa: E402
 import git_tree  # noqa: E402
-from atomic_write import write_if_changed  # noqa: E402
+from atomic_write import lock_folder, write_if_changed  # noqa: E402
 from child_env_entry import child_env_errors  # noqa: E402
 from exit_codes import ExitCode, finish, passthrough, report  # noqa: E402
 
@@ -269,7 +268,9 @@ def main(argv=None, root=None, runner=run_checks, known=known_to_git):
     # publication replaces, so overlapping writers serialize their final read.
     lock_fd = os.open(root, os.O_RDONLY)
     try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        unlocked = lock_folder(lock_fd, wait=True)
+        if unlocked:
+            sys.stderr.write("%s: %s\n" % (_TOOL, unlocked))
         try:
             old = expiring_tier.read_baseline(root, os.path.relpath(path, root))
         except expiring_tier.TierError as exc:

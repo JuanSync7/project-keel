@@ -1835,6 +1835,12 @@ version rather than a bare commit:
   **Hand step for existing projects:** a recipe that passes the text of a make
   command to a program of its own, such as `log "run make x"`, is refused by the
   gate runner; print it with `echo` or `printf`.
+- **`make gate-baseline` and the playbook sync work in a checkout on NFS.** Both lock
+  the project folder so that two runs cannot lose each other's work, and NFS
+  refuses that lock on a folder: the first ended in a traceback, the second
+  refused every run. Where the file system has no such lock they now say so in one
+  line on stderr and go on, through `scripts/atomic_write.py` `lock_folder`. A lock
+  another run holds is still honoured.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

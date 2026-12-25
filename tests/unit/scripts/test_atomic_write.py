@@ -5,6 +5,8 @@ layer: n/a
 summary: Published files retain existing permissions or respect the creation umask; failed publication removes temporary files and preserves the previous target, and successful publication flushes to disk before replacement.
 """
 
+import errno
+import fcntl
 import os
 import re
 import stat
@@ -373,3 +375,60 @@ def test_a_partial_write_never_publishes_and_reports_failed_cleanup(
     else:
         assert caught.value is failure
         assert leftovers == []
+
+
+# --- the folder lock a writer holds ----------------------------------------------------
+
+
+@pytest.mark.parametrize("wait", [True, False])
+@pytest.mark.parametrize("number", [errno.EBADF, errno.ENOLCK, errno.EOPNOTSUPP])
+def test_a_file_system_with_no_folder_lock_is_said_in_one_line(
+    tmp_path, monkeypatch, number, wait
+):
+    def refuse(_fd, _operation):
+        raise OSError(number, os.strerror(number))
+
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    folder = os.open(tmp_path, os.O_RDONLY)
+    try:
+        said = atomic_write.lock_folder(folder, wait=wait)
+    finally:
+        os.close(folder)
+    assert said is not None and os.strerror(number) in said
+    assert "without the lock" in said and "\n" not in said
+
+
+@pytest.mark.parametrize("number", [errno.EIO, errno.EACCES, errno.EPERM])
+def test_any_other_lock_failure_propagates(tmp_path, monkeypatch, number):
+    def refuse(_fd, _operation):
+        raise OSError(number, os.strerror(number))
+
+    monkeypatch.setattr(fcntl, "flock", refuse)
+    folder = os.open(tmp_path, os.O_RDONLY)
+    try:
+        with pytest.raises(OSError) as caught:
+            atomic_write.lock_folder(folder, wait=True)
+    finally:
+        os.close(folder)
+    assert caught.value.errno == number
+
+
+def test_a_held_folder_lock_is_honoured_and_ends_with_its_descriptor(tmp_path):
+    first, second = (os.open(tmp_path, os.O_RDONLY) for _ in range(2))
+    try:
+        assert atomic_write.lock_folder(first, wait=False) is None
+        with pytest.raises(BlockingIOError):
+            atomic_write.lock_folder(second, wait=False)
+        os.close(first)
+        assert atomic_write.lock_folder(second, wait=False) is None
+    finally:
+        os.close(second)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_closed_descriptor_is_not_read_as_a_missing_lock(tmp_path):
+    folder = os.open(tmp_path, os.O_RDONLY)
+    os.close(folder)
+    with pytest.raises(OSError) as caught:
+        atomic_write.lock_folder(folder, wait=True)
+    assert caught.value.errno == errno.EBADF
