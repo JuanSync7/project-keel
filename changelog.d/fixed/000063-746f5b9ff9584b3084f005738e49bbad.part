@@ -1,0 +1,3 @@
+- **`scripts/apply_refactor.py` refuses a spec whose edits a file already
+  holds.** An insertion keeps its own anchor, so applying it twice inserted it
+  twice. An empty `find` and one whose matches overlap are refused too.

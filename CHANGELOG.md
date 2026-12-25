@@ -1907,6 +1907,9 @@ version rather than a bare commit:
   work, made the same model calls and wrote beside it. A run holds its key
   (`Checkpointer.hold`), and another exits 2 naming the snapshot and saying to
   wait. The lock is the kernel's, so a crashed run never blocks the next.
+- **`scripts/apply_refactor.py` refuses a spec whose edits a file already
+  holds.** An insertion keeps its own anchor, so applying it twice inserted it
+  twice. An empty `find` and one whose matches overlap are refused too.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

@@ -151,6 +151,21 @@ def test_apply_one_raises_on_ambiguous_match():
         ar.apply_one("pass\npass\n", "pass", "return")
 
 
+@pytest.mark.parametrize("text", ["", "a = 1\n"])
+def test_apply_one_refuses_an_empty_anchor(text):
+    """An empty string is found once in an empty file, so it read as unique."""
+    with pytest.raises(ar.RefactorError, match="empty"):
+        ar.apply_one(text, "", "x = 1\n")
+
+
+@pytest.mark.parametrize(
+    "text, find", [("aaa", "aa"), ("--\n--\n--\n", "--\n--\n"), ("abababa", "aba")]
+)
+def test_apply_one_counts_matches_that_overlap(text, find):
+    with pytest.raises(ar.RefactorError, match="ambiguous"):
+        ar.apply_one(text, find, "x")
+
+
 def test_apply_one_preserves_the_rest_of_the_text():
     src = "class C:\n    pass\n"
     out = ar.apply_one(src, "    pass", "    __slots__ = ()")
@@ -1847,3 +1862,63 @@ def test_main_does_not_mislabel_internal_recursion(tmp_path, monkeypatch):
     monkeypatch.setattr(ar, "_run", run)
     with pytest.raises(RecursionError, match="internal recursion"):
         ar.main(["--root", str(tmp_path), "--json"])
+
+
+# --- the same spec twice leaves one edit ----------------------------------------
+
+
+def _edits(*pairs):
+    return {"edits": [{"file": "src/m.py", "find": f, "replace": r} for f, r in pairs]}
+
+
+@pytest.mark.parametrize(
+    "before, pairs",
+    [
+        ("import os\n", [("import os\n", "import os\nimport sys\n")]),
+        ("def f():\n    pass\n", [("def f():", "@cached\ndef f():")]),
+        ("x = 1\n", [("x = 1", "if a:\n    x = 1\n")]),
+        # The first edit's own replacement is changed by the second, so neither
+        # edit alone shows that the pair already landed.
+        ("x\n", [("x", "x y"), ("y", "z")]),
+        ("a\r\nb\r\n", [("a\n", "a\nnew\n")]),
+    ],
+    ids=["after", "before", "around", "chained", "crlf"],
+)
+def test_the_same_spec_twice_leaves_one_edit(tmp_path, before, pairs):
+    _policy_tree(tmp_path)
+    root = tmp_path
+    target = root / "src" / "m.py"
+    target.parent.mkdir(exist_ok=True)
+    target.write_bytes(before.encode())
+    _track(root, "src/m.py")
+    spec = _edits(*pairs)
+
+    ((path, _old, new),) = ar.plan_edits(spec, str(root))
+    target.write_text(new, encoding="utf-8")
+
+    with pytest.raises(ar.RefactorError, match="already"):
+        ar.plan_edits(spec, str(root))
+
+
+@pytest.mark.parametrize(
+    "before, pairs, after",
+    [
+        # A swap's output reads as its own input, and it is a first apply.
+        ("a b\n", [("a", "t"), ("b", "a"), ("t", "b")], "b a\n"),
+        ("x = 1\ny = 2\n", [("x = 1", "x = 1\nz = 3")], "x = 1\nz = 3\ny = 2\n"),
+        # The replacement stands elsewhere and not around the anchor.
+        ("log(b)\nb = 1\n", [("b = 1", "log(b)")], "log(b)\nlog(b)\n"),
+        # A longer anchor repeats an insertion on purpose.
+        ("add(1)\n", [("add(1)\n", "add(1)\nadd(1)\n")], "add(1)\nadd(1)\n"),
+    ],
+    ids=["swap", "insert", "elsewhere", "repeat"],
+)
+def test_a_first_apply_is_never_taken_for_a_second(tmp_path, before, pairs, after):
+    _policy_tree(tmp_path)
+    root = tmp_path
+    target = root / "src" / "m.py"
+    target.parent.mkdir(exist_ok=True)
+    target.write_text(before, encoding="utf-8")
+    _track(root, "src/m.py")
+    ((_path, _old, new),) = ar.plan_edits(_edits(*pairs), str(root))
+    assert new == after

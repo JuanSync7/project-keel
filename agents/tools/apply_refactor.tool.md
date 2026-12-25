@@ -10,7 +10,7 @@ tags: [tool, refactor, gate, apply, rollback]
 summary: Recover interrupted refactors, then journal one bounded spec and commit it after a green gate; retain failed restores for replay.
 id: tool-apply-refactor
 created: 2026-07-07
-updated: 2026-12-22
+updated: 2026-12-25
 visibility: internal
 canonical: true
 tool_command: python3 scripts/apply_refactor.py --spec - --root . --gate verify --json
@@ -25,7 +25,9 @@ tool_effect: writes
 
 ## Purpose
 The refactor loop's **hands + safety net**. Given a JSON edit spec on stdin it
-validates each edit before writing (each `find` must match its file exactly once).
+validates each edit before writing (each `find` must match its file exactly once,
+counting matches that overlap, and an empty `find` is refused). A spec whose
+edits a file already holds is refused, so applying it twice leaves one edit.
 It recovers pending originals under an exclusive nonblocking lock before reading
 stdin or a spec file, then plans and applies that proposal in the same run.
 The required `refactor.journal_path` names an ignored, untracked journal

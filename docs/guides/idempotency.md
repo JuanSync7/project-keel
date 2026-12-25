@@ -10,7 +10,7 @@ tags: [idempotency, writers, fixed-point, determinism, guide]
 summary: How a doer that writes into the tree is built so that running it twice changes nothing the first run did not, and how that is declared and proven here — the `effect:` / `rerun:` / `rerun_proof:` header check_V gates, the recipe for reaching a fixed point, the ladder of proofs, and the honest declarations for the writers that cannot reach one. The code twin of doc-style.md §6, which governs how the claim is written down rather than how it is made true.
 id: docs-guides-idempotency
 created: 2026-09-12
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -222,7 +222,10 @@ caller must do:
 There is a fourth shape worth naming because it looks like a failure and is not:
 a doer whose second run **refuses**. `scripts/apply_refactor.py` applies a
 proposal by unique search/replace, so once the edit lands the anchor is gone and
-a second identical apply raises before writing anything. The tree is unchanged,
+a second identical apply raises before writing anything. When the replacement
+holds its own anchor, as an insertion does, the anchor is still there; the doer
+then undoes the edits in memory and does them again, and refuses when that gives
+back the file it read. The tree is unchanged,
 so the declaration is `fixed-point` — re-running is safe because the refusal is
 loud, not because the edit is repeatable. A doer that instead found *some other*
 occurrence and edited it would be the real failure, and it would be silent.
