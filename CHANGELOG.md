@@ -1952,6 +1952,15 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- **A large `models.max_reply_bytes` no longer fails the read.** The
+  `openai-compatible` adapter asked for the whole cap in one read, so a server
+  that sent no length ended the call in a `MemoryError`; it now reads in pieces
+  of 64 KiB. A cap past `sys.maxsize` is refused when the config is read.
+- **The LangGraph engine runs every plan the in-process engine runs.** An edge
+  to or from a step that does not exist, two steps with one name and a plan
+  that starts at `END` stopped it before the first step. It now runs the first
+  step of a name, ignores an edge no run follows, and raises `KeyError` only in
+  the run that takes an edge to no step.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

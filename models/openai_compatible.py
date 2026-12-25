@@ -445,13 +445,18 @@ class _ReplyTooLarge(RuntimeError):
     """The HTTP reply exceeded the configured byte cap."""
 
 
+_READ_BYTES = 65536
+
+
 def _read_capped(resp: Any, max_bytes: int, url: str) -> bytes:
     """At most *max_bytes* of the reply body, or RuntimeError once it holds more:
-    one byte past the cap is read, never the rest."""
+    one byte past the cap is read, never the rest. Each read asks for at most
+    _READ_BYTES: a reply that names no length is read into a buffer of the size
+    asked for, so asking for a large cap at once would allocate all of it."""
     chunks: list[bytes] = []
     held = 0
     while held <= max_bytes:
-        chunk = resp.read(max_bytes + 1 - held)
+        chunk = resp.read(min(_READ_BYTES, max_bytes + 1 - held))
         if not chunk:
             remaining = getattr(resp, "length", None)
             if remaining:
