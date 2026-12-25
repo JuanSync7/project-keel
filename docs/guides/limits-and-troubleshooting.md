@@ -254,9 +254,8 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   directory-listing calls under `scripts/` and `tests/`, excluding `tests/unit/`
   and declared left-out trees. Each row pins
   the enclosing scope and call syntax, retaining duplicates and ignoring line
-  shifts, so replacing a call without changing its count fails. It skips in
-  a generated project, because the table names template-only modules. Its
-  other tests run there.
+  shifts, so replacing a call without changing its count fails. It stays in the
+  template, so a generated project's own listing calls are not inventoried.
 
 ## What the gates cannot see
 
@@ -410,7 +409,7 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   External method replacement, such as `TestC.test_a = None`, remains unseen.
   Walrus binding edge cases, absolute `python_files` patterns and
   `except ... as` name-cleanup edge cases remain known limits.
-  `tests/integration/test_requirement_traceability.py` does: it asks a child
+  `tests/integration/test_requirement_trace_gate.py` does: it asks a child
   `pytest --collect-only` which collected tests carry which id and fails when
   that differs from the reader's collection mapping, including skipped tests
   and an unseen requirement-marker alias. That comparison runs in `make test`, not in `make trace`.

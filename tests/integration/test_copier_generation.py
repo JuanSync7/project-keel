@@ -53,8 +53,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_reference_drift as reference_drift  # noqa: E402
 from test_doc_drift import REPORT_FORMS  # noqa: E402
-from test_scratch_root_gate import child_timeout  # noqa: E402
 from test_work_trailers import _run as toy_git  # noqa: E402
+
+from child_read import child_timeout  # noqa: E402
 
 pytest_plugins = ("test_work_trailers",)
 
@@ -1719,7 +1720,7 @@ def test_a_generated_project_replays_its_evals(tmp_path, answers, generate):
     assert sum(s["total"] for s in rec["suites"]) == len(cases), rec
 
 
-_TRACE_GATE = "tests/integration/test_requirement_traceability.py"
+_TRACE_GATE = "tests/integration/test_requirement_trace_gate.py"
 _TRACE_GATE_TEST = "test_every_requirement_is_covered_or_a_documented_gap"
 
 
@@ -1811,8 +1812,8 @@ def test_the_traceability_gate_test_runs_and_judges_a_generated_project(
     tmp_path, generate
 ):
     """The gate test ships and runs in a generated project: every test in its
-    file passes there with nothing skipped, so its planted faults and symlink
-    refusals hold on a project's tree and not only keel's. A requirement added
+    file passes there with nothing skipped, so pytest's own collection agrees with
+    the source reader on a project's tree and not only keel's. A requirement added
     to the project's spec with no test then fails the gate test naming it."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
@@ -2104,17 +2105,17 @@ def test_a_generated_project_ends_every_process_through_the_exit_helper(
 # The tests that drive a script to each of its exit codes through its command
 # line, and the gate that holds every exit to the helper: what a generated
 # project runs to know a status still means one fact.
-_EXIT_CODE_TESTS = ("tests/integration/test_exit_codes_cli.py", _EXIT_GATE)
+_EXIT_CLI_TEST = "tests/integration/test_exit_codes_cli.py"
+_EXIT_CODE_TESTS = (_EXIT_CLI_TEST, _EXIT_GATE)
 _EXIT_CLI_CASE = "test_each_script_reaches_each_code_as_a_child_process"
 _RED_FACT_MEMBERS = ("RED_RECORD", "BACKEND_ABSENT")
 # The gate residuals a generated project holds: one real-process scenario for each rule the gate gained (one date
 # for a run that crosses midnight, a symlinked evidence path, a git command
 # that ran and failed).
+_EVIDENCE_TEST = "tests/integration/test_gate_evidence_record.py"
 _GATE_RESIDUAL_TESTS = (
-    "tests/integration/test_gate_evidence_record.py"
-    "::test_every_goal_of_a_run_is_handed_the_date_the_driver_read",
-    "tests/integration/test_gate_evidence_record.py"
-    "::test_a_real_gate_refuses_an_evidence_dir_that_is_a_symlink",
+    _EVIDENCE_TEST + "::test_every_goal_of_a_run_is_handed_the_date_the_driver_read",
+    _EVIDENCE_TEST + "::test_a_real_gate_refuses_an_evidence_dir_that_is_a_symlink",
     "tests/integration/test_doc_freshness.py"
     "::test_a_doc_stamped_on_the_run_date_stays_fresh_after_the_clock_passes_midnight",
     "tests/integration/test_evals_gate.py"
@@ -2127,6 +2128,17 @@ _GATE_RESIDUAL_TESTS = (
 _TEST_OUTCOME = re.compile(
     r"^(\S+?)::(\S+) (PASSED|FAILED|ERROR|SKIPPED)", re.MULTILINE
 )
+
+
+def _put_back(project, paths):
+    """Write each of *paths*, a test of keel's own tools or what only it uses,
+    into *project* as the upgrade guide's `git show` does. A generated project
+    never receives one, so finding it there already is a failure."""
+    for path in paths:
+        dest = project / path
+        assert not dest.exists(), "%s ships" % path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text((_ROOT / path).read_text(encoding="utf-8"), encoding="utf-8")
 
 
 def _project_tests(project, paths):
@@ -2166,13 +2178,13 @@ def _project_members(project):
 def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     """A project generated with default answers holds one member for a red
     evidence record and one for an absent backend, with different values; its
-    own command-line test drives its own copies of both scripts to every code
+    keel's command-line test, put back, drives its copies of both scripts to every code
     and skips only the template's own Script/When table, its exit gate passes,
     and its generated exit-code
     table names both members and is current. Its config carries the run-date
     channel and the model adapter's host allowlist as the template states
-    them, and its own tests of the one-date rule, the symlink refusal, the
-    three-way git answer and the host allowlist pass."""
+    them, and the tests of the one-date rule, the symlink refusal, the
+    three-way git answer and the host allowlist pass there."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
     members = _project_members(dest)
@@ -2181,8 +2193,8 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     assert len(set(values)) == len(values), members
     assert len(set(members.values())) == len(members), members
 
-    for path in _EXIT_CODE_TESTS:
-        assert (dest / path).is_file(), path
+    assert (dest / _EXIT_GATE).is_file()
+    _put_back(dest, (_EXIT_CLI_TEST, _EVIDENCE_TEST, "tests/root_config_cli.py"))
     ran = _project_tests(dest, _EXIT_CODE_TESTS)
     assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]
     outcomes = _TEST_OUTCOME.findall(ran.stdout)
@@ -2227,9 +2239,9 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
 _LAUNCHER_TESTS = ("tests/integration/test_launcher.py",)
 
 
-_ISOLATION_FILES = (
-    "tests/isolation_guard.py",
+_ISOLATION_CASES = (
     "tests/fixtures/isolation/case_reach.py",
+    "tests/fixtures/isolation/case_seams.py",
     "tests/fixtures/isolation/case_store.py",
     "tests/fixtures/isolation/case_tiers.py",
 )
@@ -2241,14 +2253,14 @@ _ISOLATION_TESTS = (
 
 
 def test_a_generated_project_ships_the_isolation_guard(tmp_path, generate):
-    """A project generated with default answers carries the isolation guard,
-    its fixture cases, the `tests` block as the template states it with the
-    scratch roots named after the project, and its own copies of the guard's
-    unit tests and gate tests pass with nothing skipped."""
+    """A project generated with default answers carries the isolation guard and
+    the `tests` block as the template states it with the scratch roots named
+    after the project, and the guard's unit tests and gate tests, put back with
+    their fixture cases, pass there with nothing skipped."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
-    for path in _ISOLATION_FILES + _ISOLATION_TESTS:
-        assert (dest / path).is_file(), path
+    assert (dest / "tests/isolation_guard.py").is_file()
+    _put_back(dest, _ISOLATION_CASES + _ISOLATION_TESTS)
     manifest = json.loads((dest / "config" / "project.json").read_text("utf-8"))
     template = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
     # The two scratch roots are the values that follow the project's own name,
@@ -2486,8 +2498,7 @@ def test_a_default_project_launches_here_limited_and_records_the_run(
     assert (record["outcome"], record["status"]) == ("failed", 3), record
     assert status() == "", status()
 
-    for path in _LAUNCHER_TESTS:
-        assert (dest / path).is_file(), path
+    _put_back(dest, _LAUNCHER_TESTS)
     ran = _project_tests(dest, _LAUNCHER_TESTS)
     assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]
     outcomes = _TEST_OUTCOME.findall(ran.stdout)
@@ -3535,7 +3546,7 @@ def test_a_generated_project_ships_the_gate_evidence_writer(tmp_path, generate):
     """Slice CMP-4.S4 held downstream: a generated project gets the writer, the
     stdlib siblings it imports, its schema, the `evidence` block and the ignore
     line, and its own `verify` recipe runs the driver. The project's own `unit`
-    goal runs one canonical-render test twice through the driver, exits 0,
+    goal runs one shipped test twice through the driver, exits 0,
     writes byte-identical records naming HEAD, and leaves what git lists alone.
     One real pytest case supplies the JUnit counts the writer requires; the
     full suite adds minutes and nothing the record's derivation depends on."""
@@ -3581,7 +3592,8 @@ def test_a_generated_project_ships_the_gate_evidence_writer(tmp_path, generate):
     # loudly with a missing report rather than silently losing the counts.
     run_env["MAKEFLAGS"] = (
         " -- PYTEST_ADDOPTS="
-        r"tests/unit/test_gate_state.py::test_a_module_without_run_checks_is_refused\ "
+        r"tests/unit/models/test_openai_compatible.py"
+        r"::test_missing_api_key_means_no_auth_header\ "
         "--junitxml=" + evidence["dir"] + "/junit/unit.xml"
     )
     record = dest / evidence["dir"] / "verify.json"

@@ -1,10 +1,11 @@
 """
-title: Integration — an update takes the tests of keel's own scripts out of a project and nothing of the project's
+title: Integration — an update takes the tests of keel's own tools out of a project and nothing of the project's
 kind: tests
 layer: n/a
-summary: Real `copier update` runs from a template that shipped tests/unit/scripts/ to this one, which does not (ADR K-0033). The older template is this working tree with its two `_exclude` entries and the allowlist rows of those tests put back, so the test names no commit. A project that changed nothing loses the directory with exit 0, no conflict and no word on stderr, and passes its own structure gate, which resolves each `template-test:` on the recorded `_commit`. A project with a changed keel test and a test of its own keeps both byte for byte; only the changed one is named, with what to do, and both still run. A test it then copies back with the upgrade guide's command, spelled with the recorded `_commit`, survives the next update unnamed. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: Real `copier update` runs from a template that shipped the tests of keel's own tools to this one, which does not (ADR K-0033). The older template is this working tree with the `_exclude` entries this step added below tests/, and the manifest rows of those files, put back, so the test names no commit. A project that changed nothing loses every such test, helper and fixture with exit 0, no conflict and no word on stderr, keeps each test that judges project files, and passes its own structure gate, which resolves each `template-test:` on the recorded `_commit`. A project with a changed keel test under tests/unit/scripts/ and one under tests/integration/, and tests of its own in each place the entries reach, keeps them all byte for byte; only the changed ones are named, with what to do, and those run. A test it then copies back with the upgrade guide's command, spelled with the recorded `_commit`, survives the next update unnamed. Copier's own matcher and the job's agree on every tracked file below tests/. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
 """
 
+import importlib
 import subprocess
 import sys
 from pathlib import Path
@@ -15,8 +16,16 @@ import hermetic_git
 import optional_deps
 
 optional_deps.importorskip("copier", extra="template")
+pathspec = optional_deps.importorskip("pathspec", extra="template")
+# copier's own matcher; a private name that moved is a collection error.
+_pathspec_pattern = importlib.import_module("copier._main")._pathspec_pattern
 
 _ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+sys.path.insert(0, str(_ROOT / "scripts"))
+
+import keep_edited_retired as job  # noqa: E402
+
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(
@@ -26,17 +35,53 @@ pytestmark = [
 ]
 
 _DIR = "tests/unit/scripts"
-_TWINS = "tests/integration/test_check_twins_gate.py"
+_UNIT = "tests/unit"
+_INTEGRATION = "tests/integration"
 _CHANGED = _DIR + "/test_atomic_write.py"
+_CHANGED_GATE = _INTEGRATION + "/test_write_guard.py"
 _COPIED = _DIR + "/test_exit_codes.py"
-_OWN = _DIR + "/test_our_script.py"
 _OWN_TEXT = (
-    '"""\ntitle: ours\nsummary: The project\'s own test of its own script.\n"""\n\n'
-    "import pytest\n\npytestmark = pytest.mark.unit\n\n\n"
+    '"""\ntitle: ours\nsummary: The project\'s own test.\n"""\n\n'
+    "import pytest\n\npytestmark = pytest.mark.%s\n\n\n"
     "def test_ours():\n    assert True\n"
 )
+# One test of the project's own in each place an `_exclude` entry reaches.
+_OWN = {
+    _DIR + "/test_our_script.py": _OWN_TEXT % "unit",
+    _UNIT + "/test_our_helper.py": _OWN_TEXT % "unit",
+    _INTEGRATION + "/test_our_recipe.py": _OWN_TEXT % "integration",
+}
+# Listed among the step's entries and new with them, so no older version ships it.
+_NEVER_SHIPPED = {"tests/integration/test_idempotence_keel.py"}
+_FIRST, _LAST = '  - "tests/unit/scripts"\n', '  - "tests/root_config_cli.py"\n'
 _MANIFEST_TWIN = "config/project.json.jinja"
-_ROW = '{%- if false %}\n      "' + _DIR + "/"
+_ROW = '{%- if false %}\n      "tests/'
+
+
+def _step_block(text):
+    """The lines of copier.yml *text* from the step's first entry to its last."""
+    assert text.count(_FIRST) == 1 and text.count(_LAST) == 1
+    return text[text.index(_FIRST) : text.index(_LAST) + len(_LAST)]
+
+
+def _entries(block):
+    lines = [ln.strip() for ln in block.splitlines()]
+    return [ln[len('- "') : -1] for ln in lines if ln.startswith('- "')]
+
+
+def _gone(work):
+    """Every tracked file below tests/ the step's entries leave out."""
+    entries = _entries(_step_block((_ROOT / "copier.yml").read_text(encoding="utf-8")))
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--", "tests"],
+        cwd=_ROOT,
+        env=hermetic_git.git_env(work),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    files = [f for f in listed.split("\0") if f]
+    return entries, files, [f for f in files if job._left_out(f, entries)]
 
 
 def _run(argv, cwd, env):
@@ -59,14 +104,11 @@ def _older(template):
     """Turn the checkout *template* into one that ships the tests."""
     config = template / "copier.yml"
     text = config.read_text(encoding="utf-8")
-    for path in (_DIR, _TWINS):
-        entry = '  - "%s"\n' % path
-        assert text.count(entry) == 1, path
-        text = text.replace(entry, "")
-    config.write_text(text, encoding="utf-8")
+    kept = "".join('  - "%s"\n' % entry for entry in sorted(_NEVER_SHIPPED))
+    config.write_text(text.replace(_step_block(text), kept), encoding="utf-8")
     twin = template / _MANIFEST_TWIN
     text = twin.read_text(encoding="utf-8")
-    assert text.count(_ROW) > 1
+    assert text.count(_ROW) > 5
     text = text.replace(_ROW, _ROW.replace("false", "true"))
     twin.write_text(text, encoding="utf-8")
 
@@ -94,7 +136,8 @@ def _project(tmp_path, changes):
         env,
     )
     assert len(list((project / _DIR).glob("test_*.py"))) > 100
-    assert (project / _TWINS).is_file()
+    assert (project / "tests/fixtures/isolation").is_dir()
+    assert (project / _CHANGED_GATE).is_file()
     _run(["git", "init", "-q", "-b", "main"], project, env)
     _commit(project, env, "generated")
     for rel, text in changes.items():
@@ -110,43 +153,63 @@ def _passes_its_structure_gate(project, env):
     _run([sys.executable, "scripts/check_structure.py"], project, env)
 
 
-def _left(project):
-    return sorted(
-        p.relative_to(project).as_posix() for p in project.glob(_DIR + "/*.py")
-    )
+def _left(project, work):
+    """The files of the step, and the project's own, that *project* holds."""
+    held = {f for f in _gone(work)[2] if (project / f).exists()}
+    return sorted(held | {f for f in _OWN if (project / f).exists()})
+
+
+def test_copiers_matcher_and_the_jobs_leave_out_the_same_tests(tmp_path):
+    """The migration reads `_exclude` without copier, so the two must agree."""
+    entries, files, gone = _gone(tmp_path)
+    assert len(gone) > 170, len(gone)
+    spec = pathspec.PathSpec.from_lines(_pathspec_pattern, entries)
+    assert gone == [f for f in files if spec.match_file(f)]
+    for entry in entries:
+        assert any(job._left_out(f, [entry]) for f in files), entry
 
 
 def test_an_untouched_project_loses_the_tests_without_a_word(tmp_path):
     _template, project, env, result = _project(tmp_path, {})
 
     assert "kept " not in result.stderr, result.stderr
+    assert _left(project, tmp_path) == []
     assert not (project / _DIR).exists()
-    assert not (project / _TWINS).exists()
+    assert not (project / "tests/fixtures/isolation").exists()
+    for stays in ("test_exit_gate.py", "test_idempotence.py", "test_slow_test_loop.py"):
+        assert (project / _INTEGRATION / stays).is_file(), stays
     text = (project / "config/project.json").read_text(encoding="utf-8")
-    assert _DIR + "/test_atomic_write.py" not in text  # its allowlist row
+    assert _CHANGED not in text  # its allowlist row
+    assert _INTEGRATION + '/test_isolation_gate.py": {' not in text
     _passes_its_structure_gate(project, env)
 
 
 def test_an_update_keeps_a_changed_test_and_the_projects_own(tmp_path):
-    changed = (_ROOT / _CHANGED).read_text(encoding="utf-8") + (
-        "\n\ndef test_our_addition():\n    assert True\n"
-    )
-    template, project, env, result = _project(
-        tmp_path, {_CHANGED: changed, _OWN: _OWN_TEXT}
-    )
+    addition = "\n\ndef test_our_addition():\n    assert True\n"
+    changed = {
+        path: (_ROOT / path).read_text(encoding="utf-8") + addition
+        for path in (_CHANGED, _CHANGED_GATE)
+    }
+    template, project, env, result = _project(tmp_path, {**changed, **_OWN})
 
-    assert _left(project) == [_CHANGED, _OWN]
-    assert (project / _CHANGED).read_text(encoding="utf-8") == changed
-    assert (project / _OWN).read_text(encoding="utf-8") == _OWN_TEXT
-    (named,) = [ln for ln in result.stderr.splitlines() if ln.startswith("kept ")]
-    assert named.startswith("kept %s: you changed it" % _CHANGED), named
-    assert "git rm %s" % _CHANGED in named, named
-    assert _OWN not in result.stderr, result.stderr
+    assert _left(project, tmp_path) == sorted([*changed, *_OWN])
+    for path, text in {**changed, **_OWN}.items():
+        assert (project / path).read_text(encoding="utf-8") == text, path
+    named = sorted(ln for ln in result.stderr.splitlines() if ln.startswith("kept "))
+    assert len(named) == len(changed), named
+    for line, path in zip(named, sorted(changed), strict=True):
+        assert line.startswith("kept %s: you changed it" % path), line
+        assert "git rm %s" % path in line, line
+    for path in _OWN:
+        assert path not in result.stderr, result.stderr
     _passes_its_structure_gate(project, env)
     argv = [sys.executable, "-m", "pytest", "-v", "-n", "0", "-p", "no:cacheprovider"]
-    ran = _run(argv + [_DIR, "-k", "test_ours or test_our_addition"], project, env)
-    assert "test_our_script.py::test_ours PASSED" in ran.stdout, ran.stdout
-    assert "test_atomic_write.py::test_our_addition PASSED" in ran.stdout, ran.stdout
+    picked = ["-k", "test_ours or test_our_addition"]
+    ran = _run([*argv, *changed, *_OWN, *picked], project, env)
+    for path in changed:
+        assert "%s::test_our_addition PASSED" % path in ran.stdout, ran.stdout
+    for path in _OWN:
+        assert "%s::test_ours PASSED" % path in ran.stdout, ran.stdout
 
     # The guide's way back: the test of the version the project records.
     answers = (project / ".copier-answers.yml").read_text(encoding="utf-8")
@@ -160,6 +223,6 @@ def test_an_update_keeps_a_changed_test_and_the_projects_own(tmp_path):
     again = _update(project, env)
 
     assert (project / "docs/newer.txt").is_file()
-    assert _left(project) == [_CHANGED, _COPIED, _OWN]
+    assert _left(project, tmp_path) == sorted([*changed, *_OWN, _COPIED])
     assert (project / _COPIED).read_text(encoding="utf-8") == shown
     assert "kept " not in again.stderr, again.stderr

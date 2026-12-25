@@ -34,7 +34,8 @@ in `pyproject.toml` — select with `pytest -m`.
 them. keel's own stay in the template, so a generated project starts without
 the directory and puts the tests of its own scripts there. A document that names
 a file under it names keel's test; docs/guides/generate-and-upgrade.md,
-"Tests of keel's own scripts", shows how to copy one.
+"Tests of keel's own tools", shows how to copy one. The tests of the helpers in
+this directory and of keel's recipes and jobs stay in the template too.
 
 ## What a test may reach
 
@@ -79,7 +80,7 @@ changes directory to `tmp_path` first. `docs/adr/keel/K-0024-what-a-test-may-rea
 with a stub server to check that its child survives the launching thread and
 sees the module search and import state of `python -m uvicorn`.
 Real server shutdown and harness-death scenarios belong to
-`tests/e2e/test_server_shutdown.py`.
+`tests/e2e/test_server_shutdown.py`. The first stays in the template.
 
 ## Where test scratch lives
 

@@ -33,10 +33,10 @@ import test_doc_drift as t_doc  # noqa: E402
 import test_e2e_coverage as t_e2e  # noqa: E402
 import test_evals_gate as t_evals  # noqa: E402
 import test_gate_scope as t_scope  # noqa: E402
-import test_isolation_docs as t_iso  # noqa: E402
+import test_makefile_docs_gate as t_mkdocs  # noqa: E402
 import test_one_liveness_helper as t_live  # noqa: E402
 import test_reference_drift as t_drift  # noqa: E402
-import test_requirement_traceability as t_trace  # noqa: E402
+import test_requirement_trace_gate as t_trace  # noqa: E402
 import test_script_copy as t_scopy  # noqa: E402
 import test_test_package_imports as t_pkg  # noqa: E402
 import test_tool_card_drift as t_cards  # noqa: E402
@@ -410,12 +410,6 @@ def _h_ship_set_files(root):
     return _rel(root, t_ship.python_files_under_tests(root.resolve()))
 
 
-def _h_shipping_files(root):
-    import test_copier_shipping as t_shipping
-
-    return set(t_shipping._tests_files(root))
-
-
 def _h_gate_modules(root):
     return _rel(root, t_scope._test_modules(root))
 
@@ -440,8 +434,8 @@ def _h_gate_app_journeys(root):
     )
 
 
-def _h_isolation_docs(root):
-    return set(t_iso.markdown_docs(root))
+def _h_makefile_docs(root):
+    return set(t_mkdocs.markdown_docs(root))
 
 
 def _h_liveness_files(root):
@@ -485,11 +479,6 @@ _HOME_WALKERS = {
         "tests/test_kept.py",
         "tests/vendored/test_x.py",
     ),
-    "copier shipping allowance inputs": (
-        _h_shipping_files,
-        "tests/test_kept.py",
-        "tests/vendored/test_x.py",
-    ),
     "gate scope test modules": (
         _h_gate_modules,
         "tests/test_kept.py",
@@ -510,13 +499,13 @@ _HOME_WALKERS = {
         "src/frontend/kept/e2e/kept.spec.ts",
         "src/frontend/kept/e2e/vendored/x.spec.ts",
     ),
-    "isolation docs under docs": (
-        _h_isolation_docs,
+    "makefile docs under docs": (
+        _h_makefile_docs,
         "docs/kept.md",
         "docs/vendored/page.md",
     ),
-    "isolation docs under tests": (
-        _h_isolation_docs,
+    "makefile docs under tests": (
+        _h_makefile_docs,
         "tests/kept.md",
         "tests/vendored/NOTE.md",
     ),
@@ -593,7 +582,6 @@ _TEMPLATE_ONLY_ROWS = frozenset(
     {
         "copier generator contract test modules",
         "copier ship set renderer scan",
-        "copier shipping allowance inputs",
     }
 )
 
@@ -966,10 +954,7 @@ _INVENTORY = {
         "walks a generated project",
     ),
     "tests/integration/test_copier_unshipped_tests.py": (
-        (
-            ("_left", "project.glob(_DIR + '/*.py')"),
-            ("_project", "(project / _DIR).glob('test_*.py')"),
-        ),
+        (("_project", "(project / _DIR).glob('test_*.py')"),),
         "not-source",
         "lists one directory of a generated project",
     ),
@@ -1105,12 +1090,9 @@ _INVENTORY = {
         "snapshots a temporary project",
     ),
     "tests/integration/test_gate_evidence_record.py": (
-        (
-            ("_documents", "cs.walk(str(_ROOT))"),
-            ("_listing", "path.rglob('*')"),
-        ),
-        "reader",
-        "_documents uses cs.walk; _listing snapshots a temporary tree",
+        (("_listing", "path.rglob('*')"),),
+        "not-source",
+        "snapshots a temporary tree",
     ),
     "tests/integration/test_gate_scope.py": (
         (
@@ -1135,13 +1117,19 @@ _INVENTORY = {
         (
             ("_modules_proved_here", "cs.walk(str(base))"),
             ("_snapshot", "path.rglob('*')"),
+        ),
+        "reader",
+        "_modules_proved_here uses cs.walk; _snapshot lists a generated output",
+    ),
+    "tests/integration/test_idempotence_keel.py": (
+        (
             ("test_apply_refactor_kill_matrix", "root.rglob('.refactor-tmp-*')"),
             ("test_restamp_docs_is_a_fixed_point", "out.rglob('*.md')"),
             ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
             ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
         ),
-        "reader",
-        "_modules_proved_here uses cs.walk; the rest list generated outputs",
+        "not-source",
+        "lists generated outputs",
     ),
     "tests/integration/test_index_enforcer_durability.py": (
         (
@@ -1165,11 +1153,6 @@ _INVENTORY = {
         (("_workflow_steps", "workflows.glob('*.yml')"),),
         "not-source",
         "lists the named workflows folder",
-    ),
-    "tests/integration/test_isolation_docs.py": (
-        (("markdown_docs", "root.glob('*.md')"),),
-        "reader",
-        "markdown_docs lists the docs and tests Markdown through source_tree.glob_outside_left_out (planted row _h_markdown_docs); the raw site globs the *.md files of the root and opens them as files",
     ),
     "tests/integration/test_isolation_gate.py": (
         (
@@ -1202,6 +1185,14 @@ _INVENTORY = {
         ),
         "not-source",
         "lists directories the test made",
+    ),
+    "tests/integration/test_makefile_docs_gate.py": (
+        (
+            ("_documents", "cs.walk(str(_ROOT))"),
+            ("markdown_docs", "root.glob('*.md')"),
+        ),
+        "reader",
+        "_documents uses cs.walk; markdown_docs lists the docs and tests Markdown through source_tree.glob_outside_left_out (planted row _h_makefile_docs), and its raw site globs the *.md files of the root and opens them as files",
     ),
     "tests/integration/test_make_target_effects.py": (
         (

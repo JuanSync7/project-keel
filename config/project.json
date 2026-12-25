@@ -126,6 +126,27 @@
           }
         ]
       },
+      "/pattern_allowlist/allowed/tests~1integration~1test_isolation_docs.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1integration~1test_edit_policy_docs.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1integration~1test_isolation_gate.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1integration~1test_shell_style_sample.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1integration~1test_local_recipe_guards.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/pattern_allowlist/allowed/tests~1integration~1test_exit_codes_through_make.py": {
+        "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
+      },
+      "/config_reads/generic/tests~1doc_stamps.py": {
+        "reason": "The template-only file is excluded from generated projects, so its allowance is omitted with it."
+      },
       "/pattern_allowlist/allowed/tests~1unit~1scripts~1test_audit_project.py": {
         "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
       },
@@ -1302,8 +1323,9 @@
       "scripts/make_help.py": {"reason": "matches annotated make-help lines from grep output, a line format rather than executable make syntax", "sites": 1},
       "tests/unit/scripts/test_audit_project.py": {"reason": "matches check definitions, audit tags and backticked diagnostic tokens in source and reports without a structured report parser", "sites": 6},
       "tests/unit/scripts/test_check_structure_root.py": {"reason": "matches check definitions, literal config-reader calls and summary diagnostics in text without executing the gate", "sites": 6},
-      "tests/integration/test_isolation_docs.py": {"reason": "matches Markdown links, prose clause boundaries and xdist flags and claims in documentation without rendering it", "sites": 6},
+      "tests/integration/test_isolation_docs.py": {"reason": "matches Markdown links and prose clause boundaries in documentation without rendering it", "sites": 3},
       "tests/integration/test_edit_policy_docs.py": {"reason": "matches Markdown links and prose clause boundaries in edit-policy documentation without rendering it", "sites": 3},
+      "tests/integration/test_makefile_docs_gate.py": {"reason": "matches lists of make targets, a quoted recipe line, a workers flag and prose claims in documentation without rendering it", "sites": 12},
       "scripts/jobs/build_corpus.py": {"reason": "matches path, list, owner, heading, acronym, word and sentence tokens in prose without a document-wide parser", "sites": 10},
       "tests/integration/test_config_default_lines_docs.py": {"reason": "matches inline code spans in default-notice prose without rendering Markdown", "sites": 1},
       "tests/integration/test_isolation_gate.py": {"reason": "matches worker creation counts in unstructured nested pytest output", "sites": 1},
@@ -1331,7 +1353,6 @@
       "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 86},
       "scripts/markdown_reader.py": {"reason": "matches CommonMark block, span, heading and link tokens in a source-preserving reader that keeps line numbers", "sites": 35},
       "scripts/assemble_fragments.py": {"reason": "matches fragment names, release tokens, Markdown rows and freshness stamps while preserving source layout", "sites": 17},
-      "tests/integration/test_gate_evidence_record.py": {"reason": "matches documented verify goal lists and recipe references in prose without rendering Markdown or executing make", "sites": 12},
       "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, prose opener and path tokens in source-preserving document review", "sites": 10},
       "tests/ci_adapters.py": {"reason": "matches action pins, version comments, environment prefixes and YAML boolean spellings in workflow source without executing it", "sites": 9},
       "tests/makefile_judge.py": {"reason": "matches make and shell token boundaries for static recipe analysis without executing either language", "sites": 54},

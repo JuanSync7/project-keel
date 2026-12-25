@@ -856,7 +856,9 @@
       "scripts/child_env.py": {"reason": "builds a child's environment: it walks the whole parent environment and copies each variable the allowlist or a configured prefix names, so no variable name is spelled in the code", "sites": 6},
       "scripts/launch.py": {"reason": "tests whether any variable a farm adapter's configured inside_env names is set, so the names come from config/project.json and no variable name is spelled in the code", "sites": 1},
       "scripts/run_make_target.py": {"reason": "forwards each variable config/project.json make_targets.gate_vars names from the environment to make's command line, so the names come from config and no variable name is spelled in the code", "sites": 3},
+{%- if false %}
       "tests/doc_stamps.py": {"reason": "saves, sets and restores the run-date variables of a mapping it builds, so the names are keys of that mapping and not spelled at the read", "sites": 4},
+{%- endif %}
       "tests/hermetic_git.py": {"reason": "builds a git child's environment from the whole parent environment minus the repository context, so it spells no variable name", "sites": 1},
       "tests/isolation_guard.py": {"reason": "resolves the scratch root from a mapping it defaults to os.environ, saves and restores the temporary-directory variables it lists, and points children at a scratch root by diffing the whole environment, so it spells no variable name at the read", "sites": 8}
     }
@@ -883,11 +885,16 @@
       "tests/unit/scripts/test_audit_project.py": {"reason": "matches check definitions, audit tags and backticked diagnostic tokens in source and reports without a structured report parser", "sites": 6},
       "tests/unit/scripts/test_check_structure_root.py": {"reason": "matches check definitions, literal config-reader calls and summary diagnostics in text without executing the gate", "sites": 6},
 {%- endif %}
-      "tests/integration/test_isolation_docs.py": {"reason": "matches Markdown links, prose clause boundaries and xdist flags and claims in documentation without rendering it", "sites": 6},
+{%- if false %}
+      "tests/integration/test_isolation_docs.py": {"reason": "matches Markdown links and prose clause boundaries in documentation without rendering it", "sites": 3},
       "tests/integration/test_edit_policy_docs.py": {"reason": "matches Markdown links and prose clause boundaries in edit-policy documentation without rendering it", "sites": 3},
+{%- endif %}
+      "tests/integration/test_makefile_docs_gate.py": {"reason": "matches lists of make targets, a quoted recipe line, a workers flag and prose claims in documentation without rendering it", "sites": 12},
       "scripts/jobs/build_corpus.py": {"reason": "matches path, list, owner, heading, acronym, word and sentence tokens in prose without a document-wide parser", "sites": 10},
       "tests/integration/test_config_default_lines_docs.py": {"reason": "matches inline code spans in default-notice prose without rendering Markdown", "sites": 1},
+{%- if false %}
       "tests/integration/test_isolation_gate.py": {"reason": "matches worker creation counts in unstructured nested pytest output", "sites": 1},
+{%- endif %}
 {%- if false %}
       "tests/integration/test_copier_test_recipe.py": {"reason": "matches generated pytest recipe lines and worker flags without executing make", "sites": 4},
 {%- endif %}
@@ -903,7 +910,9 @@
       "tests/integration/test_copier_generator_contract.py": {"reason": "matches Copier module and command spellings, command prefixes and refusal text in source and diagnostics without executing them", "sites": 6},
 {%- endif %}
       "tests/integration/test_practice_refactor.py": {"reason": "matches path field lines in free-form refactor prompts without a structured prompt parser", "sites": 2},
+{%- if false %}
       "tests/integration/test_shell_style_sample.py": {"reason": "matches the fenced shell example in guide source without rendering Markdown", "sites": 3},
+{%- endif %}
 {%- if false %}
       "tests/integration/test_copier_shipping.py": {"reason": "matches collection counts in unstructured nested pytest output", "sites": 2},
 {%- endif %}
@@ -927,7 +936,9 @@
 {%- if false %}
       "tests/integration/test_reference_fragments.py": {"reason": "matches freshness stamps and catalogue row prefixes in Markdown source to compare fragments without rendering them", "sites": 6},
 {%- endif %}
+{%- if false %}
       "tests/integration/test_local_recipe_guards.py": {"reason": "matches literal make hint-call arguments to expand guard recipe text without executing make", "sites": 1},
+{%- endif %}
       "tests/integration/test_doc_drift.py": {"reason": "matches prose citations, path and port spellings, template tags and source tokens without executing or rendering them", "sites": 40},
 {%- if not ((not showcase)) %}
       "src/backend/showcase/_content.py": {"reason": "matches Markdown block and inline token boundaries for a source-preserving content reader", "sites": 23},
@@ -936,11 +947,12 @@
       "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 86},
       "scripts/markdown_reader.py": {"reason": "matches CommonMark block, span, heading and link tokens in a source-preserving reader that keeps line numbers", "sites": 35},
       "scripts/assemble_fragments.py": {"reason": "matches fragment names, release tokens, Markdown rows and freshness stamps while preserving source layout", "sites": 17},
-      "tests/integration/test_gate_evidence_record.py": {"reason": "matches documented verify goal lists and recipe references in prose without rendering Markdown or executing make", "sites": 12},
       "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, prose opener and path tokens in source-preserving document review", "sites": 10},
       "tests/ci_adapters.py": {"reason": "matches action pins, version comments, environment prefixes and YAML boolean spellings in workflow source without executing it", "sites": 9},
       "tests/makefile_judge.py": {"reason": "matches make and shell token boundaries for static recipe analysis without executing either language", "sites": 54},
+{%- if false %}
       "tests/integration/test_exit_codes_through_make.py": {"reason": "matches make error lines and prose claims about status propagation without executing their text", "sites": 3},
+{%- endif %}
       "tests/integration/test_reference_drift.py": {"reason": "matches make, environment, condition and catalogue token spellings in source without executing their languages", "sites": 26},
       "tests/integration/test_exit_gate.py": {"reason": "matches shell escape, assignment, exit and function token spellings for static analysis without executing scripts", "sites": 16},
       "tests/integration/test_frontend_lockfile_gate.py": {"reason": "matches the sorted FE_APPS declaration spelling in make source without executing it", "sites": 2},

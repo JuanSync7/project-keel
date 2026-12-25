@@ -16,7 +16,7 @@ _LOCK_WAIT_S and _LOCK_POLL_S are module timing constants, not config keys.
 A dry run takes no lock and creates nothing.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_idempotence.py
+rerun_proof: template-test:tests/integration/test_idempotence_keel.py
 """
 
 # NB: stdlib only, no `from __future__ import annotations`, no f-strings, no

@@ -3,7 +3,7 @@ title: isolation guard — a test reaches the network, the disk and the stores o
 summary: Judges test reaches against the tier rules in config/project.json tests.isolation. An audit hook raises IsolationError for a refused reach. The phase record lets conftest fail a test even when it catches the refusal. copy_store supplies scratch copies of configured stores. Scratch selection prefers the configured override, then a private memory root, then the disk root. Unsafe scratch roots raise ConfigError. point_temp_at sets the session root for tempfile and pytest. child_scratch_root names a fixed directory for each worker or the serial process. point_children_at directs child environments there without changing tempfile. children_environment restores prior environment values and unsets previously absent variables on exit. Separate child roots prevent nested pytest sessions on sibling workers from racing over pytest-current cleanup. Usage records let the xdist controller judge unused exemptions across workers.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/unit/test_isolation_guard.py
+rerun_proof: template-test:tests/unit/test_isolation_guard.py
 """
 
 import contextlib

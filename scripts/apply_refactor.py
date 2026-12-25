@@ -8,7 +8,7 @@ With --json, every command-line parsing and early usage refusal emits an
 error, recovered paths and applied false before the journal check.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_idempotence.py
+rerun_proof: template-test:tests/integration/test_idempotence_keel.py
 """
 
 from __future__ import annotations

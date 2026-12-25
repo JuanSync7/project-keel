@@ -1129,7 +1129,7 @@ not see a marker reached through a name other than `pytest.mark` or an
 imported `mark`, or one built at run time; the gate test's comparison with
 pytest's collection does.
 
-**Run.** `make trace` · `pytest tests/integration/test_requirement_traceability.py`
+**Run.** `make trace` · `pytest tests/integration/test_requirement_trace_gate.py`
 
 ---
 

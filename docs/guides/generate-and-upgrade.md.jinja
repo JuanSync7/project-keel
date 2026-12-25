@@ -188,13 +188,18 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_copier_*.py` | never | tests of the template itself |
 | `tests/integration/test_template_python_floor.py` | never | validates questions in copier.yml, which generated projects do not carry |
 | `tests/render_cache.py` | never | serves only a test of the template itself |
-| `tests/unit/test_render_cache.py` | never | its test |
 | `tests/fixtures/campaign-plans.json` | never | the template's campaign ids and queue rows, read only by a test of the template itself |
 | `tests/fixtures/changelog-migration` | never | keel's changelog before and after its conversion to entry files, read only by a test of the template itself |
 | `tests/integration/test_changelog_fragments.py` | never | renders the template and requires its unreleased entry sources |
 | `tests/integration/test_reference_fragments.py` | never | renders the template and reads its fragment folders; `make check-fragments` still runs the assembler in a project |
-| `tests/unit/scripts` | never | the tests of keel's own scripts, which keel's suite ran at the `_commit` you record; the place is yours for tests of your own scripts, and "Tests of keel's own scripts" below shows how to copy one |
-| `tests/integration/test_check_twins_gate.py` | never | runs the test each structure check names, which stays in the template |
+| `tests/unit/scripts` `tests/unit/test_*.py` | never | the tests of keel's own scripts and of its test helpers, which keel's suite ran at the `_commit` you record; both places are yours for tests of your own, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_check_twins_gate.py` `tests/integration/test_advisories.py` `tests/integration/test_check_structure_manifest_refusal.py` `tests/integration/test_excluded_trees_walkers.py` `tests/integration/test_gate_scan_work.py` `tests/integration/test_config_loader_read.py` `tests/integration/test_root_config_discovery.py` | never | the tests of keel's structure checks and advisors; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_doc_restamp.py` `tests/integration/test_edited_retired_files.py` `tests/integration/test_exit_codes_cli.py` `tests/integration/test_exit_codes_through_make.py` `tests/integration/test_finish_update.py` `tests/integration/test_launcher.py` `tests/integration/test_refactor_doers.py` `tests/integration/test_refactor_refusals.py` `tests/integration/test_secret_scan.py` `tests/integration/test_setup_and_doctor.py` `tests/integration/test_stamp_conflicts.py` `tests/integration/test_update_without_app.py` `tests/integration/test_requirement_traceability.py` | never | the tests of keel's jobs and command-line scripts; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_changed_tests_loop.py` `tests/integration/test_fast_selection.py` `tests/integration/test_gate_evidence_record.py` `tests/integration/test_local_recipe_guards.py` `tests/integration/test_preflight.py` `tests/integration/test_write_guard.py` | never | the tests of the recipes keel's Makefile ships; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_child_process_environment.py` `tests/integration/test_hermetic_git_clone.py` `tests/integration/test_isolation_gate.py` `tests/integration/test_live_server.py` `tests/integration/test_live_server_launcher.py` `tests/integration/test_makefile_copy.py` `tests/integration/test_scratch_root_gate.py` `tests/integration/test_script_copy.py` | never | the tests of keel's test helpers and of its pytest guards; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_atomic_write_gate.py` `tests/integration/test_doc_index.py` `tests/integration/test_edit_policy_docs.py` `tests/integration/test_isolation_docs.py` `tests/integration/test_shell_style_sample.py` | never | hold keel's own documents and writers to keel's own code; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
+| `tests/integration/test_idempotence_keel.py` | never | the second runs of keel's own writers; `tests/integration/test_idempotence.py` arrives, for yours |
+| `tests/copier_collection.py` `tests/doc_stamps.py` `tests/fixtures/isolation` `tests/requirement_fixture.py` `tests/root_config_cli.py` | never | read only by tests that stay in the template |
 | `scripts/audit_project.py` | never | runs from a template checkout only |
 | `scripts/canary.py` | never | renders the template checkout, so it runs from one only |
 | `scripts/template_snapshot.py` | never | serves only the audit and the canary |
@@ -392,21 +397,28 @@ update: it runs a real `copier update` on a scratch copy of the project, judges
 the result, never writes the project, and names each edited file the update
 would delete. Inside a project, `make audit-project` prints that command.
 
-### Tests of keel's own scripts
+### Tests of keel's own tools
 
-`tests/unit/scripts/` holds keel's tests of the scripts it ships, and they stay
-in the template
+Tests that prove a tool keel ships stay in the template: `tests/unit/scripts/`,
+the tests of the test helpers directly under `tests/unit/`, and the modules the
+table above names under `tests/integration/`
 ([ADR-K-0033](../adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md)).
-keel's suite runs them on every version, so a project that left the scripts
-alone learns nothing from a second run. The update that crosses this change
-removes each one you never changed. It keeps and names one you did change. No
-later update reaches that file, so remove it with `git rm`, or own it.
+keel's suite runs them on every version, so a project that left the tools alone
+learns nothing from a second run. A test that judges a file you write still
+arrives.
 
-The directory is yours: put the tests of your own scripts there. `make test`
-runs them, and no update touches or names them.
+The update that crosses this change removes each one you never changed. It keeps
+and names one you did change. No later update reaches that file, so remove it
+with `git rm`, or own it. A kept test may import a helper or a test that left
+with the others, such as `tests/root_config_cli.py`; copy that as shown below.
 
-If you edit a script keel ships and want its test, copy the test from the
-version you run. `<template>` is a git clone of `_src_path`, and `<commit>` is
+The places are yours: put the tests of your own scripts and helpers there.
+`make test` runs them, and no update touches or names them. A case you added to
+`tests/integration/test_idempotence.py` stays where it is, because that file
+still arrives, without keel's own cases.
+
+If you edit a tool keel ships and want its test, copy the test from the version
+you run. `<template>` is a git clone of `_src_path`, and `<commit>` is
 `_commit`, both in `.copier-answers.yml`:
 
 ```bash
@@ -414,11 +426,11 @@ git -C <template> show <commit>:tests/unit/scripts/test_atomic_write.py > tests/
 ```
 
 - `_commit` may read `v0.3.0-12-gabc1234`; git takes that form as it stands.
-- Create `tests/unit/scripts/` first if the project has none.
+- Create the directory first if the project has none.
 - A test that imports `re` needs its row in `config/project.json`
   `pattern_allowlist.allowed`. Copy the row from `config/project.json` at the
   same commit. A changed test the update kept needs its row put back the same way.
-- The copy is yours. After an update that changes the script, copy the test
+- The copy is yours. After an update that changes the tool, copy the test
   again or change it.
 
 ### Your own scripts end through the exit helper
@@ -852,10 +864,11 @@ sibling; a twin that cannot render keeps the file.
 The job does not evaluate old exclusions: a project-made file identical in
 bytes and mode to what the template would render is removed too, even if an
 old answer excluded it. It can be restored from the template.
-With `--unshipped`, for a path the template keeps to itself, the job reads
-copier.yml at `--from` first. A path it already excludes is passed over, so a
-file you copied back stays. A file the template never held is yours and is not
-named.
+With `--unshipped`, each `--prune` path is a place that stays yours. The job
+reads copier.yml `_exclude` at `--from` and in the version being applied, and
+judges only what the second lists there and the first did not, so a file you
+copied back stays. An entry an answer decides is passed over. A file the
+template never held is yours and is not named.
 A file with no blob at HEAD is kept because its git mode cannot be judged.
 For a top-level directory, `--prune` judges every file before removing anything.
 It removes direct `README.md`, `AGENTS.md` and `CLAUDE.md` labels last, only
@@ -890,7 +903,7 @@ after a failed child listing is reported too.
 | `scripts/jobs/keep_edited_retired.py --prune wiki/llms.txt` `wiki/llms-full.txt` | `showcase` is off | keeps and names each file: the template never held them, a project builds them | 0, 2, 14 | `git rm <path>` for each file it names |
 | `scripts/jobs/keep_edited_retired.py --prune tests/integration/test_copier_generation.py` `tests/integration/test_copier_generator_contract.py` `tests/integration/test_copier_update.py` | every update | removes each of the template's tests that a project generated before they were excluded still has, unless the project changed it, and names a file it keeps | 0, 2, 14 | `git rm <path>` for a file it names |
 | `scripts/jobs/keep_edited_retired.py --prune playbooks` | every update | the template no longer ships `playbooks/`: keeps and names each playbook copy and lock a project synced there, and keeps the directory's labels beside them; a project with no copy has nothing left | 0, 2, 14 | `git rm -r playbooks`, or add `playbooks` to config/project.json `structure.extra_toplevel` to keep the directory |
-| `scripts/jobs/keep_edited_retired.py --unshipped --prune tests/unit/scripts` `tests/integration/test_check_twins_gate.py` | every update; it acts once, on the update from a version that still shipped them | removes each test of keel's own scripts that matches the template render in bytes and HEAD git mode, keeps and names one you changed, and leaves your own tests there alone, unnamed; a test you copy back later is never removed | 0, 2, 14 | `git checkout -- <path>` for a removed file; for one it names, "Tests of keel's own scripts" |
+| `scripts/jobs/keep_edited_retired.py --unshipped --prune tests` | every update; it acts on the one that comes from a version that still shipped a file below `tests` that this one leaves out | removes each test of keel's own tools, and each helper only they use, that matches the template render in bytes and HEAD git mode, keeps and names one you changed, and leaves your own tests alone, unnamed; a test you copy back later is never removed | 0, 2, 14 | `git checkout -- <path>` for a removed file; for one it names, "Tests of keel's own tools" |
 | `scripts/jobs/declare_no_app.py` | every update | when the update introduces `layers.app` for a composition root the project removed, sets it to `null` and declares the smoke marker and run target that need it | 0, 1, 2, 14 | on 1, make the edits its message names by hand; on 2 over a conflicted file, resolve each file it names, then run the command it prints, which finishes the update; on 2 otherwise, git could not read the pre-update manifest; on 14, repair config/project.json and rerun |
 | `scripts/jobs/keep_edited_retired.py --carry AGENT.md:AGENTS.md --list-carried` | every update | writes nothing; names on stderr each file the first row carried to its new name, and whether that file holds a conflict, so the names stand beside the conflicts the next rows list | 0, 2, 14 | on 0, resolve each conflict it names; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
 | `scripts/jobs/stamp_docs.py` | every update | gives each governed document of the project that has no `schema:` line the stamp the template ships, as the first frontmatter key, and names a document it cannot stamp (a `schema:` value check_A does not know, no frontmatter block, a conflict hunk) on stderr | 0, 1, 2, 14 | on 1, correct the `schema:` line it names, then `python3 scripts/jobs/stamp_docs.py`; on 2, resolve each file it names, then run the command it prints, which finishes the update; on 14, repair config/project.json and rerun |
