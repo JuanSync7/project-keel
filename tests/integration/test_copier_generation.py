@@ -2274,8 +2274,8 @@ def test_a_generated_project_ships_the_isolation_guard(tmp_path, generate):
 
 def test_a_rest_only_project_judges_the_grpc_extra_it_carries(tmp_path, generate):
     """Every project ships the `grpc` extra, so a project that answered REST
-    only and then enables gRPC is judged on it by its own check_venv.py:
-    nothing asks for the extra before, and its packages are wanted after."""
+    only, then enables gRPC and names its extra, is judged on it by its own
+    check_venv.py: nothing asks for the extra before, and it is wanted after."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
     assert not (dest / "api" / "grpc").exists(), "a default project ships api/grpc"
@@ -2286,6 +2286,7 @@ def test_a_rest_only_project_judges_the_grpc_extra_it_carries(tmp_path, generate
         "extras = check_venv.declared_extras(check_venv.read_project('.'))\n"
         "before = check_venv.wanted_extras(config)\n"
         "config['transports']['enabled'].append('grpc')\n"
+        "config['transports']['extras']['grpc'] = 'grpc'\n"
         "after = check_venv.wanted_extras(config)\n"
         "print(json.dumps([before, after, extras['grpc']]))\n"
     )
