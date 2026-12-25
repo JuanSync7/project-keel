@@ -1,0 +1,1 @@
+- Refactor application refuses non-string or conflicting edits, duplicate spec keys, net no-ops, unreadable spec values and unreadable spec files; anchor errors identify the edit and file, gate runner and filesystem failures report their verdict and transaction state, and the editing agents stop on a gate error.

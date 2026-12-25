@@ -207,7 +207,7 @@ It is an ordinary keel agent — a neutral `Plan` on a `Runtime`, model from
    raises `RollbackError` and retains the journal for startup replay. Both
    agents log recovered paths. A refusal after the startup journal check that leaves no edit in the tree carries
    `applied: false`; an ordinary refusal skips the chunk and logs its error.
-   A journal conflict or lock contention stops for inspection or retry. A
+   A journal conflict, lock contention or gate error stops for inspection or retry. A
    failed rollback or unexplained missing `applied` verdict also stops the run. These last two name the chunk
    and warn that the tree may be unrestored; inspect it and the retained
    journal before retrying.

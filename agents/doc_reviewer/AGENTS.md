@@ -30,4 +30,5 @@ These rules are **local and authoritative** for this directory. They inherit fro
 
 The apply doer recovers before applying the next spec and logs recovered paths.
 A `journal_conflict: true` or `lock_busy: true` report stops the loop for
-evidence inspection or retry after the lock is released.
+evidence inspection or retry after the lock is released. A `gate_error: true`
+report stops it until the gate is repaired.

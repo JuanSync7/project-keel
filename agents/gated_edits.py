@@ -152,7 +152,8 @@ def _landed_files(
 ) -> list[str] | None:
     """The files *spec* changed with the gate green, or None when it was
     refused or rolled back and the tree is as it was. Raises ApplyStopped when
-    the tree may not be or another refactor holds the journal."""
+    the tree may not be, another refactor holds the journal, or the gate gave
+    no verdict."""
     # --allow binds the apply to the chunk the model was shown, so the reply's
     # edits[].file cannot reach any other file; an empty one binds to no file.
     rc, out, err = run(
@@ -182,7 +183,12 @@ def _landed_files(
             _APPLY_TOOL, res, name, kind, state["root"], item_type=item_type
         )
 
-    for name, kind in (("journal_conflict", bool), ("lock_busy", bool), ("error", str)):
+    for name, kind in (
+        ("journal_conflict", bool),
+        ("lock_busy", bool),
+        ("gate_error", bool),
+        ("error", str),
+    ):
         if name in res:
             field(name, kind)
     # Logged before any stop below: these files changed whatever happens next.
@@ -197,6 +203,15 @@ def _landed_files(
             "apply_refactor stopped on a journal conflict or a busy lock",
             "chunk %s: %s" % (chunk_id, res.get("error") or "no error text"),
             "inspect the configured journal and lock, then rerun",
+        )
+    # A gate that gave no verdict would fail every later chunk the same way.
+    if res.get("gate_error"):
+        raise ApplyStopped(
+            "apply_refactor gate error on chunk %s: repair the gate before "
+            "retrying: %s" % (chunk_id, res.get("gate_output")),
+            "apply_refactor stopped; the gate gave no verdict",
+            "chunk %s: %s" % (chunk_id, res.get("gate_output") or "no gate output"),
+            "repair the gate, then rerun",
         )
     # Missing verdicts include failed restores: no later chunk is safe.
     if "applied" not in res or (
@@ -213,6 +228,10 @@ def _landed_files(
         )
     landed = field("applied", bool)
     if landed:
+        if "error" in res:
+            _LOG.warning(
+                "Refactor chunk %s landed with an error: %s", chunk_id, res["error"]
+            )
         files: list[str] = field("files", list, str)
         return files
     if "error" in res:
@@ -227,7 +246,8 @@ def apply(state: State, run: Run, *, landed: str, chunk_key: str) -> State:
     puts its id, the chunk's *chunk_key*, in `skipped`.
 
     A durable journal restores originals on red or at startup after a crash.
-    Recovery paths are logged. A conflict or busy lock stops for inspection;
+    Recovery paths are logged. A conflict, busy lock or gate error stops for
+    inspection; an error beside a landed edit is logged;
     an intact-tree refusal skips the chunk and logs its error. A failed
     rollback or unexplained missing verdict stops with the unrestored warning,
     and an unreadable report raises ToolReportUnreadable, each before the next

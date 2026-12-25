@@ -131,6 +131,7 @@ def test_apply_records_the_files_or_the_skipped_chunk(landed):
     [
         {"lock_busy": True},
         {"journal_conflict": True},
+        {"applied": False, "gate_error": True},
         {"error": "RollbackError: could not restore a.md"},
     ],
 )

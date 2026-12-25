@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -461,6 +462,67 @@ def test_a_timeout_is_red_and_still_checks_the_tree(proj):
     assert res["ok"] is False and res["returncode"] is None
     assert res["changed"] == ["half.txt"] and "did not complete" in res["output"]
     assert snap.left == []
+
+
+def _raises(exc):
+    def runner(cmd, cwd, timeout):
+        raise exc
+
+    return runner
+
+
+def _unreadable_after():
+    states = [{}]
+
+    def snapshot(root):
+        if states:
+            return states.pop()
+        raise rmt.GitFailedError(128, "fatal: broken")
+
+    return snapshot
+
+
+@pytest.mark.parametrize(
+    "runner, snapshot, verdict",
+    [
+        (_fake(0), None, True),
+        (_fake(2), None, True),
+        (_raises(subprocess.TimeoutExpired("make", 1)), None, True),
+        (_raises(rmt.LeftRunning(0, "", [(1, "x")])), None, True),
+        (_raises(rmt.OutputHeld(0, "", [(1, "x")])), None, True),
+        (_raises(FileNotFoundError("make")), None, False),
+        (_raises(OSError("the journal was not saved")), None, False),
+        (_raises(rmt.child_env.ChildEnvError("refused")), None, False),
+        (_raises(rmt.MakeReaped("", [], listed=True)), None, False),
+        (_raises(rmt.ChildSignalIgnored("ignored")), None, False),
+        (_fake(0), _unreadable_after(), False),
+    ],
+    ids=[
+        "green",
+        "red",
+        "timeout",
+        "left-running",
+        "output-held",
+        "no-make",
+        "journal",
+        "child-env",
+        "reaped",
+        "sigchld",
+        "tree-unreadable-after",
+    ],
+)
+def test_the_result_says_whether_the_gate_gave_a_verdict(
+    proj, runner, snapshot, verdict
+):
+    res = rmt.run_target(
+        "check", cwd=str(proj), runner=runner, snapshot=snapshot or _snaps({}, {})
+    )
+    assert res["verdict"] is verdict, res
+
+
+def test_a_refused_target_has_no_verdict(proj):
+    res = rmt.run_target("fmt", cwd=str(proj), runner=_never, snapshot=_never)
+    assert res["refused"] and res["verdict"] is False, res
 
 
 @pytest.mark.parametrize("target", ["a; rm -rf /", "verify\n"])

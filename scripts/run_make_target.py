@@ -513,6 +513,7 @@ def _refusal(target: str, why: str, effects: Sequence[str] = ()) -> dict[str, ob
         "effects": list(effects),
         "changed": [],
         "refused": why,
+        "verdict": False,
         "timed_out": False,
         "leaked": [],
         "escaped": [],
@@ -569,7 +570,10 @@ def run_target(
     The result holds target, ok, returncode, output, effects (the target's
     closed-over label), changed (sorted paths and readable tree-identity labels
     whose snapshot state differs after the run), refused (None, or why the run
-    never started) and timed_out
+    never started), verdict
+    (True when the run judged the tree: make exited or overran its limit and
+    the tree was read again; False for a refusal, a make that could not be run
+    or was reaped elsewhere, or a tree that cannot be re-read) and timed_out
     (True when make ran past ``timeout``), leaked ("<pid> <program>" of each
     process left in make's session after it exited; any makes ok False) and
     escaped ("<pid> <program>" of each process outside make's session still
@@ -843,7 +847,7 @@ def run_target(
         after = snap(root)
     except (NoGitError, GitFailedError, child_env.ChildEnvError) as exc:
         # The run may have broken git or the allowlist itself; either way its
-        # read-only claim is unproven, so the verdict is red, never a crash.
+        # read-only claim is unproven: red with no verdict, never a crash.
         return {
             "target": target,
             "ok": False,
@@ -853,6 +857,7 @@ def run_target(
             "effects": list(labels),
             "changed": [],
             "refused": refused,
+            "verdict": False,
             "timed_out": timed_out,
             "leaked": leaked,
             "escaped": escaped,
@@ -876,6 +881,8 @@ def run_target(
         "effects": list(labels),
         "changed": changed,
         "refused": refused,
+        # make's own status, or the time limit it overran, is what judges.
+        "verdict": code is not None or timed_out,
         "timed_out": timed_out,
         "leaked": leaked,
         "escaped": escaped,

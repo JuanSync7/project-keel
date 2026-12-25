@@ -5,6 +5,7 @@ layer: n/a
 summary: apply_one applies a search/replace only when the target text occurs EXACTLY once, so a refactor edit is unambiguous — zero or multiple matches raise before anything is written. plan_edits refuses, before any write and so in a dry run too, an edit to a path the root's config/project.json `agents` block protects (a protected path covers everything under it, a protected name or glob covers each file name it matches anywhere, an editable name carves a README.md back out), judged on the path as written and on its realpath, case-folded, so a symlink, a directory link, a case variant, a new file and a full `content` replacement are refused alike; git's own state, a nested .gitignore, .gitattributes, the secret scanner's own ignore file and config, the frontend tests and configs the default stack ships, a root conftest.py, the .jinja twins of .gitignore and .copier-answers.yml and make check-openapi's checker are each refused; every template twin of a protected file is itself protected, derived from git's own list, with a fault-injection twin; a file git does not track (.venv, node_modules, an untracked source file, git's state even with its entry removed) and a root outside a git work tree are refused before any write; `src/m.py` and `./src/m.py` compose as one file; an absolute path, a `..` part and a hard-linked file are refused outright; removing an entry from the config lets that edit apply, so the config and not a literal drives the refusal; and an unusable policy (no file, no block, an empty map, a blank reason, a `..` key, a map that leaves config/project.json uncovered) is a config fault the CLI returns as ExitCode.CONFIG. The default gate is scripts/run_make_target.py, so a refused gate (a target labelled wider than a gate may run) and a gate that changed the tree are both red and roll the edit back, and so is a gate that raises any exception. The gate is the caller's: a spec that names a gate, or holds any key outside its closed vocabulary, is refused before any write, an empty gate is refused rather than defaulted, and the CLI's --gate defaults to verify; repeated --allow binds a run to those files, so an edit to any other is refused and an empty binding refuses every edit. Restore write failures raise RollbackError naming every unrestored file after trying the others; the CLI reports ExitCode.FAILED in text and JSON, including when the gate raised, and a later failed restore preserves earlier restorations.
 """
 
+import io
 import json
 import os
 import subprocess
@@ -227,7 +228,14 @@ def test_no_timeout_leaves_the_limit_to_the_configured_one(tmp_path, monkeypatch
     make_targets.gate_timeout_seconds rather than a number fixed here."""
     _f, spec = _spec(tmp_path)
     fake = _fake_run_target(
-        {"ok": True, "returncode": 0, "output": "", "changed": [], "refused": None}
+        {
+            "ok": True,
+            "returncode": 0,
+            "output": "",
+            "changed": [],
+            "refused": None,
+            "verdict": True,
+        }
     )
     monkeypatch.setattr(ar.run_make_target, "run_target", fake)
     ar.apply_and_gate(spec, str(tmp_path), gate="check")
@@ -243,6 +251,7 @@ def test_the_default_gate_goes_through_run_make_target(tmp_path, monkeypatch):
             "output": "green\n",
             "changed": [],
             "refused": None,
+            "verdict": True,
         }
     )
     monkeypatch.setattr(ar.run_make_target, "run_target", fake)
@@ -251,7 +260,7 @@ def test_the_default_gate_goes_through_run_make_target(tmp_path, monkeypatch):
     assert res["applied"] is True and f.read_text(encoding="utf-8") == "keep = 2\n"
 
 
-def test_a_refused_gate_is_red_and_rolls_back(tmp_path, monkeypatch):
+def test_a_refused_gate_is_an_error_and_rolls_back(tmp_path, monkeypatch):
     f, spec = _spec(tmp_path)
     fake = _fake_run_target(
         {
@@ -260,11 +269,13 @@ def test_a_refused_gate_is_red_and_rolls_back(tmp_path, monkeypatch):
             "output": "run_make_target: refused: `make fmt` is labelled [tree]",
             "changed": [],
             "refused": "`make fmt` is labelled [tree]",
+            "verdict": False,
         }
     )
     monkeypatch.setattr(ar.run_make_target, "run_target", fake)
     res = ar.apply_and_gate(spec, str(tmp_path), gate="fmt")
     assert res["rolled_back"] is True and res["applied"] is False
+    assert res["gate_error"] is True
     assert "[tree]" in res["gate_output"]
     assert f.read_bytes() == b"keep = 1\n"
 
@@ -278,11 +289,13 @@ def test_a_gate_that_dirtied_the_tree_is_red_and_names_the_paths(tmp_path, monke
             "output": "ok\n",
             "changed": ["wiki/x.json"],
             "refused": None,
+            "verdict": True,
         }
     )
     monkeypatch.setattr(ar.run_make_target, "run_target", fake)
     res = ar.apply_and_gate(spec, str(tmp_path), gate="check")
     assert res["rolled_back"] is True and "wiki/x.json" in res["gate_output"]
+    assert res["gate_error"] is False
     assert f.read_bytes() == b"keep = 1\n"
 
 
@@ -302,12 +315,13 @@ def _raise(exc):
     ],
     ids=["child-env-error", "key-error", "runtime-error"],
 )
-def test_a_gate_that_raises_anything_is_red_and_rolls_back(tmp_path, exc):
+def test_a_gate_that_raises_anything_is_an_error_and_rolls_back(tmp_path, exc):
     """The rollback contract is "a non-returning gate never leaves an ungated
     write behind", so it cannot depend on which exception type the gate raised."""
     f, spec = _spec(tmp_path)
     res = ar.apply_and_gate(spec, str(tmp_path), gate="check", gate_runner=_raise(exc))
     assert res["rolled_back"] is True and res["applied"] is False
+    assert res["gate_error"] is True
     assert type(exc).__name__ in res["gate_output"]
     assert f.read_bytes() == b"keep = 1\n"
 
@@ -1542,7 +1556,7 @@ def test_recovery_precedes_spec_read_and_error_keeps_recovered(
 
     def unread(*args):
         assert f.read_bytes() == b"keep = 1\n"
-        raise ValueError("bad next spec")
+        raise ar.RefactorError("bad next spec")
 
     monkeypatch.setattr(ar, "_load_spec", unread)
     assert ar.main(["--root", str(tmp_path), "--json"]) is ExitCode.USAGE
@@ -1612,6 +1626,32 @@ def test_replay_handles_absent_original_or_deleted_target(
     else:
         assert f.read_bytes() == original
     assert not journal.exists()
+
+
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
+def test_crlf_content_equal_to_the_file_is_refused(tmp_path, newline):
+    """The file keeps its own newlines, so such an edit changes nothing."""
+    f, _ = _spec(tmp_path)
+    f.write_bytes(b"old" + newline)
+    spec = {"edits": [{"file": "m.py", "content": "x\r\ny\r\n"}]}
+    assert ar.apply_and_gate(spec, str(tmp_path), gate="none")["applied"] is True
+    written = f.read_bytes()
+    assert written == b"x" + newline + b"y" + newline
+    inode = f.stat().st_ino
+    with pytest.raises(ar.RefactorError, match="changes nothing"):
+        ar.apply_and_gate(spec, str(tmp_path), gate="none")
+    assert f.read_bytes() == written and f.stat().st_ino == inode
+
+
+@pytest.mark.parametrize("content", ["a\r\r\nb", "a\r\r\nb\r\r\n"])
+def test_a_carriage_return_before_crlf_is_refused(tmp_path, content):
+    """Written as it stands, it would turn an LF file into a CRLF one."""
+    f, _ = _spec(tmp_path)
+    original = f.read_bytes()
+    spec = {"edits": [{"file": "m.py", "content": content}]}
+    with pytest.raises(ar.RefactorError, match="m.py: mixed or bare CR"):
+        ar.apply_and_gate(spec, str(tmp_path), gate="none")
+    assert f.read_bytes() == original and not _journal(tmp_path).exists()
 
 
 @pytest.mark.parametrize("source", ["original", "intended"])
@@ -1922,3 +1962,354 @@ def test_a_first_apply_is_never_taken_for_a_second(tmp_path, before, pairs, afte
     _track(root, "src/m.py")
     ((_path, _old, new),) = ar.plan_edits(_edits(*pairs), str(root))
     assert new == after
+
+
+@pytest.mark.parametrize("key", ["content", "find", "replace"])
+@pytest.mark.parametrize("value", [None, 1, True, ["a"], {"a": "b"}])
+def test_edit_text_values_must_be_strings(tmp_path, key, value):
+    target, _ = _spec(tmp_path)
+    edit = {"file": target.name, "find": "keep = 1", "replace": "keep = 2"}
+    if key == "content":
+        edit = {"file": target.name}
+    edit[key] = value
+    with pytest.raises(ar.RefactorError) as caught:
+        ar.plan_edits({"edits": [edit]}, str(tmp_path))
+    assert "edit 0" in str(caught.value)
+    assert key in str(caught.value) and "string" in str(caught.value)
+    assert target.read_text() == _KEEP
+
+
+@pytest.mark.parametrize(
+    "anchor", [{"find": "keep"}, {"replace": "new"}, {"find": "keep", "replace": "new"}]
+)
+def test_content_and_anchor_operations_are_mutually_exclusive(tmp_path, anchor):
+    target, _ = _spec(tmp_path)
+    with pytest.raises(ar.RefactorError) as caught:
+        ar.plan_edits(
+            {"edits": [{"file": target.name, "content": "new", **anchor}]},
+            str(tmp_path),
+        )
+    assert "edit 0" in str(caught.value) and "content" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"edits": [], "edits": [{"file": "m.py", "content": "new"}]}',
+        '{"edits": [{"file": "m.py", "content": "old", "content": "new"}]}',
+    ],
+)
+def test_spec_json_refuses_duplicate_keys(tmp_path, text):
+    path = tmp_path / "spec.json"
+    path.write_text(text)
+    with pytest.raises(ar.RefactorError, match="duplicate spec key"):
+        ar._load_spec(str(path))
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_a_net_unchanged_spec_is_refused_before_journalling(tmp_path, *, cancel):
+    target, _ = _spec(tmp_path)
+    edits = [{"file": target.name, "content": _KEEP}]
+    if cancel:
+        edits.insert(0, {"file": target.name, "content": "intermediate\n"})
+    with pytest.raises(ar.RefactorError, match="changes nothing"):
+        ar.apply_and_gate({"edits": edits}, str(tmp_path), gate="none")
+    assert target.read_text() == _KEEP
+    assert not _journal(tmp_path).parent.exists()
+
+
+def test_unchanged_files_are_omitted_from_a_changing_plan(tmp_path):
+    target, spec = _spec(tmp_path)
+    other = _plant(tmp_path, "unchanged.py")
+    spec["edits"].append({"file": other.name, "content": _KEEP})
+    assert ar.plan_edits(spec, str(tmp_path)) == [(str(target), _KEEP, "keep = 2\n")]
+
+
+def test_identical_find_replace_is_already_refused(tmp_path):
+    target, _ = _spec(tmp_path)
+    with pytest.raises(ar.RefactorError, match="changes nothing"):
+        ar.plan_edits(
+            {"edits": [{"file": target.name, "find": "keep", "replace": "keep"}]},
+            str(tmp_path),
+        )
+
+
+@pytest.mark.parametrize(
+    "source, find, reason",
+    [
+        ("private anchor", "missing private anchor", "not present"),
+        ("aaa", "aa", "ambiguous"),
+        ("text", "", "empty"),
+    ],
+)
+def test_anchor_refusals_name_the_edit_and_file(tmp_path, source, find, reason):
+    _, spec = _spec(tmp_path)
+    target = _plant(tmp_path, "other.py", source)
+    spec["edits"].append({"file": target.name, "find": find, "replace": "new"})
+    with pytest.raises(ar.RefactorError) as caught:
+        ar.plan_edits(spec, str(tmp_path))
+    message = str(caught.value)
+    assert "edit 1" in message and target.name in message and reason in message
+    assert "private anchor" not in message
+
+
+def test_journal_config_error_does_not_blame_edit_policy(tmp_path, capsys):
+    config = _policy_tree(tmp_path)
+    data = json.loads(config.read_text())
+    data["refactor"]["journal_path"] = "config/project.json"
+    config.write_text(json.dumps(data))
+    assert ar.main(["--root", str(tmp_path), "--recover", "--json"]) == ExitCode.CONFIG
+    output = capsys.readouterr()
+    assert "refactor.journal_path" in output.err
+    assert "edit policy" not in output.err and "`agents`" not in output.err
+
+
+def test_committed_cleanup_error_reports_landed_edits(tmp_path, monkeypatch, capsys):
+    target, spec = _spec(tmp_path)
+    specfile = tmp_path / "spec.json"
+    specfile.write_text(json.dumps(spec))
+
+    def denied(path):
+        raise PermissionError(13, "cleanup denied", str(path))
+
+    monkeypatch.setattr(ar, "_remove", denied)
+    code = ar.main(
+        ["--root", str(tmp_path), "--spec", str(specfile), "--gate", "none", "--json"]
+    )
+    output = capsys.readouterr()
+    assert code == ExitCode.FAILED
+    result = json.loads(output.out)
+    assert result["applied"] is True and result["transaction_state"] == "committed"
+    assert result["files"] == ["m.py"]
+    assert "filesystem" in output.err and "committed" in output.err
+    assert "correct the spec" not in output.err
+    assert target.read_text() == "keep = 2\n" and _journal(tmp_path).exists()
+
+
+def test_restored_write_error_is_a_filesystem_failure(tmp_path, monkeypatch, capsys):
+    target, spec = _spec(tmp_path)
+    specfile = tmp_path / "spec.json"
+    specfile.write_text(json.dumps(spec))
+
+    def interrupted(name):
+        if name == "target:0":
+            raise OSError(5, "write failed", str(target))
+
+    monkeypatch.setattr(ar, "_checkpoint", interrupted)
+    code = ar.main(
+        ["--root", str(tmp_path), "--spec", str(specfile), "--gate", "none", "--json"]
+    )
+    output = capsys.readouterr()
+    assert code == ExitCode.FAILED
+    result = json.loads(output.out)
+    assert result["applied"] is False and result["transaction_state"] == "restored"
+    assert "filesystem" in output.err and "restored" in output.err
+    assert target.name in output.err and "correct the spec" not in output.err
+    assert target.read_text() == _KEEP and not _journal(tmp_path).exists()
+
+
+def test_internal_value_error_is_not_a_bad_spec(tmp_path, monkeypatch):
+    def broken(*args, **kwargs):
+        raise ValueError("internal invariant")
+
+    monkeypatch.setattr(ar, "_run", broken)
+    with pytest.raises(ValueError, match="internal invariant"):
+        ar.main(["--root", str(tmp_path)])
+
+
+@pytest.mark.parametrize(
+    "changed_bytes", [b"concurrent edit\n", b"mixed\r\nnewlines\n", b"\xff"]
+)
+def test_target_changed_after_plan_is_a_transaction_failure(
+    tmp_path, monkeypatch, capsys, changed_bytes
+):
+    target, spec = _spec(tmp_path)
+    specfile = tmp_path / "spec.json"
+    specfile.write_text(json.dumps(spec))
+    transact = ar._transact
+
+    def changed(*args):
+        target.write_bytes(changed_bytes)
+        return transact(*args)
+
+    monkeypatch.setattr(ar, "_transact", changed)
+    assert (
+        ar.main(
+            [
+                "--root",
+                str(tmp_path),
+                "--spec",
+                str(specfile),
+                "--gate",
+                "none",
+                "--json",
+            ]
+        )
+        == ExitCode.FAILED
+    )
+    output = capsys.readouterr()
+    assert "transaction could not start" in output.err
+    assert target.name in output.err and "correct the spec" not in output.err
+    assert target.read_bytes() == changed_bytes
+    assert not _journal(tmp_path).exists()
+
+
+def test_green_gate_journal_save_failure_is_not_a_red_gate(
+    tmp_path, monkeypatch, capsys
+):
+    target, spec = _spec(tmp_path)
+    specfile = tmp_path / "spec.json"
+    specfile.write_text(json.dumps(spec))
+    monkeypatch.setattr(ar, "_read_only_gate", lambda *a: (True, "green"))
+    save = ar._save
+    applied_saves = 0
+
+    def denied(path, journal):
+        nonlocal applied_saves
+        if journal["state"] == "applied":
+            applied_saves += 1
+            if applied_saves == 2:
+                raise OSError(5, "journal save failed", str(path))
+        save(path, journal)
+
+    monkeypatch.setattr(ar, "_save", denied)
+    assert (
+        ar.main(["--root", str(tmp_path), "--spec", str(specfile), "--json"])
+        == ExitCode.FAILED
+    )
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert result["transaction_state"] == "restored" and result["applied"] is False
+    assert "filesystem" in output.err and "the gate failed" not in output.err
+    assert target.read_text() == _KEEP
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+def test_cli_gate_exception_is_not_a_red_verdict(
+    tmp_path, monkeypatch, capsys, *, json_output
+):
+    target, spec = _spec(tmp_path)
+    specfile = tmp_path / "spec.json"
+    specfile.write_text(json.dumps(spec))
+    monkeypatch.setattr(ar, "_read_only_gate", _raise(KeyError("ok")))
+    argv = ["--root", str(tmp_path), "--spec", str(specfile)]
+    assert ar.main(argv + (["--json"] if json_output else [])) == ExitCode.FAILED
+    output = capsys.readouterr()
+    assert "could not complete the gate" in output.err
+    assert "the gate failed" not in output.err
+    if json_output:
+        result = json.loads(output.out)
+        assert result["gate_error"] is True and result["rolled_back"] is True
+        assert result["applied"] is False
+    else:
+        assert "gate error" in output.out
+    assert target.read_text() == _KEEP
+
+
+# The JSON escape opener, built so the source holds no escape of its own.
+_U = chr(92) + "u"
+
+
+def _spec_text(file: str = '"m.py"', content: str = '"x"', extra: str = "") -> str:
+    return '{%s"edits": [{"file": %s, "content": %s}]}' % (extra, file, content)
+
+
+@pytest.mark.parametrize("source", ["file", "stdin"])
+@pytest.mark.parametrize(
+    "text,where",
+    [
+        (_spec_text(file='"m%s0000.py"' % _U), "edit 0"),
+        (_spec_text(file='"m%sd800.py"' % _U), "edit 0"),
+        (_spec_text(content='"%sd800"' % _U), "edit 0"),
+        (
+            '{"edits": [{"file": "m.py", "find": "keep", "replace": "%sdc80"}]}' % _U,
+            "edit 0",
+        ),
+        (_spec_text(extra='"practice": "%sd800", ' % _U), "practice"),
+        (_spec_text(extra='"practice": %s, ' % ("1" * 5000)), "spec JSON"),
+    ],
+    ids=["nul", "file", "content", "replace", "practice", "integer"],
+)
+def test_unreadable_spec_values_are_refused(
+    tmp_path, monkeypatch, capsys, text, where, source
+):
+    target, _ = _spec(tmp_path)
+    argv = ["--root", str(tmp_path), "--gate", "none", "--json"]
+    if source == "file":
+        specfile = tmp_path / "spec.json"
+        specfile.write_text(text)
+        argv += ["--spec", str(specfile)]
+    else:
+        monkeypatch.setattr(sys, "stdin", io.StringIO(text))
+    assert ar.main(argv) == ExitCode.USAGE
+    result = json.loads(capsys.readouterr().out)
+    assert result["applied"] is False and where in result["error"]
+    assert target.read_text() == _KEEP and not _journal(tmp_path).exists()
+
+
+@pytest.mark.parametrize("name", ["missing.json", "config"])
+def test_an_unreadable_spec_file_is_a_usage_refusal(tmp_path, capsys, name):
+    target, _ = _spec(tmp_path)
+    specfile = tmp_path / name
+    argv = ["--root", str(tmp_path), "--spec", str(specfile), "--json"]
+    assert ar.main(argv) == ExitCode.USAGE
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert result["applied"] is False and str(specfile) in result["error"]
+    assert "--recover" not in output.err
+    assert target.read_text() == _KEEP
+
+
+def test_a_gate_without_a_verdict_is_a_gate_error_even_unrefused(tmp_path, monkeypatch):
+    f, spec = _spec(tmp_path)
+    fake = _fake_run_target(
+        {
+            "ok": False,
+            "returncode": None,
+            "output": "run_make_target: `make check` did not complete\n",
+            "changed": [],
+            "refused": None,
+            "verdict": False,
+        }
+    )
+    monkeypatch.setattr(ar.run_make_target, "run_target", fake)
+    res = ar.apply_and_gate(spec, str(tmp_path), gate="check")
+    assert res["gate_error"] is True and res["rolled_back"] is True
+    assert "did not complete" in res["gate_output"]
+    assert f.read_bytes() == b"keep = 1\n"
+
+
+@pytest.mark.parametrize("practice", [None, 3, True, ["a"], {"a": "b"}])
+@pytest.mark.parametrize("dry", [False, True])
+def test_a_practice_that_is_not_a_string_is_refused_before_any_write(
+    tmp_path, practice, dry, capsys
+):
+    f, spec = _spec(tmp_path)
+    proposal = tmp_path / ".evidence" / "spec.json"
+    proposal.parent.mkdir(exist_ok=True)
+    proposal.write_text(json.dumps(dict(spec, practice=practice)))
+    args = ["--root", str(tmp_path), "--spec", str(proposal), "--gate", "none"]
+    status = ar.main(args + ["--json"] + (["--dry-run"] if dry else []))
+    assert status == ExitCode.USAGE
+    assert "spec 'practice' must be a string" in capsys.readouterr().err
+    assert f.read_bytes() == b"keep = 1\n"
+
+
+def test_a_failed_startup_recovery_is_reported_as_that(tmp_path, monkeypatch, capsys):
+    f, spec = _spec(tmp_path)
+    proposal = tmp_path / ".evidence" / "spec.json"
+    proposal.parent.mkdir(exist_ok=True)
+    proposal.write_text(json.dumps(spec))
+
+    def denied(directory):
+        raise PermissionError(13, "denied", str(directory))
+
+    monkeypatch.setattr(ar, "_clean", denied)
+    args = ["--root", str(tmp_path), "--spec", str(proposal), "--gate", "none"]
+    assert ar.main(args + ["--json"]) == ExitCode.FAILED
+    out = capsys.readouterr()
+    result = json.loads(out.out)
+    assert result["transaction_state"] == "startup recovery", result
+    assert "applied" not in result, result
+    assert "(transaction: startup recovery)" in out.err
+    assert f.read_bytes() == b"keep = 1\n"

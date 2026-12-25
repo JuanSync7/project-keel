@@ -1142,6 +1142,10 @@ _INVENTORY = {
             ("_modules_proved_here", "cs.walk(str(base))"),
             ("_snapshot", "path.rglob('*')"),
             ("test_apply_refactor_kill_matrix", "root.rglob('.refactor-tmp-*')"),
+            (
+                "test_apply_refactor_leaves_the_tree_alone_on_a_second_apply.tree",
+                "root.rglob('*')",
+            ),
             ("test_restamp_docs_is_a_fixed_point", "out.rglob('*.md')"),
             ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
             ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),

@@ -324,6 +324,6 @@ has no timestamps or permanent pids; only the gate's transient process-group id.
 A stdin barrier holds the gate until that id is durable. If committed publication
 fails, applied is re-saved before restoration so a failed restore stays replayable.
 Committed startup cleanup keeps accepted bytes and logs to stderr. Lock contention
-reports `lock_busy: true`; both agents stop on it or `journal_conflict: true`.
+reports `lock_busy: true`; both agents stop on it, `journal_conflict: true` or `gate_error: true`.
 A second recovery with no pending journal changes no target bytes. The repeated
 recovery case in `tests/integration/test_idempotence.py` proves that property.

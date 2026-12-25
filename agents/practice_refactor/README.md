@@ -88,7 +88,8 @@ The apply doer recovers before applying the next spec and logs recovered paths.
 A refusal after the startup journal check that leaves no edit in the tree carries `applied: false`; an ordinary
 refusal skips the chunk and logs its error.
 A `journal_conflict: true` or `lock_busy: true` report stops the loop for
-evidence inspection or retry after the lock is released. A rollback failure
+evidence inspection or retry after the lock is released. A `gate_error: true`
+report stops it too, and an `error` beside a landed edit is logged. A rollback failure
 (`error` starting with `RollbackError:`) or an unexplained missing `applied` verdict also
 stops before another chunk or model call, naming the chunk and warning that
 the tree may be unrestored. Inspect the tree and retained journal before retrying.
@@ -101,10 +102,10 @@ objects; baseline and apply require objects. The refusal stops before baseline,
 proposal or the next chunk respectively. The CLI reports it as FAILED
 (exit 1); a nonzero query keeps `WalkRefused` and USAGE (exit 2). Readable
 baseline and apply reports keep their typed `ok` and `applied` verdicts even
-with nonzero status, unless apply reports a rollback failure or omits `applied`. `tests/integration/test_practice_refactor.py` holds the report-shape cases, `tests/unit/agents/test_tool_report_fields.py` the rollback failure and `tests/integration/test_refactor_refusals.py` the real refusals.
+with nonzero status, unless apply reports a gate error or a rollback failure, or omits `applied`. `tests/integration/test_practice_refactor.py` holds the report-shape cases, `tests/unit/agents/test_tool_report_fields.py` the rollback failure and `tests/integration/test_refactor_refusals.py` the real refusals.
 The agent calls `require_field` for baseline `ok` and apply `applied`
 (booleans), `recovered` and, on success, `files` (lists of strings). Optional
-`journal_conflict` and `lock_busy` must be booleans and `error` a string when
+`journal_conflict`, `lock_busy` and `gate_error` must be booleans and `error` a string when
 present. Missing or mistyped required fields raise `ToolReportUnreadable`,
 except the missing `applied` stop described above.
 
