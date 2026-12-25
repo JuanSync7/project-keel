@@ -67,6 +67,12 @@ and check_T and check_V refuse a path that is not on disk.
   proof. A case that is the only judge of something in a project stays in the
   gate: the commit-message hook in `test_work_trailers.py` is one. Fifteen gates are
   split.
+- **A test only the template can run goes in the proof too.** Such a test reads
+  `copier.yml` or a `.jinja` twin and skips in every project, so it leaves with the
+  checker code only it uses. A test some answer or some state of a project runs
+  stays. So does one that shares its body with a test that ships, or saves a few
+  lines: one case of `test_ignore_patterns.py`, two of
+  `test_conflict_entry_points.py`, `test_rest_app.py` and `test_options.py`.
 - **`template-test:<path>` names a test that stayed behind.** In the template the
   file must exist and must be one copier leaves out under every answer. In a
   project the form resolves on the one `_commit` of `.copier-answers.yml`, the

@@ -2,7 +2,7 @@
 title: Integration — the pattern-allowlist gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_pattern_allowlist_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each way a file reaches a regular expression, and a count that grows, shrinks or goes stale. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: The self-test of tests/integration/test_pattern_allowlist_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each way a file reaches a regular expression, and a count that grows, shrinks or goes stale. It imports the readers it proves from that file, which ships. It also holds the rendered allowlist to the files that ship. Not a writer: it writes only under pytest's tmp_path.
 """
 
 import json
@@ -27,6 +27,44 @@ from test_pattern_allowlist_gate import (  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize(
+    "partial",
+    [
+        {"showcase": True, "frontend_stack": "astro"},
+        {"showcase": True, "frontend_stack": "react-vite"},
+        {"showcase": False, "frontend_stack": "react-vite"},
+        {"showcase": False, "frontend_stack": "none"},
+    ],
+)
+@pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="not a copier template — this is a generated project",
+)
+def test_template_records_exactly_the_shipped_exceptions(
+    partial: dict[str, object],
+) -> None:
+    import jinja2
+    from test_doc_drift import copier_inventory
+    from test_reference_drift import complete_answers, copier_questions, excluded
+
+    inventory = copier_inventory(_ROOT)
+    questions = copier_questions(_ROOT)
+    answers = complete_answers(questions, partial)
+    source = (_ROOT / "config/project.json.jinja").read_text(encoding="utf-8")
+    rendered = json.loads(
+        jinja2.Environment(undefined=jinja2.StrictUndefined)
+        .from_string(source)
+        .render(**answers)
+    )
+    original = config_loader.read(str(_ROOT))["pattern_allowlist"]["allowed"]
+    expected = {
+        path: entry
+        for path, entry in original.items()
+        if not excluded(path, inventory["exclude_conditions"], answers)
+    }
+    assert rendered["pattern_allowlist"]["allowed"] == expected
 
 
 def pattern_findings(root: Path) -> list[str]:

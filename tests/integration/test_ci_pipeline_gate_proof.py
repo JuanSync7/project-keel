@@ -2,7 +2,7 @@
 title: Integration — the CI adapter judge catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_ci_pipeline_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): the judge is tests/ci_adapters.py, which ships. An empty step list, a tree with no adapter, a missing marker line or one that is not the whole line, a dropped, added, reordered or changed step, a changed env value, and a GitLab image or GIT_DEPTH other than the configured one each turn the judge red on a copy, and so does each GitLab key the shipped file lacks, however it is quoted or written (`when: manual`, `"when"`, `? when`, `'rules'`, `needs`, `allow_failure`, a `<<` merge, `MAKEFLAGS: "-n"` at either level, `default:`, `workflow`, `include`, a global `image`, `services`, `cache` or `after_script`, an unquoted `GIT_DEPTH: 1` or `false`, a long-form image naming another image or adding a key), with one fault naming its key path, and a hidden key the `test` job reads through a merge, an anchor, `extends` or `!reference` is a fault too, a key it has that the file lacks, a key set twice (named by both lines), a `<<` merge key set twice even when each merge brings only allowed keys, a file YAML cannot read, a control character in it or in the answers file (named by the file, never raised), a step shell words cannot split (`FOO=\"a b\"`, named by its step), a script item that is not a line, a NAME=value word alone on its line, in a multi-line step or a step of its own (named by its step), and a missing pyyaml; an env prefix never reaches across a line break. A file that differs only in what YAML does not read (comments, key order, quoting, a flow, nested or one-string script) has no fault, and so does one that says where keel's job runs or what else the project runs (`tags`, `stage`, `stages`, `interruptible`, `timeout`, `retry`, another job, a hidden job only another job merges, extends or references, a long-form image, an unquoted `GIT_DEPTH: 0`). In a project, the `ci_pipeline` answer in .copier-answers.yml picks what is judged: a chosen adapter that is missing, or one that lost its marker, is a fault, and so is an answers file with no valid answer (shown by its line as written), one that answers twice however the second key is written (`"ci_pipeline"`, `ci_pipeline :`, `? ci_pipeline`; named by both lines), and one YAML cannot read; a quoted answer with a trailing comment reads as copier reads it; an unchosen file the project wrote, with no marker, is not judged, and an unchosen one carrying the marker still is. The GitLab cases copy a generated project's judged adapter or render the template's .gitlab-ci.yml.jinja with the configured toolchain answer, so GitLab-only projects run the judge and the shipped twin is judged too, and yaml reads the rendered file to the same script lines the stdlib scanner does and to exactly ci_adapters.gitlab_document. Not a writer: it writes only under pytest's tmp_path.
+summary: The self-test of tests/integration/test_ci_pipeline_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): the judge is tests/ci_adapters.py, which ships. An empty step list, a tree with no adapter, a missing marker line or one that is not the whole line, a dropped, added, reordered or changed step, a changed env value, and a GitLab image or GIT_DEPTH other than the configured one each turn the judge red on a copy, and so does each GitLab key the shipped file lacks, however it is quoted or written (`when: manual`, `"when"`, `? when`, `'rules'`, `needs`, `allow_failure`, a `<<` merge, `MAKEFLAGS: "-n"` at either level, `default:`, `workflow`, `include`, a global `image`, `services`, `cache` or `after_script`, an unquoted `GIT_DEPTH: 1` or `false`, a long-form image naming another image or adding a key), with one fault naming its key path, and a hidden key the `test` job reads through a merge, an anchor, `extends` or `!reference` is a fault too, a key it has that the file lacks, a key set twice (named by both lines), a `<<` merge key set twice even when each merge brings only allowed keys, a file YAML cannot read, a control character in it or in the answers file (named by the file, never raised), a step shell words cannot split (`FOO=\"a b\"`, named by its step), a script item that is not a line, a NAME=value word alone on its line, in a multi-line step or a step of its own (named by its step), and a missing pyyaml; an env prefix never reaches across a line break. A file that differs only in what YAML does not read (comments, key order, quoting, a flow, nested or one-string script) has no fault, and so does one that says where keel's job runs or what else the project runs (`tags`, `stage`, `stages`, `interruptible`, `timeout`, `retry`, another job, a hidden job only another job merges, extends or references, a long-form image, an unquoted `GIT_DEPTH: 0`). In a project, the `ci_pipeline` answer in .copier-answers.yml picks what is judged: a chosen adapter that is missing, or one that lost its marker, is a fault, and so is an answers file with no valid answer (shown by its line as written), one that answers twice however the second key is written (`"ci_pipeline"`, `ci_pipeline :`, `? ci_pipeline`; named by both lines), and one YAML cannot read; a quoted answer with a trailing comment reads as copier reads it; an unchosen file the project wrote, with no marker, is not judged, and an unchosen one carrying the marker still is. The GitLab cases copy a generated project's judged adapter or render the template's .gitlab-ci.yml.jinja with the configured toolchain answer, so GitLab-only projects run the judge and the shipped twin is judged too, and yaml reads the rendered file to the same script lines the stdlib scanner does and to exactly ci_adapters.gitlab_document. It also holds each job of each workflow keel ships to a `timeout-minutes`. Not a writer: it writes only under pytest's tmp_path.
 """
 
 import json
@@ -22,6 +22,32 @@ import optional_deps
 _ROOT = Path(__file__).resolve().parents[2]
 
 pytestmark = pytest.mark.integration
+
+
+def _unbounded_jobs(folder):
+    """(jobs read, `<file> <job>` for each with no positive `timeout-minutes`)
+    over every workflow file in *folder*."""
+    yaml = optional_deps.importorskip("yaml", extra="dev")
+    read, unbounded = [], []
+    for path in sorted(folder.glob("*.yml")):
+        for job_id, job in yaml.safe_load(path.read_text("utf-8"))["jobs"].items():
+            read.append("%s %s" % (path.name, job_id))
+            if not ci_adapters.POSITIVE_MINUTES.admits(job.get("timeout-minutes")):
+                unbounded.append(read[-1])
+    return read, unbounded
+
+
+def test_every_job_of_every_github_workflow_keel_ships_has_a_timeout(tmp_path):
+    """A job with no `timeout-minutes` holds a runner for GitHub's six hours
+    when a step hangs. Judged in the template only: a project's own workflows
+    are its own, and the ones keel ships it are these files."""
+    if not (_ROOT / "copier.yml").is_file():
+        pytest.skip("a generated project: keel's workflows are judged in keel")
+    read, unbounded = _unbounded_jobs(_ROOT / ".github/workflows")
+    assert {"ci.yml test", "scheduled.yml doc-review", "pages.yml build"} <= set(read)
+    assert unbounded == []
+    (tmp_path / "w.yml").write_text("jobs: {a: {timeout-minutes: 5}, b: {}}\n")
+    assert _unbounded_jobs(tmp_path) == (["w.yml a", "w.yml b"], ["w.yml b"])
 
 
 def test_read_only_project_pages_job_needs_no_keel_job_names(

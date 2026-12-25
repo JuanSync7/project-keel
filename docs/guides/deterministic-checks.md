@@ -967,7 +967,7 @@ The CLI installs no hook.
 The shipped-doc rule has a pytest half too:
 `tests/integration/test_doc_drift.py` refuses, in a shipped document's prose,
 a concrete campaign or slice id, a `doc_drift.forbidden_phrases` pattern, a
-loopback port no non-Markdown file declares, while its excluded-path rule scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` (CONVENTIONS §15, `doc_drift`). It also refuses a cited
+loopback port no non-Markdown file declares, while the excluded-path rule (in the template, `tests/integration/test_doc_drift_proof.py`) scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` (CONVENTIONS §15, `doc_drift`). It also refuses a cited
 check that does not run: a `check_<LETTER>` or a prose "check H", "checks A–Z"
 whose letter `scripts/check_structure.py` `CHECKS` does not hold, and any other
 `check_<name>` that is neither a Python file stem nor a function or class the

@@ -2,10 +2,11 @@
 title: Integration — a process ends only through the exit helper catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_exit_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each exit form, dropped status, message, table row, shared module and shell ending the two gates refuse, and the forms they accept. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: The self-test of tests/integration/test_exit_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each exit form, dropped status, message, table row, shared module and shell ending the two gates refuse, and the forms they accept. It imports the readers it proves from that file, which ships. It also holds the hand-written Script/When table to the entry scripts. Not a writer: it writes only under pytest's tmp_path.
 """
 
 import ast
+import collections
 import json
 import os
 import shutil
@@ -19,10 +20,11 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
+
+import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
 import exit_code_table as et  # noqa: E402
 import expiring_tier  # noqa: E402
-import test_exit_gate as gate  # noqa: E402
 from test_exit_gate import (  # noqa: E402
     _SH_MAX_DEPTH,
     _sh_name_uses,
@@ -31,7 +33,6 @@ from test_exit_gate import (  # noqa: E402
     exit_helper_red,
     helper_findings,
     library_findings,
-    script_table_findings,
     shell_commands,
     shell_file_tiers,
     shell_findings,
@@ -41,6 +42,46 @@ import hermetic_git  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+
+# --- the tree itself -------------------------------------------------------------
+
+
+def script_table_findings(text, scripts):
+    """Membership differences between the Script/When table and entry scripts."""
+    table = cs._pipe_table(text, ("Script", "When"))
+    if table is None:
+        return ["no Script/When table was judged -- zero items"]
+    named = [row[0].strip("`") for row in table[1]]
+    if not scripts:
+        return ["no script entry block was judged -- zero items"]
+    findings = [
+        "missing Script/When row: " + path for path in set(scripts) - set(named)
+    ]
+    findings.extend(
+        "stale Script/When row: " + path for path in set(named) - set(scripts)
+    )
+    findings.extend(
+        "duplicate Script/When row: " + path
+        for path, count in collections.Counter(named).items()
+        if count > 1
+    )
+    return sorted(findings)
+
+
+def test_the_script_when_table_names_every_script_entry_and_only_those():
+    if not (_ROOT / "copier.yml").is_file():
+        pytest.skip("not a copier template — this is a generated project")
+    guide, _target = et.load_policy(str(_ROOT))
+    scripts = [
+        path
+        for path in st.python_files(_ROOT)
+        if not path.startswith("tests/") and et.entry_blocks(st.parse(_ROOT, path))
+    ]
+    findings = script_table_findings(
+        (_ROOT / guide).read_text(encoding="utf-8"), scripts
+    )
+    assert not findings, "\n".join(findings)
 
 
 def shell_file_findings(text, relpath, known, quiet):
@@ -54,9 +95,9 @@ def shell_file_findings(text, relpath, known, quiet):
 def test_script_when_completeness_is_skipped_in_a_generated_project(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(gate, "_ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
     with pytest.raises(pytest.skip.Exception, match="not a copier template"):
-        gate.test_the_script_when_table_names_every_script_entry_and_only_those()
+        test_the_script_when_table_names_every_script_entry_and_only_those()
 
 
 @pytest.mark.parametrize(

@@ -410,9 +410,10 @@ def test_a_transport_extra_outside_the_surface_vocabulary_is_an_error(monkeypatc
 
 def test_check_range_selection_respects_copier_exclusions(tmp_path, monkeypatch):
     import test_doc_drift
+    import test_doc_drift_proof
 
     if not (_ROOT / "copier.yml").is_file():
-        pytest.skip(test_doc_drift._TEMPLATE_ONLY)
+        pytest.skip(test_doc_drift_proof._TEMPLATE_ONLY)
     monkeypatch.setattr(gate, "_ROOT", tmp_path)
     monkeypatch.setattr(
         test_doc_drift,

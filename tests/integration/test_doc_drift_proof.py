@@ -2,10 +2,13 @@
 title: Integration — the shipped-document gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_doc_drift.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each phrase, id, port, citation, twin, exclusion, roster, waiver and exit-code fault the rules refuse, and the present claims they accept. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: The self-test of tests/integration/test_doc_drift.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): each phrase, id, port, citation, twin, exclusion, roster, waiver and exit-code fault the rules refuse, and the present claims they accept. It imports the readers it proves from that file, which ships. It also holds what only the template can judge: the manifest twins, the documents that never ship, the history twins and the upgrade guide. Not a writer: it writes only under pytest's tmp_path.
 """
 
+import ast
 import json
+import os
+import posixpath
 import shutil
 import subprocess
 import sys
@@ -19,6 +22,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
+
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
 import exit_code_table  # noqa: E402
@@ -28,48 +32,40 @@ from child_env import build_child_env  # noqa: E402
 from test_doc_drift import (  # noqa: E402
     _BLOCK,
     _CHECK_NAME_GUIDE,
-    _CHECKLIST_TABLE,
-    _EXCLUSION_TABLE,
     _HISTORY_KEY,
     _LOOPBACK_PORT,
-    _TEMPLATE_ONLY,
+    _TWIN_SUFFIX,
     DocDriftConfigError,
-    _answer_sets,
     _assert_check_name_sentence,
     _backticked,
     _blank_code_spans,
-    _manifest_condition_matches,
-    _manifest_exemption_error,
-    _manifest_exemption_findings,
-    _manifest_path_exists,
-    _manifest_with_slug,
+    _code_cell_findings,
     _paragraphs,
-    _twin_phrase_findings,
+    _unconditional_exclusions,
+    _untwinned,
     audience_findings,
     check_citation_findings,
     copier_inventory,
     derived_waivers,
     drift_policy,
     entry_policy,
-    excluded_citation_findings,
     exit_code_findings,
     exit_codes,
     gate_scripts,
     layout_findings,
-    leaked_history_findings,
     load_manifest,
     moment_and_host_findings,
-    never_shipped_docs,
     one_hop_findings,
     python_names,
     shipped_docs,
     shipped_sources,
     shipping_toplevel_dirs,
     taxonomy_findings,
-    upgrade_findings,
     waiver_findings,
     work_mention,
 )
+
+from bounded_cache import bounded  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -78,6 +74,608 @@ entry = gate.entry
 manifest = gate.manifest
 markdown = gate.markdown
 policy = gate.policy
+_TEMPLATE_ONLY = "not a copier template — this is a generated project"
+_CHECKLIST_TABLE = ("Step", "Exit", "Recovery")
+_EXCLUSION_TABLE = ("Path", "Arrives")
+# A checklist Step cell opening with this is a `_tasks` entry; any other row is
+# a `_migrations` entry.
+_TASK_MARK = "task:"
+
+
+def leaked_history_findings(root, history_paths):
+    """(findings, pairs judged) for every `.md.jinja` twin under a history
+    prefix whose untwinned file exists: each `- ` entry line of the twin that
+    is also a line of the untwinned file is a finding, because the twin
+    renders as the generated project's own history and keel's entries are not
+    that history."""
+    findings, pairs = [], 0
+    for dirpath, _dirs, files in cs.walk(str(root)):
+        for name in files:
+            if not name.endswith(".md" + _TWIN_SUFFIX):
+                continue
+            twin = os.path.join(dirpath, name)
+            relpath = os.path.relpath(twin, str(root)).replace(os.sep, "/")
+            source = os.path.join(str(root), _untwinned(relpath))
+            if not _untwinned(relpath).startswith(history_paths):
+                continue
+            if not os.path.isfile(source):
+                continue
+            pairs += 1
+            with open(source, encoding="utf-8") as fh:
+                own = set(fh.read().splitlines())
+            with open(twin, encoding="utf-8") as fh:
+                for i, line in enumerate(fh.read().splitlines(), 1):
+                    if line.startswith("- ") and line in own:
+                        findings.append(
+                            "%s:%d: carries the template's own history entry %r; "
+                            "the generated project starts its history empty"
+                            % (relpath, i, line)
+                        )
+    return findings, pairs
+
+
+def never_shipped_docs(root):
+    """Unconditional exclusions under docs/ only; None outside the template.
+
+    Copier defaults, generated views, template-only tools and conditional
+    exclusions are outside the citation gate; unreadable docs/ globs fail. A
+    directory may end in `/**`, and a `!` line names what of it does ship.
+    """
+
+    def path_of(entry):
+        return entry.strip().lstrip("!").strip("/").removesuffix("/**")
+
+    entries = _unconditional_exclusions(root)
+    if entries is None:
+        return None
+    excluded = [e for e in entries if path_of(e).startswith("docs/")]
+    if not excluded:
+        raise DocDriftConfigError("copier.yml: zero unconditional docs/ exclusions")
+    for entry in excluded:
+        path = path_of(entry)
+        if any(c in path for c in "*?[]\\") or ".." in Path(path).parts:
+            raise DocDriftConfigError(
+                "copier.yml: docs/ exclusion is not a readable path: %r" % entry
+            )
+    if not any((Path(root) / path_of(e)).is_dir() for e in excluded):
+        raise DocDriftConfigError("copier.yml: zero directory exclusions under docs/")
+    return excluded
+
+
+def _template_only_module(relpath, text):
+    """Whether a test module has the copier-absent module skip marker."""
+    if (
+        not relpath.startswith("tests/")
+        or not Path(relpath).name.startswith("test_")
+        or not relpath.endswith(".py")
+    ):
+        return False
+    tree = ast.parse(text, filename=relpath)
+    bindings = {
+        node.targets[0].id: node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+    }
+    marker = bindings.get("pytestmark")
+    markers = marker.elts if isinstance(marker, (ast.List, ast.Tuple)) else [marker]
+    for mark in markers:
+        if not isinstance(mark, ast.Call) or not mark.args:
+            continue
+        if ast.unparse(mark.func) != "pytest.mark.skipif":
+            continue
+        if ast.unparse(mark.args[0]) != "not (_ROOT / 'copier.yml').is_file()":
+            continue
+        reason = next((k.value for k in mark.keywords if k.arg == "reason"), None)
+        if isinstance(reason, ast.Name) and reason.id == "_TEMPLATE_ONLY":
+            reason = bindings.get(reason.id)
+        if isinstance(reason, ast.Constant) and reason.value == _TEMPLATE_ONLY:
+            return True
+    return False
+
+
+def _is_word(char):
+    return char.isalnum() or char == "_"
+
+
+def _source_paths(line):
+    """Each run of *line* spelled like a path: segments joined by one `/`, with an
+    optional `/` at either end. A run never starts just after a word, `.`, `/` or `-`.
+    The line is raw source, so comments, tables and fences are read too."""
+
+    def segment(at):
+        while at < len(line) and (_is_word(line[at]) or line[at] in ".~*?[]+-"):
+            at += 1
+        return at
+
+    found, start = [], 0
+    while start < len(line):
+        before = line[start - 1] if start else " "
+        body = start + (line[start] == "/")
+        end = segment(body)
+        if end == body or _is_word(before) or before in "./-":
+            start += 1
+            continue
+        while line[end : end + 1] == "/" and segment(end + 1) > end + 1:
+            end = segment(end + 1)
+        end += line[end : end + 1] == "/"
+        found.append(line[start:end])
+        start = end
+    return found
+
+
+def _states_version(text, version):
+    """Whether *text* names *version* itself, not as part of a longer number."""
+    at = text.find(version)
+    while at >= 0:
+        ends = text[max(at - 1, 0) : at] + text[at + len(version) :][:1]
+        if "." not in ends and not any(char.isdecimal() for char in ends):
+            return True
+        at = text.find(version, at + 1)
+    return False
+
+
+def excluded_citation_findings(docs, excluded):
+    """Find excluded paths at component boundaries in shipped source text.
+
+    A directory holding a file a `!` line lets through does ship. In a shipped
+    file whose own directory is left out, a bare word is prose, not a sibling,
+    unless it names a Markdown file.
+    """
+    from test_copier_shipping import _matcher
+
+    match = _matcher(excluded)
+    arriving = {
+        parent.as_posix()
+        for entry in excluded
+        if entry.startswith("!")
+        for parent in Path(entry[1:].strip("/")).parents
+    }
+    findings = []
+    for relpath, text in docs:
+        if _template_only_module(relpath, text):
+            continue
+        own = posixpath.dirname(relpath)
+        inside = bool(own) and match(own + "/x")
+        for number, line in enumerate(text.splitlines(), 1):
+            targets = set()
+            for token in _source_paths(line):
+                path = token.rstrip(".")
+                candidates = [path.lstrip("/")]
+                if not inside or "/" in path or path.endswith(".md"):
+                    candidates.append(posixpath.normpath(posixpath.join(own, path)))
+                if any(target.rstrip("/") in arriving for target in candidates):
+                    continue
+                for target in candidates:
+                    if match(target) or match(target.rstrip("/") + "/"):
+                        targets.add(target)
+                        break
+            findings.extend(
+                "%s:%s: names %s, which copier excludes" % (relpath, number, target)
+                for target in sorted(targets)
+            )
+    return findings
+
+
+def _span_names(cell):
+    """Every inline-code span in *cell*, whole and split on whitespace."""
+    named = set()
+    for span in cs._BACKTICKED.findall(cell):
+        named.add(span.strip())
+        named.update(span.split())
+    return named
+
+
+def checklist_findings(guide, table, root, inventory):
+    """Each task and each migration has a row of its own kind (a task row's
+    Step cell opens with `task:`) whose Step cell names every item it runs or
+    removes, the rows follow copier's order, and a script's row carries its
+    exit codes. A row stands for one entry only, so a script that is both a
+    task and a migration needs two rows."""
+    header, rows = table
+    step_col = header.index(_CHECKLIST_TABLE[0].lower())
+    exit_col = header.index("exit")
+    parsed = [
+        (
+            _TASK_MARK if row[step_col].lower().startswith(_TASK_MARK) else "",
+            _span_names(row[step_col]),
+            row,
+        )
+        for row in rows
+        if step_col < len(row)
+    ]
+    findings, used, previous = [], set(), -1
+    for kind, items in inventory["steps"]:
+        mark = _TASK_MARK if kind == "task" else ""
+        match = next(
+            (
+                i
+                for i, (m, named, _row) in enumerate(parsed)
+                if i not in used and m == mark and set(items) <= named
+            ),
+            None,
+        )
+        label = " ".join("`%s`" % i for i in items)
+        if match is None:
+            findings.append("%s: no %s row names %s" % (guide, kind, label))
+            continue
+        used.add(match)
+        # Against the step copier runs just before, not every earlier one, so
+        # one misplaced row is one finding.
+        if match < previous:
+            findings.append(
+                "%s: the %s row for %s is out of copier's order -- it sits above "
+                "the row of the step copier runs just before it" % (guide, kind, label)
+            )
+        previous = match
+        row = parsed[match][2]
+        cell = row[exit_col] if exit_col < len(row) else ""
+        for item in items:
+            if item not in inventory["scripts"]:
+                continue
+            codes, passes = exit_codes(Path(root) / item, root)
+            if not codes and not passes:
+                findings.append("%s: no exit code derived -- zero items" % item)
+            findings.extend(_code_cell_findings(guide, cell, item, codes, passes))
+    return findings
+
+
+def upgrade_findings(guide, text, root, inventory):
+    """Every task and migration has its own row, in copier's order, in the
+    guide's checklist table (see checklist_findings); every `_exclude` entry
+    has a row in its exclusion table; the guide states the copier version
+    floor."""
+    findings = []
+    floor = inventory["min_copier_version"]
+    if not _states_version(text, floor):
+        findings.append(
+            "%s: does not state the copier version floor %s that copier.yml "
+            "`_min_copier_version` sets" % (guide, floor)
+        )
+    for columns, items, kind in (
+        (_CHECKLIST_TABLE, inventory["checklist"], "task or migration"),
+        (_EXCLUSION_TABLE, inventory["exclusions"], "exclusion"),
+    ):
+        if not items:
+            findings.append("copier.yml: no %s derived -- zero items" % kind)
+            continue
+        table = cs._pipe_table(text, columns)
+        if table is None:
+            findings.append(
+                "%s: no table with the columns %s" % (guide, ", ".join(columns))
+            )
+            continue
+        if columns is _CHECKLIST_TABLE:
+            findings.extend(checklist_findings(guide, table, root, inventory))
+            continue
+        named = set()
+        for row in table[1]:
+            for cell in row:
+                named |= _span_names(cell)
+        findings.extend(
+            "%s: no %s row names `%s`" % (guide, kind, item)
+            for item in sorted(set(items))
+            if item not in named
+        )
+    return findings
+
+
+@bounded(str(_ROOT))
+def _answer_sets(root: str) -> list[dict[str, Any]]:
+    """Every answer set copier.yml's validators allow, from the list
+    `test_reference_drift_proof` judges the twin under (imported at call time: that
+    module imports this one). Many sets, so they are derived once."""
+    import test_reference_drift as reference
+    import test_reference_drift_proof as reference_proof
+
+    return reference_proof.answer_sets(reference.copier_questions(Path(root)))
+
+
+def _twin_phrases(template: Any, answers: dict[str, Any]) -> dict[str, str]:
+    """The `doc_drift.forbidden_phrases` map of the manifest twin *template*
+    (compiled once: compiling dominates a render) as copier renders it under
+    *answers*, parsed.
+
+    A substring search of the source would credit an entry kept only in a
+    `{# #}` comment or an `{% if %}` block, which the render lacks; the
+    render is what a generated project reads. Raises on a name the answers
+    leave undefined (StrictUndefined) and on a render that is not JSON."""
+    rendered = json.loads(template.render(**answers))
+    return dict(rendered[_BLOCK]["forbidden_phrases"])
+
+
+def _twin_phrase_findings(source: str, entries: list[tuple[Any, str]]) -> list[str]:
+    """Differences between keel's `forbidden_phrases` and the twin's render
+    under every answer set, both directions: an entry the render lacks or
+    words differently, and an entry the render holds that keel does not. A
+    finding says in how many answer sets it holds, because an entry kept in an
+    answer-dependent block is missing from only some."""
+    ours = {regex.pattern: reason for regex, reason in entries}
+    import test_reference_drift as reference
+
+    sets = _answer_sets(str(_ROOT))
+    assert sets, "a parity check over zero answer sets proves nothing"
+    template = reference._jinja().from_string(source)
+    counts: dict[str, int] = {}
+    for answers in sets:
+        theirs = _twin_phrases(template, answers)
+        found = [
+            "twin lacks or rewords %r" % p
+            for p in sorted(ours)
+            if theirs.get(p) != ours[p]
+        ]
+        found += ["twin adds %r" % p for p in sorted(set(theirs) - set(ours))]
+        for finding in found:
+            counts[finding] = counts.get(finding, 0) + 1
+    return [
+        "%s under %d of %d answer sets" % (finding, count, len(sets))
+        for finding, count in sorted(counts.items())
+    ]
+
+
+def test_every_forbidden_phrase_ships_in_both_manifest_twins(policy):
+    """A generated project refuses what keel refuses: the parsed render of the
+    `.jinja` twin, under every answer set, holds exactly the
+    `forbidden_phrases` keel reads, pattern and reason, in both directions.
+    The expected set is the policy itself."""
+    twin = _ROOT / "config" / "project.json.jinja"
+    if not twin.is_file():
+        pytest.skip(_TEMPLATE_ONLY)
+    entries = policy["forbidden_phrases"]
+    assert entries, "a parity check over zero phrases proves nothing"
+    found = _twin_phrase_findings(twin.read_text(encoding="utf-8"), entries)
+    assert found == [], "config/project.json.jinja renders %s" % found
+
+
+def _manifest_with_slug(value: Any, keel_slug: str, project_slug: str) -> Any:
+    """Build expected values with the answer's slug, leaving map keys intact."""
+    if isinstance(value, str):
+        return value.replace(keel_slug, project_slug)
+    if isinstance(value, dict):
+        return {
+            key: _manifest_with_slug(child, keel_slug, project_slug)
+            for key, child in value.items()
+        }
+    if isinstance(value, list):
+        return [_manifest_with_slug(child, keel_slug, project_slug) for child in value]
+    return value
+
+
+def _manifest_paths(ours: Any, theirs: Any, path: str = "") -> set[str]:
+    """Return differing JSON Pointer paths; maps recurse and lists stay whole."""
+    if isinstance(ours, dict) and isinstance(theirs, dict):
+        found = set()
+        for key in sorted(ours.keys() | theirs.keys()):
+            child = path + "/" + key.replace("~", "~0").replace("/", "~1")
+            if key not in ours or key not in theirs:
+                found.add(child)
+            else:
+                found.update(_manifest_paths(ours[key], theirs[key], child))
+        return found
+    return {path} if type(ours) is not type(theirs) or ours != theirs else set()
+
+
+def _manifest_exemption_error(
+    entry: Any, questions: dict[str, Any], sets: list[dict[str, Any]]
+) -> str:
+    """Return the schema fault in an exemption, or an empty string."""
+    if not isinstance(entry, dict) or set(entry) - {"reason", "matches_when"}:
+        return "needs an object with reason and optional matches_when"
+    reason = entry.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        return "needs a non-blank reason"
+    if "matches_when" not in entry:
+        return ""
+    if not isinstance(entry["matches_when"], list):
+        return "matches_when must be a list of conditions"
+    for condition in entry["matches_when"]:
+        if not isinstance(condition, dict):
+            return "each matches_when condition must be an object"
+        answer = condition.get("answer")
+        if not isinstance(answer, str) or answer not in questions:
+            return "unknown Copier answer %r" % answer
+        operators = set(condition) - {"answer"}
+        if len(operators) != 1 or not operators <= {"is", "is_not", "has", "lacks"}:
+            return (
+                "condition needs exactly one op from is, is_not, has, lacks; got %r"
+                % sorted(operators)
+            )
+        if operators & {"has", "lacks"} and any(
+            not isinstance(answers[answer], list) for answers in sets
+        ):
+            return "has/lacks needs a list answer; %r is not list-valued" % answer
+    return ""
+
+
+def _manifest_condition_matches(
+    condition: dict[str, Any], answers: dict[str, Any]
+) -> bool:
+    """Evaluate one validated condition against a completed Copier answer set."""
+    value = answers[condition["answer"]]
+    if "is" in condition:
+        return bool(value == condition["is"])
+    if "is_not" in condition:
+        return bool(value != condition["is_not"])
+    if "has" in condition:
+        return condition["has"] in value
+    return condition["lacks"] not in value
+
+
+def _manifest_path_exists(manifest: Any, path: str) -> bool:
+    """Whether an exact map path exists, including a null-valued leaf."""
+    for segment in path[1:].split("/"):
+        key = segment.replace("~1", "/").replace("~0", "~")
+        if not isinstance(manifest, dict) or key not in manifest:
+            return False
+        manifest = manifest[key]
+    return True
+
+
+def _manifest_exemption_findings(
+    path: str,
+    entry: dict[str, Any],
+    sets: list[dict[str, Any]],
+    differences: list[set[str]],
+    presence: list[bool],
+) -> list[str]:
+    """Judge the exemption's equality promise and whether it excuses any drift."""
+    # A missing subtree is reported once at its root, but each leaf under it
+    # still differs. Otherwise an unconditional leaf exemption would look stale
+    # whenever an answer removes its parent (for example the frontend layer).
+    differs = [
+        path in paths
+        or (present and any(path.startswith(changed + "/") for changed in paths))
+        for paths, present in zip(differences, presence, strict=True)
+    ]
+    if "matches_when" not in entry:
+        equal = [
+            answers for answers, drift in zip(sets, differs, strict=True) if not drift
+        ]
+        if not equal:
+            return []
+        return [
+            "%s matches under %d of %d answer sets; add matches_when; example: %s"
+            % (path, len(equal), len(sets), json.dumps(equal[0], sort_keys=True))
+        ]
+    matches = [
+        all(_manifest_condition_matches(c, answers) for c in entry["matches_when"])
+        for answers in sets
+    ]
+    if not any(matches):
+        return [
+            "%s is a vacuous exemption: matches_when holds under 0 of %d answer sets"
+            % (path, len(sets))
+        ]
+    forbidden = [
+        answers
+        for answers, drift, match in zip(sets, differs, matches, strict=True)
+        if drift and match
+    ]
+    findings = []
+    if forbidden:
+        findings.append(
+            "%s differs where matches_when holds under %d of %d answer sets; example: %s"
+            % (
+                path,
+                len(forbidden),
+                len(sets),
+                json.dumps(forbidden[0], sort_keys=True),
+            )
+        )
+    if not any(
+        drift and not match for drift, match in zip(differs, matches, strict=True)
+    ):
+        findings.append(
+            "%s is a stale exemption: differs under 0 non-matching answer sets (of %d total)"
+            % (path, len(sets))
+        )
+    return findings
+
+
+def _manifest_twin_findings(source: str, manifest: dict[str, Any]) -> list[str]:
+    """Compare every render with exact exemptions and answer-specific promises."""
+    import test_reference_drift as reference
+
+    # No KEYS row, as for template.twins: a generated manifest has no template
+    # block, and a required row failed four loader tests in every generated
+    # project. The skip in the caller keeps generated projects out of here.
+    block = manifest.get("template")
+    allowed = block.get("manifest_differences") if isinstance(block, dict) else None
+    if not isinstance(allowed, dict):
+        return [
+            "template.manifest_differences: keel's config/project.json must map "
+            "each allowed manifest difference to its exemption object"
+        ]
+    questions = reference.copier_questions(_ROOT)
+    sets = _answer_sets(str(_ROOT))
+    assert sets, "a parity check over zero answer sets proves nothing"
+    findings = []
+    valid = {}
+    for path, entry in allowed.items():
+        if (
+            not isinstance(path, str)
+            or not path.startswith("/")
+            or any(part[:1] not in ("0", "1") for part in path.split("~")[1:])
+        ):
+            error = "needs a JSON Pointer (~1 escapes / and ~0 escapes ~)"
+        else:
+            error = _manifest_exemption_error(entry, questions, sets)
+        if error:
+            findings.append("template.manifest_differences: %s %s" % (path, error))
+        else:
+            valid[path] = entry
+    template = reference._jinja().from_string(source)
+    counts: dict[str, int] = {}
+    differences = []
+    ours_present = {path for path in valid if _manifest_path_exists(manifest, path)}
+    presence: dict[str, list[bool]] = {path: [] for path in valid}
+    for answers in sets:
+        rendered = json.loads(template.render(**answers))
+        expected = _manifest_with_slug(
+            manifest, manifest["name"], answers["project_slug"]
+        )
+        paths = _manifest_paths(expected, rendered)
+        differences.append(paths)
+        for path in valid:
+            presence[path].append(
+                path in ours_present or _manifest_path_exists(rendered, path)
+            )
+        for path in paths:
+            counts[path] = counts.get(path, 0) + 1
+    findings += [
+        "%s differs under %d of %d answer sets" % (path, count, len(sets))
+        for path, count in sorted(counts.items())
+        if path not in valid
+    ]
+    for path, entry in sorted(valid.items()):
+        findings += _manifest_exemption_findings(
+            path, entry, sets, differences, presence[path]
+        )
+    return findings
+
+
+def test_every_manifest_leaf_ships_in_both_manifest_twins(manifest):
+    """Every generated manifest matches keel except at reasoned template paths."""
+    twin = _ROOT / "config" / "project.json.jinja"
+    if not twin.is_file():
+        pytest.skip(_TEMPLATE_ONLY)
+    found = _manifest_twin_findings(twin.read_text(encoding="utf-8"), manifest)
+    assert found == [], "config/project.json.jinja renders %s" % found
+
+
+def test_no_shipped_doc_cites_a_document_the_template_never_ships():
+    excluded = never_shipped_docs(_ROOT)
+    if excluded is None:
+        pytest.skip(_TEMPLATE_ONLY)
+    sources, _binaries = shipped_sources(_ROOT)
+    findings = excluded_citation_findings(sources, excluded)
+    assert not findings, "\n".join(findings)
+
+
+def test_a_history_twin_carries_none_of_the_template_s_own_history(policy):
+    if not (_ROOT / "copier.yml").is_file():
+        pytest.skip(_TEMPLATE_ONLY)
+    findings, pairs = leaked_history_findings(_ROOT, policy["history_paths"])
+    assert pairs, (
+        "no history file with a .md.jinja twin found -- a scan over zero pairs"
+    )
+    assert not findings, "\n".join(findings)
+
+
+# --- rule (d): the upgrade guide (template only) ----------------------------------
+
+
+def test_the_upgrade_guide_names_every_copier_migration_task_and_exclusion(
+    entry, markdown
+):
+    inventory = copier_inventory(_ROOT)
+    if inventory is None:
+        pytest.skip(_TEMPLATE_ONLY)
+    guide = entry["upgrade_guide"]
+    assert guide in markdown, "%s does not exist" % guide
+    findings = upgrade_findings(guide, markdown[guide], _ROOT, inventory)
+    assert not findings, "\n".join(findings)
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 title: Integration — the import-layer gate catches each planted fault
 kind: tests
 layer: n/a
-summary: The self-test of tests/integration/test_import_layers_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): an upward import, a file no layer places, a stale prefix and a script loaded under two names. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+summary: The self-test of tests/integration/test_import_layers_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): an upward import, a file no layer places, a stale prefix and a script loaded under two names. It imports the readers it proves from that file, which ships. It also refuses an import from scripts/ in the src/ keel ships. Not a writer: it writes only under pytest's tmp_path.
 """
 
 import json
@@ -18,12 +18,40 @@ from test_import_layers_gate import (  # noqa: E402
     _FIX,
     dual_import_findings,
     layer_findings,
-    src_to_scripts,
 )
 
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
+
+
+def src_to_scripts(root):
+    """`file:line: imports scripts/x.py` for each import a file under src/ makes
+    of one under scripts/. The layer order alone allows it, because the shared
+    scripts sit in the bottom layer, yet only src/ is packaged: such an import
+    works in the checkout and fails once the project is installed."""
+    edges = st.import_edges(
+        root, st.python_files(root), st.import_layers(root)["search_roots"]
+    )
+    return [
+        "%s:%d: imports %s, which no installed project has; take it as an argument"
+        % edge
+        for edge in sorted(edges, key=lambda e: e[:2])
+        if edge[0].startswith("src/") and edge[2].startswith("scripts/")
+    ]
+
+
+# A generated project may run its own src/ only from the checkout, where the
+# import works and the layer order it owns allows it, so the rule binds the
+# src/ keel ships and never fails a project's own code.
+@pytest.mark.skipif(
+    not (_ROOT / "copier.yml").is_file(),
+    reason="not a copier template -- this is a generated project",
+)
+def test_the_src_keel_ships_imports_nothing_from_scripts():
+    findings = src_to_scripts(_ROOT)
+    assert not findings, "\n".join(findings)
+
 
 _BLOCK = st.LAYERS_BLOCK
 

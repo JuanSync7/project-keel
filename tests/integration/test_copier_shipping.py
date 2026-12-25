@@ -26,13 +26,14 @@ sys.path.insert(0, str(_ROOT / "tests"))
 import check_structure as cs  # noqa: E402
 from child_env import build_child_env  # noqa: E402
 from test_doc_drift import (  # noqa: E402
-    _EXCLUSION_TABLE,
     _JINJA_TAG,
     DocDriftConfigError,
     entry_policy,
     load_manifest,
 )
-from test_reference_drift import _jinja, answer_sets, copier_questions  # noqa: E402
+from test_doc_drift_proof import _EXCLUSION_TABLE  # noqa: E402
+from test_reference_drift import _jinja, copier_questions  # noqa: E402
+from test_reference_drift_proof import answer_sets  # noqa: E402
 
 # A meta-test of copier.yml: copier.yml's own `tests/integration/test_copier_*.py`
 # prune keeps it out of a generated project, and the skip covers a project that

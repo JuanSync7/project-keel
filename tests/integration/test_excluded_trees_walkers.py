@@ -859,7 +859,7 @@ _INVENTORY = {
         "not-source",
         "the one counted listing globs the ADR directory of a temporary copy to pick a file to rewrite; the copy itself is a shutil.copytree the scan does not count, which leaves out what the one reader returns for the real checkout (left_out_trees) and is made a git work tree so a declared entry is honoured",
     ),
-    "tests/integration/test_ci_pipeline_gate.py": (
+    "tests/integration/test_ci_pipeline_gate_proof.py": (
         (("_unbounded_jobs", "folder.glob('*.yml')"),),
         "not-source",
         "lists the named workflows folder and a scratch directory the test made",
@@ -1026,23 +1026,23 @@ _INVENTORY = {
         (
             ("_non_markdown_files", "cs.walk(str(root))"),
             ("derived_waivers", "root.glob(_CHECKER_GLOB)"),
-            ("leaked_history_findings", "cs.walk(str(root))"),
             ("python_names", "cs.walk(str(root))"),
             ("shipped_docs", "cs.walk(str(root))"),
             ("shipping_toplevel_dirs", "root.iterdir()"),
         ),
         "reader",
-        "four cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level only where git is missing, where the reader declares nothing (a git-tracked listing, planted row test_a_git_tracked_listing_never_lists_a_declared_tree); derived_waivers globs the files of scripts/check_*.py and opens each as a file",
+        "three cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level only where git is missing, where the reader declares nothing (a git-tracked listing, planted row test_a_git_tracked_listing_never_lists_a_declared_tree); derived_waivers globs the files of scripts/check_*.py and opens each as a file",
     ),
     "tests/integration/test_doc_drift_proof.py": (
         (
+            ("leaked_history_findings", "cs.walk(str(root))"),
             (
                 "test_directory_exclusion_catches_existing_and_nonexistent_descendants",
                 "exclusion_tree.rglob('*')",
             ),
         ),
-        "not-source",
-        "lists a fixture tree the test built",
+        "reader",
+        "cs.walk is the shared walk; the other lists a fixture tree the test built",
     ),
     "tests/integration/test_doc_index.py": (
         (("source_paths", "root.rglob('*')"),),
