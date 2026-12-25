@@ -309,9 +309,11 @@ backend_python:
   # the JSON/TOML strings even where PEP 440 permits it as whitespace.
   validator: |-
     {%- set digits = '0123456789' -%}
-    {%- set ns = namespace(op='', ok=true, unjudged=[], spec=[], specs=[], candidates=[[3, 10, 0]], possible=false) -%}
+    {%- set ns = namespace(op='', ok=true, unjudged=[], spec=[], specs=[], candidates=[[3, 10, 0]], possible=false, empty=false) -%}
     {%- for raw in backend_python.split(',') -%}
       {%- set clause = raw | trim(' ') -%}
+      {# requires-python takes the answer as typed, and ruff refuses an empty clause. #}
+      {%- if not clause and backend_python -%}{%- set ns.empty = true -%}{%- endif -%}
       {%- if clause -%}
         {%- set ns.op = '' -%}
         {%- for op in ['~=', '==', '!=', '<=', '>=', '<', '>'] -%}
@@ -341,10 +343,13 @@ backend_python:
         {%- endif -%}
       {%- endif -%}
     {%- endfor -%}
+    {%- if ns.empty -%}
+    backend_python has an empty clause; remove the leading, doubled or trailing comma.
+    {% endif -%}
     {%- for raw in ns.unjudged -%}
     backend_python clause {{ raw | tojson | replace('\\u003e', '>') | replace('\\u003c', '<') }}: cannot judge it; answer with one of ~= == != <= >= < > and up to three ASCII-digit parts, with a trailing .* only after == or != (at least two parts after ~=). Use ASCII spaces only around a clause or between its operator and version, never inside the version.
     {% endfor -%}
-    {%- if not ns.unjudged -%}
+    {%- if not ns.unjudged and not ns.empty -%}
       {# A nonempty release interval starts at the floor, a clause boundary,
          or the release just after an excluded point or wildcard prefix. #}
       {%- for py in ns.candidates if py >= [3, 10, 0] -%}
@@ -396,6 +401,7 @@ toolchain_python:
       {%- endif -%}
       {%- for raw in backend_python.split(',') -%}
         {%- set clause = raw | trim(' ') -%}
+        {%- if not clause and backend_python -%}{%- set ns.unjudged = ns.unjudged + ['(empty)'] -%}{%- endif -%}
         {%- if clause -%}
           {%- set ns.op = '' -%}
           {%- for op in ['~=', '==', '!=', '<=', '>=', '<', '>'] -%}

@@ -468,3 +468,26 @@ def test_a_dotted_token_is_found_through_an_import_alias(source):
 def test_the_same_last_segment_from_elsewhere_is_not_a_dotted_token(source):
     tokens = ["tempfile.NamedTemporaryFile", "torch.cuda.stream"]
     assert cp.find_acquire_no_cm(ast.parse(source), tokens) == []
+
+
+@pytest.mark.parametrize(
+    ("tokens", "named"),
+    [
+        ({"provider_constructors": "OpenAI"}, "tokens.provider_constructors"),
+        ({"provider_constructors": ["OpenAI", 1]}, "tokens.provider_constructors"),
+        ({"provider_constructors": {}}, "tokens.provider_constructors"),
+        ({"acquire_apis": "open"}, "tokens.acquire_apis"),
+        ({"acquire_apis": 0}, "tokens.acquire_apis"),
+        ({"acquire_apis": None}, "tokens.acquire_apis"),
+        ([], "tokens"),
+        (None, "tokens"),
+    ],
+)
+def test_a_token_list_of_the_wrong_shape_is_refused(project, capsys, tokens, named):
+    (project / "config" / "practices.json").write_text(
+        json.dumps({"practices": [], "tokens": tokens}), encoding="utf-8"
+    )
+    assert cp.main([]) == ExitCode.CONFIG
+    captured = capsys.readouterr()
+    assert "config/practices.json: %s is " % named in captured.err, captured.err
+    assert "no smells" not in captured.out, captured.out

@@ -396,14 +396,33 @@ def _enabled(registry):
     return status
 
 
+def _token_lists(registry, *names):
+    """The list under `tokens.<name>` for each of *names*, [] when absent.
+    Raises config_loader.WrongValue for `tokens` that is not an object or a
+    name that is not a list of strings."""
+    tokens = registry.get("tokens", {})
+    where = "config/practices.json: tokens"
+    if not isinstance(tokens, dict):
+        raise config_loader.WrongValue(
+            config_loader.PRACTICES_FILE,
+            [where + " is not an object; correct it to an object"],
+        )
+    check, accepted = config_loader.TYPES["list_of_str"]
+    for name in names:
+        if name in tokens and not check(tokens[name]):
+            raise config_loader.WrongValue(
+                config_loader.PRACTICES_FILE,
+                ["%s.%s is not %s; correct it" % (where, name, accepted)],
+            )
+    return [tokens.get(name, []) for name in names]
+
+
 def scan(registry, on_profiles, *, counts=None):
     """Walk SCAN_ROOTS and return (findings, empty_pragmas).
 
     A practice runs only when its registry status is 'on'; a domain
     practice additionally requires its profile to be enabled."""
-    tokens = registry.get("tokens") or {}
-    providers = tokens.get("provider_constructors") or []
-    acquire = tokens.get("acquire_apis") or []
+    providers, acquire = _token_lists(registry, "provider_constructors", "acquire_apis")
     status = _enabled(registry)
 
     def on(pid):

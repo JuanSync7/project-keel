@@ -249,6 +249,24 @@ def test_shipped_python_passes_ruff_at_a_new_floor(tmp_path, floor):
             assert judged in result.stdout, result.stdout
 
 
+@pytest.mark.parametrize(
+    "floor",
+    [">=3.14,", ",>=3.14", ">=3.10,,<4", ">=3.10, ", ">=3.10, ,<4", ",", " , "],
+)
+def test_backend_question_refuses_an_empty_clause(floor):
+    """The answer is written to requires-python as typed, and ruff cannot parse
+    a specifier list that holds an empty clause."""
+    yaml = optional_deps.importorskip("yaml", extra="template")
+    sandbox = optional_deps.importorskip("jinja2.sandbox", extra="template")
+    questions = yaml.safe_load((_ROOT / "copier.yml").read_text(encoding="utf-8"))
+    verdict = (
+        sandbox.SandboxedEnvironment()
+        .from_string(questions["backend_python"]["validator"])
+        .render(backend_python=floor)
+    )
+    assert "empty clause" in verdict, (floor, verdict)
+
+
 def test_template_floor_regressions_are_excluded_from_generated_projects():
     yaml = optional_deps.importorskip("yaml", extra="template")
     questions = yaml.safe_load((_ROOT / "copier.yml").read_text(encoding="utf-8"))

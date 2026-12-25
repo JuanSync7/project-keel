@@ -308,3 +308,25 @@ def test_model_spec_at_depth_limit_is_accepted():
     spec = propose("p", {}, _NODE, backend=_Seen(text))
     assert spec["edits"] == [_EDIT]
     assert spec["practice"] == "p"
+
+
+@pytest.mark.parametrize(
+    "recorded",
+    [{}, {"practice": 5}, {"practice": None}, {"practice": ["p"]}],
+    ids=["missing", "number", "null", "list"],
+)
+def test_resume_refuses_a_saved_practice_that_is_not_a_string(tmp_path, recorded):
+    from agents.practice_refactor import refactor
+    from runtimes import END, MemoryCheckpointer, ResumeRefused
+
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "practices.json").write_text('{"practices": [{"id": "p"}]}')
+    root = str(tmp_path)
+    state = {"root": root, "gate": "verify", "execute": False, **recorded}
+    cp = MemoryCheckpointer()
+    # Refused on the state alone, before the runtime compares any identity.
+    snapshot = {"cursor": END, "state": state, "trace": []}
+    cp.save("practice_refactor", snapshot)
+    with pytest.raises(ResumeRefused, match="practice that is not a string"):
+        refactor("p", root=root, max_nodes=8, checkpointer=cp)
+    assert cp.load("practice_refactor") == snapshot

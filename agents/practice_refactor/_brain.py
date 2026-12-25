@@ -22,7 +22,7 @@ from models import (
     approve_same_flags,
     get_model,
 )
-from runtimes import READ_ONLY, Step
+from runtimes import READ_ONLY, ResumeRefused, Step
 from scripts import config_loader, corpus_level, tool_reports
 
 __all__ = ["refactor", "propose", "RefactorReport", "WalkRefused"]
@@ -468,6 +468,13 @@ def refactor(
                 "execute": execute,
             },
         )
+        # The identity names the request; the steps read the state's own copy.
+        if not isinstance(left.get("practice"), str):
+            raise ResumeRefused(
+                "the saved run records a practice that is not a string",
+                where,
+                "remove %s to start afresh" % where,
+            )
 
     meter = ModelMeter(model, max_model_calls or 0, get_model)
     st = gated_edits.run_loop(

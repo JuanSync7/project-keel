@@ -119,6 +119,26 @@ def drop_config_injection(env, root):
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# A parent's settings that change what git runs or records, which no config
+# file overrides: its templates, programs, attribute source, diff driver and
+# commit identity. The commit dates are git_env_vars' own.
+PARENT_OVERRIDES = (
+    "GIT_TEMPLATE_DIR",
+    "GIT_EXEC_PATH",
+    "GIT_ATTR_SOURCE",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+)
+
+
+def drop_parent_overrides(env):
+    """Remove from the mapping *env*, in place, every `PARENT_OVERRIDES` name."""
+    for name in PARENT_OVERRIDES:
+        env.pop(name, None)
+
 
 def git_env(work_dir):
     """The allowlisted child environment plus hermetic Git settings."""
