@@ -741,6 +741,44 @@ def test_launcher_refusals_show_a_value_no_pattern_matches(edit, shown):
     assert "hidden" not in str(refused.value)
 
 
+def test_missing_git_inside_repository_refuses_before_writing(
+    tmp_path, monkeypatch, capsys
+):
+    manifest = _manifest()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest))
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(returncode=0)
+
+    assert (
+        launch.main(
+            ["--root", str(tmp_path), "--", "probe"],
+            runner=run,
+            nicer=lambda n: None,
+        )
+        == launch.ExitCode.USAGE
+    )
+    assert calls == []
+    assert not (tmp_path / ".launch").exists()
+    assert not (tmp_path / manifest["launcher"]["durations_file"]).exists()
+    err = capsys.readouterr().err
+    assert "git" in err and "not installed" in err and "install git" in err
+
+
+def test_missing_git_outside_repository_keeps_state_paths_safe(tmp_path, monkeypatch):
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    assert launch._unsafe_state(str(tmp_path), _cfg()) is None
+
+
 def test_a_git_failure_keeps_gits_words_and_screens_the_state_path(monkeypatch):
     token = "aB3" * 12
 

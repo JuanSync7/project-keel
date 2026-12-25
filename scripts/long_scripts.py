@@ -3,7 +3,7 @@
 title: long_scripts — propose launch keys whose last recorded run was long
 kind: script
 layer: n/a
-summary: Reads the durations file scripts/launch.py writes (config/project.json `launcher.durations_file`) and proposes each launch key whose last measured run took longer than `launcher.long_after_seconds` and that `launcher.long_scripts` does not list, whatever the run's outcome, because the duration is the fact. It never edits config: a proposal is a stdout line naming the key, the seconds, the outcome and the config key to add it under, and a person decides. An entry with no duration (incomplete, no-capacity) or one that is malformed is unjudged and counts neither way, and is printed as an `unjudged:` line. It ends on one of three verdicts: exit 0 when it judged at least one run and none is over and unlisted, exit 1 when it proposes a key, and exit 13 (ExitCode.NOTHING_JUDGED) when it judged nothing, because a pass over zero records is neither "none is long" nor a proposal. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a block launch.py's loader rejects is CONFIG. It refuses with exit 2 a durations file reached through a symlink, one git would list, a git that ran and failed, and a file that is not a JSON object. Stdlib-only and 3.6-safe, for the reason launch.py is.
+summary: Reads the durations file scripts/launch.py writes (config/project.json `launcher.durations_file`) and proposes each launch key whose last measured run took longer than `launcher.long_after_seconds` and that `launcher.long_scripts` does not list, whatever the run's outcome, because the duration is the fact. It never edits config: a proposal is a stdout line naming the key, the seconds, the outcome and the config key to add it under, and a person decides. An entry with no duration (incomplete, no-capacity) or one that is malformed is unjudged and counts neither way, and is printed as an `unjudged:` line. It ends on one of three verdicts: exit 0 when it judged at least one run and none is over and unlisted, exit 1 when it proposes a key, and exit 13 (ExitCode.NOTHING_JUDGED) when it judged nothing, because a pass over zero records is neither "none is long" nor a proposal. An absent manifest is exit 2. A present refused manifest is exit 2 for a conflict hunk and CONFIG (14) otherwise; a block launch.py's loader rejects is CONFIG. Exit 2 refuses symlinked or git-listed durations, unusable git in a repository, or non-object JSON. Stdlib-only and 3.6-safe, for the reason launch.py is.
 effect: read-only
 """
 
@@ -116,14 +116,16 @@ def _unsafe(root, path):
         )
     try:
         listed = not git_tree.is_ignored(root, path)
-    except git_tree.NoGitError:  # noqa: DROP001 -- with no repository nothing can commit the file, so nothing to refuse
-        # With no repository nothing can commit the file, so nothing to refuse.
-        listed = False
-    except git_tree.GitFailedError as exc:
+    except (git_tree.NoGitError, git_tree.GitFailedError) as exc:
+        # Missing git cannot prove an existing repository ignores the records.
+        if isinstance(exc, git_tree.NoGitError) and not git_tree.inside_a_repository(
+            root
+        ):
+            return None
         return (
             "git could not say whether %s is ignored, and a failure is not an "
             "answer (%s)" % (path, exc),
-            "repair the repository git reads here and run it again",
+            "install git if missing, repair the repository it reads here and run it again",
         )
     if listed:
         return (

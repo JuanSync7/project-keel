@@ -37,6 +37,47 @@ def _record(outcome, seconds, status=0):
     }
 
 
+def test_missing_git_inside_repository_refuses_before_judging(
+    tmp_path, monkeypatch, capsys
+):
+    from exit_codes import ExitCode
+
+    cfg = _cfg()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        (_ROOT / "config/project.json").read_text(encoding="utf-8")
+    )
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    assert long_scripts.main(["--root", str(tmp_path)]) == ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert "git" in err and "not installed" in err and "install git" in err
+    assert not (tmp_path / cfg.durations_file).exists()
+
+
+def test_missing_git_outside_repository_keeps_nothing_judged(
+    tmp_path, monkeypatch, capsys
+):
+    from exit_codes import ExitCode
+
+    cfg = _cfg()
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        (_ROOT / "config/project.json").read_text(encoding="utf-8")
+    )
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    assert long_scripts.main(["--root", str(tmp_path)]) == ExitCode.NOTHING_JUDGED
+    assert capsys.readouterr().err == (
+        "long_scripts: no recorded runs, so nothing was judged: %s; "
+        "run a long script through scripts/launch.py, then run this again\n"
+        % cfg.durations_file
+    )
+
+
 def test_proposals_are_unlisted_keys_over_the_threshold_and_zero_records_is_not_nothing_long():
     cfg = _cfg()
     over = cfg.long_after_seconds + 1

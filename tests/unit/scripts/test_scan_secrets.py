@@ -262,6 +262,39 @@ def test_a_record_file_git_would_track_is_not_ignored(project):
     assert not scan_secrets.record_is_ignored(str(project.root), cfg)
 
 
+def test_missing_git_inside_repository_refuses_record_and_scan(
+    tmp_path, monkeypatch, capsys
+):
+    (tmp_path / ".git").mkdir()
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    monkeypatch.setattr(scan_secrets, "settings", lambda root: _CFG)
+    with pytest.raises(scan_secrets.git_tree.GitFailedError, match="not installed"):
+        scan_secrets.record_is_ignored(str(tmp_path), _CFG)
+    for mode in ("--history", "--staged", "--staged-or-history"):
+        assert scan_secrets.main([mode], root=str(tmp_path)) == ExitCode.USAGE
+        err = capsys.readouterr().err
+        assert "git" in err and "not installed" in err and "install git" in err
+    assert not (tmp_path / _RECORD).exists()
+
+
+def test_missing_git_outside_repository_keeps_record_safe_and_nothing_judged(
+    tmp_path, monkeypatch, capsys
+):
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    monkeypatch.setattr(scan_secrets, "settings", lambda root: _CFG)
+    assert scan_secrets.record_is_ignored(str(tmp_path), _CFG) is True
+    for mode in ("--history", "--staged", "--staged-or-history"):
+        assert scan_secrets.main([mode], root=str(tmp_path)) == ExitCode.NOTHING_JUDGED
+        assert capsys.readouterr().err == (
+            "there is no git repository, so no commit to scan: %s; "
+            "git init && git add -A && git commit, then rerun\n" % tmp_path
+        )
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read an execute-only scanner")
 def test_execute_only_recorded_scanner_is_backend_absent(project, capsys):
     program = project.stub_dir / _NAME

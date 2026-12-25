@@ -330,6 +330,20 @@ def test_a_record_file_git_would_track_is_config_before_any_fetch(project, capsy
     assert "secrets.scanner.record_file" in capsys.readouterr().err
 
 
+def test_missing_git_inside_a_repository_is_usage_before_any_fetch(
+    project, tmp_path, monkeypatch, capsys
+):
+    project.publish()
+    empty_path = tmp_path / "bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+    assert project.run() == ExitCode.USAGE
+    assert project.installed() == []
+    assert not (project.root / _RECORD).exists()
+    err = capsys.readouterr().err
+    assert "not installed" in err and "install git" in err
+
+
 @pytest.mark.parametrize(
     "values",
     [

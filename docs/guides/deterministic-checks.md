@@ -1644,7 +1644,7 @@ in a file of their own.
 **Exit codes.** 0: clean, or every finding excused. 1: a finding, one
 `file:line rule` line each (a history finding with its commit after it), and
 nothing else, so 1 always means "rotate or excuse a value". 2: a git command
-that ran and failed, or a bad command line. 11: no scanner, no matching
+that ran and failed, no git inside a repository, or a bad command line. 11: no scanner, no matching
 record, or a scanner whose status and report disagree, so it gave no verdict.
 13: no repository, no commit, `git log` options that reach no commit, or a
 `--staged` scan of a stage that adds or changes no file, because a scan over
