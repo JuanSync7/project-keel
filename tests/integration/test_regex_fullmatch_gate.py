@@ -2,7 +2,7 @@
 title: Integration — whole-value regex checks consume the entire input
 kind: tests
 layer: n/a
-summary: Scans check_structure.CODE_ROOTS except tests/ for match calls on literal regexes with whole-value end anchors, directly or through a scoped compiled pattern or class attribute, including byte patterns and MULTILINE flags. Synthetic modules prove the gate reports the unsafe forms and accepts fullmatch, prefix matches, escaped dollars and search/finditer scans. Dynamic patterns and cross-module bindings are outside this syntactic gate.
+summary: Scans check_structure.CODE_ROOTS except tests/ for match calls on literal regexes with whole-value end anchors, directly or through a name that any binding in the module gives such a pattern, including byte patterns and MULTILINE flags. Synthetic modules prove the gate reports the unsafe forms and accepts fullmatch, prefix matches, escaped dollars and search/finditer scans. Dynamic patterns and cross-module bindings are outside this syntactic gate.
 """
 
 import ast
@@ -95,203 +95,49 @@ def _unsafe_pattern(call):
     return groups[0][2] or (text.endswith("$") and slashes % 2 == 0)
 
 
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-
-
-def _local_names(function):
-    """The names local to *function*, which a `nonlocal` below it can bind.
-    A comprehension's targets are its own, so none of them is one."""
-    args = function.args
-    every = args.posonlyargs + args.args + args.kwonlyargs
-    names = {arg.arg for arg in [*every, args.vararg, args.kwarg] if arg}
-    declared = set()
-    for node in st.scope_nodes(function):
-        if isinstance(node, (ast.Global, ast.Nonlocal)):
-            declared.update(node.names)
-        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
-            names.add(node.id)
-        elif isinstance(
-            node, (*_SCOPES, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)
-        ):
-            names.add(node.name)
-        elif isinstance(node, ast.MatchMapping):
-            names.add(node.rest)
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            names.update(a.asname or a.name.split(".")[0] for a in node.names)
-    return names - declared
+def _last_name(node):
+    """The name a binding or a receiver ends in: RX for RX, C.RX and self.RX."""
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return node.id if isinstance(node, ast.Name) else None
 
 
 def _match_lines(tree):
-    """Unsafe match-call lines, retaining bindings within their lexical scope."""
+    """Unsafe match-call lines in one module's syntax tree.
+
+    A name counts as unsafe in the whole module once any binding gives it an
+    unsafe pattern. Resolving scopes instead would excuse a call whenever the
+    resolution is wrong; this way the worst case is a pattern to rename.
+    """
     names = _regex_names(tree)
-    lines = []
 
-    def scope_nodes(scope):
-        for node in st.scope_nodes(scope):
-            yield node
-            if isinstance(node, ast.Lambda):
-                for expression in [*node.args.defaults, node.body]:
-                    yield from ast.walk(expression)
-                continue
-            # Defaults, decorators and class bases execute in the enclosing scope.
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                expressions = node.decorator_list + node.args.defaults
-                expressions += [
-                    value for value in node.args.kw_defaults if value is not None
-                ]
-            elif isinstance(node, ast.ClassDef):
-                expressions = node.decorator_list + node.bases
-                expressions += [keyword.value for keyword in node.keywords]
-            else:
-                continue
-            for expression in expressions:
-                yield from ast.walk(expression)
+    def unsafe_compile(node):
+        return (
+            isinstance(node, ast.Call)
+            and _name(node.func, names) == "re.compile"
+            and _unsafe_pattern(node)
+        )
 
-    def compiled_bindings(scope):
-        found = {}
-        for node in scope_nodes(scope):
-            if not isinstance(node, (ast.Assign, ast.AnnAssign)):
-                continue
-            value = node.value
-            if (
-                not isinstance(value, ast.Call)
-                or _name(value.func, names) != "re.compile"
-            ):
-                continue
+    unsafe = set()
+    for node in ast.walk(tree):
+        if isinstance(
+            node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)
+        ) and unsafe_compile(node.value):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            for target in targets:
-                name = ast.unparse(target)
-                found[name] = found.get(name, False) or _unsafe_pattern(value)
-        return found
-
-    def declared_names(scope, statement):
-        """The names *scope* declares with *statement*."""
-        return {
-            name
-            for node in st.scope_nodes(scope)
-            if isinstance(node, statement)
-            for name in node.names
-        }
-
-    def declared_writes(scope, statement):
-        """The patterns *scope* binds to a name it declares with *statement*."""
-        declared = declared_names(scope, statement)
-        return {
-            name: unsafe
-            for name, unsafe in compiled_bindings(scope).items()
-            if name in declared
-        }
-
-    def merge(found, more):
-        for name, unsafe in more.items():
-            found[name] = found.get(name, False) or unsafe
-
-    def nonlocal_writes(scope):
-        """The `nonlocal` writes made in or below *scope* that bind a name
-        above it. Each stops at the nearest function the name is local to; a
-        class body is passed, because its names are no closure's."""
-        found = declared_writes(scope, ast.Nonlocal)
-        own = set() if isinstance(scope, ast.ClassDef) else _local_names(scope)
-        for child in st.scope_nodes(scope):
-            if isinstance(child, _SCOPES):
-                writes = nonlocal_writes(child)
-                merge(found, {n: u for n, u in writes.items() if n not in own})
-        return found
-
-    def outer_bindings(scope):
-        """Patterns a nested scope binds to a name *scope* reads: through
-        `global` for the module, and through `nonlocal` for a name that is
-        local to a function or that the scope itself declares `nonlocal`."""
-        found = {}
-        if scope is tree:
-            for node in ast.walk(tree):
-                if isinstance(node, _SCOPES):
-                    merge(found, declared_writes(node, ast.Global))
-        else:
-            own = declared_names(scope, ast.Nonlocal)
-            if not isinstance(scope, ast.ClassDef):
-                own |= _local_names(scope)
-            for child in st.scope_nodes(scope):
-                if isinstance(child, _SCOPES):
-                    writes = nonlocal_writes(child)
-                    merge(found, {n: u for n, u in writes.items() if n in own})
-        return found
-
-    # What a `global` declaration reads, filled when the module is judged.
-    module = {}
-
-    def read_declarations(scope, inherited, compiled):
-        """*compiled* with each name *scope* declares read from its owner: a
-        `nonlocal` from the function that binds it, a `global` from the module
-        and from no enclosing function."""
-        for name in declared_names(scope, ast.Nonlocal):
-            merge(compiled, {n: u for n, u in inherited.items() if n == name})
-        declared = declared_names(scope, ast.Global)
-
-        def split(found, *, wanted):
-            """The entries of *found* whose first name is in `declared` or not."""
-            return {
-                n: u
-                for n, u in found.items()
-                if (n.split(".")[0] in declared) is wanted
-            }
-
-        return {**split(compiled, wanted=False), **split(module, wanted=True)}
-
-    def judge(scope, inherited):
-        compiled = dict(inherited)
-        compiled.update(compiled_bindings(scope))
-        merge(compiled, outer_bindings(scope))
-        if scope is not tree:
-            compiled = read_declarations(scope, inherited, compiled)
-        # A method sees no bare name its class body binds.
-        visible = dict(inherited) if isinstance(scope, ast.ClassDef) else compiled
-        children = [
-            node
-            for node in scope_nodes(scope)
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-        ]
-        for child in children:
-            if isinstance(child, ast.ClassDef):
-                for name, unsafe in compiled_bindings(child).items():
-                    compiled[child.name + "." + name] = unsafe
-                    visible[child.name + "." + name] = unsafe
-        if scope is tree:
-            module.update(compiled)
-        shadowed = st.shadowed_calls(scope)
-        for node in scope_nodes(scope):
-            if not isinstance(node, ast.Call) or node in shadowed:
-                continue
-            if _name(node.func, names) == "re.match":
-                if _unsafe_pattern(node):
-                    lines.append(node.lineno)
-            elif isinstance(node.func, ast.Attribute) and node.func.attr == "match":
-                receiver = node.func.value
-                if compiled.get(ast.unparse(receiver)) or (
-                    isinstance(receiver, ast.Call)
-                    and _name(receiver.func, names) == "re.compile"
-                    and _unsafe_pattern(receiver)
-                ):
-                    lines.append(node.lineno)
-        for child in children:
-            child_bindings = dict(visible)
-            if isinstance(child, ast.ClassDef):
-                for name, unsafe in compiled_bindings(child).items():
-                    child_bindings["self." + name] = unsafe
-                    child_bindings["cls." + name] = unsafe
-                # Initializers bind instance patterns used by sibling methods.
-                for method in st.scope_nodes(child):
-                    if not isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        continue
-                    for name, unsafe in compiled_bindings(method).items():
-                        if name.startswith(("self.", "cls.")):
-                            child_bindings[name] = (
-                                child_bindings.get(name, False) or unsafe
-                            )
-            judge(child, child_bindings)
-
-    judge(tree, {})
-    return sorted(set(lines))
+            unsafe.update(_last_name(target) for target in targets)
+    unsafe.discard(None)
+    lines = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if _name(node.func, names) == "re.match":
+            if _unsafe_pattern(node):
+                lines.add(node.lineno)
+        elif isinstance(node.func, ast.Attribute) and node.func.attr == "match":
+            receiver = node.func.value
+            if _last_name(receiver) in unsafe or unsafe_compile(receiver):
+                lines.add(node.lineno)
+    return sorted(lines)
 
 
 def match_findings(root):
@@ -429,7 +275,6 @@ def test_every_code_home_is_judged(tmp_path, home):
 @pytest.mark.parametrize(
     "source",
     [
-        "import re\nRX = re.compile('prefix')\ndef f():\n RX = re.compile('^x$')\nRX.match(value)",
         "import re\nre.match(r'[$]', value)",
         "import re\nre.match(r'word(?:\\s|$)', value)",
         "import re\nre.match(r'word(?=\\s|$)', value)",
@@ -437,131 +282,43 @@ def test_every_code_home_is_judged(tmp_path, home):
         "import re\nre.match(r'word((?:x$)|y)', value)",
         "import re\nre.match(r'[]$]', value)",
         "import re\nre.match(r'[^]$]', value)",
-        "import re\nRX = re.compile('prefix')\nclass C:\n RX = re.compile('^x$')\n def f(self):\n  RX.match(value)",
     ],
 )
-def test_scopes_and_prefix_boundaries_do_not_become_whole_value_checks(source):
+def test_prefix_boundaries_do_not_become_whole_value_checks(source):
     assert _match_lines(ast.parse(source)) == []
 
 
-# Each row is the head of a module whose `RX` starts as a prefix scan, and ends
-# in the match that reads it.
-_PREFIX = "import re\nRX = re.compile('prefix')\n"
-_UNSAFE = "import re\nRX = re.compile('^x$')\n"
-_WRITE = "nonlocal RX\n   RX = re.compile('^x$')\n"
-
-
 @pytest.mark.parametrize(
     "body",
     [
-        # The write stops at p, so the RX that o reads is the module's.
-        "def o():\n def p():\n  RX = None\n  def i():\n   " + _WRITE + " RX.match(v)",
-        "def o():\n RX = re.compile('prefix')\n def p():\n  RX = None\n  def i():\n   "
-        + _WRITE
-        + " RX.match(v)",
-        "def o():\n def p(RX):\n  def i():\n   " + _WRITE + " RX.match(v)",
-        "def o():\n def p():\n  RX = None\n  class C:\n   " + _WRITE + " RX.match(v)",
-        "def o():\n def p():\n  [(RX := w) for w in ws]\n  def i():\n   "
-        + _WRITE
-        + " RX.match(v)",
-        "RX = re.compile('^x$')\n[RX.match(v) for RX in patterns]",
-    ],
-    ids=[
-        "doubly-nested",
-        "outer-has-its-own",
-        "parameter-owns",
-        "class-body-declares",
-        "comprehension-walrus-owns",
-        "comprehension-target",
-    ],
-)
-def test_a_write_to_an_inner_name_leaves_the_outer_name_alone(body):
-    compile(_PREFIX + body, "<row>", "exec")
-    assert _match_lines(ast.parse(_PREFIX + body)) == []
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        "def o():\n RX = None\n def p():\n  def i():\n   " + _WRITE + " RX.match(v)",
-        "def o():\n RX = None\n def p():\n  nonlocal RX\n  def i():\n   "
-        + _WRITE
-        + " RX.match(v)",
-        "def o():\n RX = None\n class C:\n  RX = None\n  def m(self):\n   "
-        + _WRITE
-        + " RX.match(v)",
-        "def o():\n RX = None\n class C:\n  nonlocal RX\n  RX = re.compile('^x$')\n RX.match(v)",
-        "def o():\n RX = None\n def p():\n  [RX for RX in ws]\n  def i():\n   "
-        + _WRITE
-        + " RX.match(v)",
-        "class C:\n global RX\n RX = re.compile('^x$')\nRX.match(v)",
-        "def o():\n RX = None\n def p():\n  nonlocal RX\n  RX = re.compile('prefix')\n"
-        "  def i():\n   " + _WRITE + "  RX.match(v)",
-        "def o():\n RX = None\n class C:\n  nonlocal RX\n  RX = re.compile('prefix')\n"
-        "  def i():\n   " + _WRITE + "  RX.match(v)",
-    ],
-    ids=[
-        "passes-a-function",
-        "passes-a-nonlocal",
-        "passes-a-class-body",
-        "written-in-a-class-body",
-        "comprehension-target-owns-nothing",
-        "global-in-a-class-body",
-        "read-where-declared-nonlocal",
-        "read-in-a-class-body-that-declares-it",
-    ],
-)
-def test_a_write_that_reaches_an_outer_name_is_judged(body):
-    source = _PREFIX + body
-    compile(source, "<row>", "exec")
-    assert _match_lines(ast.parse(source)) == [len(source.splitlines())]
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        _PREFIX + "def init():\n global RX\n RX = re.compile('^x$')\n"
+        "def f():\n RX = re.compile('^x$')\nRX.match(v)",
+        "class C:\n RX = re.compile('^x$')\n def f(self):\n  RX.match(v)",
+        "def init():\n global RX\n RX = re.compile('^x$')\n"
         "def o():\n RX = re.compile('prefix')\n def i():\n  global RX\n  RX.match(v)",
-        _UNSAFE
-        + "def o():\n RX = re.compile('prefix')\n def i():\n  global RX\n  RX.match(v)",
-        _UNSAFE + "def o():\n RX = re.compile('prefix')\n def p():\n  global RX\n"
-        "  def i():\n   RX.match(v)",
-        _UNSAFE
-        + "def o():\n RX = re.compile('prefix')\n class C:\n  global RX\n  RX.match(v)",
-        # A class body's declaration leaves its methods reading the function's name.
-        _PREFIX + "def o():\n RX = re.compile('^x$')\n class C:\n  global RX\n"
-        "  def m(self):\n   RX.match(v)",
-        "import re\nclass C:\n RX = re.compile('^x$')\ndef o():\n class C:\n"
-        "  RX = re.compile('prefix')\n def i():\n  global C\n  C.RX.match(v)",
-        "import re\ndef o():\n RX = re.compile('^x$')\n def p():\n  nonlocal RX\n"
-        "  RX.match(v); RX = re.compile('prefix')",
+        "def o():\n RX = None\n def i():\n  nonlocal RX\n  RX = re.compile('^x$')\n RX.match(v)",
+        "class C: pass\nC.RX = re.compile('prefix')\ndef f():\n global C\n"
+        " C.RX = re.compile('^x$')\n return C.RX.match(v)",
+        "RX = re.compile('^x$')\n[RX.match(v) for RX in [RX]]",
+        "RX = re.compile('^x$')\nRX = re.compile('prefix')\nRX.match(v)",
+        "if (RX := re.compile('^x$')):\n RX.match(v)",
     ],
     ids=[
-        "global-written-by-an-initializer",
-        "global-bound-by-the-module",
-        "global-passed-to-a-nested-function",
-        "global-in-a-class-body",
-        "method-under-a-global-class-body",
-        "global-class-name",
-        "nonlocal-read-and-rebound",
+        "function-local",
+        "class-body",
+        "declared-global",
+        "declared-nonlocal",
+        "attribute-of-a-global",
+        "comprehension-target",
+        "rebound",
+        "walrus",
     ],
 )
-def test_a_declared_name_is_read_where_it_is_bound(source):
+def test_one_unsafe_binding_makes_the_name_unsafe_in_the_whole_module(body):
+    source = "import re\nRX = re.compile('prefix')\n" + body
     compile(source, "<row>", "exec")
     assert _match_lines(ast.parse(source)) == [len(source.splitlines())]
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        _PREFIX
-        + "def o():\n RX = re.compile('^x$')\n def i():\n  global RX\n  RX.match(v)",
-        "import re\ndef o():\n RX = re.compile('^x$')\n def i():\n  global RX\n  RX.match(v)",
-        "import re\nclass C:\n RX = re.compile('prefix')\ndef o():\n class C:\n"
-        "  RX = re.compile('^x$')\n def i():\n  global C\n  C.RX.match(v)",
-    ],
-    ids=["module-scans", "module-never-binds", "global-class-name"],
-)
-def test_a_global_read_takes_nothing_from_an_enclosing_function(source):
-    compile(source, "<row>", "exec")
+def test_another_name_in_the_module_keeps_its_prefix_match():
+    source = "import re\nRX = re.compile('^x$')\nHEAD = re.compile('x')\nHEAD.match(v)"
     assert _match_lines(ast.parse(source)) == []
