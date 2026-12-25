@@ -942,3 +942,28 @@ def test_a_token_given_as_a_key_name_is_not_echoed():
     assert "<hidden: length 12>" in str(refused.value)
     with pytest.raises(ValueError, match="OTHER_KEY"):
         _checked_key_env("example", "OTHER_KEY", (), patterns)
+
+
+@pytest.mark.parametrize("seconds", [2147483648.0, 4294968.0])
+def test_a_limit_past_what_one_socket_wait_holds_is_not_cut_short(seconds):
+    """Python 3.11 narrows a socket wait in milliseconds to a C int, so these
+    limits, which the config row accepts, ended a read at once or in under a
+    second."""
+    import socket
+    import threading
+    import time
+
+    from models import openai_compatible as mod
+
+    reader, writer = socket.socketpair()
+    late = threading.Timer(1.5, writer.sendall, (b"y",))
+    late.start()
+    token = mod._DEADLINE.set(time.monotonic() + seconds)
+    try:
+        reader.settimeout(mod._time_left())
+        assert reader.recv(1) == b"y"
+    finally:
+        mod._DEADLINE.reset(token)
+        late.join()
+        reader.close()
+        writer.close()

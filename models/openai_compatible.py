@@ -247,13 +247,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _DEADLINE: contextvars.ContextVar[float] = contextvars.ContextVar("_DEADLINE")
 
 
+# The longest one socket wait may be. Python 3.11 narrows the wait, counted in
+# milliseconds, to a C int: 2147483648 s ended at once and 4294968 s after
+# 0.7 s. A platform limit, not a setting.
+_MOST_WAIT_SECONDS = 2147483.0
+
+
 def _time_left() -> float:
-    """The seconds left before the call's deadline, or socket.timeout once
-    none are, which urllib and http.client take as any socket timeout."""
+    """The seconds left before the call's deadline, at most _MOST_WAIT_SECONDS,
+    or socket.timeout once none are, which urllib and http.client take as any
+    socket timeout."""
     left = _DEADLINE.get() - time.monotonic()
     if left <= 0:
         raise socket.timeout("timed out")
-    return left
+    return min(left, _MOST_WAIT_SECONDS)
 
 
 def _resolved(host: str, port: int) -> List[str]:
