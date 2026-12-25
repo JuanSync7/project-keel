@@ -1158,6 +1158,17 @@ version rather than a bare commit:
   stderr. Then run `git rm -r playbooks`, or keep the directory by adding
   `playbooks` to `structure.extra_toplevel`; no gate skips a copy now, so the
   exit-code and import-layer gates judge it like your own code.
+- **The Markdown reader is a module of its own, `scripts/markdown_reader.py`.**
+  Fences, HTML blocks, paragraphs, code spans, headings, anchors, numbered
+  sections and link targets left `scripts/check_structure.py`, which imports them
+  and hands on every old name, so a project check or script that reads one from
+  `check_structure` needs no change. `scripts/jobs/review_docs.py` reads prose
+  through the module too, in place of its own copy. No finding changes. A script
+  that replaces such a name on `check_structure` to change how the reader itself
+  works must replace it on `markdown_reader`. A project that copies
+  `check_structure.py` alone to run it elsewhere copies the new file too. If you
+  edited the Markdown part of `check_structure.py`, the update leaves a conflict
+  there: take keel's side and make your edit in `markdown_reader.py`.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

@@ -930,10 +930,11 @@
       "src/backend/showcase/_content.py": {"reason": "matches Markdown block and inline token boundaries for a source-preserving content reader", "sites": 23},
 {%- endif %}
       "tests/integration/test_work_trailers.py": {"reason": "matches commit trailer keys and values, including configured work keys, in a project-specific line grammar", "sites": 4},
-      "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 121},
+      "scripts/check_structure.py": {"reason": "matches document, make, shell, identifier and suppression tokens in source-preserving static scanners", "sites": 86},
+      "scripts/markdown_reader.py": {"reason": "matches CommonMark block, span, heading and link tokens in a source-preserving reader that keeps line numbers", "sites": 35},
       "scripts/assemble_fragments.py": {"reason": "matches fragment names, release tokens, Markdown rows and freshness stamps while preserving source layout", "sites": 17},
       "tests/integration/test_gate_evidence_record.py": {"reason": "matches documented verify goal lists and recipe references in prose without rendering Markdown or executing make", "sites": 12},
-      "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, Markdown boundary and path tokens in source-preserving document review", "sites": 19},
+      "scripts/jobs/review_docs.py": {"reason": "matches freshness, Git filter, prose opener and path tokens in source-preserving document review", "sites": 10},
       "tests/ci_adapters.py": {"reason": "matches action pins, version comments, environment prefixes and YAML boolean spellings in workflow source without executing it", "sites": 9},
       "tests/makefile_judge.py": {"reason": "matches make and shell token boundaries for static recipe analysis without executing either language", "sites": 54},
       "tests/integration/test_exit_codes_through_make.py": {"reason": "matches make error lines and prose claims about status propagation without executing their text", "sites": 3},

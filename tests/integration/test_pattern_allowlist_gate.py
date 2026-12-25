@@ -31,8 +31,10 @@ pytestmark = pytest.mark.integration
 _KEY = ("pattern_allowlist", "allowed")
 # Measured from the reviewed starting inventory; deleting an exception lowers
 # these too. Hand edits to the policy or these bounds remain review's concern.
-_FILE_CEILING = 90
-_SITE_CEILING = 700
+# A file split in two moves its sites to a second entry: the file count rises by
+# one, the site count never does.
+_FILE_CEILING = 91
+_SITE_CEILING = 691
 
 Origins = dict[str, set[str]]
 

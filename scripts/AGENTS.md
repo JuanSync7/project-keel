@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside scripts/.
 id: scripts-agent
 created: 2026-06-17
-updated: 2026-12-09
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -113,6 +113,10 @@ These rules are **local and authoritative** for this directory. They inherit fro
     docstring levels anywhere else is a defect. It imports nothing of the
     project and stays stdlib-only and 3.6-safe, because it sits in the bottom
     import layer.
+  - `markdown_reader.py` is never run: it is the one Markdown grammar of the
+    scripts here. A second fence, heading or anchor reader in `scripts/` is a
+    defect. It never imports `check_structure.py`, and stays stdlib-only and
+    3.6-safe, because the hook interpreter reaches it through that file.
   - `tool_reports.py` is never run: it is the one reader of a tool report an
     agent runs. A second `json.loads` of a tool's stdout in `agents/` is a
     defect. It imports nothing of the project and stays stdlib-only and safe

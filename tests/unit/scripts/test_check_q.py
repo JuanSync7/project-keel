@@ -571,7 +571,7 @@ def test_a_long_link_list_is_read_once_per_definition(monkeypatch):
         calls.append(len(lines))
         return real(lines)
 
-    monkeypatch.setattr(cs, "_reference_definition_lines", counted)
+    monkeypatch.setattr(cs.markdown_reader, "_reference_definition_lines", counted)
     total = 60
     lines = ["[l%d]: /url/%d" % (i, i) for i in range(total)]
     assert list(cs._markdown_headings([*lines, "Heading", "---"])) == [
