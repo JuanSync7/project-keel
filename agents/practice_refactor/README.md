@@ -54,7 +54,9 @@ another is refused, naming the field, before any step, with the snapshot kept:
 a changed root, `gate` or `execute` raises `models.RunNotApproved` (the flag
 check below runs first), and a changed practice, practice definition or
 `max_nodes` raises `runtimes.ResumeRefused`; `scripts/refactor_practice.py` ends it with exit 2 through
-`report`. `tests/integration/test_practice_refactor.py` holds the case.
+`report`. The exception: with `execute`, an id `config/practices.json` does not
+define, a removed row included, raises `WalkRefused` before either comparison.
+`tests/integration/test_practice_refactor.py` holds these cases.
 The registry is read through `scripts/config_loader.py` under the requested
 root. Only a found row or a valid registry with no matching row (`None`) can
 be digested. A missing, unreadable or malformed registry raises `ConfigError`
@@ -72,9 +74,11 @@ and require the remaining model-call count to fit this run's approval.
 A corpus walk that `scripts/query_corpus.py` refuses, as it refuses a corpus it
 cannot read, raises the third public symbol, `WalkRefused`, a `RuntimeError`
 carrying the exit helper's three parts (what failed, on which input, what to do),
-before the baseline gate and any model call. `scripts/refactor_practice.py` ends
-a run that raises it with exit 2 through `report`.
-`tests/integration/test_practice_refactor.py` holds both cases.
+before the baseline gate and any model call. An execute run also raises it,
+before retrieval, for a practice id `config/practices.json` does not define; a
+dry run logs the same parts as a warning and continues.
+`scripts/refactor_practice.py` ends a run that raises it with exit 2 through
+`report`. `tests/integration/test_practice_refactor.py` holds these cases.
 
 Its vendor-specific trigger is the `.claude/skills/practice-refactor/` skill; its
 thin CLI entrypoint is `scripts/refactor_practice.py`. See

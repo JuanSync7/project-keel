@@ -32,7 +32,7 @@ from models import (  # noqa: E402
     get_model,
 )
 from protocol import InvalidSchema, Tool, ToolServer, run_stdio_server  # noqa: E402
-from scripts import config_loader  # noqa: E402
+from scripts import config_loader, corpus_level  # noqa: E402
 from scripts.resource_limits import tool_limits  # noqa: E402
 
 __all__ = [
@@ -70,11 +70,21 @@ def configured_model(
     return model
 
 
+def _checkout_root(root: str | None) -> str:
+    """Resolve the requested checkout, refusing an explicitly blank root."""
+    if isinstance(root, str) and not root.strip():
+        root = ""
+    tree, _ = corpus_level.checkout(
+        root, None, str(_ROOT), name=config_loader.checkout_name
+    )
+    return tree
+
+
 def configured_cap(root: str | None = None) -> int:
     """The model calls one question may make: config/project.json
     `agents.max_model_calls` at *root* (this repository when None). Raises
     config_loader.ConfigError for a value the loader refuses."""
-    return approved_cap(root or str(_ROOT))
+    return approved_cap(_checkout_root(root))
 
 
 def configured_session_cap(root: str | None = None) -> int:
@@ -82,7 +92,7 @@ def configured_session_cap(root: str | None = None) -> int:
     config/project.json `agents.max_session_model_calls` at *root* (this
     repository when None). Raises config_loader.ConfigError for a value the
     loader refuses."""
-    return approved_session_cap(root or str(_ROOT))
+    return approved_session_cap(_checkout_root(root))
 
 
 def build_qa_server(
@@ -107,11 +117,12 @@ def build_qa_server(
     ``max_session_model_calls`` is the total the server's questions may make
     together (0, the default, admits no question that may make a call).
     ``limits_root`` is the checkout whose config bounds each question's
-    retrieval child (default: this one). The
+    retrieval child (default: this one), made absolute when the server is built. The
     single tool delegates to ``wiki_navigator.answer`` and surfaces its
     citations — no retrieval or synthesis logic lives here.
     """
 
+    limits = None if limits_root is None else _checkout_root(limits_root)
     session = SessionBudget(max_session_model_calls)
 
     def wiki_answer(args: dict) -> dict:
@@ -136,7 +147,7 @@ def build_qa_server(
                 corpus=corpus,
                 max_model_calls=max_model_calls,
                 backend_factory=session.counted(get_model),
-                limits_root=limits_root,
+                limits_root=limits,
             )
         except CallCapReached as exc:
             # Re-raised naming the key, since the protocol shows only this text.
@@ -177,9 +188,10 @@ def build_qa_server(
 def main(root: str | None = None) -> ExitCode:
     """Serve the Q&A tools over stdio under *root*'s limits (this checkout
     when None), each question's retrieval child included, until stdin ends or
-    a stop signal; USAGE for a manifest hunk, CONFIG for another refused setting, the model variable and the
+    a stop signal; USAGE for a blank root or manifest hunk, CONFIG for another refused setting, the model variable and the
     tool limits included, or a refused tool schema, before anything serves."""
     try:
+        root = _checkout_root(root)
         tool_limits(root)
         per_question = configured_cap(root)
         total = configured_session_cap(root)
@@ -191,6 +203,9 @@ def main(root: str | None = None) -> ExitCode:
             limits_root=root,
         )
         run_stdio_server(server, root=root)
+    except corpus_level.NotACheckout as exc:
+        what, on, next_step = exc.parts
+        return report(ExitCode.USAGE, what, on, next_step)
     except InvalidSchema as exc:
         return report(
             ExitCode.CONFIG,

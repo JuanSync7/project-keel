@@ -38,7 +38,9 @@ def harness(request, tmp_path, monkeypatch):
     (tmp_path / "config/project.json").write_text(
         '{"corpus": {"served_visibilities": ["internal"]}}'
     )
-    (tmp_path / "config/practices.json").write_text('{"practices": []}')
+    (tmp_path / "config/practices.json").write_text(
+        '{"practices": [{"id": "practice"}]}'
+    )
     (tmp_path / "docs/guides").mkdir(parents=True)
     for path in ["docs/a.md", "docs/b.md", "docs/guides/doc-style.md"]:
         (tmp_path / path).write_text("---\nvisibility: internal\n---\na\n")

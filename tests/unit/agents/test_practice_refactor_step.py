@@ -32,7 +32,7 @@ def test_resume_refuses_changed_or_unrecorded_execution_fields(
     from runtimes import END, MemoryCheckpointer
 
     (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "practices.json").write_text('{"practices": []}')
+    (tmp_path / "config" / "practices.json").write_text('{"practices": [{"id": "p"}]}')
     state = {
         "root": str(tmp_path),
         "gate": "verify",
@@ -143,6 +143,7 @@ def test_tool_decode_refusal_names_tool_and_rerun(
     state = {
         "root": str(tmp_path),
         "practice": "p",
+        "practice_def": None,
         "max_nodes": 1,
         "gate": "check",
         "chunks": [_NODE],

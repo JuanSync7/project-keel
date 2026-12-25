@@ -515,7 +515,9 @@ def enforce(
             "enforce(execute=True, fix_gaps=True) needs max_model_calls, "
             "the approved model-call count"
         )
-    root = os.path.abspath(root or _REPO)
+    if isinstance(root, str) and not root.strip():
+        root = ""
+    root, _ = corpus_level.checkout(root, None, _REPO, name=config_loader.checkout_name)
     # Read only when a fill is asked for: a run without fix_gaps never reaches
     # the fill step, so it needs no levels and fills nothing. A refused or
     # unreadable config raises config_loader.ConfigError before any step.

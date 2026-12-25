@@ -21,7 +21,7 @@ sys.path.insert(2, str(_ROOT / "scripts"))
 
 from exit_codes import ExitCode, finish, report  # noqa: E402
 from protocol import InvalidSchema, Tool, ToolServer, run_stdio_server  # noqa: E402
-from scripts import config_loader  # noqa: E402
+from scripts import config_loader, corpus_level  # noqa: E402
 from scripts.resource_limits import run_tool, tool_limits  # noqa: E402
 
 __all__ = ["build_action_server", "main"]
@@ -72,6 +72,16 @@ def _check_out(tree: str, out: str) -> None:
         raise ValueError("%s is reached through a symlink; refused" % _INDEX)
 
 
+def _checkout_root(root: str | None) -> str:
+    """Resolve the requested checkout, refusing an explicitly blank root."""
+    if isinstance(root, str) and not root.strip():
+        root = ""
+    tree, _ = corpus_level.checkout(
+        root, None, str(_ROOT), name=config_loader.checkout_name
+    )
+    return tree
+
+
 def build_action_server(
     root: str | None = None, limits_root: str | None = None
 ) -> ToolServer:
@@ -85,8 +95,8 @@ def build_action_server(
     ``limits_root`` is the checkout whose config bounds the doer (default:
     this one), made absolute at the same moment.
     """
-    tree = os.path.abspath(root or str(_ROOT))
-    limits = None if limits_root is None else os.path.abspath(limits_root)
+    tree = _checkout_root(root)
+    limits = None if limits_root is None else _checkout_root(limits_root)
 
     def rebuild_index(args: dict) -> dict:
         out = args.get("out", _INDEX)
@@ -129,13 +139,17 @@ def build_action_server(
 
 def main(root: str | None = None) -> ExitCode:
     """Serve the action tools over stdio under *root*'s limits (this checkout
-    when None), the doer's included, until stdin ends or a stop signal; USAGE for a manifest hunk, CONFIG
+    when None), the doer's included, until stdin ends or a stop signal; USAGE for a blank root or manifest hunk, CONFIG
     for another refused setting or tool schema, before anything serves."""
     try:
+        root = _checkout_root(root)
         # Read once here so a refused tool limit stops the server before it
         # serves; each doer call reads it again, as a model call reads its own.
         tool_limits(root)
         run_stdio_server(build_action_server(limits_root=root), root=root)
+    except corpus_level.NotACheckout as exc:
+        what, on, next_step = exc.parts
+        return report(ExitCode.USAGE, what, on, next_step)
     except InvalidSchema as exc:
         return report(
             ExitCode.CONFIG,

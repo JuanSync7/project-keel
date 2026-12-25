@@ -25,6 +25,18 @@ from scripts.tool_reports import ToolReportUnreadable  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("root", ["", " ", "\t\n"])
+@pytest.mark.parametrize("execute", [False, True])
+def test_blank_root_is_refused_before_any_work(monkeypatch, root, execute):
+    from scripts.corpus_level import NotACheckout
+
+    runtime = Mock(side_effect=AssertionError("runtime reached"))
+    monkeypatch.setattr("agents.index_enforcer._brain.runtime_for", runtime)
+    with pytest.raises(NotACheckout, match="root named is empty"):
+        enforce(root=root, execute=execute)
+    runtime.assert_not_called()
+
+
 @pytest.mark.parametrize("resume", [False, True])
 def test_filtered_gap_is_reported_once_and_next_gap_fills(
     tmp_path, monkeypatch, resume
@@ -467,7 +479,9 @@ def test_owner_report_uses_the_corpus_under_the_agent_root(tmp_path, monkeypatch
     ]
 
 
-@pytest.mark.parametrize("relative", [False, True], ids=["absolute", "relative"])
+@pytest.mark.parametrize(
+    "relative", [False, True, None], ids=["absolute", "relative", "pathlike"]
+)
 def test_every_tool_uses_the_absolute_agent_root(tmp_path, monkeypatch, relative):
     root = tmp_path / "rel"
     corpus = root / "wiki" / "corpus.json"
@@ -485,7 +499,10 @@ def test_every_tool_uses_the_absolute_agent_root(tmp_path, monkeypatch, relative
         )
 
     monkeypatch.setattr("agents.index_enforcer._brain._run", run)
-    report = enforce(root="rel" if relative else str(root), execute=True)
+    selected = "rel" if relative else str(root)
+    if relative is None:
+        selected = root
+    report = enforce(root=selected, execute=True)
     assert calls == [
         ["scripts/check_structure.py", "--root", str(root)],
         [

@@ -23,6 +23,40 @@ from scripts.jobs import rebuild_index as index_job  # noqa: E402
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("root", ["", " ", "\t\n"])
+def test_blank_root_is_refused_before_server_construction(monkeypatch, root):
+    from scripts.corpus_level import NotACheckout
+
+    server = Mock(side_effect=AssertionError("server reached"))
+    monkeypatch.setattr(action_server, "ToolServer", server)
+    with pytest.raises(NotACheckout, match="root named is empty"):
+        action_server.build_action_server(root=root)
+    server.assert_not_called()
+
+
+@pytest.mark.parametrize("root", ["", " ", "\t\n"])
+def test_main_refuses_blank_root_before_reading_settings(monkeypatch, capsys, root):
+    limits = Mock()
+    serve = Mock()
+    monkeypatch.setattr(action_server, "tool_limits", limits)
+    monkeypatch.setattr(action_server, "run_stdio_server", serve)
+    assert action_server.main(root) is action_server.ExitCode.USAGE
+    assert "root named is empty" in capsys.readouterr().err
+    limits.assert_not_called()
+    serve.assert_not_called()
+
+
+@pytest.mark.parametrize("root", ["", "   "])
+def test_blank_limits_root_is_refused_before_server_construction(monkeypatch, root):
+    from scripts.corpus_level import NotACheckout
+
+    server = Mock(side_effect=AssertionError("server reached"))
+    monkeypatch.setattr(action_server, "ToolServer", server)
+    with pytest.raises(NotACheckout, match="root named is empty"):
+        action_server.build_action_server(limits_root=root)
+    server.assert_not_called()
+
+
 @pytest.fixture()
 def action(monkeypatch):
     doer = Mock(return_value=(0, "index preview", ""))
