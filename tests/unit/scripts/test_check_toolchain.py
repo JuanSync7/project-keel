@@ -2,8 +2,13 @@
 title: Unit — check_toolchain (the configured Node major, and the versions CI installs)
 kind: tests
 layer: n/a
-summary: scripts/check_toolchain.py driven with an injected config object and an injected runner, so no case reads config/project.json or spawns node. Mode `node` compares the major of `node --version` with config/project.json `toolchain.node_major`: the configured major passes, a pre-release suffix included, another major is FAILED naming both majors and the key, and a node that is absent, exits non-zero or prints something that is not a version is FAILED with a message and never a traceback. Mode `versions` prints `node=<toolchain.node_major>` and `python=<toolchain.python>` one per line, for a workflow step's `$GITHUB_OUTPUT`, read from config and checked with non-default values so a literal cannot pass. A value the loader refuses is CONFIG naming the key, and an unknown mode is USAGE.
+summary: Tests the command that checks the installed Node major against config/project.json `toolchain` and prints the Node and Python versions CI should install. Config and the node call are injected, so nothing is run.
 @covers scripts/check_toolchain.py
+
+A different major, a missing node or an answer that is no version is FAILED with a
+message, never a traceback. A refused setting is CONFIG and an unknown mode is USAGE.
+The versions are checked with values that are not the defaults, so a literal cannot
+pass.
 """
 
 import copy

@@ -2,7 +2,12 @@
 title: Unit — one check that raises never ends the run
 kind: tests
 layer: n/a
-summary: run_checks gives each check its own guard. An exception inside a check becomes an error finding under that check's letter that names the exception type and message and says the check did not complete; the findings the check made before it raised are kept, the remaining checks run, and the CLI prints every finding and exits with the failing status, so a crash never reads better than a finding. A ConfigError is not a crash: it is the loader's refusal, and it still reaches main, which reports it. The two crashes that prompted this are also fixed where they happen: a non-string member of config/practices.json tokens.stdlib_exception_modules is one error naming the key, and a catalogue row whose Script cell is only whitespace in backticks is one error naming no script.
+summary: Proves that one structure check that crashes does not stop the others: the crash becomes an error finding under that check's letter, the findings made before it are kept, and the command still fails.
+
+A ConfigError is no crash. It is the loader's refusal, and it still reaches `main`. The
+two faults that once crashed a check are held here as well: a non-string in
+`tokens.stdlib_exception_modules`, and a catalogue row whose Script cell is only spaces
+in backticks. Each is now one named error.
 """
 
 import json

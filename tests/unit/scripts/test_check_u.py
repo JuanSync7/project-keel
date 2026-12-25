@@ -2,7 +2,11 @@
 title: Unit — check_structure check_U (policy documents are reachable)
 kind: tests
 layer: n/a
-summary: A practice whose enforcement IS a document is unenforceable if no agent ever reads that document. check_U holds every `doc:` mechanism in config/practices.json to one hop from the root AGENTS.md, the file always in an agent's context: named there, or named in a document named there. Measured before the rule landed: python-style.md was named directly and coding-practices.md at one hop, while docs/guides/doc-style.md — the canonical statement of how documentation is written, cited by four practices — was reachable from nothing an agent reads automatically.
+summary: Tests check_U, which makes sure an agent can find every document that a coding practice relies on: it is named in the root AGENTS.md or in a document named there.
+
+AGENTS.md is always in an agent's context, and a rule nobody reads cannot be followed.
+Before the check, docs/guides/doc-style.md, cited by four practices, could be reached
+from nothing an agent reads by itself.
 """
 
 import sys

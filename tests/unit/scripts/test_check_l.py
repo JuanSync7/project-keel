@@ -2,7 +2,11 @@
 title: Unit — check_structure check_L (naked-tensor domain warn)
 kind: tests
 layer: n/a
-summary: check_L's detector flags a parameter annotated with a bare tensor base type (exact membership over tokens.tensor_base_types) and no shape comment, accepts a shape comment anywhere in the function header span (multi-line signatures, line above, inline), rejects non-shape parens as a shape, is per-arg and waivable — an advisory heuristic that only ever WARNs.
+summary: Tests check_L, which warns about a function parameter typed as a bare tensor with no comment that gives its shape. It only ever warns, because it is a rule of thumb.
+
+The types are listed in `tokens.tensor_base_types`. The shape comment may stand anywhere
+in the function's header or on the line above; brackets that hold no shape do not count.
+Each parameter is judged alone, and a finding can be waived.
 """
 
 import ast

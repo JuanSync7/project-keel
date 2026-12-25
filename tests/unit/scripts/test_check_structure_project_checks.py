@@ -2,7 +2,12 @@
 title: Unit — check_structure runs the project's own checks
 kind: tests
 layer: n/a
-summary: The `structure.project_checks` extension point, pinned. Off (absent or null) is silent; a value that is not a name declared in `structure.extra_toplevel` is a check_B error, and so is a declared directory holding no top-level `*.py`. Each module is run after every lettered check, in sorted filename order, as `check(root)`, and each pair it returns becomes `("project:<stem>", tier, "<dir>/<file>.py: <message>")`, warnings before errors and each tier sorted by message. A project check only adds: the template findings are snapshotted before any project code runs, so a check that empties `check_structure.errors` hides nothing, and what a check reports through the gate's err()/warn() is its own finding at that tier, in-process and run as a script (it was dropped, and the gate exited 0, before). A `*.py` name that is a dangling symlink is an ERROR naming it, never a silent skip; a symlink to a regular file runs. Every failure is closed: a module that does not decode, holds a conflict hunk (never executed), has a SyntaxError, raises or exits on load or on call, has no callable `check`, or returns anything but an iterable of (tier, str) pairs is an ERROR naming it. Run as a script, a check's `import check_structure` gets the running module and its live ROOT; every run loads the modules afresh and leaves none in `sys.modules`; `run_checks(root, project_checks=False)` runs none. That the template's shipped manifest never carries the key is a template fact, pinned in tests/integration/test_copier_project_checks.py, because a generated project that adopts the extension point carries it by design.
+summary: Tests how a project adds its own checks to `make check` by naming a folder in `structure.project_checks`. A project's check can only add findings: it can never hide one of the template's, and a broken check is an error, never a silent skip.
+
+Modules run after the lettered checks, in filename order, and are loaded afresh each
+run. A folder with no module fails. A message sent through the gate's own err() or
+warn() counts too. That the template never ships the key is pinned in
+tests/integration/test_copier_project_checks.py, because a project may well set it.
 """
 
 import json

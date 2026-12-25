@@ -2,7 +2,10 @@
 title: Unit — check_structure check_P (Makefile help parity)
 kind: tests
 layer: n/a
-summary: check_P errors when a Makefile target carries a `## ` help annotation that the `help` recipe's own grep pattern cannot match, because that target is then invisible to `make help` while looking documented. The live instance was `e2e` — hidden for as long as it existed because the recipe's character class `[a-zA-Z_-]` has no digits. The check reads the recipe's pattern out of the Makefile rather than restating it, so it can never agree with a wrong pattern by construction; a recipe it cannot read is a stated WARN, never a silent pass.
+summary: Tests check_P, which fails a make target that has a help text but that `make help` cannot show. That happened to `e2e`: the help recipe's search pattern allowed no digits.
+
+The pattern is read out of the Makefile, never repeated in the check, so the two cannot
+agree by accident. A recipe the check cannot read is a warning, never a silent pass.
 """
 
 import inspect

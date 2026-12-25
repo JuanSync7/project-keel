@@ -2,7 +2,16 @@
 title: Unit — check_structure check_O (module header contract) + promoted check_E
 kind: tests
 layer: n/a
-summary: check_O errors on any CODE_ROOTS module whose docstring lacks the explicit, non-empty title:/summary: lines the corpus reads — a docstring that merely EXISTS is the defect (filename-as-title fallback, first-prose-line summary, both then labeled authored). The grammar is a copy of scripts/corpus_level.py docstring_meta, pinned here by a parity test over tricky docstrings. check_E is an ERROR now (ADR-K-0008): an __all__-exported symbol with no docstring is a gap in the corpus, not a note. A shell file under the code roots, as scripts/shell_gate.py `kind` finds it, carries the same two lines in the comment block that opens it (after a `#!` line, up to the first line not starting with `#`), read with the same grammar; a `.jinja` source, a symlink, a `shell.excluded_paths` path and a dangling link are not judged, and a refused `shell` block is an error, never the defaults.
+summary: Tests check_O, which fails a Python or shell file whose header lacks a `title:` or `summary:`, the two lines the search index reads. It also tests check_E, which fails an exported symbol with no docstring.
+
+A docstring that merely exists is not enough: without the two lines the index would show
+the file name and the first line of prose as if someone had written them for it. The
+header grammar is a copy of the one in scripts/corpus_level.py, and a case over tricky
+docstrings holds the two equal.
+
+A shell file carries the lines in its opening comment block. A `.jinja` source, a
+symlink and a `shell.excluded_paths` path are not judged; a refused `shell` block is an
+error, never the defaults.
 """
 
 import json
