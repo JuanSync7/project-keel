@@ -4,14 +4,20 @@ kind: tests
 layer: n/a
 summary: Reads the steps each CI file (GitHub, GitLab) runs and names every way they differ from the one list in config/project.json `ci_pipeline`. The CI gates use it. It writes nothing.
 
-parity_faults is the judge. For GitLab it guards whether keel's `test` job runs and
-exactly what it runs, never where it runs or what else the project runs:
+parity_faults is the judge. tests/integration/test_ci_pipeline_gate.py holds the next
+paragraph to the same words in docs/reference/features.md and docs/guides/deterministic-checks.md.
 
-- Compared: the `test` job, the top-level keys GitLab applies to every job, and any
-  other key the `test` job reads through an anchor, `extends` or `!reference`.
-- Not compared: `stages`, and jobs that only the project's own jobs read.
-- Free to set in the `test` job: `interruptible`, `retry`, `stage`, `tags` and
-  `timeout`. `image` may take its long form with the same image.
+The GitLab judge guards whether keel's `test` job runs and exactly what it runs, never
+where it runs or what else the project runs. It compares with keel's file the `test`
+job, the top-level keys GitLab applies to every job (`after_script`, `before_script`,
+`cache`, `default`, `image`, `include`, `services`, `variables`, `workflow`), and any
+other top-level key the `test` job reads through a YAML anchor or merge, `extends` or
+`!reference`; every other top-level key, `stages` or a job or hidden job only the
+project's own jobs read, is the project's own and is not compared. In the `test` job,
+`interruptible`, `retry`, `stage`, `tags` and `timeout` may be set, `image` may take the
+long form `{name: ...}` naming the same image, and every other key, `rules`, `when`,
+`needs`, `allow_failure`, `variables` and `script` among them, is compared. A variable
+compares as GitLab reads it: a number is its string, so `GIT_DEPTH: 0` equals `"0"`.
 
 For GitHub every key, list item and scalar type is compared with github_document. Only
 the runner image (any of `toolchain.runner_images`) and the timeout (any whole number
