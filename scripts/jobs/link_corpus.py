@@ -126,13 +126,13 @@ def main(argv=None) -> int:
             str(exc),
             "keep relative --corpus inside the project or choose an explicit absolute corpus",
         )
-    if not os.path.exists(path):
-        print("no corpus at %s; run build_corpus.py first (skipping)." % args.corpus)
-        return ExitCode.OK
     try:
         with open(path, encoding="utf-8-sig") as fh:
             corpus = json.load(fh)
         link_corpus(corpus, max_links=args.max_links)
+    except FileNotFoundError:
+        print("no corpus at %s; run build_corpus.py first (skipping)." % args.corpus)
+        return ExitCode.OK
     except (OSError, ValueError, RecursionError) as exc:
         return report(
             ExitCode.USAGE,

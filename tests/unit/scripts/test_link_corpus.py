@@ -170,3 +170,31 @@ def test_nonnegative_limits_bound_keywords_and_preserve_authored_edges(limit):
     linked = json.dumps(corpus, sort_keys=True)
     job.link_corpus(corpus, max_links=limit)
     assert json.dumps(corpus, sort_keys=True) == linked
+
+
+def test_an_absent_corpus_is_a_stated_skip(tmp_path, capsys):
+    assert job.main(["--corpus", str(tmp_path / "corpus.json")]) == ExitCode.OK
+    assert "skipping" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can search a chmod 000 directory")
+def test_a_corpus_under_an_unsearchable_directory_is_refused_not_skipped(
+    tmp_path, capsys
+):
+    folder = tmp_path / "wiki"
+    folder.mkdir()
+    (folder / "corpus.json").write_bytes(b'{"nodes": []}')
+    folder.chmod(0)
+    try:
+        result = job.main(["--corpus", str(folder / "corpus.json")])
+    finally:
+        folder.chmod(0o700)
+    assert result == ExitCode.USAGE
+    assert "corpus.json" in capsys.readouterr().err
+
+
+def test_a_corpus_under_a_file_is_refused_not_skipped(tmp_path, capsys):
+    (tmp_path / "wiki").write_bytes(b"")
+    rc = job.main(["--corpus", str(tmp_path / "wiki" / "corpus.json")])
+    assert rc == ExitCode.USAGE
+    assert "corpus.json" in capsys.readouterr().err

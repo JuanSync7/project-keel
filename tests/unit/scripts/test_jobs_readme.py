@@ -34,8 +34,8 @@ def test_jobs_roster_twin_matches_with_showcase():
     assert rendered == source
 
 
-def _trigger_cells():
-    text = (ROOT / "scripts/jobs/README.md").read_text("utf-8")
+def _trigger_cells(root=ROOT):
+    text = (root / "scripts/jobs/README.md").read_text("utf-8")
     return {
         line.split("|")[1].strip().strip("`"): line.split("|")[-2]
         for line in text.splitlines()
@@ -43,8 +43,28 @@ def _trigger_cells():
     }
 
 
-def _listed(base, pattern):
-    return source_tree.glob_outside_left_out(ROOT, ROOT / base, pattern)
+def _listed(base, pattern, root=ROOT):
+    return source_tree.glob_outside_left_out(root, root / base, pattern)
+
+
+def _jobs_without_a_row(root):
+    """The shipped job scripts the roster at *root* has no row for."""
+    jobs = {path.name for path in _listed("scripts/jobs", "*.py", root)}
+    assert jobs
+    return sorted(jobs - set(_trigger_cells(root)))
+
+
+def test_every_shipped_job_has_a_row():
+    assert _jobs_without_a_row(ROOT) == []
+
+
+def test_a_job_with_no_row_is_named(tmp_path):
+    folder = tmp_path / "scripts" / "jobs"
+    folder.mkdir(parents=True)
+    for name in ("listed.py", "unlisted.py"):
+        (folder / name).write_text("", encoding="utf-8")
+    (folder / "README.md").write_text("| `listed.py` | manual |\n", encoding="utf-8")
+    assert _jobs_without_a_row(tmp_path) == ["unlisted.py"]
 
 
 def _runs(path, jobs):

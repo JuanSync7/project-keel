@@ -360,3 +360,18 @@ def test_empty_tree_cannot_pass(tmp_path, existing, capsys):
 def test_negative_link_limit_is_refused_before_build(tmp_path, capsys):
     assert cc.main(["--root", str(tmp_path), "--max-links", "-1"]) == ExitCode.USAGE
     assert "max-links" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can search any directory")
+def test_an_unsearchable_local_corpus_is_not_reported_absent(repo, capsys):
+    _write_local(repo, cc._fresh(str(repo), 8))
+    wiki = repo / "wiki"
+    wiki.chmod(0o600)
+    try:
+        result = cc.main(["--root", str(repo)])
+    finally:
+        wiki.chmod(0o700)
+    out = capsys.readouterr()
+    assert result == ExitCode.FAILED
+    assert "could not be read" in out.err
+    assert "no local wiki/corpus.json" not in out.out

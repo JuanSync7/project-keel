@@ -397,7 +397,16 @@ def _check(args: argparse.Namespace) -> int:
     # Present-but-stale is an ERROR naming the repair; a check that writes is
     # not a check, so nothing here regenerates anything.
     local = os.path.join(args.root, "wiki", "corpus.json")
-    if not os.path.exists(local):
+    # Only a missing file is absent: a path that cannot be searched goes to the
+    # read below, which names why.
+    try:
+        os.stat(local)
+        absent = False
+    except FileNotFoundError:
+        absent = True
+    except OSError:
+        absent = False
+    if absent:
         print(
             "check_corpus: no local wiki/corpus.json yet (generated view) -- "
             "agents build one with `make site-data`"
