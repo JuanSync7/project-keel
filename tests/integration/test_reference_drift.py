@@ -27,7 +27,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(_ROOT / "tests"))
 
 import check_structure as cs  # noqa: E402
+import child_env_copy  # noqa: E402
 import config_loader  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 from test_doc_drift import (  # noqa: E402
     _TEMPLATE_ONLY,
     _TWIN_SUFFIX,
@@ -38,6 +40,7 @@ from test_doc_drift import (  # noqa: E402
     load_manifest,
 )
 
+import script_copy  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -850,18 +853,21 @@ def env_readers(root, manifest):
 def env_unjudged(root, manifest):
     """Each unjudged environment site outside the loader or an exact counted
     config_reads.generic exception. A changed count exposes every site; a
-    stale code-root exception with zero sites is a finding too."""
+    stale code-root exception with zero sites is a finding too. A packaged
+    copy that verifies as current is judged as its source."""
     excused = (manifest.get("config_reads") or {}).get("generic") or {}
     roots = [r for r in cs.CODE_ROOTS if (Path(root) / r).is_dir()]
+    copies = child_env_copy.current_sources(str(root), manifest)
     found = []
     for path in _py_files(root, roots):
         if _TEST_MODULE.match(path.name):
             continue
         rel = path.relative_to(root).as_posix()
-        if rel == _LOADER:
+        source = copies.get(rel, rel)
+        if source == _LOADER:
             continue
         _names, unjudged = st.python_env_reads(path)
-        entry = excused.get(rel)
+        entry = excused.get(source)
         if entry is not None and len(unjudged) == entry["sites"]:
             continue
         if entry is not None and not unjudged:
@@ -2092,6 +2098,32 @@ def test_an_unjudged_use_of_the_environment_is_a_finding_unless_its_file_is_excu
         }
     }
     assert env_unjudged(tmp_path, excused) == []
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_packaged_copy_reads_the_environment_as_its_source_while_current(
+    tmp_path, edited
+):
+    script_copy.copy_with_imports(
+        tmp_path,
+        _ROOT,
+        [
+            "scripts/child_env.py",
+            "scripts/config_loader.py",
+            "scripts/module_identity.py",
+        ],
+    )
+    manifest = json.loads((_ROOT / "config/project.json").read_text("utf-8"))
+    manifest["packaged_child_env"]["path"] = "src/kce"
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(json.dumps(manifest), "utf-8")
+    assert child_env_copy.main([], root=str(tmp_path)) == ExitCode.OK
+    if edited:
+        with open(tmp_path / "src/kce/scripts/child_env.py", "ab") as fh:
+            fh.write(b"# one more line\n")
+    found = env_unjudged(tmp_path, manifest)
+    assert bool([f for f in found if f.startswith("src/kce/")]) == edited, found
+    assert not [f for f in found if not f.startswith("src/kce/")], found
 
 
 # --- command-line flags ---------------------------------------------------

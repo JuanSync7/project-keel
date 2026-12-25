@@ -13,7 +13,6 @@ import shlex
 import sys
 from pathlib import Path
 
-import tomllib
 from exit_codes import ExitCode, finish, report
 
 __all__ = ["main"]
@@ -44,9 +43,15 @@ class _CollisionRefused(ValueError):
 def _collected_tests(root: Path, target: Path) -> list[Path]:
     """List pytest's test files and refuse a mirror outside its collection scope."""
     project = root / "pyproject.toml"
-    config = (
-        tomllib.loads(project.read_text(encoding="utf-8")) if project.exists() else {}
-    )
+    config = {}
+    if project.exists():
+        # Imported here: tomllib is stdlib from 3.11, so a module-level import
+        # sorts differently under each floor, and 3.10 has only tomli.
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+        config = tomllib.loads(project.read_text(encoding="utf-8"))
     options = config.get("tool", {}).get("pytest", {}).get("ini_options", {})
 
     def patterns(key: str, default: tuple[str, ...]) -> list[str]:

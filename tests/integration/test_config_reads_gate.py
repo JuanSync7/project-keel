@@ -20,10 +20,13 @@ sys.path.insert(0, str(_ROOT / "tests"))
 sys.path.insert(0, str(_ROOT / "scripts"))
 
 import check_structure as cs  # noqa: E402
+import child_env_copy  # noqa: E402
 import config_loader  # noqa: E402
 import expiring_tier  # noqa: E402
 import shell_gate  # noqa: E402
+from exit_codes import ExitCode  # noqa: E402
 
+import script_copy  # noqa: E402
 import source_tree as st  # noqa: E402
 
 pytestmark = pytest.mark.integration
@@ -140,7 +143,7 @@ def _test_helper(relpath, test_helpers_root):
 
 
 def direct_reads(
-    root, roots, paths, variables, search_roots, *, test_helpers_root=None
+    root, roots, paths, variables, search_roots, *, test_helpers_root=None, copies=None
 ):
     """{files, findings}: *files* the walked files, *findings* {file: [line]}
     for each direct read of a declared config file in *paths* or of a variable
@@ -150,17 +153,20 @@ def direct_reads(
     constants a path may name. Raises SourceTreeError for a walk over no root,
     no file, no declared file or no declared variable. Also judges the Python
     helpers directly under *test_helpers_root*, except conftest.py and test_*.py,
-    whose config reads and writes build fixtures."""
+    whose config reads and writes build fixtures. A file *copies*
+    (child_env_copy.current_sources) maps to the loader is the loader."""
     if not roots:
         raise st.SourceTreeError("%s: no code root to walk -- zero items" % root)
     if not paths:
         raise st.SourceTreeError("%s: no declared config file -- zero items" % root)
     if not variables:
         raise st.SourceTreeError("%s: no declared variable -- zero items" % root)
+    copies = copies or {}
     files = [
         f
         for f in st.python_files(root)
-        if (_under(f, roots) or _test_helper(f, test_helpers_root)) and f != _LOADER
+        if (_under(f, roots) or _test_helper(f, test_helpers_root))
+        and copies.get(f, f) != _LOADER
     ]
     if not files:
         raise st.SourceTreeError(
@@ -306,6 +312,7 @@ def _tree():
     if not _RESULT:
         manifest = config_loader.read(str(_ROOT))
         policy = reads_policy(manifest)
+        copies = child_env_copy.current_sources(str(_ROOT), manifest)
         result = direct_reads(
             _ROOT,
             policy["roots"],
@@ -313,9 +320,22 @@ def _tree():
             declared_variables(manifest),
             st.import_layers(_ROOT)["search_roots"],
             test_helpers_root=policy["test_helpers_root"],
+            copies=copies,
         )
-        _RESULT.update(policy=policy, **result)
+        _RESULT.update(policy=policy, copies=copies, **result)
     return _RESULT
+
+
+def _excused(policy, copies, relpath, line, lines):
+    """Whether an entry excuses *line*, one of *lines*, found in *relpath*: the
+    file's own, or the entry of the script it is a current copy of."""
+    source = copies.get(relpath, relpath)
+    if _UNJUDGED_RULE in line:
+        generic = policy["generic"]
+        entry = generic.get(relpath, generic.get(source))
+        sites = sum(_UNJUDGED_RULE in item for item in lines)
+        return entry is not None and sites == entry["sites"]
+    return relpath in policy["allowed"] or source in policy["allowed"]
 
 
 def _unexcused(rules, check):
@@ -332,13 +352,7 @@ def _unexcused(rules, check):
         for line in lines:
             if not any(rule in line for rule in rules):
                 continue
-            if _UNJUDGED_RULE in line:
-                entry = policy["generic"].get(relpath)
-                sites = sum(_UNJUDGED_RULE in item for item in lines)
-                excused = entry is not None and sites == entry["sites"]
-            else:
-                excused = relpath in policy["allowed"]
-            if not excused:
+            if not _excused(policy, tree["copies"], relpath, line, lines):
                 found.append(line)
     return expiring_tier.apply(check, found, str(_ROOT))
 
@@ -1123,3 +1137,72 @@ def test_generic_site_count_drift_is_red(tmp_path, monkeypatch, sites):
         key="generic",
     )
     assert any("2 unjudged sites" in line for line in found), found
+
+
+def _copied_project(tmp_path):
+    """The three helpers, the live manifest declaring a packaged copy, and the
+    copy the writer made of them."""
+    root = tmp_path / "copied"
+    (root / "scripts").mkdir(parents=True)
+    (root / "config").mkdir()
+    script_copy.copy_with_imports(
+        root,
+        _ROOT,
+        [
+            "scripts/child_env.py",
+            "scripts/config_loader.py",
+            "scripts/module_identity.py",
+        ],
+    )
+    manifest = json.loads((_ROOT / "config/project.json").read_text("utf-8"))
+    manifest["packaged_child_env"]["path"] = "src/prod/kce"
+    (root / "config/project.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert child_env_copy.main([], root=str(root)) == ExitCode.OK
+    return root, manifest
+
+
+def _spoil(root, how):
+    """Break the copy's standing: edit it, leave it behind its source, or place
+    another file in its folder."""
+    if how == "extra":
+        (root / "src/prod/kce/scripts/placed.py").write_text(_PLACED, encoding="utf-8")
+    else:
+        base = "src/prod/kce/" if how == "edited" else ""
+        with open(root / (base + "scripts/child_env.py"), "ab") as fh:
+            fh.write(b"# one more line\n")
+
+
+_PLACED = "import os\nos.environ[first]\n"
+
+
+@pytest.mark.parametrize("how", [None, "edited", "stale", "extra"])
+def test_a_packaged_copy_takes_its_sources_allowance_only_while_current(tmp_path, how):
+    root, manifest = _copied_project(tmp_path)
+    if how:
+        _spoil(root, how)
+    policy = reads_policy(manifest)
+    copies = child_env_copy.current_sources(str(root), manifest)
+    result = direct_reads(
+        root,
+        ["src"],
+        config_loader.PROJECT_READS,
+        declared_variables(manifest),
+        manifest["import_layers"]["search_roots"],
+        copies=copies,
+    )
+    red = {
+        relpath
+        for relpath, lines in result["findings"].items()
+        for line in lines
+        if not _excused(policy, copies, relpath, line, lines)
+    }
+    want = set()
+    if how:
+        want = {
+            "src/prod/kce/scripts/child_env.py",
+            "src/prod/kce/scripts/config_loader.py",
+        }
+    if how == "extra":
+        want.add("src/prod/kce/scripts/placed.py")
+    assert red == want, result["findings"]
+    assert "src/prod/kce/scripts/child_env.py" in result["findings"]

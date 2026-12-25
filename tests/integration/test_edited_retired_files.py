@@ -1360,3 +1360,58 @@ def test_a_prune_run_after_a_carry_does_not_put_the_carried_file_back(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert exit_line.read(r.stderr).before == "", r.stderr
     assert _state(project) == first
+
+
+@pytest.mark.parametrize("path", ["d", "d/CLAUDE.md"])
+@pytest.mark.parametrize(
+    "case", ["shipped", "target-stays", "retargeted", "shipped-as-a-file"]
+)
+def test_a_pruned_link_goes_only_when_the_template_shipped_it_and_it_dangles(
+    tmp_path, case, path
+):
+    template, project, env = _prune_setup(tmp_path, {})
+    _write(template, {"d/AGENT.md": "rules\n"})
+    if case == "shipped-as-a-file":
+        _write(template, {"d/CLAUDE.md": "AGENT.md"})
+    else:
+        os.symlink("AGENT.md", str(template / "d" / "CLAUDE.md"))
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", "a linked label")
+    link = project / "d" / "CLAUDE.md"
+    link.parent.mkdir(exist_ok=True)
+    os.symlink("mine.md" if case == "retargeted" else "AGENT.md", str(link))
+    if case == "target-stays":
+        _write(project, {"d/AGENT.md": "our rules\n"})
+    _git(project, env, "add", "-A")
+    _git(project, env, "commit", "-qm", "the link")
+
+    for _ in range(2):  # the second run is a fixed point
+        r = _prune(project, env, template, path, ref="HEAD")
+        assert r.returncode == 0, r.stdout + r.stderr
+        if case == "shipped":
+            assert r.stderr == "", r.stderr
+            assert not os.path.lexists(str(link))
+            assert (project / "d").exists() == (path != "d")
+        else:
+            assert os.path.islink(str(link)), r.stderr
+            assert "kept d/CLAUDE.md: " in r.stderr, r.stderr
+
+
+def test_a_shipped_link_whose_target_was_deleted_takes_its_labels_with_it(tmp_path):
+    template, project, env = _prune_setup(tmp_path, {})
+    _write(template, {"d/README.md": "readme\n", "d/AGENT.md": "rules\n"})
+    os.symlink("AGENT.md", str(template / "d" / "CLAUDE.md"))
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", "a linked label")
+    _write(project, {"d/README.md": "readme\n", "d/AGENT.md": "rules\n"})
+    os.symlink("AGENT.md", str(project / "d" / "CLAUDE.md"))
+    _git(project, env, "add", "-A")
+    _git(project, env, "commit", "-qm", "rendered")
+    # copier deletes a retired file before a migration runs
+    (project / "d" / "AGENT.md").unlink()
+    (project / "d" / "README.md").unlink()
+
+    for _ in range(2):
+        r = _prune(project, env, template, "d", ref="HEAD")
+        assert r.returncode == 0 and r.stderr == "", r.stdout + r.stderr
+        assert not (project / "d").exists()

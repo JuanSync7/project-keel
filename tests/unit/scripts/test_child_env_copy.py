@@ -1147,3 +1147,18 @@ def test_unreadable_copy_listing_is_a_refusal(
         for path in (root / _PATH).rglob("*")
         if path.is_file()
     } == before
+
+
+@pytest.mark.parametrize("spoil", [False, True], ids=["current", "edited"])
+def test_current_sources_maps_a_copied_helper_only_while_the_copy_verifies(
+    tmp_path, spoil
+):
+    root = _written(tmp_path)
+    if spoil:
+        with open(root / _PATH / "scripts" / "child_env.py", "ab") as fh:
+            fh.write(b"# edited\n")
+    manifest = json.loads((root / "config" / "project.json").read_text("utf-8"))
+    want = {
+        "%s/scripts/%s.py" % (_PATH, name): "scripts/%s.py" % name for name in cc.COPIED
+    }
+    assert cc.current_sources(str(root), manifest) == ({} if spoil else want)

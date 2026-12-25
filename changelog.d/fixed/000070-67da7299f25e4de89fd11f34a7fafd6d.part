@@ -1,0 +1,3 @@
+- A `config/project.json` that `check_structure.py` refuses no longer adds one error per spawn through the
+  packaged child-environment helper. The refusal still fails the run, and a spawn with no `env=` is still
+  reported.

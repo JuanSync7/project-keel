@@ -1622,3 +1622,28 @@ def test_a_colon_in_the_path_keeps_the_findings_in_line_order():
     findings = cs.spawn_flow_findings(source, "scripts/a:b.py")
     lines = [int(f[len("scripts/a:b.py:") :].split(":")[0]) for f in findings]
     assert lines == list(range(3, 12))
+
+
+def test_an_unread_manifest_judges_no_helper_import_and_every_bare_environment(repo):
+    (repo / "config" / "project.json").write_bytes(b'{"zz": 1, "zz": 2}')
+    body = (
+        "import os\nimport subprocess\n"
+        "from prod.kce import build_child_env\n"
+        "from prod.kce.scripts import child_env as ce\n"
+        "def local():\n    return {}\n"
+        "subprocess.run(['a'], env=build_child_env())\n"
+        "subprocess.run(['b'], env=ce.build_child_env())\n"
+        "subprocess.run(['bare'])\n"
+        "subprocess.run(['parent'], env=os.environ)\n"
+        "subprocess.run(['own'], env=local())\n"
+    )
+    _module(repo, "src/app.py", body)
+
+    cs.check_X()
+
+    assert any("appears twice" in e for e in cs.errors), cs.errors
+    spawns = sorted(
+        int(e.split(":")[1]) for e in cs.errors if e.startswith("src/app.py:")
+    )
+    wanted = sorted(_line_of(body, "['%s']" % n) for n in ("bare", "parent", "own"))
+    assert spawns == wanted, cs.errors

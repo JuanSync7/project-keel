@@ -314,7 +314,12 @@ def test_an_enabled_grpc_transport_judges_its_packages(tmp_path, capsys):
     """With gRPC enabled and its extra named, a venv without grpcio fails and
     the pip command names the extra; with the packages, or with gRPC not
     enabled, the same venv passes."""
-    text = (_ROOT / "pyproject.toml").read_text()
+    # Written here: a project may drop or edit its own grpc extra.
+    text = (
+        '[project]\nname = "demo_proj"\n\n[project.optional-dependencies]\n'
+        'transport = ["fastapi>=0.115", "uvicorn>=0.32", "pydantic>=2.9"]\n'
+        'grpc = ["grpcio>=1.68", "grpcio-tools>=1.68", "protobuf>=5.28"]\n'
+    )
     rest_only = {k: _INSTALLED[k] for k in ("fastapi", "uvicorn", "uvloop")} | {
         "pydantic": "2.10"
     }

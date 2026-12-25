@@ -1,0 +1,2 @@
+- `scripts/new_test.py` passes ruff's import order in a project whose Python floor is 3.11 or later, and
+  starts on 3.10: it imports `tomllib` or `tomli` where it reads `pyproject.toml`.

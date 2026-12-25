@@ -3,6 +3,7 @@ title: Mirror-test scaffolding regressions
 summary: The scaffold mirrors source modules, writes a failing test, and refuses overwrites and paths outside the unit-test tree.
 """
 
+import importlib
 import runpy
 import subprocess
 import sys
@@ -316,3 +317,21 @@ def test_unreadable_collection_directory_is_a_named_refusal(
     message = capsys.readouterr().err
     assert "tests" in message and "fixture listing denied" in message
     assert not (tmp_path / "tests/unit").exists()
+
+
+def test_the_script_starts_without_tomllib_and_reads_through_tomli(
+    tmp_path, monkeypatch
+):
+    real = importlib.import_module(
+        "tomllib" if sys.version_info >= (3, 11) else "tomli"
+    )
+    monkeypatch.setitem(sys.modules, "tomllib", None)
+    monkeypatch.setitem(sys.modules, "tomli", real)
+    script = runpy.run_path(str(_ROOT / "scripts" / "new_test.py"))
+    _source(tmp_path)
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n', encoding="utf-8"
+    )
+    assert (
+        script["main"](["src/backend/nested/widgets.py"], root=tmp_path) == ExitCode.OK
+    )

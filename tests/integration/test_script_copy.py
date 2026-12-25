@@ -1511,6 +1511,47 @@ def _evaluate_roster(roster, namespace, where):
         ) from exc
 
 
+def _literal_names(path):
+    """The names *path* binds once, at module level, to a literal, read without
+    running it. A name the module rebinds, indexes or calls a method on is left
+    out: its value at the call may not be the literal."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    stores, touched, literals = [], set(), {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            stores.append(node.id)
+        elif isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(
+            node.value, ast.Name
+        ):
+            touched.add(node.value.id)
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            try:
+                literals[node.targets[0].id] = ast.literal_eval(node.value)
+            except ValueError:  # noqa: DROP001 -- not a literal, so the name stays unread and a call that uses it is refused
+                continue
+    return {
+        name: value
+        for name, value in literals.items()
+        if stores.count(name) == 1 and name not in touched
+    }
+
+
+def _site_entries(root, rel, roster, where):
+    """The list a copy call in *rel* passes. A conftest.py is not run: its
+    start-up has already happened in this session, and running it a second time
+    repeats that work. Its literal module-level names are read instead."""
+    if Path(rel).name != "conftest.py":
+        return _evaluate_roster(roster, runpy.run_path(str(root / rel)), where)
+    try:
+        return _evaluate_roster(roster, _literal_names(root / rel), where)
+    except AssertionError as exc:
+        raise AssertionError(
+            "%s\nThe gate does not run a conftest.py to read a name from it: move "
+            "the helper to its own module, or pass the list in the call." % exc
+        ) from exc
+
+
 @pytest.mark.parametrize("site", _copy_cases())
 def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     site, tmp_path
@@ -1523,8 +1564,7 @@ def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
     assert _unrouted_copy_message(where, callee) is None, _unrouted_copy_message(
         where, callee
     )
-    namespace = runpy.run_path(str(_ROOT / rel))
-    entries = _evaluate_roster(roster, namespace, where)
+    entries = _site_entries(_ROOT, rel, roster, where)
     script_copy.copy_with_imports(tmp_path, _ROOT, entries)
     assert all((tmp_path / entry).is_file() for entry in entries), where
     copied = sorted(_bytes(tmp_path))
@@ -2552,6 +2592,26 @@ def test_gate_copy_carries_transitive_shell_gate_and_detects_an_incomplete_list(
     with pytest.raises(AssertionError, match=r"copy list misses imports:.*shell_gate"):
         _assert_complete(_ROOT, [rel for rel in copied if rel != transitive])
     assert sorted(_bytes(tmp_path)) == copied
+
+
+@pytest.mark.parametrize(
+    "roster, held",
+    [('["a.py"]', True), ("_ROSTER", True), ("_GROWN", False), ("_BUILT", False)],
+)
+def test_a_conftest_roster_is_read_without_running_the_conftest(tmp_path, roster, held):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests/conftest.py").write_text(
+        '_ROSTER = ["a.py"]\n_GROWN = ["a.py"]\n_GROWN.append("b.py")\n'
+        '_BUILT = list(_ROSTER)\nraise SystemExit("conftest ran again")\n',
+        encoding="utf-8",
+    )
+    node = ast.parse(roster, mode="eval").body
+    if held:
+        entries = _site_entries(tmp_path, "tests/conftest.py", node, "here")
+        assert entries == ["a.py"]
+    else:
+        with pytest.raises(AssertionError, match="move the helper to its own module"):
+            _site_entries(tmp_path, "tests/conftest.py", node, "here")
 
 
 def test_only_this_checkout_s_imports_are_remembered(tmp_path, monkeypatch):

@@ -10150,8 +10150,11 @@ class _Module(object):
     binding. A name bound by an import AND another way in one scope is
     ambiguous: the check cannot know which a call means."""
 
-    def __init__(self, tree, helper_modules=()):
+    def __init__(self, tree, helper_modules=(), *, unread=False):
         self.tree = tree
+        # True when config/project.json is refused: the packaged copy it may
+        # declare is unknown, so where a helper import comes from is not judged.
+        self.unread = unread
         # The names the helper is imported under: the two fixed ones, and a packaged
         # copy's derived names when check_X has verified that copy.
         self.helper_modules = _HELPER_MODULES + tuple(helper_modules)
@@ -10440,10 +10443,14 @@ class _Module(object):
         return (kind, origin) if kind else None
 
     def is_helper_call(self, node):
-        """True when node is a call of build_child_env imported from the helper."""
-        return isinstance(node, ast.Call) and self.dotted(node.func) in [
-            m + "." + _HELPER for m in self.helper_modules
-        ]
+        """True when node is a call of build_child_env imported from the helper;
+        under an unread manifest, from any module an absolute import names."""
+        if not isinstance(node, ast.Call):
+            return False
+        origin = self.dotted(node.func)
+        if self.unread and origin and not origin.startswith("."):
+            return origin.endswith("." + _HELPER)
+        return origin in [m + "." + _HELPER for m in self.helper_modules]
 
     def is_copy_call(self, node):
         """True when node is a call of build_child_env through a packaged copy's
@@ -10661,9 +10668,9 @@ def _spawn_kind(origin):
     return None
 
 
-def _parse_module(source, helper_modules=()):
+def _parse_module(source, helper_modules=(), *, unread=False):
     try:
-        return _Module(_tree_of(source), helper_modules)
+        return _Module(_tree_of(source), helper_modules, unread=unread)
     except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
@@ -11260,7 +11267,8 @@ def check_X():
     `make_targets` and `models.credential_env` names it reads) is malformed while
     a spawn exists or the block does, including a `credentialed_values` entry
     that no allowlist source copies. Silent when nothing spawns and no block
-    exists; an unreadable manifest is reported once, by the reader. A packaged
+    exists; an unreadable manifest is reported once, by the reader, and while it is,
+    where an absolute import takes the helper from is not judged. A packaged
     copy of the helper that config/project.json `packaged_child_env.path` declares
     is accepted by its derived import name when `child_env_copy.inspect` finds it
     current, and its refusal or fault is an error here; a relative import of it
@@ -11286,7 +11294,8 @@ def check_X():
         if parsed is not None:
             modules[rel(full).replace(os.sep, "/")] = parsed[0]
     manifest = _read_json_config("config/project.json")
-    if manifest is _REFUSED:
+    unread = manifest is _REFUSED
+    if unread:
         manifest = None
     elif manifest is _NO_DATA:
         manifest = {}
@@ -11302,7 +11311,7 @@ def check_X():
     widened = []
     spawns = False
     for path in sorted(modules):
-        mod = _parse_module(modules[path], names)
+        mod = _parse_module(modules[path], names, unread=unread)
         if mod is not None:
             extra = _spawn_flow_module(mod, path)
             widened.extend(extra)
