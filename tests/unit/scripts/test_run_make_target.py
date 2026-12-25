@@ -1869,7 +1869,7 @@ def test_a_given_limit_past_its_bound_is_refused_before_make_runs(proj, limits):
 
 
 def test_the_gate_grace_outlasts_the_e2e_servers_stop_wait():
-    """On SIGTERM a test's handler stops the e2e server, which runs in a session
+    """On SIGTERM the e2e harness stops its server, which runs in a session
     of its own outside make's, with SIGTERM and then SIGKILL after
     e2e.server.stop_timeout_s. The runner sends pytest SIGKILL after its own
     grace; were that not longer, pytest could die before its SIGKILL and leave

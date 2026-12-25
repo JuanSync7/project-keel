@@ -2006,7 +2006,7 @@ KEYS = tuple(
                 "--timeout overrides it",
                 accepts=(_gate_timeout, "a value from 1 to %d" % _GATE_TIMEOUT_MAX),
             ),
-            # 15 s: on SIGTERM a test's handler stops the uvicorn server it
+            # 15 s: on SIGTERM the e2e harness stops the uvicorn server it
             # started, outside make's session, with SIGTERM and then SIGKILL
             # after e2e.server.stop_timeout_s (10 s); this grace must outlast
             # that, or the runner's SIGKILL ends pytest first and the server is

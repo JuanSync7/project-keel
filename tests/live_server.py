@@ -16,7 +16,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _ROOT not in sys.path:
@@ -28,6 +28,7 @@ if _SCRIPTS not in sys.path:
 import config_loader  # noqa: E402
 import git_tree  # noqa: E402
 from scripts.child_env import build_child_env  # noqa: E402
+from scripts.resource_limits import ChildSession  # noqa: E402
 
 __all__ = [
     "APP_KINDS",
@@ -261,24 +262,23 @@ def _log_tail(log):
     return "\n".join(lines[-_LOG_TAIL_LINES:])
 
 
-def _signal_group(pgid, sig):
-    """Signal a process group that may already be gone: teardown is the one
-    place a vanished process is expected rather than an error."""
-    with suppress(ProcessLookupError):  # noqa: DROP002 -- teardown: a process already gone is the end state it wants
-        os.killpg(pgid, sig)
+def _session(proc, grace):
+    """The repo's holder of *proc*'s session: it reads the exit without
+    reaping, so the leader's id stays taken while its group is signalled."""
+    session = ChildSession(grace)
+    session.proc = proc
+    return session
 
 
 def _stop_group(proc, stop_timeout_s):
-    """SIGTERM the process group, SIGKILL it after *stop_timeout_s*, reap the
-    leader, then SIGKILL whatever of the group is left (a grandchild)."""
-    pgid = proc.pid  # start_new_session: the leader's pid is the group id
-    _signal_group(pgid, signal.SIGTERM)
+    """SIGTERM the session of *proc*, SIGKILL what still runs of it after
+    *stop_timeout_s* (a grandchild, the leader gone or not), then reap the
+    leader. Nothing is signalled once the leader has been reaped."""
+    session = _session(proc, stop_timeout_s)
     try:
-        proc.wait(timeout=stop_timeout_s)
-    except subprocess.TimeoutExpired:
-        _signal_group(pgid, signal.SIGKILL)
-        proc.wait()
-    _signal_group(pgid, signal.SIGKILL)
+        session.end()
+    finally:
+        session.release()
 
 
 # Signals whose default action ends the runner without unwinding its stack, so
@@ -311,32 +311,58 @@ runpy._run_module_as_main("uvicorn")
 """
 
 
+class _Terminated(KeyboardInterrupt):
+    """A signal in _UNWINDLESS landed while the server was in use. A
+    KeyboardInterrupt, so a pytest run holding the server in a wide fixture ends
+    and tears it down rather than failing one test and running the next."""
+
+
 @contextmanager
-def _stopped_on_termination(proc, stop_timeout_s):
-    """While inside, a signal in _UNWINDLESS stops *proc*'s group first, then
-    is re-raised under the handler it replaced, so the runner still ends the
-    way it would have. Python lets only the main thread install a handler;
-    elsewhere this guard adds nothing and the `finally` is the only teardown."""
+def _termination_deferred():
+    """While inside, a signal in _UNWINDLESS is recorded and, once the block has
+    ended, re-raised under the handler it replaced, so the runner still ends the
+    way it would have. Yields a context manager: only inside that one does the
+    first signal also raise _Terminated, to end a wait or a scenario. The handler
+    never touches the process: it may have interrupted a wait or poll that holds
+    Popen's lock, which a second wait on the same stack never gets. Python lets
+    only the main thread install a handler; elsewhere this guard adds nothing."""
     if threading.current_thread() is not threading.main_thread():
-        yield
+        yield nullcontext
         return
-    previous = {}
+    previous, received, armed = {}, [], False
 
-    def stop_then_reraise(signum, _frame):
-        _stop_group(proc, stop_timeout_s)
-        signal.signal(signum, previous[signum])
-        os.kill(os.getpid(), signum)
+    def record(signum, _frame):
+        nonlocal armed
+        received.append(signum)
+        if armed:
+            armed = False  # raise once: what follows is the way out
+            raise _Terminated(signum)
 
-    for sig in _UNWINDLESS:
-        old = signal.signal(sig, stop_then_reraise)
-        # None: a handler installed outside Python, which cannot be put back
-        # from here; the default action is the closest to it.
-        previous[sig] = signal.SIG_DFL if old is None else old
+    @contextmanager
+    def interruptible():
+        nonlocal armed
+        armed = True
+        try:
+            if received:
+                raise _Terminated(received[0])
+            yield
+        finally:
+            armed = False
+
     try:
-        yield
+        for sig in _UNWINDLESS:
+            if signal.getsignal(sig) == signal.SIG_IGN:
+                continue  # nohup's SIGHUP: a run that ignores it carries on
+            old = signal.signal(sig, record)
+            # None: a handler installed outside Python, which cannot be put back
+            # from here; the default action is the closest to it.
+            previous[sig] = signal.SIG_DFL if old is None else old
+        yield interruptible
     finally:
         for sig, old in previous.items():
             signal.signal(sig, old)
+        for signum in received:
+            os.kill(os.getpid(), signum)
 
 
 class _Handle:
@@ -372,11 +398,15 @@ class _Handle:
         return status, json.loads(raw.decode("utf-8"))
 
 
-def _wait_ready(proc, log, probe_url, config, ready_timeout_s):
+def _wait_ready(proc, log, probe_url, config, ready_timeout_s, interruptible):
+    """Return once *probe_url* answers 200. Only the probe and the pause are
+    interruptible. The exit is read without reaping: the stop that follows
+    signals the leader's group."""
+    session = _session(proc, 0)
     opener = loopback_opener()
     deadline = time.monotonic() + ready_timeout_s
     while True:
-        code = proc.poll()
+        code = session.exit_status()
         if code is not None:
             raise LiveServerError(
                 "the server exited with code %s before %s answered; its log:\n%s"
@@ -389,15 +419,16 @@ def _wait_ready(proc, log, probe_url, config, ready_timeout_s):
                 "(config/project.json `e2e.server.ready_timeout_s`); its log:\n%s"
                 % (probe_url, ready_timeout_s, _log_tail(log))
             )
-        try:
-            with opener.open(probe_url, timeout=remaining) as resp:
-                if resp.status == _OK:
-                    return
-        except urllib.error.HTTPError as exc:
-            exc.close()  # answering, not ready: keep polling until the deadline
-        except OSError:  # noqa: DROP001 -- not listening yet: keep polling until the deadline
-            pass
-        time.sleep(min(config["probe_interval_s"], max(remaining, 0)))
+        with interruptible():
+            try:
+                with opener.open(probe_url, timeout=remaining) as resp:
+                    if resp.status == _OK:
+                        return
+            except urllib.error.HTTPError as exc:
+                exc.close()  # answering, not ready: keep polling until the deadline
+            except OSError:  # noqa: DROP001 -- not listening yet: keep polling until the deadline
+                pass
+            time.sleep(min(config["probe_interval_s"], max(remaining, 0)))
 
 
 @contextmanager
@@ -438,30 +469,40 @@ def live_server(
         launcher.seek(0)
         parent_read, parent_write = os.pipe()
         try:
-            try:
-                proc = subprocess.Popen(
-                    cmd[:2] + [str(parent_read)] + cmd[2:],
-                    cwd=str(root),
-                    env=build_child_env(root=str(root)),
-                    stdin=launcher,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                    close_fds=True,
-                    pass_fds=(parent_read,),
-                )
-            finally:
-                os.close(parent_read)
-            try:
-                with _stopped_on_termination(proc, config["stop_timeout_s"]):
+            with _termination_deferred() as interruptible:
+                proc = None
+                try:
+                    try:
+                        proc = subprocess.Popen(
+                            cmd[:2] + [str(parent_read)] + cmd[2:],
+                            cwd=str(root),
+                            env=build_child_env(root=str(root)),
+                            stdin=launcher,
+                            stdout=log,
+                            stderr=subprocess.STDOUT,
+                            start_new_session=True,
+                            close_fds=True,
+                            pass_fds=(parent_read,),
+                        )
+                    finally:
+                        os.close(parent_read)
                     if on_start is not None:
                         on_start({"pid": proc.pid, "port": port})
                     _wait_ready(
-                        proc, log, base_url + probe_path, config, ready_timeout_s
+                        proc,
+                        log,
+                        base_url + probe_path,
+                        config,
+                        ready_timeout_s,
+                        interruptible,
                     )
-                    yield _Handle(base_url, proc.pid, port, config["request_timeout_s"])
-            finally:
-                _stop_group(proc, config["stop_timeout_s"])
+                    with interruptible():
+                        yield _Handle(
+                            base_url, proc.pid, port, config["request_timeout_s"]
+                        )
+                finally:
+                    if proc is not None:
+                        _stop_group(proc, config["stop_timeout_s"])
         finally:
             os.close(parent_write)
 
@@ -650,11 +691,17 @@ def app_routes(
             % (app, proc.returncode, proc.stderr.strip())
         )
     try:
-        return json.loads(proc.stdout)
+        record = json.loads(proc.stdout)
     except ValueError:
         raise LiveServerError(
             "walking the routes of %s printed no JSON: %r" % (app, proc.stdout[:200])
         ) from None
+    if not record.get("routes"):
+        raise LiveServerError(
+            "walking the routes of %s found no route, so nothing can be judged -- "
+            "zero items" % app
+        )
+    return record
 
 
 def mcp_exchange(root, path, messages, timeout_s, extra_env=None):
@@ -663,30 +710,38 @@ def mcp_exchange(root, path, messages, timeout_s, extra_env=None):
     a non-zero exit, or no exit within *timeout_s* (the group is killed) is a
     LiveServerError naming `e2e.list_timeout_s` for the timeout."""
     payload = "".join(json.dumps(m) + "\n" for m in messages)
-    proc = subprocess.Popen(
-        [sys.executable, str(path)],
-        cwd=str(root),
-        env=build_child_env(root=str(root), extra=extra_env),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
-    try:
+    # Files, not pipes: waiting on the exit alone leaves the leader unreaped
+    # while its group is killed, and a grandchild cannot hold the read open.
+    with (
+        tempfile.TemporaryFile() as stdin,
+        tempfile.TemporaryFile() as stdout,
+        tempfile.TemporaryFile() as stderr,
+    ):
+        stdin.write(payload.encode("utf-8"))
+        stdin.seek(0)
+        proc = subprocess.Popen(
+            [sys.executable, str(path)],
+            cwd=str(root),
+            env=build_child_env(root=str(root), extra=extra_env),
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            start_new_session=True,
+        )
+        session = _session(proc, 0)
         try:
-            out, err = proc.communicate(payload, timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            raise LiveServerError(
-                "%s did not answer and exit within %ss (config/project.json "
-                "`e2e.list_timeout_s`); it was killed" % (path, timeout_s)
-            ) from None
-    finally:
-        _signal_group(proc.pid, signal.SIGKILL)
-        proc.wait()
-        for stream in (proc.stdin, proc.stdout, proc.stderr):
-            if stream is not None and not stream.closed:
-                stream.close()
+            if session.wait_exit(time.monotonic() + timeout_s) is None:
+                raise LiveServerError(
+                    "%s did not answer and exit within %ss (config/project.json "
+                    "`e2e.list_timeout_s`); it was killed" % (path, timeout_s)
+                )
+        finally:
+            session.kill()
+            session.release()
+        stdout.seek(0)
+        stderr.seek(0)
+        out = stdout.read().decode("utf-8", "replace")
+        err = stderr.read().decode("utf-8", "replace")
     if proc.returncode != 0:
         raise LiveServerError(
             "%s exited with code %s; stderr:\n%s" % (path, proc.returncode, err)

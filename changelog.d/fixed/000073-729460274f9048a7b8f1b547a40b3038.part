@@ -1,0 +1,1 @@
+- Keep the live-server termination guard installed while the server group is being stopped, signal no server or MCP server that was already reaped, refuse a route walk that finds no route, and test every branch of the frontend lockfile check.

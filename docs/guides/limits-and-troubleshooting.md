@@ -435,9 +435,9 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   no longer holds the session identity. A process outside the session that
   still holds its output is named the same way and is not signalled.
 - **A server left behind by a killed run.** `tests/live_server.py` stops the
-  REST server in a `finally`, and from a handler when SIGTERM or SIGHUP ends
-  the run. A pytest killed by SIGKILL, or by the out-of-memory killer, runs
-  neither, so its uvicorn process survives; find it with `ps -eo pid,args | grep uvicorn`.
+  REST server in a `finally`, which SIGTERM and SIGHUP also reach: the harness
+  turns the first of them into an interrupt. A pytest killed by SIGKILL, or by
+  the out-of-memory killer, runs no `finally`, so its uvicorn process survives; find it with `ps -eo pid,args | grep uvicorn`.
 - **What the isolation guard cannot see.** `tests/isolation_guard.py` judges
   the reaches a Python audit event carries, in the pytest process alone. A
   write, a socket or a store opened by a child process the test starts (a
