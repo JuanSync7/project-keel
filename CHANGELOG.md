@@ -1160,6 +1160,16 @@ version rather than a bare commit:
   stderr. Then run `git rm -r playbooks`, or keep the directory by adding
   `playbooks` to `structure.extra_toplevel`; no gate skips a copy now, so the
   exit-code and import-layer gates judge it like your own code.
+- **Every script says how it ended, success included (#42).** The last stderr line
+  of a process that ends through `scripts/exit_codes.py` or `scripts/exit_codes.sh`
+  is `<prog>: exit <code> <NAME>: <meaning>`; on a failure the meaning is the
+  `<what>: <on>; <next>` text that `report` or `exit_fail` was given. An argparse
+  exit and an uncaught exception end on it too. stdout is unchanged. In an
+  existing project a caller that takes an empty stderr for a success, or matches a
+  failure at the start of the line, must change, and a shell script's own `EXIT`
+  trap must start with `exit_line "$?"` or `tests/integration/test_exit_gate.py`
+  fails it.
+
 - **The Markdown reader is a module of its own, `scripts/markdown_reader.py`.**
   Fences, HTML blocks, paragraphs, code spans, headings, anchors, numbered
   sections and link targets left `scripts/check_structure.py`, which imports them

@@ -2,7 +2,7 @@
 title: Unit — exit_codes (the closed list of exit codes and the one place a process ends)
 kind: tests
 layer: n/a
-summary: ExitCode is a closed, alias-free enum whose every member carries its value, a meaning and what to do, and compares equal to its int. NOTHING_JUDGED is 13 and CONFIG, the config loader's refusal, is 14, each non-zero and outside the bands other programs use, the launcher's reserved statuses and every farm status config/project.json configures. report writes exactly one `<what>: <on>; <next>` line to the stream it is given (stderr by default, never stdout) and returns the member; it refuses a blank or non-string part by name, a bare int and OK, and writes nothing when it refuses. passthrough wraps a wrapped tool's status, spells a signal death the way the shell does and refuses anything but an int. finish exits with a member's or a passed-through value, and exits USAGE with one line naming the value when it is handed a bare int, a bool or None. fail is finish over report. The module parses on the oldest interpreter a hook runs it under, and runs there when the host has one.
+summary: ExitCode is a closed, alias-free enum whose every member carries its value, a meaning and what to do, and compares equal to its int. NOTHING_JUDGED is 13 and CONFIG, the config loader's refusal, is 14, each non-zero and outside the bands other programs use, the launcher's reserved statuses and every farm status config/project.json configures. Called where no process ends, as here, report writes exactly one `<what>: <on>; <next>` line to the stream it is given (stderr by default, never stdout) and returns the member; in a program that ends through finish that text waits and is written once, as the meaning on the last line, below anything the program wrote after it, and a report another ending replaced is written above that line. it refuses a blank or non-string part by name, a bare int and OK, and writes nothing when it refuses. passthrough wraps a wrapped tool's status, spells a signal death the way the shell does and refuses anything but an int. finish exits with a member's or a passed-through value after the exit line (tests/exit_line.py), and exits USAGE with one line naming the value when it is handed a bare int, a bool or None. fail puts its text on that line. As a child process, every ending prints one exit line, on stderr alone and last also where both streams go to one file: a success, a failure, a wrapped status, argparse's usage exit and --help, and an uncaught exception; a stdout or stderr that is closed or full changes no status silently, and a program that only imports the helper prints none. The module parses on the oldest interpreter a hook runs it under, and runs there when the host has one.
 """
 
 import ast
@@ -33,6 +33,8 @@ from exit_codes import (  # noqa: E402
     passthrough,
     report,
 )
+
+import exit_line  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -213,22 +215,191 @@ def _exit_of(call):
 
 
 def test_finish_exits_with_the_member_value_and_refuses_a_bare_int(capsys):
-    assert _exit_of(lambda: finish(ExitCode.USAGE)) == 2
-    assert _exit_of(lambda: finish(ExitCode.OK)) == 0
-    assert _exit_of(lambda: finish(passthrough(7))) == 7
-    assert _exit_of(lambda: finish(passthrough(-2))) == 130
-    assert capsys.readouterr() == ("", "")
+    wrapped = exit_codes.WRAPPED[0]
+    for result, status, name in (
+        (ExitCode.USAGE, 2, "USAGE"),
+        (ExitCode.OK, 0, "OK"),
+        (passthrough(0), 0, "OK"),
+        (passthrough(7), 7, wrapped),
+        (passthrough(2), 2, wrapped),
+        (passthrough(-2), 130, wrapped),
+    ):
+        assert _exit_of(lambda result=result: finish(result)) == status
+        out, err = capsys.readouterr()
+        ending = exit_line.read(err)
+        assert (out, ending.before) == ("", ""), err
+        assert (ending.code, ending.name) == (status, name), err
     for bad in (1, 0, None, True, "1"):
         assert _exit_of(lambda bad=bad: finish(bad)) == ExitCode.USAGE
         out, err = capsys.readouterr()
-        assert out == "" and err.count("\n") == 1 and repr(bad) in err, err
+        assert out == "" and err.count("\n") == 1, err
+        assert repr(bad) in exit_line.read(err).meaning, err
 
 
 def test_fail_writes_the_line_and_exits_with_the_member(capsys):
     assert _exit_of(lambda: fail(ExitCode.FAILED, "a", "b", "c")) == 1
-    assert capsys.readouterr() == ("", "a: b; c\n")
+    out, err = capsys.readouterr()
+    ending = exit_line.read(err)
+    assert (out, ending.before, ending.name, ending.meaning) == (
+        "",
+        "",
+        "FAILED",
+        "a: b; c",
+    )
     with pytest.raises(BlankMessagePart):
         fail(ExitCode.FAILED, "a", " ", "c")
+
+
+# A program whose one argument is the ending it takes; {scripts} holds the helper.
+_PROGRAM = """\
+import argparse
+import sys
+
+sys.path.insert(0, {scripts!r})
+import exit_codes as e
+
+
+def main():
+    how = sys.argv[1]
+    print("out")
+    if how == "ok":
+        return e.ExitCode.OK
+    if how == "report":
+        code = e.report(e.ExitCode.FAILED, "a", "b\\nb", "c")
+        sys.stderr.write("said later\\n")
+        return code
+    if how == "replaced":
+        e.report(e.ExitCode.USAGE, "a", "b", "c")
+        return e.ExitCode.OK
+    if how == "fail":
+        e.fail(e.ExitCode.CONFIG, "a", "b", "c")
+    if how == "wrapped":
+        return e.passthrough(7)
+    if how == "crash":
+        raise KeyError("k")
+    if how == "caught":
+        try:
+            sys.exit(5)
+        except SystemExit:
+            return e.ExitCode.OK
+    argparse.ArgumentParser().parse_args()
+
+
+if __name__ == "__main__":
+    e.finish(main())
+"""
+_CRASHED = "it stopped on an error it does not handle: KeyError"
+# ending: (status, name, the meaning's start, the last text above the line)
+_ENDINGS = {
+    "ok": (0, "OK", ExitCode.OK.meaning, ""),
+    "report": (1, "FAILED", "a: b b; c", "said later\n"),
+    "replaced": (0, "OK", ExitCode.OK.meaning, "a: b; c\n"),
+    "fail": (14, "CONFIG", "a: b; c", ""),
+    "wrapped": (7, "PASSED_THROUGH", exit_codes.WRAPPED[1], ""),
+    "crash": (1, "FAILED", _CRASHED, "KeyError: 'k'\n"),
+    "caught": (0, "OK", ExitCode.OK.meaning, ""),
+    "--help": (0, "OK", ExitCode.OK.meaning, ""),
+    "--unknown": (2, "USAGE", ExitCode.USAGE.meaning, "arguments: --unknown\n"),
+}
+
+
+def _end(tmp_path, how, scripts=_HELPER.parent, **streams):
+    program = tmp_path / "program.py"
+    program.write_text(_PROGRAM.format(scripts=str(scripts)), encoding="utf-8")
+    streams.setdefault("stdout", subprocess.PIPE)
+    streams.setdefault("stderr", subprocess.PIPE)
+    return subprocess.run(
+        [sys.executable, str(program), how],
+        env=build_child_env(root=str(_ROOT)),
+        universal_newlines=True,
+        **streams,
+    )
+
+
+@pytest.mark.parametrize("how", sorted(_ENDINGS))
+def test_every_ending_of_a_program_names_itself_on_the_last_stderr_line(tmp_path, how):
+    status, name, meaning, above = _ENDINGS[how]
+    done = _end(tmp_path, how)
+    ending = exit_line.read(done.stderr)
+    assert done.returncode == ending.code == status, done.stderr
+    assert (ending.prog, ending.name) == ("program.py", name)
+    assert ending.meaning.startswith(meaning), done.stderr
+    assert ending.before.endswith(above), done.stderr
+    assert done.stderr.count(": exit ") == 1, done.stderr
+    # A caller that reads stdout reads the program's own output.
+    assert done.stdout.startswith("out\n") and ": exit " not in done.stdout
+    # Last also where both streams go to one place.
+    merged = _end(tmp_path, how, stderr=subprocess.STDOUT).stdout
+    assert exit_line.read(merged).name == name, merged
+
+
+@pytest.mark.parametrize(
+    "step, dropped, unseen",
+    [
+        ("_write_stderr(_EXIT_LINE", "str(_EXIT_LINE", sorted(_ENDINGS)),
+        ("atexit.register(_at_exit)", "", ["--help", "--unknown", "crash"]),
+        ("sys.exit = _note_exit", "", ["--help", "--unknown"]),
+    ],
+)
+def test_a_helper_that_stops_saying_an_ending_is_seen(tmp_path, step, dropped, unseen):
+    """Fault injection: a copy of the helper with one step dropped."""
+    text = _HELPER.read_text(encoding="utf-8")
+    assert text.count(step) == 1, step
+    planted = text.replace(step, dropped)
+    (tmp_path / _HELPER.name).write_text(planted, encoding="utf-8")
+
+    def silent(how):
+        try:
+            exit_line.read(_end(tmp_path, how, scripts=tmp_path).stderr)
+        except AssertionError:  # noqa: DROP001 -- the silence the test counts
+            return True
+        return False
+
+    assert [how for how in sorted(_ENDINGS) if silent(how)] == unseen
+
+
+def test_a_lost_stream_never_hides_the_status(tmp_path):
+    """No stderr: the status stands. A stdout that cannot be written ends the
+    interpreter with 120, and the line says that number, not the program's."""
+    closed = "import os, sys; os.close(2); os.execv(sys.executable, [sys.executable] + sys.argv[1:])"
+    _end(tmp_path, "ok")
+    program = str(tmp_path / "program.py")
+    env = build_child_env(root=str(_ROOT))
+    for how in ("ok", "wrapped"):
+        done = subprocess.run([sys.executable, "-c", closed, program, how], env=env)
+        assert done.returncode == _ENDINGS[how][0]
+    env.pop("PYTHONUNBUFFERED", None)
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        done = subprocess.run(
+            [sys.executable, program, "ok"],
+            env=env,
+            stdout=writer,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        )
+    finally:
+        os.close(writer)
+    assert done.returncode == 120
+    assert "program.py: exit 120 UNLISTED: its stdout could not" in done.stderr
+
+
+def test_a_program_that_only_imports_the_helper_prints_no_line(tmp_path):
+    """A server or a test runner that loads a module using the helper is not a
+    program that ends through it."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.path.insert(0, %r); from exit_codes import ExitCode; "
+            "sys.exit(3)" % str(_HELPER.parent),
+        ],
+        env=build_child_env(root=str(_ROOT)),
+        stderr=subprocess.PIPE,
+        universal_newlines=True,
+    )
+    assert (done.returncode, done.stderr) == (3, "")
 
 
 def test_the_helper_parses_on_the_oldest_supported_python_and_imports_only_the_stdlib():
@@ -260,4 +431,5 @@ def test_the_helper_runs_on_an_old_host_interpreter_when_there_is_one():
         env=build_child_env(),
     )
     assert done.returncode == member, done.stderr
-    assert done.stderr == b"a: b; c\n" and done.stdout == b""
+    ending = exit_line.read(done.stderr.decode("utf-8"))
+    assert (ending.before, ending.meaning) == ("", "a: b; c") and done.stdout == b""

@@ -1173,9 +1173,11 @@ _SHELL_HEAD = (
     "`make exit-codes-sh`; do not edit it, because `make check-exit-codes` fails a "
     "copy the enum has moved past. Source it (`. scripts/exit_codes.sh`), then end "
     'with `exit "$EXIT_<NAME>"`, with `exit_fail "$EXIT_<NAME>" WHAT ON NEXT` for a '
-    "failure, which prints `WHAT: ON; NEXT` to stderr first, or with "
-    '`exit_passthrough "$status"` for a wrapped tool\'s status. Inside `$(...)` '
-    "either one ends only that subshell.",
+    'failure, or with `exit_passthrough "$status"` for a wrapped tool\'s status. '
+    "Sourcing it sets an EXIT trap that prints the script's last stderr line, "
+    "`<prog>: exit <code> <NAME>: <meaning>`; `exit_fail` puts `WHAT: ON; NEXT` "
+    "there as the meaning. Inside `$(...)` either function ends only that subshell, "
+    "where `exit_fail` still prints its line.",
     "# effect: read-only",
     # The variables are read by the scripts that source this file, which
     # shellcheck does not see from here.
@@ -1183,20 +1185,64 @@ _SHELL_HEAD = (
 )
 # Indented with four spaces, as .editorconfig sets for every file shfmt reads.
 _SHELL_FUNCTIONS = """
-# Refuse a misuse of this helper: the message on stderr, then EXIT_USAGE.
+_exit_codes_said=
+_exit_codes_wrapped=
+_exit_codes_nl='
+'
+
+# Print the last line for STATUS, `<prog>: exit <code> <NAME>: <meaning>`, to
+# stderr, so stdout stays the script's own. MEANING, when given, replaces the
+# status's own.
+_exit_codes_say() {
+    case "$1" in
+%(arms)s
+    *)
+        _exit_codes_name=%(unlisted)s
+        _exit_codes_text=%(unlisted_text)s
+        ;;
+    esac
+    if [ -n "$_exit_codes_wrapped" ] && [ "$1" != "$EXIT_OK" ]; then
+        _exit_codes_name=%(wrapped)s
+        _exit_codes_text=%(wrapped_text)s
+    fi
+    if [ "$#" -gt 1 ]; then
+        _exit_codes_text=$2
+    fi
+    # A message part may hold a tool's own lines; the last line is one line.
+    while :; do
+        case "$_exit_codes_text" in
+        *"$_exit_codes_nl"*) _exit_codes_text=${_exit_codes_text%%%%"$_exit_codes_nl"*}' '${_exit_codes_text#*"$_exit_codes_nl"} ;;
+        *) break ;;
+        esac
+    done
+    # A stderr nobody reads must not change the status.
+    trap '' PIPE
+    printf '%%s: exit %%s %%s: %%s\\n' "${0##*/}" "$1" "$_exit_codes_name" "$_exit_codes_text" >&2 || :
+    _exit_codes_said=1
+}
+
+# Print the last line for STATUS unless this shell has. The EXIT trap below
+# calls it; a script that sets its own EXIT trap starts it with
+# `exit_line "$?"`.
+exit_line() {
+    [ -n "$_exit_codes_said" ] || _exit_codes_say "$1"
+}
+trap 'exit_line "$?"' EXIT
+
+# Refuse a misuse of this helper: the message on the last line, then EXIT_USAGE.
 _exit_codes_refuse() {
-    printf '%%s\\n' "$1" >&2
+    _exit_codes_say "$EXIT_USAGE" "$1"
     exit "$EXIT_USAGE"
 }
 
-# End the script with CODE, a member other than OK, after printing
-# `WHAT: ON; NEXT` to stderr: what failed, on which input, what to do next.
+# End the script with CODE, a member other than OK, and `WHAT: ON; NEXT` as the
+# last line's meaning: what failed, on which input, what to do next.
 exit_fail() {
     if [ "$#" -ne 4 ]; then
         _exit_codes_refuse "exit_fail: takes four arguments, CODE WHAT ON NEXT, and got $#"
     fi
     case "$1" in
-    %s) ;;
+    %(failures)s) ;;
     *) _exit_codes_refuse "exit_fail: $1 is not a failure member; pass \\"\\$EXIT_<NAME>\\" for a member other than OK" ;;
     esac
     for _exit_codes_part in "$2" "$3" "$4"; do
@@ -1205,7 +1251,8 @@ exit_fail() {
         *) _exit_codes_refuse "exit_fail: a message part is blank; say what failed, on which input and what to do next" ;;
         esac
     done
-    printf '%%s: %%s; %%s\\n' "$2" "$3" "$4" >&2
+    # Said here, not by the trap: a subshell such as `$(...)` has no trap.
+    _exit_codes_say "$1" "$2: $3; $4"
     exit "$1"
 }
 
@@ -1221,16 +1268,22 @@ exit_passthrough() {
     if [ "$1" -gt 255 ]; then
         _exit_codes_refuse "exit_passthrough: $1 is not a status from 0 to 255"
     fi
+    _exit_codes_wrapped=1
     exit "$1"
 }
 """
 
 
+def _quoted(text):
+    """*text* as one single-quoted shell word."""
+    return "'%s'" % text.replace("'", "'\\''")
+
+
 def render_shell(members):
     """The text of the shell helper for *members*: a header check_O and
     check_V accept, one `EXIT_<NAME>=<value>` per member in value order under
-    a comment carrying its meaning and what to do, then `exit_fail` and
-    `exit_passthrough`. Raises TableError when a member the helper's own code
+    a comment carrying its meaning and what to do, then the EXIT trap that
+    prints the last line, `exit_fail` and `exit_passthrough`. Raises TableError when a member the helper's own code
     names is missing."""
     names = {m.name for m in members}
     missing = [name for name in _SHELL_USES if name not in names]
@@ -1248,7 +1301,26 @@ def render_shell(members):
     failures = " | ".join(
         '"$EXIT_%s"' % m.name for m in members if m.name != _SHELL_USES[0]
     )
-    return "\n".join(lines) + "\n" + _SHELL_FUNCTIONS % failures
+    arms = "\n".join(
+        '    "$EXIT_%s")\n        _exit_codes_name=%s\n        _exit_codes_text=%s\n'
+        "        ;;" % (m.name, m.name, _quoted(m.meaning))
+        for m in members
+    )
+    # The same two words the Python helper has for a status that is no member's.
+    unlisted, wrapped = _helper.UNLISTED, _helper.WRAPPED
+    return (
+        "\n".join(lines)
+        + "\n"
+        + _SHELL_FUNCTIONS
+        % {
+            "arms": arms,
+            "failures": failures,
+            "unlisted": unlisted[0],
+            "unlisted_text": _quoted(unlisted[1]),
+            "wrapped": wrapped[0],
+            "wrapped_text": _quoted(wrapped[1]),
+        }
+    )
 
 
 def shell_text(root):

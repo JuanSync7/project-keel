@@ -676,6 +676,28 @@ A literal bound by tuple unpacking, `:=` or a loop target is not seen.
 This scan does not infer a function parameter's provenance or follow a
 function in another module.
 
+The last stderr line of every process that ends through the helper names how it
+ended, success included: `<prog>: exit <code> <NAME>: <meaning>`. NAME is a
+member of the first table, `PASSED_THROUGH` for a wrapped tool's status, or
+`UNLISTED` for a number neither explains. On a failure the meaning is the
+`<what failed>: <on which input>; <what to do next>` text that `report` or
+`exit_fail` was given; on any other ending it is the member's own. argparse's
+usage exit, its `--help` and an uncaught exception end on the line too.
+
+- It is never on stdout, so a caller that parses a script's JSON or reads it with
+  `$(...)` is not disturbed. A caller that merges stderr into stdout reads the
+  line last.
+- Each process prints one. A make target whose script runs another script shows
+  one line per process, the innermost first, and make's own lines follow.
+- A process that a signal kills, that `exec` replaces, or whose stderr is closed
+  prints none. When stdout cannot be written (a full disk, a reader that left)
+  the interpreter ends with 120; the line says 120 and the interpreter adds its
+  own two lines below it.
+
+`tests/integration/test_exit_codes_cli.py`, `tests/unit/scripts/test_exit_codes.py`
+and `tests/unit/scripts/test_exit_code_table.py` run each kind of ending, in
+Python and in shell, and fail when one does not print it.
+
 `scripts/exit_code_table.py` writes the two tables between the marker lines
 below. The first has one row per member, read from the enum. The second has one
 row per script `make verify` runs, read from what that script's `main` can
@@ -734,8 +756,8 @@ and holds their conflict and duplicate-key paths to this contract.
 | `tests/selection_guard.py` | 0, 2, 14 |
 <!-- exit-codes:end -->
 
-A failing script's last stderr line has three parts: `<what failed>: <on which
-input>; <what to do next>`. `scripts/exit_codes.py` `report` refuses a blank
+The meaning on a failing script's last stderr line has three parts: `<what
+failed>: <on which input>; <what to do next>`. `scripts/exit_codes.py` `report` refuses a blank
 part. `passes through` means the script exits with the status of the tool it
 wraps, which need not be a row of the first table.
 
@@ -744,8 +766,8 @@ A shell script reads the same codes from `scripts/exit_codes.sh`, which
 writes the helper alone) and `make check-exit-codes` fails when the enum has
 moved past it. It sets one `EXIT_<NAME>` variable per row of
 the first table, so a script that sources it ends with `exit "$EXIT_USAGE"`.
-`exit_fail "$EXIT_<NAME>" WHAT ON NEXT` writes the same three-part line and
-exits that code; it exits 2 instead for `OK`, a value no member has, a
+`exit_fail "$EXIT_<NAME>" WHAT ON NEXT` gives the last line the same three
+parts and exits that code; it exits 2 instead for `OK`, a value no member has, a
 blank part or a wrong argument count. `exit_passthrough "$status"` is the shell
 `passes through`: it exits a wrapped tool's status, 0 to 255, and exits 2 for
 anything else. Inside `$(...)` both end only that subshell, not the script.
@@ -854,6 +876,9 @@ the nesting opens on. An `exit "$EXIT_<NAME>"`, `exit_fail`, `exit_passthrough` 
 `return "$EXIT_<NAME>"` on a line before the one that sources the helper is
 a finding, because the helper's names are unset there; a function defined
 above that line and called below it is one too, so source the helper first.
+A `trap` in the main shell that names `EXIT` or `0` is a finding unless its
+action starts with `exit_line "$?"`, because the helper prints the script's last
+line from that trap; one in a subshell is not.
 A script that sources the helper and never ends through it is a finding,
 and so is a file the gate cannot read to its end. A line that ends with a
 carriage return, as every line of a CRLF file does, is the file's one
@@ -868,7 +893,7 @@ stays LF in the file and gets its carriage returns as it is written, as
 config/project.json `shell.no_scripts` gives the reason or
 `shell.enabled` is false. Every other finding holds whatever
 `shell.enabled` says. It cannot see
-`set -e`, `trap`, `exec`, `kill`, an `sh -c` string, a pathname
+`set -e`, what a `trap` runs, `exec`, `kill`, an `sh -c` string, a pathname
 or brace expansion in a command name (`ex?t 3`), or a script that falls off
 its end after some other ending. It reads a held name only where it is
 spelled whole, so a name spelled in pieces (`r""c`, `r\c`, `$'r\x63'`) is no
