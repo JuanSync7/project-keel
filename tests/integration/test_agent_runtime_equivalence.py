@@ -25,9 +25,9 @@ from agents.index_enforcer import enforce  # noqa: E402
 from agents.wiki_navigator import answer  # noqa: E402
 
 
-def test_index_enforcer_dry_run_identical_across_engines():
-    # Dry-run: gate + report run (read-only, no corpus needed); build/link/fill
-    # are skipped. The report is the same whichever engine walks the plan.
+def test_index_enforcer_dry_run_identical_across_engines(real_corpus):
+    # Dry-run: gate + report run, read-only; build/link/fill are skipped, and the
+    # report refuses an absent corpus. It is the same whichever engine walks the plan.
     a = enforce(execute=False, fix_gaps=True, runtime="inprocess")
     b = enforce(execute=False, fix_gaps=True, runtime="langgraph")
     assert a == b
