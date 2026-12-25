@@ -85,7 +85,7 @@ PROJECT_PATHS_NOT_READ = (
         "a label's basename; a --carry onto the root file compares bytes only",
     ),
     ("CLAUDE.md", "a label's basename in a pruned directory, not the root file"),
-    ("copier.yml", "read from the template's commit at --from, never the project"),
+    ("copier.yml", "read from the template's git tree, never from the project"),
 )
 
 

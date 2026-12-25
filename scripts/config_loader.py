@@ -116,6 +116,10 @@ PROJECT_PATHS_NOT_READ = (
         "docs/guides/doc-style.md",
         "the default of agents.doc_style_guide, opened by its reader",
     ),
+    (
+        "docs/internals/CHANGELOG.md",
+        "the default of changelog.path, opened by its reader",
+    ),
 )
 # Copier can omit this object, and projects may state its absence as null.
 # Other non-object parents remain configuration errors.
