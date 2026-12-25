@@ -1952,6 +1952,12 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- Check M reads a file-level `noqa` that follows a byte-order mark, as Ruff does, and `make exit-codes`
+  reads a script that opens with one.
+- Check K refuses `@frozen(**options)` as proof of a frozen config, because the options can hold
+  `frozen=False`.
+- A Python file nested too deeply for the parser is one error that names the file. It stopped each check
+  that reads Python, which hid their findings on every other file.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
