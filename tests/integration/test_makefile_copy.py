@@ -8,9 +8,12 @@ summary: tests/makefile_copy.py copy_makefiles copies a project's root Makefile 
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+from scripts import config_loader
+from scripts.child_env import build_child_env
 
 import makefile_copy
 
@@ -56,6 +59,70 @@ def _snapshot(base):
             with open(full, "rb") as fh:
                 out[os.path.relpath(full, str(base))] = fh.read()
     return out
+
+
+@pytest.mark.parametrize("caller", [False, True])
+@pytest.mark.parametrize("hop", ["direct", "child-env", "audit"])
+def test_template_npm_cache_reaches_npm(tmp_path, monkeypatch, caller, hop):
+    """The copied Makefile exports one cache through directory and Python hops."""
+    makefile_copy.copy_makefiles(tmp_path, _ROOT)
+    app = tmp_path / "app"
+    app.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    record = tmp_path / "npm-cache.txt"
+    npm = bin_dir / "npm"
+    npm.write_text(
+        "#!" + sys.executable + "\n"
+        "import os\nfrom pathlib import Path\n"
+        f"Path({str(record)!r}).write_text(os.environ.get('npm_config_cache', ''))\n",
+        encoding="utf-8",
+    )
+    npm.chmod(0o755)
+    expected = str(
+        tmp_path / "caller cache" if caller else tmp_path / "node_modules/.cache/npm"
+    )
+    monkeypatch.delenv("npm_config_cache", raising=False)
+    extra = {"PATH": str(bin_dir) + os.pathsep + os.defpath}
+    if caller:
+        if hop == "child-env":
+            monkeypatch.setenv("npm_config_cache", expected)
+        else:
+            extra["npm_config_cache"] = expected
+    recipe = "cd app && npm run probe"
+    if hop == "audit":
+        (tmp_path / "audit.py").write_text(
+            "import sys\n"
+            f"sys.path.insert(0, {str(_ROOT / 'scripts')!r})\n"
+            "from audit_dependencies import npm_audit\n"
+            f"status, out, err = npm_audit({str(app)!r}, {str(_ROOT)!r}, 5)\n"
+            "assert status == 0, err\n",
+            encoding="utf-8",
+        )
+        recipe = '"' + sys.executable + '" -B audit.py'
+    (tmp_path / "probe.mk").write_text(
+        "include Makefile\nprobe:\n\t@" + recipe + "\n", encoding="utf-8"
+    )
+    result = subprocess.run(
+        ["make", "-s", "-f", "probe.mk", "probe"],
+        cwd=tmp_path,
+        env=build_child_env(root=_ROOT, extra=extra),
+        capture_output=True,
+        text=True,
+        timeout=config_loader.resolve(
+            config_loader.read(str(_ROOT)),
+            config_loader.rows(("tests", "child_timeout_seconds")),
+            "config/project.json",
+        )[("tests", "child_timeout_seconds")],
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert record.read_text(encoding="utf-8") == expected
+    ignores = [".gitignore"]
+    # Only the template checkout holds the source a project's file renders from.
+    if (_ROOT / "copier.yml").is_file():
+        ignores.append(".gitignore.jinja")
+    for name in ignores:
+        assert "node_modules" in (_ROOT / name).read_text().splitlines()
 
 
 def test_a_copied_makefile_keeps_every_include_at_its_path(tmp_path):

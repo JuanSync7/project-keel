@@ -15,6 +15,12 @@ PYTHONPATH ?= src:.
 # a no-op on backend-only repos.
 FE_APPS := $(sort $(dir $(wildcard src/frontend/*/package.json)))
 
+# One persistent, git-ignored cache serves every app, including after a recipe
+# changes directory. ?= preserves an npm_config_cache supplied by the caller.
+# This exported default outranks cache= in ~/.npmrc; set npm_config_cache
+# (lower case) to choose another cache. child_env.names preserves it in Python hops.
+export npm_config_cache ?= $(abspath node_modules/.cache/npm)
+
 # Every Python root the gate must see. MUST equal CODE_ROOTS in
 # scripts/check_structure.py — that list is the repo's single declaration of
 # "where Python lives", and the structural checks already walk it. Keeping the
@@ -408,8 +414,9 @@ fe-browsers: ## [read] Download the browser each frontend app's journey drives (
 	if [ -n "$$host" ]; then PLAYWRIGHT_DOWNLOAD_HOST=$$host; export PLAYWRIGHT_DOWNLOAD_HOST; fi; \
 	for app in $(FE_APPS); do echo "journey browser: $$app"; (cd $$app && npm run --silent test:e2e:browsers -- $(FE_BROWSER_FLAGS)) || exit 1; done
 
-# npm audit sends each lockfile to the registry and writes nothing in the tree;
-# npm writes its own per-user log and cache, so the label is [read]. It runs with no app too: an accepted row for an app that is gone is
+# npm audit sends each lockfile to the registry; its logs and cache use the
+# ignored npm_config_cache exported above, so no tracked file changes ([read]).
+# It runs with no app too: an accepted row for an app that is gone is
 # stale, and only the script can say so.
 fe-audit: check-python ## [read] Judge each frontend app's npm audit against config/project.json dependency_audit.accepted (scripts/audit_dependencies.py)
 	$(PY) scripts/audit_dependencies.py $(FE_APPS)
