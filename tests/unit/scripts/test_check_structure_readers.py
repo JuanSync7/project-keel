@@ -68,6 +68,40 @@ def test_help_refuses_unmodelled_grep_flags(flag, monkeypatch):
     assert len(warnings) == 1 and "unverified" in warnings[0]
 
 
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        "grep -E '^.*:.*## ' -v $(MAKEFILE_LIST)",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) -c",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) --max-count=1",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) | grep -v 'hidden' -c",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) | grep --count '##'",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) | grep nothing",
+    ],
+)
+def test_help_refuses_a_grep_it_reads_only_in_part(recipe):
+    """grep takes an option after its pattern too, and a later grep with a long
+    option or an unquoted pattern still changes what the help lists."""
+    errors, warnings = cs._help_parity_findings(
+        [("Makefile", "help:\n\t%s\nx: ## x\n" % recipe)]
+    )
+    assert errors == []
+    assert len(warnings) == 1 and "unverified" in warnings[0], warnings
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    [
+        "grep -E '^.*:.*## ' -- $(MAKEFILE_LIST) 2>/dev/null",
+        "grep -E '^.*:.*## ' $(MAKEFILE_LIST) | grep -v 'hidden'; printf -- '-c'",
+        "grep -E '^.*:.*## |grep' $(MAKEFILE_LIST) | sort -u",
+    ],
+)
+def test_help_reads_a_grep_beside_other_commands_options(recipe):
+    makefile = "help:\n\t%s\nx: ## x\n" % recipe
+    assert cs._help_parity_findings([("Makefile", makefile)]) == ([], [])
+
+
 @pytest.mark.parametrize("flag", ["c", "q", "L", "x"])
 def test_help_refuses_unmodelled_exclusion_flags(flag):
     errors, warnings = cs._help_parity_findings(

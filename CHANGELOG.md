@@ -1952,6 +1952,10 @@ version rather than a bare commit:
   `tests/smoke/test_app_runs.py` with a syntax error ended `copier update` in a
   traceback; the job now exits 1, names the file and the edit to make by hand,
   and writes nothing.
+- **The help check says when it reads a `grep` only in part.** `check_P` passed a
+  `help` recipe whose `grep` had a flag after its pattern (`grep -E 'p' -v`), or
+  piped into a later `grep` with a long flag or an unquoted pattern, though such a
+  recipe can hide annotated targets. It now warns that parity is unverified.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When
