@@ -265,7 +265,10 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   the same key the same way, so such a `TBD` document is an
   `owner_source: default` node in the corpus (CONVENTIONS §12).
 - **G. Tool↔agent binding** — `tools.md` ↔ each spec's `## Used by` agree.
-- **H. Project facts** — `config/project.json` agrees with the tree (§15). `structure.excluded_trees` names a git-ignored tree under a code home, such as a vendored checkout or a build output, with a reason; every walk of the source tree then leaves it out, so one commit judges the same in a fresh clone and where the tree exists. check_H refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank or whose shape is wrong, and a refused entry leaves nothing out.
+- **H. Project facts** — `config/project.json` agrees with the tree (§15). A
+  `layers.backend.python` that differs from the `project.requires-python` string
+  in `pyproject.toml` is an error, with or without a lower bound; when no such
+  string is read, it is a warning. `structure.excluded_trees` names a git-ignored tree under a code home, such as a vendored checkout or a build output, with a reason; every walk of the source tree then leaves it out, so one commit judges the same in a fresh clone and where the tree exists. check_H refuses an entry git tracks anything at or under, git does not ignore, whose reason is blank or whose shape is wrong, and a refused entry leaves nothing out.
   An absent `config/project.json` is an error: copier never prunes it, so a
   tree without it has none of its facts judged.
   Among those facts, `layers.app` (the composition root `make run` runs) must
@@ -290,6 +293,7 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   diagnostic names its line.
   Keyed on the author-written marker, never a `*Config` name suffix (§18); it
   resolves aliased imports and honours the 3.6-vs-3.8 class-line model; waivable.
+  A marker comment that no class carries warns.
 - **L. Naked-tensor domain** (warn) — only when the `cuda` profile is enabled
   (`config/project.json` `practices.profiles`), a parameter annotated with a bare
   tensor base type (`tokens.tensor_base_types`) and no shape comment **warns**.
@@ -299,7 +303,8 @@ Warnings (e.g. a missing `owner`) print but never fail the build.
   `extend_select` family is selected, every mypy flag is enforced, no `deferred`
   (policy-off) family is selected. Reads the selects and flags from `pyproject.toml`
   as text (3.6-safe); multi-line arrays, dotted-key/header forms, `# practice-ok`
-  all handled. Every ruff ignore is read from the parsed file (`tomllib`, or
+  all handled. A waiver for a setting the file does not declare sits on a table
+  header or on a line of its own that is not directly above a setting. Every ruff ignore is read from the parsed file (`tomllib`, or
   `tomli` on 3.10), whatever its spelling.
   An absent `pyproject.toml` is an error while `rulesets` is declared, since
   copier never prunes it.

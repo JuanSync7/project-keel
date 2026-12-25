@@ -2,7 +2,7 @@
 title: Unit — check_structure check_O (module header contract) + promoted check_E
 kind: tests
 layer: n/a
-summary: check_O errors on any CODE_ROOTS module whose docstring lacks the explicit, non-empty title:/summary: lines the corpus reads — a docstring that merely EXISTS is the defect (filename-as-title fallback, first-prose-line summary, both then labeled authored). The grammar is a copy of scripts/corpus_level.py docstring_meta, pinned here by a parity test over tricky docstrings. check_E is an ERROR now (ADR-K-0008): an __all__-exported symbol with no docstring is a gap in the corpus, not a note. A shell file under the code roots, as scripts/shell_gate.py `kind` finds it, carries the same two lines in the comment block that opens it (after a `#!` line, up to the first line not starting with `#`), read with the same grammar; a `.jinja` source, a symlink, a `shell.excluded_paths` path and a dangling link are not judged, and a refused `shell` block is an error, never the defaults.
+summary: check_O errors on any CODE_ROOTS module whose docstring lacks the explicit, non-empty title:/summary: lines the corpus reads — a docstring that merely EXISTS is the defect (filename-as-title fallback, first-prose-line summary, both then labeled authored). The grammar is scripts/corpus_level.py docstring_meta's, checked here over tricky docstrings. check_E is an ERROR now (ADR-K-0008): an __all__-exported symbol with no docstring is a gap in the corpus, not a note. A shell file under the code roots, as scripts/shell_gate.py `kind` finds it, carries the same two lines in the comment block that opens it (after a `#!` line, up to the first line not starting with `#`), read with the same grammar; a `.jinja` source, a symlink, a `shell.excluded_paths` path and a dangling link are not judged, and a refused `shell` block is an error, never the defaults.
 """
 
 import json
@@ -106,13 +106,13 @@ _TRICKY_DOCSTRINGS = [
     "summary: has: colons: inside\ntitle: T",
     "TITLE: case matters\nsummary: s",  # keys are lowercase-exact
     "",
+    "title : spaced key\nsummary\t: B",
 ]
 
 
 def test_grammar_matches_the_corpus_reader_exactly():
-    """The one assertion that keeps the duplicate honest: for every docstring,
-    check_structure._module_meta and corpus_level.docstring_meta extract the
-    SAME title and summary. If either grammar changes alone, this fails."""
+    """For every docstring, check_structure._module_meta and
+    corpus_level.docstring_meta extract the SAME title and summary."""
     for doc in _TRICKY_DOCSTRINGS:
         theirs, _first = docstring_meta(doc)
         ours = cs._module_meta(doc, _POLICY)

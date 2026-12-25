@@ -24,6 +24,7 @@ from typing import (
     Iterator,
     List,
     Optional,
+    Sequence,
     Set,
     Tuple,
 )
@@ -579,18 +580,32 @@ def is_governed(top: str, name: str, fm: Optional[Dict[str, str]]) -> bool:
     return fm.get("kind") == "doc" or "form" in fm
 
 
-def docstring_meta(doc: str) -> Tuple[Dict[str, str], str]:
-    """(the title:/summary:/layer:/public_api:/owner:/visibility: lines of
-    module docstring *doc*, its first other non-blank line)."""
+def docstring_meta(
+    doc: str, keys: Sequence[str] = _DOCSTRING_KEYS
+) -> Tuple[Dict[str, str], str]:
+    """(the `key: value` lines of module docstring *doc* whose key is one of
+    *keys*, its first other non-blank line). The header block runs to the first
+    blank line. Inside it a key may have space before its colon and the last
+    occurrence wins. Below it such a spaced line is prose, as in a numpy-style
+    field list, and no line overrides a key the block states."""
     meta = {}  # type: Dict[str, str]
+    block = set()  # type: Set[str]
     first = ""
+    seen, in_block = False, True
     for line in doc.splitlines():
         s = line.strip()
         if not s:
+            in_block = in_block and not seen
             continue
-        if ":" in s and s.split(":", 1)[0] in _DOCSTRING_KEYS:
-            k, _, v = s.partition(":")
-            meta[k.strip()] = v.strip()
+        seen = True
+        head, colon, value = s.partition(":")
+        key = head.strip()
+        if colon and key in keys and (in_block or head == key):
+            if in_block:
+                block.add(key)
+            elif key in block:
+                continue
+            meta[key] = value.strip()
         elif not first:
             first = s
     return meta, first

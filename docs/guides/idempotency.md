@@ -94,8 +94,8 @@ refused with the id spelling to write.
 exists, its values are in the closed sets, and its proof resolves. It does not
 read the proof. The detector is exact — it resolves the base of every call, so
 `text.replace(...)` is not `os.replace(...)` — but it is exact by
-under-reporting: a write behind `subprocess`, or through an aliased import of
-another API, is invisible to it. Calls to the writer names exported by
+under-reporting: a write behind `subprocess`, or through a name assigned from
+a writing function, is invisible to it. Calls to the writer names exported by
 `scripts/atomic_write.py` `__all__` count as visible writes after an unaliased
 `from scripts.atomic_write import NAME`, `from atomic_write import NAME`,
 `import scripts.atomic_write`, `import atomic_write` or

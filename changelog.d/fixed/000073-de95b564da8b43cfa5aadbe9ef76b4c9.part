@@ -1,0 +1,1 @@
+- A `tokens.config_marker` that is not a string, and a `tokens.stdlib_exception_modules` or `tokens.tensor_base_types` that is not a list, are refused naming the key instead of being read as unset.

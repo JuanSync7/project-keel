@@ -1,0 +1,1 @@
+- check_H warns that `layers.backend.python` was not compared when no `project.requires-python` string is read from `pyproject.toml`.

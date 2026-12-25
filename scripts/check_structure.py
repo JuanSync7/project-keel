@@ -1575,7 +1575,40 @@ def _may_reach_a_package(node, origins):
     )
 
 
+def _warn_unwalked_code():
+    """Warn once per directory under a code root that holds Python a commit
+    could carry and that walk() never enters, for its IGNORE_DIRS name."""
+    try:
+        paths = _once(git_tree.candidate_files, ROOT)
+    except git_tree.NoGitError:  # noqa: DROP001 -- with no repository there is no committable file to name
+        return
+    except (git_tree.GitFailedError, child_env.ChildEnvError) as exc:
+        # An absent manifest is run_checks' own finding; any other refusal is said here.
+        if not isinstance(config_loader.refusal_cause(exc), config_loader.ConfigAbsent):
+            warn("check_D: directories no walk enters were not looked for -- %s" % exc)
+        return
+    roots = set(CODE_ROOTS)
+    skipped = set()
+    for path in paths:
+        parts = path.split("/")
+        if parts[0] not in roots or not path.endswith(".py"):
+            continue
+        if not os.path.isfile(os.path.join(ROOT, path)):
+            continue
+        for depth, part in enumerate(parts[1:-1], 2):
+            if part in IGNORE_DIRS:
+                skipped.add("/".join(parts[:depth]))
+                break
+    for found in sorted(skipped):
+        warn(
+            "%s: holds Python that no check reads, because every walk skips a "
+            "directory of this name -- rename it, or have git ignore it if it is "
+            "build output" % _shown(found)
+        )
+
+
 def check_D():
+    _warn_unwalked_code()
     for croot in CODE_ROOTS:
         base = os.path.join(ROOT, croot)
         if not os.path.isdir(base):
@@ -2433,7 +2466,13 @@ def check_H():
     bpy = backend.get("python")
     if isinstance(bpy, str) and bpy:
         have = _requires_python()
-        if have is not None and have != bpy:
+        if have is None:
+            warn(
+                "config/project.json: layers.backend.python is not compared -- "
+                "no project.requires-python string was read from pyproject.toml; "
+                "declare it there"
+            )
+        elif have != bpy:
             err(
                 "config/project.json: layers.backend.python '%s' != pyproject "
                 "requires-python '%s'" % (_shown(bpy), have)
@@ -2746,19 +2785,24 @@ def _stdlib_exc_modules():
     tokens = data.get("tokens") if isinstance(data, dict) else None
     if isinstance(tokens, dict):
         mods = tokens.get("stdlib_exception_modules")
-        if isinstance(mods, list) and mods:
+        fault = ""
+        if isinstance(mods, list):
             bad = [i for i, m in enumerate(mods) if not isinstance(m, str)]
             if bad:
-                # A refusal, reported once: set() of an unhashable member raises, and
-                # a member that is no module name would be judged as one.
-                if "stdlib_exception_modules" not in _READ_REPORTED:
-                    _READ_REPORTED.add("stdlib_exception_modules")
-                    err(
-                        "config/practices.json: tokens.stdlib_exception_modules "
-                        "member %d is a %s, not a string -- write each member as "
-                        "a module name" % (bad[0], type(mods[bad[0]]).__name__)
-                    )
-                return None
+                fault = (
+                    "member %d is a %s, not a string -- write each member as a "
+                    "module name" % (bad[0], type(mods[bad[0]]).__name__)
+                )
+        elif mods is not None:
+            fault = "is not a list -- write a list of module names"
+        if fault:
+            # A refusal, reported once: read as unset, a value nobody chose would
+            # apply, and set() of an unhashable member raises.
+            if "stdlib_exception_modules" not in _READ_REPORTED:
+                _READ_REPORTED.add("stdlib_exception_modules")
+                err("config/practices.json: tokens.stdlib_exception_modules " + fault)
+            return None
+        if mods:
             return set(mods)
     return set(_STDLIB_EXC_FALLBACK)
 
@@ -2937,9 +2981,10 @@ def _exact_marker_lines(text, marker):
     return out
 
 
-def _class_is_marked(node, marker_cols, lines):
-    """True when a marker sits on this class's own header lines (decorators or the
-    complete `class` header through its closing colon, any column), or on the
+def _class_marker_lines(node, marker_cols, lines):
+    """The lines of the markers this class carries: each one that sits on
+    this class's own header lines (decorators or the complete `class` header
+    through its closing colon, any column), or on the
     line DIRECTLY above it at the SAME indent as the `class` keyword.
     The same-indent rule is what stops a marker written as
     an indented note inside an earlier class body from bleeding onto the class
@@ -2948,11 +2993,10 @@ def _class_is_marked(node, marker_cols, lines):
     decs = [getattr(d, "lineno", kw) for d in getattr(node, "decorator_list", [])]
     top = min([kw] + decs)  # first physical line of the header
     end = _header_end_line(kw, lines)
-    for ln in marker_cols:
-        if top <= ln <= end:
-            return True
-    above = top - 1
-    return marker_cols.get(above) == getattr(node, "col_offset", 0)
+    carried = [ln for ln in marker_cols if top <= ln <= end]
+    if marker_cols.get(top - 1) == getattr(node, "col_offset", 0):
+        carried.append(top - 1)
+    return carried
 
 
 def _header_end_line(kw: int, lines: List[str]) -> int:
@@ -3133,7 +3177,7 @@ def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     for node in _nodes(tree):
         if not isinstance(node, ast.ClassDef):
             continue
-        if not _class_is_marked(node, marker_cols, lines):
+        if not _class_marker_lines(node, marker_cols, lines):
             continue
         kw = _class_kw_line(node, lines)
         if _span_pragma(kw, _header_end_line(kw, lines), pragma):
@@ -3157,6 +3201,19 @@ def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     return out
 
 
+def _orphan_marker_lines(tree, text, marker):
+    """Sorted lines of the exact marker comments that no class carries."""
+    marker_cols = _exact_marker_lines(text, marker)
+    if not marker_cols:
+        return []
+    lines = text.split("\n")
+    attached = set()
+    for node in _nodes(tree):
+        if isinstance(node, ast.ClassDef):
+            attached.update(_class_marker_lines(node, marker_cols, lines))
+    return sorted(set(marker_cols) - attached)
+
+
 def check_K():
     """Frozen-config gate: a class carrying `# <config_marker>` must be provably
     immutable (frozen dataclass / NamedTuple / attrs-frozen). Keyed on the
@@ -3167,8 +3224,16 @@ def check_K():
     if tokens is None:
         return
     marker = tokens.get("config_marker")
-    if not isinstance(marker, str) or not marker:
+    if marker is None or marker == "":
         return  # no declared marker -> nothing to gate
+    if not isinstance(marker, str):
+        raise config_loader.WrongValue(
+            config_loader.PRACTICES_FILE,
+            [
+                "config/practices.json: tokens.config_marker is not a string; "
+                "correct tokens.config_marker to the marker comment's text"
+            ],
+        )
     for croot in J_ROOTS:
         base = os.path.join(ROOT, croot)
         if not os.path.isdir(base):
@@ -3183,6 +3248,12 @@ def check_K():
                     continue
                 text, tree = parsed
                 pragma = _practice_ok_lines(text)
+                for line in _orphan_marker_lines(tree, text, marker):
+                    warn(
+                        "%s:%d: `# %s` marks no class, so nothing is gated here -- "
+                        "put it on a class header, or on the line directly above "
+                        "one at its indent" % (rel(full), line, _shown(marker))
+                    )
                 reasons = {}
                 for line, name in _frozen_config_violations(
                     tree, text, marker, pragma, reasons
@@ -3298,7 +3369,15 @@ def check_L():
     if tokens is None:
         return
     bt = tokens.get("tensor_base_types")
-    if isinstance(bt, list) and not all(isinstance(member, str) for member in bt):
+    if bt is not None and not isinstance(bt, list):
+        raise config_loader.WrongValue(
+            config_loader.PRACTICES_FILE,
+            [
+                "config/practices.json: tokens.tensor_base_types is not a list; "
+                "correct tokens.tensor_base_types to a list of strings"
+            ],
+        )
+    if bt is not None and not all(isinstance(member, str) for member in bt):
         raise config_loader.WrongValue(
             config_loader.PRACTICES_FILE,
             [
@@ -3306,7 +3385,7 @@ def check_L():
                 "member; correct tokens.tensor_base_types to a list of strings"
             ],
         )
-    base_types = set(bt) if isinstance(bt, list) and bt else set()
+    base_types = set(bt or ())
     if not base_types:  # no declared tokens -> silence (no fallback)
         return
     for croot in J_ROOTS:
@@ -3607,6 +3686,23 @@ def _line_waived(target_lines, pragma):
     return any(ln in pragma or (ln - 1) in pragma for ln in target_lines)
 
 
+def _waives_absence(text, assigns, pragma):
+    """True when a `# practice-ok` belongs to no setting: it is on a table
+    header, or on a line of its own that is not directly above an assignment. A
+    pragma on a setting waives that setting, never one the file does not hold."""
+    lines = text.split("\n")
+    claimed = set()
+    for entries in assigns.values():
+        for _, _, span in entries:
+            if not span:
+                continue
+            claimed |= span
+            above = min(span) - 1
+            if above and lines[above - 1].lstrip().startswith("#"):
+                claimed.add(above)
+    return bool(pragma - claimed)
+
+
 def _span_lines(entries):
     out = set()
     for _, _, span in entries:
@@ -3810,7 +3906,7 @@ def _ruleset_parity_findings(practices, text):
     pragma = _toml_practice_ok_lines(text)
     if _toml_reader() is None:
         return _ruff_ignore_parity(ruff, text, assigns, pragma)
-    file_waived = bool(pragma)
+    file_waived = _waives_absence(text, assigns, pragma)
 
     es = assigns.get(("tool", "ruff", "lint", "extend-select"), [])
     es_text = " ".join(r for (_, r, _) in es)
@@ -3823,7 +3919,7 @@ def _ruleset_parity_findings(practices, text):
                     "pyproject.toml: [tool.ruff.lint] extend-select is "
                     "absent; declared ruff policy is unenforced "
                     "(config/practices.json rulesets.ruff.extend_select). "
-                    "Add it or `# practice-ok`."
+                    "Add it, or `# practice-ok` on a line above the table."
                 )
         else:
             # The two `errs.append` calls below are PERF401-suppressed. This is
@@ -3886,7 +3982,8 @@ def _ruleset_parity_findings(practices, text):
                 errs.append(
                     "pyproject.toml: mypy flag '%s' declared in "
                     "practices.json is not enforced (absent). Add "
-                    "`%s = true` or `# practice-ok`." % (_shown(flag), _shown(flag))
+                    "`%s = true`, or `# practice-ok` on a line above the table."
+                    % (_shown(flag), _shown(flag))
                 )
         for path, entries in assigns.items():
             if len(path) != 3 or path[:2] != ("tool", "mypy") or path[2] in flags:
@@ -4701,19 +4798,10 @@ def _header_policy_for_check():
 
 
 def _module_meta(doc, policy):
-    """The header lines of a module docstring, extracted with EXACTLY
-    scripts/corpus_level.py docstring_meta's grammar: strip the line, match a
-    known key before the first colon, strip the value, last occurrence wins. The
-    known keys are *policy*'s, the module header owner file's. A copy of the
-    grammar, not an import; the two are pinned to each other by
-    tests/unit/scripts/test_check_o.py::test_grammar_matches_the_corpus_reader_exactly."""
-    meta = {}
-    for line in doc.splitlines():
-        s = line.strip()
-        if ":" in s and s.split(":", 1)[0] in policy.keys:
-            k, _, v = s.partition(":")
-            meta[k.strip()] = v.strip()
-    return meta
+    """The header lines of a module docstring, read by scripts/corpus_level.py
+    docstring_meta, so the gate and the corpus build share one grammar. The
+    known keys are *policy*'s, the module header owner file's."""
+    return corpus_level.docstring_meta(doc, policy.keys)[0]
 
 
 def _module_header_findings(files, policy):
@@ -6620,6 +6708,10 @@ _OS_WRITES = frozenset(
         "truncate",
         "chmod",
         "mknod",
+        "utime",
+        "chown",
+        "lchown",
+        "mkfifo",
     )
 )
 _SHUTIL_WRITES = frozenset(
@@ -6653,6 +6745,11 @@ _PATH_WRITES = frozenset(
     )
 )
 _QUALIFIED_WRITES = {"os": _OS_WRITES, "shutil": _SHUTIL_WRITES}
+# os.open writes when its flags name one of these; flags it cannot read count
+# as nothing.
+_OS_OPEN_WRITE_FLAGS = frozenset(
+    ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC", "O_APPEND", "O_TMPFILE")
+)
 
 
 def _literal_str(node):
@@ -6701,13 +6798,13 @@ def _write_sites(tree):
     """Every filesystem write an AST proves, as sorted (lineno, what) pairs.
 
     Exact by construction: a call counts only when the thing being called is
-    resolvable to a writing API -- builtin `open` in a mutating mode, a call on
-    the `os`/`shutil` module, a method on a literal `Path(...)`, or a public
-    atomic_write writer imported without an alias. An
-    unresolvable receiver counts as nothing, which is the deliberate trade: this
-    UNDER-reports (a write behind `subprocess`, or through other aliased imports) and
-    never over-reports, because a gate that fires on correct code is a gate that
-    gets turned off.
+    resolvable to a writing API -- builtin or `io` `open` in a mutating mode,
+    `os.open` with a literal writing flag, a call into `os`/`shutil` however
+    it was imported, a method on a `Path(...)` call, or a public atomic_write
+    writer imported without an alias. An unresolvable receiver counts as
+    nothing, which is the deliberate trade: this UNDER-reports (a write behind
+    `subprocess`, or through an assigned name) and never over-reports, because a
+    gate that fires on correct code is a gate that gets turned off.
     Atomic writer names come from atomic_write.__all__. Aliased or wildcard
     imports of that API raise ValueError: their spelling is outside this
     detector's closed grammar and must be reported as cannot-judge.
@@ -6719,11 +6816,6 @@ def _write_sites(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        callee = ""
-        if isinstance(func, ast.Name):
-            callee = func.id
-        elif isinstance(func, ast.Attribute):
-            callee = _call_base(func) + "." + func.attr
         root = func
         while isinstance(root, (ast.Attribute, ast.Call)):
             root = root.value if isinstance(root, ast.Attribute) else root.func
@@ -6731,45 +6823,88 @@ def _write_sites(tree):
             local, _ = module.source_bindings(root)
             if local:
                 continue
-        if callee in atomic_calls:
-            sites.append((node.lineno, atomic_calls[callee]))
+        spelled = _spelled_call(func)
+        if spelled in atomic_calls:
+            sites.append((node.lineno, atomic_calls[spelled]))
             continue
-        if isinstance(func, ast.Name) and func.id == "open":
-            mode, given = "", False
-            if len(node.args) > 1:
-                given = True
-                mode = _literal_str(node.args[1]) or ""
-                if _literal_str(node.args[1]) is None:
-                    sites.append((node.lineno, "open(<computed>)"))
-                    continue
-            for kw in node.keywords:
-                if kw.arg != "mode":
-                    continue
-                given = True
-                lit = _literal_str(kw.value)
-                if lit is None:
-                    sites.append((node.lineno, "open(<computed>)"))
-                    mode = ""
-                    break
-                mode = lit
-            else:
-                if given and any(c in mode for c in "wax+"):
-                    sites.append((node.lineno, "open(%r)" % mode))
-            continue
-        if not isinstance(func, ast.Attribute):
-            continue
-        base = _call_base(func)
-        if base in _QUALIFIED_WRITES and func.attr in _QUALIFIED_WRITES[base]:
-            sites.append((node.lineno, "%s.%s" % (base, func.attr)))
-        elif (
-            func.attr in _PATH_WRITES
-            and isinstance(func.value, ast.Call)
-            and isinstance(func.value.func, ast.Name)
-            and func.value.func.id == "Path"
-        ):
-            sites.append((node.lineno, "Path().%s" % func.attr))
+        what = _write_call(module, node, spelled)
+        if what:
+            sites.append((node.lineno, what))
     sites.sort()
     return sites
+
+
+def _spelled_call(func):
+    """The callee as the source writes it: `remove`, `os.remove`, or "" """
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return _call_base(func) + "." + func.attr
+    return ""
+
+
+def _write_call(module, node, spelled):
+    """What the call *node* writes as, or None. A callee is judged by what its
+    imports bind it to (all of them, when there are several) and as spelled."""
+    func = node.func
+    origins = _imported_as(module, func)
+
+    def is_one_of(names):
+        return spelled in names or bool(origins) and all(o in names for o in origins)
+
+    if is_one_of(("os.open",)):
+        flags = node.args[1:2] + [k.value for k in node.keywords if k.arg == "flags"]
+        named = {
+            getattr(part, "attr", getattr(part, "id", None))
+            for flag in flags
+            for part in ast.walk(flag)
+        }
+        return "os.open" if named & _OS_OPEN_WRITE_FLAGS else None
+    if is_one_of(("open", "io.open")):
+        return _open_write(node, 1)
+    for name in [spelled] + (origins[:1] if len(set(origins)) == 1 else []):
+        base, _, attr = name.rpartition(".")
+        if attr in _QUALIFIED_WRITES.get(base, ()):
+            return name
+    receiver = func.value if isinstance(func, ast.Attribute) else None
+    if not isinstance(receiver, ast.Call):
+        return None
+    made = _imported_as(module, receiver.func)
+    spelled_receiver = _spelled_call(receiver.func)
+    if spelled_receiver not in ("Path", "pathlib.Path") and set(made) != {
+        "pathlib.Path"
+    }:
+        return None
+    if func.attr == "open":
+        what = _open_write(node, 0)
+        return "Path()." + what if what else None
+    return "Path().%s" % func.attr if func.attr in _PATH_WRITES else None
+
+
+def _imported_as(module, node):
+    """The dotted names *node* is imported as, or [] unless every binding of its
+    first name in the scope that owns that name is an import."""
+    root = node
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    if not isinstance(root, ast.Name):
+        return []
+    home = module.home(root.id, module.scope_of(root))
+    if home is None or "" in home.origins[root.id]:
+        return []
+    return module.source_bindings(node)[1]
+
+
+def _open_write(node, position):
+    """What an open call that can write is reported as, else None. *position*
+    is where the mode sits: 1 for open(), 0 for Path.open()."""
+    given = node.args[position : position + 1]
+    given += [k.value for k in node.keywords if k.arg == "mode"]
+    modes = [_literal_str(value) for value in given]
+    if None in modes:
+        return "open(<computed>)"
+    mode = modes[-1] if modes else ""
+    return "open(%r)" % mode if any(c in mode for c in "wax+") else None
 
 
 def _atomic_writer_calls(tree):
@@ -7141,6 +7276,21 @@ _VAR_REF = re.compile(
     r"|\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*))"
 )
 _GUARD_THEN = re.compile(r"\bthen\b")
+# The words that may precede a guard's test, and the commands that are one.
+_GUARD_LEADS = (
+    "if",
+    "elif",
+    "while",
+    "then",
+    "else",
+    "do",
+    "!",
+    "{",
+    "(",
+    "command",
+    "builtin",
+)
+_GUARD_TESTS = ("test", "[", "[[", "case")
 _RULE_HEAD = re.compile(r"^([^:#=\t][^:#=]*?)\s*(::?)(?!=)(.*)$")
 # Refuse any assignment-shaped rule body, including computed names and every
 # assignment operator; interpreting those would require make's evaluator.
@@ -9312,6 +9462,40 @@ def _guard_definitions(makefiles):
     return out
 
 
+def _test_commands(body):
+    """The commands of a recipe line that test something -- `test`, `[`, `[[`
+    and `case`, split at unquoted `;`, `&` and `|`, up to a shell comment. A
+    variable named anywhere else gates nothing."""
+    commands, quote, start, last, end = [], "", 0, "", len(body)
+    escaped = False
+    for i, ch in enumerate(body):
+        if escaped:
+            escaped = False
+        elif ch == "\\" and quote != "'":
+            # The next character is literal: it opens or closes nothing.
+            escaped = True
+        elif quote:
+            quote = "" if ch == quote else quote
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "#" and last in " \t":
+            end = i
+            break
+        elif ch in ";|" or (ch == "&" and last not in "<>"):
+            commands.append(body[start:i])
+            start = i + 1
+        last = ch
+    commands.append(body[start:end])
+    kept = []
+    for command in commands:
+        words = command.lstrip("@+ \t{(!").split()
+        while words and words[0] in _GUARD_LEADS:
+            words = words[1:]
+        if words and words[0] in _GUARD_TESTS:
+            kept.append(command)
+    return ";".join(kept)
+
+
 def _guard_value_findings(where, defined, unattended):
     """errs for the value of one plain WRITE_GUARD definition, at most one: the
     first thing wrong with it.
@@ -9372,6 +9556,7 @@ def _guard_value_findings(where, defined, unattended):
             % (where, _GUARD_NAME, ", ".join("`%s`" % v for v in extra))
         ]
     missing = []
+    tests = _test_commands(body)
     for var in unattended:
         # Escape here so callers need no identifier precondition to keep
         # a configured name from changing the regex's meaning.
@@ -9382,7 +9567,7 @@ def _guard_value_findings(where, defined, unattended):
             r"\$\$%s(?![A-Za-z0-9_])" % literal,
             r"\$\$\{%s\}" % literal,
         )
-        if not any(re.search(s, body) for s in spellings):
+        if not any(re.search(s, tests) for s in spellings):
             missing.append(var)
     if not _GUARD_EXIT.search(body):
         missing.append("exit 1")
@@ -9390,7 +9575,14 @@ def _guard_value_findings(where, defined, unattended):
         return [
             "%s: `%s` must test every make_targets.unattended_vars entry and "
             "`exit 1`, so a [write] target refuses under CI and gate runs; it "
-            "misses %s" % (where, _GUARD_NAME, ", ".join(missing))
+            "misses %s -- a variable counts as tested only in a command that "
+            "is %s"
+            % (
+                where,
+                _GUARD_NAME,
+                ", ".join(missing),
+                " or ".join("`%s`" % word for word in _GUARD_TESTS),
+            )
         ]
     return []
 
