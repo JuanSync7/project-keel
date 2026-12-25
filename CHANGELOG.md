@@ -1963,6 +1963,12 @@ version rather than a bare commit:
   `--vcs-ref HEAD`, and `tests/integration/test_canary_wiring.py` fails them
   while the newest release lacks a listed make target and the flag is missing,
   and again once a release has every target and the flag is still there.
+- **The release canary can pass.** Every scheduled run failed at `verify` for
+  two faults of the canary itself. The scratch root is an ignored folder of the
+  checkout, so the stamping task of a fresh render asked the checkout's git
+  which documents to stamp and got none; `scripts/canary.py` now stops git at the
+  run directory. And its commits, `canary: fresh render`, broke the project's own
+  commit-subject rule; they are `chore:` commits now.
 ### Security
 
 - **The config loader's refusals never echo a URL's user part.** When

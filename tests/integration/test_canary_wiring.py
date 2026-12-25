@@ -2,7 +2,7 @@
 title: Integration — the canary's answer sets, launchers and one real render
 kind: tests
 layer: n/a
-summary: scripts/canary.py is held to the files around it. Each config/project.json `canary.answer_sets` set is an answer copier.yml accepts: every key is one of its questions, every value its type and within its choices (a multiselect a subset), and every copier.yml validator renders empty with the set over copier.yml's defaults; the canary's own copier.yml reader returns every asked question and no computed one; there are at least two sets with at least two distinct frontend stacks, every yes/no question answered both ways, and a set copier refuses (astro without the showcase) fails the same check. The canary is launched by its workflow (a schedule, a manual dispatch, full history for the tags, a `make canary` step), by a CONTRIBUTING.md Release step before the push, and by the farm through a `launcher.long_scripts` entry, never by `make verify`; the workflow's failure upload names only paths under `canary.scratch_root`, no step of it sets `KEEL_CANARY_SCRATCH`, it takes hidden folders (upload-artifact skips them by default, and the scratch root is one), and it warns when it finds no file, each shown failing on a planted copy; and copier.yml excludes the doer, the shared snapshot module and the workflow from generated projects. One set, `skeleton`, is then rendered and updated with the real copier and git and a make that always passes: two pass lines, the update path's answers record the snapshot's HEAD as `_commit`, and both projects are gone afterwards; without copier it skips, naming the extra. The guides are held to the canary: the step table of docs/guides/generate-and-upgrade.md names each step a line can report as failed and no other, found by failing each call into a project in turn until a run passes, its example lines have the fields a line has, and the symptom table of docs/guides/limits-and-troubleshooting.md quotes the words of every `report(...)` message scripts/canary.py holds. The Quickstart is held to the release it generates: while the newest release tag's Makefile lacks a make target that a shell block of README.md or the generate guide runs, each `copier copy` command there carries `--vcs-ref HEAD`, and once the tag has them all none does. Excluded from generated projects with the doer.
+summary: scripts/canary.py is held to the files around it. Each config/project.json `canary.answer_sets` set is an answer copier.yml accepts: every key is one of its questions, every value its type and within its choices (a multiselect a subset), and every copier.yml validator renders empty with the set over copier.yml's defaults; the canary's own copier.yml reader returns every asked question and no computed one; there are at least two sets with at least two distinct frontend stacks, every yes/no question answered both ways, and a set copier refuses (astro without the showcase) fails the same check. The canary is launched by its workflow (a schedule, a manual dispatch, full history for the tags, a `make canary` step), by a CONTRIBUTING.md Release step before the push, and by the farm through a `launcher.long_scripts` entry, never by `make verify`; the workflow's failure upload names only paths under `canary.scratch_root`, no step of it sets `KEEL_CANARY_SCRATCH`, it takes hidden folders (upload-artifact skips them by default, and the scratch root is one), and it warns when it finds no file, each shown failing on a planted copy; and copier.yml excludes the doer, the shared snapshot module and the workflow from generated projects. One set, `skeleton`, is then rendered and updated with the real copier and git and a make that always passes: two pass lines, the update path's answers record the snapshot's HEAD as `_commit`, each project's own freshness and commit-subject tests pass on what the canary dated and committed although the scratch root is an ignored folder of another work tree, and both projects are gone afterwards; without copier it skips, naming the extra. The guides are held to the canary: the step table of docs/guides/generate-and-upgrade.md names each step a line can report as failed and no other, found by failing each call into a project in turn until a run passes, its example lines have the fields a line has, and the symptom table of docs/guides/limits-and-troubleshooting.md quotes the words of every `report(...)` message scripts/canary.py holds. The Quickstart is held to the release it generates: while the newest release tag's Makefile lacks a make target that a shell block of README.md or the generate guide runs, each `copier copy` command there carries `--vcs-ref HEAD`, and once the tag has them all none does. Excluded from generated projects with the doer.
 """
 
 import ast
@@ -317,9 +317,22 @@ def test_one_set_renders_and_updates_with_real_copier_and_a_stub_make(
     # pytest's tmp_path lies under the system temporary directory, which the
     # canary refuses as a scratch root; this moves the refusal, not the check.
     monkeypatch.setattr(tempfile, "gettempdir", lambda: str(systemp))
+    # As in a checkout: the scratch root is an ignored folder of a git work tree,
+    # whose ignore rules must not reach the projects.
+    _git_out(tmp_path, "init", "-q")
+    (tmp_path / ".gitignore").write_text("canary/\n", encoding="utf-8")
     scratch = tmp_path / "canary"
     monkeypatch.setenv("KEEL_CANARY_SCRATCH", str(scratch))
     seen = {}
+    verdicts = {}
+    # The project's own rules on what the canary itself did: how it dated the
+    # documents and how it named its commits. The rest of verify is not run here.
+    judged = [
+        "tests/integration/test_doc_freshness.py::"
+        "test_every_governed_document_is_fresh",
+        "tests/integration/test_work_trailers.py::"
+        "test_every_commit_subject_matches_policy",
+    ]
 
     def make(args, cwd, log):
         if args[-1] == "verify":
@@ -330,6 +343,17 @@ def test_one_set_renders_and_updates_with_real_copier_and_a_stub_make(
                 _git_out(src, "rev-parse", commit.strip("'\"") + "^{commit}"),
                 _git_out(src, "rev-parse", "HEAD"),
             )
+            run = subprocess.run(
+                [sys.executable, "-m", "pytest", "-q", "-n", "0"]
+                + ["-p", "no:cacheprovider"]
+                + judged,
+                cwd=cwd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+                env=child_env.build_child_env(),
+            )
+            verdicts[os.path.basename(cwd)] = (run.returncode, run.stdout[-3000:])
         return 0, log
 
     rc = canary.main(
@@ -342,6 +366,9 @@ def test_one_set_renders_and_updates_with_real_copier_and_a_stub_make(
         ("skeleton", "fresh", "verify", "pass"),
         ("skeleton", "update", "verify", "pass"),
     ], out
+    assert sorted(verdicts) == ["skeleton-fresh", "skeleton-update"]
+    for name, (status, output) in sorted(verdicts.items()):
+        assert status == 0 and "2 passed" in output, "%s: %s" % (name, output)
     recorded, head = seen["skeleton-update"]
     assert recorded and recorded == head, seen
     projects = {"skeleton-fresh", "skeleton-update"}
