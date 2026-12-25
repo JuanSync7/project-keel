@@ -2,7 +2,7 @@
 title: Unit — child_env (the environment a child process inherits)
 kind: tests
 layer: n/a
-summary: build_child_env starts from an empty dict and copies only what config/project.json allows — `child_env.names`, a name under a `child_env.prefixes` entry, the `make_targets` unattended and gate variables, and, for a named model adapter, that adapter's `models.credential_env` — then adds the caller's `extra` last. A planted secret such as AWS_SECRET_ACCESS_KEY or GITHUB_TOKEN never reaches the result unless declared, a declared name the parent lacks stays absent rather than empty, and a missing, unreadable or malformed manifest is a ChildEnvError, never a fall-back to the parent's environment; a manifest an update left holding a merge-conflict hunk is named as that conflict, with its line and the step that finishes the update, not as a JSON parse error. A `child_env.repo_context_names` variable reaches the result only when the call passes `repo_context=True`, and child_env_policy refuses an allowlist source that admits one, naming the source and the fix. A copied value carrying user information (a user part in a URL authority, a scheme-relative `//user@host` and a space in the password included; a whole value `user[:password]@host:port`; or, in a `*_proxy` variable, any user part urllib's proxy parser reads, `#`, `?` or `/` in the password and a scheme-less `token@proxy` included) is a ChildEnvError naming every such variable and never the value, whatever allowlist source copied it, unless `child_env.credentialed_values` names it, the called adapter declares it, or `extra` replaces it; child_env_policy refuses a credentialed_values entry that is malformed or that no allowlist source copies. A glibc locale list such as `LANGUAGE=sr_RS:sr@latin`, `name@domain`, and a non-proxy URL with an `@` after its host are copied verbatim. child_env_policy states the same rule without touching disk. A refusal of configured text holding an `@`, in any block child_env judges or at a child's start, hides it and shows its harmless neighbours as JSON; so does the credential refusal for a variable name a `child_env.prefixes` entry admits from the environment. A configured name, prefix, label, scheme, host or port ending in a newline is refused. Pattern syntax, recursion and overflow faults yield one key-and-label refusal without pattern text; valid patterns retain matching behavior.
+summary: build_child_env starts from an empty dict and copies only what config/project.json allows — `child_env.names`, a name under a `child_env.prefixes` entry, the `make_targets` unattended and gate variables, and, for a named model adapter, that adapter's `models.credential_env` — then adds the caller's `extra` last. A planted secret such as AWS_SECRET_ACCESS_KEY or GITHUB_TOKEN never reaches the result unless declared, a declared name the parent lacks stays absent rather than empty, and a missing, unreadable or malformed manifest is a ChildEnvError, never a fall-back to the parent's environment; a manifest an update left holding a merge-conflict hunk is named as that conflict, with its line and the step that finishes the update, not as a JSON parse error. A `child_env.repo_context_names` variable reaches the result only when the call passes `repo_context=True`, and child_env_policy refuses an allowlist source that admits one, naming the source and the fix. A copied value carrying user information (a user part in a URL authority, a scheme-relative `//user@host` and a space in the password included; a whole value `user[:password]@host:port`; or, in a `*_proxy` variable, any user part urllib's proxy parser reads, `#`, `?` or `/` in the password and a scheme-less `token@proxy` included) is a ChildEnvError naming every such variable and never the value, whatever allowlist source copied it, unless `child_env.credentialed_values` names it, the called adapter declares it, or `extra` replaces it; child_env_policy refuses a credentialed_values entry that is malformed or that no allowlist source copies. A glibc locale list such as `LANGUAGE=sr_RS:sr@latin`, `name@domain`, and a non-proxy URL with an `@` after its host are copied verbatim. child_env_policy states the same rule without touching disk. A refusal of configured text holding an `@`, in any block child_env judges or at a child's start, hides it and shows its harmless neighbours as JSON; so does the credential refusal for a variable name a `child_env.prefixes` entry admits from the environment. A configured name, prefix, label, scheme, host or port ending in a newline is refused. Pattern syntax, recursion and overflow faults yield one key-and-label refusal without pattern text; valid patterns retain matching behavior. An authorization header naming a scheme is a credential whatever run of quotes and backslashes surrounds its name or value, and plain words after the header stay refused on purpose.
 """
 
 import base64
@@ -1281,6 +1281,54 @@ def test_an_ordinary_value_is_not_mistaken_for_a_credential(tmp_path, parent):
         parent.setenv(key, value)
     env = child_env.build_child_env(root=root)
     assert {k: env.get(k) for k in values} == values
+
+
+@pytest.mark.parametrize(
+    "key", ["authorization", "Authorization", "Proxy-Authorization"]
+)
+@pytest.mark.parametrize("words", ["Service bin", "service directory", "Build tools"])
+@pytest.mark.parametrize("separator", [":", ": ", " :\t"])
+def test_authorization_words_stay_refused(key, words, separator):
+    """A short password can be a plain word, so prose after the header is refused."""
+    value = key + separator + words
+    policy = _keel_policy()
+    assert child_env.carries_credential("SVC_VALUE", value, policy) == (
+        "authorization-header"
+    )
+
+
+@pytest.mark.parametrize("scheme", ["Bearer", "Basic", "Token", "Custom"])
+@pytest.mark.parametrize("key_quote", ["", "'", '"', '\\"', "'''", '"""'])
+@pytest.mark.parametrize("value_quote", ["", "'", '"', '\\"', "'''", '"""'])
+@pytest.mark.parametrize("separator", [":", ": "])
+@pytest.mark.parametrize(
+    "credential",
+    [
+        "aB3dE5" * 4,
+        "QWxhZGRp" + "bjpvcGVu" + "IHNlc2FtZQ==",
+        _JWT,
+        "tok" + "_" + "aB3" * 12,
+        "s" + "k-" + "Qr7" * 12,
+        "abcdef" * 4,
+        "example" * 4,
+    ],
+    ids=["mixed", "base64", "jwt", "prefixed", "dashed", "hex", "alphabetic"],
+)
+def test_authorization_credentials_are_caught_in_every_quoting_style(
+    scheme, key_quote, value_quote, separator, credential
+):
+    header = (
+        key_quote
+        + "Authorization"
+        + key_quote
+        + separator
+        + value_quote
+        + scheme
+        + " "
+        + credential
+        + value_quote
+    )
+    assert child_env.carries_credential("SVC_VALUE", header, _keel_policy())
 
 
 @pytest.mark.parametrize(
