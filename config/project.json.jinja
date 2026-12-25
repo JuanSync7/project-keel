@@ -875,7 +875,7 @@
       "models/redaction.py": {"reason": "matches escaped secret spellings in arbitrary text with literal replacement, which has no document grammar", "sites": 2},
       "scripts/jobs/finish_update.py": {"reason": "matches repository shorthand prefixes in source strings, a token grammar rather than a document", "sites": 4},
       "scripts/optional_import.py": {"reason": "matches requires-python clauses in source text to bootstrap before TOML dependencies are available", "sites": 2},
-      "tests/integration/test_e2e_coverage.py": {"reason": "matches endpoint identities, protobuf declarations and diagnostic locations with source scanners that retain line numbers", "sites": 17},
+      "tests/integration/test_e2e_coverage.py": {"reason": "matches endpoint identities, protobuf declarations and diagnostic locations with source scanners that retain line numbers", "sites": 9},
       "tests/integration/test_evals_live_stub.py": {"reason": "matches URL-origin spans embedded in unstructured HTTP-error diagnostics", "sites": 1},
 {%- if not ((not showcase)) %}
       "src/backend/showcase/_query.py": {"reason": "matches acronym and search-word tokens in prose, which has no structured parser", "sites": 2},
@@ -916,7 +916,7 @@
 {%- if false %}
       "tests/integration/test_copier_shipping.py": {"reason": "matches collection counts in unstructured nested pytest output", "sites": 2},
 {%- endif %}
-      "tests/integration/test_gate_scope.py": {"reason": "matches dependency, recipe, configuration and documentation spellings for static gate assertions without executing them", "sites": 32},
+      "tests/integration/test_gate_scope.py": {"reason": "matches dependency, recipe, configuration and documentation spellings for static gate assertions without executing them", "sites": 31},
 {%- if false %}
       "tests/integration/test_canary_wiring.py": {"reason": "matches canary commands, answer fields, guide sections and diagnostic placeholders in source text without executing them", "sites": 19},
 {%- endif %}
@@ -939,7 +939,7 @@
 {%- if false %}
       "tests/integration/test_local_recipe_guards.py": {"reason": "matches literal make hint-call arguments to expand guard recipe text without executing make", "sites": 1},
 {%- endif %}
-      "tests/integration/test_doc_drift.py": {"reason": "matches prose citations, path and port spellings, template tags and source tokens without executing or rendering them", "sites": 40},
+      "tests/integration/test_doc_drift.py": {"reason": "matches prose citations, path and port spellings, template tags and source tokens without executing or rendering them", "sites": 29},
 {%- if not ((not showcase)) %}
       "src/backend/showcase/_content.py": {"reason": "matches Markdown block and inline token boundaries for a source-preserving content reader", "sites": 23},
 {%- endif %}
@@ -953,7 +953,7 @@
 {%- if false %}
       "tests/integration/test_exit_codes_through_make.py": {"reason": "matches make error lines and prose claims about status propagation without executing their text", "sites": 3},
 {%- endif %}
-      "tests/integration/test_reference_drift.py": {"reason": "matches make, environment, condition and catalogue token spellings in source without executing their languages", "sites": 26},
+      "tests/integration/test_reference_drift.py": {"reason": "matches make, environment, condition and catalogue token spellings in source without executing their languages", "sites": 25},
       "tests/integration/test_exit_gate.py": {"reason": "matches shell escape, assignment, exit and function token spellings for static analysis without executing scripts", "sites": 16},
       "tests/integration/test_frontend_lockfile_gate.py": {"reason": "matches the sorted FE_APPS declaration spelling in make source without executing it", "sites": 2},
       "scripts/jobs/conflict_guard.py": {"reason": "matches conflict-refusal diagnostics and their file-and-line items, a bootstrap text protocol", "sites": 4},

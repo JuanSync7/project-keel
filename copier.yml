@@ -188,6 +188,10 @@ _exclude:
   - "tests/integration/test_write_guard.py"
   # Never shipped: split from test_idempotence.py, which does ship.
   - "tests/integration/test_idempotence_keel.py"
+  # The other half of a gate that ships: `test_<name>.py` judges the project's
+  # files, and `test_<name>_proof.py` plants each fault to prove that gate. The
+  # name decides, so a new proof needs no line here.
+  - "tests/integration/test_*_proof.py"
   # What only those tests, or keel's tests of its template, use.
   - "tests/copier_collection.py"
   - "tests/doc_stamps.py"

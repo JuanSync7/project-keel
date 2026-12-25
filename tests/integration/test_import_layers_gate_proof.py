@@ -1,0 +1,349 @@
+"""
+title: Integration — the import-layer gate catches each planted fault
+kind: tests
+layer: n/a
+summary: The self-test of tests/integration/test_import_layers_gate.py, kept in the template (docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md): an upward import, a file no layer places, a stale prefix and a script loaded under two names. It imports the readers it proves from that file, which ships. Not a writer: it writes only under pytest's tmp_path.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_ROOT / "tests"))
+from test_import_layers_gate import (  # noqa: E402
+    _CONFIG,
+    _FIX,
+    dual_import_findings,
+    layer_findings,
+    src_to_scripts,
+)
+
+import source_tree as st  # noqa: E402
+
+pytestmark = pytest.mark.integration
+
+_BLOCK = st.LAYERS_BLOCK
+
+
+# --- fixtures: each rule can fail ---------------------------------------------------
+
+
+def _project(
+    tmp_path: Path,
+    files: dict[str, str],
+    order: list[list[str]] | None = None,
+    roots: list[str] | None = None,
+) -> Path:
+    root = tmp_path / "proj"
+    (root / "config").mkdir(parents=True)
+    policy = {
+        "search_roots": roots if roots is not None else ["", "src/"],
+        "order": order if order is not None else [["src/shared"], ["agents"]],
+    }
+    (root / _CONFIG).write_text(json.dumps({_BLOCK: policy}), encoding="utf-8")
+    for relpath, text in files.items():
+        (root / relpath).parent.mkdir(parents=True, exist_ok=True)
+        (root / relpath).write_text(text, encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "import fresh\nimport scripts.fresh\n",
+        "from fresh import Value\nfrom scripts.fresh import Value\n",
+        "import fresh as f\nfrom scripts import fresh as g\n",
+    ],
+)
+def test_dual_import_gate_names_both_sites(tmp_path: Path, imports: str) -> None:
+    root = _project(
+        tmp_path, {"scripts/fresh.py": "class Value: pass\n", "caller.py": imports}
+    )
+    assert dual_import_findings(root) == [
+        "scripts/fresh.py: call module_identity.register_module(__name__, __file__); "
+        "fresh imported at caller.py:1; scripts.fresh imported at caller.py:2"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("statement", "dynamic"),
+    [
+        ("import fresh", 'import importlib\nimportlib.import_module("scripts.fresh")'),
+        (
+            "import fresh",
+            'from importlib import import_module\nimport_module("scripts.fresh")',
+        ),
+        ("import fresh", '__import__("scripts.fresh")'),
+        ("import scripts.fresh", 'import importlib\nimportlib.import_module("fresh")'),
+        (
+            "import fresh",
+            'import importlib\nimportlib.import_module(".fresh", "scripts")',
+        ),
+        (
+            "import fresh",
+            'from importlib import import_module as load\nload("scripts.fresh")',
+        ),
+        (
+            "import fresh",
+            'import importlib as loader\nloader.import_module("scripts.fresh")',
+        ),
+        (
+            "import fresh",
+            'import importlib\nimportlib.import_module(name="scripts.fresh")',
+        ),
+        ("import fresh", '__import__(name="scripts.fresh")'),
+        (
+            "import fresh",
+            'from importlib import import_module\nimport_module(name="scripts.fresh")',
+        ),
+        (
+            "import fresh",
+            'from importlib import import_module as load\nload(name="scripts.fresh")',
+        ),
+        (
+            "import fresh",
+            'import importlib as loader\nloader.import_module(name="scripts.fresh")',
+        ),
+        (
+            "import fresh",
+            'import importlib\nimportlib.import_module(name=".fresh", package="scripts")',
+        ),
+        (
+            "import fresh",
+            'import importlib\nimportlib.import_module(".fresh", package="scripts")',
+        ),
+        (
+            "import fresh",
+            'import importlib\nimportlib.import_module(f"scripts.fresh")',
+        ),
+        ("import fresh", '__import__(name=f"scripts.fresh")'),
+        (
+            "import fresh",
+            "from importlib import import_module as load\n"
+            'load(package=f"scripts", name=f".fresh")',
+        ),
+        (
+            "import fresh",
+            'import importlib\nimportlib.import_module(".fresh", f"scripts")',
+        ),
+    ],
+)
+def test_dual_import_gate_counts_literal_calls(
+    tmp_path: Path, statement: str, dynamic: str
+) -> None:
+    root = _project(
+        tmp_path,
+        {
+            "scripts/fresh.py": "class Value: pass\n",
+            "scripts/caller.py": statement + "\n",
+            "tests/integration/caller.py": dynamic + "\n",
+        },
+    )
+    findings = dual_import_findings(root)
+    assert len(findings) == 1, findings
+    assert "scripts/fresh.py: call module_identity.register_module" in findings[0]
+    assert "scripts/caller.py:1" in findings[0]
+    assert "tests/integration/caller.py:" in findings[0]
+
+
+def test_dual_import_gate_accepts_registered_literal_calls(tmp_path: Path) -> None:
+    root = _project(
+        tmp_path,
+        {
+            "scripts/fresh.py": "from module_identity import register_module\n"
+            "register_module(__name__, __file__)\n",
+            "scripts/caller.py": "import fresh\n",
+            "evals/caller.py": 'import importlib\nimportlib.import_module("scripts.fresh")\n',
+        },
+    )
+    assert dual_import_findings(root) == []
+
+
+@pytest.mark.parametrize("caller", ["scripts", "tests/integration", "evals"])
+@pytest.mark.parametrize(
+    "call",
+    [
+        "importlib.import_module(name)",
+        "importlib.import_module(name=name)",
+        'importlib.import_module(f"scripts.{suffix}")',
+        'importlib.import_module(name=f"scripts.{suffix}")',
+        'importlib.import_module(name=".fresh", package=f"{package}")',
+    ],
+)
+def test_dual_import_gate_leaves_nonliteral_calls_unjudged(
+    tmp_path: Path, caller: str, call: str
+) -> None:
+    root = _project(
+        tmp_path,
+        {
+            "scripts/fresh.py": "class Value: pass\n",
+            caller + "/caller.py": "import fresh\nimport importlib\n"
+            'name = "scripts.fresh"\nsuffix = "fresh"\npackage = "scripts"\n'
+            + call
+            + "\n",
+        },
+    )
+    assert dual_import_findings(root) == []
+
+
+@pytest.mark.parametrize(
+    "registration",
+    [
+        "from module_identity import register_module\nregister_module(__name__, __file__)\n",
+        "from .module_identity import register_module as share\nshare(__name__, __file__)\n",
+        "import scripts.module_identity as identity\nidentity.register_module(__name__, __file__)\n",
+    ],
+)
+def test_dual_import_gate_accepts_the_shared_helper(
+    tmp_path: Path, registration: str
+) -> None:
+    root = _project(
+        tmp_path,
+        {
+            "scripts/fresh.py": registration,
+            "caller.py": "import fresh\nfrom scripts import fresh\n",
+        },
+    )
+    assert dual_import_findings(root) == []
+
+
+@pytest.mark.parametrize(
+    "registration",
+    [
+        "from module_identity import register_module\n",
+        "from unrelated import register_module\nregister_module(__name__, __file__)\n",
+        "from module_identity import register_module\ndef later():\n    register_module(__name__, __file__)\n",
+    ],
+)
+def test_dual_import_gate_requires_a_module_scope_call(
+    tmp_path: Path, registration: str
+) -> None:
+    root = _project(
+        tmp_path,
+        {
+            "scripts/fresh.py": registration,
+            "caller.py": "import fresh\nimport scripts.fresh\n",
+        },
+    )
+    findings = dual_import_findings(root)
+    assert len(findings) == 1 and findings[0].startswith("scripts/fresh.py:"), findings
+
+
+_UPWARD = {
+    "src/shared/__init__.py": "",
+    "src/shared/x.py": "import os\n\nfrom agents.y import thing\n",
+    "agents/y.py": "thing = 1\n",
+}
+
+
+def test_an_upward_import_is_a_finding_naming_both_layers(tmp_path):
+    root = _project(tmp_path, _UPWARD)
+    findings = layer_findings(root)["findings"]
+    assert findings == [
+        "src/shared/x.py:3: layer 1 (src/shared) imports agents/y.py in the higher "
+        "layer 2 (agents); " + _FIX
+    ], findings
+
+
+def test_a_downward_or_level_import_is_no_finding(tmp_path):
+    files = {
+        "src/shared/__init__.py": "",
+        "src/shared/x.py": "VALUE = 1\n",
+        "src/shared/z.py": "from shared import x\n",
+        "agents/y.py": "from shared.x import VALUE\nimport agents.w\n",
+        "agents/w.py": "",
+    }
+    result = layer_findings(_project(tmp_path, files))
+    assert result["findings"] == [] and result["edges"] == 3, result
+
+
+def test_a_scripts_import_from_src_is_found_by_either_name(tmp_path):
+    files = {
+        "scripts/helper.py": "",
+        "src/a.py": "def f():\n    from scripts import helper\n",
+        "src/b.py": "import helper\n",
+        "scripts/c.py": "import helper\n",
+    }
+    root = _project(tmp_path, files, roots=["", "src/", "scripts/"])
+    assert [f.split(",")[0] for f in src_to_scripts(root)] == [
+        "src/a.py:2: imports scripts/helper.py",
+        "src/b.py:1: imports scripts/helper.py",
+    ]
+
+
+def test_a_prefix_matches_whole_segments_only(tmp_path):
+    files = dict(_UPWARD, **{"agents_extra/z.py": ""})
+    findings = layer_findings(_project(tmp_path, files))["findings"]
+    assert any(f.startswith("agents_extra/z.py:1: no prefix") for f in findings), (
+        findings
+    )
+
+
+def test_an_unplaced_file_is_a_finding(tmp_path):
+    files = {"src/shared/x.py": "", "tools/t.py": "import shared.x\n"}
+    findings = layer_findings(_project(tmp_path, files))["findings"]
+    assert findings == [
+        "tools/t.py:1: no prefix in config/project.json import_layers.order holds "
+        "it; add its directory to the layer it belongs in"
+    ], findings
+
+
+def test_a_stale_prefix_is_a_finding_and_an_absent_one_is_skipped(tmp_path):
+    files = {"src/shared/x.py": "", "agents/README.md": "no code here\n"}
+    order = [["src/shared"], ["agents", "demo"]]
+    findings = layer_findings(_project(tmp_path, files, order=order))["findings"]
+    assert findings == [
+        "config/project.json: import_layers.order names `agents`, which places no "
+        "Python file; delete the entry or move it to the files it means"
+    ], findings
+
+
+def test_a_relative_import_is_resolved_against_its_package(tmp_path):
+    files = {
+        "src/shared/__init__.py": "",
+        "src/shared/x.py": "from ..agents import y\n",
+        "src/agents/y.py": "",
+    }
+    order = [["src/shared"], ["src/agents"]]
+    findings = layer_findings(_project(tmp_path, files, order=order))["findings"]
+    assert len(findings) == 1 and findings[0].startswith("src/shared/x.py:1:"), findings
+
+
+def test_a_stdlib_name_never_resolves_to_a_project_file(tmp_path):
+    """A project `secrets.py` in a higher layer does not make `import secrets`
+    an edge to it."""
+    files = {"src/shared/x.py": "import secrets\n", "secrets.py": ""}
+    order = [["src/shared"], ["secrets.py"]]
+    result = layer_findings(_project(tmp_path, files, order=order))
+    assert result["findings"] == [] and result["edges"] == 0, result
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        None,
+        {"search_roots": [""], "order": []},
+        {"search_roots": [""], "order": [[]]},
+        {"search_roots": ["src"], "order": [["src"]]},
+        {"search_roots": [""], "order": [["src", "src"]]},
+        {"search_roots": [""], "order": [["src/"]]},
+    ],
+)
+def test_a_malformed_block_is_an_error_not_a_pass(tmp_path, block):
+    root = tmp_path / "proj"
+    (root / "config").mkdir(parents=True)
+    (root / "src").mkdir()
+    (root / "src" / "x.py").write_text("", encoding="utf-8")
+    manifest = {} if block is None else {_BLOCK: block}
+    (root / _CONFIG).write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(st.SourceTreeError, match="import_layers"):
+        layer_findings(root)
+
+
+def test_a_tree_with_no_python_file_is_an_error_not_a_pass(tmp_path):
+    root = _project(tmp_path, {})
+    with pytest.raises(st.SourceTreeError, match="zero items"):
+        layer_findings(root)

@@ -10,7 +10,7 @@ tags: [documentation, style, rosters, citations, freshness, guide]
 summary: The canonical statement of how documentation is written in this repo — the judgment half above the gated floor. What a document is for, one claim per sentence, the discriminator between siblings (rosters and NOT lines), the citation grammar, freshness as a fact, the plain imperative over BCP 14, idempotency stated and proven, and what the gate checks versus what a reviewer must judge. The twin of python-style.md.
 id: docs-guides-doc-style
 created: 2026-09-02
-updated: 2026-12-23
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -161,7 +161,7 @@ in `scripts/markdown_html_data.py`, not project policy (CONVENTIONS §18).
 Complete inline comments are blanked within one paragraph, while comments inside
 fences stay code. These rules are pinned by
 `tests/unit/scripts/test_check_structure_fences.py` and the check-name cases in
-`tests/integration/test_doc_drift.py`
+`tests/integration/test_doc_drift_proof.py`
 (`test_check_citations_follow_shared_fence_boundaries`).
 A `<!--` inside a code span still opens a comment for this grammar, although
 CommonMark section 6.1 gives the code span precedence. If that comment closes

@@ -341,6 +341,11 @@ within the project root and leaves out check_A's excluded trees in both versions
 It ships unchanged, has no renderer calls and therefore stays outside
 `tests.ship_set`; `test_doc_freshness.py` judges dates instead.
 
+A gate that judges a project's files ships as `test_<name>.py`. The cases that
+plant a fault to prove it go in `test_<name>_proof.py`, which imports the gate and
+which `copier.yml` `_exclude` leaves out by that name
+(`tests/integration/test_copier_unshipped_tests.py`).
+
 The document-kind gate, `tests/integration/test_document_kinds_gate.py`, judges
 kind homes and per-kind statuses from `scripts/document_kinds_data.py` through
 the `document-kind-home` expiring tier. Zero governed documents fails.

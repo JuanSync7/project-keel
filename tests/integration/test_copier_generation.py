@@ -52,12 +52,12 @@ from child_env import build_child_env  # noqa: E402
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_reference_drift as reference_drift  # noqa: E402
-from test_doc_drift import REPORT_FORMS  # noqa: E402
-from test_work_trailers import _run as toy_git  # noqa: E402
+from test_doc_drift_proof import REPORT_FORMS  # noqa: E402
+from test_work_trailers_proof import _run as toy_git  # noqa: E402
 
 from child_read import child_timeout  # noqa: E402
 
-pytest_plugins = ("test_work_trailers",)
+pytest_plugins = ("test_work_trailers_proof",)
 
 # Self-neutralising downstream. `_exclude` prunes these modules at GENERATION, but
 # copier's `_exclude` can never retire a file on `copier update` — it renders the old

@@ -2,7 +2,7 @@
 title: Integration — the settings reference and the feature catalogue list what the code holds
 kind: tests
 layer: n/a
-summary: The reference-drift gate. config/project.json `doc_drift.settings_reference` names the settings reference; each of its keyed sections holds one table with the columns Key, Type, Default, Valid values, Read by, What changing it does, Not for and Ships, and each row is derived-equal to the code; a key listed twice is a finding. The JSON sections are exactly the files check_structure's JSON_CONFIGS reads, each heading naming its file, and every key path of that file (`_comment` dropped at any depth, `[]` for a list-of-object element, `<name>` for one segment of an open-keyed map) matches exactly one row; in the template each literal-path JSON row's Default states the value the file holds, or its twin renders under copier's default answers; the rendered project.json twin is judged under every answer set copier.yml's validators allow, rendered with StrictUndefined; the copier question rows equal copier.yml's questions and name what each prunes; the make variable rows equal what the makefiles assign and reference; the environment variable rows cover every literal read in code, recipes, workflows and the manifest, and every variable a scripts/config_loader.py `KEYS` row names; the command-line flag rows equal every `add_argument` in the code roots, with each literal default stated verbatim; the `models.default` and `runtimes.default` rows state the registry constant that decides. Every expected set is derived, never typed here; a missing or malformed `doc_drift` key fails, a section over zero items fails, and only the copier.yml-derived tests skip, with a stated reason, in a generated project. `doc_drift.features_reference` names the feature catalogue; every `## ` section table with the columns Feature, What it does and why, How to run, Settings, Limits / not for, Deep doc and Ships is keyed by its Feature cell's first code span, and the keys of the derived shapes equal what the tree declares: each check letter, each `## `-annotated make target with its effect label, each script `make check-all` reaches or the catalogue of deterministic checks lists, each copier job (a script beside conflict_guard's finish command that runs its guard), each gate test (a `test_*_gate.py` file directly in tests/integration), each shared script module (a scripts module that a module outside tests/ imports, read from the import graph tests/source_tree.py `import_edges` resolves through config/project.json `import_layers.search_roots`), each agent directory, each MCP server with a `__main__` guard, each registry model and runtime, each workflow and each agent skill. In a generated project the rows need only cover the derived set, and a derived-shaped row the project lacks must say in Ships which answer brings it. Every row states its limits, every Ships cell is `always`, `keel maintainers only`, `when <question>[=<value>]`, `when <question>!=<value>` or `when <question> is [not] <value>`, two of them joined by ` and ` when both must hold, naming a question copier.yml asks and a value it offers, every Settings cell links to a heading of the settings reference, and in the template each derived row's Ships matches copier.yml's excludes under the answers it names and under those it leaves out, and no link lands on an excluded path. The CONVENTIONS section 2 scripts note names `derived_features`, this file and the catalogue's `Shared script modules` section, and states no count, in words or as the derived size, so the note cannot drift from the set. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the document had before. Not a writer: it reads the tree and writes nothing.
+summary: The reference-drift gate. config/project.json `doc_drift.settings_reference` names the settings reference; each of its keyed sections holds one table with the columns Key, Type, Default, Valid values, Read by, What changing it does, Not for and Ships, and each row is derived-equal to the code; a key listed twice is a finding. The JSON sections are exactly the files check_structure's JSON_CONFIGS reads, each heading naming its file, and every key path of that file (`_comment` dropped at any depth, `[]` for a list-of-object element, `<name>` for one segment of an open-keyed map) matches exactly one row; in the template each literal-path JSON row's Default states the value the file holds, or its twin renders under copier's default answers; the rendered project.json twin is judged under every answer set copier.yml's validators allow, rendered with StrictUndefined; the copier question rows equal copier.yml's questions and name what each prunes; the make variable rows equal what the makefiles assign and reference; the environment variable rows cover every literal read in code, recipes, workflows and the manifest, and every variable a scripts/config_loader.py `KEYS` row names; the command-line flag rows equal every `add_argument` in the code roots, with each literal default stated verbatim; the `models.default` and `runtimes.default` rows state the registry constant that decides. Every expected set is derived, never typed here; a missing or malformed `doc_drift` key fails, a section over zero items fails, and only the copier.yml-derived tests skip, with a stated reason, in a generated project. `doc_drift.features_reference` names the feature catalogue; every `## ` section table with the columns Feature, What it does and why, How to run, Settings, Limits / not for, Deep doc and Ships is keyed by its Feature cell's first code span, and the keys of the derived shapes equal what the tree declares: each check letter, each `## `-annotated make target with its effect label, each script `make check-all` reaches or the catalogue of deterministic checks lists, each copier job (a script beside conflict_guard's finish command that runs its guard), each gate test (a `test_*_gate.py` file directly in tests/integration), each shared script module (a scripts module that a module outside tests/ imports, read from the import graph tests/source_tree.py `import_edges` resolves through config/project.json `import_layers.search_roots`), each agent directory, each MCP server with a `__main__` guard, each registry model and runtime, each workflow and each agent skill. In a generated project the rows need only cover the derived set, and a derived-shaped row the project lacks must say in Ships which answer brings it. Every row states its limits, every Ships cell is `always`, `keel maintainers only`, `when <question>[=<value>]`, `when <question>!=<value>` or `when <question> is [not] <value>`, two of them joined by ` and ` when both must hold, naming a question copier.yml asks and a value it offers, every Settings cell links to a heading of the settings reference, and in the template each derived row's Ships matches copier.yml's excludes under the answers it names and under those it leaves out, and no link lands on an excluded path. The CONVENTIONS section 2 scripts note names `derived_features`, this file and the catalogue's `Shared script modules` section, and states no count, in words or as the derived size, so the note cannot drift from the set. A test that judges a table also plants one fault in it and asserts exactly one more finding. Not a writer: it reads the tree and writes nothing. The cases that plant each fault are in tests/integration/test_reference_drift_proof.py, which stays in the template.
 """
 
 import ast
@@ -1551,53 +1551,6 @@ def test_settings_size_keys_name_binary_units(settings, sections):
     assert not findings, "\n".join(findings)
 
 
-@pytest.mark.parametrize(
-    ("suffix", "binary", "decimal"),
-    [
-        ("_kb", "kibibytes", "kilobytes"),
-        ("_kb", "KiB", "KB"),
-        ("_mb", "mebibytes", "megabytes"),
-        ("_mb", "MiB", "MB"),
-        ("_gb", "gibibytes", "gigabytes"),
-        ("_gb", "GiB", "GB"),
-    ],
-)
-def test_a_size_row_with_a_decimal_or_missing_unit_is_one_finding(
-    settings, sections, suffix, binary, decimal
-):
-    doc, _text = settings
-    rows, errs = _all_rows(doc, sections)
-    victim = next(row for row in rows if row["key"].endswith(tuple(_SIZE_UNITS)))
-    assert not errs, errs
-    # Mutate a real row's cells, so the proof also exercises the table reader.
-    units = "|".join([_DECIMAL_SIZE_UNIT.pattern, *_SIZE_UNITS.values()])
-    good = {col: re.sub(units, "", victim[col]) for col in _COLUMNS}
-    key = victim["key"][:-3] + suffix
-    good["Key"] = "`%s`" % key
-    good["Valid values"] = binary
-    table = "\n".join(
-        [
-            "| " + " | ".join(_COLUMNS) + " |",
-            "| " + " | ".join("---" for _ in _COLUMNS) + " |",
-            "| " + " | ".join(good[col] for col in _COLUMNS) + " |",
-        ]
-    )
-    baseline = {"size settings": table}
-    assert size_unit_findings(doc, baseline) == []
-    for unit in (
-        decimal,
-        "",
-        "MiB" if suffix != "_mb" else "GiB",
-        binary + " and " + decimal,
-    ):
-        planted = {
-            heading: body.replace(binary, unit) for heading, body in baseline.items()
-        }
-        findings = size_unit_findings(doc, planted)
-        assert len(findings) == 1, findings
-        assert key in findings[0]
-
-
 def test_settings_rows_cover_every_json_key_path(settings, sections, inventory):
     doc, _text = settings
     headings = json_configs()
@@ -1618,91 +1571,6 @@ def test_settings_rows_cover_every_json_key_path(settings, sections, inventory):
             doc, heading, rows, paths, _is_template(inventory)
         )
     assert not findings, "\n".join(findings)
-
-
-def test_a_json_config_without_its_section_is_one_finding(settings, sections):
-    doc, _text = settings
-    configs = json_configs()
-    # Measured from the findings already there, so a real drift fails the
-    # coverage test alone.
-    base = len(json_heading_findings(doc, sections, configs))
-    victim = next(c for c in reversed(configs) if c in sections)
-    dropped = {h: b for h, b in sections.items() if h != victim}
-    assert len(json_heading_findings(doc, dropped, configs)) == base + 1
-    extra = dict(sections, **{"config/unread%s" % _JSON_SUFFIX: ""})
-    assert len(json_heading_findings(doc, extra, configs)) == base + 1
-
-
-def test_a_settings_key_listed_twice_is_one_finding(settings, sections):
-    doc, _text = settings
-    body = sections[_MAKE_HEADING]
-    rows, findings = section_rows(doc, sections, _MAKE_HEADING)
-    assert rows, findings
-    line = _row_line(body, rows[-1]["key"])
-    # The copy goes first, so a dict that kept the last row would keep the
-    # real one and judge nothing wrong.
-    copy = line.replace(rows[-1]["Default"], " `changed` ", 1)
-    planted = body.replace(line, copy + "\n" + line, 1)
-    got, found = section_rows(doc, {_MAKE_HEADING: planted}, _MAKE_HEADING)
-    assert len(found) == len(findings) + 1, found
-    assert [r["key"] for r in got] == [r["key"] for r in rows]
-
-
-def _row_line(text, key):
-    return next(
-        ln
-        for ln in text.split("\n")
-        if ln.startswith("|") and _first_span(ln.split("|")[1]) == key
-    )
-
-
-def _single_leaf_path(paths, keys):
-    """A path of two or more segments, listed by a row of its own literal key,
-    that is its parent's only child of that depth, so a `<name>` row beside it
-    overlaps it and nothing else."""
-    for path in sorted(paths):
-        if len(path) < 2 or _LIST_ELEMENT in path or ".".join(path) not in keys:
-            continue
-        siblings = [p for p in paths if len(p) == len(path) and p[:-1] == path[:-1]]
-        if siblings == [path]:
-            return path
-    return None
-
-
-def test_an_unlisted_or_doubly_listed_key_is_one_finding(settings, sections):
-    doc, _text = settings
-    candidates = []
-    for heading in json_configs():
-        if (_ROOT / heading).is_file():
-            paths = json_key_paths(
-                json.loads((_ROOT / heading).read_text(encoding="utf-8"))
-            )
-            rows, _ = section_rows(doc, sections, heading)
-            victim = _single_leaf_path(paths, {row["key"] for row in rows})
-            if victim:
-                candidates.append((heading, paths, victim))
-    assert candidates, "no key path to plant against -- zero items"
-    heading, paths, victim = candidates[0]
-    rows, _ = section_rows(doc, sections, heading)
-    assert json_row_findings(doc, heading, rows, paths, exhaustive=True) == []
-    key = ".".join(victim)
-    line = _row_line(sections[heading], key)
-    planted = {
-        "dropped": sections[heading].replace(line + "\n", ""),
-        "overlapped": sections[heading].replace(
-            line,
-            line
-            + "\n"
-            + line.replace("`%s`" % key, "`%s.<name>`" % ".".join(victim[:-1]), 1),
-        ),
-        "unknown": sections[heading].replace(
-            line, line + "\n" + line.replace("`%s`" % key, "`%s.nope`" % victim[0], 1)
-        ),
-    }
-    for label, section in planted.items():
-        got, errs = section_rows(doc, {heading: section}, heading)
-        findings = errs + json_row_findings(doc, heading, got, paths, exhaustive=True)
-        assert len(findings) == 1, (label, findings)
 
 
 def _render_manifest(answers, source):
@@ -2072,28 +1940,6 @@ def test_settings_rows_list_every_environment_variable(
         _assert_ships_twin(doc, _ENV_HEADING, rows, readers, inventory)
 
 
-def test_an_unjudged_use_of_the_environment_is_a_finding_unless_its_file_is_excused(
-    tmp_path,
-):
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "child.py").write_text(
-        "import os\nenv = dict(os.environ)\n", encoding="utf-8"
-    )
-    (tmp_path / "scripts" / "named.py").write_text(
-        "import os\nh = os.environ.get('HOME')\n", encoding="utf-8"
-    )
-    found = env_unjudged(tmp_path, {})
-    assert len(found) == 1, found
-    assert found[0].startswith("scripts/child.py:2: "), found
-    assert "whole-environment" in found[0], found
-    excused = {
-        "config_reads": {
-            "generic": {"scripts/child.py": {"reason": "builds an env", "sites": 1}}
-        }
-    }
-    assert env_unjudged(tmp_path, excused) == []
-
-
 # --- command-line flags ---------------------------------------------------
 
 
@@ -2263,89 +2109,6 @@ def test_the_feature_catalogue_lists_every_derived_feature(
             )
     findings += feature_findings(doc, rows, readers, labels, exhaustive)
     assert not findings, "\n".join(findings)
-
-
-def test_a_feature_dropped_invented_or_mislabelled_is_one_finding(
-    features, derived, manifest, inventory
-):
-    doc, _text = features
-    readers, labels, _counts = derived
-    rows, _ = _feature_rows(features)
-    exhaustive = _is_template(inventory)
-    # Each twin is measured from the findings the catalogue already has, so a
-    # project's own drift fails the catalogue test alone, not this one too.
-    base = len(feature_findings(doc, rows, readers, labels, exhaustive))
-    victim = _MAKE_KEY % entry_policy(manifest)["gate_target"]
-    assert victim in readers, "the gate target %s is no annotated target" % victim
-    dropped = [r for r in rows if r["key"] != victim]
-    assert len(feature_findings(doc, dropped, readers, labels, exhaustive)) == base + 1
-    row = next(r for r in rows if r["key"] == victim)
-    invented = _MAKE_KEY % ("%s-undeclared" % entry_policy(manifest)["gate_target"])
-    assert invented not in readers
-    extra = dict(row, key=invented, Ships=_ALWAYS)
-    assert (
-        len(feature_findings(doc, [*rows, extra], readers, labels, exhaustive))
-        == base + 1
-    )
-    # Twin: in a generated project a row Ships prunes is not a finding; in the
-    # template every derived-shaped row must name something. The strict judge is
-    # measured as a delta: a generated project already holds rows its answers
-    # pruned, which the strict judge counts and the project's own judge does not.
-    pruned = dict(extra, Ships="when x")
-    assert (
-        feature_findings(doc, [*rows, pruned], readers, labels, exhaustive=False) == []
-    )
-    strict = len(feature_findings(doc, rows, readers, labels, exhaustive=True))
-    assert (
-        len(feature_findings(doc, [*rows, pruned], readers, labels, exhaustive=True))
-        == strict + 1
-    )
-    label = labels[victim]
-    other = "[local]" if label != "[local]" else "[tree]"
-    flipped = [
-        dict(r, Feature=r[_FEATURE_KEY].replace("`%s`" % label, "`%s`" % other))
-        if r is row
-        else r
-        for r in rows
-    ]
-    assert len(feature_findings(doc, flipped, readers, labels, exhaustive)) == base + 1
-
-
-def _write(root, relpath, text):
-    path = root / relpath
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-
-
-def test_gate_tests_and_shared_script_modules_are_derived(tmp_path):
-    # A planted tree: one module a script imports, one a non-script module
-    # imports by its dotted name, one only a test imports, one nobody imports,
-    # and gate-shaped test files inside and outside the gate directory.
-    _write(
-        tmp_path,
-        st.CONFIG,
-        json.dumps(
-            {
-                st.LAYERS_BLOCK: {
-                    "search_roots": ["", "scripts/", "tests/"],
-                    "order": [["scripts"], ["models"], ["tests"]],
-                }
-            }
-        ),
-    )
-    _write(tmp_path, "scripts/lib.py", "X = 1\n")
-    _write(tmp_path, "scripts/user.py", "import lib\n")
-    _write(tmp_path, "scripts/kernel.py", "Y = 1\n")
-    _write(tmp_path, "models/adapter.py", "from scripts import kernel\n")
-    _write(tmp_path, "scripts/test_only.py", "Z = 1\n")
-    _write(tmp_path, "tests/unit/test_x.py", "import test_only\n")
-    _write(tmp_path, "scripts/alone.py", "W = 1\n")
-    _write(tmp_path, "tests/integration/test_a_gate.py", "\n")
-    _write(tmp_path, "tests/integration/test_b.py", "\n")
-    _write(tmp_path, "tests/integration/sub/test_c_gate.py", "\n")
-    _write(tmp_path, "tests/unit/test_d_gate.py", "\n")
-    assert gate_tests(tmp_path) == {"tests/integration/test_a_gate.py"}
-    assert shared_script_modules(tmp_path) == {"scripts/lib.py", "scripts/kernel.py"}
 
 
 def test_every_gate_test_and_shared_script_module_has_a_row(
@@ -2567,20 +2330,3 @@ def test_every_settings_link_lands_on_a_heading(features, settings):
         dict(r, Settings="`some.key`") if r["key"] == victim else r for r in rows
     ]
     assert len(settings_link_findings(doc, unlinked, settings_rel, anchors)) == 1
-
-
-@pytest.mark.parametrize("sites", [1, 3])
-def test_settings_generic_site_count_drift_is_red(tmp_path, sites):
-    (tmp_path / "scripts").mkdir()
-    (tmp_path / "scripts" / "child.py").write_text(
-        "import os\nos.environ[first]\nos.environ[second]\n", encoding="utf-8"
-    )
-    manifest = {
-        "config_reads": {
-            "generic": {"scripts/child.py": {"reason": "builds env", "sites": sites}}
-        }
-    }
-    found = env_unjudged(tmp_path, manifest)
-    assert len(found) == 2, found
-    assert "scripts/child.py:2:" in found[0]
-    assert "scripts/child.py:3:" in found[1]

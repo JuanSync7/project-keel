@@ -26,7 +26,8 @@ import shell_gate  # noqa: E402
 from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 from test_config_reads_gate import shell_reads  # noqa: E402
-from test_exit_gate import _sh_tree, shell_findings  # noqa: E402
+from test_exit_gate import shell_findings  # noqa: E402
+from test_exit_gate_proof import _sh_tree  # noqa: E402
 
 import script_copy  # noqa: E402
 

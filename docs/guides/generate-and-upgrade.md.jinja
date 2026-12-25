@@ -203,6 +203,7 @@ exactly the files this judgment says arrive.
 | `tests/integration/test_child_process_environment.py` `tests/integration/test_hermetic_git_clone.py` `tests/integration/test_isolation_gate.py` `tests/integration/test_live_server.py` `tests/integration/test_live_server_launcher.py` `tests/integration/test_makefile_copy.py` `tests/integration/test_scratch_root_gate.py` `tests/integration/test_script_copy.py` | never | the tests of keel's test helpers and of its pytest guards; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_atomic_write_gate.py` `tests/integration/test_doc_index.py` `tests/integration/test_edit_policy_docs.py` `tests/integration/test_isolation_docs.py` `tests/integration/test_shell_style_sample.py` | never | hold keel's own documents and writers to keel's own code; no project file is judged there, and "Tests of keel's own tools" below shows how to copy one |
 | `tests/integration/test_idempotence_keel.py` | never | the second runs of keel's own writers; `tests/integration/test_idempotence.py` arrives, for yours |
+| `tests/integration/test_*_proof.py` | never | the planted faults that prove a gate which arrives: `test_<name>.py` judges your files, and `test_<name>_proof.py` proves that gate in keel's suite |
 | `tests/copier_collection.py` `tests/doc_stamps.py` `tests/fixtures/isolation` `tests/requirement_fixture.py` `tests/root_config_cli.py` | never | read only by tests that stay in the template |
 | `scripts/audit_project.py` | never | runs from a template checkout only |
 | `scripts/canary.py` | never | renders the template checkout, so it runs from one only |
@@ -415,6 +416,15 @@ The update that crosses this change removes each one you never changed. It keeps
 and names one you did change. No later update reaches that file, so remove it
 with `git rm`, or own it. A kept test may import a helper or a test that left
 with the others, such as `tests/root_config_cli.py`; copy that as shown below.
+
+A gate that judges your files arrives without the cases that prove it.
+`test_<name>.py` holds the tests over your tree, and keel's
+`test_<name>_proof.py` plants each fault that test must catch. The update that
+splits a gate takes those cases out of your copy when you changed none of them.
+A change you made to a test that stayed merges. A change to a case that left, or a
+test you added at the end of the file, is one conflict: your side holds the old
+cases, and the `after updating` side is empty. Delete keel's cases and the
+markers, and move a test of your own to a file with its own name.
 
 The places are yours: put the tests of your own scripts and helpers there.
 `make test` runs them, and no update touches or names them. A case you added to

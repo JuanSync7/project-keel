@@ -6,7 +6,7 @@ layer: n/a
 status: proposed
 owner: TBD
 tags: [adr, template, tests, copier]
-summary: "A test that proves a tool keel ships and judges no file a project's author writes stays in the template: tests/unit/scripts/, the tests of the test helpers, about 40 modules of tests/integration/ and the helpers only they use. A module that also judges project files ships, or its judging test moves to a small one that does. A script header or a practice names a test left behind as template-test:<path>, which resolves on the file in the template and on the recorded _commit in a project. copier.yml _exclude is the one list; an update removes each listed test the project never changed, keeps and names a changed one, and leaves the project's own tests alone."
+summary: "A test that proves a tool keel ships and judges no file a project's author writes stays in the template: tests/unit/scripts/, the tests of the test helpers, about 40 modules of tests/integration/ and the helpers only they use. A module that also judges project files ships, or its judging test moves to a small one that does; the planted cases of a gate that ships are in test_<name>_proof.py, which one glob leaves out. A script header or a practice names a test left behind as template-test:<path>, which resolves on the file in the template and on the recorded _commit in a project. copier.yml _exclude is the one list; an update removes each listed test the project never changed, keeps and names a changed one, and leaves the project's own tests alone."
 id: docs-adr-0033-tests-of-keel-s-own-scripts-stay-in-the-template
 created: 2026-12-25
 updated: 2026-12-25
@@ -57,6 +57,16 @@ and check_T and check_V refuse a path that is not on disk.
     `test_one_liveness_helper.py` ship unchanged.
   - From the first step, `test_transport_requirements_gate.py` and
     `test_agent_spend_cap_gate.py`.
+- **A gate and its proof are two files.** A gate that ships as `test_<name>.py`
+  keeps the tests that judge the tree, the checker they call, and its name, so a
+  project's baseline and the check ids hold. The cases that feed the checker a
+  planted fault are in `test_<name>_proof.py`. One line of `_exclude`,
+  `tests/integration/test_*_proof.py`, leaves every proof behind, so a new one
+  needs no line of its own. The objection below to a name pattern does not hold
+  here, because a proof is a new file and the gate stays where it was. The proof imports the gate; the gate never imports the
+  proof. A case that is the only judge of something in a project stays in the
+  gate: the commit-message hook in `test_work_trailers.py` is one. Fifteen gates are
+  split.
 - **`template-test:<path>` names a test that stayed behind.** In the template the
   file must exist and must be one copier leaves out under every answer. In a
   project the form resolves on the one `_commit` of `.copier-answers.yml`, the
@@ -87,6 +97,15 @@ and check_T and check_V refuse a path that is not on disk.
   script to that. `test_script_copy.py` wanted a project's test to copy scripts
   through the helper: a copy that lacks an import fails in that test itself.
 
+- A minimal project's fifteen split gates hold about 11,300 fewer lines. One planted
+  fault or more per gate gave the same findings before and after the split.
+- An update merges a split gate as it merges any file. A project that changed none of
+  the moved cases loses them. One that changed a moved case, or added a test at the
+  end of the file, gets one conflict whose new side is empty.
+- A project that weakens a setting a gate reads, such as a phrase or a layer, no
+  longer has the planted cases that show the gate going blind. Its own suite then
+  proves less than keel's did.
+
 ## Alternatives considered
 
 - **A shipped list of template-only paths.** A second record beside `copier.yml`
@@ -95,6 +114,8 @@ and check_T and check_V refuse a path that is not on disk.
   `_exclude`, but every module moves, and with it the history, the documents that
   name it and the edits a project made. A list with a reason per row costs a line
   when a module is added.
+- **The planted cases in the gate behind a skip.** The project still carries and
+  collects them.
 - **Each path again in `_migrations`.** Two lists of 45 paths that must agree.
 - **A copier question that keeps the tests.** Every answer set would have to be
   rendered and tested, for a copy that one git command makes.
