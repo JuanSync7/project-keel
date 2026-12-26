@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -3710,3 +3711,65 @@ def test_child_output_keeps_its_bytes_and_its_newlines(tmp_path, monkeypatch):
     assert ap._git(str(tmp_path), "ls-files", "-z")[1] == os.fsdecode(data)
     text = ap._git(str(tmp_path), "status")[1]
     assert text == "a" + chr(10) + "b" + chr(0xFFFD) + chr(0)
+
+
+# --- an entry that is not copied is named ---------------------------------------
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root searches any folder"
+)
+@pytest.mark.parametrize("mode", [0o000, 0o600])
+@pytest.mark.parametrize("rel", ["locked/f.txt", "locked/deeper/f.txt"])
+def test_a_file_under_an_unsearchable_folder_is_not_checked_not_deleted(
+    tmp_path, mode, rel
+):
+    dest, copy = tmp_path / "d", tmp_path / "c"
+    (dest / rel).parent.mkdir(parents=True)
+    (dest / rel).write_text("x\n", encoding="utf-8")
+    copy.mkdir()
+    not_checked: list[dict[str, str]] = []
+    (dest / "locked").chmod(mode)
+    try:
+        copied = ap._copy_entry(str(dest), rel, str(copy), not_checked)
+    finally:
+        (dest / "locked").chmod(0o755)
+    assert copied is False
+    assert [entry["item"] for entry in not_checked] == [rel]
+    assert "unreadable" in not_checked[0]["reason"]
+
+
+@pytest.mark.parametrize("kind", ["pipe", "socket"])
+def test_a_pipe_or_socket_is_not_checked(tmp_path, monkeypatch, kind):
+    dest, copy = tmp_path / "d", tmp_path / "c"
+    dest.mkdir()
+    copy.mkdir()
+    monkeypatch.chdir(dest)
+    if kind == "pipe":
+        os.mkfifo("odd")
+    else:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind("odd")
+    not_checked: list[dict[str, str]] = []
+    assert ap._copy_entry(str(dest), "odd", str(copy), not_checked) is False
+    assert [entry["item"] for entry in not_checked] == ["odd"]
+    assert "not a regular file" in not_checked[0]["reason"]
+    assert not os.path.lexists(str(copy / "odd"))
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root searches any folder"
+)
+def test_an_audit_of_an_unsearchable_folder_lists_it_as_not_checked(tmp_path, template):
+    sha = _template_commits(template, {}, {})
+    dest = _dest(tmp_path, template, commit=sha)
+    (dest / "locked").mkdir()
+    (dest / "locked" / "f.txt").write_text("x\n", encoding="utf-8")
+    _commit_dest(dest)
+    (dest / "locked").chmod(0o600)
+    try:
+        report = ap.audit(str(dest), datetime.date.fromisoformat(TODAY))
+    finally:
+        (dest / "locked").chmod(0o755)
+    named = [e for e in report["not_checked"] if e["item"] == "locked/f.txt"]
+    assert len(named) == 1 and "unreadable" in named[0]["reason"], report["not_checked"]

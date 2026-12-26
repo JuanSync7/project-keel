@@ -23,6 +23,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import sys
 import tempfile
 from collections import Counter, namedtuple
@@ -1179,6 +1180,14 @@ def _template_sources(
                     not_checked.append(row)
 
 
+def _uncopied_unreadable(rel, exc):
+    return {
+        "item": rel,
+        "reason": "unreadable (%s): not copied, so no audit run judges it"
+        % exc.strerror,
+    }
+
+
 def _copy_entry(dest, rel, copy_root, not_checked):
     """Copy DEST's *rel* into *copy_root*, naming in *not_checked* what it
     leaves out. False when DEST holds *rel* and the copy does not.
@@ -1192,10 +1201,15 @@ def _copy_entry(dest, rel, copy_root, not_checked):
         )
         return False
     src, dst = os.path.join(dest, rel), _copy_path(copy_root, rel)
-    if not os.path.lexists(src):
-        return True  # tracked, deleted in the working tree: DEST lacks it
+    try:
+        mode = os.lstat(src).st_mode
+    except (FileNotFoundError, NotADirectoryError):  # noqa: DROP001 -- absent from DEST is the answer: a tracked file deleted in the working tree
+        return True
+    except OSError as exc:
+        not_checked.append(_uncopied_unreadable(rel, exc))
+        return False
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    if os.path.islink(src):
+    if stat.S_ISLNK(mode):
         target = os.readlink(src)
         resolved = os.path.realpath(src)
         if resolved == dest or resolved.startswith(dest + os.sep):
@@ -1219,7 +1233,7 @@ def _copy_entry(dest, rel, copy_root, not_checked):
             )
         not_checked.append({"item": rel, "reason": reason})
         return held
-    if os.path.isdir(src):
+    if stat.S_ISDIR(mode):
         not_checked.append(
             {
                 "item": rel,
@@ -1227,18 +1241,19 @@ def _copy_entry(dest, rel, copy_root, not_checked):
             }
         )
         return False
-    if not os.path.isfile(src):
+    if not stat.S_ISREG(mode):
+        not_checked.append(
+            {
+                "item": rel,
+                "reason": "not a regular file (a pipe, socket or device): not "
+                "copied, so no audit run judges it",
+            }
+        )
         return False
     try:
         shutil.copy2(src, dst)
     except OSError as exc:
-        not_checked.append(
-            {
-                "item": rel,
-                "reason": "unreadable (%s): not copied, so no audit run judges it"
-                % exc.strerror,
-            }
-        )
+        not_checked.append(_uncopied_unreadable(rel, exc))
         return False
     return True
 
