@@ -16,6 +16,7 @@ sys.path.insert(0, str(_ROOT / "scripts" / "jobs"))
 import config_loader  # noqa: E402
 import corpus_level  # noqa: E402
 import review_docs  # noqa: E402
+import setup_machine  # noqa: E402
 from child_env import build_child_env  # noqa: E402
 from exit_codes import ExitCode, path_argument  # noqa: E402
 
@@ -98,6 +99,23 @@ _REFUSALS = (
     "the checkout directory is empty",
     "an app argument is blank",
 )
+
+
+# In process, with every step refused: run as a child from this checkout, a
+# setup that lets a blank argument through would install into it.
+@pytest.mark.parametrize(
+    "apps", [[""], ["  "], ["app", ""]], ids=["empty", "spaces", "after-an-app"]
+)
+def test_setup_refuses_a_blank_app_argument_before_any_step(monkeypatch, capsys, apps):
+    def started(*_args, **_kwargs):
+        raise AssertionError("setup started a step before refusing the argument")
+
+    monkeypatch.setattr(setup_machine.check_python_version, "fault", started)
+    monkeypatch.setattr(setup_machine.config_loader, "read", started)
+    monkeypatch.setattr(setup_machine, "_run", started)
+    assert setup_machine.main(apps) == ExitCode.USAGE
+    said = capsys.readouterr().err
+    assert "setup: an app argument is blank" in said, said
 
 
 def test_a_path_object_is_taken_as_its_path(tmp_path):
