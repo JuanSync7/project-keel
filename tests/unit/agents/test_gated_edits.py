@@ -55,7 +55,7 @@ def test_both_agents_run_the_shared_loop_under_the_saved_step_names(agent, gathe
     assert plan.next_from("baseline", {**ready, "baseline_green": False}) == "__end__"
 
 
-def test_the_agents_differ_only_on_a_reply_nested_too_deeply():
+def test_both_agents_decline_a_reply_nested_too_deeply():
     doc = importlib.import_module("agents.doc_reviewer._brain")
     practice = importlib.import_module("agents.practice_refactor._brain")
     good = '```json\n{"edits": [{"file": "a"}]}\n```'
@@ -68,8 +68,7 @@ def test_the_agents_differ_only_on_a_reply_nested_too_deeply():
         assert doc._parse_spec(reply) is None
         assert practice._parse_spec(reply, "p") is None
     assert doc._parse_spec(_DEEP) is None
-    with pytest.raises(practice.WalkRefused, match="nested too deeply"):
-        practice._parse_spec(_DEEP, "p")
+    assert practice._parse_spec(_DEEP, "p") is None
 
 
 def test_a_declined_chunk_is_named_apart_from_a_proposed_one():

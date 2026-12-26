@@ -162,17 +162,16 @@ def _propose_prompt(practice, pdef, node):
 def _parse_spec(reply, practice):
     """A bounded edit spec from the model reply (gated_edits.parse_spec), or
     None to decline, so a chunk the model can't safely edit is simply skipped —
-    never a half-formed write. A reply nested past the depth limit raises
-    WalkRefused with a bounded-reply remedy.
+    never a half-formed write. A reply nested past the depth limit declines its
+    chunk and logs why: the other chunks have replies of their own.
     """
     try:
         spec = gated_edits.parse_spec(reply)
-    except gated_edits.JsonTooDeep as exc:
-        raise WalkRefused(
-            "model reply cannot be decoded",
-            "the edit spec is nested too deeply",
-            "retry with a bounded edit spec",
-        ) from exc
+    except gated_edits.JsonTooDeep:
+        logging.getLogger(__name__).warning(
+            "Declined chunk: edit spec nested too deeply"
+        )
+        return None
     if spec is not None:
         spec.setdefault("practice", practice)
     return spec

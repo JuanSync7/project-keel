@@ -1096,8 +1096,9 @@ Direct imports of `api/rest_fastapi/app.py` still raise the domain exception.
 The practice refactor agent raises `ConfigUnreadable` for excessive registry
 nesting or a registry without a `practices` list of objects.
 `scripts/refactor_practice.py` reports that error at exit 14 (`CONFIG`).
-A deeply nested model reply or a nonzero corpus query raises `WalkRefused`,
-which that script reports at exit 2 (`USAGE`). An unreadable query, baseline or
+A deeply nested model reply declines only its chunk and logs why.
+A nonzero corpus query raises `WalkRefused`, which that script reports at
+exit 2 (`USAGE`). An unreadable query, baseline or
 apply report, or a missing or mistyped consumed field, raises
 `ToolReportUnreadable`, reported at exit 1 (`FAILED`). A rollback failure or
 unexplained missing `applied` verdict stops with the chunk and a warning that the tree may

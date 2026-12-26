@@ -110,16 +110,13 @@ def test_registry_decode_refusal_names_file_and_repair(tmp_path, text):
         brain._load_practice(str(tmp_path), "p")
 
 
-def test_model_decode_refusal_names_reply_and_retry():
-    with pytest.raises(RuntimeError, match=r"model reply.*retry"):
-        propose(
-            "p",
-            {},
-            _NODE,
-            backend=_Seen(
-                "[" * (JSON_MAX_DEPTH + 1) + "0" + "]" * (JSON_MAX_DEPTH + 1)
-            ),
-        )
+@pytest.mark.parametrize("depth", [JSON_MAX_DEPTH + 1, 100_000])
+def test_deep_reply_declines_only_this_chunk(caplog, depth):
+    reply = '{"edits":' + "[" * depth + "0" + "]" * depth + "}"
+    assert propose("p", {}, _NODE, backend=_Seen(reply)) is None
+    assert "nested too deeply" in caplog.text
+    good = _Seen(json.dumps({"edits": [_EDIT]}))
+    assert propose("p", {}, _NODE, backend=good)
 
 
 @pytest.mark.parametrize(
