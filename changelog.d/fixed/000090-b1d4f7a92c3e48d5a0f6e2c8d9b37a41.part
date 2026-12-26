@@ -1,0 +1,1 @@
+- The check that pre-commit's `python3` hooks run under the old interpreter fails a hook it cannot read, such as a quoted, list, block or two-line entry, instead of skipping its script.

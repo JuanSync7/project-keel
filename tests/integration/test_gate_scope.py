@@ -7,6 +7,7 @@ summary: Pass 3's contract, read off the REAL Makefile recipes, the REAL pyproje
 
 import ast
 import io
+import itertools
 import json
 import os
 import re
@@ -859,13 +860,91 @@ def test_the_browser_cache_location_reaches_every_verify_goal(monkeypatch):
 _PROJECT_PYTHON = "scripts/project_python.py"
 
 
+def _indent(line):
+    return len(line) - len(line.lstrip())
+
+
+def _value_lines(lines, at):
+    """lines[at] and the lines that carry on its key's value: the deeper ones,
+    and list items level with the key."""
+    depth = len(lines[at]) - len(lines[at].lstrip(" -"))
+    carries_on = itertools.takewhile(
+        lambda line: (
+            _indent(line) > depth
+            or (_indent(line) == depth and line.lstrip().startswith("-"))
+        ),
+        lines[at + 1 :],
+    )
+    return [lines[at], *carries_on]
+
+
 def _python3_hook_commands(text):
     """The words of each `entry: python3 <script> [args]` line of *text*, from
-    `python3` on."""
-    key = "entry:"
-    lines = [line.strip() for line in text.splitlines()]
-    commands = [line[len(key) :].split() for line in lines if line.startswith(key)]
-    return [words for words in commands if words[:1] == ["python3"] and words[1:]]
+    `python3` on. It reads that one form and fails every other `entry` naming
+    python3: a script behind a quote, a list, a block or a second line would
+    otherwise go unjudged."""
+    lines = [
+        line
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    commands = []
+    for at, line in enumerate(lines):
+        if "entry:" not in line.replace('"', "").replace("'", ""):
+            continue
+        value = _value_lines(lines, at)
+        words = [word.strip("\"'[]{},") for part in value for word in part.split()]
+        if "python3" not in words:
+            continue
+        code = line.split(" #", 1)[0].split()
+        assert (
+            code[:2] == ["entry:", "python3"] and len(code) > 2 and len(value) == 1
+        ), (
+            "write a python3 hook on one line as `entry: python3 <script> [args]`: %r"
+            % line.strip()
+        )
+        commands.append(code[1:])
+    return commands
+
+
+@pytest.mark.parametrize(
+    "hook",
+    [
+        '  entry: "python3 a.py"\n',
+        "  entry: 'python3 a.py --check'\n",
+        "- entry: python3 a.py\n",
+        "  - {id: a, entry: python3 a.py, language: system}\n",
+        "  entry:\n    python3 a.py\n",
+        "  entry: >-\n    python3 a.py\n",
+        "  entry: |  # why\n    python3 a.py\n",
+        "  entry: python3\n    a.py\n",
+        "  entry: python3 scripts/project_python.py\n    a.py\n",
+        "  entry: python3 a.py\n    # a note\n\n    --check\n",
+        "  entry: [python3, a.py]\n",
+        "  entry:\n  - python3\n  - a.py\n",
+        '  "entry": python3 a.py\n',
+        "  entry: bash -c 'true # ' python3 a.py\n",
+    ],
+)
+def test_a_python3_hook_the_gate_cannot_read_fails(hook):
+    with pytest.raises(AssertionError, match="on one line"):
+        _python3_hook_commands(hook)
+
+
+def test_the_one_readable_python3_hook_form():
+    text = (
+        "# entry: python3 commented.py\n"
+        "- id: python3-compat\n"
+        "  args: [--target, python3]\n"
+        "  files: ^python3/\n"
+        "  entry: python3.11 b.py\n"
+        "- id: a\n"
+        "  name: runs under python3\n"
+        "  entry: python3 a.py --check  # python3 here is a note\n"
+        "  language_version: python3\n"
+        "  language: system\n"
+    )
+    assert _python3_hook_commands(text) == [["python3", "a.py", "--check"]]
 
 
 def _precommit_python3_entries():
