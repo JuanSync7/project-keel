@@ -127,6 +127,9 @@
           }
         ]
       },
+      "/pattern_allowlist/allowed/tests~1integration~1test_practice_refactor.py": {
+        "reason": "This row counts the sites of a test of keel's own practice refactorer, which Copier excludes; a generated project has no such file to allow."
+      },
       "/pattern_allowlist/allowed/tests~1integration~1test_isolation_docs.py": {
         "reason": "The template-only file is excluded from generated projects, so its regular-expression allowance is omitted with it."
       },

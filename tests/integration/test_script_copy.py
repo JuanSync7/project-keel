@@ -388,6 +388,11 @@ _COPY_EXEMPTIONS = {
         "source",
     ): "The child pytest imports from the repository through PYTHONPATH (src, the root, tests); the copy supplies only the module location its _ROOT derives from and the two docs its wording check reads.",
     (
+        "integration/test_install_sources_gate_proof.py",
+        "_workflows_copy",
+        "str(_WORKFLOWS)",
+    ): "The workflow files are copied as installer gate input data, not Python entries with imports.",
+    (
         "integration/test_install_sources_gate.py",
         "_copy",
         "str(_ROOT / 'scripts')",

@@ -56,13 +56,13 @@ check below runs first), and a changed practice, practice definition or
 `max_nodes` raises `runtimes.ResumeRefused`; `scripts/refactor_practice.py` ends it with exit 2 through
 `report`. The exception: with `execute`, an id `config/practices.json` does not
 define, a removed row included, raises `WalkRefused` before either comparison.
-`tests/integration/test_practice_refactor.py` holds these cases.
+keel's `tests/integration/test_practice_refactor.py` holds these cases.
 The registry is read through `scripts/config_loader.py` under the requested
 root. Only a found row or a valid registry with no matching row (`None`) can
 be digested. A missing, unreadable or malformed registry raises `ConfigError`
 before any step or cached definition is used; `scripts/refactor_practice.py`
 reports it through `report` as exit CONFIG (USAGE for merge conflicts).
-`tests/integration/test_practice_refactor.py` holds the read and parse failures.
+keel's `tests/integration/test_practice_refactor.py` holds the read and parse failures.
 
 Before a resume, `refactor` compares the saved root by resolved path, gate and
 execute with the caller's values. A difference or an unrecorded field raises
@@ -78,7 +78,7 @@ before the baseline gate and any model call. An execute run also raises it,
 before retrieval, for a practice id `config/practices.json` does not define; a
 dry run logs the same parts as a warning and continues.
 `scripts/refactor_practice.py` ends a run that raises it with exit 2 through
-`report`. `tests/integration/test_practice_refactor.py` holds these cases.
+`report`. keel's `tests/integration/test_practice_refactor.py` holds these cases.
 
 Its vendor-specific trigger is the `.claude/skills/practice-refactor/` skill; its
 thin CLI entrypoint is `scripts/refactor_practice.py`. See
@@ -102,7 +102,7 @@ objects; baseline and apply require objects. The refusal stops before baseline,
 proposal or the next chunk respectively. The CLI reports it as FAILED
 (exit 1); a nonzero query keeps `WalkRefused` and USAGE (exit 2). Readable
 baseline and apply reports keep their typed `ok` and `applied` verdicts even
-with nonzero status, unless apply reports a gate error or a rollback failure, or omits `applied`. `tests/integration/test_practice_refactor.py` holds the report-shape cases, `tests/unit/agents/test_tool_report_fields.py` the rollback failure and `tests/integration/test_refactor_refusals.py` the real refusals.
+with nonzero status, unless apply reports a gate error or a rollback failure, or omits `applied`. keel's `tests/integration/test_practice_refactor.py` holds the report-shape cases, `tests/unit/agents/test_tool_report_fields.py` the rollback failure and `tests/integration/test_refactor_refusals.py` the real refusals.
 The agent calls `require_field` for baseline `ok` and apply `applied`
 (booleans), `recovered` and, on success, `files` (lists of strings). Optional
 `journal_conflict`, `lock_busy` and `gate_error` must be booleans and `error` a string when

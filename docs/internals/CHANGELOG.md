@@ -1272,6 +1272,7 @@ version rather than a bare commit:
   project warns for each of its own modules over the limit and never fails for it. A
   project that edited the docstring of a shipped module may get a conflict there.
 - BREAKING: the gRPC server refuses calls past `transports.grpc.maximum_concurrent_rpcs` instead of queuing them without end. Left out, the limit is 32 or the worker count if that is higher; a set value below the worker count is refused. **Action:** if your project sets `transports.grpc.workers` above 32, set `maximum_concurrent_rpcs` to at least that value when you update, or leave the key out.
+- A generated project no longer receives the tests that only prove keel's own tools: the planted-fault cases of its gates, the end-to-end runs of the doc reviewer, the practice refactorer and the agent resume and stop paths, and, without the `edge_nginx` transport, the nginx edge test; the gates that judge your files still ship.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

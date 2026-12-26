@@ -2,7 +2,7 @@
 title: Unit — an agent's run is capped by the checkout it works on
 kind: tests
 layer: n/a
-summary: Tests that an agent working on another checkout is held to that checkout's `runtimes.max_steps`, on both engines. Each agent is run on a second checkout whose limit is one step, and must stop there.
+summary: Tests that an agent working on another checkout is held to that checkout's `runtimes.max_steps`, on both engines, and calls its model under that checkout's model limits.
 @covers agents/tree_runtime.py
 
 A checkout with no manifest takes this one's limit, and a refused manifest raises. The
@@ -20,10 +20,12 @@ _ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(_ROOT))
 
 from agents import gated_edits  # noqa: E402
+from agents.doc_reviewer import review  # noqa: E402
 from agents.index_enforcer import enforce  # noqa: E402
+from agents.practice_refactor import refactor  # noqa: E402
 from agents.tree_runtime import runtime_for  # noqa: E402
 from agents.wiki_navigator import answer  # noqa: E402
-from runtimes import READ_ONLY, Step, get_runtime  # noqa: E402
+from runtimes import READ_ONLY, Edge, Plan, Step, get_runtime  # noqa: E402
 from scripts import config_loader  # noqa: E402
 
 pytestmark = pytest.mark.unit
@@ -100,3 +102,57 @@ def test_the_gated_loop_runs_under_its_roots_cap(tmp_path):
             max_model_calls=None,
             check_saved=lambda saved, where: None,
         )
+
+
+@pytest.mark.parametrize(
+    "agent, call, args",
+    [
+        ("doc_reviewer", review, ()),
+        ("index_enforcer", enforce, ()),
+        ("practice_refactor", refactor, ("test-practice",)),
+        ("wiki_navigator", answer, ("question",)),
+    ],
+)
+def test_requested_checkout_supplies_model_limits(
+    tmp_path, monkeypatch, agent, call, args
+):
+    from models import ModelBackend, limits, registry
+    from runtimes import END
+
+    seen = []
+
+    class CapProbe(ModelBackend):
+        name = "cap-probe"
+
+        def __init__(self):
+            seen.append(limits.max_reply_bytes())
+
+        def run(self, prompt, **opts):
+            seen.append(limits.max_reply_bytes())
+            return "reply"
+
+    monkeypatch.setitem(registry._REGISTRY, "cap-probe", CapProbe)
+
+    def plan(meter, *_rest):
+        def ask(state):
+            meter.backend().inner.run("prompt")
+            return {}
+
+        return Plan(
+            name="model-limit",
+            entry="ask",
+            steps=(Step("ask", READ_ONLY, ask),),
+            edges=(Edge("ask", END),),
+        )
+
+    monkeypatch.setattr("agents." + agent + "._brain._plan", plan)
+    for folder, cap in (("first", 13), ("second", 29)):
+        root = tmp_path / folder
+        (root / "config").mkdir(parents=True)
+        (root / "config/practices.json").write_text('{"practices": []}')
+        (root / "config/project.json").write_text(
+            json.dumps({"models": {"max_reply_bytes": cap}})
+        )
+        seen.clear()
+        call(*args, root=str(root), model="cap-probe")
+        assert seen == [cap, cap]

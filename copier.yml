@@ -191,6 +191,13 @@ _exclude:
   - "tests/integration/test_stamp_conflicts.py"
   - "tests/integration/test_update_without_app.py"
   - "tests/integration/test_write_guard.py"
+  # The end-to-end runs of the document reviewer and the practice refactorer,
+  # their commands and stop hooks, with the tools and the model replaced on
+  # scratch trees. tests/unit/agents ships and judges each agent's steps.
+  - "tests/integration/test_agent_resume_approval.py"
+  - "tests/integration/test_agent_stop_exits.py"
+  - "tests/integration/test_doc_reviewer.py"
+  - "tests/integration/test_practice_refactor.py"
   # Never shipped: split from test_idempotence.py, which does ship.
   - "tests/integration/test_idempotence_keel.py"
   # The other half of a gate that ships: `test_<name>.py` judges the project's
@@ -264,6 +271,8 @@ _exclude:
   # modules) goes with it.
   - "{% if 'grpc' not in transports %}tests/unit/api/test_grpc_server.py{% endif %}"
   - "{% if 'edge_nginx' not in transports %}api/edge_nginx{% endif %}"
+  # The test that reads that add-on's nginx.conf leaves with it.
+  - "{% if 'edge_nginx' not in transports %}tests/unit/api/test_edge_nginx.py{% endif %}"
   # Containers hold labels only: no target, config block or test depends on them.
   # On update copier deletes old labels before migrations. The prune job restores
   # missing HEAD labels when project files stay, without replacing occupied paths.
@@ -671,6 +680,8 @@ _migrations:
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "tests/unit/api/test_grpc_server.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'grpc' not in transports }}"
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/edge_nginx", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' and 'edge_nginx' not in transports }}"
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "tests/unit/api/test_edge_nginx.py", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and 'edge_nginx' not in transports }}"
   # Mirror the surface exclusion; keep project-authored and edited files.
   # Prune removes labels last after other removals succeed; a surviving file
