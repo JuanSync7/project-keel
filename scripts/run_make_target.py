@@ -709,7 +709,9 @@ def run_target(
             "tree and shared state alone" % (target, ",".join(labels), ",".join(gate)),
             labels,
         )
-    snap = snapshot or tree_snapshot
+    # The tree is read under the policy of the project being gated, the one
+    # make's own environment is built from.
+    snap = snapshot or functools.partial(tree_snapshot, policy_root=root)
     try:
         before = snap(root)
     except NoGitError as exc:

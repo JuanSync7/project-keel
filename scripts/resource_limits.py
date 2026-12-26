@@ -758,15 +758,17 @@ def _sigchld_default() -> Iterator[None]:
         signal.signal(sigchld, signal.SIG_IGN)
 
 
-def _watch(pid: int) -> "subprocess.Popen[bytes]":
+def _watch(pid: int, root: Optional[str] = None) -> "subprocess.Popen[bytes]":
     """The watcher for session *pid* (see _WATCHER), its stdin the pipe only
     this process writes to. In a session of its own, so a signal to the
-    caller's group (a terminal's Ctrl-C) does not end it first."""
+    caller's group (a terminal's Ctrl-C) does not end it first. Its
+    environment comes from the child_env policy of the project at *root*, the
+    one the session's child got."""
     return subprocess.Popen(  # noqa: S603 — argv list, never a shell string
         [sys.executable, "-I", "-S", "-c", _WATCHER, str(pid)],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
-        env=build_child_env(),
+        env=build_child_env(root=root),
         start_new_session=True,
     )
 
@@ -936,7 +938,7 @@ def start_child(
             if os.name == "posix":
                 gate_reader.close()
                 error_writer.close()
-                session.watcher = _watch(session.proc.pid)
+                session.watcher = _watch(session.proc.pid, root=root)
                 assert gate_writer is not None and error_reader is not None
                 # The isolated bootstrap can have a different filesystem codec.
                 # Latin-1 wraps bytes losslessly; exec never re-encodes text.

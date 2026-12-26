@@ -193,6 +193,20 @@ def _never(root):
     raise AssertionError("a refusal must not snapshot the tree")
 
 
+def test_default_snapshots_use_the_requested_projects_policy(proj, monkeypatch):
+    seen = []
+
+    def snapshot(root, *, policy_root=None):
+        seen.append((root, policy_root))
+        return {}
+
+    monkeypatch.setattr(rmt, "tree_snapshot", snapshot)
+    result = rmt.run_target("check", cwd=str(proj), runner=_fake(0))
+
+    assert result["ok"]
+    assert seen == [(str(proj), str(proj)), (str(proj), str(proj))]
+
+
 def test_a_read_only_target_runs_with_the_loop_variable_last(proj):
     runner = _fake(0, "all green\n")
     res = rmt.run_target(
@@ -1273,7 +1287,7 @@ def test_the_timeout_flag_overrides_the_configured_limit(proj, monkeypatch):
         "_default_runner",
         lambda cmd, cwd, timeout, grace: seen.append((timeout, grace)) or (0, ""),
     )
-    monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
+    monkeypatch.setattr(rmt, "tree_snapshot", lambda root, **kwargs: {})
     assert rmt.main(["check", "--dir", str(proj), "--timeout", "11"]) == 0
     assert rmt.main(["check", "--dir", str(proj)]) == 0
     assert seen == [(11, 3), (7, 3)]
@@ -1295,7 +1309,7 @@ def test_the_cli_reports_a_timeout_through_the_exit_helper(proj, monkeypatch, ca
         raise subprocess.TimeoutExpired(cmd, timeout, output="half done\n")
 
     monkeypatch.setattr(rmt, "_default_runner", hangs)
-    monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
+    monkeypatch.setattr(rmt, "tree_snapshot", lambda root, **kwargs: {})
     code = rmt.main(["check", "--dir", str(proj), "--timeout", "9"])
     captured = capsys.readouterr()
     assert code == rmt.ExitCode.FAILED
@@ -1386,7 +1400,7 @@ def test_fallback_floor_message_names_the_reader(
 
 def test_the_cli_fails_a_green_target_that_leaked_a_process(proj, monkeypatch, capsys):
     monkeypatch.setattr(rmt, "_default_runner", _leaks(0))
-    monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
+    monkeypatch.setattr(rmt, "tree_snapshot", lambda root, **kwargs: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
     assert code == rmt.ExitCode.FAILED
@@ -1400,7 +1414,7 @@ def test_the_cli_keeps_makes_own_failure_when_a_red_target_leaked(
     proj, monkeypatch, capsys
 ):
     monkeypatch.setattr(rmt, "_default_runner", _leaks(2))
-    monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
+    monkeypatch.setattr(rmt, "tree_snapshot", lambda root, **kwargs: {})
     assert rmt.main(["check", "--dir", str(proj)]) == rmt.ExitCode.FAILED
     last = capsys.readouterr().err.strip().splitlines()[-1]
     assert "the gate is red" in last and "rc=2" in last, last
@@ -1413,7 +1427,7 @@ def test_the_cli_reports_an_interrupt_through_the_exit_helper(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(rmt, "_default_runner", interrupted)
-    monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
+    monkeypatch.setattr(rmt, "tree_snapshot", lambda root, **kwargs: {})
     assert rmt.main(["check", "--dir", str(proj)]) == rmt.ExitCode.INTERRUPTED
     assert "interrupted" in capsys.readouterr().err
 
@@ -1688,7 +1702,7 @@ def test_the_cli_fails_a_run_whose_output_a_process_outside_the_session_holds(
         raise rmt.OutputHeld(0, "made it\n", [(4243, "python -c sleep")])
 
     monkeypatch.setattr(rmt, "_default_runner", held)
-    monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
+    monkeypatch.setattr(rmt, "tree_snapshot", lambda root, **kwargs: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
     assert code == rmt.ExitCode.FAILED
@@ -2080,7 +2094,7 @@ def test_off_the_main_thread_an_ignored_sigchld_is_refused_before_make_runs(tree
         "got = {}\n"
         "def run():\n"
         "    res = r.run_target('check', cwd='.', timeout=20, grace=1, "
-        "snapshot=lambda root: {})\n"
+        "snapshot=lambda root, **kwargs: {})\n"
         "    got['refused'] = res['refused']\n"
         "    try:\n"
         "        r._default_runner(['make'], '.', 20, grace=1)\n"
@@ -2226,7 +2240,7 @@ def test_without_proc_a_reaped_makes_session_is_said_to_be_unlisted(tree):
         + _FOREIGN_WAITER
         + "r.resource_limits.session_members = lambda sid: None\n"
         "res = r.run_target('check', cwd='.', timeout=60, grace=2, "
-        "snapshot=lambda root: {})\n"
+        "snapshot=lambda root, **kwargs: {})\n"
         "print(json.dumps({'res': res, 'sent': sent}))\n",
     )
     pids = _pids(tree)
@@ -2252,7 +2266,7 @@ def test_a_make_reaped_elsewhere_fails_the_gate_naming_the_cause(
         raise rmt.MakeReaped("made it\n", [], listed=True)
 
     monkeypatch.setattr(rmt, "_default_runner", reaped)
-    monkeypatch.setattr(rmt, "tree_snapshot", lambda root: {})
+    monkeypatch.setattr(rmt, "tree_snapshot", lambda root, **kwargs: {})
     code = rmt.main(["check", "--dir", str(proj)])
     captured = capsys.readouterr()
     assert code == rmt.ExitCode.FAILED
@@ -2495,7 +2509,7 @@ def test_a_real_python_through_a_link_is_accepted(proj, real_probe, tmp_path):
 def test_a_refused_interpreter_exits_with_config_from_main(
     proj, real_probe, capsys, monkeypatch
 ):
-    monkeypatch.setattr(rmt, "tree_snapshot", _snaps({}, {}))
+    monkeypatch.setattr(rmt, "tree_snapshot", lambda root, **kwargs: {})
     code = rmt.main(["check", "--dir", str(proj), "--make-arg", "PY=/usr/bin/true"])
     assert code == rmt.ExitCode.CONFIG
     assert "/usr/bin/true" not in capsys.readouterr().err

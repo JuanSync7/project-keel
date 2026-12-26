@@ -292,6 +292,27 @@ def test_the_child_gets_the_allowlisted_environment(monkeypatch):
     assert done.stdout.strip() == "None"
 
 
+def test_watcher_uses_the_requested_projects_credentialed_values(tmp_path, monkeypatch):
+    manifest = config_loader.read(str(_ROOT))
+    manifest["child_env"]["credentialed_values"] = {
+        "HTTPS_PROXY": "The project's child processes need its authenticated proxy."
+    }
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/project.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    monkeypatch.setenv("HTTPS_PROXY", "http://" + "user:password" + "@proxy.invalid")
+
+    done = resource_limits.run_bounded(
+        [_PY, "-c", "print('completed')"],
+        timeout=30,
+        max_output_bytes=1024,
+        root=str(tmp_path),
+    )
+
+    assert (done.returncode, done.stdout) == (0, "completed\n")
+
+
 def test_gated_exec_preserves_the_exact_allowlisted_environment():
     from scripts.child_env import build_child_env
 
@@ -397,7 +418,7 @@ def tracked_bootstrap(monkeypatch):
     watchers = []
     watch = resource_limits._watch
 
-    def track_watch(pid):
+    def track_watch(pid, root=None):
         watcher = watch(pid)
         watchers.append(watcher)
         return watcher
@@ -755,7 +776,7 @@ def test_bootstrap_exception_at_exec_is_not_a_target_exit(
 def test_watcher_spawn_failure_does_not_execute_the_target(tmp_path, monkeypatch):
     marker = tmp_path / "ran"
 
-    def refused(pid):
+    def refused(pid, root=None):
         # Give an ungated target time to leave evidence before teardown ends it.
         deadline = time.monotonic() + 0.5
         while not marker.exists() and time.monotonic() < deadline:
@@ -1034,7 +1055,7 @@ _SECOND_SIGNAL_PROBE = (
     "import sys; sys.path.insert(0, %r)\n"
     "from scripts import resource_limits\n"
     # No watcher, so only the second signal's handler can end the child.
-    "resource_limits._watch = lambda pid: None\n"
+    "resource_limits._watch = lambda pid, root=None: None\n"
     "with resource_limits.shutdown_owner('probe'):\n"
     "    resource_limits.run_bounded(\n"
     "        ['sh', '-c', 'echo $$ > %s; exec sleep 47'], timeout=30, "
@@ -1145,7 +1166,7 @@ _PROBE_HEAD = (
 )
 # Leaves the termination handler as the only teardown a probe has, so a case
 # that proves the handler is not passed by the watcher instead.
-_NO_WATCHER = "resource_limits._watch = lambda pid: None\n"
+_NO_WATCHER = "resource_limits._watch = lambda pid, root=None: None\n"
 # Says when the watcher runs. start_child starts the child first and the
 # watcher after it, so a runner killed as soon as the child's pid file appears
 # can die with no watcher started, and the child then lives out its sleep
@@ -1154,8 +1175,8 @@ _NO_WATCHER = "resource_limits._watch = lambda pid: None\n"
 _WATCHER_FILE = "watcher.started"
 _ANNOUNCED_WATCHER = (
     "_watch = resource_limits._watch\n"
-    "def _announced(pid):\n"
-    "    watcher = _watch(pid)\n"
+    "def _announced(pid, root=None):\n"
+    "    watcher = _watch(pid, root=root)\n"
     "    open(%r, 'w').close()\n"
     "    return watcher\n"
     "resource_limits._watch = _announced\n"
@@ -1260,7 +1281,7 @@ def test_runner_killed_between_child_and_watcher_starts_leaves_no_survivor(tmp_p
         "    open(%r, 'w').write(str(child.pid) + '\\n')\n"
         "    return child\n"
         "resource_limits.subprocess.Popen = spawn\n"
-        "def before_watch(pid):\n"
+        "def before_watch(pid, root=None):\n"
         "    open('before.watch', 'w').close()\n"
         "    signal.pause()\n"
         "resource_limits._watch = before_watch\n"
