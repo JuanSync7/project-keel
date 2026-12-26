@@ -2,7 +2,14 @@
 title: Integration — whole-value regex checks consume the entire input
 kind: tests
 layer: n/a
-summary: Scans check_structure.CODE_ROOTS except tests/ for match calls on literal regexes with whole-value end anchors, directly or through a name that any binding in the module gives such a pattern, including byte patterns and MULTILINE flags. Synthetic modules prove the gate reports the unsafe forms and accepts fullmatch, prefix matches, escaped dollars and search/finditer scans. Dynamic patterns and cross-module bindings are outside this syntactic gate.
+summary: Fails a check of a whole value written as `match` with a pattern ending in `$`, because that accepts a trailing newline; `fullmatch` does not. It scans every check_structure.CODE_ROOTS root except tests/.
+
+Byte patterns, MULTILINE patterns and a `$` that ends every alternative of a group count
+too. A name that any binding in the module gives such a pattern counts in the whole
+module.
+
+Prefix matches, escaped dollars and search or finditer scans are accepted. A pattern
+built at run time or imported from another module is not seen.
 """
 
 import ast

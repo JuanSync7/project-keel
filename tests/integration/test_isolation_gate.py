@@ -2,7 +2,14 @@
 title: Integration — a test that reaches outside its tier fails, named
 kind: tests
 layer: n/a
-summary: Runs the shipped conftest over the tests/fixtures/isolation case files in a scratch project of their own, with a scratch root and a basetemp of the run's own and a directory beside the project that neither contains. Each outside reach fails (a socket to a routable address under unit, a write, a sqlite database, a write whose refusal the test swallows; a mode change, a time change direct or through a link, a sendmsg to a routable address, an AF_UNIX bind, a file in a `__pycache__` that is not bytecode, a `file:` database name opened in the checkout) and each inside one passes, a tree copied with a link that points outside among them, and the count is exact, never zero. The failure names the test, its phase and tier, the event, the target and the fix. An exemption with a reason in config/project.json `tests.isolation.exempt.<axis>` turns its case green; an exemption whose test ran and reached nothing on that axis fails the run, one whose test did not run is not judged, and a blank reason is refused before any test runs. The closest tier marker wins, a reach under xfail fails rather than counting as the expected failure, and the store_copy fixture hands a test its own copy of a listed store, leaving the live one unchanged, while a direct open of the live store, before a copy, after one and after one that failed, and a request for an unlisted one fail naming the key. Under `-n auto` the worker count is config/project.json `tests.workers` and a count the loader refuses exits 4; the exemption check judges across workers, and a worker that dies leaves it unjudged and the run red; `--expiring-tier-record` is refused under workers, exit 4 with no record written, and runs when `-n auto` resolves to one process.
+summary: Runs the test-isolation guard on example tests in a scratch project and proves that a test which reaches the network, the disk or a shared store outside its tier fails, with a message that names the test and the fix.
+
+A refusal the test swallows, or one under xfail, still fails it. An exemption needs a
+reason, and one whose test reached nothing fails the run.
+
+With several workers the exemptions are judged across all of them; a worker that dies
+leaves them unjudged and the run red. A worker count the loader refuses, and
+`--expiring-tier-record` under workers, exit 4.
 """
 
 import json
@@ -17,9 +24,9 @@ from pathlib import Path
 
 import pytest
 from test_empty_selection import _SHIPPED
-from test_scratch_root_gate import child_timeout
 
 import script_copy
+from child_read import child_timeout
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))

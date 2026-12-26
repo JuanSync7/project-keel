@@ -2,7 +2,9 @@
 title: Unit — the nginx edge forwards to the configured ports
 kind: tests
 layer: backend
-summary: Every address api/edge_nginx/nginx.conf forwards to carries the port config/project.json configures for that protocol, `transports.rest.port` behind proxy_pass and `transports.grpc.port` behind grpc_pass, and a file that forwards nowhere fails. Skips only when `transports.available` declares no edge_nginx.
+summary: Every address api/edge_nginx/nginx.conf forwards to carries the port config/project.json configures for that protocol, `transports.rest.port` behind proxy_pass and `transports.grpc.port` behind grpc_pass, and a file that forwards nowhere fails.
+
+It skips only when `transports.available` declares no edge_nginx.
 """
 
 import sys

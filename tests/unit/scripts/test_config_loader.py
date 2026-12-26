@@ -2,8 +2,12 @@
 title: Unit — the one config loader (declared keys, the default line, the not-set line, a refused value)
 kind: tests
 layer: n/a
-summary: Exercises declared configuration rows, defaults, required keys, source precedence, type and bound refusals, private diagnostics, JSON depth and numeric limits, shared import identity, visibility decisions and terminal controls. Type refusals omit values and members; bound refusals hide configured credential matches and long values without loading recursively. Secret rows retain their existing redaction.
+summary: Tests the one loader for settings: types, defaults, required keys, limits, and which source wins. A refused value gives one clear line, and that line never shows a secret.
 @covers scripts/config_loader.py
+
+A wrong type is reported without the value. A value outside its limits is shown unless
+it is long or looks like a credential. The loader must act as one module under either
+import name, so a default is announced only once.
 """
 
 import copy

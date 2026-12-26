@@ -2,7 +2,14 @@
 title: Integration — stamp conflicts bind to git blobs and preserve project content
 kind: tests
 layer: n/a
-summary: Runs the resolver over real git merge-file conflicts and index stages in pytest scratch repositories. Date-only hunks merge to the later date. Date and schema resolutions retain clean body changes from either side in merge/diff3/zdiff3; post-merge edits and absent stage 1 refuse. Deterministic fuzz across merge/diff3, LF/CRLF and BOM documents checks schema insertion against the project's exact bytes plus one schema line. Marker-looking content cannot be dropped; checkout conversion mismatches and missing bases refuse. Additional hunks, template schema-hunk edits, invalid dates and non-LF/CRLF separators preserve bytes and stages. Resolved files keep their mode and return to the project's stage-2 blob. A second run changes no tree or index bytes; clean repositories are silent and git failures exit 2. Needs no copier and ships into generated projects.
+summary: Runs the job that settles merge conflicts in a document's `updated:` and `schema:` lines on real git conflicts. It may settle only those lines and must never lose a word of the project's text; anything else is left for a person.
+
+Two dates become the later one. A file edited after the merge, a missing base version, a
+second conflict, a bad date or a line ending git converted is refused, with the file and
+git's merge data untouched.
+
+A settled file keeps its mode, and a second run changes nothing. A git failure exits 2.
+It needs no copier and ships to generated projects.
 """
 
 import os

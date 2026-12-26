@@ -1,0 +1,5 @@
+- **A project's gate tests no longer carry tests only the template can run.** Thirteen
+  tests that read `copier.yml` or a `.jinja` twin skipped in every project. They are
+  in `test_<name>_proof.py` with the checker code only they use, so a minimal project
+  loses about 1,170 more lines. **On update**, an edit to one of them conflicts as the
+  upgrade guide says (issue #74, ADR-K-0033).

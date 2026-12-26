@@ -2,7 +2,11 @@
 title: Unit — check_structure check_M (ruleset parity)
 kind: tests
 layer: n/a
-summary: check_M proves pyproject.toml cannot silently loosen the lint/type policy declared in config/practices.json rulesets — a missing ruff family, a mypy flag off/absent, or a deferred family selected all err. It reads real TOML (multi-line arrays, dotted keys and header forms, escaped quotes, multi-line strings) with the real parser and component-tuple paths, locates waiver spans with a scanner, and honours # practice-ok. Tracked nested Ruff policy and undeclared file-level suppression comments are refused.
+summary: Tests check_M, which stops pyproject.toml from loosening the lint and type rules that config/practices.json declares. A missing ruff family, a mypy flag turned off or a deferred family turned on is an error.
+
+The file is read with a real TOML parser, so another spelling of the same setting cannot
+get round it. A `# practice-ok` comment waives a finding. A nested Ruff config that git
+tracks and an undeclared file-level suppression are refused.
 """
 
 import sys

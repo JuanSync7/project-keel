@@ -2,7 +2,15 @@
 title: Unit — the level a file states on disk, read the corpus build's way
 kind: tests
 layer: n/a
-summary: scripts/corpus_level.py `stated_now` reads a Markdown file's frontmatter or a Python module's docstring again and returns its own level followed by each README.md's on its chain, the list build_corpus ranks; it returns None, never a level, for no path, a missing file, bytes that are not UTF-8, a Markdown file with no frontmatter, a module that does not parse or has no docstring, and any other kind of file. A README that cannot be read passes on UNREADABLE_VISIBILITY. A symlinked doc also takes the README.md chain of the directory it really is in, so it is not served once that README turns confidential, and a doc and a README.md saved with a UTF-8 byte-order mark state their levels. build_corpus gives a node config_loader.chain_level of the same list, so the build and a reader that checks a file now cannot disagree on a file's level. Checkout callers must supply the naming rule; both-selector refusals name the absolute corpus checkout or the caller's directory for relative and bare paths without a host path.
+summary: Tests how the visibility level of a file is read from disk now: its own level, then that of each README above it. The build of the search index and every reader use this one list, so they cannot disagree about a file's level.
+
+When no level can be read (no path, a missing file, bytes that are not UTF-8, no header,
+code that does not parse) the answer is None, never a level. A README that cannot be
+read passes on UNREADABLE_VISIBILITY. A symlinked document also takes the READMEs of the
+folder it really is in, so it is not served once one of them turns confidential.
+
+A caller that names a checkout must supply the naming rule. A refusal of both selectors
+names the corpus checkout or the caller's folder, never a host path.
 """
 
 import json

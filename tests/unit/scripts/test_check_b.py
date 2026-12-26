@@ -2,7 +2,11 @@
 title: Unit — check_structure check_B (the closed directory taxonomy)
 kind: tests
 layer: n/a
-summary: check_B's rule, pinned: the top level is a closed vocabulary — a non-hidden root directory is a CONVENTIONS §2 row or a name declared in config/project.json structure.extra_toplevel, and anything else is an error naming both fixes. A declaration must exist, must not repeat a row, and must be a plain top-level name; a malformed one still fails closed. Every admitted top-level directory and every directory directly under agents/ (each agents/<name>/ and the shared agents/tools/) carries README.md and CLAUDE.md, and no other nested directory is required to. An undeclared symlinked directory warns, because no check reads through a link; it never errors and is never silent.
+summary: Tests check_B, which allows only known folders at the top of the project: one from the CONVENTIONS section 2 table or one declared in `structure.extra_toplevel`. Each needs a README.md and a CLAUDE.md, as does every folder directly under agents/.
+
+No other nested folder needs them. A declared folder must exist, must not repeat the
+table and must be a plain name. An undeclared symlink to a folder is a warning, because
+no check reads through a link.
 """
 
 import json

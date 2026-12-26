@@ -2,7 +2,13 @@
 title: Integration — the live-server launcher starts its child as python -m would
 kind: tests
 layer: n/a
-summary: The e2e harness launcher (tests/live_server.py), driven with a stub `uvicorn` module in a temporary project instead of a real server, so no case is end-to-end evidence. The child stays alive and answers after the thread that launched it has ended, a SIGTERM or an interrupt at an awkward point still stops and reaps the server, and the child sees the module search path, arguments and imported modules that `python -m uvicorn` gives it. tests/e2e/test_server_shutdown.py drives it with real servers.
+summary: Tests that the end-to-end harness starts its server process as `python -m` would, with the same search path, arguments and imports, and that the server outlives the thread that started it.
+
+A SIGTERM or an interrupt at an awkward point still stops and reaps the server, and no
+signal goes to a server that is already reaped.
+
+A stub stands in for uvicorn, so this is no end-to-end evidence.
+tests/e2e/test_server_shutdown.py drives the same harness with real servers.
 """
 
 import json

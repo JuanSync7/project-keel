@@ -2,7 +2,12 @@
 title: Unit — check_structure, a Python source no check can parse
 kind: tests
 layer: n/a
-summary: A .py file that a check reads but cannot parse is never skipped in silence. It is one error per file, however many checks read it, naming the file and the fix, when this interpreter meets pyproject.toml project.requires-python's floor or no floor can be read. When this interpreter is older than that floor, as the pre-commit hook's host python3 can be, a SyntaxError is not a finding: the run prints one warning that counts the files, names both versions and says `make check-all` and `make verify` judge them. A file that cannot be decoded is an error under any interpreter.
+summary: Proves that a Python file the structure check cannot parse is never skipped in silence: it is one error, however many checks read the file.
+
+The exception is an interpreter older than the floor in pyproject.toml, as a commit
+hook's may be. Then a syntax error is one warning for the run, which counts the files
+and says that `make check-all` and `make verify` judge them. A file that cannot be
+decoded is an error under any interpreter.
 """
 
 import json

@@ -2,8 +2,13 @@
 title: Unit — a project's own finding warns until a hard date, from a record that only shrinks
 kind: tests
 layer: n/a
-summary: scripts/expiring_tier.py pinned on fixture projects under tmp_path, with the day handed in, so no case depends on the day it runs. In the template repository (copier.yml present) every finding is red and nothing warns, and a date past the ceiling or a missing manifest is refused there too. In a generated project a finding the baseline records warns the day before config/project.json `expiring_tier.expires` and is red on that day; a finding with no entry left for it is red and names `make gate-baseline`, a second copy over the recorded count included; an entry no finding matches is red; a line outside the `<file>:<line>: ` grammar is red; with no baseline file every finding is red and names the target. A date later than scripts/expiring_tier_data.py `CEILING`, or not a calendar date, is refused; the ceiling itself and an earlier date are accepted. The recorder keeps what each check was handed as a multiset: two identical lines are two entries, and a check judged twice over the same lines is not counted twice. A baseline naming a check `CHECKS` does not register is red. A malformed or unreadable baseline whose configured path holds an `@` is refused with the path hidden, in the message and in its formatted traceback.
+summary: Tests the grace period a project gets for a new gate: a finding recorded in its baseline only warns until a set date, and any other finding fails at once. In the template itself every finding fails.
 @covers scripts/expiring_tier.py
+
+The day is handed in, so no case depends on when it runs. On the date itself a recorded
+finding is red. An entry that no finding matches is red as well, so the record only
+shrinks. The date may not pass `CEILING` in scripts/expiring_tier_data.py. Identical
+findings are counted, not merged.
 """
 
 import datetime

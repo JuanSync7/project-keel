@@ -2,7 +2,12 @@
 title: Unit — check_structure hides configured text that holds an @
 kind: tests
 layer: n/a
-summary: No message scripts/check_structure.py builds from config/project.json or config/practices.json shows text that holds an `@`, at any depth: a value, a list member, a key name or a path segment. Each row plants a sentinel in one position of keel's own config (served in memory, the tree untouched), runs the one check that reads it, and asserts the check still reports, the sentinel never shows and the line says it is hidden; the rows run over check families and mutation kinds. In a generated project a row that plants into a block only the template's config has (`template.twins`, or `layers.frontend` when the project has no frontend) is skipped naming the block; in the template a missing block still fails. Beside them, a joined line still shows its harmless members, an empty container is shown as is, and the same text is hidden in each message that names it.
+summary: Proves that no message of the structure check shows configured text that holds an `@`, because it may be an address with a password. The check must still report the fault and say that the text is hidden.
+
+Each row plants a marked value in one place of keel's own config, in memory, and runs
+the check that reads it. Harmless parts beside it stay readable. In a generated project
+a row for a block that only the template has is skipped by name; in the template a
+missing block fails.
 """
 
 import json
@@ -243,6 +248,11 @@ _CASES = [
         "T",
         "test path",
         [(_PRACTICES, ("practices", 0, "enforced_by"), "M", "test:" + _AT)],
+    ),
+    (
+        "T",
+        "template-test path",
+        [(_PRACTICES, ("practices", 0, "enforced_by"), "M", "template-test:" + _AT)],
     ),
     (
         "T",

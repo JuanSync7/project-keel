@@ -2,7 +2,12 @@
 title: Integration — every shipped document has a reachable index link
 kind: tests
 layer: n/a
-summary: Leaves the one-line CLAUDE.md import out of the walk, as every Markdown walker does. Walks Markdown links from the root README through READMEs and form: index documents using Copier's shipping matcher, counts twins once and fails on orphan documents or empty document, index or edge sets. Temporary trees prove disconnected cycles, prose, fenced links and leaf-only links cannot satisfy the contract. Reads the checkout and writes only pytest scratch.
+summary: Fails a shipped document that cannot be reached by links from the root README, going through READMEs and index documents.
+
+What ships is decided by copier's own matcher. A document and its template twin count
+once, and the one-line CLAUDE.md files are left out. A link in a code block, a plain
+mention or a link from an ordinary document does not count. An empty set of documents,
+indexes or links fails.
 """
 
 import posixpath
@@ -12,11 +17,11 @@ from urllib.parse import unquote
 import corpus_level
 import pytest
 from test_doc_drift import (
-    _TEMPLATE_ONLY,
     _git_listed,
     _unconditional_exclusions,
     cs,
 )
+from test_doc_drift_proof import _TEMPLATE_ONLY
 
 _ROOT = Path(__file__).resolve().parents[2]
 pytestmark = [
@@ -257,7 +262,8 @@ def test_every_shipped_document_is_reachable_from_the_root_readme():
 
 def test_document_index_twin_links_survive_each_copier_answer_set():
     from test_copier_shipping import copier_rules, shipped_paths
-    from test_reference_drift import _jinja, answer_sets, copier_questions
+    from test_reference_drift import _jinja, copier_questions
+    from test_reference_drift_proof import answer_sets
 
     files = _git_listed(_ROOT)
     assert files, "zero template sources"

@@ -2,7 +2,12 @@
 title: Integration — a copied Makefile carries every makefile it includes
 kind: tests
 layer: n/a
-summary: tests/makefile_copy.py copy_makefiles copies a project's root Makefile and the include closure scripts/check_structure.py walk_makefiles returns (what make lists in $(MAKEFILE_LIST)), each include at its own relative path, so a fixture that runs make on a copy works in a project whose Makefile includes an area makefile. Driven through real make on synthetic trees: an area target runs from the copy where a Makefile-only copy stops on the missing include; keel's write guard still refuses a [write] target in a copy of a Makefile with an area; a renamed root keeps its includes at their paths; a required include named through a variable or wildcard, an optional wildcard that matches a file, and an include outside the root each raise naming it, while an absent `-include`, an optional variable include, and a required include naming no file (guarded by a false conditional or not) give make on the copy the verdict make gives on the source; and a second copy into the same destination changes no byte.
+summary: Tests the helper that copies a project's Makefile together with every makefile it includes, so that a test which runs make on a copy also works in a project with area makefiles. Real make must give the same verdict on the copy and the source.
+
+An include the helper cannot resolve raises and names it: one named through a variable
+or wildcard, an optional wildcard that matches a file, or one outside the root. An
+absent optional include does not. The guard on [write] targets still refuses in the
+copy, and a second copy changes no byte.
 """
 
 import os

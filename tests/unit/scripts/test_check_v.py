@@ -2,7 +2,14 @@
 title: Unit — check_structure check_V (a writer declares how it behaves on a second run)
 kind: tests
 layer: n/a
-summary: A module that writes to the filesystem must say so in its gated header (`effect:`) and say what a second run does (`rerun:`), and a `rerun: fixed-point` claim must name a proof that resolves. Pins the detector against the false positive that makes this checkable at all — `text.replace(...)` is not `os.replace(...)` — and against the silent-green case a naive version would ship: an undeclared write is an ERROR naming the line, while a declaration with no write it can see is a WARN saying unverified, never a pass. A shell script outside tests/ (scripts/shell_gate.py `kind`) declares the same fields in the comment block that opens it and must state `effect:`, because no detector reads shell; it is held to the same vocabularies and proof grammar, is never warned unverified, and a shell test, a file with no header and a `shell.excluded_paths` path are not judged.
+summary: Tests check_V, which makes every file that writes to disk say so in its header and say whether it is safe to run twice. A claim that a second run changes nothing must name a proof that exists.
+
+A write nobody declared is an error with its line. A declared writer in which the check
+sees no write is only a warning that says "unverified", never a pass.
+`text.replace(...)` must not be taken for `os.replace(...)`.
+
+A shell script outside tests/ must always state its `effect:`, because nothing here can
+detect a write in shell. It is never warned as unverified.
 """
 
 import json
@@ -251,6 +258,22 @@ def test_a_proof_that_does_not_resolve_errors():
     src += "open(p, 'w')\n"
     errs, _warns = _find({"scripts/w.py": src})
     assert len(errs) == 1 and "tests/nope.py" in errs[0], errs
+
+
+def test_a_template_test_proof_resolves_on_the_recorded_commit(monkeypatch, tmp_path):
+    """The same form check_T reads: a project carries the writer and not the
+    test that proved it, so the recorded template commit stands for it."""
+    monkeypatch.setattr(cs, "ROOT", str(tmp_path))
+    src = _header(
+        effect="writes",
+        rerun="fixed-point",
+        rerun_proof="template-test:tests/unit/scripts/test_w.py",
+    )
+    src += "open(p, 'w')\n"
+    errs, _warns = _find({"scripts/w.py": src})
+    assert len(errs) == 1 and "_commit" in errs[0], errs
+    (tmp_path / ".copier-answers.yml").write_text("_commit: v1.0.0\n", "utf-8")
+    assert _find({"scripts/w.py": src}) == ([], [])
 
 
 def test_a_proof_outside_the_mechanism_grammar_errors():

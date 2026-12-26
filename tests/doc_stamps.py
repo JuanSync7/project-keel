@@ -2,7 +2,12 @@
 title: Test helper — a generation date no template stamp can outrun
 kind: tests
 layer: n/a
-summary: `pinned_day` makes one pinned epoch the day for the stamper and for git alike, so a commit a copier test makes is dated the day its documents were stamped and not the clock's, which restamp_docs would otherwise raise every stamp to. The SOURCE_DATE_EPOCH a copier test pins so every governed document's `updated:` is moved, derived from the template's own newest stamp rather than written down. restamp_docs never moves a stamp backwards, so a pinned date older than some stamp in the template would leave that document alone and make "every stamp equals the generation date" false for a reason that has nothing to do with the code under test. Shared by test_copier_generation.py and test_copier_update.py so the two cannot drift.
+summary: Fixes the day for tests that generate a project, for the document stamps and for git alike, so that "every document is dated the day of generation" can be tested. The generation and the update tests share it so the two cannot drift.
+
+The day is worked out from the template's own newest `updated:` value, never written
+down. restamp_docs does not move a date backwards, so a fixed day older than some
+document would leave that document alone and fail the test for the wrong reason. Commits
+need the same day, because restamp_docs raises a stamp to the date of the last commit.
 """
 
 import contextlib

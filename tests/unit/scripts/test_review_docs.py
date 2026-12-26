@@ -2,7 +2,11 @@
 title: Unit — review_docs (the freshness rule and its advisories)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/review_docs.py, pinned: `updated:` must be an ISO date, never earlier than the author date of the file's last commit, and a file modified in the working tree must carry today's date or later. Measured before the rule landed: 135 of 153 governed documents were stamped earlier than their last commit — including AGENTS.md and CONVENTIONS.md — and nothing said so. The change-opener advisory, pinned too: each kind of thought opener is read, a phrase counts only as a whole word ("Nowhere" and "Nowadays" are not "now"), the period after a quoted or parenthesised step's number ends no sentence (the shapes of the three lines the real tree reported), while a heading's or a cell's own number and a sentence that ends in a number (`## 3. Removed checks`, "added in 2024.", "1,000.", a line ending "2.") hide no opener after them, a present claim at one ("2. Now run X", a `fixed-point` cell) is reported while `--strict` still exits 0, no manifest is a stated "unchecked", a refused opener list exits 14 with the loader's reason (which key, and why) on the refusal line, and prose is read through scripts/markdown_reader.py, the same grammar object check_structure uses, never a copy.
+summary: Tests the document review job: a document's `updated:` date may not be older than its last commit, and a sentence that opens by reporting a change is listed as advice. Before the rule, 135 of 153 documents had a stale date and nothing said so.
+
+The advice never fails a run, not even with `--strict`. A phrase counts only as a whole
+word at the start of a thought. A broken phrase list exits 14 with the reason. Text is
+read through the same Markdown reader the structure check uses.
 """
 
 import datetime

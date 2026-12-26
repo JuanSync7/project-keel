@@ -1,6 +1,13 @@
 """
 title: Render cache — one copier render per answer set per session, and a private copy for each test
-summary: `RenderCache` renders a project once for each distinct answer set and day, through the renderer its caller passes (copier in the suite), under a root of the session's scratch, and `copy_into` hands each test a copy of that render at the path the test names, with symlinks kept as links and every file's mode as the renderer left it. The shared render is made read-only once it is made, so a test that writes into it instead of into its own copy fails with PermissionError at the write; that is the guard against two tests sharing a writable folder. A renderer that raises leaves nothing cached and the next request renders again; one that writes nothing raises RenderError naming the answers; a copy over an existing path raises FileExistsError. `close` makes the renders writable again and removes them. Nothing persists past the session: a render cache that survived a run would pass a test against a template that has since changed.
+summary: Renders a project once for each set of answers and day, and gives every test its own copy, so the suite does not run copier again for each test. The shared render is read-only: a test that writes into it fails with PermissionError.
+
+A copy keeps symlinks as links and every file's mode. A render that fails is not cached.
+One that writes nothing raises RenderError, and a copy over an existing path raises
+FileExistsError.
+
+Nothing outlives the session, because a kept render would pass a test against a template
+that has since changed.
 """
 
 import datetime

@@ -2,7 +2,7 @@
 title: Unit — backend.showcase
 kind: tests
 layer: backend
-summary: Mirrors src/backend/showcase/. Exercises the read model via the public API with no disk, except the two agreement tests, which read the document each curated table must agree with: the catalogue of deterministic checks for CHECKS, and the feature catalogue config/project.json `doc_drift.features_reference` names for FEATURES.
+summary: Tests the code behind the showcase site through its public functions, with an in-memory corpus. Two tests read real documents: the checks and the features it shows must match their catalogues.
 """
 
 import json

@@ -2,7 +2,10 @@
 title: Unit — the shared walker reports a directory it cannot list
 kind: tests
 layer: n/a
-summary: check_structure.walk records one error finding for a directory os.walk cannot list, naming the path, once per run however many checks walk it, so files under it that no check could read are never taken for an empty directory. The cases make a directory unreadable with chmod inside pytest's own scratch and restore it before cleanup; they skip with a reason when the process is root, because root reads anything.
+summary: Proves that a folder the structure check cannot list is an error that names it, once per run, and is never taken for an empty folder.
+
+The cases take away read rights inside pytest's own scratch folder and restore them
+afterwards. They skip as root, because root reads anything.
 """
 
 import os

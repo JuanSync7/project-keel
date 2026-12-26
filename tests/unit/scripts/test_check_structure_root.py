@@ -2,7 +2,14 @@
 title: Unit — check_structure judges a root it is given
 kind: tests
 layer: n/a
-summary: The gate's root override, pinned. `run_checks(root)` judges the tree at *root*, never keel's own; it resets every piece of module state a run accumulates (the unreadable-file memo included), so a second run in one process sees nothing of the first; and it attributes each message to the check letter that emitted it. A valid cache declaration also passes before git init. A refused child environment warns that cache/excluded-tree git state is unverified and errors on unverified tracked Ruff sources, prints no credential, preserves path-shape errors and leaves unverified trees visible. `CHECKS` lists every `check_<LETTER>` the module defines, in order, so a check that is defined but not registered fails here. `main(['--root', path])` prints today's report shape and exit code for that root, refuses a root that is not a directory with exit 2, and `main()` with no argv still judges the template whatever `sys.argv` holds.
+summary: Tests that `make check`'s script can judge another folder given with `--root`, and only that folder. A second run in the same process must see nothing of the first, and each message is filed under the check that made it.
+
+`CHECKS` must list every check the module defines, in order, so a check that is defined
+but not registered fails here. A root that is not a folder is refused with exit 2.
+
+A refused child environment warns that git state could not be verified, errors on
+tracked Ruff sources it could not verify, shows no credential and leaves unverified
+folders in view. A valid cache setting passes even before `git init`.
 """
 
 import json

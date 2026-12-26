@@ -2,7 +2,11 @@
 title: Unit — check_structure check_R (check catalogue parity)
 kind: tests
 layer: n/a
-summary: check_R errors when the catalogue of deterministic checks and the triggers that run them disagree on one membership — a catalogued script that does not exist, a row claiming the error tier whose script `make check-all` never runs, a script `check-all` runs that the catalogue does not list, a report row no make target invokes, or a pre-commit hook the hooks table omits (and vice versa). The live instance: the catalogue marked `cdmon_sync.py --check` as an error-tier gate for as long as it existed while `check-all` never ran it — a claim, not a check. No catalogue is silent; a Makefile this check cannot read, or a catalogue whose table it cannot read, is a stated WARN — never a pass.
+summary: Tests check_R, which keeps the catalogue of checks in step with what really runs: every listed script exists, every error-tier check runs in `make check-all`, every report has a make target, and every commit hook is listed.
+
+The case behind it: the catalogue called `cdmon_sync.py --check` an error-tier gate for
+as long as it existed, while `check-all` never ran it. With no catalogue the check is
+silent. A Makefile or table it cannot read is a warning, never a pass.
 """
 
 import sys

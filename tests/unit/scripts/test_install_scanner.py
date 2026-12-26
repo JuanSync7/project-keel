@@ -2,7 +2,12 @@
 title: Unit — install_scanner (the pinned scanner release, fetched from a local fixture and checked by sha256)
 kind: tests
 layer: n/a
-summary: scripts/install_scanner.py driven against a release archive built in the test's own directory and named by a file:// `secrets.scanner.release_url`, so no test reaches the network. The archive whose sha256 config names installs its one member named `secrets.scanner.name` under `secrets.scanner.install_root`, executable, keeps the archive beside it, and records it through scripts/scan_secrets.py, so a scan then runs that program; a second run fetches nothing (the release is gone by then) and leaves the program, the kept archive and the record byte-identical with the same modification times, which is the module's fixed point. A rerun proves the program from the kept archive, never from a note: a swapped program beside a forged note, a swapped kept archive, a lost kept archive and a lost execute bit are each fetched and installed again. An archive whose sha256 differs, one larger than `secrets.scanner.download_max_bytes`, a cut gzip stream whose sha256 is pinned, one with no regular member of that name, and a URL that cannot be read each leave nothing installed and no record. A platform `secrets.scanner.release_assets` does not list, an install root inside the checkout, a program path a link leads into the checkout, a `rev` or `name` that is not one path part, a name other than the adapted scanner's and a record file git would track are each CONFIG before anything is fetched. An install root that cannot be written, a kept archive that cannot be read and a record that cannot be written are each USAGE naming the path, never a network fault.
+summary: Tests the command that downloads and installs the secret scanner. Only the archive whose checksum is in config/project.json may be installed, a second run changes nothing, and a failure leaves nothing behind. The archive is a local file, so no network is used.
+
+A second run proves the program from the kept archive, never from a note, so a swapped
+program or archive is fetched again. A refused setting, an install folder inside the
+checkout or a record git would track is CONFIG before any fetch. A path that cannot be
+read or written is USAGE, never a network fault.
 """
 
 import hashlib

@@ -3,7 +3,14 @@
 title: Coding-practices advisor
 kind: script
 layer: n/a
-summary: Read-only advisory for inline providers, isinstance chains, hot-path classes without slots, and resource calls outside context managers. Reads config through config_loader and reports coverage. Findings never fail it. No active detector exits 0 and says so; an active one with no parsed file exits NOTHING_JUDGED; invalid status or config exits CONFIG. Stdlib only; runs on Python 3.6+.
+summary: Part of `make advise`: points out code that may ignore a practice, such as a backend built inline, a long isinstance chain or a file opened outside `with`. It is advice, can be wrong, and never fails the build.
+
+A config file it cannot use exits CONFIG rather than reporting no smells over an
+empty registry; `make advise` ignores that status. 3.6-safe.
+
+It reports how much it covered. With no detector active it exits 0 and says so; with
+one active and no file parsed it exits NOTHING_JUDGED. An advisory practice status
+that is not on or deferred is CONFIG too.
 """
 
 import argparse

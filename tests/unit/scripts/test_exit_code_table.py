@@ -2,7 +2,15 @@
 title: Unit — exit_code_table (the generated exit-code table and the reader of what a script exits with)
 kind: tests
 layer: n/a
-summary: read_members reads the enum from the helper's syntax tree in value order and refuses a missing class, a member that is not three literals, a shared value and a text that cannot be a table cell. read_script follows an entry function to the members it returns, retains codes from results the entry block discards even beside `finish` (assignment of the result of a status-returning function to a name `finish` is never handed, including annotated, unpacked and chained targets), leaves used values and no-value setup calls clean, counts a `fail` call anywhere in the module, marks a passed-through status read from a tool, refuses a `passthrough` of the entry function's result, a literal, a member or a module function returning only those, also signed, combined by arithmetic or `or`, or through a builtin such as `int`, while a child's status through the same forms reads, refuses `finish(passthrough(...))` on the entry line, and reports a bare integer, an unknown member and a function that can reach its end without returning as findings, never as codes. split_region refuses a marker that is missing, repeated or out of order. render and exit_cell are pure and sorted. load_policy names the config key it cannot read. main writes the region, leaves every byte outside it alone, keeps a CRLF guide CRLF, reaches a fixed point on the second run, exits 1 from --check on a stale table, CONFIG when config/project.json `doc_drift` cannot be used, with the loader's line for each key before the one refusal, and 2 when it refuses anything else, and refuses a guide reached through a symlink without writing through it.
+summary: Tests the script that writes the exit-code table in the limits guide, and the reader that finds which codes a script can end with. Running it twice changes nothing, and `--check` fails a stale table.
+
+The reader follows the entry function through the module's own functions. What it cannot
+follow is a finding, never a code. A script's own result passed off as a wrapped tool's
+status is refused.
+
+The writer keeps every byte outside its region, CRLF line endings included, and never
+writes through a symlink. Exit 1 is a stale table, CONFIG a refused setting, and 2 any
+other refusal.
 """
 
 import ast

@@ -2,7 +2,11 @@
 title: Unit — make_help (`make help`, labelled by effect)
 kind: tests
 layer: n/a
-summary: make_help groups the help recipe's `file:target: ## [label] text` lines by area header or, without one, by makefile, and shows each target's effect label; `EFFECT=<word>` keeps the targets whose label contains that word, `AREA=` with no area headers and any unknown filter value exit 2 naming the valid values, and an unlabelled row shows `[?]` rather than vanishing. The real `make help` in keel lists every annotated target once, and `make help EFFECT=tree` lists exactly the targets the labels say rewrite the tree.
+summary: Tests `make help`, which lists every make target with its effect label, grouped by area or by makefile, and can be filtered with `EFFECT=` and `AREA=`.
+
+An unknown filter value exits 2 and names the valid ones. A target with no label shows
+`[?]` rather than disappearing. The real `make help` must list every target once, and
+`EFFECT=tree` exactly those whose label says they change the tree.
 """
 
 import os

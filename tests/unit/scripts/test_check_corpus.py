@@ -2,7 +2,12 @@
 title: Unit — check_corpus gates the LOCAL corpus (absent vs stale vs enriched)
 kind: tests
 layer: n/a
-summary: wiki/corpus.json is the gitignored world-model the corpus agents actually query, and until ADR-K-0008 nothing gated it — the default check built FRESH and never looked at the on-disk file, so it could rot silently (measured 33 nodes behind the tree at a green gate). Now absent is a loud exit 0 (a fresh clone, CI, and a day-one generated project have none — the ADR-K-0007 absent-vs-drifted split), present-but-stale is exit 1 naming make site-data, and staleness is judged on the DETERMINISTIC PROJECTION so index_enforcer's "generated" summaries and links are enrichment, not rot. A structurally invalid local corpus fails regardless.
+summary: Tests the check that the local search index, wiki/corpus.json, is well formed and up to date. No index passes and says so, a stale one fails and names `make site-data`, and a broken one always fails.
+
+Git ignores the file, and before this check it was once 33 entries behind the tree while
+the gate was green (ADR K-0008). A fresh clone, CI and a new project have none, which is
+why its absence passes. Only the part the build derives is compared, so summaries and
+links an agent added do not make it stale.
 """
 
 import ast

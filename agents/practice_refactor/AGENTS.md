@@ -8,7 +8,7 @@ owner: TBD
 summary: Local agent rules inside agents/practice_refactor/.
 id: agents-practice-refactor-agent
 created: 2026-07-07
-updated: 2026-12-11
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---

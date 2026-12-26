@@ -2,7 +2,12 @@
 title: Unit — refused manifests and actionable launcher errors
 kind: tests
 layer: n/a
-summary: AST reachability independently discovers potential manifest readers across scripts, evals, API, MCP and agents. Cases prove either one-line refusals for eight input kinds or no manifest read; actual job guards are subprocesses. Every listed route pins its absent exit and messages to cf7ca3e, except the seven that raised ChildEnvError there and now report CONFIG through child_env_errors. Stop hooks keep their hunk exception, imported readers raise, and launcher errors require a remedy.
+summary: Proves that every command which reads config/project.json refuses a broken one with a single clear line. The readers are found by following the code, so a new one without a case fails here.
+
+There are eight kinds of broken input. The exit and message for a missing file are
+pinned to those of commit cf7ca3e, except for seven commands that raised ChildEnvError
+there and now end as CONFIG. The stop hooks keep their exception for a merge conflict. A
+module that is only imported raises, and a launcher error must say what to do.
 """
 
 import ast

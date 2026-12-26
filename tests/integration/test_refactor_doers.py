@@ -2,7 +2,11 @@
 title: Integration — refactor doers (apply_refactor + run_make_target)
 kind: tests
 layer: n/a
-summary: apply_and_gate writes the edit and keeps it when the (injected) gate passes, but reverts EVERY file when it fails — the safety net that keeps the tree green; run_make_target drives a real `make` subprocess in a git work tree and reports its pass/fail, failing a run that changed what git sees (content, index state, or a worktree rename's two paths) and refusing a tree without git, a target annotated [local] then [write], and a variable that would smuggle a [write] target into the run. Together they are the refactor loop's hands + gate. Every tree a test edits carries the template's config/project.json `agents` block, because apply_refactor refuses to plan without its edit policy; in the template, every seeded protected path names a file or directory that exists (the copier answers file, which only a generated project holds, excepted by copier.yml's own `_answers_file`, and a path copier renders, excepted by its twin carrying copier.yml's `_templates_suffix`), and every protected name or glob matches a tracked file's name or shares its reason with one that does. Each tree the doer edits is a git work tree tracking its files, under the hermetic git config, because the doer edits only a file git tracks.
+summary: Tests the two halves of an agent's edit loop together: one applies an edit and puts every file back when the gate fails, the other runs the make target that judges it and fails if the run changed the tree.
+
+The edited trees are git work trees with the template's `agents` block, because the
+command edits only files git tracks and refuses to plan without a policy. In the
+template, every protected path or name must match something that exists.
 """
 
 import fnmatch

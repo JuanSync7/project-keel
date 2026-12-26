@@ -1,6 +1,25 @@
 """
 title: Realness — what a test function replaces of the dependency it drives
-summary: Static realness judge for tests/integration/test_realness_gate.py, reading syntax trees and never running them. A test takes the lowest tier among its signals, `mock` < `fake` < `in_process` < `real`, or `unknown` with none, which passes, from what it uses and the fixtures it requests or inherits, `*` imports included. Not read: `client = support.client`, `self.helper()`, imported helpers, `pytestmark +=`, class fixtures and usefixtures, `pytest_plugins`, computed fixture names, and the names `*` brings into a body.
+summary: Judges how much of its real dependency a test replaces: it puts each test function in a tier from its imports and fixtures, without running it. tests/integration/test_realness_gate.py uses it to fail a test in the `mock` tier that config/project.json does not excuse.
+
+The tiers are `mock` < `fake` < `in_process` < `real`, and a test gets the lowest among
+its signals. `unknown` means no signal: whatever the test touched ran unreplaced.
+tests/realness_data.py holds the tables. The method is pyverdex's static realness
+classifier.
+
+Fixtures are resolved as pytest resolves them: the module first, then each `conftest.py`
+up to the root, nearest first. An autouse fixture counts for every test under it,
+because it replaces the dependency for them all. A control such as `tmp_path` or
+`caplog` never lowers a tier, and a fixture nothing here defines adds nothing.
+
+A class-level `usefixtures`, a `pytest_plugins` module and a fixture defined in a class
+are not read. Nor are `client = support.client`, `self.helper()`, an imported helper,
+`pytestmark +=`, a computed fixture name or the names a `*` import brings into a
+function body.
+
+A `*` import from a project module brings in its fixtures. A module-level `pytestmark`
+usefixtures and a literal `request.getfixturevalue` name are read. A test that depends
+on a `*` import with a non-literal `__all__` is refused. It writes nothing.
 """
 
 import ast

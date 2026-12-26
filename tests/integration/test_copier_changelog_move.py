@@ -2,7 +2,12 @@
 title: Integration — an update moves a project's root changelog to docs/internals and loses no line of it
 kind: tests
 layer: n/a
-summary: A real `copier update` from a template that rendered `CHANGELOG.md` at the repository root to this one, which renders it at `config/project.json` `changelog.path`. The older template is this working tree with the twin moved back, so the test names no commit. An unedited changelog arrives at the new path and leaves the root; an edited one arrives byte for byte, both paths named on stderr and git following the rename; and a project that already holds its own file at the new path keeps both texts and is told to merge them, with check_Q red until the root one is gone. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: Proves with a real `copier update` that a project's CHANGELOG.md moves from the root to `changelog.path` without losing a line, whether or not the project edited it.
+
+An edited changelog arrives byte for byte, both paths are named and git sees a rename. A
+project that already has a file at the new path keeps both and is told to merge them;
+check_Q stays red until the root one is gone. The older template is this tree with the
+file moved back, so the test names no commit.
 """
 
 import json

@@ -2,7 +2,12 @@
 title: Unit — check_structure check_H (composition roots and frontend confinement)
 kind: tests
 layer: n/a
-summary: check_H's layers.app rule, pinned: an absent key is silent (a project from before the key arrives through `copier update`), null declares that the project has no composition root, and an object must carry a string `path` that exists as a package with `__main__.py` or as a `.py` file, and a string `module` that is the dotted form of that path's trailing components, which is what scripts/run_app.py imports. A non-object value, a missing path, a package without `__main__.py` and a module that does not match its path are each one error naming the key. Frontend roots resolving outside the project are refused without changing external files; internal and absent frontends remain clean.
+summary: Tests check_H's rules for where a project's app and frontend live: `layers.app` must point at something that can be run, and a frontend folder may not lead outside the project.
+
+A missing key is silent, because an older project gets it through `copier update`; null
+says that the project has no app. Otherwise `path` must exist, as a package with
+`__main__.py` or a `.py` file, and `module` must be its dotted form, which
+scripts/run_app.py imports. Each fault is one error naming the key.
 """
 
 import json

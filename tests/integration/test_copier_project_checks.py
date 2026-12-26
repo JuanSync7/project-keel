@@ -2,7 +2,12 @@
 title: Integration — a project's own checks survive `copier update`
 kind: tests
 layer: n/a
-summary: The reason `structure.project_checks` exists, exercised against the REAL template. A toy project generated from a clone of keel declares a `checks/` directory, adds a check there (the converse guarded-recipe rule one downstream project wrote into its own copy of scripts/check_structure.py), and commits; the template then changes scripts/check_structure.py; a real `copier update --trust --defaults --vcs-ref HEAD` exits 0, leaves that module merged and byte-identical to the new template's, and the toy's gate reports the planted violation from the project check and nothing from it once fixed. The old way, a project edit to check_structure.py on the line the template changes, still conflicts there; no copier job imports or reads that module (scripts/jobs/conflict_guard.py refuses a job only over the files it reads), so the update runs every migration, exits 0 and leaves the hunk for the merge, with no refusal, no traceback and no conflicted document's stamp rewritten. The same edit to a module the jobs do import (scripts/child_env.py) stops the update at the first migration with exit 2, the refusal naming that file and the command that finishes the update, and no traceback. The template's shipped manifest, rendered and `.jinja` twin, never carries the key, not even as null. Excluded from generated projects with the other `test_copier_*.py` meta-tests, which is where that last pin belongs: a project that adopts the extension point declares the key.
+summary: Proves with a real `copier update` that a project's own checks survive when they live in their own folder, while the same rule written into scripts/check_structure.py conflicts. That is why `structure.project_checks` exists.
+
+A conflict in check_structure.py does not stop the update, because no job reads it. One
+in a module the jobs import, scripts/child_env.py, stops it at the first migration with
+exit 2 and the command that finishes it. The template never ships the key, not even as
+null.
 """
 
 import json

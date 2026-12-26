@@ -2,7 +2,11 @@
 title: Unit — the model-call cap an agent's --execute run is held to
 kind: tests
 layer: n/a
-summary: scripts/model_budget.py reads config/project.json `agents.max_model_calls` through the config loader, so an absent key is the default 0, which approves no call, and a negative or non-integer value is a config fault; approve() passes a run whose upper bound of calls is within the cap, and refuses, naming the bound, the cap and the key, a run whose bound is over it or that has no bound (None or negative), so a cap of 0 refuses every run; announce() names the model a run will use and why only when no model was named. No model is built and no file outside a temporary root is read.
+summary: Tests the limit on how many model calls an agent run may make, `agents.max_model_calls`. The default is 0, so no paid call is made until someone raises it.
+
+A run is refused when its highest possible number of calls is over the limit or unknown,
+and the message names the number, the limit and the key. A negative or non-integer limit
+is a config fault. No model is built here.
 """
 
 import json

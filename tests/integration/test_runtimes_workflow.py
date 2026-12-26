@@ -2,7 +2,11 @@
 title: Integration — CI runs the runtime tests on the engine the base install leaves out
 kind: tests
 layer: n/a
-summary: .github/workflows/runtimes.yml runs on every push and pull request with ci.yml's read-only token and concurrency group, declares the langgraph surface required so a missing engine fails instead of skipping, and runs tests/unit/runtimes on the oldest release pyproject.toml's `langgraph` extra allows and again after an upgrade to the newest; every test path it names exists, every test module that guards an import of langgraph is one it runs, and none guards it with a bare pytest.importorskip, which would skip there. The base pipeline (config/project.json `ci_pipeline.steps`) never installs LangGraph.
+summary: Holds the CI workflow for the agent runtimes: it must test LangGraph on every push, on the oldest version the project allows and on the newest, and a missing engine must fail there instead of skipping.
+
+Every path the workflow names must exist, and every test module that needs LangGraph
+must be one it runs. None may use a bare `pytest.importorskip`, which would skip there.
+The base pipeline never installs LangGraph.
 """
 
 import sys

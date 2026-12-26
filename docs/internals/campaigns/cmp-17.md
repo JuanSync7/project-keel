@@ -9,7 +9,7 @@ tags: [plan, template, downstream, freshness, taxonomy, effects, credentials, au
 summary: The convergence record, slices and decisions for CMP-17.
 id: docs-internals-campaigns-cmp-17
 created: 2026-10-06
-updated: 2026-11-24
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---

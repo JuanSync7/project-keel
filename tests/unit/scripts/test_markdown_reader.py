@@ -2,7 +2,11 @@
 title: Unit — markdown_reader (the gate scripts' one Markdown grammar)
 kind: tests
 layer: n/a
-summary: scripts/markdown_reader.py imports nothing of check_structure, directly or through a module it imports. check_structure defines none of its names again and hands on each one as the same object. A structure-gate run lends the reader its store, so each text is scanned once per run, and takes it back however the run ends; outside a run the reader keeps nothing. The grammar itself is held by test_check_structure_fences.py, test_check_q.py and test_review_docs.py.
+summary: Tests that the scripts share one Markdown reader: scripts/check_structure.py hands on its functions unchanged and defines none of them again, and the reader imports nothing back.
+
+During a run of the structure check each text is scanned once; outside a run nothing is
+kept. The grammar itself is tested in test_check_structure_fences.py, test_check_q.py
+and test_review_docs.py.
 """
 
 import ast

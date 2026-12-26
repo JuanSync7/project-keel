@@ -10,7 +10,7 @@ tags: []
 summary: Committed configuration defaults and examples (no secrets).
 id: config-readme
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---
@@ -26,6 +26,10 @@ template loads a `.env`: export its variables yourself. No loader for the
 example TOMLs ships: they are a pattern for the one your `app/` layer writes,
 and nothing in the template reads them. The checker reads the manifests
 (CONVENTIONS §15).
+
+A generated project also holds `shipped-targets.json`, what keel shipped behind each
+make target. Copier writes it on every generation and update; commit it and never edit
+it (`docs/guides/deterministic-checks.md`, "Which targets a project proves again").
 
 `practices.json` is the vendor-neutral registry of the coding practices Keel
 promotes (gate/advisory/doc, universal/domain) — read by path, never imported.

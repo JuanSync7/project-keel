@@ -3,12 +3,14 @@
 title: Preflight local gate installs
 kind: script
 layer: n/a
-summary: Checks the selected Python environment, recorded scanner, applicable shell tools and each frontend journey's browser without running gates or installing anything; shared guards own their diagnostics, and any refused install exits 2. Successful checks are silent. With `--browsers` as its first argument it judges only the named apps' journey browsers, the verdict scripts/doctor.py asks for per app.
+summary: Checks that the Python environment, secret scanner, shell tools and test browsers are installed before `make verify` starts its long run. It installs nothing and exits 2 when something is missing.
 effect: read-only
 
-CLI app arguments must resolve to existing directories inside the project root;
-invalid arguments are refused before any install check. Both -h and --help
-describe the command without loading project configuration.
+An app argument that is not an existing directory inside the project root is refused
+before any install check. `-h` and `--help` load no project configuration.
+
+It is silent when all is well. `--browsers` first judges only the named apps'
+browsers, as scripts/doctor.py asks per app.
 """
 
 import contextlib

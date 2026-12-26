@@ -2,7 +2,16 @@
 title: Integration — the canary's answer sets, launchers and one real render
 kind: tests
 layer: n/a
-summary: scripts/canary.py is held to the files around it. Each config/project.json `canary.answer_sets` set is an answer copier.yml accepts: every key is one of its questions, every value its type and within its choices (a multiselect a subset), and every copier.yml validator renders empty with the set over copier.yml's defaults; the canary's own copier.yml reader returns every asked question and no computed one; there are at least two sets with at least two distinct frontend stacks, every yes/no question answered both ways, and a set copier refuses (astro without the showcase) fails the same check. The canary is launched by its workflow (a schedule, a manual dispatch, full history for the tags, a `make canary` step), by a CONTRIBUTING.md Release step before the push, and by the farm through a `launcher.long_scripts` entry, never by `make verify`; the workflow's failure upload names only paths under `canary.scratch_root`, no step of it sets `KEEL_CANARY_SCRATCH`, it takes hidden folders (upload-artifact skips them by default, and the scratch root is one), and it warns when it finds no file, each shown failing on a planted copy; and copier.yml excludes the doer, the shared snapshot module and the workflow from generated projects. One set, `skeleton`, is then rendered and updated with the real copier and git and a make that always passes: two pass lines, the update path's answers record the snapshot's HEAD as `_commit`, each project's own freshness and commit-subject tests pass on what the canary dated and committed although the scratch root is an ignored folder of another work tree, and both projects are gone afterwards; without copier it skips, naming the extra. The guides are held to the canary: the step table of docs/guides/generate-and-upgrade.md names each step a line can report as failed and no other, found by failing each call into a project in turn until a run passes, its example lines have the fields a line has, and the symptom table of docs/guides/limits-and-troubleshooting.md quotes the words of every `report(...)` message scripts/canary.py holds. The Quickstart is held to the release it generates: while the newest release tag's Makefile lacks a make target that a shell block of README.md or the generate guide runs, each `copier copy` command there carries `--vcs-ref HEAD`, and once the tag has them all none does. Excluded from generated projects with the doer.
+summary: Holds the canary, which generates and updates sample projects before a release, to the files around it: its answers must be ones copier.yml accepts, its workflow must keep the logs of a failure, and the guides must name its steps and messages.
+
+One answer set is really rendered and updated with copier, git and a make that always
+passes. It skips without copier, naming the extra. The canary is never part of `make
+verify`.
+
+upload-artifact skips hidden folders by default and the scratch root is one, so the
+workflow must ask for them. While the newest release tag lacks a make target that the
+Quickstart runs, its `copier copy` commands must carry `--vcs-ref HEAD`; after that,
+none may.
 """
 
 import ast

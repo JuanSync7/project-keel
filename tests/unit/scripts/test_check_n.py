@@ -2,7 +2,12 @@
 title: Unit — check_structure check_N (template twin parity)
 kind: tests
 layer: n/a
-summary: check_N is the render-free half of twin parity — it runs in the 3.6 pre-commit gate with no jinja2, over ALL twins rather than one. It proves every `*.jinja` is declared with a kind in config/project.json template.twins, that the declaration matches reality (a parity/divergence twin has a plain sibling, a generated one does not), that a parity twin carries no non-templated line the plain file has lost, and that a divergence twin actually diverges. Self-contained fixtures prove promised pyproject settings are present in both siblings and malformed promises produce one named error.
+summary: Tests check_N, which keeps each `.jinja` template file in step with the plain file beside it, without rendering anything. Every one is declared in config/project.json `template.twins` with how it relates to its plain file.
+
+A parity twin may carry no fixed line that the plain file lacks, a divergence twin must
+really differ, and a generated one has no plain file. Settings promised for both
+pyproject files must be in both. The check runs in the commit hook on Python 3.6,
+without jinja2.
 """
 
 import json

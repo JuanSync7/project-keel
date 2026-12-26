@@ -2,8 +2,13 @@
 title: Unit — child_exec (a shell script re-runs itself under the child environment allowlist)
 kind: tests
 layer: n/a
-summary: scripts/child_exec.py, pinned: it replaces itself with the program it is handed, under the environment scripts/child_env.py `build_child_env` builds plus `MARKER` set to its own pid, so a variable outside the allowlist never reaches the program and the program can tell it was re-run; no program is USAGE, an allowlist that cannot be built is CONFIG naming the program, and a file that cannot be read or whose interpreter cannot be started is USAGE naming it. It starts the file by its path, never a PATH search, under the interpreter its `#!` line names (read as Linux reads it) or /bin/sh, so the execute bit does not matter. End to end, a script that opens with `REEXEC_LINE` runs its body once, under the allowlist; a marker its parent exported does not let it skip the re-run; and `sh probe.sh` re-runs the file here, not a namesake on PATH, with or without the execute bit. Pattern syntax, recursion and overflow faults return CONFIG from main without a traceback or pattern text, and never exec or run the script body.
+summary: Tests the small program that restarts a shell script with only the allowed environment variables, so an undeclared secret never reaches it. The script's body must run exactly once.
 @covers scripts/child_exec.py
+
+The file is started by its path, never by a search of PATH, under the interpreter its
+first line names, so the execute bit does not matter. A marker exported by the parent
+does not skip the restart. A broken allowlist is CONFIG; a missing or unreadable program
+is USAGE.
 """
 
 import errno

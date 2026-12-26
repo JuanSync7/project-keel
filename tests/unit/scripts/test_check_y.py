@@ -2,7 +2,12 @@
 title: Unit — check_structure check_Y (template and project ADRs live in separate number spaces)
 kind: tests
 layer: n/a
-summary: check_Y's rule, pinned: config/project.json `adr` names the project space, the template space, the template prefix and the digit count, and a missing or malformed block fails closed naming the key. An ADR in the project space is NNNN-<slug>.md and never carries the template prefix; an ADR in the template space is <prefix>NNNN-<slug>.md, and an unprefixed one is an error naming the project space as where it belongs. A number is unique within its space (both paths named), and the same number once in each space is clean. A template-space file is one `template_adrs` lists and every listed name is a file there, so a project's decision under a free K- number fails. A `kind: adr` document anywhere but directly in one of the two spaces fails, and a `.MD` name is judged. The block's path, unknown-key, bool-digit and list guards each fail closed. An ADR has kind adr and a title that begins ADR-<prefix?>NNNN: naming its own file. Both spaces empty is a warning, never silence. Keel's own tree is clean and the check sees every ADR in each space as config/project.json names them, never a keel-only fact: the same assertion passes on a tree that records a project ADR, and fails when the inventory loses one.
+summary: Tests check_Y, which keeps the template's decision records and a project's own in two folders with separate numbers, so an update never collides with a project's decision.
+
+The folders, prefix and digit count come from config/project.json `adr`, and a missing
+or malformed block fails. A file in the template's folder must be one that
+`template_adrs` lists, so a project's decision there fails even under a free number. Two
+empty folders give a warning, never silence.
 """
 
 import json

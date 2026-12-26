@@ -2,7 +2,12 @@
 title: Unit — one structure-gate run derives each fact once, and keeps none
 kind: tests
 layer: n/a
-summary: Within one run_checks call each Python text is parsed once whatever number of checks read it, one document's anchors are computed once whatever number of links name it, the walks' left-out directories are asked of git once per checkout, a file whose private attributes are its own never has its scopes resolved, and the parent's environment is followed only in a file that calls build_child_env. Counted, never timed. Nothing outlives the run - a file changed between two runs in one process is read again, a direct call of a check outside a run shares nothing, and the store is dropped and the garbage collector restored after a check that raised, after a ConfigError, and before the project's own checks run.
+summary: Proves that one run of the structure check does each piece of work once: it parses a file once, reads a document's anchors once and asks git for the excluded folders once. The work is counted, never timed.
+
+Nothing is kept after the run, so a file changed between two runs in one process is read
+again. The store is dropped, and the garbage collector restored, even after a check
+raised, and before the project's own checks run. A check called outside a run shares
+nothing.
 """
 
 import ast

@@ -2,7 +2,11 @@
 title: Unit — the isolation guard judges each reach by the test's tier
 kind: tests
 layer: n/a
-summary: Exercises the isolation guard's policy, event classification, store copies, usage records and scratch selection. Refused reaches name their axis and target. Unsafe scratch settings name their key. Child scratch roots differ by worker and use a fixed name without xdist. Redirecting child environments preserves tempfile at the session root. Repeating a child redirect preserves the environment and existing files. The child environment context restores both set and unset variables on exit and preserves tempfile's cached object and resolved directory after exit.
+summary: Tests the guard that stops a test from reaching the network, the disk or a shared store outside what its tier allows. Each refusal must name the kind of reach and the target.
+
+It also tests where scratch files go. Each parallel worker gets its own child folder, an
+unsafe setting is refused by key, and redirecting a child's temporary folder leaves this
+process's own unchanged and restores every variable afterwards.
 """
 
 import dataclasses

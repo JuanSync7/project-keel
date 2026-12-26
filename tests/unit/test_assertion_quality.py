@@ -2,7 +2,11 @@
 title: Unit — tests/assertion_quality.py judges whether a test can fail
 kind: tests
 layer: n/a
-summary: Checks assertion, lexical binding, collection, root and policy cases in temporary projects against scanner findings and verdicts. Regressions cover bounded literal folding, walrus values, builtin quantifiers and filters, NaN identity membership, stable boolean complements, false and unknown expressions, entered or callable expectations, comprehension bindings, every reachable helper tautology, ellipsis handlers, pytest aliases and shadowing, dotted imports, inherited and nested tests, TestCase assertions, named policy errors, malformed AAD schemas and bounded module-cache eviction.
+summary: Tests the scanner that finds tests which can never fail, such as one with no assertion or with an assertion that is always true. Each planted fault must be found, and each real assertion must pass.
+
+The cases are small projects in a temporary folder. They include past mistakes of the
+scanner: assertions in helpers and generators that never run, NaN comparisons, pytest
+under another name, inherited and nested tests, and settings it must refuse by name.
 """
 
 import ast

@@ -2,7 +2,12 @@
 title: Integration — showcase REST API
 kind: tests
 layer: backend
-summary: The FastAPI showcase router serves overview/features/checks/wiki/search over the live repo. Over a scratch project it serves no node outside corpus.served_visibilities, and a config the loader refuses answers 500 on every request, including one that replaces a config whose model was already loaded, so that model is never reused; a document reclassified on disk after the corpus was built, or made unreadable, is answered as unknown by the node route and its body is on no route, and its title, path and summary are on no route either (search, tree, a served node's refs, llms.txt, overview counts), though the router's cached model answers.
+summary: Tests the REST routes behind the project's showcase site over the live repository: overview, features, checks, wiki, search and llms.txt. It also proves that no route shows a document outside `corpus.served_visibilities`.
+
+A document reclassified or made unreadable after the corpus was built is answered as
+unknown, and no route names its title, path or summary, although the router holds a
+cached model. A config the loader refuses answers 500 every time; an earlier model is
+never reused.
 """
 
 import json

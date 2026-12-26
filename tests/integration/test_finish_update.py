@@ -2,7 +2,16 @@
 title: Integration — finish_update replays the after migrations a stopped update never ran
 kind: tests
 layer: n/a
-summary: scripts/jobs/finish_update.py run in a synthetic git project whose HEAD answers record a synthetic template's tag v1 and whose work-tree answers record v2, the state copier leaves when an `after` migration fails. It clones the template from the answers' `_src_path` (or `--template`), checks out v2 and runs that version's migrations, never v1's, in copier.yml's order from the project root: a `when` that renders false is skipped, a list runs as argv and a string under the shell, and every name a migration renders (the answers, `_stage`, `_version_from`, `_version_to`, `_copier_operation`, `_copier_python`, `_copier_conf.src_path`) carries the value copier gives it. A second run changes no byte of the tree or the index (the fixed point check_V's rerun_proof names), and the answers and the index are never written. `--dry-run` prints each kept command as one JSON line and runs nothing. Each precondition exits 2 with one line naming the fix and changes nothing: no update in progress, an unresolvable `_src_path`, a migration key it cannot replay (`version`), a setting it cannot render (`_envops`), a name it does not supply (StrictUndefined), and a conflict hunk in a file it reads, which scripts/jobs/conflict_guard.py refuses naming the file, its line and finish_update's own rerun. A failing step stops the run, exit 2, naming it; no later step runs. The source it clones is the `_src_path` HEAD's answers record: a work-tree `_src_path` that differs is refused naming both and `--template`, nothing run, which accepts a different source; a work tree with no `_src_path` uses HEAD's; a HEAD with no answers file is refused even with `--template` (no recorded version the update started from), and one that records no `_src_path` needs `--template`. `cast_to_bool` agrees with copier's own on every value tried, when copier is installed.
+summary: Tests the command that finishes a `copier update` which stopped halfway: it runs the remaining migration steps of the new version, in order, with the same values copier would have given them. It is safe to run twice.
+
+It runs in a made-up project and template. The state is the one copier leaves: HEAD's
+answers record v1 and the work tree's record v2. The template source is the one HEAD's
+answers name; a different one in the work tree is refused unless `--template` accepts
+it.
+
+Anything it cannot replay as copier does is refused with exit 2 before any step. The
+answers file and the git index are never written. This file is the command's rerun
+proof.
 """
 
 import importlib.util

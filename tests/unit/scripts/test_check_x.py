@@ -2,7 +2,14 @@
 title: Unit — check_structure check_X (a child process gets an allowlisted environment)
 kind: tests
 layer: n/a
-summary: check_X's rule, pinned: every subprocess/asyncio spawn in a .py at the repo root or under any top-level directory but tests/ (hidden, ignored and symlinked directories skipped) passes `env=` built by scripts/child_env.py `build_child_env`, directly or through a name every binding of which is a sole-target helper call and which is afterwards only read, in any scope; names resolve with Python's scope rules, so a binding in another scope never hides a spawn and a spawn name bound two ways in one scope is an error; a spawn API referenced without a call is an error; the environment argument of `os.execve`, `os.execvpe`, `os.posix_spawn`, `os.posix_spawnp`, `os.spawnve` and `os.spawnvpe` is judged as `env=` is, and a `*args` at or before it is an error; `os.system`, `os.popen`, `os.forkpty`, an `os.exec*`/`os.spawn*` with no environment argument (`os.execle` included), `pty.spawn` and `subprocess.getoutput` are errors outright, with no waiver; every shell script but the exit-code helper has scripts/child_exec.py `REEXEC_LINE` as its first command, whole and alone but for a trailing comment, and a script with no command is an error; a helper call carrying `os.environ` or `os.getenv`, directly or through a name it reached in the module, is an error; config/project.json `child_env` is validated whenever a spawn exists, including a `credentialed_values` entry that no allowlist source copies. The direct rule sees neither a spawn through a bound receiver nor a parent value crossing a function parameter; spawn_flow_findings adds the once-bound receiver and the same-module undecorated function, and a computed receiver, a method and a cross-module call stay unseen, by design. A packaged copy of the helper that `packaged_child_env.path` declares is imported by its derived names only while its verification is clean: a stale copy, a stand-in helper at the declared path and a refused declaration are errors that name nothing, a relative import of the copy stays a finding, and a call through a derived name that can pass `root` (root=, a third positional argument, *args or **kwargs) is a finding while the same call through a live name is not. Keel's own tree is clean and the detector sees every spawn site in it.
+summary: Tests check_X, which fails code that starts a child process without the allowlisted environment from scripts/child_env.py, and a shell script that does not re-run itself under it. It covers every top-level folder but tests/.
+
+The check does not see a spawn through a computed receiver, a method or a call into
+another module, by design. A spawn that takes no environment, such as `os.system`, is an
+error with no waiver.
+
+A packaged copy of the helper counts only while its verification is clean, and a call
+through it may not pass `root`.
 """
 
 import ast

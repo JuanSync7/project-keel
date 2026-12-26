@@ -15,12 +15,12 @@ from test_copier_generation import clean_template as clean_template
 from test_copier_generation import generate as generate
 from test_copier_generation import renders as renders
 from test_reference_fragments import _assemble, _tree
-from test_work_trailers import _run as toy_git
+from test_work_trailers_proof import _run as toy_git
 
 import optional_deps
 
 optional_deps.importorskip("copier", extra="template")
-pytest_plugins = ("test_work_trailers",)
+pytest_plugins = ("test_work_trailers_proof",)
 pytestmark = pytest.mark.integration
 _ROOT = Path(__file__).resolve().parents[2]
 _CHANGELOG = "docs/internals/CHANGELOG.md"

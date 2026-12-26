@@ -2,8 +2,13 @@
 title: Unit — the one date a gate run calls today
 kind: tests
 layer: n/a
-summary: scripts/run_date.py pinned with an injected clock, so no case depends on the day it runs. A date a caller supplies is accepted only when it is written YYYY-MM-DD, is a calendar date, is not later than the clock and is not more than config/project.json `evidence.run_date.max_age_days` days before it; every boundary is computed from the injected clock. An absent `evidence.run_date` switches the channel off and is no error, an absent config/project.json likewise, and each malformed shape of the block is refused naming its key, as is an `env` that `child_env.names` does not list. The driver's and the reader's views agree: `for_run` and `today` give the same date for the same environment. The block keel ships parses and its variable is on the allowlist.
+summary: Tests the one date that a whole gate run uses as "today", so a run that passes midnight does not disagree with itself. The clock is injected, so no case depends on the day it runs.
 @covers scripts/run_date.py
+
+A date handed in must be written YYYY-MM-DD, exist, not be in the future and be at most
+`evidence.run_date.max_age_days` days old. Without the setting the feature is off, which
+is no error; a malformed one is refused by key. Its variable must be in
+`child_env.names`, or a child would never see it.
 """
 
 import datetime

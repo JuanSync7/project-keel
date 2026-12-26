@@ -2,7 +2,12 @@
 title: Fixture — one test per further seam the guard judges, outside the temp roots and inside them
 kind: tests
 layer: n/a
-summary: Not collected here (the name is not test_*). tests/integration/test_isolation_gate.py copies it into a scratch project as a unit test file, where the isolation guard must fail each `test_outside_*` case (a mode change, a time change, a time change through a link, a sendmsg to a routable address, an AF_UNIX bind, a file in a `__pycache__` that is not bytecode, a `file:` database name opened in the checkout) and pass each `test_inside_*` case, a tree copied with an outbound link among them. OUTSIDE is a directory beside the scratch project, outside every temp root the inner run has.
+summary: Example tests for the isolation guard: each `test_outside_*` case changes something outside the scratch folders and must fail, and each `test_inside_*` case must pass.
+
+pytest does not collect this file here. tests/integration/test_isolation_gate.py copies
+it into a scratch project. The ways are a mode or time change, a time change through a
+link, a sendmsg to a routable address, a Unix socket, a file in `__pycache__` that is
+not bytecode and a `file:` database name. OUTSIDE is a folder beside that project.
 """
 
 import os

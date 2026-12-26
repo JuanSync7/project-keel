@@ -2,7 +2,12 @@
 title: Unit — check_structure check_K (frozen-config gate)
 kind: tests
 layer: n/a
-summary: check_K flags a class DECLARED frozen-config by the exact marker that is not provably immutable, keyed on the author-written marker (never a *Config name suffix, §18); it resolves aliased dataclass/NamedTuple/attrs-frozen, honours the 3.6-vs-3.8 class-line model, rejects substring/cross-class marker bleed, and is waivable — a general rule, not a name heuristic. A decorator or base class is proof of immutability only when the file's own imports bind its name to a supported origin (`dataclasses.dataclass`, `typing.NamedTuple`, and `frozen`, `s`, `attrs` or `define` from `attr` or `attrs`); a local function named `frozen`, or the same name from another module, is not proof.
+summary: Tests check_K, which fails a class marked as frozen config that can still be changed. Only the author's exact marker counts, never a name that ends in Config.
+
+A decorator or base class proves that a class is frozen only when the file's own imports
+bring it from dataclasses, typing or attrs. A local function named `frozen` proves
+nothing. The line a decorated class reports differs between Python 3.6 and 3.8, and both
+are handled. A finding can be waived.
 """
 
 import ast

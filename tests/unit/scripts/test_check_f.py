@@ -2,7 +2,15 @@
 title: Unit — check_structure check_F (tool spec body contract and owner roll-up)
 kind: tests
 layer: n/a
-summary: check_F pinned. The owner half: config/project.json `accountability.default_owner` is read through scripts/config_loader.py's KEYS row (null, or a string that is one owner token never TBD or the word null in any case; null by default, and its refusal line puts that bound on the string, not on null) on every run, so a refused value is an error with no TBD document in the tree; a `kind: tool` or `agent` document whose frontmatter owner is `TBD` in any letter case inherits it, and with no default, or a refused one, is an error naming the document and the key; an owner outside the CONVENTIONS §12 grammar (a quoted or commented placeholder) is an error naming the document and the grammar; a written null (`null` in any letter case, or `~`) is an error the default does not cover, where an empty or missing owner stays a warning; build_corpus takes neither TBD nor a null spelling as a real owner; any other owner is never judged. The body half: a `kind: tool` spec's body is the seven sections CONVENTIONS §10 names, in that order; its `## Side effects` opens with the word that matches `tool_effect` (READ-ONLY / WRITES / MODEL-CALL); and its `## When to use` carries at least one `- NOT` bullet — the negative-scope line that says what the tool is not for and names the sibling that is. Seven specs complied by discipline (six carried the NOT line); this makes the discipline a rule so the eighth cannot quietly skip it. The tool spec owner file: `tool_spec.schema` names config/tool_spec/tool-spec.schema.json, whose `required`, `kind` const and `tool_effect` enum are the only owners of the spec contract; an `x-format-version` the check does not know is refused and a file that names none is read as version 1, a spec is judged against it, a word it adds or drops moves the verdict, and an absent, unreadable or malformed file, or one whose `required` list drops `kind`, `public_api`, `tool_command` or `tool_effect`, is one error naming the key, once for many specs, with no built-in list behind it. A tool spec's `tool_command` runs the `public_api` script in a supported shape: an interpreter named python, python3 or python3.N followed by the script path, the same interpreter with `-m` and the script's module, or the script path itself as the program. A command that only names the path in an argument, an `echo`, a `-c` string or a second script's arguments, or that does not split into words, is an error that lists the accepted shapes.
+summary: Tests check_F, which judges tool and agent documents: a tool spec has the seven sections in order, says what the tool is not for, and names a command that really runs its script; every such document has an owner.
+
+An owner of `TBD` takes `accountability.default_owner`; with no default it is an error.
+A written null is an error that the default does not cover, while an empty or missing
+owner stays a warning.
+
+config/tool_spec/tool-spec.schema.json is the only owner of the spec's words. When it is
+missing or malformed there is one error, however many specs, and no built-in list stands
+in.
 """
 
 import sys

@@ -2,7 +2,13 @@
 title: Integration — the live-server harness starts a real process, waits on a probe and leaves nothing behind
 kind: tests
 layer: n/a
-summary: tests/live_server.py starts the REST app under uvicorn as its own process on a loopback port the OS picks, waits on a readiness probe bounded by config/project.json `e2e.server.ready_timeout_s`, and kills its whole process group on the way out. Each test here is a RED proof of one promise - a server that answers over the socket and leaves no process, one that never becomes ready times out and is killed, one that exits early fails fast with its log, a scenario that raises still kills the server, a runner ended by SIGTERM or SIGHUP still kills the server (the runner sets that signal to its default action first, since a nohup caller hands it SIGHUP ignored), and a proxy in the environment cannot reroute a loopback request. Skips, naming the `transport` extra, without uvicorn or FastAPI.
+summary: Tests the harness that starts the REST app as a real process for end-to-end tests: it waits until the server answers, and always kills the server afterwards, even when the test fails or the runner itself is stopped by a signal.
+
+A server that never becomes ready times out after `e2e.server.ready_timeout_s`, and one
+that exits early fails at once with its log. The runner first resets the signal it will
+get, because a caller under nohup hands on SIGHUP ignored. A proxy setting must not
+reroute a local request. It skips without uvicorn or FastAPI, naming the `transport`
+extra.
 """
 
 import contextlib

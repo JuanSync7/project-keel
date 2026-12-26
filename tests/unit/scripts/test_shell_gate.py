@@ -2,7 +2,14 @@
 title: Unit — shell_gate (the shell lint, format and test gates, driven through stub tools)
 kind: tests
 layer: n/a
-summary: scripts/shell_gate.py driven against stub tools, one small Python program put on a private PATH under each name config/project.json `shell.linter`, `shell.formatter` and `shell.test_runner` gives, which records its argv and environment and answers from a plan file. Every mode judges exactly the shell scripts a commit could carry, found by a `shell.script_suffixes` suffix or a `shell.shebang_shells` shebang (an `env` one with options included), never a Python file, a test file, an ignored file, a symlink, a tracked file deleted from the work tree, a `.jinja` template source whatever its shebang, the generated helper `HELPER_SH` though no entry names it, or a file a `shell.excluded_paths` entry covers by whole path parts, an entry that covers no file being CONFIG; the test mode runs exactly the `shell.test_suffixes` files. The tool's own status is the answer, so a finding is the tool's status passed through, and each tool gets the allowlisted environment and never a planted variable. Off (`shell.enabled` false), the gate says why and runs nothing, exit 0; with no shell script and no test file it judges nothing (NOTHING_JUDGED) unless `shell.no_scripts` states the reason, which it prints before it exits 0, and a reason left beside a shell file, or a blank one, is CONFIG; shell scripts with no test file, or test files the runner counts as zero tests, judge nothing (NOTHING_JUDGED), and a runner whose count is not a number gave no verdict (BACKEND_ABSENT). An `env` option that takes an argument (`-u FOO`, `--chdir DIR`) never hides the shell after it, a path that starts with `-` reaches the tool as `./`-prefixed, and a tool in the running interpreter's directory answers before one on PATH, which answers when that directory has none. A tool on neither the interpreter's directory nor PATH is BACKEND_ABSENT naming the tool and its role, an adapter name the module does not know or a malformed suffix list is CONFIG before anything runs, and a tree that is not a git repository judges nothing. The rule is public, in `__all__`, for the other gates to import. The tool names asserted are read from config/project.json through scripts/config_loader.py, never typed here.
+summary: Tests the lint, format and test commands for shell scripts, with stub tools in place of the real ones. It covers which files are judged, how each tool's result is passed on, and that a missing tool or an empty run never reads as a pass.
+
+The files are the shell scripts a commit could carry. Template sources, the generated
+helper and excluded paths are left out, and an exclusion that covers no file is CONFIG.
+
+A tool's own status is passed through. A missing tool is BACKEND_ABSENT. With no script
+it is NOTHING_JUDGED unless `shell.no_scripts` gives a reason, and a reason left beside
+a script is CONFIG. `shell.enabled` false runs nothing and exits 0.
 """
 
 import io

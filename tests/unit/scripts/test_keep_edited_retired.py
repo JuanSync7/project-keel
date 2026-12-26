@@ -2,7 +2,16 @@
 title: Unit — keep_edited_retired (the rule that says a retired file was edited)
 kind: tests
 layer: n/a
-summary: The pure half of scripts/jobs/keep_edited_retired.py, pinned: `is_edited` calls a project's copy unedited only when it differs from the template's blob in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span` (the stamp the restamp writer moves on every update). Any other byte is an edit -- an `owner:` change, a body line that happens to read `updated:`, a CRLF conversion, a stamp added or removed -- and so is a file that is not UTF-8 and differs at all. scripts/audit_project.py's `retired` group shares this byte comparison; the guard separately compares HEAD and template git modes. `carry` moves a kept file to its new name only on the verdict "the project edited it and the template retired it", that verdict being the third field of a kept entry, only from a directory not reached through a link, only onto a regular file HEAD holds no entry of any kind for and which differs, in nothing but the frontmatter `updated:` value, from what the template at HEAD of the --template checkout renders there (its blob, or its `.jinja` twin rendered with the answers, a twin that will not render or a missing path being unjudged) or from the carried file, which is compared first (the only bytes of the target a carry removes that neither of the two holds are that stamp value), and with one atomic publication; a deleted carry source is read from HEAD straight into the new name, and interruptions before publication or a failed write leave the old name deleted so a retry still judges it; any other kept file is refused and stays at its old name, and an OSError from the move is a failure message that says the file is at its old name. `prune` restores missing direct labels from HEAD for a surviving top-level directory without replacing occupied paths or inventing labels absent from HEAD; restorations retain bytes and mode, report failures and retry safely. Labels are removed after every other removal succeeds, and a failed removal retains or restores them; removable labels alone do not retain a directory. A carry is a three-way merge over the old render: a line both changed keeps both sides between copier's markers, the stamp never conflicts, a target that is neither the template's, the merge nor the project's text is refused, and so is a pair git cannot merge.
+summary: Tests the rules an update uses for a file the template dropped: whether the project edited it, whether its edits can move to the file's new name, and when a leftover folder may be removed. No text a person wrote may be lost.
+
+Only the frontmatter `updated:` value may differ in an unedited file. A changed owner, a
+line-ending change or an added stamp is an edit. scripts/audit_project.py shares this
+comparison.
+
+An edit moves only onto a regular file that HEAD does not hold and whose text is known
+to be the template's, the merge or the project's own. The write is atomic, so a run
+stopped before it can be repeated. Folder labels are removed last and put back when
+another removal fails.
 """
 
 import errno

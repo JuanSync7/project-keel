@@ -2,7 +2,11 @@
 title: Unit — check_structure check_A (frontmatter lifecycle symmetry)
 kind: tests
 layer: n/a
-summary: check_A's lifecycle rule, pinned: a document whose status says it has been replaced must name its replacement. `deprecated` has required `superseded_by` since the first frontmatter check; `superseded` — the ADR lifecycle's word for the same fact — did not, so an ADR could be marked superseded by nothing and the corpus's "follow the chain to the live version" promise ended at a dead end. The two statuses are one rule with two vocabularies. A document stating a looser visibility than a README.md on its chain is an error, and a file reached by a link and its target is judged once, at the path build_corpus keeps for it, against the chain build_corpus ranks the node by: the chain of every path the walk reaches the one real file by, so the level it names is the strictest of them whichever directory sorts first. A `created` or `updated` that is not a calendar date written YYYY-MM-DD, a placeholder included, is one error naming the file, the key and the value. A README.md the walk skips (in `build/`, or a directory named README.md) is read by the one reader build_corpus ranks a node by, so a BOM-saved one, a dangling or looping link, a directory, a mode-000 file and a value outside the vocabulary each get the level the corpus serves and the check_A error a walked README.md of that shape gets.
+summary: Tests check_A, which judges the header of every Markdown document: its dates, status, form, format stamp and visibility. A replaced document must name its replacement, and a document may not be more public than the README files above it.
+
+A file reached by several links is judged once, at the path the corpus keeps, by the
+strictest folder that leads to it. A README the walk skips or cannot read counts with
+the level the corpus would give it, so the check and the corpus never disagree.
 """
 
 import os

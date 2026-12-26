@@ -2,7 +2,12 @@
 title: Unit — pytest_markers (which collected tests a marker call applies to)
 kind: tests
 layer: n/a
-summary: marked_tests maps a `pytest.mark.<name>(...)` call to the collected tests it applies to — a decorator on a collected function or class, or an item of a module- or class-level `pytestmark` — and maps a call on a helper, on an uncollected class, or in a scope holding no collected test to an empty list; a call inside a function body has no entry. A definition pytest never collects marks nothing: a function or class a later statement of the same scope rebinds, a class that defines `__init__` or `__new__`, and anything under a `__test__` that is not a true constant. Exception and pattern captures replace a test; bare annotations and comprehension targets preserve it, while walruses rebind it. attached_markers contains exactly the calls with nonempty marked_tests mappings. is_marker reads `<x>.mark.<name>` and `mark.<name>`. dir_recursed prunes a directory by pytest's `norecursedirs`, a virtual environment and `__pycache__`. marker_ids returns string-literal arguments and refuses a name, an f-string, a keyword or no argument with a reason. file_collected matches a file name against the `python_files` patterns. collection_rule_from_ini returns, outside a session, the same four ini values the running session holds, reads a project's renamed rule, imports nothing under the tests root, leaves the process environment and import path unchanged, and raises MarkerError when the ini it would read lies outside the project.
+summary: Tests the reader that says, without running pytest, which collected tests a marker applies to. The requirement and end-to-end gates rely on it, so a marker on something pytest never runs must count for nothing.
+
+The collection rule read from the project's own ini must equal the one a running session
+holds. Reading it imports nothing under tests/ and leaves the environment alone; an ini
+outside the project is MarkerError. An argument that is no plain string is refused with
+the reason.
 """
 
 import ast

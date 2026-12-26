@@ -1,0 +1,1 @@
+| `scripts/jobs/record_shipped_targets.py --template` | string | — | any | `scripts/jobs/record_shipped_targets.py` | The template checkout whose Makefile and programs are recorded. Required. | retiring files on an update: `scripts/jobs/keep_edited_retired.py --template` | always |

@@ -2,7 +2,14 @@
 title: Integration — a document stamped by the template updates into a project that edited it
 kind: tests
 layer: n/a
-summary: The placement claim behind the frontmatter `schema:` stamp, measured against the REAL template. A toy is generated from a clone of keel whose root AGENTS.md carries no stamp (the clone is stripped first, so the test keeps measuring the transition from an unstamped template after the template itself is stamped), the project edits that document's body and commits it on a later day than it was generated, and the template then adds `schema: keel-doc/1` as the first frontmatter key and moves `updated:`. A real `copier update --trust --defaults --vcs-ref HEAD` must exit 0, leave nothing unmerged and no conflict marker, keep the project's body edit, and put the stamp on line 2. A project that also edited the document's first key meets the stamp inserted directly above it: that is one hunk the resolver does not take, so the update exits 0, names the document on stderr, leaves it unmerged with the project's key and the stamp on the two sides of the markers, and merges no stamp. Both conflict placements keep the complete merge bytes and all three index stage records, including blob ids, derived from independent pre-update snapshots. The document is the shipped one whose `updated:` sits nearest the top of its frontmatter (key order is not fixed), because a stamp inserted near that line is the case most likely to merge its hunk with the stamp-line hunk and leave the file conflicted for scripts/jobs/resolve_stamp_conflicts.py, which resolves only a one-line hunk. Excluded from generated projects with the other `test_copier_*.py` meta-tests.
+summary: Measures with a real `copier update` what happens when the template adds a `schema:` line to a document the project has edited. The line must arrive as the first key without a conflict, and the project's edit must stay.
+
+When the project also edited the first key, the two changes touch. The document is then
+left as an ordinary conflict and named, with all of git's merge data intact.
+
+The document used is the shipped one whose `updated:` line is nearest the top, the
+likeliest to conflict. The template copy is stripped of the line first, so the test
+keeps measuring the move from an unstamped template.
 """
 
 import datetime

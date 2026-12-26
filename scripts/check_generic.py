@@ -3,7 +3,11 @@
 title: Generic-solution advisor
 kind: script
 layer: n/a
-summary: Read-only advisory for distinctive test expectations hardcoded in src/ logic, including golden tables and parametrized expectations. Reports parsed/skipped coverage. Findings never fail it; an empty test or logic scan exits NOTHING_JUDGED, unusable config exits CONFIG. Stdlib only; runs on Python 3.10+.
+summary: Read-only advisory for distinctive test expectations hardcoded in src/ logic, including golden tables and parametrized expectations.
+
+It reports how many files it parsed and skipped. Findings never fail it; an empty
+test or logic scan exits NOTHING_JUDGED and an unusable config exits CONFIG.
+Stdlib only; runs on Python 3.10+.
 """
 
 import argparse

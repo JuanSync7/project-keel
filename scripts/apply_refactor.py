@@ -3,20 +3,40 @@
 title: Apply a gated refactor (refactor doer)
 kind: script
 layer: n/a
-summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A spec whose edits a file already holds, or whose second run would turn the file into a third text, is refused before any write, and so are an empty `find` and one whose matches overlap. CRLF in a spec is matched as LF. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false for early usage refusals (this invocation applied nothing) or after the startup journal check proves no edit remains; a lock or journal conflict, incomplete recovery or restoration, RollbackError and a refused edit policy or child environment omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
-With --json, every command-line parsing and early usage refusal emits an
-error, recovered paths and applied false before the journal check.
-Spec text values must be strings; content and find/replace are exclusive,
-and JSON keys are unique. Text that UTF-8 cannot hold, a NUL in a file name,
-an unreadable value and an unreadable spec file are refused. Unchanged files
-are omitted and an empty change plan is refused, so a second run of an applied
-spec refuses and writes nothing. Anchor refusals name the edit and file without anchor text.
-Runner faults and refusals restore targets with gate_error true, distinct
-from a red verdict. Filesystem failures report transaction_state; committed
-cleanup failures report applied true and retain recovery evidence.
+summary: Applies a small set of text edits and keeps them only if the gate stays green; otherwise it puts every file back. A journal on disk restores the files after a crash too. The documentation and refactor agents apply their edits through it.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_idempotence.py
+rerun_proof: template-test:tests/integration/test_idempotence_keel.py
+
+The next run restores interrupted files before it reads a new spec, and `--recover`
+does only that. Two runs cannot overlap: the second is refused by a lock. A rollback
+that fails keeps the journal and raises RollbackError, and a damaged or conflicting
+journal refuses with `journal_conflict`. `--discard-journal --yes` is for a person:
+it abandons the evidence and touches no file. A dry run writes nothing and reports a
+pending recovery instead of a plan.
+
+An edit to a protected or untracked file, or outside `--allow`, is refused before
+any write; so are an empty `find`, overlapping matches, a spec the file already
+holds and one that a second run would change again. CRLF in a spec is matched as LF.
+What the gate itself writes outside the planned files is not restored.
+
+In `--json` output `applied: false` means that the tree is known to hold no edit of
+this run. It is left out when a lock, a conflict or a failed restore makes that
+unknown, or when the edit policy or child environment is refused.
+
+With --json, every command-line parsing and early usage refusal emits an
+error, recovered paths and applied false before the journal check.
+
+Spec text values must be strings, `content` and find/replace are exclusive and JSON
+keys are unique. Text that UTF-8 cannot hold, a NUL in a file name, an unreadable
+value and an unreadable spec file are refused. Unchanged files are left out and an
+empty change plan is refused, so a second run of an applied spec writes nothing. An
+anchor refusal names the edit and the file, never the anchor text.
+
+A fault or refusal of the gate runner restores the files and sets `gate_error` true,
+which is not a red verdict. A filesystem failure reports `transaction_state`. A
+cleanup failure after the commit reports `applied: true` and keeps the recovery
+evidence.
 """
 
 from __future__ import annotations

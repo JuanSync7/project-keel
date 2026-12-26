@@ -2,7 +2,11 @@
 title: Unit — check_structure config loaders (absent vs malformed)
 kind: tests
 layer: n/a
-summary: Every file the gate reads to decide WHETHER to gate must distinguish two cases — absent (a legitimate downstream shape, degrade in silence) from present-but-unreadable (a gate defect: the checks keyed on that file stop gating while the run still exits 0). Pins the class over both JSON registries (config/practices.json, config/project.json), pyproject.toml and check_G's markdown readers, and pins that one broken file yields exactly one finding, not one per consumer.
+summary: Tests that the structure check tells a missing config file from a broken one. A missing one is a normal case and stays quiet; a broken one is an error, because the checks that need it would otherwise stop working while the run still passed.
+
+This holds for config/practices.json, config/project.json, pyproject.toml and the
+Markdown files check_G reads. One broken file gives one finding, not one for each check
+that reads it.
 """
 
 import json

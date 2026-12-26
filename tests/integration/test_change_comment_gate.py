@@ -2,7 +2,16 @@
 title: Integration — a comment explains the code, it does not report a change
 kind: tests
 layer: n/a
-summary: Judges thought-opening Python comments through tests/source_tree.py and fails a configured change phrase at a whole-word boundary. Letters, digits, underscores and hyphens continue a word. Word directives require the same boundary; punctuation directives keep their tool syntax. Missing or malformed lists, zero Python files and zero comments fail loudly. Comments come from tokenize, so a # inside a string is excluded. A trailing comment, the first own-line comment in a run and a line after sentence-ending punctuation open thoughts; a trailing directive cannot hide the next own-line comment. The lists come from config/project.json change_comments.phrases and change_comments.directives. Continuation lines and mid-sentence change reports remain outside this heuristic. The gate enforces the comment discipline in docs/guides/python-style.md section 2; it judges no documentation prose.
+summary: Fails a code comment that opens by reporting a change, such as "now uses X" or "Fixed the off-by-one". The commit message already carries that; the comment should say why the code is as it is (docs/guides/python-style.md section 2).
+
+The phrases come from config/project.json `change_comments.phrases` and match whole
+words, so "nowhere else" is no finding. A letter, a digit, `_` or `-` continues a word,
+for a phrase and for a word directive. Only a comment that opens a thought is judged.
+One that starts with a `change_comments.directives` entry is an instruction to a tool
+and is skipped.
+
+A walk with no file or no comment fails. It cannot see a phrase in mid-sentence, or a
+change reported in other words.
 """
 
 import json

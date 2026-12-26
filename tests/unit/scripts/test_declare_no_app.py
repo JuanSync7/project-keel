@@ -2,7 +2,15 @@
 title: Unit — scripts/jobs/declare_no_app.py settles a project whose composition root is gone
 kind: tests
 layer: n/a
-summary: The pure half of the copier migration that keeps a project green when `copier update` brings `layers.app` to a project that had deleted its composition root. `settle` rewrites config/project.json as text, so every byte it does not mean to change stays: `layers.app` becomes null, each smoke marker is declared in `make_targets.empty_test_selections` and each run target added to `make_targets.effect_proof_skip`, an entry already there is kept as written, and the result parses to exactly the intended manifest or it raises. A second settle changes nothing. `runner_targets` reads the targets whose recipe runs scripts/run_app.py from the Makefile and `module_markers` the bare marks of a test module's `pytestmark`, so neither name is written into the job. `needs_settling` acts only when the declared path is absent and the pre-update manifest had no `layers.app`.
+summary: Tests the update job that keeps a project working when it had deleted its app and a new template version declares one: it sets `layers.app` to null in config/project.json and declares what follows from that. Running it twice changes nothing.
+
+The file is edited as text, so every byte it does not mean to change stays, and an entry
+already there is kept. The result must parse to exactly the intended config, or the job
+raises. It acts only when the declared path is absent and the config had no `layers.app`
+before the update.
+
+The run targets and the test markers are read from the Makefile and the test module,
+never typed into the job.
 """
 
 import errno

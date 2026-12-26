@@ -2,7 +2,12 @@
 title: Integration — a manifest the loader refuses fails `make check` with one finding
 kind: tests
 layer: n/a
-summary: scripts/check_structure.py reads config/project.json through scripts/config_loader.py, so a key written twice, a merge-conflict hunk, bytes that are not UTF-8, an empty file and a top level that is not an object each give exactly one error that names the file and the fault, and run_checks returns that finding; the CLI refuses either project or practices input with one stderr line and exit 14 (2 for a hunk). Practices sections fully match [0-9]{1,4} and section faults exit CONFIG without exposing an @ payload; malformed source proof sections stay one FAILED finding. Repeated runs reset section and loader-refusal provenance. Section cases take a baseline only when they compare findings or exit status against it. Before this the last duplicate value won in silence (exit 0) and a hunk at line 1 broke every check into dozens of findings. The registry config/practices.json is read the same way. A case that reads the gate's findings takes them on its own copy before its plant and counts only those the gate adds after it (a multiset difference), and the source-proof case counts its copy's errors before its plant and expects one more after it, so a finding the same copy reported before the plant is not counted as the plant's; a tree whose own config/project.json or config/practices.json is refused, or whose registry has a section fault of its own, still fails cases here, because they plant into those two files. test_the_populated_tree_starts_clean stays absolute. A walk over zero planted faults is a failure.
+summary: Checks that a broken config/project.json or config/practices.json makes `make check` report one clear error instead of dozens. The faults are a repeated key, a merge conflict, bad encoding, an empty file and a wrong top level.
+
+The command ends with exit 14, or 2 for a conflict. Each case compares the findings
+before and after its fault, so an error the tree already had is not counted. A tree
+whose own two config files are already refused still fails here, because the cases plant
+into them.
 """
 
 import collections
@@ -22,7 +27,8 @@ sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
 from child_env import build_child_env  # noqa: E402
-from test_scratch_root_gate import child_timeout  # noqa: E402
+
+from child_read import child_timeout  # noqa: E402
 
 pytestmark = pytest.mark.integration
 

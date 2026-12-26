@@ -2,11 +2,20 @@
 title: Integration — every template file ships to a generated project or is left out of it with a reason
 kind: tests
 layer: n/a
-summary: The template-shipping gate. Every file copier can see in keel's checkout (tracked, or untracked and not ignored) either renders into a generated project — at its own path, or through its `.jinja` twin — or is left out by a copier.yml `_exclude` entry, judged with copier's own path matcher under each answer set test_reference_drift's answer_sets enumerates (free-text questions at their defaults; a multiselect with no choice, each choice alone and every choice); each `_exclude` entry has a row in the upgrade guide's exclusion table whose Why cell is not blank, each row of that table names an `_exclude` entry (a row that names none gives a reason for a path that in fact arrives, or for one another entry leaves out), and each entry other than copier's own re-listed defaults leaves out at least one file under some answer set or is spelled by a `.gitignore` line (a leading or trailing `/` aside; a glob that only covers it does not count), so a stale or misspelled entry fails. Each entry judged alone leaves out exactly what copier's matcher over all of them does, so no entry is credited with a file that ships. No Python file that ships under tests/, scripts/ or src/ imports at import time a project module that does not ship under the same answer set. Only copier itself may be absent: once it imports, a private module it no longer has is a collection error, not a skip. tests/integration/test_copier_generation.py holds the model to a real copier render. Each rule has a fault-injection twin that plants one fault and asserts exactly one more finding than the tree had before. Not a writer: it reads the tree and writes nothing.
+summary: Fails a template file that neither reaches a generated project nor is left out by a copier.yml `_exclude` entry with a written reason. A shipped Python file may not import a module that is left out under the same answers.
+
+Each entry is judged with copier's own matcher under each set of answers, and needs a
+row in the upgrade guide's exclusion table. A stale or misspelled entry fails. Free-text
+answers stay at their defaults.
+
+Only copier itself may be absent. If it is there but no longer has the private module
+used here, that is a collection error, not a skip. test_copier_generation.py holds this
+model to a real render.
 """
 
 import ast
 import importlib
+import json
 import re
 import subprocess
 import sys
@@ -16,7 +25,6 @@ import pytest
 
 import bounded_cache
 import optional_deps
-import source_tree
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -26,19 +34,14 @@ sys.path.insert(0, str(_ROOT / "tests"))
 import check_structure as cs  # noqa: E402
 from child_env import build_child_env  # noqa: E402
 from test_doc_drift import (  # noqa: E402
-    _EXCLUSION_TABLE,
     _JINJA_TAG,
     DocDriftConfigError,
-    copier_inventory,
     entry_policy,
     load_manifest,
 )
-from test_reference_drift import _jinja, answer_sets, copier_questions  # noqa: E402
-from test_script_copy import (  # noqa: E402
-    _COPY_EXEMPTIONS,
-    _TEMPLATE_ONLY_COPY_PATTERNS,
-    _assert_template_only_copy_allowance,
-)
+from test_doc_drift_proof import _EXCLUSION_TABLE  # noqa: E402
+from test_reference_drift import _jinja, copier_questions  # noqa: E402
+from test_reference_drift_proof import answer_sets  # noqa: E402
 
 # A meta-test of copier.yml: copier.yml's own `tests/integration/test_copier_*.py`
 # prune keeps it out of a generated project, and the skip covers a project that
@@ -340,69 +343,82 @@ def _replace_row(text, path, new_row):
 # --- the gate -------------------------------------------------------------
 
 
-def _tests_files(root):
-    """Every file under the checkout *root* tests/, as sorted posix paths
-    relative to it."""
-    return sorted(
-        path.relative_to(root).as_posix()
-        for path in source_tree.glob_outside_left_out(root, root / "tests", "**/*")
-        if path.is_file()
-    )
+_TEMPLATE_TEST = "template-test:"
+
+
+def _template_tests(sources):
+    """{test path: the files that name it} over *sources* ({path: text}): each
+    script header's `rerun_proof:` and each practice's `enforced_by`."""
+    named: dict[str, set[str]] = {}
+    for path, text in sources.items():
+        if path.endswith(".json"):
+            rows = json.loads(text)["practices"]
+            claims = [ref for row in rows for ref in row.get("enforced_by") or []]
+        else:
+            claims = [ln.partition("rerun_proof: ")[2] for ln in text.splitlines()]
+        for claim in claims:
+            if claim.startswith(_TEMPLATE_TEST):
+                named.setdefault(claim[len(_TEMPLATE_TEST) :].strip(), set()).add(path)
+    return named
+
+
+def _shipping_template_tests(named, files, rules, answers):
+    """Each `template-test:` path of *named* that arrives under some answer set.
+    A project that holds the file must be judged on it, so its owner writes
+    `test:`."""
+    memo: dict = {}
+    findings = set()
+    for answer in answers:
+        gone = set().union(*left_out_by(files, rules, answer, memo).values())
+        findings |= {
+            "%s: `template-test:%s` names a test a project receives; write `test:%s`"
+            % (owner, test, test)
+            for test, owners in named.items()
+            for owner in owners
+            if test not in gone
+        }
+    return sorted(findings)
 
 
 @pytest.fixture(scope="module")
-def copy_allowance_inputs():
-    inventory = copier_inventory(_ROOT)
-    assert inventory is not None, "copier.yml is required for the allowance check"
-    # Conditional exclusions cannot excuse a module absent for every generated
-    # project: their presence depends on answers, so both directions ignore them.
-    excludes = [
-        path
-        for path, condition in inventory["exclude_conditions"].items()
-        if not condition
-    ]
-    files = _tests_files(_ROOT)
-    modules = {"tests/" + key[0] for key in _COPY_EXEMPTIONS}
-    return files, excludes, modules
+def template_tests(files):
+    sources = {
+        path: (_ROOT / path).read_text(encoding="utf-8")
+        for path in files
+        if path == "config/practices.json"
+        or (path.startswith("scripts/") and path.endswith(".py"))
+    }
+    found = _template_tests(sources)
+    assert found, "no script header or practice names a template-test -- zero items"
+    return found
 
 
-def test_template_only_copy_allowance_matches_unconditional_excludes(
-    copy_allowance_inputs,
+def test_a_template_test_is_one_no_project_receives(
+    template_tests, files, rules, answers
 ):
-    _assert_template_only_copy_allowance(
-        _TEMPLATE_ONLY_COPY_PATTERNS, *copy_allowance_inputs
-    )
-
-
-def test_copy_allowance_rejects_a_module_that_ships(copy_allowance_inputs):
-    offender = "tests/integration/test_script_copy.py"
-    planted = (*_TEMPLATE_ONLY_COPY_PATTERNS, offender)
-    with pytest.raises(AssertionError, match=offender + ".*not pruned"):
-        _assert_template_only_copy_allowance(planted, *copy_allowance_inputs)
-
-
-def test_copy_allowance_rejects_an_uncovered_pruned_exemption(copy_allowance_inputs):
-    files, excludes, modules = copy_allowance_inputs
-    offender = "tests/integration/test_preflight.py"
-    assert offender in modules, "the planted module must have a copy exemption"
-    with pytest.raises(AssertionError, match=offender + ".*not covered"):
-        _assert_template_only_copy_allowance(
-            _TEMPLATE_ONLY_COPY_PATTERNS, files, [*excludes, offender], modules
-        )
+    findings = _shipping_template_tests(template_tests, files, rules, answers)
+    assert not findings, "\n".join(findings)
 
 
 @pytest.mark.parametrize(
-    ("patterns", "files", "excludes", "modules", "message"),
+    "shipped",
     [
-        (("tests/missing.py",), [], [], [], "tests/missing.py.*no files"),
-        (("tests/a.py",), ["tests/a.py"], ["tests/*.py"], [], "no exempted modules"),
+        "tests/integration/test_idempotence.py",  # under every answer
+        "tests/unit/backend/test_showcase.py",  # under some
     ],
 )
-def test_copy_allowance_rejects_vacuous_inputs(
-    patterns, files, excludes, modules, message
-):
-    with pytest.raises(AssertionError, match=message):
-        _assert_template_only_copy_allowance(patterns, files, excludes, modules)
+def test_a_template_test_that_ships_is_a_finding(shipped, files, rules, answers):
+    text = '"""\ntitle: x\nrerun_proof: template-test:%s\n"""\n' % shipped
+    named = _template_tests({"scripts/x.py": text})
+    (finding,) = _shipping_template_tests(named, files, rules, answers)
+    assert finding.startswith("scripts/x.py: `template-test:%s`" % shipped), finding
+
+
+def test_a_practice_that_names_a_template_test_is_read():
+    text = json.dumps(
+        {"practices": [{"enforced_by": ["check:A", "template-test:t.py"]}]}
+    )
+    assert _template_tests({"p.json": text}) == {"t.py": {"p.json"}}
 
 
 def test_every_left_out_file_has_a_reason_and_every_reason_leaves_one_out(

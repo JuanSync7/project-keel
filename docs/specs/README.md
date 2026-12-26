@@ -9,7 +9,7 @@ owner: TBD
 summary: Requirements, each with an EARS sentence, a status, a rationale and numbered acceptance criteria, written in the grammar `make trace` reads so each one is named by a test or excused as a documented gap in config/project.json `traceability.gaps`.
 id: docs-specs-readme
 created: 2026-06-17
-updated: 2026-12-23
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---

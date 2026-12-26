@@ -2,7 +2,13 @@
 title: Unit — traceability (the requirement-id grammar, the spec reader, the verdicts and the matrix)
 kind: tests
 layer: n/a
-summary: parse_id accepts `<prefix><digits>` and `<prefix><digits>#AC-<n>` only under the config/project.json `traceability.id_prefixes` registry and refuses a trailing newline, a leading zero, a wrong digit count, a non-ASCII digit, an unlisted prefix and a goal id; the longest listed prefix wins with no fallback, and dropping a registry row refuses every id of that prefix. load_policy refuses a missing, unknown or mistyped key by its dotted name, derived by deleting each key of the shipped block. read_specs defines a requirement from a heading and a criterion from a `- AC-<n>: <text>` line in a `kind: spec` document, skipping fenced blocks, comments and frontmatter, and refuses a malformed heading or criterion, a criterion written as any other list item, an id on an indented or wrapped heading or anywhere but a heading's first word, a line of only `=` or `-` directly under text, a fenced block never closed, a document of another kind that reads as a spec, a duplicate, a missing frontmatter block and a symlink that leaves the specs root. scan_tests reads no file below a directory pytest does not enter. judge gives every unit exactly one verdict: a bare id never discharges a numbered criterion, a gap row excuses only an unnamed unit, dropping a gap row is exactly one more uncovered finding, and zero requirements is a finding unless declared. The matrix is canonical JSON holding no criterion text, and its vocabularies equal the schema's.
+summary: Tests the rules that connect requirements to tests: what counts as a requirement id, how a spec document defines one, and when a requirement is covered, excused or missing.
+
+The ids come from the prefixes in config/project.json `traceability`; the longest listed
+prefix wins. A test that names only the requirement never covers its numbered criteria.
+A line that nearly is a definition is refused by line number, never ignored. The written
+matrix holds no text of the criteria, and zero requirements is a finding unless
+declared.
 """
 
 import json

@@ -2,7 +2,20 @@
 title: Integration — keep_edited_retired restores a retired file the project edited
 kind: tests
 layer: n/a
-summary: scripts/jobs/keep_edited_retired.py run as copier's first `after` migration runs it, in a real git project against a synthetic template whose tag v2 moves an ADR into docs/adr/keel/ as a K- file and drops a script, a symlink and a rendered document. A file the update deleted that the project had edited (any byte but the frontmatter `updated:` value) is put back from HEAD with HEAD's mode, an executable and a symlink included, and named on stderr with its successor; an unedited one stays deleted; one the template renders from a `.jinja` source, or one the template does not hold at --from, cannot be judged, so it is kept and named; a path something else now occupies is a failure, never overwritten. The index is never touched. A second run changes no byte of the tree (the fixed point check_V's rerun_proof names). An unresolvable --from ref puts back every deleted file and exits 2. A `--retire NAME:PATH` CI adapter, plain or rendered from a `.jinja` twin with `--answers`, is removed when it is what keel rendered and otherwise kept with one stderr line naming its marker state and `git rm PATH`, twice over, one copier deleted is put back when edited and its line says the answer no longer chooses it, and so is one that is a symlink; one whose adapter the `--answer-key` answer at HEAD did not choose is left alone and unnamed, even byte-equal to keel's, and under answers that record no such key the kept line says the answer does not choose it, never that it no longer does; a `--retire` without `--answer-key` exits 2; an empty `--retire` retires nothing and a malformed one exits 2. A `--carry OLD:NEW` merges an edited OLD into NEW, the template's text at --from as the base, keeping OLD's mode: edits on different lines both arrive, a line both changed is a conflict in NEW between copier's markers, a run stopped before the write is done by the next one, a conflict a person resolved is never undone, and `--list-carried` names each carried file and changes nothing. It does so only when the job judged OLD edited and retired, OLD's directory is not reached through a link, NEW is a regular file on disk and HEAD holds no entry of any kind at NEW (a file, a link, a submodule or a directory), and NEW is, but for the frontmatter `updated:` value, what the template being applied (the --template checkout's HEAD) renders there, the merge or OLD (the last two a carry already done, left as it is); a NEW that is anything else keeps its bytes and is refused, as is one the template holds no file for and one whose `.jinja` twin will not render; a NEW the project committed, a NEW that is a link or a directory, an OLD that is a link, an OLD in a directory reached through a link (a committed file behind that link is never replaced) and an OLD the job could not judge each stay at OLD, and the `kept` line names the destination's own relative path (a/AGENTS.md for a/AGENT.md, never the root file's name) twice and the hand step, and exit 0; a project root reached through a link still carries; a second run changes no byte. A `--prune PATH` removes a file under it only when bytes (discounting `updated:`) and HEAD's git mode match what the template at --from would render (a `.jinja` twin with `--answers` takes precedence over its plain sibling), then the directories that leaves empty; files with differing bytes or mode and ones the template did not hold stay, each named once with the reason and `git rm`; old exclusions are not evaluated, so an identical project-made file is removed too; a link is kept and never followed, a second run changes no byte, an unresolvable ref removes nothing and exits 2, a path outside the project exits 2, and an empty value prunes nothing.
+summary: Tests the update step that decides what happens to a file the template no longer ships: one the project never edited is removed, one it edited is kept and named, and its edits can be merged into the file's new name. Nothing a person wrote may be lost.
+
+scripts/jobs/keep_edited_retired.py runs here as copier's first `after` migration runs
+it, in a real git project against a small made-up template. A file counts as edited when
+any byte differs except the frontmatter `updated:` value.
+
+A file the job cannot judge is kept and named. The git index is never touched, and a
+path that something else now occupies is never overwritten. Every case must also hold on
+a second run: a merge stopped halfway is finished, and a conflict a person resolved is
+never undone. This file is the job's rerun proof.
+
+`--prune` compares bytes and mode with what the old template would render, and does not
+evaluate its old exclusions. An identical file the project made itself is therefore
+removed too.
 """
 
 import os
@@ -1201,6 +1214,99 @@ def test_a_pruned_file_as_the_template_rendered_it_is_removed(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert not (project / "pages.yml").exists()
     assert exit_line.read(r.stderr).before == "", r.stderr
+
+
+def _unshipped(project, env, template, ref):
+    return _guard(
+        project,
+        env,
+        *["--template", str(template), "--from", ref, "--answers", ".answers.yml"],
+        *["--unshipped", "--prune", "d"],
+    )
+
+
+def _excluding(template, env, tag, *entries):
+    """Commit a copier.yml that excludes *entries* and tag it."""
+    body = "_exclude:\n" + "".join('  - "%s"\n' % e for e in entries)
+    _write(template, {"copier.yml": body})
+    _git(template, env, "add", "-A")
+    _git(template, env, "commit", "-qm", tag)
+    _git(template, env, "tag", tag)
+
+
+def test_an_unshipped_directory_keeps_the_projects_files_and_names_only_an_edited_one(
+    tmp_path,
+):
+    """The template stopped shipping `d`, and the place stays the project's: its
+    own file there gets no line that says to remove it."""
+    files = dict(_RENDERED, **{"d/edited.txt": "ours\n", "d/sub/mine.txt": "ours\n"})
+    template, project, env = _prune_setup(tmp_path, files)
+    _excluding(template, env, "v2", "other")
+    _excluding(template, env, "v3", "other", "d")
+    r = _unshipped(project, env, template, "v2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    left = {
+        rel: body
+        for rel, (_mode, body) in _state(project).items()
+        if rel.startswith("d/") and body is not None
+    }
+    assert left == {"d/edited.txt": b"ours\n", "d/sub/mine.txt": b"ours\n"}, left
+    (line,) = exit_line.read(r.stderr).before.splitlines()
+    assert line.startswith("kept d/edited.txt: you changed it"), line
+    assert "git rm d/edited.txt" in line and "generate-and-upgrade.md" in line, line
+
+
+def test_a_file_copied_back_after_it_stopped_shipping_is_never_removed(tmp_path):
+    """From a version whose copier.yml already excludes `d`, a file equal to the
+    template's is one the project copied back for itself."""
+    template, project, env = _prune_setup(tmp_path, _RENDERED)
+    _excluding(template, env, "v2", "other", "d")
+    _excluding(template, env, "v3", "d", "d/*.txt", "d/sub/b.txt")
+    before = _state(project)
+    r = _unshipped(project, env, template, "v2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert exit_line.read(r.stderr).before == "", r.stderr
+    assert _state(project) == before
+
+
+def test_only_what_the_applied_version_leaves_out_of_the_place_is_judged(tmp_path):
+    """copier.yml `_exclude` is the one list: the migration names the place. A
+    `*` stays inside one part, a file already left out at `--from` and one an
+    answer decides are passed over, and an entry outside the place is not this
+    run's."""
+    template, project, env = _prune_setup(
+        tmp_path, dict(_RENDERED, **{"pages.yml": _PRUNE_V1["pages.yml"]})
+    )
+    _excluding(template, env, "v2", "d/a.txt")
+    answered = "{% if x %}d/edited.txt{% endif %}"
+    _excluding(template, env, "v3", "d/a*.txt", "d/sub/b*", answered, "pages.yml")
+    r = _unshipped(project, env, template, "v2")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert exit_line.read(r.stderr).before == "", r.stderr
+    assert not (project / "d/sub/b.txt").exists()
+    for rel in ("d/a.txt", "d/c.txt", "d/edited.txt", "pages.yml"):
+        assert (project / rel).is_file(), rel
+    _excluding(template, env, "v4", "d/a.txt", "d/*.txt")
+    r = _unshipped(project, env, template, "v3")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert exit_line.read(r.stderr).before == "", r.stderr
+    # a.txt had left at v3; c.txt renders from a twin.
+    left = [rel for rel, (_m, body) in _state(project).items() if body is not None]
+    assert [rel for rel in left if rel.startswith("d/")] == ["d/a.txt"]
+
+
+@pytest.mark.parametrize("body", [None, "- a list\n", "_exclude: [\n"])
+def test_an_unshipped_prune_with_no_readable_copier_yml_removes_nothing(tmp_path, body):
+    template, project, env = _prune_setup(tmp_path, _RENDERED)
+    if body is not None:
+        _write(template, {"copier.yml": body})
+        _git(template, env, "add", "-A")
+        _git(template, env, "commit", "-qm", "unusable")
+    before = _state(project)
+    r = _unshipped(project, env, template, "HEAD")
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "copier.yml" in r.stderr, r.stderr
+    assert _state(project) == before
 
 
 @pytest.mark.parametrize("action", ["prune", "deleted", "retire"])

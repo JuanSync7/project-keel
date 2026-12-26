@@ -2,7 +2,14 @@
 title: Integration — keel's writers replace a file through the one atomic writer
 kind: tests
 layer: n/a
-summary: Walks every Python file outside tests/ that tests/source_tree.py lists and fails one that calls os.replace or os.rename itself, imports either name from os, or calls replace or rename on a literal Path(...), unless _OWN_COPY names the file with the number of its calls and the reason it keeps them. scripts/atomic_write.py is the one shared writer; a second copy is where a fixed temporary name two runs share comes back. An entry whose file is gone, whose count is stale or whose reason is blank is red, and so is a tree with no judged file. A rename through another alias or a variable holding a Path is outside this check. Template only: a generated project's own writers are its owner's, and it skips there. The concurrent case drives the writers of the gate records, which once shared a fixed `<path>.tmp`. The mode case pins the three records that are private to their user at 0600.
+summary: Fails any Python file outside tests/ that replaces or renames a file by hand instead of through scripts/atomic_write.py. A second copy of that code is where two runs come to share one temporary file name, as the gate records once did.
+
+An exception is an `_OWN_COPY` entry with an exact count and a reason; a stale count, a
+missing file or a blank reason fails. A rename through another alias, or through a
+variable holding a Path, is not seen.
+
+The three records private to their user must stay at mode 0600. Template only: it skips
+in a generated project, whose own writers are its owner's.
 """
 
 import ast

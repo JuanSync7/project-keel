@@ -2,7 +2,14 @@
 title: Integration — every copier job refuses over each conflicted file it reads
 kind: tests
 layer: n/a
-summary: Every job copier.yml runs on a project (each `_tasks` entry and each `_migrations` command that runs a script, parsed from copier.yml, never listed here) is run in a project generated from this working tree with one conflict hunk injected into each fixed project file its modules declare reading (`PROJECT_READS`, collected by scripts/jobs/conflict_guard.py along the job's import closure): it exits 2 before acting, with the one refusal line `read_refusals` parses back to that job, that file and the hunk's line, and, for a migration (run with `--finish-with`), the command that finishes the update; never a traceback or a JSON parse error, and no other file changes. A static scan proves the declarations complete: every string literal, all-literal or trailing-literal `os.path.join`, and `/` chain in a closure module that names a file the template ships is declared in that module's `PROJECT_READS` or exempted with a reason in `PROJECT_PATHS_NOT_READ`, and a `PROJECT_READS` entry no literal supports is stale. Removing child_env's declaration reds that scan and stops the job's refusal (child_env's own message still names the conflict, never the parse error). The guard refuses only over files a job reads: no job's closure holds a module that declares reads while every importer of it takes only literal constants from it (restamp_docs, importing check_structure for two constants, was refused over a conflicted Makefile it never opens), and a fault-injected module taken for a constant reds that check. An open trace (`sys.addaudithook`) of each job run in full proves the scan sees every read: each file a job opens under the project is a closure module, its bytecode, a declared read, or a Markdown worklist document. Template-only: it reads copier.yml, which no generated project has.
+summary: Proves that every script copier runs on a project stops cleanly when a file it reads holds a merge conflict: exit 2, one line naming the file and the command that finishes the update, and nothing else changed.
+
+The jobs are read from copier.yml. Each module lists the files it reads in
+`PROJECT_READS`. A scan of path literals and a trace of the files each job really opens
+prove that the lists are complete.
+
+A job is refused only over a file it reads. A module that a job imports for a constant
+alone does not count; restamp_docs was once refused over a Makefile it never opens.
 """
 
 import ast

@@ -2,7 +2,12 @@
 title: Unit — check_structure check_Z (campaigns and slices carry one checked name)
 kind: tests
 layer: n/a
-summary: check_Z's rule, pinned. config/project.json `work_naming` names the plan-doc kinds, the slice column, the campaign and slice id templates, the backlog pattern, the two trailer keys and the adoption boundary; a missing block is silent until a plan doc exists and then an error naming that doc, and a malformed block fails closed with one error naming the key and judges nothing more. In a plan doc every Slice cell is a well-formed id (a bare number, the retired C2-4 form, a backticked id, a leading zero, S0, a lower-case s and a hyphen separator each fail, naming the doc, the line and the shape); a Slice table sits under exactly one campaign heading, its rows name that campaign and run S1..Sk in document order (a duplicate names both lines, a gap names the missing S); a campaign is declared once across every plan doc and campaigns run from 1 with no gap. A prose mention, bare or with the project's own name as prefix, that resolves to nothing declared is an error in any Markdown document, and so is an id-shaped token outside the grammar (CMP-1.S9a, CMP-1.S02, CMP-1.S0, CMP-01), read whole rather than as the campaign it starts with, while a foreign prefix, inline code and fenced code are ignored. The grammar is read from config, not assumed. Non-plan documents and Phase/Pass tables are not judged; a plan doc with no slice is a warning; two runs agree. The tree the suite runs in is Z-clean and check_Z declares exactly the slice rows a plain line scan of its plan docs finds; a tree with no plan doc (a newly generated project) is a stated skip, and keel's own tree is held to having one by tests/integration/test_copier_generation.py.
+summary: Tests check_Z, which holds the names of planned work to one format: every campaign and slice id in a plan is well formed, numbered without gaps and declared once, and every mention in a document points at a declared one.
+
+The format is read from config/project.json `work_naming`. Without that block the check
+is silent until a plan exists, and a malformed block is one error with nothing more
+judged. Code, foreign prefixes and documents that are no plan are not judged. An id is
+read whole, so a malformed one is never taken for the valid id it starts with.
 """
 
 import json
