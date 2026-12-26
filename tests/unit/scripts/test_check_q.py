@@ -2,7 +2,11 @@
 title: Unit — check_structure check_Q (references and changelog grammar)
 kind: tests
 layer: n/a
-summary: check_Q errors when a document's outbound reference names nothing — a relative Markdown link (file, directory, or `#anchor`) whose target does not exist, or a `§N` section citation that no numbered heading answers. The configured changelog grammar requires one title, release headings and category headings; missing history and deeper headings fail. Rendered template text and generated-project settings pass. Links inside fenced or inline code are syntax illustrations, not references, and are not checked. A path that is a dangling symlink is no inventory entry for checks Q, R and T: it fails as a missing target and is reported once as a dangling symlink however many of them walk it. A line that opens or closes a merge conflict is an error naming its file and line in every text file a commit could carry (a document body, front matter, a source file, an untracked file, a file under a directory the walks skip), a half-resolved hunk included; a setext underline, a marker inside a line, a binary file, an ignored file and a symlink are not.
+summary: Tests check_Q, which fails a document whose link or section citation points at nothing, a changelog with the wrong headings, and any text file with an unresolved merge conflict.
+
+Links in code are examples and are not checked, and a twin's links are judged once it is
+rendered. A dangling symlink is reported once, however many checks meet it. A
+half-resolved conflict counts, while a Markdown underline does not.
 """
 
 import copy

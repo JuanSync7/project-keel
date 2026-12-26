@@ -2,7 +2,11 @@
 title: Unit — long_scripts (which recorded runs say a script is long and unlisted)
 kind: tests
 layer: n/a
-summary: The search script's judgement as a pure function over an injected config and durations dict, with no disk, process or network. A key is proposed only when its last measured run took longer than the threshold and launcher.long_scripts does not list it, whatever the run's outcome, because the duration is the fact. A run with no duration, an incomplete or no-capacity entry and a malformed entry are unjudged and count neither way, so a file holding only those, or nothing, is the verdict "nothing judged", which is distinct from "none is long".
+summary: Tests the search for slow commands: a command whose last measured run took longer than the threshold, and which `launcher.long_scripts` does not list, is proposed for the list.
+
+The outcome of the run does not matter, because the time is the fact. An entry with no
+duration, or an incomplete or malformed one, counts neither way. A file with only such
+entries gives "nothing judged", which is not the same as "none is long".
 """
 
 import copy

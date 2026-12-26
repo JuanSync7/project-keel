@@ -143,13 +143,6 @@ def test_pythonpath_spaces_reach_the_child_as_one_value(
     assert result.stdout == "src with spaces:.\n"
 
 
-def test_every_pythonpath_assignment_is_quoted() -> None:
-    lines = (ROOT / "Makefile").read_text().splitlines()
-    assignments = [line for line in lines if "PYTHONPATH=" in line]
-    assert assignments
-    assert all('PYTHONPATH="$(PYTHONPATH)"' in line for line in assignments)
-
-
 def test_verify_refuses_missing_frontend_installs_before_skippable_checks() -> None:
     text = (ROOT / "Makefile").read_text()
     assert "$(MAKE) preflight check-all" in _recipe("verify")

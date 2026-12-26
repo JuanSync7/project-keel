@@ -2,7 +2,12 @@
 title: Unit — generate_aad_schema --check (an unrun check is never green)
 kind: tests
 layer: n/a
-summary: The AAD-schema drift guard never exits 0 for a schema it did not compare. A genuine breakage in the descriptor model is a failure naming its file; an absent pydantic or FastAPI, or an interpreter older than the project's floor, is a failure naming the extra to install when the manifest enables the REST transport, and the nothing-judged status when it does not; an installed package is never read as absent. Pins both in --check and write modes.
+summary: Tests the check that the committed AAD schema matches its model. It must never pass without having compared: a broken model fails and names its file.
+
+When pydantic or FastAPI is missing, or the interpreter is older than the floor, the
+result depends on the project. It fails and names the extra to install when REST is
+enabled, and is the nothing-judged status when it is not. An installed package is never
+reported as missing.
 """
 
 import json

@@ -1,6 +1,6 @@
 """
 title: Integration — a failure-only loop keeps its cache out of the gate
-summary: Drives test-changed on two synthetic tests, proves only recorded failures rerun, refuses a disabled cache plugin before collection, and holds every other pytest recipe to disabling the cache.
+summary: Drives test-changed on two synthetic tests, proves only recorded failures rerun and refuses a disabled cache plugin before collection.
 """
 
 import json
@@ -120,15 +120,8 @@ def test_cache_disabled_refuses_by_name_before_any_test(project, source, disable
     assert not (project / "collected").exists(), output
 
 
-def test_every_other_pytest_recipe_disables_the_cache():
+def test_the_target_is_labelled_local_and_never_the_gate():
     text = (_ROOT / "Makefile").read_text()
-    recipes = [
-        line
-        for line in text.splitlines()
-        if line.startswith("\t") and "-m pytest" in line
-    ]
-    assert len(recipes) >= 6
-    assert all("-p no:cacheprovider" in line for line in recipes), recipes
     assert "test-changed: check-python ## [local]" in text
     help_line = next(
         line for line in text.splitlines() if line.startswith("test-changed:")

@@ -2,7 +2,12 @@
 title: Unit — check_structure check_S (roster parity)
 kind: tests
 layer: n/a
-summary: check_S errors when a roster README disagrees with its directory — a member it does not name, a row naming something that is not a member, a missing `Member` first column, a missing `Not for` column, or a `Not for` cell left empty — and when config/project.json `rosters.readmes` disagrees with the READMEs that carry `## What ships here`: a listed README without the table, a listed path with no file, a malformed or doubled entry, or a headed README the list does not name. The list, not the heading, is the switch, so renaming the heading cannot silence the check, and an absent key fails closed. A README is a roster when the parsed section named `What ships here` exists, the same section the table reader uses, so a lookalike heading or one inside a code fence is no roster and a listed README without the exact section is an error.
+summary: Tests check_S, which keeps the member table of a README in step with its folder: every member has a row, every row names a real member, and the `Not for` column is filled in.
+
+The READMEs it judges are listed in config/project.json `rosters.readmes`. The list and
+the READMEs with the heading `What ships here` must agree, so renaming a heading cannot
+switch the check off, and a missing list fails. A heading that only looks alike, or one
+inside a code block, does not count.
 """
 
 import json

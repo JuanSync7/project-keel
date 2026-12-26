@@ -2,7 +2,12 @@
 title: Unit — the corpus's owner resolution and the configured default owner
 kind: tests
 layer: n/a
-summary: build_corpus resolves each node's owner finest-wins then inherit, and fills config/project.json `accountability.default_owner`, read through scripts/config_loader.py, where and only where the resolution ends on a `TBD` (in any letter case) in frontmatter, a marker or a package README, recording `owner_source: default` and the place the TBD stands as `owner_origin`. A real owner anywhere on the chain beats the default; a package README that cannot be read stops the walk, so a module and its symbols that name no owner of their own have owner and owner_source null, unknown; a node that names no owner, or a null spelling, stays `none`; with the default null or no config file every TBD stays `none`; a refused default raises, and the job exits CONFIG. check_corpus accepts `default` and still refuses an unknown source, and the accountability report, which lists a row missing a field with that field missing and never tracebacks, counts the default as its own line, apart from the owned and the unowned, while `--json` still lists the unowned only; a corpus with no `nodes` list is refused by the report and by each bucket a library caller asks for. Listed unreadable sources refuse the build before publication, while the owner helpers retain unknown ownership.
+summary: Tests how each document, module and function in the search index gets its owner: the nearest named one, then those above it, and the configured default only where someone wrote `TBD`.
+
+A real owner anywhere above beats the default. A node that names no owner stays unowned.
+A README that cannot be read leaves the owner unknown (null) rather than guessed. The
+accountability report counts the default apart from owned and unowned. A refused default
+ends the job as CONFIG.
 """
 
 import json

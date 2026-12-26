@@ -3,10 +3,33 @@
 title: keep_edited_retired — puts back a file the template retired but the project edited
 kind: script
 layer: n/a
-summary: Copier's first `after` migration on update. copier's `_remove_old_files` deletes every file the old render had and the new one lacks before any migration runs, whether the project edited it or not (measured on copier 9.17), so an edit to a file the template retired or moved -- an ADR that became docs/adr/keel/K-NNNN-<slug>.md -- would be lost without a word. This job lists the files the update deleted (`git diff-index --name-only --diff-filter=D HEAD` in the project, read-only: plumbing that writes no index, `--no-optional-locks`, filters off through review_docs' `git_argv`) and compares each one's HEAD bytes and git mode with the template's render at `--from` (the commit the project was generated from). `is_edited` calls a copy unedited only when the two differ in nothing but the frontmatter `updated:` value, read through review_docs' `updated_span`; an edited copy is put back from HEAD with HEAD's mode (an executable, a symlink) and named on stderr with its successor in the template where a rename says so. A file the template renders from `<path>.jinja` is judged against that twin rendered (jinja2's sandbox, strict undefined) with the answers file HEAD holds (`--answers`); one that will not render is put back and named, and so is a path the template does not hold at `--from`. Each `--retire NAME:PATH` is a CI adapter the `ci_pipeline` answer declines, judged in the same run by the same verdict, so one file never gets two: removed when its bytes and HEAD's git mode match keel's render (discounting the frontmatter `updated:` value), else kept with one stderr line that says whether it carries the `--marker` line filled with NAME (or that it is not a regular file), why it is kept, and that CI runs it beside the chosen adapter until `git rm PATH`. Each `--carry OLD:NEW` is a file the template renamed: OLD and NEW are bare names in one directory, or, where NEW holds a `/`, two exact paths below the root (`CHANGELOG.md:docs/internals/CHANGELOG.md`). A kept regular copy named OLD that the job judged edited and retired (that verdict is the third field of a kept entry, not a match on the reason text) is read from HEAD, never restored at OLD first, and merged into NEW beside it: `git merge-file`, the merge copier runs, takes what `--from` rendered at OLD as the base, HEAD's OLD as the project's side and what the `--template` checkout's HEAD (the revision being applied) renders at NEW's path as the template's (its blob, or its `.jinja` twin rendered with the `--answers` file HEAD holds). A hunk both changed keeps both sides between the conflict markers copier writes; the frontmatter `updated:` value never conflicts, the latest is taken. The merge is written atomically straight to NEW with OLD's mode. It is carried only when OLD's directory is not reached through a link (its resolved path is its lexical path under the resolved project root), NEW is a regular file on disk, HEAD holds no entry of any kind at NEW's path (a NEW the project committed as a file, a link, a submodule or a directory is its own), and NEW on disk is, but for the `updated:` value (`is_edited`), that render, the merge itself or OLD's text; the last two are a carry already done, and NEW keeps its bytes (a second run is a fixed point). Any other NEW is refused, an untracked one included, and so is one the template holds no file for, one whose twin will not render and a pair git cannot merge (binary bytes). Any other kept copy stays at OLD and its `kept` line says why it was not carried and that the hand step is to move its text into NEW and remove OLD; that is not a failure and the exit status is as without `--carry`. An OSError from the carry is a failure (exit 2) that names the bytes at OLD or HEAD and the same hand step; a failed write from HEAD leaves OLD deleted so the next run judges and retries it. `--list-carried` changes nothing: it names on stderr each file the `--carry` pairs moved in this update and whether it still holds a conflict, read back from HEAD and the tree, so copier.yml can say it again after the lines of every other job. Which adapters the old render held is read from the `--answer-key` value in HEAD's answers file (copier commits nothing before the migrations run, so HEAD holds the old answer; `--answer-all` names the value that chose every adapter): a path copier did not delete whose adapter that value did not choose is the project's own file and is neither removed nor named, even byte-equal to keel's; the kept line says the answer "no longer chooses" NAME only when copier deleted the path or the old value chose it, and "does not choose" it when the answers cannot say. The index is never written. A failed restoration preserves the write error; a cleanup that also fails names its leftover temporary and chains the write error as its cause. An unresolvable `--from` or a git failure puts back deleted files and exits 2; regular carry sources stay deleted with their bytes named at HEAD so a rerun still judges and carries them. Each path has one outcome, kept, left deleted or failed, so judged is their sum; a failed carry counts as failed rather than kept even when its old copy remains on disk. Prune counts likewise assign one outcome per path, including a failed label removal or restoration. scripts/audit_project.py's `retired` group shares the `is_edited` byte comparison; its audit does not judge mode-only edits. Each `--prune PATH` is a file or directory an answer retires, and the one way a retirement removes anything; a run given `--prune` and neither `--retire` nor `--carry` judges only those paths, not the files copier deleted, because the first migration judged them and a second judgement would put back an edited file it had carried: a file under it is removed only when its bytes (`is_edited`, discounting `updated:`) and HEAD's git mode match what the template at `--from` would render (a `.jinja` twin rendered with `--answers` takes precedence over a plain sibling), a directory loses those files one by one and then the directories they leave empty, and every other file (one with differing bytes or mode, one the template did not hold, one whose twin will not render, one HEAD holds no blob for) is kept and named on stderr with the reason and `git rm PATH`. A top-level directory is judged before any removal. Its direct `README.md`, `AGENTS.md` and `CLAUDE.md` labels are removed last, only after every other file and child-directory removal succeeds. Whenever a file stays, including an edited label, link or unreadable file, the job retains present labels and restores missing labels that HEAD holds, with HEAD's bytes and mode through `_restore`, without replacing any occupied path. Each restored label is named with its reason; a label HEAD lacks is not invented, and a restoration failure is reported with exit 2. A directory holding only removable labels is removed whole. Nested paths retain per-file pruning, and a rerun preserves the tree. Old exclusions are not evaluated: an identical project-made file is removed too and can be restored from the template. Directory listing errors fail and name the directory; a nonempty parent after a failed child listing is reported too. A link, at the path or inside a directory, is kept and never followed, a path whose directory is reached through a link is kept, an empty value prunes nothing, a path that is absolute or holds a `.` or `..` part exits 2, and an unresolvable `--from` removes nothing and exits 2. It runs before the restamp, which stays last. Run as a script, it first asks scripts/jobs/conflict_guard.py whether a module it imports from the project, or a fixed project file those modules declare reading in `PROJECT_READS`, holds a conflict hunk, and if one does it names each file and the rerun command (run as a migration with `--finish-with`, the command that finishes the update) and exits 2 instead of dying on the import or the read. Outputs are confined to the project root; an escape exits USAGE before mutation. Internal links and missing targets are allowed. Checks judge paths at call time, not a link swapped before writing.
+summary: The first migration of `copier update`: when the template retired, moved or stopped shipping a file you had edited, it puts your copy back or merges it into the new name, so an update never loses an edit in silence. Unedited retired files stay removed.
 effect: writes
 rerun: fixed-point
-rerun_proof: test:tests/integration/test_edited_retired_files.py
+rerun_proof: template-test:tests/integration/test_edited_retired_files.py
+
+Copier's `_remove_old_files` deletes every file the old render had and the new one
+lacks before any migration runs, edited or not (measured on copier 9.17). HEAD still
+holds the old answers and the old bytes then, because copier commits nothing before
+the migrations.
+
+One run gives each path one outcome (`judge`): kept, gone or failed. `--retire`
+judges a CI adapter the answers no longer choose, `--carry` merges an edited copy
+into the file's new name, `--prune` removes what an answer retires, and
+`--unshipped` narrows `--prune` to what this version stopped shipping.
+`--list-carried` changes nothing; copier.yml uses it to repeat the conflicts after
+every other job's lines. A run with `--prune` alone does not judge the deleted files
+again, because a second judgement would put back an edited file the first one had
+carried.
+
+A kept file is named on stderr with its reason and the hand step; that is not a
+failure. A git failure, an unresolvable `--from` or a failed write exits 2 and says
+where the bytes remain, and a rerun judges those files again. An output that would
+leave the project root exits USAGE before anything is written.
+
+It runs before the restamp, which stays last. Before it imports a project module it
+asks scripts/jobs/conflict_guard.py for conflict hunks, and exits 2 naming the files
+and the rerun command.
 """
 
 # 3.6-safe and stdlib-only on purpose: copier runs this under its own
@@ -14,6 +37,7 @@ rerun_proof: test:tests/integration/test_edited_retired_files.py
 # python3 here is 3.6.
 import argparse
 import errno
+import fnmatch
 import os
 import subprocess
 import sys
@@ -726,11 +750,74 @@ def _prune_reason(rel, ref, keel, why):
     return "%s; it stays until you remove it (`git rm %s`)" % (reason, rel)
 
 
-def _judge_prune_one(project, src, ref, template, heads, answers, rel, outcomes):
+def _excludes(src, ref):
+    """The `_exclude` entries of the copier.yml *src* holds at *ref*, less those
+    an answer decides: they are judged by the entry for that answer."""
+    entry = _tree(src, _resolve(src, ref), ["copier.yml"], full_tree=True).get(
+        "copier.yml"
+    )
+    try:
+        import yaml
+    except ImportError as exc:
+        raise GuardError("no YAML library to read copier.yml with") from exc
+    try:
+        data = yaml.safe_load(_blob(src, entry[1]).decode("utf-8")) if entry else None
+    except (UnicodeDecodeError, yaml.YAMLError) as exc:
+        raise GuardError("copier.yml at %s cannot be read (%s)" % (ref, exc)) from exc
+    if not isinstance(data, dict):
+        raise GuardError("the template holds no usable copier.yml at %s" % ref)
+    return [e for e in data.get("_exclude") or [] if "{" not in e]
+
+
+def _left_out(path, entries):
+    """Whether one of *entries* names *path* or a directory above it. An entry is
+    a path from the root whose `*` stays inside one part, the only form this job
+    is given; copier reads more, and a test holds the two to each other."""
+    parts = path.split("/")
+    for entry in entries:
+        wanted = entry.split("/")
+        if len(wanted) <= len(parts) and all(map(fnmatch.fnmatchcase, parts, wanted)):
+            return True
+    return False
+
+
+def _newly_unshipped(src, ref, places):
+    """The paths at or below *places* that *ref* of *src* shipped and its HEAD, the
+    version being applied, leaves out: an `_exclude` entry spelled in full is one
+    path, and one with a `*` is each file it matches at *ref*. A later update
+    starts from a version that lists them, so a file it finds there is one the
+    project wrote or copied back for itself."""
+    before = _excludes(src, ref)
+    found = set()
+    for entry in _excludes(src, "HEAD"):
+        inside = any(entry == p or entry.startswith(p + "/") for p in places)
+        if not inside or _left_out(entry, before):
+            continue
+        if "*" not in entry:
+            found.add(entry)
+            continue
+        parent = entry.rpartition("/")[0]
+        held = _tree(src, _resolve(src, ref), [parent], full_tree=True)
+        # copier matches the path a file renders to, so a twin's suffix is dropped.
+        rendered = {p.removesuffix(_TEMPLATE_SUFFIX) for p in held}
+        found.update(
+            path
+            for path in rendered
+            if _left_out(path, [entry]) and not _left_out(path, before)
+        )
+    return sorted(found)
+
+
+def _judge_prune_one(
+    project, src, ref, template, heads, answers, rel, outcomes, *, unshipped=False
+):
     """Whether *rel* matches the template's render in bytes and HEAD git mode.
     Record other files as kept with their reason and read errors as failed.
-    Remove nothing."""
+    With *unshipped* a file the template held nothing for is the project's own,
+    in a place that stays the project's, and is not recorded. Remove nothing."""
     full = os.path.join(project, *rel.split("/"))
+    if unshipped and not {rel, rel + _TEMPLATE_SUFFIX} & set(template):
+        return False
     if os.path.islink(full) or not os.path.isfile(full):
         outcomes[rel] = (
             "kept",
@@ -753,6 +840,13 @@ def _judge_prune_one(project, src, ref, template, heads, answers, rel, outcomes)
             reason = "%s; it stays until you remove it (`git rm %s`)" % (
                 mode_reason,
                 rel,
+            )
+        if unshipped:
+            reason = (
+                "you changed it, and the template no longer ships it, so no update "
+                "reaches it again; remove it (`git rm %s`), or own it as a test of "
+                "yours (docs/guides/generate-and-upgrade.md, Tests of keel's own "
+                "tools)" % rel
             )
         outcomes[rel] = ("kept", reason, False)
         return False
@@ -840,7 +934,7 @@ def _keep_pruned_labels(project, rel, heads, labels, outcomes, removal_failed):
             )
 
 
-def prune(project, src, ref, paths, answers_rel=None):
+def prune(project, src, ref, paths, answers_rel=None, *, unshipped=False):
     """{path: (outcome, reason, edited_retired)} as `judge` returns, for *paths*
     (a file or a directory, relative
     to *project*) that is on disk. A file is removed only when its bytes
@@ -853,10 +947,14 @@ def prune(project, src, ref, paths, answers_rel=None):
     bytes and mode without replacing an occupied path, recorded as kept with why.
     Labels are removed last, only after all other removals succeed.
     Every other file is kept, and a link is kept and never followed. Reading errors,
-    listing errors and nonempty parents above them are failures. Raises
-    GuardError when *ref* cannot be resolved or git fails, with nothing removed."""
+    listing errors and nonempty parents above them are failures. With
+    *unshipped* the *paths* are places, only a path in them that *ref* shipped and
+    the version being applied leaves out is judged, and a file the
+    template held nothing for is left unnamed. Raises GuardError when *ref* cannot be resolved or git fails, with nothing removed."""
     outcomes = {}
     present = []
+    if unshipped:
+        paths = _newly_unshipped(src, ref, paths)
     for rel in paths:
         full = os.path.join(project, *rel.split("/"))
         confined_path(project, os.path.dirname(full))
@@ -884,7 +982,15 @@ def prune(project, src, ref, paths, answers_rel=None):
         full = os.path.join(project, *rel.split("/"))
         if os.path.islink(full) or not os.path.isdir(full):
             if _judge_prune_one(
-                project, src, ref, template, heads, answers, rel, outcomes
+                project,
+                src,
+                ref,
+                template,
+                heads,
+                answers,
+                rel,
+                outcomes,
+                unshipped=unshipped,
             ):
                 _remove_pruned(project, rel, outcomes)
             continue
@@ -897,7 +1003,15 @@ def prune(project, src, ref, paths, answers_rel=None):
         top_level = "/" not in rel
         for _path, sub in entries:
             if _judge_prune_one(
-                project, src, ref, template, heads, answers, sub, directory_outcomes
+                project,
+                src,
+                ref,
+                template,
+                heads,
+                answers,
+                sub,
+                directory_outcomes,
+                unshipped=unshipped,
             ):
                 if top_level:
                     removable.append(sub)
@@ -1356,6 +1470,14 @@ def main(argv=None):
         "neither --retire nor --carry, the files copier deleted are not judged again",
     )
     parser.add_argument(
+        "--unshipped",
+        action="store_true",
+        help="every --prune PATH of this run is a place that stays the project's: "
+        "only what the version being applied lists there in copier.yml _exclude, and "
+        "the one at --from did not, is judged, and a file the template held "
+        "nothing for is left without a word",
+    )
+    parser.add_argument(
         conflict_guard.FINISH_FLAG,
         dest="finish_with",
         metavar="PYTHON",
@@ -1390,7 +1512,9 @@ def main(argv=None):
                 args.answer_all,
                 pairs,
             )
-        pruned = prune(project, src, args.ref, prunes, args.answers)
+        pruned = prune(
+            project, src, args.ref, prunes, args.answers, unshipped=args.unshipped
+        )
     except (GuardError, PathEscape) as e:
         refusal = config_loader.refusal_cause(e)
         if refusal is not None and not isinstance(refusal, config_loader.ConfigAbsent):

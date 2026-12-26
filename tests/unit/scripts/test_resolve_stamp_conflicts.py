@@ -2,7 +2,11 @@
 title: Unit — resolve_stamp_conflicts date and schema accept-lists
 kind: tests
 layer: n/a
-summary: Pins complete ASCII calendar-date lines and the exact leading schema insertion over a base, with Git merge-output equality, LF/CRLF boundaries and kept byte-order marks. Refuses other separators, existing schema keys, template schema-hunk edits, body hunks and invalid dates; covers confinement and write failures.
+summary: Tests which merge conflicts the stamp job may settle by itself: two `updated:` dates, or a new `schema:` line at the top. Everything else is refused and left for a person.
+
+The date must be a complete calendar date in plain digits. Line endings and a byte-order
+mark are kept, and the two sides must match what git merged. An existing `schema:` key
+or a change in the body is refused.
 """
 
 import os

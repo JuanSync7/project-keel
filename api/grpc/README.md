@@ -10,7 +10,7 @@ tags: []
 summary: Thin gRPC transport (HTTP/2 + protobuf) over the backend domain.
 id: api-grpc-readme
 created: 2026-06-17
-updated: 2026-12-24
+updated: 2026-12-25
 visibility: internal
 canonical: true
 ---
@@ -39,5 +39,5 @@ The `grpc` extra in `pyproject.toml` holds the same packages as
 `requirements.txt`. A project that serves gRPC names it in
 `config/project.json` `transports.extras`, so `make check-venv` fails a venv
 without them and `tests/optional_deps.py` turns a skipped gRPC test into a
-failure. `tests/unit/scripts/test_check_venv.py` holds the extra and
+failure. `tests/integration/test_transport_requirements_gate.py` holds the extra and
 `requirements.txt` equal.

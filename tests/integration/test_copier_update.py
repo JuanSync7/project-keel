@@ -2,7 +2,14 @@
 title: Integration — `copier update` carries template improvements downstream
 kind: tests
 layer: n/a
-summary: The upgrade channel ADR-K-0004 chose copier for, exercised end to end against the REAL template — clone keel into a scratch dir, generate a project, commit it, evolve the clone, then `copier update`. Proves new template files arrive, a re-answered `ci_pipeline` retires the keel adapter it declines and delivers the one it chooses, a repeated answer changes nothing, and a CI file the project wrote without keel's marker survives a declining answer byte-identical, and when no answer ever chose it the update names it nowhere, a declined adapter (github or gitlab) is removed when unedited and kept with one stderr line naming `git rm` when edited, and a ci.yml from before the marker line is kept when edited, its line saying it predates the marker, and silently removed when not, while a no-op update leaves the tree clean under every `ci_pipeline` answer; a file the project wrote at a path a retirement migration names (a pages workflow under `frontend_stack: none`, a file under `src/frontend`, its own hardening plan or copier test) survives an update with the same answer byte for byte; template edits land, the project's own edits survive, the `.gitignore` divergence twin holds, `_commit` advances and `_src_path` stays resolvable. A project generated while every rules file was AGENT.md behind a CLAUDE.md link keeps its edits to the root and a nested AGENT.md in the AGENTS.md beside it, merged with what the newer template changed there, gets an ordinary conflict where both changed a line, has each carried file named on stderr, again at the end of the update, ends with regular one-line CLAUDE.md files and passes its own structure gate. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip.
+summary: Runs real `copier update`s on generated projects and proves that template improvements arrive while the project's own edits, files and answers survive. It is the test of the upgrade path (ADR K-0004).
+
+A CI file is removed only when it is unedited and the new answer declines it; an edited
+one is kept and named with the command that removes it. A file the project wrote itself
+is left alone and not named.
+
+It skips without the `template` extra. CI declares that extra in KEEL_REQUIRED_EXTRAS,
+so there a missing copier fails.
 """
 
 import datetime

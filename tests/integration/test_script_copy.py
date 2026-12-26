@@ -2,23 +2,31 @@
 title: Integration — copied recipes and scripts carry their dependencies
 kind: tests
 layer: n/a
-summary: Copied recipe text supplies literal Python and shell script paths and their transitive imports, including entries a recipe gains later; missing paths fail before copying and repeated copies change no bytes. tests/script_copy.py copy_with_imports copies the files a fixture lists into a scratch project together with every project module a listed Python file imports, followed to its end, so a script that starts importing a sibling never leaves a fixture's copy unable to start. Over synthetic trees: an import of a sibling, made at module level or inside a function, is carried and an unimported sibling is not; a module under scripts/jobs/ carries what it imports from scripts/; a tests/ helper carries its tests/ sibling; `from scripts import x` and `from scripts.x import y`, resolved against the repo root, are carried; an import of the project that no file holds raises naming the importer and the module, never a silent skip; an import cycle is read once per file; a standard-library or installed name is left out; a listed file that does not exist raises naming it before anything is written; and a second copy into the same destination changes no byte. Over keel's own tree, copying scripts/check_structure.py carries scripts/corpus_level.py, the module whose absence from every hand-kept list once stopped 96 fixtures with ModuleNotFoundError, and copying scripts/run_make_target.py carries scripts/resource_limits.py, which it imports as `from scripts import resource_limits`, and the copy starts. An AST scan follows test imports into helpers and repository-root provenance through assignments and function returns, retaining unresolved rooted sources, and recognizes shutil copies, os and Path links and subprocess cp/rsync argv; configured import layers define code roots. Entry rosters must route through the helper and their copied trees must resolve every project import. Direct copies have reasons in _COPY_EXEMPTIONS keyed by module, enclosing function and source expression; a stale or ambiguous site fails naming its key. Local helper calls bind positional and keyword parameter sources through helper chains with cycle termination; calls retain rooted arguments unless every suffix of a join on a pytest-owned scratch parameter is proven relative from literal bindings or a direct local literal-return function; all binding forms can void that proof; path operations resolve import origins instead of bare names. A cached repository scan feeds collection and guards pinned to test_launcher.py::_build and tests/script_copy.py, with bounded diagnostic samples and a scan-count regression. A helper's definitions, aliases and calls are read once per scan, however many callers it has.
+summary: Tests tests/script_copy.py, which copies scripts together with everything they import, and fails any test that copies project files by a hand-kept list instead. One module missing from such lists once broke 96 fixtures at the same time.
+
+The first part runs the helper over small made-up trees and over keel's own scripts. The
+second part scans the tests: it follows a path from the repository root through
+assignments, functions and helpers to the place where it is copied. A copy that must
+stay direct has a row with its reason in _COPY_EXEMPTIONS, and a stale row fails.
+
+The scan is cached and shared by collection and the guards, and a case counts its runs.
+A join on a pytest scratch path is accepted only when every part added is proven
+relative.
 """
 
 import ast
 import copy
-import fnmatch
 import runpy
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-from test_scratch_root_gate import child_timeout
 
 import script_copy
 import source_tree
 from bounded_cache import bounded
+from child_read import child_timeout
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
@@ -365,12 +373,12 @@ _COPY_EXEMPTIONS = {
         "str(_ROOT / 'scripts')",
     ): "Interpreter-floor checks exercise every needy recipe, including optional jobs.",
     (
-        "integration/test_ci_pipeline_gate.py",
+        "integration/test_ci_pipeline_gate_proof.py",
         "_copy",
         "str(source)",
     ): "Copies the judged CI adapter files, YAML that imports nothing, to their configured paths; the adapter set is read from the project, so no static roster names it.",
     (
-        "integration/test_ci_pipeline_gate.py",
+        "integration/test_ci_pipeline_gate_proof.py",
         "test_gitlab_cases_run_in_a_gitlab_only_project",
         "source",
     ): "The child pytest imports from the repository through PYTHONPATH (src, the root, tests); the copy supplies only the module location its _ROOT derives from and the two docs its wording check reads.",
@@ -426,16 +434,16 @@ _COPY_EXEMPTIONS = {
     ): "Structure checks require the real documents, twins and manifests of a whole repo.",
     (
         "integration/test_conflict_entry_points.py",
-        "_assert_refusal",
+        "_copy",
         "src",
     ): "Every candidate file is preserved to measure refusals across all entry points.",
     (
-        "integration/test_exit_gate.py",
+        "integration/test_exit_gate_proof.py",
         "_tree",
         "str(_ROOT / et.HELPER)",
     ): "The exit helper has no project imports and is isolated in minimal protocol fixtures.",
     (
-        "integration/test_exit_gate.py",
+        "integration/test_exit_gate_proof.py",
         "_sh_tree",
         "str(_ROOT / et.HELPER)",
     ): "The exit helper has no project imports and is isolated in minimal protocol fixtures.",
@@ -454,6 +462,11 @@ _COPY_EXEMPTIONS = {
         "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
         "str(meta)",
     ): "Old meta-tests are restored verbatim to prove they skip in generated projects.",
+    (
+        "integration/test_copier_generation.py",
+        "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
+        "str(helper)",
+    ): "The helpers those meta-tests import are restored verbatim beside them.",
     (
         "integration/test_isolation_gate.py",
         "_project",
@@ -490,22 +503,22 @@ _COPY_EXEMPTIONS = {
         "str(project)",
     ): "The complete generated project is preserved for conflict and read tracing.",
     (
-        "integration/test_e2e_coverage.py",
+        "integration/test_e2e_coverage_proof.py",
         "_shadow_root",
         "str(real)",
     ): "Endpoint discovery copies the whole transport directory to plant a routing fault; an entry import closure cannot preserve that directory.",
     (
-        "integration/test_e2e_coverage.py",
+        "integration/test_e2e_coverage_proof.py",
         "_shadow_root",
         "entry",
     ): "The shadow root links whole repository entries around a fault-injected directory; copying an import closure would replace the link layout under test.",
     (
-        "integration/test_e2e_coverage.py",
+        "integration/test_e2e_coverage_proof.py",
         "_copy_scenarios",
         "str(_ROOT / e2e['scenario_dir'])",
     ): "Marker discovery needs the whole configured scenario directory as source data, including tests outside any entry import closure.",
     (
-        "integration/test_e2e_coverage.py",
+        "integration/test_e2e_coverage_proof.py",
         "test_a_route_form_the_gate_cannot_derive_is_red",
         "str(_ROOT / rest)",
     ): "Route syntax inspection needs the whole configured transport directory with planted faults, not an entry import closure.",
@@ -525,7 +538,7 @@ _COPY_EXEMPTIONS = {
         "repo / _EVIDENCE['dir']",
     ): "The scratch base comes from an unpacked helper return, beyond structural scratch proof. The copied evidence symlink is refusal input; copy_with_imports builds a runnable tree of regular files and would erase the symlink condition the gate must refuse.",
     (
-        "integration/test_ci_pipeline_gate.py",
+        "integration/test_ci_pipeline_gate_proof.py",
         "_copy",
         "str(_ROOT / ci_adapters.CONFIG)",
     ): "The configured manifest is pipeline gate input data, not a Python entry with imports.",
@@ -1367,74 +1380,9 @@ def _repository_scan():
     return _copy_sites(_ROOT, modules), modules
 
 
-# Generated projects have no copier.yml, so this allowance must ship as literals.
-# test_copier_shipping holds both directions to unconditional Copier exclusions.
-_TEMPLATE_ONLY_COPY_PATTERNS = (
-    "tests/integration/test_copier_*.py",
-    "tests/unit/scripts/test_audit_project.py",
-    "tests/integration/test_changelog_fragments.py",
-)
-
-
-def _assert_template_only_copy_allowance(patterns, files, excludes, exempted_modules):
-    """Assert both directions of the allowance over repository-relative paths.
-
-    Each pattern must cover real test files, all unconditionally excluded;
-    every excluded exempted module must be covered, with at least one such module.
-    """
-    covered = set()
-    for pattern in patterns:
-        matches = {
-            path
-            for path in files
-            if path.startswith("tests/") and Path(path).match(pattern)
-        }
-        assert matches, "template-only copy pattern %s matches no files" % pattern
-        for path in sorted(matches):
-            assert any(fnmatch.fnmatchcase(path, entry) for entry in excludes), (
-                "template-only copy allowance %s is not pruned by unconditional _exclude"
-                % path
-            )
-        covered.update(matches)
-    pruned = {
-        path
-        for path in exempted_modules
-        if any(fnmatch.fnmatchcase(path, entry) for entry in excludes)
-    }
-    assert pruned, "unconditional _exclude prunes no exempted modules"
-    for path in sorted(pruned):
-        assert path in covered, (
-            "pruned copy exemption %s is not covered by the template-only allowance"
-            % path
-        )
-
-
 def _copy_cases():
     sites, _ = _repository_scan()
-    template_only = not (_ROOT / "copier.yml").is_file()
-    reason = "template-only: copier.yml prunes modules in _TEMPLATE_ONLY_COPY_PATTERNS"
-    cases = [
-        pytest.param(
-            site,
-            id="%s:%d" % site[:2],
-            marks=pytest.mark.skipif(
-                template_only and Path(site[0]).stem == "test_copier_update",
-                reason=reason,
-            ),
-        )
-        for site in sites
-    ]
-    if template_only and not any(
-        Path(site[0]).stem == "test_copier_update" for site in sites
-    ):
-        cases.append(
-            pytest.param(
-                None,
-                id="test_copier_update",
-                marks=pytest.mark.skip(reason=reason),
-            )
-        )
-    return cases
+    return [pytest.param(site, id="%s:%d" % site[:2]) for site in sites]
 
 
 def _unrouted_copy_message(where, callee):
@@ -1538,19 +1486,10 @@ def test_scratch_script_copies_route_through_the_helper_and_are_import_complete(
         assert not source_tree.unresolved_imports(tmp_path, [importer], search), where
 
 
-def _assert_exemptions(sites, exemptions, root):
-    """Every exemption in a shipped module names exactly one current copy site."""
+def _assert_exemptions(sites, exemptions):
+    """Every exemption names exactly one current copy site."""
     keys = [site[4] for site in sites]
     for key in exemptions:
-        if not (root / "tests" / key[0]).is_file():
-            # The literal allowance survives where copier.yml is absent;
-            # test_copier_shipping holds it to the template's exclusions.
-            template_module = any(
-                (Path("tests") / key[0]).match(pattern)
-                for pattern in _TEMPLATE_ONLY_COPY_PATTERNS
-            )
-            if template_module and not (root / "copier.yml").is_file():
-                continue
         count = keys.count(key)
         assert count == 1, "copy exemption %s names %d sites (expected 1)" % (
             key,
@@ -1562,7 +1501,7 @@ def _assert_exemptions(sites, exemptions, root):
 def test_copy_discovery_is_nonempty_and_exemptions_still_name_copy_calls():
     sites, _ = _repository_scan()
     assert sites, "copy discovery found no sites: %s" % (sites,)
-    _assert_exemptions(sites, _COPY_EXEMPTIONS, _ROOT)
+    _assert_exemptions(sites, _COPY_EXEMPTIONS)
 
 
 @pytest.mark.parametrize("cached", [False, True], ids=["uncollected", "same-stem"])
@@ -2357,7 +2296,7 @@ def test_a_stale_or_ambiguous_exemption_fails_naming_its_site(tmp_path, copies):
         AssertionError,
         match=r"test_consumer.py.*fixture.*scripts/a.py.*names %d sites" % copies,
     ):
-        _assert_exemptions(_copy_sites(tmp_path), {key: "source data"}, tmp_path)
+        _assert_exemptions(_copy_sites(tmp_path), {key: "source data"})
 
 
 def test_an_exemption_does_not_cover_the_same_expression_in_another_function(tmp_path):
@@ -2373,23 +2312,14 @@ def test_an_exemption_does_not_cover_the_same_expression_in_another_function(tmp
     )
     sites = _copy_sites(tmp_path)
     exemptions = {sites[0][4]: "source data"}
-    _assert_exemptions(sites, exemptions, tmp_path)
+    _assert_exemptions(sites, exemptions)
     assert sites[1][4] not in exemptions
 
 
-def test_a_deleted_module_leaves_a_stale_exemption(tmp_path):
+def test_a_deleted_module_leaves_a_stale_exemption():
     key = ("test_removed.py", "fixture", "source")
     with pytest.raises(AssertionError, match="test_removed.py.*fixture.*source"):
-        _assert_exemptions([], {key: "source data"}, tmp_path)
-
-
-def test_a_template_only_module_is_excused_only_where_copier_left_it_out(tmp_path):
-    """A generated project lacks keel's changelog tests; keel itself must still have them."""
-    key = ("integration/test_changelog_fragments.py", "fixture", "source")
-    _assert_exemptions([], {key: "source data"}, tmp_path)
-    (tmp_path / "copier.yml").write_text("{}\n")
-    with pytest.raises(AssertionError, match="test_changelog_fragments.py.*names 0"):
-        _assert_exemptions([], {key: "source data"}, tmp_path)
+        _assert_exemptions([], {key: "source data"})
 
 
 def test_the_refusal_text_fits_a_root_the_project_placed_itself(tmp_path, monkeypatch):

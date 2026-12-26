@@ -2,7 +2,11 @@
 title: Unit — check_structure check_W (every make target declares its effect)
 kind: tests
 layer: n/a
-summary: check_W's rule, pinned: an annotated make target opens its help with an effect label from the closed EFFECT_LABELS vocabulary, written as comma-separated words in canonical order, the same label on every rule that annotates one target; a composite target's label covers what its prerequisites and `$(MAKE)` recursions reach; a [write] target, and any target named with a configured write shape, opens its recipe with `$(WRITE_GUARD)` behind no `-` prefix unless config names it in `write_shape_exempt` with a reason (an exemption that matches nothing, an unshaped, unlabelled or [write] target is stale), a labelled recipe that calls the guard anywhere in any line (a `$$`-escaped reference is text) must be [write], and the guard, read as make stores it (a `#` comment cut off), opens with the `$(if $(findstring i,$(firstword -$(MAKEFLAGS))),$(error ...))` clause, closed, that stops make under `-i`, tests exactly the configured unattended variables, carries no `-` prefix before or after that clause and exits 1; a `.IGNORE` rule, bare, with prerequisites or in an included makefile, is an error at its line. The policy is read from config/project.json `make_targets` and validated before it is used. Area makefiles are held to their header, prefix and include only when the policy names an area directory. Keel's own Makefile passes, and so does the bedrock-platform shape that the rule was ported from. A make_targets policy refusal of a value, member or key name holding an `@` hides it and shows its harmless neighbours as JSON.
+summary: Tests check_W, which makes every make target say in its help what it does to the system: read, change the tree, cost money or write outside. The label must cover everything the target reaches, and a target that writes must open with the guard.
+
+The rules come from config/project.json `make_targets`; a stale exemption fails. The
+guard must also stop make when errors are ignored (`-i`, `.IGNORE`), because its refusal
+would otherwise be skipped. A makefile construct the check cannot follow is an error.
 """
 
 import copy

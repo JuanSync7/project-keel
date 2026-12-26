@@ -2,7 +2,15 @@
 title: Unit — launch (where a long script runs, decided from what is true now)
 kind: tests
 layer: n/a
-summary: The launcher's decision core with injected facts, plus duration writes and bounded lock contention in private scratch; no network. Each row of the decision table decides and explains itself in one exact line that names no host and no absolute path. The host kind fails closed to shared for an absent, unreadable, malformed, empty or unmatched own-hosts file, and a farm job wins over a match. An unknown script length stays distinct from a short one, and only a run that succeeded can prove a script short. The launch key drops variable assignments and absolute paths. An unknown load or cpu count is not spare. After a farm submission a status passes through, falls back here when spare, or stops. Placeholder rendering takes only the closed set. The config loader refuses each malformed key by its path and loads keel's own block. Either farm status equal to any ExitCode member is refused with its key, value and member named. The farm interface builds an argv adapter's submit words and environment from config alone and reads its reserved statuses; the none adapter is never asked to submit. A run record is made and read by one rule: a signal is spelled the shell's way, only a measured outcome carries seconds, startup and no-capacity keep only a measured duration over the threshold; partial runs record their own seconds unless a previous duration is over the threshold and longer, advancing-clock sequences check the next launch decision, a killed launcher leaves a long measurement or an incomplete placeholder, the durations text is whole canonical JSON with one entry per key, and a credential the environment holds reaches a launch only when config names it for that key. The launcher and long_scripts.py parse on the oldest supported interpreter and import only the standard library and their scripts/ siblings. Oversized integer load thresholds are named refusals; ordinary loads, boolean refusals, non-finite floats and range refusals retain their behavior.
+summary: Tests how the launcher decides where a long command runs: on this host, here with limits, or on the farm. It also covers what is recorded about each run and the safe default when a fact is unknown.
+
+Facts are injected and there is no network. An unknown host is shared, an unknown load
+is not spare, and an unknown length is never taken for short. Only a run that succeeded
+can prove a command short.
+
+Printed lines and recorded keys name no host, no absolute path and no secret. A farm
+status that equals any ExitCode member is refused. The launcher must also parse on the
+oldest supported Python with the standard library alone.
 """
 
 import ast

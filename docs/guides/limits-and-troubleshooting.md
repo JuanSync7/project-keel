@@ -254,9 +254,8 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   directory-listing calls under `scripts/` and `tests/`, excluding `tests/unit/`
   and declared left-out trees. Each row pins
   the enclosing scope and call syntax, retaining duplicates and ignoring line
-  shifts, so replacing a call without changing its count fails. It skips in
-  a generated project, because the table names template-only modules. Its
-  other tests run there.
+  shifts, so replacing a call without changing its count fails. It stays in the
+  template, so a generated project's own listing calls are not inventoried.
 
 ## What the gates cannot see
 
@@ -410,7 +409,7 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
   External method replacement, such as `TestC.test_a = None`, remains unseen.
   Walrus binding edge cases, absolute `python_files` patterns and
   `except ... as` name-cleanup edge cases remain known limits.
-  `tests/integration/test_requirement_traceability.py` does: it asks a child
+  `tests/integration/test_requirement_trace_gate.py` does: it asks a child
   `pytest --collect-only` which collected tests carry which id and fails when
   that differs from the reader's collection mapping, including skipped tests
   and an unseen requirement-marker alias. That comparison runs in `make test`, not in `make trace`.
@@ -511,7 +510,7 @@ decision in the tree, so a reviewer sees it.
 | `structure.project_checks` | `config/project.json` | nothing: it adds the project's own checks |
 | `commit_subject.adoption_boundary` | `config/project.json` | subject checks for commits reachable from the boundary; merge subjects are counted separately without judgment |
 | `work_naming.adoption_boundary` | `config/project.json` | check of commit trailers before the named commit |
-| `doc_drift.history_paths` | `config/project.json` | the prose rules of `tests/integration/test_doc_drift.py` for Markdown under a listed prefix; the excluded-path rule scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` |
+| `doc_drift.history_paths` | `config/project.json` | the prose rules of `tests/integration/test_doc_drift.py` for Markdown under a listed prefix; the excluded-path rule (in the template, `tests/integration/test_doc_drift_proof.py`) scans every shipped text source for paths under unconditional `docs/` exclusions only, including history, tables and fences (other exclusions, including Copier defaults, generated views and template-only tools, and conditional entries are outside this rule), and exempts only a test module with the module-level copier-absent `pytest.mark.skipif` guard using `_TEMPLATE_ONLY` |
 | `exempt` | `config/project.json` `e2e` | lets one named endpoint through `tests/integration/test_e2e_coverage.py` with no scenario, with the reason; a stale, redundant or reasonless entry is red |
 | `gaps` | `config/project.json` `traceability` | lets one named unit, a criterion or a requirement that has none, through `make trace` with no test, with the reason; an entry for a covered, undefined or malformed id is red, and a blank reason is refused |
 | `no_requirements` | `config/project.json` `traceability` | lets a project with zero requirements through `make trace`, with the reason; red once a requirement or a `req` marker exists |
@@ -964,6 +963,7 @@ may add its own. The test does not compare the When column with the code.
 | `scripts/jobs/keep_edited_retired.py` | 0: every judged file is kept, retired, carried or pruned as required. 2: inputs are refused, a restore, carry or prune fails, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents judging |
 | `scripts/jobs/link_corpus.py` | 0: link edges are written or no corpus exists. 2: the corpus output escapes its authorized root |
 | `scripts/jobs/rebuild_index.py` | 0: the index is written. 2: the root or output path is refused, or consumed configuration holds a merge-conflict hunk. 14: consumed configuration is refused before indexing |
+| `scripts/jobs/record_shipped_targets.py` | 0: `config/shipped-targets.json` holds what the template ships. 1: a file of the template cannot be read, or the record cannot be written. 2: `--template` is missing, or a file the job imports holds a merge conflict. |
 | `scripts/jobs/resolve_stamp_conflicts.py` | 0: stamp-only conflicts are resolved and other conflicts are left for a person. 2: the root or conflict input is refused, a resolution cannot be written, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents resolution |
 | `scripts/jobs/restamp_docs.py` | 0: no restamp is needed, or every needed restamp is written. 1: --check finds stale or unreadable stamps, or a document cannot be restamped. 2: the root, date, repository or other input is refused, or a consumed manifest holds a merge-conflict hunk. 14: another manifest refusal prevents restamping |
 | `scripts/jobs/review_docs.py` | 0: freshness holds, or no git repository is present. 1: a governed document changed without its updated stamp. 2: the root, date or git read is refused, or consumed configuration holds a merge-conflict hunk. 14: another manifest or change-opener setting refusal prevents review |

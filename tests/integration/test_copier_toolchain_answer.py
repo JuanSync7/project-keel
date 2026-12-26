@@ -2,7 +2,12 @@
 title: Integration — the CI Python release is a copier answer held to the backend floor answer
 kind: tests
 layer: n/a
-summary: copier.yml asks `toolchain_python`, the release a generated project's CI installs, after `backend_python`, and config/project.json.jinja renders it into `toolchain.python`, so a project that raises its floor is generated with a release that satisfies it instead of keel's own. Its default is keel's configured `toolchain.python`, read through the loader, and keel's own floor accepts it. Its validator, rendered in a sandboxed jinja environment as copier renders it, refuses a release that is not MAJOR.MINOR or MAJOR.MINOR.PATCH in ASCII digits and a floor clause it cannot judge, and otherwise agrees with packaging's specifier rules over a grid of floors and releases. The real copier refuses `backend_python: '>=3.12'` with the default release and generates the project with `3.12`, whose own toolchain gate then passes. Keel-only: copier.yml excludes every test_copier_*.py from generated projects, and a project that still carries this module skips it, because it has no copier.yml.
+summary: Tests the copier question for the Python release that CI installs: a project that raises its Python floor must get a release that satisfies it. The validator must agree with packaging's rules, and the real copier must refuse a mismatch.
+
+The default is keel's own configured `toolchain.python`. A release that is not two or
+three numbers with dots, or a floor clause the validator cannot judge, is refused.
+Template only: a project that still carries this module skips it, because it has no
+copier.yml.
 """
 
 import itertools

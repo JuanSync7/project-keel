@@ -2,7 +2,12 @@
 title: Integration — the secret scanner adapter against the real pinned scanner
 kind: tests
 layer: n/a
-summary: scripts/scan_secrets.py run against the scanner `make secrets-install` built and recorded in this checkout's config/project.json `secrets.scanner.record_file`, in a scratch repository that copies this checkout's config. A credential-shaped value, built at run time so no committed file holds one, is red in the staged scan and, once committed, in the history scan, and stays red after a later commit deletes it, because history keeps it; each finding prints its file, line and rule and the value appears on neither stream. A clean repository scans clean and is left as git lists it, so `make secret-scan` stays [local], an exclusion naming the finding's exact file and rule makes the scan pass, and one no finding uses is a config fault. A recorded scanner that is gone is BACKEND_ABSENT. The commit hook's own arguments, read from .pre-commit-config.yaml, run outside a commit with nothing staged (`pre-commit run --all-files`) judge every commit: clean on a clean history and red on a committed credential, never a pass or a refusal over zero files. The one hook that runs scripts/scan_secrets.py is a local system hook and no pre-commit repository builds the scanner, so a commit needs no Go toolchain and runs only the recorded program. With no recorded scanner the scanner cases skip, and fail where KEEL_REQUIRED_EXTRAS declares `secrets`.
+summary: Runs the real, installed secret scanner on a scratch repository: a staged or committed credential is found, is never printed, and is still found after a later commit deletes it, because history keeps it.
+
+The credential-shaped value is built at run time, so no committed file holds one. The
+commit hook's own arguments are tried outside a commit, where they must scan the whole
+history. Without an installed scanner it skips, and fails where KEEL_REQUIRED_EXTRAS
+declares `secrets`.
 """
 
 import json
@@ -20,11 +25,13 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "tests"))
+sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
 import config_loader  # noqa: E402
 import git_tree  # noqa: E402
 import scan_secrets  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
+from test_committed_secrets_gate import scanner_hooks  # noqa: E402
 
 import hermetic_git  # noqa: E402
 import optional_deps  # noqa: E402
@@ -189,23 +196,10 @@ def test_a_recorded_scanner_that_is_gone_is_backend_absent(
     assert "make secrets-install" in capsys.readouterr().err
 
 
-def _scanner_hooks():
-    """(repository, hook) for every .pre-commit-config.yaml hook whose entry
-    runs scripts/scan_secrets.py."""
-    yaml = optional_deps.importorskip("yaml", extra="template")
-    loaded = yaml.safe_load((_ROOT / ".pre-commit-config.yaml").read_text())
-    return [
-        (repo["repo"], hook)
-        for repo in loaded["repos"]
-        for hook in repo["hooks"]
-        if "scripts/scan_secrets.py" in hook.get("entry", "")
-    ]
-
-
 def _commit_hook_args():
     """The arguments the commit-time hook in .pre-commit-config.yaml hands
     scripts/scan_secrets.py, read from the file rather than retyped."""
-    ((_repo, hook),) = _scanner_hooks()
+    ((_repo, hook),) = scanner_hooks()
     argv = shlex.split(hook["entry"])
     assert argv[:2] == ["python3", "scripts/scan_secrets.py"], argv
     return argv[2:]
@@ -227,27 +221,3 @@ def test_the_commit_hook_run_outside_a_commit_judges_the_history(project, capsys
     said, line = _quiet(capsys)
     assert "nothing is staged" in said, said
     assert line.startswith("creds.py:1 aws-access-token "), line
-
-
-def test_the_commit_hook_runs_the_recorded_scanner_and_builds_nothing():
-    """The one hook that names the scanner is a local, system-language hook
-    over scripts/scan_secrets.py, so committing needs no Go toolchain and no
-    fetch: it runs only what `make secrets-install` recorded."""
-    ((repo, hook),) = _scanner_hooks()
-    assert repo == "local", repo
-    assert hook["language"] == "system", hook
-    assert hook["pass_filenames"] is False, hook
-    assert hook.get("stages") in (None, ["pre-commit"]), hook
-
-
-def test_no_pre_commit_repository_builds_the_scanner():
-    yaml = optional_deps.importorskip("yaml", extra="template")
-    name = _scanner_config()["name"]
-    loaded = yaml.safe_load((_ROOT / ".pre-commit-config.yaml").read_text())
-    builds = [
-        r["repo"]
-        for r in loaded["repos"]
-        if (r["repo"] != "local" and name in r["repo"])
-        or any(h["id"] == name for h in r["hooks"])
-    ]
-    assert builds == [], builds

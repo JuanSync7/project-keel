@@ -2,7 +2,16 @@
 title: Unit — check_structure check_O (module header contract) + promoted check_E
 kind: tests
 layer: n/a
-summary: check_O errors on any CODE_ROOTS module whose docstring lacks the explicit, non-empty title:/summary: lines the corpus reads — a docstring that merely EXISTS is the defect (filename-as-title fallback, first-prose-line summary, both then labeled authored). The grammar is a copy of scripts/corpus_level.py docstring_meta, pinned here by a parity test over tricky docstrings. check_E is an ERROR now (ADR-K-0008): an __all__-exported symbol with no docstring is a gap in the corpus, not a note. A shell file under the code roots, as scripts/shell_gate.py `kind` finds it, carries the same two lines in the comment block that opens it (after a `#!` line, up to the first line not starting with `#`), read with the same grammar; a `.jinja` source, a symlink, a `shell.excluded_paths` path and a dangling link are not judged, and a refused `shell` block is an error, never the defaults.
+summary: Tests check_O, which fails a Python or shell file whose header lacks a `title:` or `summary:`, the two lines the search index reads. It also tests check_E, which fails an exported symbol with no docstring.
+
+A docstring that merely exists is not enough: without the two lines the index would show
+the file name and the first line of prose as if someone had written them for it. The
+header grammar is a copy of the one in scripts/corpus_level.py, and a case over tricky
+docstrings holds the two equal.
+
+A shell file carries the lines in its opening comment block. A `.jinja` source, a
+symlink and a `shell.excluded_paths` path are not judged; a refused `shell` block is an
+error, never the defaults.
 """
 
 import json
@@ -332,3 +341,54 @@ def test_check_o_holds_a_shell_symlink_at_its_target_only(gate):
     (gate / "src" / "dangling.sh").symlink_to("absent.sh")
     cs.check_O()
     assert cs.errors == []
+
+
+# --- the summary length limit --------------------------------------------------
+
+
+def _with_summary(length):
+    """A compliant module whose summary holds *length* characters."""
+    return '"""\ntitle: A thing\nsummary: %s\n"""\nX = 1\n' % ("s" * length)
+
+
+def test_a_summary_at_the_limit_passes():
+    files = {"src/a.py": _with_summary(cs.SUMMARY_MAX)}
+    assert cs._long_summary_findings(files, _POLICY) == []
+
+
+def test_a_summary_over_the_limit_names_the_file_and_both_numbers():
+    files = {"src/a.py": _with_summary(cs.SUMMARY_MAX + 1), "src/b.py": _OK}
+    found = cs._long_summary_findings(files, _POLICY)
+    assert len(found) == 1, found
+    assert found[0].startswith("src/a.py: ")
+    assert "301" in found[0] and "300" in found[0], found
+
+
+def test_the_limit_leaves_a_module_with_no_header_to_the_header_rule():
+    files = {"src/a.py": "X = 1\n", "src/b.py": "def broken(:\n"}
+    assert cs._long_summary_findings(files, _POLICY) == []
+
+
+def test_a_long_summary_is_an_error_in_the_template(gate):
+    (gate / "copier.yml").write_text("", encoding="utf-8")
+    (gate / "src" / "long.py").write_text(_with_summary(301), encoding="utf-8")
+    cs.check_O()
+    assert [e.split(":", 1)[0] for e in cs.errors] == ["src/long.py"], cs.errors
+    assert cs.warnings == []
+
+
+def test_a_long_summary_only_warns_in_a_generated_project(gate):
+    """A project's code is its own, so an update never fails it for this."""
+    (gate / "src" / "long.py").write_text(_with_summary(301), encoding="utf-8")
+    cs.check_O()
+    assert cs.errors == []
+    assert [w.split(":", 1)[0] for w in cs.warnings] == ["src/long.py"], cs.warnings
+
+
+def test_the_limit_holds_the_modules_under_tests_too(gate, monkeypatch):
+    monkeypatch.setattr(cs, "CODE_ROOTS", ["src", "tests"])
+    (gate / "copier.yml").write_text("", encoding="utf-8")
+    (gate / "tests").mkdir()
+    (gate / "tests" / "long.py").write_text(_with_summary(301), encoding="utf-8")
+    cs.check_O()
+    assert [e.split(":", 1)[0] for e in cs.errors] == ["tests/long.py"], cs.errors

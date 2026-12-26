@@ -2,8 +2,13 @@
 title: Unit — check_venv (the venv holds what pyproject.toml declares)
 kind: tests
 layer: n/a
-summary: scripts/check_venv.py driven with a scratch pyproject.toml, an injected config object and an injected view of the installed distributions, so no case reads this checkout's config or venv. Every requirement of the core dependencies, of config/project.json `venv.extras` and of the extra each enabled transport names in `transports.extras` is judged, an extra that names its own project is followed, an extra a requirement asks of another distribution judges that extra's own requirements, and a requirement whose marker excludes this interpreter is not judged; an absent distribution, a version outside the specifier or an unparsable version is FAILED naming the package, the interpreter and the exact pip command, whose extras are the fewest that reach every judged one; an extra the config names and pyproject.toml lacks is CONFIG, an unreadable pyproject.toml is USAGE, and nothing to judge is NOTHING_JUDGED. The pip command carries `--index-url <url>` when config/project.json `install_sources.python_index` sets one and no flag when it is null, quoted as one shell word, and an index holding an `@` in any spelling of a user part is CONFIG that never shows it; the hint for a missing TOML reader carries the same flag. Each transport directory's requirements.txt and the extra `transports.extras` names for it are held equal, and an enabled gRPC transport judges grpcio, grpcio-tools and protobuf.
+summary: Tests the check that the project's Python environment holds the packages pyproject.toml asks for, with the exact pip command to run when it does not. The config and the installed packages are injected, so this machine's own environment does not matter.
 @covers scripts/check_venv.py
+
+A missing or wrong version is FAILED, an extra pyproject.toml lacks is CONFIG, an
+unreadable pyproject.toml is USAGE and nothing to judge is NOTHING_JUDGED. The command
+names the fewest extras that are enough and the configured package index. An index with
+a user part is refused and never shown.
 """
 
 import sys
@@ -269,37 +274,6 @@ def test_nothing_to_judge_is_not_a_pass(tmp_path, capsys):
     config = _config(extras=("empty",))
     assert _run(tmp_path, config=config, text=text) is ExitCode.NOTHING_JUDGED
     assert "empty" in capsys.readouterr().err
-
-
-def _requirement_lines(path):
-    return [
-        ln.strip()
-        for ln in path.read_text().splitlines()
-        if ln.strip() and not ln.startswith("#")
-    ]
-
-
-def test_every_transport_with_a_requirements_file_names_an_equal_extra():
-    """A transport directory's requirements.txt serves an install outside the
-    project; the extra `transports.extras` names serves the gate. Two lists of
-    the same packages drift unless something holds them equal, and a transport
-    whose file has no extra is one check_venv never judges."""
-    import config_loader
-
-    loaded = config_loader.read(str(_ROOT))
-    project = check_venv.read_project(str(_ROOT))
-    declared = project["optional-dependencies"]
-    transports = loaded["transports"]
-    judged = 0
-    for name, directory in transports["available"].items():
-        path = _ROOT / directory / "requirements.txt"
-        if not path.is_file():
-            continue
-        extra = transports["extras"].get(name)
-        assert extra, "%s ships %s but transports.extras has no entry" % (name, path)
-        assert sorted(declared[extra]) == sorted(_requirement_lines(path)), name
-        judged += 1
-    assert judged, "no transport directory holds a requirements.txt -- zero items"
 
 
 def test_an_enabled_grpc_transport_judges_its_packages(tmp_path, capsys):

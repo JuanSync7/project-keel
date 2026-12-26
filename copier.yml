@@ -43,6 +43,11 @@ _preserve_symlinks: true
 # as `copier update` already did (docs/adr/keel/K-0010-generation-needs-trust-to-stamp-docs.md).
 _tasks:
   - ["{{ _copier_python }}", "scripts/jobs/restamp_docs.py", "--quiet"]
+  # What keel shipped behind each make target, read from the template checkout, so
+  # the project's effect proof runs only what it changed (ADR K-0034). A task and
+  # not a migration: the record depends on the template version alone, so the three
+  # renders of an update agree on it and copier never merges the file.
+  - ["{{ _copier_python }}", "scripts/jobs/record_shipped_targets.py", "--template", "{{ _copier_conf.src_path }}"]
 
 # Keel's own instance/meta files that must NOT be copied verbatim into a new
 # project (their `.jinja` twins render the tailored versions; the generator's own
@@ -122,7 +127,6 @@ _exclude:
   # downstream it would be a helper with no caller. Never shipped, so no
   # `_migrations` removal.
   - "tests/render_cache.py"
-  - "tests/unit/test_render_cache.py"
   # Keel's campaign ids and queue rows at the CMP-11.S1 split. Only
   # test_copier_generation.py, pruned above, reads it, and a project has no
   # keel campaigns. Never shipped, so no `_migrations` removal.
@@ -137,6 +141,68 @@ _exclude:
   # shipped, so no `_migrations` removal.
   - "tests/integration/test_changelog_fragments.py"
   - "tests/integration/test_reference_fragments.py"
+  # The tests of keel's own tools: its scripts, its test helpers and the recipes and
+  # jobs it ships. A project runs the tools and does not prove them again: keel's
+  # suite did, at the `_commit` the project records, and a script header or a
+  # practice that names one says `template-test:` (check_T, check_V). A test that
+  # judges a file the project's author writes is never listed here. The places
+  # stay the project's, for tests of its own. This list is the only one: the
+  # `--unshipped --prune tests` migration reads it. A new module ships until it
+  # gets a line here and a row with its reason in the upgrade guide. Decision:
+  # docs/adr/keel/K-0033-tests-of-keel-s-own-scripts-stay-in-the-template.md.
+  - "tests/unit/scripts"
+  - "tests/unit/test_*.py"
+  - "tests/integration/test_check_twins_gate.py"
+  - "tests/integration/test_advisories.py"
+  - "tests/integration/test_atomic_write_gate.py"
+  - "tests/integration/test_changed_tests_loop.py"
+  - "tests/integration/test_check_structure_manifest_refusal.py"
+  - "tests/integration/test_child_process_environment.py"
+  - "tests/integration/test_config_loader_read.py"
+  - "tests/integration/test_doc_index.py"
+  - "tests/integration/test_doc_restamp.py"
+  - "tests/integration/test_edit_policy_docs.py"
+  - "tests/integration/test_edited_retired_files.py"
+  - "tests/integration/test_excluded_trees_walkers.py"
+  - "tests/integration/test_exit_codes_cli.py"
+  - "tests/integration/test_exit_codes_through_make.py"
+  - "tests/integration/test_fast_selection.py"
+  - "tests/integration/test_finish_update.py"
+  - "tests/integration/test_gate_evidence_record.py"
+  - "tests/integration/test_gate_scan_work.py"
+  - "tests/integration/test_hermetic_git_clone.py"
+  - "tests/integration/test_isolation_docs.py"
+  - "tests/integration/test_isolation_gate.py"
+  - "tests/integration/test_launcher.py"
+  - "tests/integration/test_live_server.py"
+  - "tests/integration/test_live_server_launcher.py"
+  - "tests/integration/test_local_recipe_guards.py"
+  - "tests/integration/test_makefile_copy.py"
+  - "tests/integration/test_preflight.py"
+  - "tests/integration/test_refactor_doers.py"
+  - "tests/integration/test_refactor_refusals.py"
+  - "tests/integration/test_requirement_traceability.py"
+  - "tests/integration/test_root_config_discovery.py"
+  - "tests/integration/test_scratch_root_gate.py"
+  - "tests/integration/test_script_copy.py"
+  - "tests/integration/test_secret_scan.py"
+  - "tests/integration/test_setup_and_doctor.py"
+  - "tests/integration/test_shell_style_sample.py"
+  - "tests/integration/test_stamp_conflicts.py"
+  - "tests/integration/test_update_without_app.py"
+  - "tests/integration/test_write_guard.py"
+  # Never shipped: split from test_idempotence.py, which does ship.
+  - "tests/integration/test_idempotence_keel.py"
+  # The other half of a gate that ships: `test_<name>.py` judges the project's
+  # files, and `test_<name>_proof.py` plants each fault to prove that gate. The
+  # name decides, so a new proof needs no line here.
+  - "tests/integration/test_*_proof.py"
+  # What only those tests, or keel's tests of its template, use.
+  - "tests/copier_collection.py"
+  - "tests/doc_stamps.py"
+  - "tests/fixtures/isolation"
+  - "tests/requirement_fixture.py"
+  - "tests/root_config_cli.py"
   # The downstream audit is keel-only: it imports THIS checkout's check_structure
   # API (run_checks, CHECKS, JSON_CONFIGS), so a copy shipped into a project would
   # pair an older doer with a newer template's gates. A generated project keeps the
@@ -144,7 +210,6 @@ _exclude:
   # Decision: docs/internals/campaigns/cmp-1.md, CMP-1.S5. Never shipped, so no
   # `_migrations` removal. Its integration test is pruned by the glob above.
   - "scripts/audit_project.py"
-  - "tests/unit/scripts/test_audit_project.py"
   # The release canary is keel-only for the same reason: it renders THIS checkout
   # and its answer sets name copier.yml questions, which a generated project does
   # not have. Its snapshot module serves only the canary and the audit, and its
@@ -152,8 +217,6 @@ _exclude:
   # shipped, so no `_migrations` removal.
   - "scripts/canary.py"
   - "scripts/template_snapshot.py"
-  - "tests/unit/scripts/test_canary.py"
-  - "tests/unit/scripts/test_template_snapshot.py"
   - "tests/integration/test_canary_wiring.py"
   - ".github/workflows/canary.yml"
   # The run of the runtime tests with LangGraph installed is keel's own
@@ -162,6 +225,10 @@ _exclude:
   # Never shipped, so no `_migrations` removal.
   - ".github/workflows/runtimes.yml"
   - "tests/integration/test_runtimes_workflow.py"
+  # The questions corpus search must answer name keel's own documents, and a
+  # project's added documents may rightly rank above them. Never shipped, so no
+  # `_migrations` removal.
+  - "tests/integration/test_corpus_ranking.py"
   # Answer-driven pruning: keep only the chosen frontend stack (the two reference
   # apps are self-contained under src/frontend/<stack>/, so pruning one is clean).
   - "{% if frontend_stack != 'react-vite' %}src/frontend/react-vite{% endif %}"
@@ -226,8 +293,6 @@ _exclude:
   - "{% if not showcase %}tests/integration/test_showcase_repo.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_api.py{% endif %}"
   - "{% if not showcase %}tests/integration/test_showcase_live_levels.py{% endif %}"
-  - "{% if not showcase %}tests/unit/scripts/test_export_showcase_static.py{% endif %}"
-  - "{% if not showcase %}tests/unit/scripts/test_build_llms_txt.py{% endif %}"
   # The e2e journey walks the /api/* surface the prune above deletes, so shipping
   # it to a project that declined the showcase is two hard failures on that
   # project's first CI run. It was missed here because the decline test asserted
@@ -609,7 +674,7 @@ _migrations:
   # Mirrors the showcase prunes.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "src/backend/showcase", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
-  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_content_scan.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/unit/scripts/test_export_showcase_static.py", "--prune", "tests/unit/scripts/test_build_llms_txt.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "api/rest_fastapi/showcase_api.py", "--prune", "scripts/jobs/export_showcase_static.py", "--prune", "scripts/jobs/build_llms_txt.py", "--prune", "tests/unit/backend/test_showcase.py", "--prune", "tests/integration/test_showcase_content_scan.py", "--prune", "tests/integration/test_showcase_repo.py", "--prune", "tests/integration/test_showcase_api.py", "--prune", "tests/integration/test_showcase_live_levels.py", "--prune", "tests/e2e/test_showcase_journey.py", "--prune", "docs/guides/showcase-site.md", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' and not showcase }}"
   # The generated views the showcase renders. The template holds none of them (a
   # project builds them with `make site-data`), so the job keeps each and names it
@@ -636,6 +701,13 @@ _migrations:
   # synced a copy still has it and its lock, which no template held. The job keeps
   # and names each, and puts the directory's labels back beside them.
   - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--prune", "playbooks", "--finish-with", "{{ _copier_python }}"]
+    when: "{{ _stage == 'after' }}"
+  # The tests of keel's own tools stopped shipping. `--unshipped` acts on what
+  # this version's `_exclude` lists below `tests` and the version the project
+  # comes from did not: a test the project left as keel wrote it goes, an edited
+  # one stays and is named, the project's own tests stay unnamed, and a test it
+  # copies back later is never judged.
+  - command: ["{{ _copier_python }}", "scripts/jobs/keep_edited_retired.py", "--quiet", "--template", "{{ _copier_conf.src_path }}", "--from", "{{ _version_from }}", "--answers", "{{ _copier_conf.answers_file }}", "--unshipped", "--prune", "tests", "--finish-with", "{{ _copier_python }}"]
     when: "{{ _stage == 'after' }}"
   # Not answer-driven: `layers.app` arrived in config/project.json with a value
   # (src/app) that a project which deleted src/app, as the template's README then

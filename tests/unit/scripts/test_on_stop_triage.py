@@ -24,7 +24,7 @@ pytestmark = pytest.mark.unit
 @pytest.fixture(autouse=True)
 def _approved(monkeypatch):
     # These cases are about the model-absent path, so the run is approved;
-    # tests/unit/scripts/test_agent_spend_cap.py holds the cap itself.
+    # tests/integration/test_agent_spend_cap_gate.py holds the cap itself.
     monkeypatch.setattr(model_budget, "cap", lambda root: 1)
 
 

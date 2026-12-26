@@ -2,7 +2,11 @@
 title: gRPC API
 layer: backend
 public_api: no
-summary: Thin gRPC transport over the backend domain. `serve` listens without TLS on config/project.json `transports.grpc.host` (loopback as shipped) and `transports.grpc.port` with `transports.grpc.workers` threads, read through scripts/config_loader.py, unless the caller names others; a configured value out of its bound is config_loader.WrongValue before any server exists. Before it listens it caps its address space at `transports.serve.memory_cap_mb` (scripts/resource_limits.py cap_memory), and its shutdown owner is scripts/resource_limits.py shutdown_owner: the first SIGTERM or SIGINT stops the server with `transports.serve.shutdown_grace_seconds` for the calls in flight, and serve returns. `main` is the entry: exit 0 once the server has stopped, or CONFIG through scripts/exit_codes.py report, naming the key, for a setting refused before it listens; serve itself raises the ConfigError. A manifest hunk is USAGE (2); other loader refusals are CONFIG (14).
+summary: Starts the gRPC server, a thin layer over the backend. The host, port and worker count come from config/project.json `transports.grpc`. It listens without TLS and, as shipped, on this machine only.
+
+Memory is capped before it listens. The first SIGTERM or SIGINT gives the calls in
+flight `transports.serve.shutdown_grace_seconds`, and the process then exits 0. A
+setting refused before it listens is CONFIG, or USAGE for a conflict hunk.
 """
 
 from __future__ import annotations

@@ -2,7 +2,14 @@
 title: Integration — restamp_docs picks the right documents in a real git tree
 kind: tests
 layer: n/a
-summary: The git half of scripts/jobs/restamp_docs.py, driven as a process against real repositories under a hermetic git config. The worklist is what git would commit: in a committed repository the documents changed against HEAD, the untracked ones and the ones already committed stale, never an untouched or ignored one (ignored by the enclosing repository included); in a repository with history the arriving documents and not the repository's own; in a tree with no committed history everything (no git, a fresh `git init`, a new directory inside someone else's repository); and below the repository top its own modified documents, for the writer and the judge alike. The judge's remedy clears the judge under any SOURCE_DATE_EPOCH, including one behind the last commit, and `--check` agrees with the judge before it runs.
+summary: Tests which documents the date-stamping job picks in real git repositories: the changed, the new and those committed with a stale date, never an untouched or ignored one.
+
+In a repository with history only the arriving documents are stamped. Where nothing is
+committed yet, or there is no git, all are. Below a repository's top folder the job and
+the check pick the same documents.
+
+The command the check suggests must clear the check under any SOURCE_DATE_EPOCH, even
+one older than the last commit.
 """
 
 import os

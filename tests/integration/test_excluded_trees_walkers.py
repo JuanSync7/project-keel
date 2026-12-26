@@ -2,7 +2,12 @@
 title: Integration — every tree walker leaves out the declared trees, and the structure gate agrees
 kind: tests
 layer: n/a
-summary: On a toy checkout that is a real git repository, a git-ignored vendored tree under a code home and a git-ignored built copy of a Markdown document are walked by every walker family while structure.excluded_trees does not name them, and by none once it does. Each walker is proved in both directions and again when git tracks the declared tree, which refuses the entry so the walkers list it. Each case first proves the walker lists a file outside the declared trees, so a walker that lists nothing cannot pass. check_structure itself reports errors for the undeclared tree, none for the declared one, and one check_H error naming a refused entry. The three home-walker rows whose lister is a tests/integration/test_copier_*.py module run only in a template checkout, where that module exists, and import it where they use it.
+summary: Proves that every scan of the project leaves out the folders listed in `structure.excluded_trees`, and none that is not listed. Each scanner runs on a small git repository with a vendored folder, before and after the folder is declared.
+
+A declared folder that git tracks is refused, so it is scanned again and check_H reports
+one error. Each scanner must first list a file outside the declared folders, so one that
+lists nothing cannot pass. Three rows need a test_copier_*.py module and run only in the
+template.
 """
 
 import ast
@@ -33,10 +38,10 @@ import test_doc_drift as t_doc  # noqa: E402
 import test_e2e_coverage as t_e2e  # noqa: E402
 import test_evals_gate as t_evals  # noqa: E402
 import test_gate_scope as t_scope  # noqa: E402
-import test_isolation_docs as t_iso  # noqa: E402
+import test_makefile_docs_gate as t_mkdocs  # noqa: E402
 import test_one_liveness_helper as t_live  # noqa: E402
 import test_reference_drift as t_drift  # noqa: E402
-import test_requirement_traceability as t_trace  # noqa: E402
+import test_requirement_trace_gate as t_trace  # noqa: E402
 import test_script_copy as t_scopy  # noqa: E402
 import test_test_package_imports as t_pkg  # noqa: E402
 import test_tool_card_drift as t_cards  # noqa: E402
@@ -413,12 +418,6 @@ def _h_ship_set_files(root):
     return _rel(root, t_ship.python_files_under_tests(root.resolve()))
 
 
-def _h_shipping_files(root):
-    import test_copier_shipping as t_shipping
-
-    return set(t_shipping._tests_files(root))
-
-
 def _h_gate_modules(root):
     return _rel(root, t_scope._test_modules(root))
 
@@ -443,8 +442,8 @@ def _h_gate_app_journeys(root):
     )
 
 
-def _h_isolation_docs(root):
-    return set(t_iso.markdown_docs(root))
+def _h_makefile_docs(root):
+    return set(t_mkdocs.markdown_docs(root))
 
 
 def _h_liveness_files(root):
@@ -488,11 +487,6 @@ _HOME_WALKERS = {
         "tests/test_kept.py",
         "tests/vendored/test_x.py",
     ),
-    "copier shipping allowance inputs": (
-        _h_shipping_files,
-        "tests/test_kept.py",
-        "tests/vendored/test_x.py",
-    ),
     "gate scope test modules": (
         _h_gate_modules,
         "tests/test_kept.py",
@@ -513,13 +507,13 @@ _HOME_WALKERS = {
         "src/frontend/kept/e2e/kept.spec.ts",
         "src/frontend/kept/e2e/vendored/x.spec.ts",
     ),
-    "isolation docs under docs": (
-        _h_isolation_docs,
+    "makefile docs under docs": (
+        _h_makefile_docs,
         "docs/kept.md",
         "docs/vendored/page.md",
     ),
-    "isolation docs under tests": (
-        _h_isolation_docs,
+    "makefile docs under tests": (
+        _h_makefile_docs,
         "tests/kept.md",
         "tests/vendored/NOTE.md",
     ),
@@ -596,7 +590,6 @@ _TEMPLATE_ONLY_ROWS = frozenset(
     {
         "copier generator contract test modules",
         "copier ship set renderer scan",
-        "copier shipping allowance inputs",
     }
 )
 
@@ -871,7 +864,7 @@ _INVENTORY = {
         "not-source",
         "the one counted listing globs the ADR directory of a temporary copy to pick a file to rewrite; the copy itself is a shutil.copytree the scan does not count, which leaves out what the one reader returns for the real checkout (left_out_trees) and is made a git work tree so a declared entry is honoured",
     ),
-    "tests/integration/test_ci_pipeline_gate.py": (
+    "tests/integration/test_ci_pipeline_gate_proof.py": (
         (("_unbounded_jobs", "folder.glob('*.yml')"),),
         "not-source",
         "lists the named workflows folder and a scratch directory the test made",
@@ -887,9 +880,9 @@ _INVENTORY = {
         "cs.walk, the shared walk",
     ),
     "tests/integration/test_conflict_entry_points.py": (
-        (("_files", "root.rglob('*')"),),
+        (("_files", "root.rglob('*')"), ("_state", "root.rglob('*')")),
         "git-tracked",
-        "_files asks git for the files a commit carries and lists every file only where git is missing, where the reader declares nothing; the planted row is test_a_git_tracked_listing_never_lists_a_declared_tree",
+        "_files asks git for the files a commit carries and lists every file only where git is missing, where the reader declares nothing; _state lists the scratch copy the test made; the planted row is test_a_git_tracked_listing_never_lists_a_declared_tree",
     ),
     "tests/integration/test_copier_audit.py": (
         (
@@ -946,7 +939,15 @@ _INVENTORY = {
             ),
             (
                 "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
+                "(_ROOT / 'tests' / 'integration').glob('test_*_proof.py')",
+            ),
+            (
+                "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
                 "(_ROOT / 'tests' / 'integration').glob('test_copier_*.py')",
+            ),
+            (
+                "test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them",
+                "(_ROOT / 'tests').glob('*.py')",
             ),
             (
                 "test_no_code_the_generated_project_runs_carries_the_templates_name",
@@ -970,7 +971,7 @@ _INVENTORY = {
             ),
         ),
         "not-source",
-        "lists generated destinations; the one glob of the checkout tests directory names the template-only meta-test modules; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",
+        "lists generated destinations; the globs of the checkout tests directory name the template-only meta-test modules, and the helpers and proofs they import; the walk of that directory is check_structure.walk, the shared reader, which finds the tests that import a module a declined answer removes",
     ),
     "tests/integration/test_copier_generator_contract.py": (
         (("test_runtime_collection_rejects_a_real_module_bypass", "_ROOT.iterdir()"),),
@@ -981,6 +982,25 @@ _INVENTORY = {
         (("_shipped", "os.walk(str(project))"),),
         "not-source",
         "walks a generated project",
+    ),
+    "tests/integration/test_copier_minimal_project.py": (
+        (
+            (
+                "test_every_target_holds_in_a_project_and_loads_only_what_the_record_covers.watched",
+                "project.rglob('__pycache__')",
+            ),
+            (
+                "test_every_target_holds_in_a_project_and_loads_only_what_the_record_covers.watched",
+                "project.rglob('__pycache__/*.pyc')",
+            ),
+        ),
+        "not-source",
+        "removes and reads the bytecode a make target left in the scratch project the test generated",
+    ),
+    "tests/integration/test_copier_unshipped_tests.py": (
+        (("_project", "(project / _DIR).glob('test_*.py')"),),
+        "not-source",
+        "lists one directory of a generated project",
     ),
     "tests/integration/test_copier_update.py": (
         (
@@ -1011,17 +1031,23 @@ _INVENTORY = {
         (
             ("_non_markdown_files", "cs.walk(str(root))"),
             ("derived_waivers", "root.glob(_CHECKER_GLOB)"),
-            ("leaked_history_findings", "cs.walk(str(root))"),
             ("python_names", "cs.walk(str(root))"),
             ("shipped_docs", "cs.walk(str(root))"),
             ("shipping_toplevel_dirs", "root.iterdir()"),
+        ),
+        "reader",
+        "three cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level only where git is missing, where the reader declares nothing (a git-tracked listing, planted row test_a_git_tracked_listing_never_lists_a_declared_tree); derived_waivers globs the files of scripts/check_*.py and opens each as a file",
+    ),
+    "tests/integration/test_doc_drift_proof.py": (
+        (
+            ("leaked_history_findings", "cs.walk(str(root))"),
             (
                 "test_directory_exclusion_catches_existing_and_nonexistent_descendants",
                 "exclusion_tree.rglob('*')",
             ),
         ),
         "reader",
-        "four cs.walk sites are the shared walk; shipping_toplevel_dirs lists the checkout top level only where git is missing, where the reader declares nothing (a git-tracked listing, planted row test_a_git_tracked_listing_never_lists_a_declared_tree); derived_waivers globs the files of scripts/check_*.py and opens each as a file; the last is a fixture tree",
+        "cs.walk is the shared walk; the other lists a fixture tree the test built",
     ),
     "tests/integration/test_doc_index.py": (
         (("source_paths", "root.rglob('*')"),),
@@ -1042,16 +1068,22 @@ _INVENTORY = {
         (
             ("_mcp_servers", "Path(mcp_dir).glob('*.py')"),
             ("_py_files", "Path(directory).rglob('*.py')"),
+            ("derive_proto", "Path(proto_dir).rglob('*.proto')"),
+        ),
+        "reader",
+        "_py_files and derive_proto filter through source_tree.outside_left_out; _mcp_servers globs the *.py files of one named directory and opens them as files",
+    ),
+    "tests/integration/test_e2e_coverage_proof.py": (
+        (
             ("_rpc_names", "Path(proto_dir).rglob('*.proto')"),
             ("_shadow_root", "real.iterdir()"),
-            ("derive_proto", "Path(proto_dir).rglob('*.proto')"),
             (
                 "test_an_unreadable_file_below_a_skipped_directory_is_explained",
                 "skipped.glob('*.py')",
             ),
         ),
         "reader",
-        "_py_files, derive_proto and _rpc_names filter through source_tree.outside_left_out; _mcp_servers globs the *.py files of one named directory and opens them as files; _shadow_root lists the real top level to symlink it into a temporary root; one listing is a test fixture",
+        "_rpc_names filters through source_tree.outside_left_out; _shadow_root lists the real top level to symlink it into a temporary root; one listing is a test fixture",
     ),
     "tests/integration/test_edited_retired_files.py": (
         (("_state", "os.walk(str(root))"),),
@@ -1114,20 +1146,13 @@ _INVENTORY = {
         "snapshots a temporary project",
     ),
     "tests/integration/test_gate_evidence_record.py": (
-        (
-            ("_documents", "cs.walk(str(_ROOT))"),
-            ("_listing", "path.rglob('*')"),
-        ),
-        "reader",
-        "_documents uses cs.walk; _listing snapshots a temporary tree",
+        (("_listing", "path.rglob('*')"),),
+        "not-source",
+        "snapshots a temporary tree",
     ),
     "tests/integration/test_gate_scope.py": (
         (
             ("_third_party_imports", "cs.walk(str(root))"),
-            (
-                "test_check_range_selection_respects_copier_exclusions.<lambda>",
-                "root.rglob('*')",
-            ),
             (
                 "test_every_shipped_description_of_the_gate_names_the_real_check_range",
                 "cs.walk(str(_ROOT))",
@@ -1138,19 +1163,35 @@ _INVENTORY = {
             ),
         ),
         "reader",
-        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); three raw sites are cs.walk and one lists a temporary root",
+        "_fe_app_dirs, _app_test_files and _test_modules list through source_tree.glob_outside_left_out (planted rows _h_fe_apps, _h_app_tests and _h_gate_modules); the raw sites are cs.walk",
+    ),
+    "tests/integration/test_gate_scope_proof.py": (
+        (
+            (
+                "test_check_range_selection_respects_copier_exclusions.<lambda>",
+                "root.rglob('*')",
+            ),
+        ),
+        "not-source",
+        "lists a temporary root",
     ),
     "tests/integration/test_idempotence.py": (
         (
             ("_modules_proved_here", "cs.walk(str(base))"),
             ("_snapshot", "path.rglob('*')"),
+        ),
+        "reader",
+        "_modules_proved_here uses cs.walk; _snapshot lists a generated output",
+    ),
+    "tests/integration/test_idempotence_keel.py": (
+        (
             ("test_apply_refactor_kill_matrix", "root.rglob('.refactor-tmp-*')"),
             ("test_restamp_docs_is_a_fixed_point", "out.rglob('*.md')"),
             ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
             ("test_stamp_docs_is_a_fixed_point", "(out / 'docs').rglob('*.md')"),
         ),
-        "reader",
-        "_modules_proved_here uses cs.walk; the rest list generated outputs",
+        "not-source",
+        "lists generated outputs",
     ),
     "tests/integration/test_index_enforcer_durability.py": (
         (
@@ -1174,11 +1215,6 @@ _INVENTORY = {
         (("_workflow_steps", "workflows.glob('*.yml')"),),
         "not-source",
         "lists the named workflows folder",
-    ),
-    "tests/integration/test_isolation_docs.py": (
-        (("markdown_docs", "root.glob('*.md')"),),
-        "reader",
-        "markdown_docs lists the docs and tests Markdown through source_tree.glob_outside_left_out (planted row _h_markdown_docs); the raw site globs the *.md files of the root and opens them as files",
     ),
     "tests/integration/test_isolation_gate.py": (
         (
@@ -1211,6 +1247,14 @@ _INVENTORY = {
         ),
         "not-source",
         "lists directories the test made",
+    ),
+    "tests/integration/test_makefile_docs_gate.py": (
+        (
+            ("_documents", "cs.walk(str(_ROOT))"),
+            ("markdown_docs", "root.glob('*.md')"),
+        ),
+        "reader",
+        "_documents uses cs.walk; markdown_docs lists the docs and tests Markdown through source_tree.glob_outside_left_out (planted row _h_makefile_docs), and its raw site globs the *.md files of the root and opens them as files",
     ),
     "tests/integration/test_make_target_effects.py": (
         (

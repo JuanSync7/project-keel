@@ -54,15 +54,21 @@ Every `.py` file begins with a docstring carrying explicit `title:` and
 ```python
 """
 title: Pinmux checklist — verify pad-ring assignments against the spec
-summary: Reads the pad CSV and the pinmux spec, reports every mismatch with its spec row, and exits non-zero if any pad is unassigned or double-driven.
+summary: Checks the pad CSV against the pinmux spec before tape-out and reports every mismatch with its spec row.
+
+Exits non-zero if any pad is unassigned or double-driven.
 """
 ```
 
 **The whole summary lives on its one line.** The grammar is line-based: a
 wrapped continuation line is silently dropped from what the corpus stores, so
 a wrapped summary reads fine to a human and truncates mid-sentence for every
-agent. Let the line run long — `E501` is deferred here for exactly these
-header lines.
+agent. Do not wrap it: `E501` is deferred here for exactly these header lines.
+
+**A module summary is at most 300 characters.** Say in one or two plain sentences
+what the module does and who needs it, and put the other facts a reader cannot get
+from the code (a contract, a limit, an exit code) in short paragraphs below the
+header. In keel `check_O` refuses a longer one; in a generated project it only warns.
 
 A shell file carries the same two lines in the comment block that opens it,
 and `check_O` holds it to them (CONVENTIONS §1). The keys a header may carry
@@ -77,8 +83,8 @@ two lines *true*:
 
 - `title:` names the capability, not the file (`Pinmux checklist`, not
   `pinmux_check.py`).
-- `summary:` says what it does **and** what happens on failure, in one or two
-  sentences. If you cannot summarize the module in two sentences, the module
+- `summary:` says what it does, in one or two sentences, in the words a reader
+  would search for. If you cannot summarize the module in two sentences, the module
   is doing too much — split it.
 
 ## 2. Docstrings say WHAT; comments say WHY

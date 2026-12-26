@@ -2,7 +2,14 @@
 title: Unit — tests/realness.py tiers what a test replaces of its dependency
 kind: tests
 layer: n/a
-summary: tests/realness.py over test files written to a temporary tree, one table row per planted signal: a `mocker` fixture, a `@patch` decorator, a `mock.patch` call through `from unittest import mock`, an autouse `monkeypatch` fixture in a `conftest.py` two directories above the test, a fixture that requests `mocker` through another fixture, and a `usefixtures` mark, each `mock` and named; `tmp_path`, `caplog` and `freezer`, `unittest.TestCase`, a local fixture that hides the plugin's `mocker` and a fixture cycle, each `unknown`; moto, `TestClient` and testcontainers each their own tier, and a test with a fake and a mock `mock`. `verdict` fails a run over zero tests, an unexcused `mock` test and a stale excuse; `policy` reads both keys, takes their defaults and refuses a value the loader refuses, naming the key.
+summary: Tests the helper that sorts tests by how real their dependencies are, from a mock up to a real service in a container. A mock must be found even when it hides in a fixture, a decorator or a conftest above the test.
+
+What it cannot place is `unknown`, such as `tmp_path`, `unittest.TestCase`, a local
+fixture named `mocker` or a circle of fixtures. A test with both a fake and a mock
+counts as `mock`.
+
+A run fails over zero tests, an unexcused mock or a stale excuse. A setting the loader
+refuses is named.
 """
 
 import json

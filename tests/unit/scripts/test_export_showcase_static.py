@@ -2,7 +2,10 @@
 title: Unit — the static export snapshots only the levels the project serves
 kind: tests
 layer: n/a
-summary: scripts/jobs/export_showcase_static.py writes the showcase API and the agent front door to static files that make site-static publishes; a node outside config/project.json corpus.served_visibilities is absent from every file it writes, the configured list rather than a literal decides which nodes those are, and a refused level exits CONFIG with nothing written.
+summary: Tests the job that writes the showcase as static files for the website. A document whose level is not in `corpus.served_visibilities` must appear in none of them.
+
+The configured list decides, not a literal, and a refused level exits CONFIG with
+nothing written. `make site-static` publishes these files.
 """
 
 import importlib

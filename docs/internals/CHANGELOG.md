@@ -1195,6 +1195,80 @@ version rather than a bare commit:
   `TypeError` that says what to add: `config=config_loader, levels=corpus_level`,
   both from `from scripts import config_loader, corpus_level`. Your own code under
   `src/` may still import a shared script; no gate changed for it (issue #84).
+- **Corpus search reads the whole docstring of a module.** `scripts/query_corpus.py`
+  searched a module's title, tags, summary and first 400 characters, so moving a long
+  `summary:` line into the docstring made the module harder to find. A module node now
+  carries `body`, its docstring below the header, which search counts below the title
+  and summary and does not print. Words that only ask (`where`, `how`, `is`) no longer
+  count, equal scores put the shorter description first, and a file under `tests/`
+  scores half unless the question asks for tests. **Run `make site-data` once after
+  updating**: until then search uses the old excerpt, and `make check-corpus` names
+  the stale corpus if you have one (issue #87).
+- **The tests of keel's own tools stay in the template.** A generated project no
+  longer receives the tests that prove keel's scripts, its test helpers, and the
+  recipes and jobs it ships: `tests/unit/scripts/`, keel's `tests/unit/test_*.py`
+  and about 40 modules of `tests/integration/`, with the helpers only they use. keel's
+  suite runs them as before. Every test that judges a file you write still arrives.
+  A minimal project drops from 669 files to 497 and from about 243,000 lines to
+  150,000. The integration modules that left were most of the time `make verify`
+  spent in tests: run one file at a time in a minimal project on a busy machine
+  they took more than 20 minutes. **Your next `copier update` removes each of these
+  tests you never changed**, keeps and names one you did change, and leaves your own
+  tests in those directories alone. A changed one it kept gets no more updates and may
+  need its row in `pattern_allowlist.allowed` put back, or a helper that left. If you
+  edit a tool keel ships, `docs/guides/generate-and-upgrade.md` shows how to copy its
+  test from the version you run. Tests that did judge your files moved: the spend cap
+  check is in `tests/integration/test_agent_spend_cap_gate.py` (**if you added a row to
+  `tests/unit/scripts/test_agent_spend_cap.py`, add it to that file**), the transport
+  requirements check in `test_transport_requirements_gate.py`, the check of the goals
+  your documents list for `make verify` in `test_makefile_docs_gate.py`, and the check
+  that pytest agrees which test names a requirement in `test_requirement_trace_gate.py`.
+  Cases you added to `tests/integration/test_idempotence.py` stay there; keel's own left
+  that file. A `rerun_proof:` or `enforced_by` may name a test that
+  stayed behind as `template-test:<path>`, which a project resolves on the
+  `_commit` in `.copier-answers.yml`; one of yours that names a removed test with
+  `test:` fails `make check`, which names it (issue #74, ADR-K-0033).
+- **The comments in `config/project.json` are one line each.** 45 long `_comment`
+  values are one sentence and a pointer to `docs/reference/settings.md`, which
+  holds what they said: 74 of its rows gained text. The file is 90,000 characters in keel,
+  from 146,000, and 52,000 in a default project, from 107,000. No value changes.
+  **On update**, a project that changed no comment merges cleanly. An edited
+  comment conflicts once. From v0.3.0 a setting on the line straight after a
+  comment can conflict too, as it did before this change. The upgrade guide says how to
+  resolve each (issue #87).
+- **A project's effect proof runs only the make targets it changed.**
+  `tests/integration/test_make_target_effects.py` ran every `[local]` target in every
+  project, targets keel had already run. It now runs a target you added, one whose rule
+  or whose programs you changed, and nine whose effect a config file decides.
+  `config/shipped-targets.json` holds what keel shipped, and copier writes it when it
+  generates or updates a project: **commit the new file after your next
+  `copier update`**. With no usable record every target runs, so removing it is how to
+  prove them all. `docs/guides/deterministic-checks.md` lists what is and is not seen.
+  In a minimal project the test took 138 s and now takes 14 s
+  (issue #74, ADR-K-0034).
+- **A project's gates arrive without the cases that prove them.** Fifteen gate
+  tests are split: `test_<name>.py` judges the project's files and ships, and
+  `test_<name>_proof.py` plants the faults and stays in the template. A minimal
+  project loses about 11,300 lines and no gate. **On update**, a project that changed
+  none of the moved cases merges cleanly. A changed one, or a test added at the end
+  of such a file, is one conflict whose new side is empty (issue #74, ADR K-0033).
+- **Three gates that ship to every project do less repeated work.**
+  `tests/integration/test_config_reads_gate.py` parses a module many files import once,
+  `tests/integration/test_conflict_entry_points.py` copies the tree again only after an
+  entry point wrote in its copy, and `tests/integration/test_empty_selection.py` finds
+  the scripts its scratch projects need once and starts two pytest runs once instead of
+  once per case. Each still judges what it judged (issue #74).
+- **A project's gate tests no longer carry tests only the template can run.** Thirteen
+  tests that read `copier.yml` or a `.jinja` twin skipped in every project. They are
+  in `test_<name>_proof.py` with the checker code only they use, so a minimal project
+  loses about 1,170 more lines. **On update**, an edit to one of them conflicts as the
+  upgrade guide says (issue #74, ADR-K-0033).
+- **A module's `summary:` is one or two plain sentences, at most 300 characters.** Every
+  Python module outside `tests/` was rewritten to that. The other facts moved into
+  paragraphs below the header, where `scripts/query_corpus.py` still finds them. `check_O`
+  refuses a longer summary in the template. **On update**, `make check` in a generated
+  project warns for each of its own modules over the limit and never fails for it. A
+  project that edited the docstring of a shipped module may get a conflict there.
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,

@@ -2,7 +2,14 @@
 title: Unit — exit_codes (the closed list of exit codes and the one place a process ends)
 kind: tests
 layer: n/a
-summary: ExitCode is a closed, alias-free enum whose every member carries its value, a meaning and what to do, and compares equal to its int. NOTHING_JUDGED is 13 and CONFIG, the config loader's refusal, is 14, each non-zero and outside the bands other programs use, the launcher's reserved statuses and every farm status config/project.json configures. Called where no process ends, as here, report writes exactly one `<what>: <on>; <next>` line to the stream it is given (stderr by default, never stdout) and returns the member; in a program that ends through finish that text waits and is written once, as the meaning on the last line, below anything the program wrote after it, and a report another ending replaced is written above that line. it refuses a blank or non-string part by name, a bare int and OK, and writes nothing when it refuses. passthrough wraps a wrapped tool's status, spells a signal death the way the shell does and refuses anything but an int. finish exits with a member's or a passed-through value after the exit line (tests/exit_line.py), and exits USAGE with one line naming the value when it is handed a bare int, a bool or None. fail puts its text on that line. As a child process, every ending prints one exit line, on stderr alone and last also where both streams go to one file: a success, a failure, a wrapped status, argparse's usage exit and --help, and an uncaught exception; a stdout or stderr that is closed or full changes no status silently, and a program that only imports the helper prints none. The module parses on the oldest interpreter a hook runs it under, and runs there when the host has one.
+summary: Tests the one list of exit codes and the helper through which every command ends. Each ending must print a last line that names the code, its meaning and what to do, even after a crash or when an output stream is closed.
+
+NOTHING_JUDGED is 13 and CONFIG is 14. Every code stays outside the ranges other
+programs use and off every configured farm status. A bare integer is refused as an
+ending. A program that only imports the helper prints nothing.
+
+The module must parse on the oldest Python a commit hook uses, and runs there when the
+host has one.
 """
 
 import ast

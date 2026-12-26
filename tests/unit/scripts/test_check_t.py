@@ -2,7 +2,10 @@
 title: Unit — check_structure check_T (practice mechanisms resolve)
 kind: tests
 layer: n/a
-summary: check_T errors when a config/practices.json entry's `enforced_by` names a mechanism that does not exist — a check id absent from scripts/checks_data.py, a script, test or guide path (or numbered section) not in the tree, a make target the Makefile lacks — or is not in the closed grammar at all. The registry's `mechanism` prose had no consumer; a practice could claim any enforcer. This is the check-catalogue lesson (check_R) applied to the practices registry.
+summary: Tests check_T, which fails a coding practice that claims to be enforced by something that does not exist: an unknown check, a missing script, test or guide section, or a make target the Makefile lacks.
+
+A reference must follow the closed grammar for `enforced_by` in config/practices.json.
+Before the check nothing read that claim, so a practice could name any enforcer.
 """
 
 import sys
@@ -71,6 +74,60 @@ def test_every_form_of_the_grammar_resolves_when_its_target_exists(ref):
 def test_a_reference_to_something_that_does_not_exist_errors_naming_it(ref, word):
     errs = _find(ref)
     assert len(errs) == 1 and word in errs[0] and "'p'" in errs[0], errs
+
+
+_KEPT = "tests/unit/scripts/test_tool.py"
+
+
+def _find_template_test(monkeypatch, root, tree, answers=None):
+    """check_T's findings for one `template-test:` reference over *tree*, the
+    answers file at *root* holding *answers* (absent when None)."""
+    if answers is not None:
+        (root / ".copier-answers.yml").write_text(answers, encoding="utf-8")
+    monkeypatch.setattr(cs, "ROOT", str(root))
+    reg = {"practices": [{"id": "p", "enforced_by": ["template-test:" + _KEPT]}]}
+    return cs._mechanism_findings(reg, _IDS, tree, _TARGETS, _SECTIONS.get)
+
+
+def test_a_template_test_must_exist_in_the_template(monkeypatch, tmp_path):
+    """copier.yml marks the template. There the file is on disk, so an answers
+    file cannot stand in for one that is not."""
+    template = {"copier.yml", _KEPT}
+    assert _find_template_test(monkeypatch, tmp_path, template) == []
+    errs = _find_template_test(
+        monkeypatch, tmp_path, {"copier.yml"}, "_commit: v1.0.0\n"
+    )
+    assert len(errs) == 1 and _KEPT in errs[0] and "does not exist" in errs[0], errs
+
+
+@pytest.mark.parametrize("commit", ["v1.0.0", "v0.3.0-17-gc64bb5c", "'0123456'"])
+def test_a_project_accepts_a_template_test_on_the_commit_it_records(
+    monkeypatch, tmp_path, commit
+):
+    answers = "# by copier\n_commit: %s\n_src_path: x\n" % commit
+    assert _find_template_test(monkeypatch, tmp_path, set(), answers) == []
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        None,
+        "",
+        "_src_path: x\n",
+        "_commit:\n",
+        "_commit: null\n",
+        "_commit: ''\n",
+        "nested:\n  _commit: v1\n",
+        "_commit: v1\n_commit: v2\n",
+    ],
+)
+def test_a_project_with_no_single_recorded_commit_refuses_a_template_test(
+    monkeypatch, tmp_path, answers
+):
+    """Nothing then says which version proved the claim, so it is not proved."""
+    errs = _find_template_test(monkeypatch, tmp_path, set(), answers)
+    assert len(errs) == 1, errs
+    assert _KEPT in errs[0] and "_commit" in errs[0] and "test:<path>" in errs[0], errs
 
 
 def test_a_reference_outside_the_grammar_errors_and_shows_the_grammar():

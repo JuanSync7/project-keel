@@ -2,7 +2,14 @@
 title: Integration — requirement traceability (every requirement is named by a test or is a documented gap)
 kind: tests
 layer: n/a
-summary: The gate test judges this tree in process with scripts/traceability.py under the running session's collection rule: every requirement a `kind: spec` document under config/project.json `traceability.specs_root` defines is covered or a `traceability.gaps` row, with no finding, and zero requirements passes only under a `traceability.no_requirements` reason. Each planted fault in a scratch copy of the project adds exactly its findings: a requirement no test names, numbered criteria named only by the bare id, one criterion of three unnamed, a marker naming an undefined id or an unlisted prefix, a marker on a helper, on a test a later definition replaces or in a class pytest refuses, marked files below a directory pytest skips, a stale id through an imported `mark`, an unreadable marker, a gap for an undefined, covered or malformed id, an empty specs root, and a stale no-requirements reason. scripts/trace_requirements.py run as a command writes one schema-valid matrix and nothing else, a second run changes no byte, and its exit code is 0, 1 or 2 by the kind of red; a run that stops leaves a red matrix; a matrix path the filesystem will not write is exit 2 with one line and no temporary file, and `--help` describes the command by its header title. A child `pytest --collect-only` says which collected tests carry which id, and that equals what the reader found, in this tree and after each fault of collection, including exception and match captures, bare annotations, comprehension targets and walruses; the comparison is shown to fail on a marker through an alias, a conftest `collect_ignore`, which source cannot show; same-file inherited constructors are refused. A matrix path, specs root or spec file reached through a symlink is refused before anything outside the project is read or written, with and without git; an absolute, `..` or un-ignored matrix path and a broken repository are refused. The marker is registered in the parsed pytest ini and the command is reachable from `make verify`.
+summary: Tests the command and the reader behind `make trace`, which lists each requirement with the tests that name it. Every way a requirement or marker can be wrong is planted in a scratch copy and must give exactly its finding.
+
+test_requirement_trace_gate.py judges the real tree. Here pytest itself is asked which
+collected tests carry which id, and the reader must agree. The comparison is shown to
+fail on what source cannot show, such as an alias or a conftest `collect_ignore`.
+
+The exit code is 0, 1 or 2 by the kind of red. A run that stops leaves a red matrix, and
+a path through a symlink is refused before anything outside the project is touched.
 """
 
 import ast
@@ -14,11 +21,13 @@ import sys
 from pathlib import Path
 
 import pytest
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # before 3.11; pytest itself depends on tomli there
-    import tomli as tomllib
+from test_requirement_trace_gate import (
+    _manifest,
+    _policy,
+    _test_files,
+    named_by_collection_reader,
+    named_by_pytest,
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_ROOT / "tests"))
@@ -32,7 +41,6 @@ import traceability as tr  # noqa: E402
 import hermetic_git  # noqa: E402
 import optional_deps  # noqa: E402
 import script_copy  # noqa: E402
-import source_tree  # noqa: E402
 
 pytestmark = pytest.mark.integration
 
@@ -44,38 +52,9 @@ _GAPS_WHERE = "%s %s" % (tr.MANIFEST, tr.GAPS_KEY)
 _EMPTY_WHERE = "%s %s" % (tr.MANIFEST, tr.EMPTY_KEY)
 
 
-def _manifest(root):
-    return json.loads((Path(root) / tr.MANIFEST).read_text(encoding="utf-8"))
-
-
-def _policy(root):
-    return tr.load_policy(_manifest(root))
-
-
 @pytest.fixture(scope="module")
 def rule(request):
     return pytest_markers.full_rule(request.config)
-
-
-# ------------------------------------------------------------- the gate test
-
-
-def test_every_requirement_is_covered_or_a_documented_gap(rule):
-    policy = _policy(_ROOT)
-    catalogue, judgement = tr.trace_tree(str(_ROOT), policy, rule)
-    assert judgement.findings == [], "\n".join(
-        "%(kind)s: %(id)s (%(where)s)" % f for f in judgement.findings
-    )
-    assert judgement.result == "pass"
-    if policy.no_requirements is None:
-        # A pass over zero requirements would be a pass over nothing.
-        assert judgement.units, "no requirement was judged"
-        assert judgement.state == "traced"
-        assert sorted(u.id for u in judgement.units) == sorted(catalogue.units())
-        assert all(u.verdict in ("covered", "gap") for u in judgement.units)
-        assert sum(judgement.counts.values()) == len(judgement.units)
-    else:
-        assert judgement.state == "no-requirements" and not judgement.units
 
 
 # -------------------------------------------------------------- the scratch
@@ -92,11 +71,6 @@ def _git(repo, env, *argv):
     )
     assert out.returncode == 0, out.stdout
     return out.stdout
-
-
-def _test_files(root, tests_root):
-    """Every `*.py` under *tests_root* of the checkout *root*, sorted."""
-    return source_tree.glob_outside_left_out(root, root / tests_root, "**/*.py")
 
 
 def build_scratch(base, *, git=True):
@@ -512,90 +486,6 @@ def test_zero_requirements_passes_only_under_a_stated_reason(tmp_path, rule):
 
 # ------------------------------------------------- what pytest itself collects
 
-_PROBE = "trace_probe"
-_PROBE_SOURCE = """\
-import json
-
-_named = {}
-_collected = 0
-
-
-def name(item):
-    ids = [str(a) for m in item.iter_markers(name=%(marker)s) for a in m.args]
-    if ids:
-        _named.setdefault(item.nodeid.split("[")[0], set()).update(ids)
-
-
-def pytest_collection_finish(session):
-    global _collected
-    _collected = len(session.items)
-    if session.config.option.collectonly:
-        for item in session.items:
-            name(item)
-
-
-def pytest_runtest_makereport(item, call):
-    # A passing sample body reaches call; unittest skips raise SkipTest here,
-    # while pytest skips and xfail(run=False) stop before call.
-    if call.when == "call" and call.excinfo is None:
-        name(item)
-
-
-def pytest_sessionfinish(session):
-    with open(%(out)s, "w", encoding="utf-8") as fh:
-        json.dump(
-            {"collected": _collected,
-             "named": {test: sorted(ids) for test, ids in _named.items()}},
-            fh,
-        )
-"""
-
-
-def _import_path():
-    """The session's own import path with each entry made absolute against
-    the project root, where `make` starts pytest, then the directory this
-    suite's helper modules load from, which pytest adds for the project's
-    tree through its conftest and a scratch copy has no conftest to add."""
-    entries = [e for e in os.environ.get("PYTHONPATH", "").split(os.pathsep) if e]
-    paths = [e if os.path.isabs(e) else str(_ROOT / e) for e in entries]
-    helpers = str(_ROOT / "tests")
-    return paths + [helpers] if helpers not in paths else paths
-
-
-def named_by_pytest(root, base, *, execute=False):
-    """Collect a tree, or execute a synthetic sample and record its call phase.
-
-    Live-tree comparisons collect only; samples execute passing bodies so
-    skips are observed by pytest rather than inferred from marker attributes.
-    Parametrized cases fold into their test.
-    """
-    policy = _policy(root)
-    plugins = base / "probe"
-    plugins.mkdir()
-    out = plugins / "named.json"
-    (plugins / (_PROBE + ".py")).write_text(
-        _PROBE_SOURCE % {"marker": repr(policy.marker), "out": repr(str(out))},
-        encoding="utf-8",
-    )
-    env = hermetic_git.git_env(plugins)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["PYTHONPATH"] = os.pathsep.join([str(plugins)] + _import_path())
-    ran = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q"]
-        + ([] if execute else ["--collect-only"])
-        + ["-p", "no:cacheprovider", "-p", _PROBE],
-        cwd=str(root),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        universal_newlines=True,
-    )
-    # A tree with no test left is still a collection pytest finished.
-    finished = (pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED)
-    assert ran.returncode in finished, ran.stdout
-    found = json.loads(out.read_text(encoding="utf-8"))
-    return found["collected"], found["named"]
-
 
 def named_by_the_reader(root, rule):
     """{test: [ids]} as scripts/traceability.py reads it from source."""
@@ -605,35 +495,6 @@ def named_by_the_reader(root, rule):
         for test in citation.tests:
             named.setdefault(test, set()).update(citation.ids)
     return {test: sorted(ids) for test, ids in named.items()}
-
-
-def named_by_collection_reader(root, rule):
-    """Read marker placement including skips, for the live collection oracle."""
-    named: dict[str, set[str]] = {}
-    policy = _policy(root)
-    for path in _test_files(root, policy.tests_root):
-        rel = path.relative_to(root).as_posix()
-        if not pytest_markers.file_collected(rel, rule.files):
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        applies = pytest_markers.marked_tests(tree, policy.marker, rule)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and id(node) in applies:
-                ids, _ = pytest_markers.marker_ids(node)
-                for test in applies[id(node)]:
-                    named.setdefault(rel + "::" + test, set()).update(ids)
-    return {test: sorted(ids) for test, ids in named.items()}
-
-
-def test_the_reader_and_pytest_agree_on_which_test_names_which_id(tmp_path, rule):
-    """The reader judges by name and imports nothing, so what pytest really
-    collects is the oracle for its collection mapping, including skipped tests."""
-    collected, theirs = named_by_pytest(_ROOT, tmp_path)
-    assert collected, "pytest collected nothing"
-    ours = named_by_collection_reader(_ROOT, rule)
-    if _policy(_ROOT).no_requirements is None:
-        assert ours, "the reader found no test naming a requirement"
-    assert ours == theirs
 
 
 @pytest.mark.parametrize(
@@ -1969,32 +1830,3 @@ def test_a_repository_git_cannot_read_is_not_read_as_no_repository(tmp_path):
     assert out.returncode == 2, out.stdout
     assert "git" in out.stdout and "ignored" in out.stdout, out.stdout
     assert not matrix_path(repo).exists()
-
-
-# ------------------------------------------------------------------ the wiring
-
-
-def test_the_marker_is_registered_and_the_gate_is_a_verify_goal():
-    policy = _policy(_ROOT)
-    inis = [
-        p for p in ("pyproject.toml", "pyproject.toml.jinja") if (_ROOT / p).is_file()
-    ]
-    assert "pyproject.toml" in inis
-    for name in inis:
-        # The template's ini holds its placeholders inside strings and
-        # comments only, so it is the same TOML before and after rendering.
-        ini = tomllib.loads((_ROOT / name).read_text(encoding="utf-8"))
-        rows = ini["tool"]["pytest"]["ini_options"]["markers"]
-        registered = [row.split(":", 1)[0].split("(", 1)[0].strip() for row in rows]
-        assert policy.marker in registered, "%s registers %s, not `%s`" % (
-            name,
-            registered,
-            policy.marker,
-        )
-    rules = cs._make_rules((_ROOT / "Makefile").read_text(encoding="utf-8"))
-    unresolved = []
-    reached = cs._scripts_reachable_from(rules, "verify", unresolved)
-    assert "scripts/%s" % _CLI in reached, sorted(reached)
-    assert not unresolved, unresolved
-    assert (_ROOT / policy.matrix_schema).is_file()
-    assert tr.read_bounds(json.loads((_ROOT / policy.matrix_schema).read_text("utf-8")))

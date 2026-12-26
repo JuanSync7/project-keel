@@ -2,7 +2,15 @@
 title: Unit — template_snapshot (the working tree, committed in a scratch clone)
 kind: tests
 layer: n/a
-summary: scripts/template_snapshot.py pinned against a small git repository in pytest's tmp_path. `snapshot_working_tree` clones it and commits its uncommitted edits and untracked files on top, so the snapshot's HEAD holds what the working tree holds; it never copies a path its caller names in `skip` (the canary's scratch root, which a snapshot that copied it would recurse into) nor an untracked symlink, which it names in the not-checked list it returns; the template's own index and status are left as they were; and two snapshots of one tree under the hermetic environment `scratch_env` writes commit the same sha, which is the module's fixed point. `scratch_env` pins commit dates and SOURCE_DATE_EPOCH to the given day at midnight UTC and keeps copier's settings, cache and temporary files inside the scratch directory. A child that fails raises SnapshotError naming the step; nothing here ends the process. Excluded from generated projects with the module.
+summary: Tests the snapshot of the template that the canary renders from: a scratch clone with the uncommitted edits and new files committed on top. The template's own index and status must stay as they were.
+
+It never copies a path its caller names in `skip`, such as the canary's scratch root,
+which would make the copy contain itself. An untracked symlink is not copied but listed
+as not checked.
+
+`scratch_env` fixes the dates and keeps copier's settings, cache and temporary files in
+the scratch folder, so two snapshots of one tree commit the same sha. A child that fails
+raises SnapshotError naming the step. Excluded from generated projects with the module.
 """
 
 import datetime

@@ -2,7 +2,18 @@
 title: Integration — copier generates a structurally valid, tailored project
 kind: tests
 layer: n/a
-summary: A committed generated project refuses a bad message through its own subject matcher and passes its own subject history gate. `copier` renders keel's root template into a new project — the manifest is tailored to the answers and declares `structure.excluded_trees` as an empty mapping, the un-chosen frontend stack is pruned, CLAUDE.md->AGENTS.md symlinks are preserved, keel's own template meta-tests are pruned, and check_structure passes; an undeclared top-level directory reds the project until it is declared and labelled. A bare `subprocess.run` reds a generated project through check_X until it passes `env=build_child_env()`, and the project's helper passes an adapter's declared credential and no planted secret. A credentialed proxy (a `#` in the password included) fails the project's doc judge by name and never by value, while a `LANGUAGE=sr_RS:sr@latin` locale list does not, until `child_env.credentialed_values` names it, and a stale entry there reds the gate. A generated project carries keel's `work_naming` block and no plan doc, so check_Z is silent until the project writes one; a slice row that is not a slice id then reds the gate and a well-formed one does not. A generated project runs its own doc-drift tests green, every skip there a template-only test naming why, and a prose slice id planted in its CONTRIBUTING.md reds them, and so does a row dropped from its settings reference or from its feature catalogue; its README names no `make new`, and its `run-web` line names Astro and its port only for the astro stack and is absent with no frontend. A REST-only project collects and passes the gRPC judge test in its own check_venv tests, and its README's `.[dev]` comment names the gRPC packages only for a gRPC answer. Under every transport answer, and without the showcase, a generated project's e2e coverage gate and its scenarios pass with nothing skipped, and a grpc project whose exemption is dropped is red naming the method. A project with a frontend carries keel's `layers.frontend.journey` keys and passes its own frontend-suite contract tests statically; its fresh tree's `make test-fe` refuses with exit 2 naming the app and `make fe-install`, and its README Quickstart runs `make fe-install` and `make fe-browsers` before `make verify`; one without has no frontend keys, its wiring test skips with a reason, `make test-fe` exits 0 silently, and its Quickstart names neither target. Under every answer set, `make eval` in a committed generated project replays its shipped eval dataset, which uses every scorer, green twice with the same report bytes and leaves what git lists alone, and the README's delete advice no longer offers evals/. Under every answer set, `make trace` in a committed generated project writes the same passing matrix twice and leaves what git lists alone, and a requirement added to its spec with no test turns `make trace` and the project's own traceability gate test red naming it. Skipped on a bare local clone without the optional `template` extra; CI installs `.[dev,template]` and declares the surface required (KEEL_REQUIRED_EXTRAS), so there a missing copier is a hard failure instead of a silent skip. A generated project passes its exit gate file with nothing skipped and holds a current exit-code table; a script ending on `sys.exit(main())` fails the gate test naming its line, an enum member added without regenerating fails `make check-exit-codes`, and `make exit-codes` run twice writes the same guide. A default project ships scripts/launch.py and scripts/long_scripts.py with keel's `launcher` block, the `none` farm, the placeholder own-hosts twin and no local file; committed, its `make long-scripts` finds no recorded runs and exits 13, its launcher says its own `make verify` runs here limited on a shared host, a real launch runs here limited and records the run in an ignored file with one entry per key, a failing command is recorded as failed, and its own launcher tests pass with nothing skipped. A generated project's config-reads gate passes with nothing skipped, keel's rendered files reading config only through the loader or an allowlist entry; a direct read the project adds is red naming `make gate-baseline`, the real scripts/record_gate_baseline.py records it (a second run writes the same bytes, and a second rogue reader at the same `_commit` is refused, the file left), the gate then passes warning of it, and once `expiring_tier.expires` has passed it is red. A default project sets every config/project.json key scripts/config_loader.py declares, so resolving them writes no `[using default]` or `[not set]` line, and deleting each defaulted key writes exactly one `[using default]` line per key, sorted. A generated project's `make canary` is a stub, exit 2, that names the template checkout, and the canary's doer, its snapshot module and its workflow do not ship. Under both frontend answers a generated project carries a null `install_sources` block and its own install-source unit and wiring tests pass with nothing skipped. Committed, a default project's lockfile gate and toolchain gate pass with nothing skipped, and a `frontend_stack: none` project's lockfile gate skips saying it has no frontend app while its toolchain gate passes; both ship scripts/check_toolchain.py. Committed, a default project's committed-secrets gate passes with nothing skipped, and an untracked `.env.production` that gives a credential variable a value turns its first test red naming the file and the key, never the value; its `make secret-scan`, with no scanner recorded, is red with exit 11 naming `make secrets-install`. Its README Quickstart commits the project before `pre-commit install` and runs `make secrets-install` before `make verify`, under every frontend answer. A suite run inside a project generated a moment ago drops `secrets` from the caller's KEEL_REQUIRED_EXTRAS, because that project has run no `make secrets-install`, so its scanner cases skip there rather than fail. A default project ships keel's `agents` block, and its own apply_refactor refuses an edit to scripts/check_structure.py and to AGENTS.md with exit 2 naming the rule and leaving the file's bytes and time alone, refuses the same way a spec that names its own gate, while an edit to a tracked .py under src/ applies. The copier answer `shell` sets `shell.enabled`: a fresh project's shell targets pass saying the switch is off, or kept, the shipped `shell.no_scripts` reason; declined, they say so and pass over a shell script, and kept, a shell script beside that reason is exit 14 naming the key, and with it null `make lint-sh` judges the script with the configured linter and is red naming the linter when none is installed. Under every `ci_pipeline` answer exactly the chosen CI adapters survive `_exclude`, at least one, and the update migration retires exactly the others; the one migration that retires an adapter, keep_edited_retired, is given config/project.json's adapter paths and marker, and the answer key with the one choice that names every adapter; and a generated project ships the chosen adapters, each running config/project.json ci_pipeline.steps in order.
+summary: Generates new projects from the template and proves that each one works on arrival: it is tailored to the answers, ships only what those answers need, and passes its own gates and tests.
+
+The cases also plant faults in a generated project and expect its own gates to turn red:
+an undeclared directory, a bare subprocess call, a direct config read, a requirement
+with no test, a credential in an untracked file.
+
+It skips without the `template` extra. CI installs that extra and names it in
+KEEL_REQUIRED_EXTRAS, so there a missing copier fails.
+
+A suite run inside a project generated a moment ago drops `secrets` from
+KEEL_REQUIRED_EXTRAS. That project has not run `make secrets-install`, so its scanner
+cases skip rather than fail.
 """
 
 import ast
@@ -40,6 +51,7 @@ yaml = optional_deps.importorskip("yaml", extra="template")
 plumbum = optional_deps.importorskip("plumbum", extra="template")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "jobs"))
 
+import record_shipped_targets  # noqa: E402
 import review_docs  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -52,11 +64,12 @@ from child_env import build_child_env  # noqa: E402
 _ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_reference_drift as reference_drift  # noqa: E402
-from test_doc_drift import REPORT_FORMS  # noqa: E402
-from test_scratch_root_gate import child_timeout  # noqa: E402
-from test_work_trailers import _run as toy_git  # noqa: E402
+from test_doc_drift_proof import REPORT_FORMS  # noqa: E402
+from test_work_trailers_proof import _run as toy_git  # noqa: E402
 
-pytest_plugins = ("test_work_trailers",)
+from child_read import child_timeout  # noqa: E402
+
+pytest_plugins = ("test_work_trailers_proof",)
 
 # Self-neutralising downstream. `_exclude` prunes these modules at GENERATION, but
 # copier's `_exclude` can never retire a file on `copier update` — it renders the old
@@ -271,8 +284,9 @@ def test_the_shipping_model_is_what_copier_renders(
     """tests/integration/test_copier_shipping.py judges what ships with copier's
     matcher and the `.jinja` twin rule instead of a render per answer set; this
     holds that model to a real render. The render holds exactly the paths the
-    model ships; the answers file is set aside on both sides, because copier
-    writes it from the answers whether or not its twin would render."""
+    model ships and the record a copier task writes after it; the answers file is
+    set aside on both sides, because copier writes it from the answers whether or not
+    its twin would render."""
     # Imported here, not at the top: a fault that stops the shipping gate from
     # importing fails this test alone and leaves the rest of the module collected.
     import test_copier_shipping as shipping
@@ -287,6 +301,9 @@ def test_the_shipping_model_is_what_copier_renders(
         shipping.visible_files(clean_template), rules, full
     ) - {rules["answers_file"]}
     assert expected, "the model ships nothing -- zero items"
+    # A task writes this one file, so no template path stands for it.
+    assert record_shipped_targets.RECORD not in expected
+    expected |= {record_shipped_targets.RECORD}
     got = _rendered_paths(dest) - {rules["answers_file"]}
     assert got == expected, (
         "rendered but not modelled: %s\nmodelled but not rendered: %s"
@@ -677,9 +694,8 @@ def test_generated_project_judges_work_naming(tmp_path, generate):
     keel = json.loads((_ROOT / "config" / "project.json").read_text())
     assert data["work_naming"] == keel["work_naming"]
     assert not (dest / "docs" / "internals" / "downstream-feedback.md").exists()
-    # The shipped real-tree test in tests/unit/scripts/test_check_z.py skips
-    # where no plan doc declares a slice, as here; keel's own plan doc is what
-    # keeps that test from being a skip in keel.
+    # The real-tree test in tests/unit/scripts/test_check_z.py skips where no
+    # plan doc declares a slice; keel's own plan doc keeps it from being a skip.
     policy, errors = check_structure.work_naming_policy(keel)
     assert not errors, errors
     keel_rows = check_structure.plan_inventory(
@@ -1120,7 +1136,8 @@ def test_a_test_that_imports_a_module_the_showcase_answer_prunes_is_pruned_with_
     suite. So this reads the class from the files, not from a list: each file
     under tests/ with an import of a pruned module is named in both halves, or
     is a template meta-test (`tests/integration/test_copier_*.py`, pruned by
-    one glob), or each pruned import is function-local, immediately after an
+    one glob), or lies at a path no answer ships, or each pruned import is
+    function-local, immediately after an
     `if not (_ROOT / <same module file>).is_file(): pytest.skip(reason)`.
     Other shapes are refused rather than guessed safe."""
     cfg, prunes = _answer_driven_prunes()
@@ -1130,6 +1147,7 @@ def test_a_test_that_imports_a_module_the_showcase_answer_prunes_is_pruned_with_
         "(%s); re-derive this check rather than leaving it vacuous" % sorted(modules)
     )
     pruned = {path for entry, path in prunes if "not showcase" in entry}
+    always = [entry for entry in cfg["_exclude"] if "{%" not in entry]
     retired = [
         _command_text(m["command"] if isinstance(m, dict) else m)
         for m in cfg.get("_migrations", [])
@@ -1155,6 +1173,8 @@ def test_a_test_that_imports_a_module_the_showcase_answer_prunes_is_pruned_with_
             if fnmatch.fnmatch(rel, "tests/integration/test_copier_*.py"):
                 continue
             if _pruned_imports_are_guarded(text, modules):
+                continue
+            if any(rel == entry or rel.startswith(entry + "/") for entry in always):
                 continue
             in_migration = any(
                 re.search(r"(?<![\w./-])%s(?![\w./-])" % re.escape(rel), command)
@@ -1316,6 +1336,15 @@ def test_meta_tests_neutralise_themselves_in_a_project_that_still_has_them(
             "%s was not pruned at generation" % meta.name
         )
         shutil.copy2(str(meta), str(dest / "tests" / "integration" / meta.name))
+    # The helpers they import stay in the template too (ADR K-0033). No release
+    # shipped a meta-test without its helpers, and the upgrade guide says to copy
+    # both, so the project under test holds both.
+    helpers = list((_ROOT / "tests").glob("*.py"))
+    helpers += (_ROOT / "tests" / "integration").glob("test_*_proof.py")
+    for helper in helpers:
+        placed = dest / helper.relative_to(_ROOT)
+        if not placed.exists():
+            shutil.copy2(str(helper), str(placed))
 
     env = dict(os.environ)
     env[optional_deps.ENV_VAR] = "template,dev,transport"  # as CI declares it
@@ -1362,8 +1391,6 @@ _SHOWCASE_PATHS = (
     "tests/integration/test_showcase_repo.py",
     "tests/integration/test_showcase_api.py",
     "tests/integration/test_showcase_live_levels.py",
-    "tests/unit/scripts/test_export_showcase_static.py",
-    "tests/unit/scripts/test_build_llms_txt.py",
     "tests/e2e/test_showcase_journey.py",
     "docs/guides/showcase-site.md",
     "src/frontend/astro",
@@ -1596,8 +1623,7 @@ def test_a_generated_project_passes_its_own_suite(tmp_path, answers, generate):
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj", **answers)
 
-    assert not (dest / "tests/unit/scripts/jobs").exists()
-    assert (dest / "tests/unit/scripts/test_build_corpus.py").is_file()
+    assert not (dest / "tests/unit/scripts").exists()
     assert (dest / "tests/integration/test_test_package_imports.py").is_file()
 
     structure = _structure_gate(dest)
@@ -1721,7 +1747,7 @@ def test_a_generated_project_replays_its_evals(tmp_path, answers, generate):
     assert sum(s["total"] for s in rec["suites"]) == len(cases), rec
 
 
-_TRACE_GATE = "tests/integration/test_requirement_traceability.py"
+_TRACE_GATE = "tests/integration/test_requirement_trace_gate.py"
 _TRACE_GATE_TEST = "test_every_requirement_is_covered_or_a_documented_gap"
 
 
@@ -1813,8 +1839,8 @@ def test_the_traceability_gate_test_runs_and_judges_a_generated_project(
     tmp_path, generate
 ):
     """The gate test ships and runs in a generated project: every test in its
-    file passes there with nothing skipped, so its planted faults and symlink
-    refusals hold on a project's tree and not only keel's. A requirement added
+    file passes there with nothing skipped, so pytest's own collection agrees with
+    the source reader on a project's tree and not only keel's. A requirement added
     to the project's spec with no test then fails the gate test naming it."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
@@ -1987,11 +2013,6 @@ def test_a_generated_project_accepts_what_keel_accepts_beside_a_report(
 _EXIT_GATE = "tests/integration/test_exit_gate.py"
 _EXIT_GATE_TEST = "test_no_process_in_the_tree_ends_outside_the_helper"
 _EXIT_HELPER = "scripts/exit_codes.py"
-# The guide's Script/When table lists keel's own entry scripts, so a generated
-# project, which prunes some and adds its own, skips the one test that reads it.
-_EXIT_TEMPLATE_ONLY_TEST = (
-    "test_the_script_when_table_names_every_script_entry_and_only_those"
-)
 _EXIT_ENUM = "ExitCode"
 
 
@@ -2048,9 +2069,8 @@ def test_a_generated_project_ends_every_process_through_the_exit_helper(
     tmp_path, answers, generate
 ):
     """The exit helper held downstream: every answer set ships the helper, the
-    generator and the gate test; the gate file passes there, skipping only
-    the template's own Script/When table, and `make check-exit-codes` finds the
-    shipped table current. A
+    generator and the gate test; the gate file passes there with nothing
+    skipped, and `make check-exit-codes` finds the shipped table current. A
     project script that ends on `sys.exit(main())` then fails the gate test
     naming its line. A member added to the enum fails `make check-exit-codes`
     naming it, `make exit-codes` writes its row, and a second run leaves the
@@ -2066,9 +2086,10 @@ def test_a_generated_project_ends_every_process_through_the_exit_helper(
     ran = _exit_gate(dest)
     assert ran.returncode == 0, ran.stdout[-6000:] + ran.stderr[-2000:]
     outcomes = _TEST_OUTCOME.findall(ran.stdout)
-    assert {test for _file, test, outcome in outcomes if outcome != "PASSED"} == {
-        _EXIT_TEMPLATE_ONLY_TEST
-    }, ran.stdout[-6000:]
+    assert outcomes, "the project's exit gate ran no test -- zero items"
+    assert {outcome for _file, _test, outcome in outcomes} == {"PASSED"}, ran.stdout[
+        -6000:
+    ]
     assert "%s PASSED" % _EXIT_GATE_TEST in ran.stdout, ran.stdout[-6000:]
     current = _make_in(dest, "check-exit-codes")
     assert current.returncode == 0, current.stdout[-3000:] + current.stderr[-3000:]
@@ -2107,20 +2128,17 @@ def test_a_generated_project_ends_every_process_through_the_exit_helper(
 # The tests that drive a script to each of its exit codes through its command
 # line, and the gate that holds every exit to the helper: what a generated
 # project runs to know a status still means one fact.
-_EXIT_CODE_TESTS = ("tests/integration/test_exit_codes_cli.py", _EXIT_GATE)
+_EXIT_CLI_TEST = "tests/integration/test_exit_codes_cli.py"
+_EXIT_CODE_TESTS = (_EXIT_CLI_TEST, _EXIT_GATE)
 _EXIT_CLI_CASE = "test_each_script_reaches_each_code_as_a_child_process"
 _RED_FACT_MEMBERS = ("RED_RECORD", "BACKEND_ABSENT")
-# The gate residuals a generated project holds: its own date module and git
-# reader, and one real-process scenario for each rule the gate gained (one date
+# The gate residuals a generated project holds: one real-process scenario for each rule the gate gained (one date
 # for a run that crosses midnight, a symlinked evidence path, a git command
 # that ran and failed).
+_EVIDENCE_TEST = "tests/integration/test_gate_evidence_record.py"
 _GATE_RESIDUAL_TESTS = (
-    "tests/unit/scripts/test_run_date.py",
-    "tests/unit/scripts/test_git_tree.py",
-    "tests/integration/test_gate_evidence_record.py"
-    "::test_every_goal_of_a_run_is_handed_the_date_the_driver_read",
-    "tests/integration/test_gate_evidence_record.py"
-    "::test_a_real_gate_refuses_an_evidence_dir_that_is_a_symlink",
+    _EVIDENCE_TEST + "::test_every_goal_of_a_run_is_handed_the_date_the_driver_read",
+    _EVIDENCE_TEST + "::test_a_real_gate_refuses_an_evidence_dir_that_is_a_symlink",
     "tests/integration/test_doc_freshness.py"
     "::test_a_doc_stamped_on_the_run_date_stays_fresh_after_the_clock_passes_midnight",
     "tests/integration/test_evals_gate.py"
@@ -2133,6 +2151,17 @@ _GATE_RESIDUAL_TESTS = (
 _TEST_OUTCOME = re.compile(
     r"^(\S+?)::(\S+) (PASSED|FAILED|ERROR|SKIPPED)", re.MULTILINE
 )
+
+
+def _put_back(project, paths):
+    """Write each of *paths*, a test of keel's own tools or what only it uses,
+    into *project* as the upgrade guide's `git show` does. A generated project
+    never receives one, so finding it there already is a failure."""
+    for path in paths:
+        dest = project / path
+        assert not dest.exists(), "%s ships" % path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text((_ROOT / path).read_text(encoding="utf-8"), encoding="utf-8")
 
 
 def _project_tests(project, paths):
@@ -2172,13 +2201,13 @@ def _project_members(project):
 def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     """A project generated with default answers holds one member for a red
     evidence record and one for an absent backend, with different values; its
-    own command-line test drives its own copies of both scripts to every code
+    keel's command-line test, put back, drives its copies of both scripts to every code
     and skips only the template's own Script/When table, its exit gate passes,
     and its generated exit-code
     table names both members and is current. Its config carries the run-date
     channel and the model adapter's host allowlist as the template states
-    them, and its own tests of the one-date rule, the symlink refusal, the
-    three-way git answer and the host allowlist pass."""
+    them, and the tests of the one-date rule, the symlink refusal, the
+    three-way git answer and the host allowlist pass there."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
     members = _project_members(dest)
@@ -2187,15 +2216,13 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     assert len(set(values)) == len(values), members
     assert len(set(members.values())) == len(members), members
 
-    for path in _EXIT_CODE_TESTS:
-        assert (dest / path).is_file(), path
+    assert (dest / _EXIT_GATE).is_file()
+    _put_back(dest, (_EXIT_CLI_TEST, _EVIDENCE_TEST, "tests/root_config_cli.py"))
     ran = _project_tests(dest, _EXIT_CODE_TESTS)
     assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]
     outcomes = _TEST_OUTCOME.findall(ran.stdout)
     assert outcomes, "the project's exit-code tests ran no test -- zero items"
-    assert {test for _file, test, outcome in outcomes if outcome != "PASSED"} == {
-        _EXIT_TEMPLATE_ONLY_TEST
-    }, outcomes
+    assert {outcome for _file, _test, outcome in outcomes} == {"PASSED"}, outcomes
     assert {path for path, _test, _outcome in outcomes} == set(_EXIT_CODE_TESTS)
     cases = [test for _file, test, _outcome in outcomes if _EXIT_CLI_CASE in test]
     # Each of the two scripts at success, a usage refusal and its own red fact.
@@ -2230,16 +2257,12 @@ def test_a_default_project_ships_the_slice_and_stays_green(tmp_path, generate):
     assert named <= {test.split("[")[0] for _file, test, _outcome in outcomes}, outcomes
 
 
-_LAUNCHER_TESTS = (
-    "tests/unit/scripts/test_launch.py",
-    "tests/unit/scripts/test_long_scripts.py",
-    "tests/integration/test_launcher.py",
-)
+_LAUNCHER_TESTS = ("tests/integration/test_launcher.py",)
 
 
-_ISOLATION_FILES = (
-    "tests/isolation_guard.py",
+_ISOLATION_CASES = (
     "tests/fixtures/isolation/case_reach.py",
+    "tests/fixtures/isolation/case_seams.py",
     "tests/fixtures/isolation/case_store.py",
     "tests/fixtures/isolation/case_tiers.py",
 )
@@ -2251,14 +2274,14 @@ _ISOLATION_TESTS = (
 
 
 def test_a_generated_project_ships_the_isolation_guard(tmp_path, generate):
-    """A project generated with default answers carries the isolation guard,
-    its fixture cases, the `tests` block as the template states it with the
-    scratch roots named after the project, and its own copies of the guard's
-    unit tests and gate tests pass with nothing skipped."""
+    """A project generated with default answers carries the isolation guard and
+    the `tests` block as the template states it with the scratch roots named
+    after the project, and the guard's unit tests and gate tests, put back with
+    their fixture cases, pass there with nothing skipped."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
-    for path in _ISOLATION_FILES + _ISOLATION_TESTS:
-        assert (dest / path).is_file(), path
+    assert (dest / "tests/isolation_guard.py").is_file()
+    _put_back(dest, _ISOLATION_CASES + _ISOLATION_TESTS)
     manifest = json.loads((dest / "config" / "project.json").read_text("utf-8"))
     template = json.loads((_ROOT / "config" / "project.json").read_text("utf-8"))
     # The two scratch roots are the values that follow the project's own name,
@@ -2283,22 +2306,36 @@ def test_a_generated_project_ships_the_isolation_guard(tmp_path, generate):
     assert {path for path, _test, _outcome in outcomes} == set(_ISOLATION_TESTS)
 
 
-_CHECK_VENV_TESTS = "tests/unit/scripts/test_check_venv.py"
-_GRPC_JUDGE_TEST = "test_an_enabled_grpc_transport_judges_its_packages"
-
-
 def test_a_rest_only_project_judges_the_grpc_extra_it_carries(tmp_path, generate):
-    """Every project ships the `grpc` extra, so the gate test for an enabled
-    gRPC transport runs in one that answered REST only: no api/grpc, and the
-    test still collected and passed, never skipped."""
+    """Every project ships the `grpc` extra, so a project that answered REST
+    only, then enables gRPC and names its extra, is judged on it by its own
+    check_venv.py: nothing asks for the extra before, and it is wanted after."""
     dest = tmp_path / "proj"
     generate(dest, project_name="demo_proj")
     assert not (dest / "api" / "grpc").exists(), "a default project ships api/grpc"
-    ran = _project_tests(dest, ["%s::%s" % (_CHECK_VENV_TESTS, _GRPC_JUDGE_TEST)])
-    assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]
-    outcomes = _TEST_OUTCOME.findall(ran.stdout)
-    assert outcomes, "the gRPC judge test was not collected -- zero items"
-    assert outcomes == [(_CHECK_VENV_TESTS, _GRPC_JUDGE_TEST, "PASSED")], outcomes
+    code = (
+        "import json, sys; sys.path.insert(0, 'scripts')\n"
+        "import check_venv, config_loader\n"
+        "config = config_loader.read('.')\n"
+        "extras = check_venv.declared_extras(check_venv.read_project('.'))\n"
+        "before = check_venv.wanted_extras(config)\n"
+        "config['transports']['enabled'].append('grpc')\n"
+        "config['transports']['extras']['grpc'] = 'grpc'\n"
+        "after = check_venv.wanted_extras(config)\n"
+        "print(json.dumps([before, after, extras['grpc']]))\n"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=str(dest),
+        env=build_child_env(root=str(dest)),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert ran.returncode == 0, ran.stderr[-2000:]
+    before, after, packages = json.loads(ran.stdout)
+    assert "grpc" not in before and "grpc" in after, (before, after)
+    assert any(p.startswith("grpcio>=") for p in packages), packages
 
 
 def test_the_setup_guide_dev_comment_names_the_grpc_packages_only_for_grpc(
@@ -2482,8 +2519,7 @@ def test_a_default_project_launches_here_limited_and_records_the_run(
     assert (record["outcome"], record["status"]) == ("failed", 3), record
     assert status() == "", status()
 
-    for path in _LAUNCHER_TESTS:
-        assert (dest / path).is_file(), path
+    _put_back(dest, _LAUNCHER_TESTS)
     ran = _project_tests(dest, _LAUNCHER_TESTS)
     assert ran.returncode == 0, ran.stdout[-8000:] + ran.stderr[-2000:]
     outcomes = _TEST_OUTCOME.findall(ran.stdout)
@@ -3531,7 +3567,7 @@ def test_a_generated_project_ships_the_gate_evidence_writer(tmp_path, generate):
     """Slice CMP-4.S4 held downstream: a generated project gets the writer, the
     stdlib siblings it imports, its schema, the `evidence` block and the ignore
     line, and its own `verify` recipe runs the driver. The project's own `unit`
-    goal runs one canonical-render test twice through the driver, exits 0,
+    goal runs one shipped test twice through the driver, exits 0,
     writes byte-identical records naming HEAD, and leaves what git lists alone.
     One real pytest case supplies the JUnit counts the writer requires; the
     full suite adds minutes and nothing the record's derivation depends on."""
@@ -3571,13 +3607,14 @@ def test_a_generated_project_ships_the_gate_evidence_writer(tmp_path, generate):
     # Forward pytest's selection as a make variable: the child allowlist does
     # not copy PYTEST_ADDOPTS from the driver's environment. Make splits words
     # on spaces, so the backslash keeps the selector and --junitxml in one value.
-    # This shipped case must stay in the unit goal's selection; renaming it
+    # The case must ship and stay in the unit goal's selection; renaming it
     # makes pytest select nothing and exit loudly.
     # The JUnit path mirrors the writer's layout so a layout change fails
     # loudly with a missing report rather than silently losing the counts.
     run_env["MAKEFLAGS"] = (
         " -- PYTEST_ADDOPTS="
-        r"tests/unit/scripts/test_gate_evidence.py::test_render_is_canonical\ "
+        r"tests/unit/models/test_openai_compatible.py"
+        r"::test_missing_api_key_means_no_auth_header\ "
         "--junitxml=" + evidence["dir"] + "/junit/unit.xml"
     )
     record = dest / evidence["dir"] / "verify.json"
@@ -3953,9 +3990,6 @@ _DOC_DRIFT = (
     "tests/integration/test_doc_drift.py",
     "tests/integration/test_reference_drift.py",
 )
-# The same reason every template-only test states, the drift files' included.
-_TEMPLATE_ONLY_REASON = pytestmark[1].kwargs["reason"]
-_SKIPPED = re.compile(r"\b(\d+) skipped\b")
 _COLLECTED = re.compile(r"\b(\d+) tests? collected\b")
 
 
@@ -4003,8 +4037,8 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
 ):
     """The doc-drift gate ships, runs, and still bites in a generated project.
 
-    Every collected test either passes or skips, and every skip is a
-    template-only test naming why; a project's own drift then reds the run,
+    Every collected test passes and none skips, because the tests only the
+    template can run stay in it; a project's own drift then reds the run,
     in its prose, its settings reference and its feature catalogue alike. The
     expected counts come from the project's own collection, not from here."""
     dest = tmp_path / "proj"
@@ -4022,20 +4056,10 @@ def test_the_doc_drift_tests_run_and_judge_a_generated_project(
     passed = (
         int(_PASSED.search(run.stdout).group(1)) if _PASSED.search(run.stdout) else 0
     )
-    skipped = (
-        int(_SKIPPED.search(run.stdout).group(1)) if _SKIPPED.search(run.stdout) else 0
-    )
     assert passed >= 1, (
         "the doc-drift run passed zero tests in a generated project:\n" + out
     )
-    assert skipped >= 1, (
-        "no template-only test skipped in a generated project, so the copier.yml "
-        "tests no longer tell a project from the template:\n" + out
-    )
-    assert passed + skipped == total, (passed, skipped, total, out)
-    skip_lines = [ln for ln in run.stdout.splitlines() if ln.startswith("SKIPPED")]
-    assert skip_lines, out
-    assert all(_TEMPLATE_ONLY_REASON in ln for ln in skip_lines), skip_lines
+    assert passed == total, (passed, total, out)
 
     contributing = dest / "CONTRIBUTING.md"
     contributing.write_text(
@@ -4567,12 +4591,8 @@ def test_a_committed_generated_project_passes_its_toolchain_gates(
         assert skipped == [], skipped
 
 
-# The install-source tests KEEL-DIST-1 added: the URL bound and the wiring of
-# each source into the Makefile recipes and the workflows a project ships.
-_INSTALL_SOURCE_TESTS = (
-    "tests/integration/test_install_sources_gate.py",
-    "tests/unit/scripts/test_install_sources.py",
-)
+# The install-source test a project receives: the wiring of each source into the Makefile recipes and the workflows a project ships.
+_INSTALL_SOURCE_TESTS = ("tests/integration/test_install_sources_gate.py",)
 
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
@@ -4581,7 +4601,7 @@ def test_a_generated_project_passes_its_own_install_source_tests(
     stack, tmp_path, generate
 ):
     """A generated project carries keel's null `install_sources` block, the
-    printer and both tests, and its own copy of each passes with nothing
+    printer and the wiring test, and its own copy passes with nothing
     skipped: null passes no flag, a set mirror reaches npm, pip and the browser
     runner, and a URL user part is refused unseen, in its own Makefile and
     workflows. It answers `ci_pipeline: both`, so the project's own GitLab file

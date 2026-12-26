@@ -2,7 +2,11 @@
 title: Fixture — one test per kind of reach, outside the temp roots and inside them
 kind: tests
 layer: n/a
-summary: Not collected here (the name is not test_*). tests/integration/test_isolation_gate.py copies it into a scratch project as a unit test file, where the isolation guard must fail each `test_outside_*` case and the swallowed one, and pass each `test_inside_*` case. OUTSIDE is a directory beside the scratch project, outside every temp root the inner run has.
+summary: Example tests for the isolation guard, one for each kind of reach: each `test_outside_*` case and the swallowed one must fail, and each `test_inside_*` case must pass.
+
+pytest does not collect this file here. tests/integration/test_isolation_gate.py copies
+it into a scratch project. OUTSIDE is a folder beside that project, outside every
+temporary folder of the inner run.
 """
 
 import socket

@@ -520,3 +520,18 @@ def test_owner_marker_in_a_comment_still_closes_that_comment(tmp_path):
     assert "guide#second" in nodes
     assert nodes["guide#second"]["owner"] == "shown"
     assert nodes["guide#first"]["owner"] != "hidden"
+
+
+def test_a_module_node_carries_its_whole_docstring_body_and_not_its_header(tmp_path):
+    source = tmp_path / "src/module.py"
+    source.parent.mkdir()
+    prose = "One. " * 200 + "Last word.\n\nNote: a second paragraph."
+    header = "title: Module\nkind: script\nsummary: Short.\neffect: writes\n"
+    source.write_text('"""\n%s\n%s\n"""\n' % (header, prose))
+    (tmp_path / "src/bare.py").write_text('"""\n%s"""\n' % header)
+    (tmp_path / "src/plain.py").write_text('"""Only prose: no header."""\n')
+    nodes = {n["path"]: n for n in job.build_corpus(str(tmp_path))["nodes"]}
+    assert nodes["src/module.py"]["body"] == " ".join(prose.split())
+    assert nodes["src/bare.py"]["body"] == ""
+    assert nodes["src/plain.py"]["body"] == "Only prose: no header."
+    assert len(nodes["src/module.py"]["text_excerpt"]) == 400

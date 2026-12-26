@@ -139,7 +139,8 @@ def _cli_module_tree(tmp_path):
 
 def _run_cli_module(root, module, *args):
     from child_env import build_child_env
-    from test_scratch_root_gate import child_timeout
+
+    from child_read import child_timeout
 
     return subprocess.run(
         [

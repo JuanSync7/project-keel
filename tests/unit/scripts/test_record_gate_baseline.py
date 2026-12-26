@@ -2,8 +2,16 @@
 title: Unit — the gate baseline is recorded from what the checks see, and grows only when the update moved
 kind: tests
 layer: n/a
-summary: scripts/record_gate_baseline.py pinned on fixture projects under tmp_path, with the pytest run replaced by a runner that writes a chosen record, so findings need no pytest child. A real second process holds the project-directory lock until a condition releases it to publish a smaller baseline; a waiting writer then rereads and refuses growth, with bounded waits and no fixed sleep. `answers_commit` reads the one top-level `_commit` line of .copier-answers.yml, quoted or not, and refuses a file with none, two or an empty one. `next_baseline` turns each recorded line into its identity, keeps every registered check and drops a retired one; with no old file, or an old one stamped with another commit, it may grow; stamped with the same commit it refuses each entry over the old count and names `_commit`, and it may shrink. `render` is canonical JSON, so a second run writes the same bytes. `main` refuses the template repository and a missing answers file (USAGE), a bad `expiring_tier` (CONFIG), a record that lacks a registered check (NOTHING_JUDGED), refused growth (FAILED, file untouched), and hands a pytest status other than 0 or 1 through. A recording that worked never prints the gate tests' failures, which are what it recorded, and one that did not shows them (through a stand-in pytest child). Two byte-identical findings are both recorded, and the gate then warns on both. With no baseline file, one git still holds (deleted with `rm` or `git rm --cached`, asked of a real repository) is refused naming `git checkout -- <file>`, and with no git to ask a first write is refused (USAGE).
+summary: Tests the command behind `make gate-baseline`, which records the findings a project already has so that new gates only warn about them for a while. The record may grow only after a template update; otherwise it can only shrink.
 @covers scripts/record_gate_baseline.py
+
+The pytest run is replaced by one that writes a chosen record. A second process holds
+the lock in one case, so a waiting writer must read again and refuse to grow. Waits are
+bounded and nothing sleeps for a fixed time.
+
+The template repository, a missing answers file, or a baseline git still holds but the
+tree lacks is USAGE. A check the run never judged is NOTHING_JUDGED. Refused growth is
+FAILED and leaves the file alone.
 """
 
 import concurrent.futures

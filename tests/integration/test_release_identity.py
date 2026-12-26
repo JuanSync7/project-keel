@@ -2,7 +2,11 @@
 title: Integration — a version heading names a tag that exists
 kind: tests
 layer: n/a
-summary: The changelog carried a `## [0.1.0] — 2026-08-04` heading for a release nobody ever cut, and nothing noticed because no check reads the changelog — while five shipped references told users to `copier copy --vcs-ref v0.1.0`, which resolved to nothing. This pins the pair: every dated version heading must have a matching git tag. Not a check_* letter on purpose (ADR-K-0009): check_structure.py is stdlib-only and 3.6-safe and has no business shelling to git in a pre-commit hook. Absent is not broken — no git, no repository, or a repository with no tags AND no version headings are all real states that pass loudly.
+summary: Fails a changelog heading for a release that has no git tag. Such a heading once shipped with five instructions to install that version, and none of them worked.
+
+It is no check_* letter, because check_structure.py runs in commit hooks on old
+interpreters and never calls git (ADR K-0009). No git, no repository, or no tags and no
+version headings all pass, and say so.
 """
 
 import re
