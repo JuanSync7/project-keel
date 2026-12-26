@@ -1,0 +1,1 @@
+- A `tests.cache_dir` directory that cannot be searched is refused for its permissions, not reported as not git-ignored.
