@@ -21,6 +21,7 @@ sys.path.insert(0, str(_ROOT / "tests"))
 import apply_refactor as ar  # noqa: E402
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
+from agents import gated_edits  # noqa: E402
 from exit_codes import ExitCode  # noqa: E402
 
 import hermetic_git  # noqa: E402
@@ -2337,3 +2338,42 @@ def test_a_failed_startup_recovery_is_reported_as_that(tmp_path, monkeypatch, ca
     assert "applied" not in result, result
     assert "(transaction: startup recovery)" in out.err
     assert f.read_bytes() == b"keep = 1\n"
+
+
+@pytest.mark.parametrize("module", ["child_env", "spawn_env"])
+def test_a_child_environment_refused_while_planning_stops_the_agents_run(
+    tmp_path, monkeypatch, capsys, module
+):
+    """Every later chunk would meet the same refusal, so the report gives no
+    verdict and the loop stops before it asks the model again."""
+    f, spec = _spec(tmp_path)
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise getattr(ar.run_make_target, module).ChildEnvError(
+            "child_env.names: refused"
+        )
+
+    monkeypatch.setattr(ar.git_tree, "tracked", refused)
+
+    def run(args, stdin=None, *, root):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
+        code = ar.main(args[1:])
+        return code, capsys.readouterr().out, ""
+
+    state = {
+        "root": str(tmp_path),
+        "gate": "check",
+        "chunks": [{"id": "one", "path": "m.py"}, {"id": "two", "path": "m.py"}],
+        "cursor": 0,
+        "spec": spec,
+    }
+    code, out, _err = run(
+        ["apply", "--root", str(tmp_path), "--json"],
+        json.dumps(spec),
+        root=str(tmp_path),
+    )
+    assert code == ExitCode.CONFIG
+    assert "applied" not in json.loads(out)
+    with pytest.raises(gated_edits.ApplyStopped, match="child_env.names: refused"):
+        gated_edits.apply(state, run, landed="applied", chunk_key="id")
+    assert f.read_text() == "keep = 1\n"

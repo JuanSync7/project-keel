@@ -3,7 +3,7 @@
 title: Apply a gated refactor (refactor doer)
 kind: script
 layer: n/a
-summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A spec whose edits a file already holds, or whose second run would turn the file into a third text, is refused before any write, and so are an empty `find` and one whose matches overlap. CRLF in a spec is matched as LF. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false for early usage refusals (this invocation applied nothing) or after the startup journal check proves no edit remains; a lock or journal conflict, incomplete recovery or restoration and RollbackError omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
+summary: Apply a bounded spec as a durable undo-journal transaction under an exclusive nonblocking lock. Recover interrupted targets before reading or planning the next spec; publish raw bytes and modes with fsync, replace and directory fsync; commit only after a green read-only gate. A spec whose edits a file already holds, or whose second run would turn the file into a third text, is refused before any write, and so are an empty `find` and one whose matches overlap. CRLF in a spec is matched as LF. A red gate or apply error restores every original; failed restores retain the journal and raise RollbackError. A corrupt or conflicting journal refuses with journal_conflict. JSON refusals carry applied false for early usage refusals (this invocation applied nothing) or after the startup journal check proves no edit remains; a lock or journal conflict, incomplete recovery or restoration, RollbackError and a refused edit policy or child environment omit that verdict. plan_edits enforces the configured agents edit policy, tracked targets, closed spec vocabulary and caller --allow binding before any target write. Gate writes outside planned targets are not restored. Dry-run creates nothing and reports pending recovery. --recover exits after replay or cleanup without reading a spec; human-only --discard-journal --yes abandons evidence without touching targets. Vendor-neutral, stdlib.
 With --json, every command-line parsing and early usage refusal emits an
 error, recovered paths and applied false before the journal check.
 Spec text values must be strings; content and find/replace are exclusive,
@@ -1133,7 +1133,8 @@ def _refusal_json(
     An early refusal applied nothing in this invocation; it has not inspected
     an earlier run's journal. A lock or journal conflict and an interrupted
     replay or restoration omit the verdict because edits may remain. A refused
-    configuration omits it too: every later edit would meet the same refusal.
+    configuration or child environment omits it too: every later edit would
+    meet the same refusal.
     """
     result: dict[str, object] = {"error": str(error), "recovered": list(recovered)}
     state = _REFUSAL_STATE.get()
@@ -1149,7 +1150,14 @@ def _refusal_json(
     elif before_journal_check or (
         state is not None
         and state.settled
-        and not isinstance(error, config_loader.ConfigError)
+        and not isinstance(
+            error,
+            (
+                config_loader.ConfigError,
+                run_make_target.child_env.ChildEnvError,
+                run_make_target.spawn_env.ChildEnvError,
+            ),
+        )
     ):
         result["applied"] = False
     json.dump(result, sys.stdout, indent=2, sort_keys=True)

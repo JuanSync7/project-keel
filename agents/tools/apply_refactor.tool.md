@@ -75,7 +75,8 @@ the chunk and log the error in both brains. Lock and journal conflicts stop for 
 A refusal before that check (an unreadable config, an empty gate), a lock or
 journal conflict, and incomplete replay or restoration omit the verdict,
 because an earlier run's edit may still be in the tree. A refused edit policy
-omits it too, because every later chunk would meet the same refusal.
+or child environment omits it too, because every later chunk would meet the
+same refusal.
 
 ## When to use
 - To apply one proposed, bounded refactor with a durable journal and restoration
