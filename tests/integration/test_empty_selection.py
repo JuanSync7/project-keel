@@ -2,7 +2,7 @@
 title: Integration — a make target that selects tests fails when zero tests ran
 kind: tests
 layer: n/a
-summary: Every Makefile target whose recipe runs pytest (found by parsing the Makefile, never listed here) fails in a scratch project that has no test of its selection, and fails the same way when every selected test is skipped. A marker config/project.json `make_targets.empty_test_selections` declares may run zero tests and prints its reason; the declaration goes stale, and the run fails, once a test of that marker runs. An xfail counts as ran; `--collect-only`, `--setup-plan` and `--setup-only`, which execute no test by design, keep pytest's own exit code; a run narrowed by a path or `-k` is named as such and is never exempt; and a real failure wins over the guard.
+summary: Every Makefile target whose recipe runs pytest (found by parsing the Makefile and every makefile it includes, never listed here) fails in a scratch project that has no test of its selection, and fails the same way when every selected test is skipped. A marker config/project.json `make_targets.empty_test_selections` declares may run zero tests and prints its reason; the declaration goes stale, and the run fails, once a test of that marker runs. An xfail counts as ran; `--collect-only`, `--setup-plan` and `--setup-only`, which execute no test by design, keep pytest's own exit code; a run narrowed by a path or `-k` is named as such and is never exempt; and a real failure wins over the guard.
 """
 
 import json
@@ -47,16 +47,27 @@ _XFAIL = (
 _FAIL = "def test_fails():\n    assert False\n"
 
 
+def _makefiles():
+    """The Makefile and every makefile it includes, as the gate walks them. An
+    include that walk cannot read refuses: its targets would go untested."""
+    problems = []
+    walked = cs.walk_makefiles(str(_ROOT), problems.append)
+    if not walked:
+        problems.append("Makefile: no readable root Makefile")
+    if problems:
+        raise AssertionError("cannot discover the test tiers: " + "; ".join(problems))
+    return walked
+
+
 def _tiers():
     """target -> all its `-m` markers (None: the whole suite), for every recipe that
-    runs pytest in this project's Makefile."""
-    text = (_ROOT / "Makefile").read_text(encoding="utf-8")
-    return cs.pytest_selections([("Makefile", text)])
+    runs pytest in this project's Makefile and the makefiles it includes."""
+    return cs.pytest_selections(_makefiles())
 
 
 def _recipe_scripts():
     """Every script a test-tier target's recipe reaches, sorted."""
-    rules = cs._make_rules((_ROOT / "Makefile").read_text(encoding="utf-8"))
+    rules = cs._make_rules("\n".join(text for _, text in _makefiles()))
     scripts = set()
     for target in _tiers():
         scripts.update(cs._scripts_reachable_from(rules, target))
@@ -309,3 +320,36 @@ def test_pytest_selections_reads_every_recipe_line():
     assert cs.pytest_selections([("Makefile", text)]) == {
         "both": ("unit", "integration")
     }
+
+
+def test_tiers_follow_nested_includes(tmp_path, monkeypatch):
+    (tmp_path / "mk").mkdir()
+    (tmp_path / "Makefile").write_text("include mk/a.mk\n", encoding="utf-8")
+    (tmp_path / "mk/a.mk").write_text("include mk/b.mk\n", encoding="utf-8")
+    (tmp_path / "mk/b.mk").write_text(
+        "area-unit:\n\t$(PY) -m pytest -m unit\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert _tiers() == {"area-unit": ("unit",)}
+
+
+def test_tiers_recipe_scripts_follow_included_prerequisites(tmp_path, monkeypatch):
+    (tmp_path / "Makefile").write_text(
+        "include area.mk\ntest: area-ready\n\t$(PY) -m pytest\n", encoding="utf-8"
+    )
+    (tmp_path / "area.mk").write_text(
+        "area-ready:\n\t$(PY) scripts/area_ready.py\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    assert _recipe_scripts() == ("scripts/area_ready.py",)
+
+
+@pytest.mark.parametrize(
+    "include", ["include absent.mk", "-include $(AREAS)", "sinclude mk/*.mk", None]
+)
+def test_tiers_refuse_a_makefile_they_cannot_read(tmp_path, monkeypatch, include):
+    if include is not None:
+        (tmp_path / "Makefile").write_text(include + "\n", encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "_ROOT", tmp_path)
+    with pytest.raises(AssertionError, match="Makefile"):
+        _tiers()
