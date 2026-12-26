@@ -307,6 +307,31 @@ def import_modules(scan, node, scans):
     }
 
 
+def fixture_keywords(scan, decorator, seen=frozenset()):
+    """The keywords of the factory call behind *decorator*, or None when it is
+    no fixture decorator; a name is followed to what it is bound to."""
+    func = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if (
+        scan.qualified(func) == "pytest.fixture"
+        or (isinstance(func, ast.Attribute) and func.attr == "fixture")
+        or (isinstance(func, ast.Name) and func.id == "fixture")
+    ):
+        return decorator.keywords if isinstance(decorator, ast.Call) else []
+    if not isinstance(decorator, ast.Name) or decorator.id in seen:
+        return None
+    bound = scan.values(decorator)
+    found = [
+        fixture_keywords(scan, value, seen | {decorator.id})
+        for value in bound
+        if isinstance(value, ast.expr)
+    ]
+    if all(keywords is None for keywords in found):
+        return None
+    if len(bound) > 1:
+        scan.fail(decorator, "ambiguous fixture decorator " + decorator.id)
+    return found[0]
+
+
 def fixture_specs(scan):
     """Read fixture names, autouse and static requests with source locations."""
     fixtures = {}
@@ -315,16 +340,12 @@ def fixture_specs(scan):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             requests.update(arg.arg for arg in node.args.args + node.args.kwonlyargs)
             for decorator in node.decorator_list:
-                func = decorator.func if isinstance(decorator, ast.Call) else decorator
-                if (
-                    scan.qualified(func) == "pytest.fixture"
-                    or (isinstance(func, ast.Attribute) and func.attr == "fixture")
-                    or (isinstance(func, ast.Name) and func.id == "fixture")
-                ):
+                keywords = fixture_keywords(scan, decorator)
+                if keywords is not None:
                     name, autouse = node.name, False
-                    for kw in (
-                        decorator.keywords if isinstance(decorator, ast.Call) else []
-                    ):
+                    for kw in keywords:
+                        if kw.arg is None:
+                            scan.fail(kw.value, "unresolved fixture options")
                         if kw.arg in {"name", "autouse"}:
                             if not isinstance(kw.value, ast.Constant):
                                 scan.fail(kw.value, "unresolved fixture " + kw.arg)
@@ -630,6 +651,12 @@ def test_every_render_api_and_child_process_joins_the_set(tmp_path, source):
             "def project():\n    return c.run_copy('t', 'p')\n",
             "def test_project():\n    assert True\n",
         ),
+        (
+            "conftest.py",
+            "import pytest\nimport copier as c\nauto = pytest.fixture(autouse=True)\n"
+            "again = auto\n@again\ndef project():\n    return c.run_copy('t', 'p')\n",
+            "def test_project():\n    assert True\n",
+        ),
     ],
 )
 def test_helpers_and_fixtures_make_their_consumers_renderers(
@@ -640,6 +667,26 @@ def test_helpers_and_fixtures_make_their_consumers_renderers(
     (tests / helper_path).write_text(helper, encoding="utf-8")
     (tests / "test_consumer.py").write_text(consumer, encoding="utf-8")
     assert renderer_modules(tmp_path) == {"tests/test_consumer.py"}
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    [
+        "OPTS = {'autouse': True}\n@pytest.fixture(**OPTS)",
+        "OPTS = {'autouse': True}\nauto = pytest.fixture(**OPTS)\n@auto",
+        "auto = pytest.fixture(autouse=True)\nauto = print\n@auto",
+    ],
+    ids=["unpacked", "unpacked-alias", "rebound-alias"],
+)
+def test_a_fixture_whose_options_cannot_be_read_fails(tmp_path, decorator):
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "conftest.py").write_text(
+        f"import pytest\n{decorator}\ndef project():\n    return 1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"tests/conftest.py:[1-9][0-9]*:"):
+        renderer_modules(tmp_path)
 
 
 @pytest.mark.parametrize("explicit_name", [False, True])
