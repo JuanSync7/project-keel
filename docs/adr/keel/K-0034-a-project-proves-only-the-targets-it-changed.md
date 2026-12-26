@@ -3,20 +3,20 @@ schema: keel-doc/1
 title: "ADR-K-0034: a project proves only the make targets it changed"
 kind: adr
 layer: n/a
-status: proposed
+status: accepted
 owner: TBD
 tags: [adr, template, make, effect-labels, copier]
 summary: "In a generated project tests/integration/test_make_target_effects.py runs only the [local] targets that differ from what keel shipped, and the few whose effect a config file decides. A copier task writes config/shipped-targets.json from the template checkout: a digest per target rule, per Makefile line outside a rule and per program a recipe reaches. It fails closed: no usable record, or a difference it cannot place, runs every target. keel runs every target itself, in its own tree and in a minimal render."
 id: docs-adr-0034-a-project-proves-only-the-targets-it-changed
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0034: a project proves only the make targets it changed
 
-**Status:** proposed 2026-12-25, on issue #74. It narrows point 5 of
+**Status:** accepted 2026-12-26 by the maintainer, on issue #74. It narrows point 5 of
 [ADR-K-0011](K-0011-make-target-effect-labels.md) for a generated project.
 
 ## Context

@@ -3,20 +3,20 @@ schema: keel-doc/1
 title: "ADR-K-0033: the tests of keel's own scripts stay in the template"
 kind: adr
 layer: n/a
-status: proposed
+status: accepted
 owner: TBD
 tags: [adr, template, tests, copier]
 summary: "A test that proves a tool keel ships and judges no file a project's author writes stays in the template: tests/unit/scripts/, the tests of the test helpers, about 40 modules of tests/integration/ and the helpers only they use. A module that also judges project files ships, or its judging test moves to a small one that does; the planted cases of a gate that ships are in test_<name>_proof.py, which one glob leaves out. A script header or a practice names a test left behind as template-test:<path>, which resolves on the file in the template and on the recorded _commit in a project. copier.yml _exclude is the one list; an update removes each listed test the project never changed, keeps and names a changed one, and leaves the project's own tests alone."
 id: docs-adr-0033-tests-of-keel-s-own-scripts-stay-in-the-template
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 visibility: internal
 canonical: true
 ---
 
 # ADR-K-0033: the tests of keel's own scripts stay in the template
 
-**Status:** proposed 2026-12-25, on issue #74.
+**Status:** accepted 2026-12-26 by the maintainer, on issue #74.
 
 ## Context
 
