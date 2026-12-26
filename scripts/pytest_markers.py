@@ -170,9 +170,43 @@ def _scope(body):
     return {id(stmt) for stmt in last.values()}, off, set(last)
 
 
-def _mark_items(stmt):
-    value = stmt.value
+def _items(value):
     return value.elts if isinstance(value, (ast.List, ast.Tuple)) else [value]
+
+
+def _mark_items(stmt):
+    return _items(stmt.value)
+
+
+def _pytestmark_growth(stmt):
+    """(position, items) when *stmt* adds to the list `pytestmark` holds, by
+    `+=`, `.append`, `.extend` or `.insert`; None for any other statement.
+    *position* is the literal index `.insert` names, None for the end."""
+    if isinstance(stmt, ast.AugAssign):
+        named = isinstance(stmt.target, ast.Name) and stmt.target.id == "pytestmark"
+        return (
+            (None, _items(stmt.value))
+            if named and isinstance(stmt.op, ast.Add)
+            else None
+        )
+    call = stmt.value if isinstance(stmt, ast.Expr) else None
+    if not (
+        isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "pytestmark"
+        and not call.keywords
+    ):
+        return None
+    method, args = call.func.attr, call.args
+    if method == "append" and len(args) == 1:
+        return None, [args[0]]
+    if method == "extend" and len(args) == 1:
+        return None, _items(args[0])
+    if method == "insert" and len(args) == 2:
+        index = args[0].value if isinstance(args[0], ast.Constant) else None
+        return index if isinstance(index, int) else None, [args[1]]
+    return None
 
 
 def attached_markers(tree, marker, rule):
@@ -431,12 +465,11 @@ def marked_tests(tree, marker, rule):
 
     def visit_dead(body):
         for stmt in body:
-            if _is_pytestmark(stmt) or (
-                isinstance(stmt, ast.AugAssign)
-                and isinstance(stmt.target, ast.Name)
-                and stmt.target.id == "pytestmark"
-            ):
+            growth = _pytestmark_growth(stmt)
+            if _is_pytestmark(stmt):
                 take(_mark_items(stmt), [])
+            elif growth:
+                take(growth[1], [])
             elif isinstance(stmt, _DEFS + (ast.ClassDef,)):
                 take(stmt.decorator_list, [])
                 if isinstance(stmt, ast.ClassDef):
@@ -468,15 +501,13 @@ def marker_ids(call):
 def _scope_marks(body, decorators=()):
     marks = []
     for stmt in body:
+        growth = _pytestmark_growth(stmt)
         if _is_pytestmark(stmt):
             marks = _mark_items(stmt)
-        elif (
-            isinstance(stmt, ast.AugAssign)
-            and isinstance(stmt.target, ast.Name)
-            and stmt.target.id == "pytestmark"
-            and isinstance(stmt.op, ast.Add)
-        ):
-            marks = marks + _mark_items(stmt)
+        elif growth:
+            position, items = growth
+            at = len(marks) if position is None else position
+            marks = marks[:at] + items + marks[at:]
         elif "pytestmark" in _bound(stmt):
             marks = []
     # Pytest appends decorators, innermost first, to a class's own pytestmark.
@@ -650,7 +681,7 @@ def nonrunning_tests(tree, rule):
     aliases. Read unconditional skips and literal skipif/skipIf/skipUnless,
     and the first applicable unconditional or literal-true conditional xfail
     with a false literal run, literal parameter lists (including empty lists),
-    pytestmark +=, module-level pytest.skip and unittest.skip. Class-level
+    pytestmark grown by +=, .append, .extend or .insert, module-level pytest.skip and unittest.skip. Class-level
     unittest skips apply only to TestCase subclasses. Same-file bases must be
     earlier direct definitions with no rebinding; unresolved bases provide no
     inherited tests, while a class retains its own methods. Dynamic marks and

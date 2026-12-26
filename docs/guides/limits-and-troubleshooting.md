@@ -348,7 +348,8 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
     disables execution, the test receives no credit.
   - Literal list or tuple parameter sets whose every case is disabled, including
     `pytest.param(..., marks=...)`, stacked parametrization and empty sets.
-  - Plain or annotated `pytestmark` assignments with values and `pytestmark +=`.
+  - Plain or annotated `pytestmark` assignments with values, `pytestmark +=`,
+    and `pytestmark.append`, `.extend` and `.insert` calls.
   - Direct module-level `pytest.skip(..., allow_module_level=True)` calls.
   - Bare or called `unittest.skip`, `unittest.skipIf` with a true literal
     condition, and `unittest.skipUnless` with a false literal condition on a
@@ -365,8 +366,11 @@ Each item below exits 0 when the thing it judges is absent. The rows name any ve
     conditions, string expressions in `skipif`, and `xfail(run=False)` alone
     with a nonliteral condition or a string expression. Literal false `xfail`
     conditions also receive credit unless a later mark disables execution.
-  - `pytestmark.append`, tuple assignment to `pytestmark`, list addition in a
-    `pytestmark` value, and marks assigned inside an `if` block.
+  - Tuple assignment to `pytestmark`, list addition in a `pytestmark` value,
+    and marks assigned inside an `if` block.
+  - `pytestmark.append`, `.extend` or `.insert` in a class body that binds no
+    `pytestmark` of its own: it changes the module's list, and the reader
+    applies it to the class alone.
   - A module-level `raise unittest.SkipTest(...)`.
   - Class marks assigned externally, such as `B.pytestmark = [pytest.mark.skip]`.
   - An unresolved base that skips the class or sets `__test__ = False`; the

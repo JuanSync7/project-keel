@@ -1110,6 +1110,21 @@ _RUNNING_CASES = [
         "@pytest.mark.xfail(run=False)\nclass TestBox:\n    pytestmark = pytest.mark.xfail\n",
         True,
     ),
+    (
+        "append-skip",
+        "pytestmark = []\npytestmark.append(pytest.mark.skip)\n",
+        False,
+    ),
+    (
+        "extend-skip",
+        "pytestmark = []\npytestmark.extend([pytest.mark.skip])\n",
+        False,
+    ),
+    (
+        "insert-skip",
+        "pytestmark = []\npytestmark.insert(0, pytest.mark.skip)\n",
+        False,
+    ),
 ]
 
 
@@ -1127,7 +1142,6 @@ _LIMIT_CASES = [
         False,
         True,
     ),
-    ("append", "pytestmark = []\npytestmark.append(pytest.mark.skip)\n", False, True),
     ("mark-alias", "marks = pytest.mark\n@marks.skip\n", False, True),
     (
         "conditional-import",

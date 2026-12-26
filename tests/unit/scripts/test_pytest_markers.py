@@ -703,3 +703,57 @@ def test_unresolved_bases_preserve_the_childs_own_tests(base):
         "class TestChild(" + base + "):\n    def test_own(self): pass\n"
     )
     assert _by_first_arg(source) == {"M": ["TestChild::test_own"]}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        'pytestmark.append(pytest.mark.req("B"))',
+        'pytestmark.extend([pytest.mark.req("B")])',
+        'pytestmark.extend((pytest.mark.req("B"),))',
+        'pytestmark.insert(0, pytest.mark.req("B"))',
+        'pytestmark += [pytest.mark.req("B")]',
+    ],
+    ids=["append", "extend-list", "extend-tuple", "insert", "augmented"],
+)
+@pytest.mark.parametrize("placement", ["module", "class"])
+def test_a_grown_pytestmark_keeps_both_markers(change, placement):
+    lines = [
+        'pytestmark = [pytest.mark.req("A")]',
+        change,
+        "def test_a(self): pass",
+    ]
+    if placement == "class":
+        source = "import pytest\nclass TestA:\n" + "".join(
+            "    %s\n" % line for line in lines
+        )
+        name = "TestA::test_a"
+    else:
+        source = "import pytest\n" + "\n".join(lines) + "\n"
+        name = "test_a"
+    marked = pm.marked_tests(ast.parse(source), "req", _RULE)
+    assert sorted(marked.values()) == [[name], [name]], marked
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "pytestmark.append(pytest.mark.skip)",
+        "pytestmark.extend([pytest.mark.skip])",
+        "pytestmark.insert(0, pytest.mark.skip)",
+    ],
+    ids=["append", "extend", "insert"],
+)
+def test_a_skip_added_to_pytestmark_stops_the_test(change):
+    source = "import pytest\npytestmark = []\n%s\ndef test_a(): pass\n" % change
+    stopped = pm.nonrunning_tests(ast.parse(source), _RULE)
+    assert "test_a" in stopped, stopped
+
+
+def test_a_marker_added_to_a_list_nothing_collects_maps_to_no_test():
+    source = (
+        "import pytest\nclass Helper:\n    pytestmark = []\n"
+        '    pytestmark.append(pytest.mark.req("B"))\n'
+    )
+    marked = pm.marked_tests(ast.parse(source), "req", _RULE)
+    assert list(marked.values()) == [[]], marked
