@@ -356,6 +356,15 @@ def test_one_set_renders_and_updates_with_real_copier_and_a_stub_make(
             verdicts[os.path.basename(cwd)] = (run.returncode, run.stdout[-3000:])
         return 0, log
 
+    real_spawn = canary._spawn
+
+    def spawn(argv, cwd, log, extra, timeout):
+        # The README's make commands are stubbed too; its git commands run.
+        if "make" in argv[:4]:
+            return make(argv[argv.index("make") + 1 :], cwd, log)
+        return real_spawn(argv, cwd, log, extra, timeout)
+
+    monkeypatch.setattr(canary, "_spawn", spawn)
     rc = canary.main(
         ["--set", "skeleton"], runner=canary.Runner(copier=None, git=None, make=make)
     )
@@ -436,7 +445,8 @@ def _steps_a_line_can_report(monkeypatch, tmp_path, capsys, name):
     for k in range(100):
         fake = _FailAt(k)
         rc = canary.main(
-            ["--set", name], runner=canary.Runner(copier=fake, git=fake, make=fake)
+            ["--set", name],
+            runner=canary.Runner(copier=fake, git=fake, make=fake, command=fake),
         )
         out = [ln.split(" ") for ln in capsys.readouterr().out.splitlines() if ln]
         lines.extend(out)

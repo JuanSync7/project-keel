@@ -43,9 +43,10 @@ paths) about 31 minutes. keel's own CI run took 49 minutes on the same day
 1. **The canary is a doer over copier, outside the gate.** `scripts/canary.py`,
    behind `make canary`, renders each config/project.json `canary.answer_sets`
    set from a snapshot of the checkout as it stands, fresh and as a
-   `copier update` from the previous release tag, and runs `make fe-install`,
-   `make fe-browsers` (each exits 0 with no frontend app) and the project's
-   own `make verify`. It prints one line per set and path, keeps a failed project
+   `copier update` from the previous release tag. The fresh project runs the
+   README Quickstart's commands from a closed list; the updated one runs
+   `make fe-install`, `make fe-browsers` (each exits 0 with no frontend app),
+   `make secrets-install` and the project's own `make verify`. It prints one line per set and path, keeps a failed project
    and deletes a passed one. `make verify` never runs it:
    `tests/integration/test_canary_wiring.py` fails a `verify` recipe that
    names it.

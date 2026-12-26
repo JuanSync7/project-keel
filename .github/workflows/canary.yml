@@ -39,9 +39,11 @@ jobs:
           cache-dependency-path: pyproject.toml
       - uses: actions/setup-node@v6
         with: { node-version: "${{ steps.toolchain.outputs.node }}" }
-      # The template interpreter runs copier and the canary. The canary creates
-      # each rendered project's .venv and installs that project's gate extras
-      # and enabled transport extras before its first make command.
+      # The template interpreter runs copier and the canary. On the update path
+      # the canary creates each rendered project's .venv and installs that
+      # project's gate and enabled transport extras before its first make
+      # command; on the fresh path the README's `make setup` does it, with the
+      # `python3` on PATH.
       # config/project.json install_sources.python_index, when set, is pip's
       # --index-url; null passes nothing, so the runner's own pip config holds.
       - run: index=$(python scripts/install_sources.py python_index) && pip install -e ".[dev,template]" ${index:+--index-url "$index"}

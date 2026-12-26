@@ -970,7 +970,16 @@ question copier.yml asks: copier ignores any other key and renders that
 question's default, so the canary refuses such a key with exit 14 before it
 renders anything.
 
-1. **fresh**: `copier copy` of the snapshot, committed in a new git repository.
+1. **fresh**: the commands of the first shell block under `README.md`
+   `## Quickstart`, from `copier copy` to `make verify`, with the snapshot, the
+   canary's destination and the set's answers in place of the README's source
+   and destination. The version flag stays as the README writes it.
+   `scripts/canary.py` `quickstart_commands` refuses, with exit 14 and before it
+   renders anything, a block it cannot run without a shell: after `cd` it runs
+   only `make setup`, `verify`, `fe-install`, `fe-browsers` or
+   `secrets-install`, `git init`, `git add -A` and `git commit -m`. A command
+   before `copier copy` is named on stderr and not run. `make setup` builds the
+   project's `.venv` with the `python3` on `PATH`, as a reader's shell would.
 2. **update**: `copier copy` of the previous release tag, committed, then
    `copier update --conflict inline` to the snapshot with the set's answers
    given again, committed, so a question the tag did not ask takes the set's
@@ -981,9 +990,9 @@ renders anything.
    canary exits 2 before it renders anything; `CANARY_FLAGS="--path fresh"`
    runs the fresh path alone.
 
-Each project then runs `make fe-install` and `make fe-browsers`, which exit 0
-when the project's Makefile `FE_APPS` names no frontend app, `make secrets-install`,
-and then its own `make verify`. A step that runs past
+The update path's project then runs `make fe-install` and `make fe-browsers`,
+which exit 0 when the project's Makefile `FE_APPS` names no frontend app,
+`make secrets-install`, and then its own `make verify`. A step that runs past
 `canary.step_timeout_minutes` is killed and fails. Each set and path prints one
 line:
 
@@ -1000,6 +1009,7 @@ step says what failed:
 |------|----------------------|
 | `copy` | copier could not render the snapshot or the tag with the set's answers |
 | `commit` | git could not initialise the project or commit it |
+| `setup` | the README's `make setup` stopped: `python3` on `PATH` is below the project's `requires-python`, or an install it makes failed; the log names which |
 | `update` | `copier update` failed, or it left a path git lists as unmerged or a file holding a conflict hunk |
 | `fe-install` | `scripts/check_toolchain.py node` refused the Node major, or npm could not install a frontend app |
 | `fe-browsers` | the browser the end-to-end suites drive could not be installed |
