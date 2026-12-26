@@ -2,7 +2,7 @@
 title: template_snapshot — the template's working tree, committed in a scratch clone
 kind: script
 layer: n/a
-summary: The one way a keel doer renders from the checkout as it stands, uncommitted edits and untracked files included, without copier's own handling of a dirty local template, which runs a plain `git status` in the checkout and rewrites its index. `snapshot_working_tree(template, scratch, extra)` clones *template* into `<scratch>/template` (`git clone --no-hardlinks`), copies each modified and untracked path over the clone, and commits them there with `git add -A` and one commit; it returns the clone's path and a not-checked list naming what it left out: an untracked symlink (a local convenience, such as the link keel's own root carries to a sibling tree) and nothing else. A path under *skip*, root-relative, is never copied: the canary passes its scratch root, which a snapshot that copied it would copy into itself. The template is only read: the clone, scripts/jobs/review_docs.py `modified_paths` (`git --no-optional-locks status`) and `ls-files`. `scratch_env(scratch, today)` is what every child of such a run gets on top of the allowlist: a git config of its own (no user or system config, no hooks, no excludes file, no fsmonitor, no background gc), commit dates and SOURCE_DATE_EPOCH pinned to *today* at midnight UTC, so two snapshots of one tree on one day commit the same sha, and copier's settings, cache and temporary files inside *scratch*. Every child runs with `child_env.build_child_env(extra=...)`. A child that fails raises SnapshotError naming the step and the tail of its output; nothing here ends the process. Imported by scripts/audit_project.py and scripts/canary.py; keel-only, excluded from generated projects with both.
+summary: The one way a keel doer renders from the checkout as it stands, uncommitted edits and untracked files included, without copier's own handling of a dirty local template, which runs a plain `git status` in the checkout and rewrites its index. `snapshot_working_tree(template, scratch, extra)` clones *template* into `<scratch>/template` (`git clone --no-hardlinks`), copies each modified and untracked path over the clone, and commits them there with `git add -A` and one commit; it returns the clone's path and a not-checked list naming what it left out: an untracked symlink (a local convenience, such as the link keel's own root carries to a sibling tree) and nothing else. A path under *skip*, root-relative, is never copied: the canary passes its scratch root, which a snapshot that copied it would copy into itself. The template is only read: the clone, scripts/jobs/review_docs.py `modified_paths` (`git --no-optional-locks status`) and `ls-files`. `scratch_env(scratch, today)` is what every child of such a run gets on top of the allowlist: a git config of its own (no user or system config, no hooks, no excludes file, no fsmonitor, no background gc), commit dates and SOURCE_DATE_EPOCH pinned to *today* at midnight UTC, so two snapshots of one tree on one day commit the same sha, and copier's settings, cache and temporary files inside *scratch*. Every child runs with the allowlisted environment plus that through scripts/resource_limits.py `run_bounded` (`run_child`), ended past config/project.json `audit.child_timeout_seconds` or `agents.tool_max_output_bytes`; the `git status` of `modified_paths` is not under those limits. A child that fails or passes a limit raises SnapshotError naming the step and the tail of its output; nothing here ends the process. Imported by scripts/audit_project.py and scripts/canary.py; keel-only, excluded from generated projects with both.
 Scratch outputs and copied destinations are confined to their scratch and snapshot roots before writes; a copied destination is the entry itself and not what a link there reaches, so a path HEAD tracks as a link that the working tree holds as a file replaces the link and leaves the link's old target alone. Checks judge paths at call time; a link swapped before the write is not caught.
 A directory replaced by a file or tracked symlink is removed in the scratch
 clone before copying, so the snapshot keeps the working tree's entry shape.
@@ -19,11 +19,11 @@ from __future__ import annotations
 import calendar
 import os
 import shutil
-import subprocess
 import sys
 
 _SCRIPTS = os.path.dirname(os.path.abspath(__file__))
-for _dir in (_SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
+_ROOT = os.path.dirname(_SCRIPTS)
+for _dir in (_ROOT, _SCRIPTS, os.path.join(_SCRIPTS, "jobs")):
     if _dir not in sys.path:
         sys.path.insert(0, _dir)
 
@@ -33,7 +33,21 @@ import git_tree  # noqa: E402
 import review_docs  # noqa: E402
 from git_tree import PathEscape, confined_entry, confined_path  # noqa: E402
 
-__all__ = ["GITCONFIG", "SnapshotError", "scratch_env", "snapshot_working_tree"]
+# The process supervisor imports scripts.child_env, a second module object
+# beside the bare `child_env` above, so its ChildEnvError is a second class.
+from scripts import child_env as spawn_env  # noqa: E402
+from scripts import resource_limits  # noqa: E402
+
+__all__ = [
+    "GITCONFIG",
+    "SnapshotError",
+    "run_child",
+    "scratch_env",
+    "snapshot_working_tree",
+]
+
+_TIMEOUT = ("audit", "child_timeout_seconds")
+_OUTPUT = ("agents", "tool_max_output_bytes")
 
 # The git every child in a scratch tree runs under: no user or system config
 # of the machine, no hook (a commit in a copy must run nothing of the
@@ -93,15 +107,48 @@ def scratch_env(scratch, today):
     }
 
 
-def _child(argv, cwd, extra, what):
-    proc = subprocess.run(
-        argv,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=True,
-        env=child_env.build_child_env(extra=extra),
+def _limits():
+    """(seconds, bytes) one child of a scratch run may take and write."""
+    values = config_loader.resolve(
+        config_loader.read(_ROOT),
+        config_loader.rows(_TIMEOUT, _OUTPUT),
+        config_loader.CONFIG_FILE,
     )
+    return values[_TIMEOUT], values[_OUTPUT]
+
+
+def run_child(argv, cwd, extra, what, errors="replace"):
+    """The finished *argv*, run at *cwd* under the allowlist plus *extra*, its
+    streams decoded as UTF-8 with *errors* and no newline translated.
+    SnapshotError naming *what* when it passes a limit of _limits or its status
+    is lost; its session is then ended."""
+    timeout, cap = _limits()
+    try:
+        return resource_limits.run_bounded(
+            argv,
+            timeout,
+            cap,
+            cwd=cwd,
+            timeout_source=".".join(_TIMEOUT),
+            output_source=".".join(_OUTPUT),
+            extra=extra,
+            decode_errors=errors,
+        )
+    except spawn_env.ChildEnvError as exc:
+        raise child_env.ChildEnvError(str(exc)) from exc
+    except (
+        resource_limits.ChildTimedOut,
+        resource_limits.ChildOutputTooLarge,
+        resource_limits.ChildReaped,
+        resource_limits.ChildSignalIgnored,
+    ) as exc:
+        raise SnapshotError(
+            "%s failed: %s; run it by hand to see where it stops" % (what, exc)
+        ) from exc
+
+
+def _child(argv, cwd, extra, what, errors="replace"):
+    proc = run_child(argv, cwd, extra, what, errors)
     if proc.returncode != 0:
         lines = [ln for ln in (proc.stderr or proc.stdout).splitlines() if ln.strip()]
         raise SnapshotError(
@@ -129,7 +176,14 @@ def _untracked(template):
             "cannot list the template's filter drivers: %s"
             % config_loader.shown(str(exc), bare=True)
         ) from exc
-    out = _child(argv, template, None, "listing the template's untracked files")
+    out = _child(
+        argv,
+        template,
+        None,
+        "listing the template's untracked files",
+        # A file name must round-trip to the file system.
+        "surrogateescape",
+    )
     return {p for p in out.split("\0") if p and not p.endswith("/")}
 
 

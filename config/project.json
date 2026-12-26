@@ -3,6 +3,7 @@
 
   "name": "project_keel",
   "audit": {
+    "child_timeout_seconds": 900,
     "max_judged_trees": 16
   },
   "audit_project": {

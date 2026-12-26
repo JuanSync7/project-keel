@@ -1341,6 +1341,18 @@ KEYS = tuple(
                 "reference fragment discovery root, folder and entry suffixes, and output/head/folder sets",
             ),
             _row(
+                ("audit", "child_timeout_seconds"),
+                "int",
+                900,
+                "the seconds one git or copier child of the project audit, or of "
+                "the template snapshot it shares with the canary, may run before "
+                "its session is ended",
+                accepts=(
+                    _at_least_one_second,
+                    "a value >= 1 and <= %s" % _MOST_SECONDS_TEXT,
+                ),
+            ),
+            _row(
                 ("audit", "max_judged_trees"),
                 "int",
                 16,
@@ -1477,9 +1489,10 @@ KEYS = tuple(
                 ("agents", "tool_max_output_bytes"),
                 "int",
                 67108864,
-                "the bytes an agent's tool child, or the MCP action server's "
-                "doer, may write to stdout or to stderr before its session is "
-                "ended and the call refused",
+                "the bytes an agent's tool child, the MCP action server's doer, "
+                "or a child of the project audit or template snapshot may write "
+                "to stdout or to stderr before its session is ended and the call "
+                "refused",
                 accepts=(
                     _one_to_most_bytes,
                     "a value >= 1 and <= %s" % _MOST_BYTES_TEXT,

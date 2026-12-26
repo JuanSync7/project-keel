@@ -1970,3 +1970,18 @@ def test_an_empty_first_argument_does_not_promote_the_next_to_the_program(
         resource_limits, "open", lambda *args: io.BytesIO(raw), raising=False
     )
     assert resource_limits.program_name(resource_limits._command(1)) == program
+
+
+def test_run_bounded_passes_extra_names_and_the_decoding_asked_for():
+    script = (
+        "import os, sys; sys.stdout.flush(); "
+        "os.write(1, os.environ['KEEL_EXTRA'].encode() + bytes([255]))"
+    )
+    done = resource_limits.run_bounded(
+        [sys.executable, "-c", script],
+        30,
+        1000,
+        extra={"KEEL_EXTRA": "given"},
+        decode_errors="surrogateescape",
+    )
+    assert done.stdout.encode("utf-8", "surrogateescape") == b"given\xff"

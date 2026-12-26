@@ -974,3 +974,28 @@ def test_an_input_that_is_not_utf8_is_refused_by_name(root, monkeypatch, capsys,
     assert canary.main(["--path", "update"], runner=_runner()) is ExitCode.USAGE
 
     assert name in capsys.readouterr().err
+
+
+def test_a_bad_snapshot_child_limit_is_a_config_refusal(
+    root, tmp_path, monkeypatch, capsys
+):
+    def refused(*args, **kwargs):
+        raise canary.config_loader.ConfigError(
+            None, ["config/project.json: audit.child_timeout_seconds is 0"]
+        )
+
+    monkeypatch.setattr(canary, "snapshot_working_tree", refused)
+    _config(root)
+    result = canary._run(
+        {"answer_sets": _TWO_SETS, "step_timeout_minutes": 1},
+        ["alpha"],
+        ("update",),
+        "v0.3.0",
+        _runner(),
+        str(root / ".canary"),
+        str(root / "new-run"),
+        {},
+        datetime.date(2026, 12, 25),
+    )
+    assert result is ExitCode.CONFIG
+    assert "audit.child_timeout_seconds" in capsys.readouterr().err

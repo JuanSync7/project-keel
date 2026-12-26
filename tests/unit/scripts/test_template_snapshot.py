@@ -6,6 +6,7 @@ summary: scripts/template_snapshot.py pinned against a small git repository in p
 """
 
 import datetime
+import json
 import os
 import shutil
 import subprocess
@@ -248,9 +249,9 @@ def test_failed_clone_redacts_source_in_child_output(tmp_path, monkeypatch, stre
     output = {"stdout": "", "stderr": ""}
     output[stream] = "fatal: cannot clone " + source
     monkeypatch.setattr(
-        ts.subprocess,
-        "run",
-        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 128, **output),
+        ts.resource_limits,
+        "run_bounded",
+        lambda argv, *args, **kwargs: subprocess.CompletedProcess(argv, 128, **output),
     )
     with pytest.raises(ts.SnapshotError) as caught:
         ts.snapshot_working_tree(source, str(tmp_path), {})
@@ -483,3 +484,54 @@ def test_staged_directory_link_preserves_the_victim_in_a_real_snapshot(
     assert (Path(snap) / "docs").is_symlink()
     assert os.readlink(Path(snap) / "docs") == target
     assert _git(template, "status", "--porcelain=v1", "-uall") == before
+
+
+@pytest.mark.parametrize(
+    "limits,code,refusal",
+    [
+        ((1, 1000), "import time; time.sleep(5)", "did not finish within 1 seconds"),
+        ((30, 100), "print('x' * 1000)", "wrote more than 100 bytes"),
+    ],
+    ids=["time", "output"],
+)
+def test_a_snapshot_child_past_a_limit_is_a_snapshot_error(
+    tmp_path, monkeypatch, limits, code, refusal
+):
+    monkeypatch.setattr(ts, "_limits", lambda: limits, raising=False)
+    argv = [sys.executable, "-c", code]
+    with pytest.raises(ts.SnapshotError, match=refusal):
+        ts._child(argv, str(tmp_path), None, "git clone of the template checkout")
+
+
+def test_the_child_limits_are_the_configured_ones():
+    rows = [("audit", "child_timeout_seconds"), ("agents", "tool_max_output_bytes")]
+    values = ts.config_loader.resolve(
+        ts.config_loader.read(ts._ROOT),
+        ts.config_loader.rows(*rows),
+        ts.config_loader.CONFIG_FILE,
+    )
+    assert ts._limits() == tuple(values[row] for row in rows)
+
+
+@pytest.mark.parametrize("value", [0, True, "900"])
+def test_a_child_time_limit_that_is_no_positive_integer_is_refused_by_key(
+    tmp_path, monkeypatch, value
+):
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "project.json").write_text(
+        json.dumps({"audit": {"child_timeout_seconds": value}}), encoding="utf-8"
+    )
+    monkeypatch.setattr(ts, "_ROOT", str(tmp_path))
+    with pytest.raises(ts.config_loader.WrongValue):
+        ts._limits()
+
+
+def test_the_supervisors_environment_refusal_is_the_one_entries_report(
+    tmp_path, monkeypatch
+):
+    def refuse(*args, **kwargs):
+        raise ts.spawn_env.ChildEnvError("refused input")
+
+    monkeypatch.setattr(ts.resource_limits, "run_bounded", refuse)
+    with pytest.raises(ts.child_env.ChildEnvError, match="refused input"):
+        ts._child(["git"], str(tmp_path), None, "git clone of the template checkout")

@@ -49,6 +49,7 @@ from typing import (
     Dict,
     Iterator,
     List,
+    Mapping,
     NoReturn,
     Optional,
     Sequence,
@@ -861,10 +862,11 @@ def start_child(
     root: Optional[str] = None,
     stdout: Any = subprocess.PIPE,
     deadline: Optional[float] = None,
+    extra: Optional[Mapping[str, str]] = None,
 ) -> "subprocess.Popen[bytes]":
     """Start *argv* as *session*'s child, inside supervised(session): with the
     allowlisted environment (plus *credentials_for*'s credential names, read
-    from *root*'s config), *stdin*, *stdout* (a pipe unless given) and
+    from *root*'s config, with *extra* set on top), *stdin*, *stdout* (a pipe unless given) and
     *stderr* as Popen takes them, in a session of its own. A stop signal while
     it starts is deferred until session.proc is set. On POSIX the child waits
     on a pipe before exec; only after its watcher starts does the runner
@@ -909,7 +911,9 @@ def start_child(
                     str(gate_read),
                     str(errors_write),
                 ]
-            environment = build_child_env(credentials_for=credentials_for, root=root)
+            environment = build_child_env(
+                credentials_for=credentials_for, extra=extra, root=root
+            )
             try:
                 session.proc = subprocess.Popen(  # noqa: S603 — argv list, never a shell string
                     command,
@@ -1091,12 +1095,16 @@ def run_bounded(
     root: Optional[str] = None,
     timeout_source: Optional[str] = None,
     output_source: Optional[str] = None,
+    extra: Optional[Mapping[str, str]] = None,
+    decode_errors: str = "replace",
 ) -> "subprocess.CompletedProcess[str]":
     """Run *argv* with the allowlisted environment (plus *credentials_for*'s
     credential names, read from *root*'s config) for at most *timeout* seconds,
     keeping at most *max_output_bytes* of each stream; *timeout_source* and
     *output_source* name where the caller configures each limit, for the
-    refusal. The child runs supervised (see supervised): the call waits on its
+    refusal. *extra* is set on top of the child's environment, and
+    *decode_errors* is the UTF-8 error handler both streams are decoded with.
+    The child runs supervised (see supervised): the call waits on its
     exit and, with /proc and os.waitid, sends SIGKILL to what it left in its
     session after a short settle. Without either capability, leftovers may
     be reported but left running because their session identity is no longer
@@ -1132,6 +1140,7 @@ def run_bounded(
                 credentials_for=credentials_for,
                 root=root,
                 deadline=deadline,
+                extra=extra,
             )
             # Both are pipes: PIPE was asked for each, so neither is None.
             assert proc.stdout is not None and proc.stderr is not None
@@ -1199,8 +1208,8 @@ def run_bounded(
     return subprocess.CompletedProcess(
         list(argv),
         session.proc.returncode,
-        readers[0].finish(0).decode("utf-8", "replace"),
-        readers[1].finish(0).decode("utf-8", "replace"),
+        readers[0].finish(0).decode("utf-8", decode_errors),
+        readers[1].finish(0).decode("utf-8", decode_errors),
     )
 
 

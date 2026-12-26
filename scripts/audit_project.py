@@ -23,7 +23,6 @@ import os
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 import tempfile
 from collections import Counter, namedtuple
@@ -187,18 +186,34 @@ def _git(cwd, *args, binary=False):
     # file system: replacing an undecodable byte would name another file.
     paths = "-z" in args and not binary
     text = not (binary or paths)
-    proc = subprocess.run(
-        argv,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=text,
-        errors="replace" if text else None,
-        env=child_env.build_child_env(),
-    )
-    err = proc.stderr if text else proc.stderr.decode("utf-8", "replace")
-    out = os.fsdecode(proc.stdout) if paths else proc.stdout
+    proc = _supervised(argv, cwd, None, " ".join(("git",) + args[:1]))
+    err = _as_text(proc.stderr)
+    if binary:
+        out = _raw(proc.stdout)
+    elif text:
+        out = _as_text(proc.stdout)
+    else:
+        out = os.fsdecode(_raw(proc.stdout))
     return proc.returncode, out, err
+
+
+def _supervised(argv, cwd, extra, what):
+    """template_snapshot.run_child for the audit: a child past a limit is an
+    AuditError. Both streams keep every byte (surrogateescape)."""
+    try:
+        return template_snapshot.run_child(argv, cwd, extra, what, "surrogateescape")
+    except template_snapshot.SnapshotError as exc:
+        raise AuditError(str(exc)) from exc
+
+
+def _raw(stream):
+    return stream.encode("utf-8", "surrogateescape")
+
+
+def _as_text(stream):
+    """*stream* as text: a byte that is not UTF-8 replaced, newlines universal."""
+    text = _raw(stream).decode("utf-8", "replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def resolve_commit(commit):
@@ -894,18 +909,9 @@ def _failure(what, proc, scratch):
 def _run_child(argv, cwd, extra):
     # A NUL-separated listing carries file names, kept byte for byte as in _git.
     paths = "-z" in argv
-    proc = subprocess.run(
-        argv,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        universal_newlines=not paths,
-        errors=None if paths else "replace",
-        env=child_env.build_child_env(extra=extra),
-    )
-    if paths:
-        proc.stdout = os.fsdecode(proc.stdout)
-        proc.stderr = proc.stderr.decode("utf-8", "replace")
+    proc = _supervised(argv, cwd, extra, os.path.basename(argv[0]))
+    proc.stdout = os.fsdecode(_raw(proc.stdout)) if paths else _as_text(proc.stdout)
+    proc.stderr = _as_text(proc.stderr)
     return proc
 
 

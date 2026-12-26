@@ -3671,3 +3671,42 @@ def test_source_added_by_update_is_named_without_changing_verdict(tmp_path, temp
     assert [
         row["item"] for row in report["not_checked"] if row["item"] == "extra.py.jinja"
     ] == ["extra.py.jinja"]
+
+
+# --- every child is bounded -----------------------------------------------------
+
+
+@pytest.mark.parametrize("call", ["git", "child"])
+@pytest.mark.parametrize(
+    "limits,code,refusal",
+    [
+        ((1, 1000), "import time; time.sleep(5)", "did not finish within 1 seconds"),
+        ((30, 100), "print('x' * 1000)", "wrote more than 100 bytes"),
+    ],
+    ids=["time", "output"],
+)
+def test_a_child_past_a_limit_is_a_typed_error(
+    tmp_path, monkeypatch, call, limits, code, refusal
+):
+    argv = [sys.executable, "-c", code]
+    monkeypatch.setattr(ap.template_snapshot, "_limits", lambda: limits, raising=False)
+    with pytest.raises(ap.AuditError, match=refusal) as caught:
+        if call == "git":
+            monkeypatch.setattr(ap.review_docs, "git_argv", lambda *args: argv)
+            ap._git(str(tmp_path), "status", "--porcelain")
+        else:
+            ap._run_child(argv, str(tmp_path), {})
+    said = str(caught.value)
+    assert ("git status" if call == "git" else "python") in said
+    assert "run it by hand" in said
+
+
+def test_child_output_keeps_its_bytes_and_its_newlines(tmp_path, monkeypatch):
+    code = "import os; os.write(1, b'a\\r\\nb\\xff\\x00')"
+    argv = [sys.executable, "-c", code]
+    monkeypatch.setattr(ap.review_docs, "git_argv", lambda *args: argv)
+    data = b"a\r\nb\xff\x00"
+    assert ap._git(str(tmp_path), "show", binary=True)[1] == data
+    assert ap._git(str(tmp_path), "ls-files", "-z")[1] == os.fsdecode(data)
+    text = ap._git(str(tmp_path), "status")[1]
+    assert text == "a" + chr(10) + "b" + chr(0xFFFD) + chr(0)

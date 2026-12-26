@@ -713,6 +713,14 @@ def _run(settings, chosen, paths, tag, runner, scratch, run, outputs, today):
             str(exc),
             "fix the checkout's git state, then rerun",
         )
+    except config_loader.ConfigError as exc:
+        return report(
+            ExitCode.CONFIG,
+            "the snapshot's child limits are refused",
+            "; ".join(exc.lines),
+            "fix config/project.json audit.child_timeout_seconds or "
+            "agents.tool_max_output_bytes, then rerun",
+        )
     lock = threading.Lock()
     for item in not_checked:
         _say(lock, "not rendered: %s (%s)" % (item["item"], item["reason"]))
