@@ -25,6 +25,8 @@ sys.path.insert(0, str(_ROOT / "tests" / "integration"))
 
 import test_gate_evidence_record as gate_record  # noqa: E402
 
+import process_state  # noqa: E402
+
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(os.name != "posix", reason="goals run in turn off POSIX"),
@@ -134,21 +136,6 @@ def _results(record):
     ]
 
 
-def _running(pid):
-    """True while *pid* runs: a zombie nobody reaped has ended."""
-    stat = Path("/proc/%d/stat" % pid)
-    if stat.parent.parent.joinpath("self").exists():
-        try:
-            return stat.read_text("utf-8").rpartition(")")[2].split()[0] != "Z"
-        except (FileNotFoundError, ProcessLookupError):  # noqa: DROP001 -- an ended process is the answer
-            return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:  # noqa: DROP001 -- an ended process is the answer
-        return False
-    return True
-
-
 def _ids(notes, *names):
     ids = [int((notes / name).read_text("utf-8")) for name in names]
     assert ids
@@ -187,7 +174,9 @@ def test_a_failing_goal_ends_the_one_beside_it_and_all_it_started(made, side):
     notes = _script(made[0], fast="wait_for side.up; exit 4\n", side=side)
     out, record = _gate(made)
     assert out.returncode == 4, out.stderr
-    assert [i for i in _ids(notes, "side.pid", "side.child") if _running(i)] == []
+    assert [
+        i for i in _ids(notes, "side.pid", "side.child") if process_state.alive(i)
+    ] == []
     assert _results(record)[1:] == [("fast", "fail", 4), ("side", "not-run", None)]
     assert "`side` was stopped: `fast` failed" in out.stderr
 
@@ -279,7 +268,7 @@ def test_a_stop_signal_ends_every_goal_and_leaves_a_red_record(
     assert proc.returncode == status, text
     names = ["fast.pid", "fast.child"]
     names += ["side.pid", "side.child"] if alongside else []
-    assert [i for i in _ids(notes, *names) if _running(i)] == [], text
+    assert [i for i in _ids(notes, *names) if process_state.alive(i)] == [], text
     record = json.loads(gate_record._record_path(repo).read_text("utf-8"))
     assert record["reasons"] == ["incomplete"], record
     assert {t["result"] for t in record["targets"]} == {"not-run"}
