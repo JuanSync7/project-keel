@@ -232,7 +232,7 @@ def helper_bindings(tree):
     past a gate that asks what a call is."""
     names, modules = {}, set()
     aliases = []
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(node, ast.ImportFrom):
             if node.level == 0 and node.module == HELPER_MODULE:
                 for alias in node.names:
@@ -307,7 +307,7 @@ class _Reader:
         # from a scope other than the one that returns it.
         self.shared = {
             name
-            for node in ast.walk(tree)
+            for node in cs.nodes(tree)
             if isinstance(node, (ast.Global, ast.Nonlocal))
             for name in node.names
         }
@@ -782,7 +782,7 @@ def read_tree(tree, relpath, quiet_names):
     reader = _Reader(tree, relpath, quiet_names)
     # `fail` ends the process from anywhere in the module, not only from the
     # entry function, so every call of it is a code this script can exit with.
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(node, ast.Call) and (
             helper_symbol(node.func, reader.bindings) == _FAIL
         ):
@@ -839,8 +839,10 @@ def code_findings(tree, relpath, quiet_names):
     """Each `report` or `fail` call anywhere in *tree* whose code the helper
     would refuse at run time: not a member, or a member in *quiet_names*. It
     reads a module with no entry block too, which `read_tree` never judges."""
+    if not any(helper_bindings(tree)):
+        return []  # without the helper no call can be one of its two
     reader = _Reader(tree, relpath, quiet_names)
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(node, ast.Call):
             symbol = helper_symbol(node.func, reader.bindings)
             if symbol in (_REPORT, _FAIL):
