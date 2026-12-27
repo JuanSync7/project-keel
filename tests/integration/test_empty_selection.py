@@ -101,6 +101,8 @@ def _scratch(tmp_path, selections=None):
     path = root / "config" / "project.json"
     manifest = json.loads(path.read_text(encoding="utf-8"))
     manifest["tests"]["ship_set"] = _SCRATCH_SHIP
+    # Two workers still split a run; two more only start and wait.
+    manifest["tests"]["workers"] = 2
     if selections is not None:
         manifest["make_targets"]["empty_test_selections"] = selections
     path.write_text(json.dumps(manifest), encoding="utf-8")
