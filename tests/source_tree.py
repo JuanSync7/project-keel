@@ -18,6 +18,7 @@ import io
 import os
 import sys
 import tokenize
+import weakref
 from pathlib import Path
 from typing import Dict, FrozenSet, Iterator, List, Optional, Tuple
 
@@ -30,6 +31,8 @@ import changed_cache  # noqa: E402
 import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
 
+_OWN_SCOPE = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _PY = ".py"
 _INIT = "__init__.py"
 # A comment that ends a sentence, so the comment line after it opens a new one.
@@ -110,7 +113,7 @@ def parse(root, relpath):
     except cs.UNPARSEABLE as exc:
         raise SourceTreeError("%s: cannot be parsed (%s)" % (relpath, exc)) from exc
     # A traversal can start at any nested scope; keep its file for refusals.
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(
             node,
             (
@@ -305,8 +308,7 @@ def scope_nodes(
     A comprehension's expressions are walked with it, since their calls run
     when it does and a walrus in them binds here, but never the names its
     targets bind, which belong to the comprehension alone."""
-    for node, _ in _scoped(tree):
-        yield node
+    return iter(_scoped(tree)[0])
 
 
 def shadowed_calls(
@@ -318,70 +320,70 @@ def shadowed_calls(
     before the generator that binds it, except in its first iterable, which
     runs outside it; a nested comprehension's first iterable runs in the outer
     one, so the outer targets are in force there."""
-    return frozenset(
-        node
-        for node, local in _scoped(tree)
-        if isinstance(node, ast.Call) and _root_name(node.func) in local
-    )
+    return _scoped(tree)[1]
+
+
+# {scope: its nodes, and the calls among them a comprehension's own name roots}.
+# A scope that nothing else holds takes its entry along.
+_SCOPES: "weakref.WeakKeyDictionary[ast.AST, Tuple[List[ast.AST], FrozenSet[ast.Call]]]" = weakref.WeakKeyDictionary()
 
 
 def _scoped(
     tree: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
-) -> Iterator[Tuple[ast.AST, FrozenSet[str]]]:
-    """Each node of `scope_nodes` with the comprehension-bound names in force
-    where it runs."""
-
-    def walk(
-        node: ast.AST, local: FrozenSet[str]
-    ) -> Iterator[Tuple[ast.AST, FrozenSet[str]]]:
-        yield node, local
-        if isinstance(
-            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
-        ):
-            return
-        if isinstance(
-            node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-        ):
+) -> Tuple[List[ast.AST], FrozenSet[ast.Call]]:
+    """What scope_nodes and shadowed_calls return, walked once for as long as
+    *tree* lives: one gate asks for the same scope many times. The caller changes
+    neither *tree* nor its nodes afterwards."""
+    known = _SCOPES.get(tree)
+    if known is not None:
+        return known
+    nodes: List[ast.AST] = []
+    shadowed: List[ast.Call] = []
+    none: FrozenSet[str] = frozenset()
+    # (node, the comprehension-bound names in force where it runs, whether it is a
+    # comprehension's target), the next one to read last.
+    pending: List[Tuple[ast.AST, FrozenSet[str], bool]] = [
+        (statement, none, False) for statement in reversed(tree.body)
+    ]
+    while pending:
+        node, local, target = pending.pop()
+        if target:
+            # A name reached through tuples, lists and starred parts is bound by
+            # the comprehension; a subscript or attribute target runs its parts.
+            if isinstance(node, ast.Name):
+                continue
+            if isinstance(node, ast.Starred):
+                pending.append((node.value, local, True))
+                continue
+            if isinstance(node, (ast.Tuple, ast.List)):
+                pending.extend((part, local, True) for part in reversed(node.elts))
+                continue
+        nodes.append(node)
+        if isinstance(node, _OWN_SCOPE):
+            continue
+        if isinstance(node, _COMPREHENSIONS):
             # Every target is local to the whole comprehension, so a name a
             # later generator binds is already its own in an earlier condition.
             inner = local.union(*(_target_names(g.target) for g in node.generators))
+            parts: List[Tuple[ast.AST, FrozenSet[str], bool]] = []
             for index, generator in enumerate(node.generators):
-                yield from walk(generator.iter, local if index == 0 else inner)
-                yield from walk_target(generator.target, inner)
-                for condition in generator.ifs:
-                    yield from walk(condition, inner)
+                parts.append((generator.iter, local if index == 0 else inner, False))
+                parts.append((generator.target, inner, True))
+                parts.extend((condition, inner, False) for condition in generator.ifs)
             elements = (
                 [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]
             )
-            for element in elements:
-                yield from walk(element, inner)
-            return
-        for child in ast.iter_child_nodes(node):
-            yield from walk(child, local)
-
-    def walk_target(
-        target: ast.expr, local: FrozenSet[str]
-    ) -> Iterator[Tuple[ast.AST, FrozenSet[str]]]:
-        # A name reached through tuples, lists and starred parts is bound by
-        # the comprehension; a subscript or attribute target runs its parts.
-        if isinstance(target, ast.Name):
-            return
-        if isinstance(target, ast.Starred):
-            yield from walk_target(target.value, local)
-        elif isinstance(target, (ast.Tuple, ast.List)):
-            for element in target.elts:
-                yield from walk_target(element, local)
-        else:
-            yield from walk(target, local)
-
-    try:
-        for statement in tree.body:
-            yield from walk(statement, frozenset())
-    except RecursionError as exc:
-        raise SourceTreeError(
-            "%s: syntax tree traversal exceeds recursion depth"
-            % getattr(tree, "_source_tree_path", "<syntax tree>")
-        ) from exc
+            parts.extend((element, inner, False) for element in elements)
+            pending.extend(reversed(parts))
+            continue
+        if local and isinstance(node, ast.Call) and _root_name(node.func) in local:
+            shadowed.append(node)
+        below = [(child, local, False) for child in ast.iter_child_nodes(node)]
+        below.reverse()
+        pending.extend(below)
+    found = (nodes, frozenset(shadowed))
+    _SCOPES[tree] = found
+    return found
 
 
 def _target_names(target: ast.expr) -> FrozenSet[str]:
@@ -463,6 +465,14 @@ def _resolve_package(root, anchor):
     return None
 
 
+def _import_statements(tree):
+    return [
+        node
+        for node in cs.nodes(tree)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+
+
 def import_edges(root, files, search_roots):
     """Every import in *files* that loads another project file, as a sorted
     list of `(importer, lineno, imported)` relative paths. A name the standard
@@ -471,8 +481,7 @@ def import_edges(root, files, search_roots):
     left out too."""
     edges = set()
     for importer in files:
-        tree = parse(root, importer)
-        for node in ast.walk(tree):
+        for node in _import_statements(parse(root, importer)):
             for imported in _targets(node, importer, root, search_roots)[0]:
                 if imported != importer:
                     edges.add((importer, node.lineno, imported))
@@ -487,8 +496,7 @@ def unresolved_imports(root, files, search_roots):
     always does. Unreadable directory evidence raises SourceTreeError."""
     misses = set()
     for importer in files:
-        tree = parse(root, importer)
-        for node in ast.walk(tree):
+        for node in _import_statements(parse(root, importer)):
             for name in _targets(node, importer, root, search_roots)[1]:
                 misses.add((importer, node.lineno, name))
     return sorted(misses)
@@ -679,7 +687,7 @@ def _env_imports(tree):
     counts = {}
     top = set(tree.body)
     eligible = set()
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         names = []
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
             names = [node.id]
@@ -811,13 +819,15 @@ def env_scan(tree):
     os.__dict__["environ"], os.path.os or sys.modules["os"] is not seen.
     """
     imported, eligible, builtin_hasattr = _env_imports(tree)
+    if not imported:  # every site below starts at a name one of these imports binds
+        return [], []
     parents = {
         child: parent
-        for parent in ast.walk(tree)
+        for parent in cs.nodes(tree)
         for child in ast.iter_child_nodes(parent)
     }
     reads, unjudged = [], []
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         kind, allowed = None, False
         if (
             isinstance(node, ast.Attribute)
