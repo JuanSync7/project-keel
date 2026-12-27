@@ -206,3 +206,99 @@ def test_frontend_control(repo, *, frontend):
     cs.check_H()
 
     assert cs.errors == [] and cs.warnings == [], (cs.errors, cs.warnings)
+
+
+# --- the length limit of a config comment ---------------------------------------
+
+
+def _comment_findings(root, name, text, *, template):
+    """What check_H says of comments when config/*name* holds *text*, as
+    (errors, warnings)."""
+    if template:
+        (root / "copier.yml").write_text("", encoding="utf-8")
+    if name != "project.json":
+        (root / "config" / "project.json").write_text("{}", encoding="utf-8")
+    (root / "config" / name).write_text(text, encoding="utf-8")
+    cs.check_H()
+    return (
+        [e for e in cs.errors if "_comment" in e],
+        [w for w in cs.warnings if "_comment" in w],
+    )
+
+
+_SETS = [
+    {"output": "docs/reference/settings.md", "folder": "docs/reference/settings.d"}
+]
+
+
+def _planted(length, sets=()):
+    """A comment of *length* characters at the top, nested and inside a list."""
+    note = "c" * length
+    return json.dumps(
+        {
+            "_comment": note,
+            "a": {"b": {"_comment": note}},
+            "l": [1, {"_comment": note}],
+            "reference_fragments": {"sets": list(sets)},
+        }
+    )
+
+
+@pytest.mark.parametrize("name", ["project.json", "practices.json", "other.json"])
+def test_a_config_comment_over_the_limit_is_an_error_at_any_depth(repo, name):
+    text = _planted(cs.COMMENT_MAX + 1)
+    errors, warnings = _comment_findings(repo, name, text, template=True)
+    assert [e.split(" is ", 1)[0] for e in errors] == [
+        "config/%s: _comment" % name,
+        "config/%s: a.b._comment" % name,
+        "config/%s: l[1]._comment" % name,
+    ]
+    assert warnings == []
+    for text in errors:
+        assert "docs/reference/settings.md" in text
+        assert "%d characters" % (cs.COMMENT_MAX + 1) in text
+        assert "limit of %d" % cs.COMMENT_MAX in text
+
+
+def test_the_finding_names_the_fragment_folder_the_manifest_declares(repo):
+    text = _planted(cs.COMMENT_MAX + 1, _SETS)
+    errors, _ = _comment_findings(repo, "project.json", text, template=True)
+    assert len(errors) == 3, errors
+    assert all("move the detail to docs/reference/settings.d/" in e for e in errors)
+
+
+def test_a_config_comment_at_the_limit_passes(repo):
+    text = _planted(cs.COMMENT_MAX)
+    assert _comment_findings(repo, "project.json", text, template=True) == ([], [])
+
+
+def test_a_long_config_comment_only_warns_in_a_generated_project(repo):
+    """The project declares no fragments, so the warning names the page it does have."""
+    text = _planted(cs.COMMENT_MAX + 1)
+    errors, warnings = _comment_findings(repo, "project.json", text, template=False)
+    assert errors == [] and len(warnings) == 3, (errors, warnings)
+    assert all("docs/reference/settings.md" in w for w in warnings), warnings
+
+
+@pytest.mark.parametrize("jinja", ["", '{{ "x" }} '])
+def test_a_twin_that_is_not_json_is_judged_by_line(repo, jinja):
+    note = jinja + "c" * (cs.COMMENT_MAX + 1)
+    text = (
+        '{\n{%%- if x %%}\n  "_comment" : "%s",\n{%%- endif %%}\n  "a": 1\n}\n' % note
+    )
+    errors, _ = _comment_findings(repo, "project.json.jinja", text, template=True)
+    assert len(errors) == 1, errors
+    assert errors[0].startswith("config/project.json.jinja: line 3 _comment is ")
+
+
+def test_a_comment_split_into_a_list_is_measured_whole(repo):
+    text = json.dumps({"_comment": ["c" * cs.COMMENT_MAX, "more"]})
+    assert len(_comment_findings(repo, "project.json", text, template=True)[0]) == 1
+
+
+def test_a_value_named_comment_and_a_local_file_are_not_judged(repo):
+    """A `.local.` file is git-ignored, so only its owner would see the finding."""
+    value = json.dumps({"key": "_comment", "note": "c" * (cs.COMMENT_MAX + 1)})
+    assert _comment_findings(repo, "other.json.jinja", value, template=True)[0] == []
+    text = _planted(cs.COMMENT_MAX + 1)
+    assert _comment_findings(repo, "own.local.json", text, template=True)[0] == []

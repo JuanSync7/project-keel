@@ -10,7 +10,7 @@ tags: [conventions, frontmatter, taxonomy]
 summary: Single source of truth for labeling (frontmatter) and the directory taxonomy.
 id: conventions
 created: 2026-06-17
-updated: 2026-12-25
+updated: 2026-12-27
 visibility: internal
 canonical: true
 ---
@@ -1192,6 +1192,11 @@ no check ties each pair together. A missing `config/project.json` is an error:
 `check_H` reports that no project fact can be judged until it is restored.
 Frontend confinement uses `scripts/git_tree.py` `confined_path` when the check
 runs; a link swapped later is not caught.
+
+A `_comment` in a JSON file under `config/` is at most 160 characters: one sentence
+that says what the block is for and points to its `docs/reference/settings.md` row,
+where the detail belongs. `check_H` refuses a longer one in the template and warns in
+a generated project.
 
 **One reader.** Code reads `config/project.json`, `config/practices.json` and
 the variables they declare only through `scripts/config_loader.py`: `read` opens
