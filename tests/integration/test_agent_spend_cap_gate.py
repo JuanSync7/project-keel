@@ -33,6 +33,7 @@ from pathlib import Path
 
 import pytest
 
+import bounded_cache
 import source_tree
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -40,6 +41,7 @@ sys.path.insert(0, str(_ROOT))
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "hooks"))
 
+import check_structure as cs  # noqa: E402
 import config_loader  # noqa: E402
 import doc_review  # noqa: E402
 import model_budget  # noqa: E402
@@ -605,7 +607,7 @@ def _loader_aliases(tree):
     import_module as load` binds load), and each local name bound to a module
     the loaders live in."""
     aliases, modules = {}, set()
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0:
             for alias in node.names:
                 full = "%s.%s" % (node.module, alias.name)
@@ -632,23 +634,23 @@ def _unread_namespaces(tree, aliases):
     loader's name read by a literal key and not called at once is one too."""
     parents = {
         id(child): node
-        for node in ast.walk(tree)
+        for node in cs.nodes(tree)
         for child in ast.iter_child_nodes(node)
     }
     runs = {
         id(node)
-        for node in ast.walk(tree)
+        for node in cs.nodes(tree)
         if isinstance(node, ast.Call)
         and _called(node, aliases) in ("run_path", "run_module")
     }
     held = {
         target.id
-        for node in ast.walk(tree)
+        for node in cs.nodes(tree)
         if isinstance(node, ast.Assign) and id(node.value) in runs
         for target in node.targets
         if isinstance(target, ast.Name)
     }
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         parent = parents.get(id(node))
         if id(node) in runs:
             if isinstance(parent, ast.Expr) or (
@@ -681,13 +683,13 @@ def _escaped_loaders(tree, aliases, modules):
     name the scan cannot read."""
     if any(name != loader for name, loader in aliases.items()):
         yield _DYNAMIC
-    callees = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
-    for node in ast.walk(tree):
+    callees = {id(node.func) for node in cs.nodes(tree) if isinstance(node, ast.Call)}
+    for node in cs.nodes(tree):
         if id(node) in callees or not isinstance(getattr(node, "ctx", None), ast.Load):
             continue
         if _names_a_loader(node, aliases):
             yield _DYNAMIC
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if not (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -704,13 +706,25 @@ def _escaped_loaders(tree, aliases, modules):
                 yield _DYNAMIC
 
 
+@bounded_cache.bounded(str(_ROOT))
+def _names_in(text):
+    """_imported_names of a file holding *text*. The scan reads each file twice,
+    once for what reaches a model and once for what enters there; an edited file
+    is a new text, so it is read again."""
+    return tuple(_names_named(text))
+
+
 def _imported_names(path):
     """Every module name *path* imports, each dotted part on its own, and the
     names a `from` import takes, so `from scripts import model_budget` names
     model_budget; a module importlib or runpy loads by a name or a `.py` path
     spelled whole in literals is named the same way, and a load the scan
     cannot read, or a loader it cannot follow to its call, yields _DYNAMIC."""
-    tree = ast.parse(path.read_text("utf-8"))
+    return _names_in(path.read_text("utf-8"))
+
+
+def _names_named(text):
+    tree = ast.parse(text)
     assigned = {
         target.id: node.value
         for node in tree.body
@@ -721,7 +735,7 @@ def _imported_names(path):
     aliases, modules = _loader_aliases(tree)
     yield from _escaped_loaders(tree, aliases, modules)
     yield from _unread_namespaces(tree, aliases)
-    for node in ast.walk(tree):
+    for node in cs.nodes(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 yield from alias.name.split(".")
