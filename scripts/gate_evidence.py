@@ -296,10 +296,11 @@ def _stop_signals():
 
 
 def _start(argv, root, added, running, log=None):
-    """Start *argv*, with the allowlisted environment plus *added*, and add it to *running*, with no input, in a process group of
-    its own, so that ending the goal ends what its recipes started. Not in a
-    session of its own: scripts/run_make_target.py ends what is in its session.
-    With *log*, its output goes there."""
+    """Start *argv* with the allowlisted environment plus *added* and no input,
+    and add it to *running*. It gets a process group of its own, so that ending
+    the goal ends what its recipes started. Not a session of its own:
+    scripts/run_make_target.py ends what is in its session. With *log*, its
+    output goes there."""
     held, child = None, None
     if os.name == "posix":
         # Blocked until *running* names the child: a stop that lands between the
@@ -415,8 +416,8 @@ def run_goals(
 
     The goals in *alongside* start once the first goal has passed and run beside
     the rest; the output of each is shown whole, after the others. They run in
-    turn like the rest with a *runner* and off POSIX. A
-    failing goal ends each one that comes after it."""
+    turn like the rest with a *runner* and off POSIX. A failing goal ends each
+    one that comes after it."""
     results = [_not_run(goal) for goal in goals]
     side = {}
     if runner is None and os.name == "posix":
