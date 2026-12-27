@@ -62,6 +62,8 @@ Checks:
      trees visible and still reporting shape errors;
      an undeclared leftover stack/transport dir
      WARNs (CONVENTIONS section 15).
+     A `_comment` over COMMENT_MAX characters in a config/ JSON file or its
+     jinja twin is an error in the template and a WARN in a generated project.
      An optional 'runtimes' block is validated the same way (section 16)
   I. Agent-rules import (ERR): every CLAUDE.md is a regular file holding exactly
      @AGENTS.md and a newline, beside an AGENTS.md, and every AGENTS.md has that
@@ -2292,6 +2294,11 @@ def _subdirs(relpath):
     ]
 
 
+def _in_template():
+    """Whether ROOT is the template: only it holds copier.yml."""
+    return os.path.exists(os.path.join(ROOT, "copier.yml"))
+
+
 def _expect(val, typ, label, default):
     """Return val if it is `typ` (None becomes default); else record an error.
 
@@ -2367,6 +2374,116 @@ def composition_root(app, root):
     return [], os.path.join(root, *parts[: len(parts) - len(dotted)])
 
 
+# The longest comment in keel's config is 143 characters: one sentence and the
+# pointer to its settings reference. The rest is room to reword that sentence, not
+# to add a second one.
+COMMENT_MAX = 160
+_COMMENT_KEY = '"_comment"'
+
+
+def _config_comments(text):
+    """[(where, value)] for each `_comment` key of a config file, in file order:
+    its key path, or `line N _comment` when the text is not JSON, as a jinja twin
+    is not until it is rendered. Pure."""
+    try:
+        todo = [("", json.loads(text))]
+    except (ValueError, RecursionError):
+        return _unparsed_comments(text)
+    found = []
+    while todo:
+        path, node = todo.pop()
+        if isinstance(node, dict):
+            here = [(path + "." + _shown(k) if path else _shown(k), k) for k in node]
+            found.extend((name, node[k]) for name, k in here if k == "_comment")
+            todo.extend((name, node[k]) for name, k in reversed(here))
+        elif isinstance(node, list):
+            items = [("%s[%d]" % (path, i), item) for i, item in enumerate(node)]
+            todo.extend(reversed(items))
+    return found
+
+
+def _unparsed_value(rest):
+    """The JSON value *rest* opens with, or the rest of its line when jinja breaks
+    the value. Pure."""
+    line = rest.split("\n", 1)[0]
+    try:
+        value, end = json.JSONDecoder().raw_decode(rest)
+    except (ValueError, RecursionError):
+        return line
+    # A quote inside `{{ ... }}` ends the string early, and what follows is then
+    # no JSON punctuation and no jinja tag.
+    return value if rest[end:].lstrip()[:1] in ("", ",", "}", "{") else line
+
+
+def _unparsed_comments(text):
+    """_config_comments for text json cannot read: the value after each
+    `"_comment":`. Pure."""
+    found = []
+    at = text.find(_COMMENT_KEY)
+    while at != -1:
+        rest = text[at + len(_COMMENT_KEY) :].lstrip()
+        if rest.startswith(":"):
+            rest = rest[1:].lstrip()
+            value = _unparsed_value(rest)
+            line = text.count("\n", 0, at) + 1
+            found.append(("line %d _comment" % line, value))
+        at = text.find(_COMMENT_KEY, at + 1)
+    return found
+
+
+def _long_comment_findings(files, home):
+    """files: {relpath: text} -> one string per `_comment` over COMMENT_MAX
+    characters, sending its detail to *home*. A comment that is not a string is
+    measured as the JSON it is, so a list of lines is no way round. Pure; the walk
+    and the tier are check_H's."""
+    found = []
+    for relpath in sorted(files):
+        for where, value in _config_comments(files[relpath]):
+            length = len(value if isinstance(value, str) else json.dumps(value))
+            if length > COMMENT_MAX:
+                found.append(
+                    "%s: %s is %d characters, over the limit of %d -- say in one "
+                    "sentence what the block is for, and move the detail to %s"
+                    % (relpath, where, length, COMMENT_MAX, home)
+                )
+    return found
+
+
+def _comment_detail_home():
+    """Where a long comment's detail belongs: the fragment folder that config/project.json
+    `reference_fragments.sets` names for the settings reference, or the reference
+    itself where no set does, as in a generated project."""
+    page = "docs/reference/settings.md"
+    manifest = _read_json_config(os.path.join("config", "project.json"))
+    block = manifest.get("reference_fragments") if isinstance(manifest, dict) else None
+    sets = block.get("sets") if isinstance(block, dict) else None
+    for entry in sets if isinstance(sets, list) else []:
+        if isinstance(entry, dict) and entry.get("output") == page:
+            return "%s/, then run `make assemble-fragments`" % _shown(
+                str(entry.get("folder"))
+            )
+    return page
+
+
+def _judge_config_comments():
+    """check_H's comment rule over every `.json` file and `.json.jinja` twin under
+    config/. A `.local.` file is git-ignored (.gitignore `config/*.local.*`): one
+    person's own, so no gate judges it."""
+    files = {}
+    for dirpath, _, filenames in walk(os.path.join(ROOT, "config")):
+        for name in filenames:
+            if ".local." in name or not name.endswith((".json", ".json.jinja")):
+                continue
+            full = os.path.join(dirpath, name)
+            text = _read_text(full, err)
+            if text is not None:
+                files[rel(full).replace(os.sep, "/")] = text
+    # A project's config is its own, so an update must not fail it for a long
+    # comment.
+    for text in _long_comment_findings(files, _comment_detail_home()):
+        (err if _in_template() else warn)(text)
+
+
 def check_H():
     """Project facts in config/project.json agree with the tree.
 
@@ -2376,6 +2493,9 @@ def check_H():
     it is one whose every declared fact goes unjudged.
     Frontend confinement judges the path when this check runs; a link swapped
     later is not caught.
+    A `_comment` over COMMENT_MAX characters in a config JSON file is an error in
+    the template and a WARN in a project; it is judged even when the manifest is
+    refused or absent.
     A declared tests.cache_dir must be checkout-relative and confined, with no
     empty, . or .. parts. Through left_out_trees, the cache and declared
     structure.excluded_trees entries are excluded only when git tracks nothing
@@ -2387,6 +2507,7 @@ def check_H():
     Stdlib JSON, so it runs under the old pre-commit interpreter (no tomllib).
     See CONVENTIONS section 15.
     """
+    _judge_config_comments()
     manifest = _read_json_config(os.path.join("config", "project.json"))
     if manifest is _REFUSED:
         return  # _read_json_config already reported it
@@ -4933,10 +5054,9 @@ def check_O():
     for e_ in _module_header_findings(files, policy):
         err(e_)
     # A project's code is its own, so an update must not fail it for a long
-    # summary; copier.yml marks the template, whose modules are ours.
-    in_template = os.path.exists(os.path.join(ROOT, "copier.yml"))
+    # summary.
     for text in _long_summary_findings(files, policy):
-        (err if in_template else warn)(text)
+        (err if _in_template() else warn)(text)
     texts = {}
     for relpath in sorted(shell):
         text = _read_text(os.path.join(ROOT, relpath), err)

@@ -671,6 +671,13 @@ version rather than a bare commit:
 - Heading contracts bind root README and new ADR headings to ordered kind-registry rows, with matching folder README skeletons and a template-only K- ADR cutoff. `tests/integration/test_heading_contract_gate.py` judges findings through the `heading-contract` expiring tier.
 - The module header and the tool spec name their format version once, in their owner files: `x-format-version` is `keel-module/1` in `config/module_header/module-header.schema.json` and `keel-tool-spec/1` in `config/tool_spec/tool-spec.schema.json`. No module and no tool spec gains a line. `check_O`, `check_V` and `check_F` refuse a version they do not know, naming the file and `copier update`, and read an owner file that names none as version 1, so a project's own copy keeps working.
 - The frontmatter of a governed document has one definition file, `config/document_frontmatter/document-frontmatter.schema.json`, named by the new key `config/project.json` `document_frontmatter.schema`: the required keys, the known `schema:` stamps and the `form`, `layer` and `visibility` words. `check_A` judges as before and keeps its own copy; `tests/unit/scripts/test_document_frontmatter_owner.py` fails when the two differ, so a project that changed those words in `scripts/check_structure.py` makes the same change in the file. All eight formats of `format_owners` now have an owner file.
+- **A `_comment` in a JSON file under `config/` is at most 160 characters.**
+  check_H fails a longer one in keel, at any depth and in a `.json.jinja` twin, and
+  names the file, the key path and where the detail belongs. In a generated
+  project it only warns. The long comments of `config/practices.json` and
+  `config/own-hosts.example.json` are now one sentence each, and what they said
+  about a setting is in `docs/reference/settings.md` (#87).
+
 ### Changed
 - **Fenced examples in lists and blockquotes follow CommonMark containers
   (KEEL-FENCE-CONTAINERS-1).** Document checks resume prose at a container's

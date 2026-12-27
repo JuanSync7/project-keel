@@ -3,7 +3,10 @@
 
 The practice registry: data read by path, never imported.
 `scripts/check_structure.py`, `scripts/check_practices.py` and
-`agents/practice_refactor/` read it.
+`agents/practice_refactor/` read it. Vendor and tensor names live here as data, so
+no check names one in its logic (CONVENTIONS §18). To add or retire a practice, edit
+its entry and its mechanism. A profile defined here stays off until
+`config/project.json` `practices.profiles` turns it on.
 
 | Key | Type | Default | Valid values | Read by | What changing it does | Not for | Ships |
 |-----|------|---------|--------------|---------|-----------------------|---------|-------|

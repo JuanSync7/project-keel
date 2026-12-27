@@ -1,0 +1,7 @@
+- **A `_comment` in a JSON file under `config/` is at most 160 characters.**
+  check_H fails a longer one in keel, at any depth and in a `.json.jinja` twin, and
+  names the file, the key path and where the detail belongs. In a generated
+  project it only warns. The long comments of `config/practices.json` and
+  `config/own-hosts.example.json` are now one sentence each, and what they said
+  about a setting is in `docs/reference/settings.md` (#87).
+
