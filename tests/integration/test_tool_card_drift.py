@@ -140,20 +140,25 @@ def card_findings(card, text, flags):
     return findings
 
 
-def test_every_tool_cards_args_table_is_its_scripts_flags():
+@pytest.fixture(scope="module")
+def flags_by_script():
+    """script_flags of this checkout, read once: nothing here writes in it, and a
+    planted fault is in the text of a card, never in a script."""
+    return script_flags(_ROOT)
+
+
+def test_every_tool_cards_args_table_is_its_scripts_flags(flags_by_script):
     found = cards(_ROOT)
     assert found, "no `kind: tool` card under agents/ wraps a script -- zero items"
-    flags = script_flags(_ROOT)
     findings = []
     for card, (api, text) in found.items():
-        findings += card_findings(card, text, flags.get(api, {}))
+        findings += card_findings(card, text, flags_by_script.get(api, {}))
     assert not findings, "\n".join(findings)
 
 
-def _a_card_with_a_default():
+def _a_card_with_a_default(flags):
     """(card, text, flags, row, stated) for the first card row whose literal
     default the rule judges and the cell states as a code span."""
-    flags = script_flags(_ROOT)
     for card, (api, text) in cards(_ROOT).items():
         for line in text.splitlines():
             flag = _first_span(line) if line.startswith("|") else None
@@ -164,8 +169,8 @@ def _a_card_with_a_default():
 
 
 @pytest.mark.parametrize("fault", ["missing row", "extra row", "wrong default"])
-def test_a_planted_flag_or_default_drift_reds_the_card(fault):
-    card, text, flags, row, stated = _a_card_with_a_default()
+def test_a_planted_flag_or_default_drift_reds_the_card(fault, flags_by_script):
+    card, text, flags, row, stated = _a_card_with_a_default(flags_by_script)
     assert card_findings(card, text, flags) == [], "the unplanted card must be clean"
     planted = {
         "missing row": lambda: text.replace(row + "\n", ""),
