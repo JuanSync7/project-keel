@@ -3580,7 +3580,7 @@ def test_a_generated_project_ships_the_gate_evidence_writer(tmp_path, generate):
     for rel in ("scripts/gate_evidence.py", "scripts/git_tree.py", evidence["schema"]):
         assert (dest / rel).is_file(), rel
     makefile = (dest / "Makefile").read_text()
-    assert "scripts/gate_evidence.py --gate $@ -- $(MAKE)" in makefile
+    assert "scripts/gate_evidence.py --gate $@ --alongside" in makefile
 
     env = _hermetic_git_env(tmp_path)
     for argv in (

@@ -100,6 +100,13 @@ def _keel_verify():
     return rule
 
 
+def _keel_alongside():
+    """keel's own default for the goals verify runs beside the others."""
+    text = (_ROOT / "Makefile").read_text("utf-8")
+    (line,) = [n for n in text.splitlines() if n.startswith("GATE_ALONGSIDE ?=")]
+    return line + "\n"
+
+
 def _scratch_verify():
     """keel's own verify recipe with its `$(MAKE)` goals swapped for the scratch
     goals, so the scratch gate runs the driver line keel ships."""
@@ -116,7 +123,8 @@ def _makefile():
     return (
         "PY ?= python3\n"
         "PYTHONPATH ?= src:.\n"
-        ".PHONY: verify test check-python ok\n"
+        + _keel_alongside()
+        + ".PHONY: verify test check-python ok\n"
         + _scratch_verify()
         + "check-python: ; @true\n"
         "ok: ; @true\n" + _keel_rule("test")
@@ -333,7 +341,10 @@ def test_keels_verify_recipe_runs_the_driver_over_the_goals_check_w_reads():
     rule = _keel_verify()
     assert rule.prereqs == [], rule.prereqs
     (cmd,) = rule.recipe
-    assert cmd.startswith("$(PY) scripts/gate_evidence.py --gate $@ -- $(MAKE) "), cmd
+    assert cmd.startswith(
+        "$(PY) scripts/gate_evidence.py --gate $@ "
+        '--alongside "$(GATE_ALONGSIDE)" -- $(MAKE) '
+    ), cmd
     goals, unresolved = cs._recursions(cmd)
     assert goals == [
         "preflight",
@@ -341,11 +352,11 @@ def test_keels_verify_recipe_runs_the_driver_over_the_goals_check_w_reads():
         "secret-scan",
         "lint",
         "typecheck",
-        "test",
         "trace",
         "eval",
         "test-fe",
         "test-sh",
+        "test",
     ], goals
     assert unresolved == [], unresolved
     assert rule.recursions == goals, rule.recursions

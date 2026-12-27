@@ -213,9 +213,13 @@ long-scripts: ## [local] Propose the scripts whose last run recorded by scripts/
 # evidence.dir (an ignored path, so [local] stays true). check_W reads the goals of
 # this `$(MAKE)` line, so the label still closes over all ten. make runs a
 # `$(MAKE)` line even under -n; the driver reads -n/-q/-t from MAKEFLAGS and writes
-# nothing then. It runs the goals in sequence, so -j does not parallelise them.
-verify: ## [local] Check local installs first, then run all gates (all checks + secret scan + lint + types + tests + traceability + evals + frontend tests + shell tests) and write their evidence record to config/project.json evidence.dir
-	$(PY) scripts/gate_evidence.py --gate $@ -- $(MAKE) preflight check-all secret-scan lint typecheck test trace eval test-fe test-sh
+# nothing then. -j reaches each goal's own make, never the list of goals: the driver
+# runs them in this order, but starts each goal GATE_ALONGSIDE names right after the
+# first one and lets it run beside the rest. `test` is last, so any goal that fails
+# ends the test run early. `make verify GATE_ALONGSIDE=` runs them all in turn.
+GATE_ALONGSIDE ?= test
+verify: ## [local] Check local installs first, then run all gates (all checks + secret scan + lint + types + traceability + evals + frontend tests + shell tests + tests) and write their evidence record to config/project.json evidence.dir
+	$(PY) scripts/gate_evidence.py --gate $@ --alongside "$(GATE_ALONGSIDE)" -- $(MAKE) preflight check-all secret-scan lint typecheck trace eval test-fe test-sh test
 
 # JUNIT_XML is empty unless scripts/gate_evidence.py sets it per goal: pytest then
 # writes its own junit report, the only source of the evidence record's test
