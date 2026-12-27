@@ -163,7 +163,12 @@ def stub_chat_server(root, replies):
         server_class.address_family = socket.AF_INET6
     server = server_class((host, 0), _handler(queue, requests, seen, lock))
     server.daemon_threads = True
-    thread = threading.Thread(target=server.serve_forever, name="stub-model-server")
+    # shutdown() waits for the loop's next look, half a second away by default.
+    thread = threading.Thread(
+        target=server.serve_forever,
+        args=(config["probe_interval_s"],),
+        name="stub-model-server",
+    )
     thread.start()
     try:
         port = server.server_address[1]

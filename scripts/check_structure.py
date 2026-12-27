@@ -232,6 +232,7 @@ import shlex
 import sys
 import tokenize
 import unicodedata
+import weakref
 from typing import Any, Dict, List, Optional, Pattern, Set, Tuple, cast
 from urllib.parse import unquote
 
@@ -522,19 +523,24 @@ def _tree_of(text, filename="<unknown>"):
     return _RUN_MEMO[slot]
 
 
-def _nodes(tree):
-    """The nodes of a whole module *tree*, in ast.walk's order, listed once per
-    run: every check that reads Python walks all of them."""
-    if _RUN_MEMO is None:
-        return ast.walk(tree)
-    # The list opens with *tree*, which keeps its id from being reused.
-    slot = (_nodes, id(tree))
-    if slot not in _RUN_MEMO:
-        found = [tree]
-        for node in found:  # grows as it is read, which is ast.walk's queue
-            found.extend(ast.iter_child_nodes(node))
-        _RUN_MEMO[slot] = found
-    return _RUN_MEMO[slot]
+# {tree: every node under it}. A tree that nothing else holds takes its list along.
+_NODES: "weakref.WeakKeyDictionary[ast.AST, List[ast.AST]]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def nodes(tree):
+    """ast.walk(*tree*), listed once for as long as *tree* lives: every reader of
+    Python here asks for all the nodes of a module many times. The caller changes
+    neither *tree* nor its nodes afterwards."""
+    below = _NODES.get(tree)
+    if below is None:
+        below = list(ast.iter_child_nodes(tree))
+        for node in below:  # grows as it is read, which is ast.walk's queue
+            below.extend(ast.iter_child_nodes(node))
+        # Without *tree* itself, or the entry would keep its own key alive.
+        _NODES[tree] = below
+    return [tree] + below
 
 
 def walk(root):
@@ -1388,7 +1394,7 @@ def _all_assignment(tree):
     Any other occurrence at any depth refuses the module's export declaration.
     Comments, string contents and attributes on other objects are not names."""
     occurrences = []
-    for node in _nodes(tree):
+    for node in nodes(tree):
         names = [node.id] if isinstance(node, ast.Name) else _bound_names(node)
         occurrences.extend(node for name in names if name == "__all__")
     occurrences.sort(key=lambda node: (node.lineno, node.col_offset))
@@ -1555,7 +1561,7 @@ def _absolute_import_origins(tree):
     """{name: every dotted origin an absolute import gives it} over the whole
     file, whatever the scope: a superset of what _Module resolves a name to."""
     out: Dict[str, Set[str]] = {}
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
                 head = a.name.split(".")[0]
@@ -1604,7 +1610,7 @@ def check_D():
                 tree = parsed[1]
                 module = None
                 origins = _absolute_import_origins(tree)
-                for node in _nodes(tree):
+                for node in nodes(tree):
                     if isinstance(node, ast.ImportFrom):
                         for finding in _private_submodule_findings(full, node):
                             err(finding)
@@ -1627,7 +1633,7 @@ def check_D():
                         if not _may_reach_a_package(node, origins):
                             continue
                         if module is None:
-                            module = _Module(tree)
+                            module = _once(_Module, tree, ())
                         finding = _private_attribute_finding(full, node, module)
                         if finding:
                             err(finding)
@@ -2914,9 +2920,9 @@ def _foreign_exception_raises(tree, local_tops, stdlib_mods, pragma):
     stdlib module). Builtins (never imported), bare re-raises, raised local
     variables, and pragma-suppressed lines are all excluded — so the rule keys
     on 'foreign import', not on a name suffix (CONVENTIONS §18)."""
-    module = _Module(tree)
+    module = _once(_Module, tree, ())
     out = []
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if not isinstance(node, ast.Raise):
             continue
         name = _raised_root_name(node.exc)
@@ -3132,7 +3138,7 @@ def _bound_names(node):
 def _binding_lines(tree):
     """Every binding's line, by name, in source order across all scopes."""
     out = {}
-    for node in _nodes(tree):
+    for node in nodes(tree):
         for name in _bound_names(node):
             out.setdefault(name, []).append(node.lineno)
     return {name: sorted(lines) for name, lines in out.items()}
@@ -3146,7 +3152,7 @@ def _binding_map(tree, binding_lines=None):
     if binding_lines is None:
         binding_lines = _binding_lines(tree)
     out = {}
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             top = node.module.split(".")[0]
             for a in node.names:
@@ -3262,7 +3268,7 @@ def _frozen_config_violations(tree, text, marker, pragma, reasons=None):
     binding_lines = _binding_lines(tree)
     binding = _binding_map(tree, binding_lines)
     out = []
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if not isinstance(node, ast.ClassDef):
             continue
         if not _class_is_marked(node, marker_cols, lines):
@@ -3383,7 +3389,7 @@ def _naked_tensor_params(tree, text, base_types):
     shape_lines = _shape_comment_lines(text)
     pragma = _practice_ok_lines(text)
     out = []
-    for fn in ast.walk(tree):
+    for fn in nodes(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         lo, hi = _func_header_span(fn)
@@ -5519,7 +5525,8 @@ def _link_findings(relpath, text, files, tree, anchors_of=None):
 def _citation_findings(relpath, text, files, tree, sections_of):
     errs = []
     base = posixpath.dirname(relpath)
-    for m in _SECTION_CITE.finditer(text):
+    # A citation holds a section sign; without one the pattern still tries every path.
+    for m in _SECTION_CITE.finditer(text if "§" in text else ""):
         lineno = text.count("\n", 0, m.start(2)) + 1
         if not _ASCII_NUMBER.fullmatch(m.group(2)):
             errs.append(
@@ -6916,9 +6923,9 @@ def _write_sites(tree):
     detector's closed grammar and must be reported as cannot-judge.
     """
     atomic_calls = _atomic_writer_calls(tree)
-    module = _Module(tree)
+    module = _once(_Module, tree, ())
     sites = []
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if not isinstance(node, ast.Call):
             continue
         func = node.func
@@ -6983,7 +6990,7 @@ def _atomic_writer_calls(tree):
     """
     calls = {}
     writers = atomic_write.__all__
-    for node in _nodes(tree):
+    for node in nodes(tree):
         if isinstance(node, ast.Import):
             imports = [
                 (a, a.name, True)
@@ -10353,7 +10360,7 @@ class _Module(object):
     binding. A name bound by an import AND another way in one scope is
     ambiguous: the check cannot know which a call means."""
 
-    def __init__(self, tree, helper_modules=()):
+    def __init__(self, tree, helper_modules):
         self.tree = tree
         # The names the helper is imported under: the two fixed ones, and a packaged
         # copy's derived names when check_X has verified that copy.
@@ -10363,7 +10370,7 @@ class _Module(object):
         self.scopes = []
         self.owner = {}  # id(node) -> its innermost _Scope
         self.parents = {}  # id(node) -> the node that holds it
-        for node in _nodes(tree):
+        for node in nodes(tree):
             for child in ast.iter_child_nodes(node):
                 self.parents[id(child)] = node
         self.top = self._visit(tree, None)
@@ -10787,7 +10794,7 @@ class _Module(object):
         where naming subprocess.Popen is a type, not a spawn."""
         out = set()
         roots = []
-        for node in _nodes(self.tree):
+        for node in nodes(self.tree):
             if isinstance(node, ast.arg) and node.annotation is not None:
                 roots.append(node.annotation)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -10809,7 +10816,7 @@ class _Module(object):
         """[(lineno, origin)] for every spawn API named without being called."""
         typed = self._type_positions()
         out = []
-        for node in _nodes(self.tree):
+        for node in nodes(self.tree):
             if not isinstance(node, (ast.Name, ast.Attribute)):
                 continue
             if not isinstance(node.ctx, ast.Load) or id(node) in typed:
@@ -10866,7 +10873,7 @@ def _spawn_kind(origin):
 
 def _parse_module(source, helper_modules=()):
     try:
-        return _Module(_tree_of(source), helper_modules)
+        return _once(_Module, _tree_of(source), tuple(helper_modules))
     except (SyntaxError, ValueError):  # noqa: DROP001 -- a file that does not parse is ruff's finding; this check judges what parses
         return None
 
@@ -10874,11 +10881,11 @@ def _parse_module(source, helper_modules=()):
 def spawn_sites(source, helper_modules=()):
     """Sorted (lineno, origin) for every call in source that starts a process
     through an API check_X resolves. [] when the source does not parse."""
-    mod = _once(_parse_module, source, tuple(helper_modules))
+    mod = _parse_module(source, helper_modules)
     if mod is None:
         return []
     sites = []
-    for node in _nodes(mod.tree):
+    for node in nodes(mod.tree):
         if isinstance(node, ast.Call):
             api = mod.spawn_api(node)
             if api:
@@ -10902,7 +10909,7 @@ def spawn_findings(source, relpath, helper_modules=()):
     *helper_modules* are the extra names the helper may be imported under, those
     of a packaged copy that verified clean. A source that does not parse yields
     [] -- a syntax error is another check's to report."""
-    mod = _once(_parse_module, source, tuple(helper_modules))
+    mod = _parse_module(source, helper_modules)
     if mod is None:
         return []
     return _spawn_module_findings(mod, relpath)
@@ -10921,7 +10928,7 @@ def _spawn_module_findings(mod, relpath, calls=None, *, references=True):
                 % (relpath, lineno, origin, _ADR_0012),
             )
         )
-    for node in _nodes(mod.tree) if calls is None else calls:
+    for node in nodes(mod.tree) if calls is None else calls:
         if not isinstance(node, ast.Call):
             continue
         where = "%s:%d: " % (relpath, node.lineno)
@@ -11147,7 +11154,7 @@ class _SpawnAliases(object):
 
 def _spawn_flow_module(mod, relpath):
     """Add receiver findings and parent-to-extra parameter reachability only."""
-    calls = [node for node in ast.walk(mod.tree) if isinstance(node, ast.Call)]
+    calls = [node for node in nodes(mod.tree) if isinstance(node, ast.Call)]
     aliases = _SpawnAliases(mod)
     resolved = [
         c for c in calls if not mod.spawn_api(c) and _spawn_kind(aliases.origin(c.func))
@@ -11155,6 +11162,8 @@ def _spawn_flow_module(mod, relpath):
     proxy = object.__new__(_Module)
     proxy.__dict__ = dict(mod.__dict__)
     proxy.dotted = aliases.origin
+    # The checks share *mod*; what it found under its own names is not the proxy's.
+    proxy._tainted = None
     found = [
         # The path may hold the same characters, so only the text after it changes.
         relpath + m[len(relpath) :].replace(": `", ": X-FLOW — `", 1)
@@ -11371,7 +11380,7 @@ def _helper_import_findings(source, path, manifest, copy_names):
     mod = _parse_module(source, copy_names)
     if mod is None:
         return []
-    calls = [node for node in ast.walk(mod.tree) if mod.is_helper_call(node)]
+    calls = [node for node in nodes(mod.tree) if mod.is_helper_call(node)]
     if not calls:
         return []
     block = manifest.get("import_layers")
@@ -11513,9 +11522,7 @@ def check_X():
                 spawns
                 or bool(extra)
                 or any(
-                    mod.spawn_api(n)
-                    for n in ast.walk(mod.tree)
-                    if isinstance(n, ast.Call)
+                    mod.spawn_api(n) for n in nodes(mod.tree) if isinstance(n, ast.Call)
                 )
             )
             findings.extend(_spawn_module_findings(mod, path))

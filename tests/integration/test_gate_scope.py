@@ -43,6 +43,7 @@ from pathlib import Path
 import pytest
 from packaging.requirements import Requirement
 
+import bounded_cache
 import ci_adapters
 import makefile_copy
 import source_tree
@@ -842,7 +843,18 @@ def _too_new_syntax(path: Path) -> list[str]:
     EVALUATED at def time — deleting the future import alone leaves
     `list[str] | None` raising TypeError instead of SyntaxError.
     """
-    tree = ast.parse(path.read_text(), str(path))
+    return [
+        "%s:%s" % (path.name, line)
+        for line in _too_new_lines(path.read_text(), str(path))
+    ]
+
+
+# The questions below ask for the same scripts once per recipe that runs them.
+# Each answer is remembered by the text it read, so an edited file is a new question.
+@bounded_cache.bounded(str(_ROOT))
+def _too_new_lines(text: str, filename: str) -> tuple[str, ...]:
+    """_too_new_syntax's findings in *text*, each without its file name."""
+    tree = ast.parse(text, filename)
     bad = []
     for node in ast.walk(tree):
         if (
@@ -850,12 +862,9 @@ def _too_new_syntax(path: Path) -> list[str]:
             and node.module == "__future__"
             and any(a.name == "annotations" for a in node.names)
         ):
-            bad.append(
-                "%s:%d: `from __future__ import annotations` (3.7+)"
-                % (path.name, node.lineno)
-            )
+            bad.append("%d: `from __future__ import annotations` (3.7+)" % node.lineno)
         if isinstance(node, ast.NamedExpr):
-            bad.append("%s:%d: walrus operator (3.8+)" % (path.name, node.lineno))
+            bad.append("%d: walrus operator (3.8+)" % node.lineno)
 
     annotations = []
     for node in ast.walk(tree):
@@ -873,15 +882,30 @@ def _too_new_syntax(path: Path) -> list[str]:
                 and node.value.id in _PEP585_BUILTINS
             ):
                 bad.append(
-                    "%s:%d: evaluated `%s[...]` annotation (PEP 585, 3.9+)"
-                    % (path.name, node.lineno, node.value.id)
+                    "%d: evaluated `%s[...]` annotation (PEP 585, 3.9+)"
+                    % (node.lineno, node.value.id)
                 )
             if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
                 bad.append(
-                    "%s:%d: evaluated `X | Y` annotation (PEP 604, 3.10+)"
-                    % (path.name, node.lineno)
+                    "%d: evaluated `X | Y` annotation (PEP 604, 3.10+)" % node.lineno
                 )
-    return bad
+    return tuple(bad)
+
+
+@bounded_cache.bounded(str(_ROOT))
+def _import_statements(
+    text: str, filename: str
+) -> tuple[tuple[int, tuple[str, ...]], ...]:
+    """(level, the names it may load) for each import statement of *text* that
+    _local_imports follows, remembered by the text as _too_new_lines is."""
+    found = []
+    for node in ast.walk(ast.parse(text, filename)):
+        if isinstance(node, ast.Import):
+            found.append((0, tuple(a.name for a in node.names)))
+        elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
+            below = tuple("%s/%s" % (node.module, a.name) for a in node.names)
+            found.append((node.level, (node.module, *below)))
+    return tuple(found)
 
 
 def _local_imports(path: Path) -> list[Path]:
@@ -897,20 +921,9 @@ def _local_imports(path: Path) -> list[Path]:
         dirs.insert(0, path.parent)
     if scripts not in path.parents:
         return []
-    tree = ast.parse(path.read_text(), str(path))
     found = []
-    for node in ast.walk(tree):
-        names = []
-        if isinstance(node, ast.Import):
-            names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.level <= 1 and node.module:
-            names = [node.module]
-            names += ["%s/%s" % (node.module, a.name) for a in node.names]
-        search_dirs = (
-            [path.parent]
-            if isinstance(node, ast.ImportFrom) and node.level == 1
-            else dirs
-        )
+    for level, names in _import_statements(path.read_text(), str(path)):
+        search_dirs = [path.parent] if level == 1 else dirs
         for name in names:
             if "." in name:
                 continue
@@ -1148,7 +1161,8 @@ def test_the_structure_gate_prints_no_deprecation_warning():
     found = [shutil.which("python3.%d" % minor) for minor in range(12, 20)]
     if sys.version_info >= (3, 12):
         found.append(sys.executable)
-    newer = [path for path in found if path]
+    # A venv's python is a link to a release found above, which one run judges.
+    newer = list({os.path.realpath(path): path for path in found if path}.values())
     if not newer:
         pytest.skip("no Python 3.12 or later on this host")
     for python in newer:
@@ -1231,7 +1245,13 @@ def _imported_names(path: Path) -> list[tuple[str, bool, bool]]:
     the closed fallback grammar in _optional_import_statement. Nested tries
     qualify independently; broad handlers do not qualify.
     """
-    tree = ast.parse(path.read_text(), str(path))
+    return list(_named_imports(path.read_text(), str(path)))
+
+
+@bounded_cache.bounded(str(_ROOT))
+def _named_imports(text: str, filename: str) -> tuple[tuple[str, bool, bool], ...]:
+    """_imported_names' answer, remembered by the text as _too_new_lines is."""
+    tree = ast.parse(text, filename)
     optional = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Try):
@@ -1259,7 +1279,7 @@ def _imported_names(path: Path) -> list[tuple[str, bool, bool]]:
             out.append(
                 ((node.module or "").split(".")[0], node.level > 0, node in optional)
             )
-    return out
+    return tuple(out)
 
 
 def _old_python_safe(path: Path, seen: set[Path] | None = None) -> bool:
@@ -1413,13 +1433,11 @@ def _help_scripts() -> list[str]:
         for path in source_tree.glob_outside_left_out(
             _ROOT, _ROOT / dirname, "**/*.py"
         ):
-            tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
-            if any(
-                isinstance(node, ast.Import)
-                and any(alias.name == "argparse" for alias in node.names)
-                or isinstance(node, ast.ImportFrom)
-                and node.module == "argparse"
-                for node in ast.walk(tree)
+            text = path.read_text(encoding="utf-8")
+            # Every worker asks this while it collects, so a file that never says
+            # argparse is not parsed.
+            if "argparse" in text and any(
+                "argparse" in names for _, names in _import_statements(text, str(path))
             ):
                 paths.append(str(path.relative_to(_ROOT)))
     assert paths, "no argparse scripts discovered -- zero help commands judged"

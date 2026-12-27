@@ -1169,7 +1169,8 @@ def test_policy_reads_the_four_keys(tmp_path):
     )
 
 
-def test_policy_takes_the_defaults_and_says_so(tmp_path, capsys):
+def test_policy_takes_the_defaults_and_says_so(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(config_loader, "_ANNOUNCED", set())
     consumers = config_loader.rows(aq.CONSUMERS)[0].default
     assert isinstance(consumers, dict)
     assert aq.policy(_config(tmp_path, {})) == aq.Policy(("tests",), 3, {}, consumers)

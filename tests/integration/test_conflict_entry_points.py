@@ -175,6 +175,9 @@ def _assert_refusal(tmp_path, payload, expected):
         config_loader.read(str(_ROOT)), config_loader.rows(timeout_key), _MANIFEST
     )[timeout_key]
     env = build_child_env(root=str(_ROOT), extra=hermetic_git.git_env_vars(tmp_path))
+    # Bytecode goes outside the copy, which a run must leave as it found it, and the
+    # next entry point loads the shared modules without compiling them again.
+    env["PYTHONPYCACHEPREFIX"] = str(tmp_path / "bytecode")
     readers, failures = [], []
     root, clean = tmp_path / "tree", None
     for index, rel in enumerate(entries):
@@ -191,7 +194,6 @@ def _assert_refusal(tmp_path, payload, expected):
         result = subprocess.run(
             [
                 sys.executable,
-                "-B",
                 "-c",
                 _WRAP,
                 str(root / _MANIFEST),

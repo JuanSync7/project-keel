@@ -1276,6 +1276,12 @@ version rather than a bare commit:
   refuses a longer summary in the template. **On update**, `make check` in a generated
   project warns for each of its own modules over the limit and never fails for it. A
   project that edited the docstring of a shipped module may get a conflict there.
+- **`make verify` and `make check` take less time.** On a 4-core machine the
+  whole test suite of a freshly generated minimal project takes 80 to 90 s
+  instead of 114 to 129 s, and its `make check` 4.5 s instead of 6.4 s. The
+  structure gate, the corpus build and the tree-wide gate tests read each
+  syntax tree once instead of once per question; every test case still runs.
+  `make verify` does not yet finish in a minute there. (issue #74)
 ### Fixed
 - **Copier refuses free-text answers that would break generated files
   (KEEL-ANSWERS-1).** `project_name` allows ASCII letters, digits, spaces,
